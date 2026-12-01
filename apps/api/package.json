@@ -8,7 +8,8 @@
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:db": "vitest run --config vitest.db.config.ts"
+    "test:db": "vitest run --config vitest.db.config.ts",
+    "perf": "node test/perf/perf.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

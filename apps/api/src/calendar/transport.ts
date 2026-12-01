@@ -6,7 +6,7 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
-import { assertCaldavMethodAllowed, type CaldavTransport } from '@plimail/calendar';
+import { assertCaldavMethodAllowed, type CaldavTransport, ResponseTooLargeError } from '@plimail/calendar';
 import { type HostResolver, isPrivateAddress, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 
 type Lookup = (
@@ -15,7 +15,10 @@ type Lookup = (
   cb: (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void,
 ) => void;
 
-type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean };
+type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean; maxBytes?: number };
+
+/** The most a remote answer may hold when the caller names no cap (the CalDAV listing cap). */
+export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
 const PRIVATE_REFUSED = 'Host resolves to a private or reserved IP address';
 const PLAINTEXT_REFUSED = 'Plaintext HTTP is only allowed for a private address';
@@ -59,7 +62,10 @@ export function guardedLookup(
   };
 }
 
-/** One request, body fully buffered, as a Response (the CalDAV client reads and caps it). */
+/**
+ * One request, body fully buffered, as a Response. The body is counted as it arrives and the request is
+ * destroyed past `policy.maxBytes` (default 50 MB), rejecting with ResponseTooLargeError.
+ */
 export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Promise<Response> {
   // The network end of the point of control (CALDAV_READ_ONLY), whoever calls: before any lookup or socket.
   try {
@@ -89,8 +95,23 @@ export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Pro
       target,
       { method: init.method, headers, lookup: guardedLookup(policy, plain) as never },
       (res) => {
+        const maxBytes = policy.maxBytes ?? DEFAULT_MAX_BYTES;
+        const declared = Number(res.headers['content-length']);
+        if (Number.isFinite(declared) && declared > maxBytes) {
+          req.destroy();
+          return reject(new ResponseTooLargeError(maxBytes));
+        }
         const chunks: Buffer[] = [];
-        res.on('data', (c: Buffer) => chunks.push(c));
+        let size = 0;
+        res.on('data', (c: Buffer) => {
+          size += c.length;
+          if (size > maxBytes) {
+            chunks.length = 0;
+            req.destroy();
+            return reject(new ResponseTooLargeError(maxBytes));
+          }
+          chunks.push(c);
+        });
         res.on('error', reject);
         res.on('end', () => {
           const status = res.statusCode ?? 502;

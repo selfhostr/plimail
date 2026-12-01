@@ -392,11 +392,19 @@ answer `ok` while the engine silently skipped the attempt.
   `200 { "ok": true, "connection": ... }`:
   - `{ "connection": "connected" }`: the login succeeded (checked every 250 ms; the route does not wait for
     the first folder and INBOX sync, which can take longer than the wait).
-  - `{ "connection": "connecting" }`: the wait ran out, or the attempt ended with no recorded error (a
-    deferred transient refusal, or another connect already running). The engine keeps retrying.
+  - `{ "connection": "connecting" }`: the wait ran out with the account neither connected nor in error.
+    The engine joins a connect already under way and returns at once (#132), so the route keeps looking
+    at the engine's health and the account's `sync_error` until the wait is over, instead of answering
+    as soon as the engine call returns. The engine keeps retrying.
   - `{ "connection": "failed", "code": <error code>, "error": <raw text> }`: the error recorded on the
     account; `code` falls back to `connection`.
 - `404 Account not found`.
+
+One reconnect attempt per account runs at a time, and lasts until its connect logs in or fails (at most
+the wait). A reconnect asked meanwhile (with or without `wait`) is queued and runs once that attempt is
+over; a further one joins the queued attempt. So a click during a long connect is not swallowed by the
+engine's join, and many clicks make one extra attempt. With `wait`, the previous error is forgotten when
+the queued attempt begins, and the health is read only from then on.
 
 The front uses `wait=1` as "Try again" after an OAuth sign-in whose mailbox refused the connection, and
 treats any result other than `failed` as success.
@@ -456,7 +464,9 @@ Source: `backend/src/routes/accounts.js` l. 552-560.
 button).
 
 - `200 { "ok": true, "alreadyRunning": boolean }`. When one is already running for the account nothing new
-  starts and `alreadyRunning` is true.
+  starts and `alreadyRunning` is true: one this route started, or the walk the engine starts by itself
+  after the first INBOX fill of a new account (#122, read from the engine's `reindexRunning` when it has
+  one).
 - `404 Account not found`: unknown account, or account not enabled, or not IMAP.
 - `500 Failed to start reindex`.
 

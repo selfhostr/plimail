@@ -581,6 +581,17 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ).toBe(true);
     });
 
+    it('read and star of one message broadcast message_flags with its account, only on a change', async () => {
+      const a = await msg('INBOX');
+      await call('PATCH', `/api/mail/messages/${a.id}/read`, { read: true });
+      await call('PATCH', `/api/mail/messages/${a.id}/read`, { read: true });
+      await call('PATCH', `/api/mail/messages/${a.id}/star`, { starred: true });
+      expect(events).toEqual([
+        { type: 'message_flags', accountId: acc, changes: [{ id: a.id, is_read: true }] },
+        { type: 'message_flags', accountId: acc, changes: [{ id: a.id, is_starred: true }] },
+      ]);
+    });
+
     it('I8: a failed STORE keeps the local change and still answers 200', async () => {
       const a = await msg('INBOX');
       deps.engine.failNext('setFlags');

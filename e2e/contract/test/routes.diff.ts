@@ -37,11 +37,17 @@ beforeAll(async () => {
   neu = await bootstrap(env.new);
   await wsLegacy.open(env.legacy.baseUrl, legacy.http.jar.header());
   await wsNew.open(env.new.baseUrl, neu.http.jar.header());
-  const newAliases: [string, string][] = [[neu.runId, '<run>']];
+  // Both run ids on both sides: the two runs share the lab mailbox and Radicale, so each side also lists
+  // what the other run planted (its calendar, its seeded messages).
+  const runIds: [string, string][] = [
+    [legacy.runId, '<run>'],
+    [neu.runId, '<run>'],
+  ];
+  const newAliases: [string, string][] = [...runIds];
   if (env.new.mail.host !== env.legacy.mail.host) newAliases.push([env.new.mail.host, env.legacy.mail.host]);
   if (env.new.caldav.url !== env.legacy.caldav.url)
     newAliases.push([env.new.caldav.url, env.legacy.caldav.url]);
-  recorder = new DiffRecorder(explained, { aliases: [[legacy.runId, '<run>']] }, { aliases: newAliases });
+  recorder = new DiffRecorder(explained, { aliases: runIds }, { aliases: newAliases });
 });
 
 afterAll(() => {

@@ -60,9 +60,9 @@ export default defineFixtures({
   'calendar.addAccount': [
     {
       name: 'not CalDAV',
-      // Mailpit's web UI: an HTTP server that is not CalDAV.
+      // Mailpit's web UI: an HTTP server that is not CalDAV, on the lab host as the backend reaches it.
       body: (ctx) => ({
-        serverUrl: 'http://host.docker.internal:8025/',
+        serverUrl: `http://${ctx.env.mail.host}:8025/`,
         username: ctx.env.caldav.user,
         password: ctx.env.caldav.password,
         name: 'Lab',

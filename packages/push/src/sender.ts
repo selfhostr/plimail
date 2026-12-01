@@ -1,4 +1,5 @@
-import webpush from 'web-push';
+// web-push 4 is ESM with named exports only: a default import is undefined and every send would throw.
+import { sendNotification } from 'web-push';
 import type { Vapid } from './vapid.ts';
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
@@ -12,7 +13,7 @@ export const PUSH_TTL_SECONDS = 86400;
 /** The only place that talks to a real push service. Tests use a fake PushSender. */
 export function webPushSender(vapid: Vapid): PushSender {
   return async (target, body) => {
-    await webpush.sendNotification(
+    await sendNotification(
       { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
       body,
       {

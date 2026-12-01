@@ -1,0 +1,95 @@
+import { type SeedKey, seedMessageId } from '../seed.ts';
+import { listFolder, seeded, stored } from './helpers.ts';
+import { type Ctx, defineFixtures } from './types.ts';
+
+const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
+const inTomorrow = () => new Date(Date.now() + 24 * 3600_000).toISOString();
+
+/** Fixtures of the mail-actions routes, by route id. See e2e/README.md. */
+export default defineFixtures({
+  'mail.setRead': [
+    { name: 'read', params: id('plain'), body: { read: true } },
+    { name: 'unread', params: id('plain'), body: { read: false } },
+  ],
+  'mail.setStar': [
+    { name: 'star', params: id('plain'), body: { starred: true } },
+    { name: 'unstar', params: id('plain'), body: { starred: false } },
+  ],
+  'mail.bulkRead': {
+    body: async (ctx) => ({
+      ids: [(await seeded(ctx, 'html')).id, (await seeded(ctx, 'reply')).id],
+      read: true,
+    }),
+  },
+  'mail.bulkStar': {
+    body: async (ctx) => ({ ids: [(await seeded(ctx, 'html')).id], starred: true }),
+  },
+  'mail.markAllRead': { body: (ctx) => ({ accountId: ctx.account.id, folder: 'INBOX' }) },
+  'mail.bulkDelete': {
+    body: async (ctx) => ({ ids: [(await seeded(ctx, 'spare-bulk-delete')).id] }),
+  },
+  'mail.bulkMove': {
+    body: async (ctx) => ({ ids: [(await seeded(ctx, 'spare-move')).id], folder: 'Archive' }),
+  },
+  'mail.bulkArchive': {
+    body: async (ctx) => ({ ids: [(await seeded(ctx, 'spare-archive')).id] }),
+  },
+  // Copy is the label action: the old backend refuses a system folder as the target.
+  'mail.copyMessage': {
+    before: async (ctx) => {
+      const name = `Label-${ctx.runId}`;
+      const created = await ctx.http.post('/api/mail/folders', { accountId: ctx.account.id, name });
+      if (created.status !== 200) throw new Error(`creating the label folder answered ${created.status}`);
+      ctx.store.set('label', (created.body as { path: string }).path);
+    },
+    params: id('html'),
+    body: (ctx) => ({ folder: stored<string>(ctx, 'label') }),
+  },
+  'mail.markSpam': { params: id('spare-spam') },
+  'mail.markHam': {
+    // The message markSpam moved: find it again in Junk.
+    params: async (ctx) => {
+      const wanted = seedMessageId(ctx.runId, 'spare-spam');
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const row = (await listFolder(ctx, 'Junk')).find((m) => m.message_id === wanted);
+        if (row) return { id: row.id };
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw new Error('the message markSpam moved is not listed in Junk');
+    },
+  },
+  'mail.snooze': { params: id('spare-snooze'), body: () => ({ until: inTomorrow() }) },
+  'mail.changeSnooze': { params: id('spare-snooze'), body: () => ({ until: inTomorrow() }) },
+  'mail.unsnooze': { params: id('spare-snooze') },
+  'mail.createFolder': {
+    body: (ctx) => ({ accountId: ctx.account.id, name: `Contract-${ctx.runId}` }),
+    after: (ctx, body) => {
+      ctx.store.set('folder', (body as { path: string }).path);
+    },
+  },
+  'mail.renameFolder': {
+    body: (ctx) => ({
+      accountId: ctx.account.id,
+      oldPath: stored<string>(ctx, 'folder'),
+      newName: `Contract-${ctx.runId}-renamed`,
+    }),
+    after: (ctx, body) => {
+      ctx.store.set('folder', (body as { newPath: string }).newPath);
+    },
+  },
+  'mail.emptyFolder': {
+    body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder') }),
+    expectStatus: 202,
+  },
+  'mail.deleteFolder': {
+    phase: 'destroy',
+    body: (ctx) => ({ accountId: ctx.account.id, path: stored<string>(ctx, 'folder') }),
+  },
+  'mail.setCategory': { params: id('plain'), body: { category: 'newsletter' } },
+  // The html message has a mailto List-Unsubscribe: the backend only hands it back, nothing is sent.
+  'mail.unsubscribe': { params: id('html') },
+  'mail.syncNow': { body: (ctx) => ({ accountId: ctx.account.id }) },
+  'mail.syncFolders': { body: (ctx) => ({ accountId: ctx.account.id }) },
+  'mail.syncFolder': { body: (ctx) => ({ accountId: ctx.account.id, folder: 'INBOX' }) },
+  'mail.deleteMessage': { params: id('spare-delete') },
+});

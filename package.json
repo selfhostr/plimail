@@ -18,7 +18,8 @@
     "lab:down": "docker compose -f lab/compose.yml down -v",
     "lab:seed": "pnpm --filter @plimail/lab seed",
     "lab:other-client": "pnpm --filter @plimail/lab other-client",
-    "test:lab": "pnpm --filter @plimail/lab test:lab"
+    "test:lab": "pnpm --filter @plimail/lab test:lab",
+    "test:contract": "pnpm --filter @plimail/e2e-contract test:contract"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

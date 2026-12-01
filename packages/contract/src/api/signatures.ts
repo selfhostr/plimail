@@ -41,19 +41,6 @@ export const SignatureAssignment = z.object({
 
 export const SignaturesOkBody = z.object({ ok: z.literal(true) });
 
-export const SignatureImageParams = z.object({ id: z.string() });
-
-/** What an upload returns. `url` is what the signature's `<img src>` names. */
-export const SignatureImage = z.object({
-  id: z.uuid(),
-  url: z.string().regex(/^\/api\/signature-images\/[0-9a-f-]+$/i),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-});
-
-/** 409 of an upload over the quota (50 images or 20 MiB). */
-export const SignatureImageQuotaError = ErrorBody.extend({ code: z.literal('signature_image_quota') });
-
 export const signaturesRoutes = defineRoutes([
   {
     id: 'signatures.list',
@@ -99,32 +86,5 @@ export const signaturesRoutes = defineRoutes([
     params: SignatureIdParams,
     responses: { 200: SignaturesOkBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#signaturesdelete`,
-  },
-  {
-    id: 'signatureImages.upload',
-    method: 'POST',
-    path: '/api/signature-images',
-    auth: 'session',
-    // The body is the image file itself (`Content-Type: image/*`), not JSON.
-    responses: {
-      201: SignatureImage,
-      400: ErrorBody,
-      401: ErrorBody,
-      409: SignatureImageQuotaError,
-      413: ErrorBody,
-      415: ErrorBody,
-      429: ErrorBody,
-    },
-    spec: `${SPEC}#signatureimagesupload`,
-  },
-  {
-    id: 'signatureImages.get',
-    method: 'GET',
-    path: '/api/signature-images/:id',
-    auth: 'session',
-    params: SignatureImageParams,
-    // 200 is the image bytes (not JSON); 404 has an empty body.
-    responses: { 200: z.instanceof(Uint8Array), 401: ErrorBody, 404: z.undefined() },
-    spec: `${SPEC}#signatureimagesget`,
   },
 ]);

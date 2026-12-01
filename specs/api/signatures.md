@@ -1,12 +1,11 @@
 # Signatures API
 
 The user's signature library: named HTML signatures that can be assigned to any of the user's accounts
-and aliases, plus the images a signature can embed. Mounted at `/api/signatures` and
-`/api/signature-images`. Every route needs a session (`401 { "error": "Not authenticated" }` otherwise).
+and aliases. Mounted at `/api/signatures`. Every route needs a session (`401 { "error": "Not authenticated" }` otherwise).
 Errors are `{ "error": string }`; an unexpected failure is `500 { "error": "Failed to <list|create|assign|update|delete> signature" }`.
 
 Contract: `packages/contract/src/api/signatures.ts`. Sending with a signature (inlining its images into the
-message as `cid:` parts) belongs to the send spec; this file covers only the library and the image store.
+message as `cid:` parts) belongs to the send spec; this file covers only the library; the image store is in the send spec.
 
 ## Model
 
@@ -103,50 +102,13 @@ form) get it adopted into the library, see `accounts.create` and `accounts.creat
 `accounts.update`. The old backend also ran a one-time migration that turned every existing account and
 alias signature into a library entry named `Name (address)`; a fresh database has nothing to migrate.
 
-## signatureImages.upload
+## Signature images
 
-`POST /api/signature-images`. The body is the image file itself with its own `Content-Type: image/*`
-(not JSON, not multipart; the global JSON parser leaves it alone). The front sends the `File` as is and reads
-the answer. Limits are per user.
+`POST /api/signature-images` (upload) and `GET /api/signature-images/:id` (serve) are specified with the
+send routes: `specs/api/mail-send.md#mailsenduploadsignatureimage` and
+`specs/api/mail-send.md#mailsendgetsignatureimage`. They are not part of the signatures contract.
+From the library's side, what matters: a library entry may embed `<img src="/api/signature-images/<uuid>">`
+(the sanitizer keeps exactly that relative form), and images that no signature names are deleted by a
+background job 7 days after upload, unless an unsent scheduled message of the user could still need them.
 
-- `201 { id: uuid, url: "/api/signature-images/<id>", width: integer, height: integer }`. The front checks
-  that `url` matches `^/api/signature-images/[0-9a-f-]+$` and inserts `<img src="<url>" alt="" width="N">`
-  with N at most 240 or the returned width.
-- `400 No image was uploaded` (empty body); `400 The image could not be read` (not decodable, zero size).
-- `413 The image may be at most 5 MB` (upload cap 5 MiB, also when the body parser rejects it as too large);
-  `413 The image is still over 1 MB once scaled down; use a smaller one` (stored cap 1 MiB).
-- `415 Use a PNG, JPEG, GIF or WebP image`: the type is sniffed from the file's bytes, not from the
-  `Content-Type` the browser sent; a body that is not an image buffer (for example a JSON body) is 415 too.
-- `409 { "error": "...", "code": "signature_image_quota" }`: the user already has 50 images or 20 MiB. The
-  front reads `code` to show a dedicated message. The count, size and insert are one statement.
-- `429 { "error": "Too many uploads. Try again in a minute." }` with `Retry-After`: 30 uploads per minute per
-  user (`signature-image-upload:<userId>`), checked before the body is read.
-
-Processing: input capped at 40 million pixels. PNG and JPEG are re-encoded (this drops metadata such as a
-phone photo's location and applies the EXIF rotation); WebP becomes JPEG when it has no alpha, else PNG;
-GIF is kept as is (animation preserved). Everything except GIF is scaled down to 600 px wide at most, never
-enlarged; JPEG quality 85, PNG compression 9. Stored: `content_type`, bytes, `width`, `height` (height of
-one frame for an animated GIF).
-
-Images that no signature (library entry, account copy or alias copy) names, and that no unsent scheduled
-message of the user could still need, are deleted by a background job 7 days after upload (it runs at start
-and every 6 hours). So an image uploaded into an editor that was then abandoned is cleaned up.
-
-Source: `backend/src/routes/signatureImages.js` l. 79-108; `services/signatureImages.js` l. 13-90, 138-175;
-`frontend/src/components/SignatureEditor.jsx` l. 185-210.
-
-## signatureImages.get
-
-`GET /api/signature-images/:id`. Serves the stored bytes with `Content-Type` set to the stored type and
-`Cache-Control: private, max-age=31536000, immutable` (an image never changes, a new upload is a new id).
-Because it is served from the app's own origin it is locked down: `X-Content-Type-Options: nosniff`,
-`Content-Security-Policy: default-src 'none'; sandbox`, `Cross-Origin-Resource-Policy: same-origin`.
-
-- `200` image bytes.
-- `404` empty body (no JSON): the id is not a UUID, or no such image, or it belongs to another user (another
-  user's id is indistinguishable from a missing one).
-
-The signature editor and the composer show signature images with `<img src="/api/signature-images/<id>">`
-under the session cookie, so the route is session-authenticated like the rest.
-
-Source: `backend/src/routes/signatureImages.js` l. 110-118; `services/signatureImages.js` l. 91-103.
+Source: `backend/src/services/signatureImages.js` l. 138-175.

@@ -4,8 +4,6 @@ import {
   AssignSignatureBody,
   Signature,
   SignatureAssignment,
-  SignatureImage,
-  SignatureImageQuotaError,
   signaturesRoutes,
   UpdateSignatureBody,
 } from './signatures.ts';
@@ -64,19 +62,5 @@ describe('signatures contract', () => {
       SignatureAssignment.parse({ accountId: ACCOUNT_ID, aliasId: null, signatureId: null, signature: null }),
     ).toBeTruthy();
     expect(UpdateSignatureBody.parse({ name: 'New name' })).toBeTruthy();
-  });
-
-  it('accepts an upload answer and the quota error', () => {
-    expect(
-      SignatureImage.parse({
-        id: '7e6d5c4b-3a29-4180-9f0e-1d2c3b4a5968',
-        url: '/api/signature-images/7e6d5c4b-3a29-4180-9f0e-1d2c3b4a5968',
-        width: 600,
-        height: 200,
-      }),
-    ).toBeTruthy();
-    expect(
-      SignatureImageQuotaError.parse({ error: 'You have reached the limit', code: 'signature_image_quota' }),
-    ).toBeTruthy();
   });
 });

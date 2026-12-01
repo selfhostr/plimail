@@ -11,3 +11,5 @@ export * from './api/v1-1-empty.ts';
 export type { EngineEvent, MailEngine, MessageRef } from './mailEngine.ts';
 export * from './route.ts';
 export * from './ws.ts';
+// ws.ts and mail-send.ts both define ScheduledStatus; the explicit export settles which one the index serves.
+export { ScheduledStatus } from './ws.ts';

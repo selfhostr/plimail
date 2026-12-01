@@ -6,6 +6,7 @@ import type { Context, ErrorHandler, MiddlewareHandler, NotFoundHandler } from '
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
+import { BcryptBusyError } from './auth/bcryptPool.ts';
 import type { AppEnv } from './env.ts';
 
 export const MB = 1024 * 1024;
@@ -130,6 +131,11 @@ export function errorHandler(log: Logger): ErrorHandler<AppEnv> {
   return (err, c) => {
     if (err instanceof HTTPException && err.status < 500) {
       return c.json({ error: err.message || 'Bad request' }, err.status);
+    }
+    if (err instanceof BcryptBusyError) {
+      log.warn({ method: c.req.method, path: c.req.path }, 'password hashing is saturated');
+      c.header('Retry-After', '5');
+      return c.json({ error: 'Too many requests, try again shortly' }, 429);
     }
     log.error({ err, method: c.req.method, path: c.req.path }, 'unhandled route error');
     return c.json({ error: 'Internal server error' }, 500);

@@ -21,7 +21,7 @@ services:
       # Browsers and tests connect directly: no reverse proxy in front.
       TRUST_PROXY_HOPS: "0"
     ports:
-      - "${LEGACY_HTTP_PORT:-13000}:3000"
+      - "127.0.0.1:${LEGACY_HTTP_PORT:-13000}:3000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -42,7 +42,7 @@ services:
     image: tomsquest/docker-radicale:${RADICALE_TAG:-latest}
     pull_policy: missing
     ports:
-      - "${LEGACY_CALDAV_PORT:-15232}:5232"
+      - "127.0.0.1:${LEGACY_CALDAV_PORT:-15232}:5232"
     tmpfs:
       - /data
 

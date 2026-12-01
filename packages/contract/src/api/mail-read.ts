@@ -436,7 +436,15 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/mail/messages/:id/attachments.zip',
     auth: 'session',
     params: MessageIdParams,
-    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 413: ErrorBody, 500: ErrorBody },
+    responses: {
+      ...binary,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      413: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#mailgetattachmentszip`,
   },
   {

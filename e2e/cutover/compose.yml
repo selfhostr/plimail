@@ -23,7 +23,7 @@ services:
     image: dovecot/dovecot:latest
     pull_policy: missing
     ports:
-      - "${CUTOVER_IMAP_PORT:-31143}:143"
+      - "127.0.0.1:${CUTOVER_IMAP_PORT:-31143}:143"
     volumes:
       - ../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ../../lab/dovecot/users:/etc/dovecot/users:ro

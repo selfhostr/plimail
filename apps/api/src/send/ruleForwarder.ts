@@ -22,6 +22,34 @@ export const LOOP_HEADER = 'X-MailFlow-Loop';
 /** A forward carries its own token and the newest nine it received. */
 export const MAX_LOOP_TOKENS = 10;
 
+/** Forwards one rule may send per hour, counted in memory per process (a restart resets the count). */
+export const MAX_FORWARDS_PER_RULE_PER_HOUR = 30;
+const HOUR_MS = 3_600_000;
+
+/** Sliding one-hour window of send times per rule; refuses (without recording) once the cap is reached. */
+export function createForwardLimiter(max = MAX_FORWARDS_PER_RULE_PER_HOUR, now: () => number = Date.now) {
+  const sent = new Map<string, number[]>();
+  return {
+    take(ruleId: string): boolean {
+      const t = now();
+      const recent = (sent.get(ruleId) ?? []).filter((at) => t - at < HOUR_MS);
+      if (recent.length >= max) {
+        sent.set(ruleId, recent);
+        return false;
+      }
+      recent.push(t);
+      sent.set(ruleId, recent);
+      if (sent.size > 10_000)
+        for (const [k, v] of sent) if (v.every((at) => t - at >= HOUR_MS)) sent.delete(k);
+      return true;
+    },
+    /** Gives back a slot taken for a forward that was not sent. */
+    release(ruleId: string): void {
+      sent.get(ruleId)?.pop();
+    },
+  };
+}
+
 /** What the engine passes (`createMailEngine({ ruleForwarder })`). Throws when nothing was sent. */
 export type RuleForwarder = (req: {
   accountId: string;
@@ -39,6 +67,8 @@ export type RuleForwarderDeps = {
   /** The instance ENCRYPTION_KEY (loop tokens). */
   key: string;
   log?: Pick<Logger, 'info' | 'warn'>;
+  /** Per-rule hourly cap; defaults to {@link MAX_FORWARDS_PER_RULE_PER_HOUR}. Tests inject their own. */
+  limiter?: ReturnType<typeof createForwardLimiter>;
 };
 
 /** `owner` of an account, straight from `email_accounts`. */
@@ -79,9 +109,24 @@ export function receivedLoopTokens(raw: Uint8Array): string[] {
   return tokens;
 }
 
+/** True for a message that says a machine wrote it: `Auto-Submitted` other than `no` (RFC 3834), or `Precedence: bulk|list|junk`. */
+export function isAutomated(raw: Uint8Array): boolean {
+  const text = Buffer.from(raw).toString('latin1');
+  const end = text.search(/\r?\n\r?\n/);
+  const head = (end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
+  for (const line of head.split(/\r?\n/)) {
+    const auto = /^auto-submitted:(.*)$/i.exec(line);
+    if (auto && (auto[1] ?? '').split(';')[0]?.trim().toLowerCase() !== 'no') return true;
+    const prec = /^precedence:(.*)$/i.exec(line);
+    if (prec && /^(bulk|list|junk)$/i.test((prec[1] ?? '').trim())) return true;
+  }
+  return false;
+}
+
 const addr = (a: { name: string; email: string }) => (a.name ? `${a.name} <${a.email}>` : a.email);
 
 export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
+  const limiter = deps.limiter ?? createForwardLimiter();
   return async ({ accountId, ruleId, messageRowId, recipient }) => {
     // First: with sending off nothing is loaded, fetched or parsed.
     assertSmtpEnabled();
@@ -104,6 +149,11 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
     const received = receivedLoopTokens(raw);
     if (received.includes(own)) {
       deps.log?.warn({ ruleId, messageRowId }, 'rule forward: loop detected, not forwarded');
+      return 'loop';
+    }
+
+    if (isAutomated(raw)) {
+      deps.log?.info({ ruleId, messageRowId }, 'rule forward: automated message, not forwarded');
       return 'loop';
     }
 
@@ -159,7 +209,10 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
       from: { name: account.sender_name || account.name, address: account.email_address },
       to,
       subject: /^Fwd:/i.test(subject) ? subject : `Fwd: ${subject}`,
-      headers: { [LOOP_HEADER]: [...received.slice(-(MAX_LOOP_TOKENS - 1)), own].join(', ') },
+      headers: {
+        'Auto-Submitted': 'auto-forwarded',
+        [LOOP_HEADER]: [...received.slice(-(MAX_LOOP_TOKENS - 1)), own].join(', '),
+      },
       text: `${[banner, ...shownFields.map(([k, v]) => `${k}: ${v}`)].join('\n')}\n\n${plain}`,
       ...(html
         ? {
@@ -172,15 +225,29 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
     };
 
     // The connector refuses with SMTP_DISABLED, the admin policy and a missing server before sending.
-    const send = await deps.smtp(account);
+    if (!limiter.take(ruleId)) {
+      deps.log?.warn({ ruleId, messageRowId }, 'rule forward: hourly cap reached, not forwarded');
+      return 'loop';
+    }
+    let send: Awaited<ReturnType<typeof deps.smtp>>;
+    try {
+      send = await deps.smtp(account);
+    } catch (err) {
+      limiter.release(ruleId);
+      throw err;
+    }
     let info: Awaited<ReturnType<typeof send>>;
     try {
       info = await send(mail);
     } catch (err) {
+      limiter.release(ruleId);
       deps.log?.warn({ ruleId, messageRowId, code: (err as { code?: unknown }).code }, 'rule forward failed');
       throw err;
     }
-    if (info.rejected?.length) throw new Error('forward recipient was refused by the server');
+    if (info.rejected?.length) {
+      limiter.release(ruleId);
+      throw new Error('forward recipient was refused by the server');
+    }
     deps.log?.info({ ruleId, messageRowId }, 'rule forward sent');
     return 'sent';
   };

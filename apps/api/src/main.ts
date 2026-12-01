@@ -15,6 +15,7 @@ import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
+import { engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
@@ -53,9 +54,21 @@ try {
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
+const mailAccounts = createAccountsDeps({
+  store: new PgAccountStore(db),
+  encryptionKey: config.encryptionKey,
+  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
+});
 // The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
-// would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env.
-const engine = createMailEngine({ db, config, log, bus });
+// would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env;
+// the TLS and private-host policy from the admin settings, cached with the account routes.
+const engine = createMailEngine({
+  db,
+  config,
+  log,
+  bus,
+  policy: engineHostPolicy(mailAccounts.policy, process.env),
+});
 if (smtpDisabled()) log.warn('SMTP_DISABLED: every send is refused and no SMTP server is contacted');
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
@@ -70,11 +83,6 @@ const hub = new WsHub({
   log,
 });
 hub.relay(bus);
-const mailAccounts = createAccountsDeps({
-  store: new PgAccountStore(db),
-  encryptionKey: config.encryptionKey,
-  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
-});
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 const send = createSendServices({
   store: sendStore,

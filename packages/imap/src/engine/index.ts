@@ -1,6 +1,7 @@
 import type { Config, Database, EventBus, Logger } from '@plimail/core';
 import type { Timings } from '../conn/constants.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
+import type { HostPolicySource } from '../conn/types.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
 import { createEngineStore } from './store.ts';
@@ -24,9 +25,11 @@ export type CreateMailEngineOptions = {
   /** When given, the engine publishes every event for the account's owner (then do not bridge it again). */
   bus?: EventBus;
   /**
-   * Read for `ALLOW_PRIVATE_IMAP_HOSTS`, `IMAP_MAX_PERSISTENT_PER_HOST` and `IMAP_READ_ONLY`.
-   * Defaults to `process.env`.
+   * The admin policy (SPEC rule 8): plain text and skipping certificate checks, private hosts. A
+   * function is read before every connect, so the caller owns caching and the env overrides.
    */
+  policy: HostPolicySource;
+  /** Read for `IMAP_MAX_PERSISTENT_PER_HOST` and `IMAP_READ_ONLY`. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /** Connection timings; tests shrink them. */
   timings?: Partial<Timings>;
@@ -52,8 +55,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
       new ConnectionManager({
         credentials,
         tick,
-        // As the old backend: the account's own TLS settings decide; private hosts only when allowed.
-        policy: { allowInsecureTls: true, allowPrivateHosts: truthy(env.ALLOW_PRIVATE_IMAP_HOSTS) },
+        policy: opts.policy,
         maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
         ...(opts.timings ? { timings: opts.timings } : {}),
         logger: opts.log,

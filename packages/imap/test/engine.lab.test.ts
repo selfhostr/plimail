@@ -3,7 +3,12 @@ import { createDb, encrypt } from '@plimail/core';
 import { connect, lab, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
+import {
+  createMailEngine,
+  type HostPolicy,
+  type HostPolicySource,
+  type ImapMailEngine,
+} from '../src/index.ts';
 
 // u1 (shared with conn.lab.test.ts; lab files run one at a time). The database is a disposable
 // PostgreSQL loaded with the schema; the account row carries the lab password encrypted with a test key.
@@ -51,12 +56,15 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
   let other: OtherClient;
   let reader: ImapFlow;
 
-  const newEngine = (env: Record<string, string> = {}) =>
+  // The lab serves plain text on a private address: both need the policy.
+  const labPolicy: HostPolicy = { allowInsecureTls: true, allowPrivateHosts: true };
+  const newEngine = (env: Record<string, string> = {}, policy: HostPolicySource = labPolicy) =>
     createMailEngine({
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true', ...env },
+      policy,
+      env,
       backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
     });
 
@@ -198,6 +206,27 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
       await engine.shutdown();
     }
     expect(engine.health(accountId)).toMatchObject({ connected: false, mode: null });
+  }, 120_000);
+
+  it('applies the admin policy read before each connect: STARTTLS required, private hosts refused', async () => {
+    let policy: HostPolicy = { allowInsecureTls: false, allowPrivateHosts: true };
+    const engine = newEngine({}, async () => policy);
+    try {
+      // The lab offers no STARTTLS: without the insecure-TLS policy the engine must not log in in clear.
+      await engine.start(accountId);
+      expect(engine.health(accountId).connected).toBe(false);
+      await engine.stop(accountId);
+      policy = { allowInsecureTls: true, allowPrivateHosts: false };
+      await engine.reconnect(accountId);
+      expect(engine.health(accountId).connected).toBe(false);
+      await engine.stop(accountId);
+      policy = labPolicy;
+      await engine.reconnect(accountId);
+      expect(engine.health(accountId).connected).toBe(true);
+    } finally {
+      await engine.stop(accountId);
+      await engine.shutdown();
+    }
   }, 120_000);
 
   it('in read-only mode leaves the INBOX untouched by move, remove and setFlags', async () => {

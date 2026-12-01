@@ -231,7 +231,11 @@ How two answers are compared (`diff/src`):
   (old only) or `extra-call` (new only). The contract differential pairs by case.
 - **Answers.** A different status is reported alone. Otherwise: content type, then the response body,
   the request body and the query values, structurally: `missing-key`, `extra-key`, `null-vs-absent`,
-  `type`, `length` (array elements are still compared by index, under `path[]`) and `value`. Volatile
+  `type`, `length` (array elements are compared by index, under `path[]`) and `value`. An array of
+  objects that all carry a Message-ID (`message_id`, `messageId`) is paired by it instead: fields are
+  compared message by message, `missing-item` / `extra-item` are the messages one side lacks, and
+  `order` means two common messages come in another order and their dates differ (a permutation of
+  messages with equal dates is not a difference). Volatile
   values are already placeholders (the normalizer); `<uuid:3>` and `<uuid:7>` compare equal, as the two
   sides number them separately.
 - **WebSocket frames** by direction and type (`WS receive sync_complete`), never one by one: a type

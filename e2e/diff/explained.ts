@@ -224,14 +224,6 @@ export const explained: readonly Rule[] = [
       'each side reads its own copy of the seeded message, appended a few seconds apart: their Date headers differ',
   },
   {
-    route: ['mail.listMessages*', 'mail.getThread*', 'search.messages*'],
-    source: 'contract',
-    path: ['response.messages', 'response.messages[].*', 'response.total'],
-    kind: ['value', 'type', 'length'],
-    reason:
-      'the contract runs share u5 with each other and with every earlier run, and all seeded messages carry the same Date: the two lists hold other messages in another order. The fields are compared message by message by the HAR journey (its own mailbox) and the render differential (paired by Message-ID)',
-  },
-  {
     route: 'rules.setSenderCategory*',
     path: 'response.updated',
     kind: 'value',

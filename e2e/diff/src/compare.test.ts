@@ -73,6 +73,79 @@ describe('diffJson', () => {
   });
 });
 
+describe('diffJson, arrays paired by Message-ID', () => {
+  const m = (id: string, date: string | null, extra: Record<string, unknown> = {}) => ({
+    message_id: id,
+    date,
+    subject: `s-${id}`,
+    ...extra,
+  });
+  const list = (...ms: ReturnType<typeof m>[]) => ({ messages: ms });
+  const show = (a: unknown, b: unknown, opts?: Parameters<typeof diffJson>[4]) =>
+    diffJson(a as never, b as never, 'response', [], opts).map((f) => `${f.path} ${f.kind}`);
+
+  it('ignores a permutation of messages that carry the same date', () => {
+    const t = '2026-01-01T00:00:00Z';
+    const a = list(m('<1@x>', t), m('<2@x>', t), m('<3@x>', t));
+    const b = list(m('<3@x>', t), m('<1@x>', t), m('<2@x>', t));
+    expect(show(a, b)).toEqual([]);
+  });
+
+  it('compares the fields of messages with the same Message-ID, wherever they are', () => {
+    const a = list(m('<1@x>', null), m('<2@x>', null, { is_read: false }));
+    const b = list(m('<2@x>', null, { is_read: true }), m('<1@x>', null));
+    expect(show(a, b)).toEqual(['response.messages[].is_read value']);
+  });
+
+  it('reports a message only one side lists, apart from the others', () => {
+    const t = '2026-01-01T00:00:00Z';
+    const a = list(m('<1@x>', t), m('<2@x>', t));
+    const b = list(m('<1@x>', t), m('<3@x>', t));
+    const found = diffJson(a, b, 'response');
+    expect(found.map((f) => `${f.kind} ${f.legacy ?? ''}${f.new ?? ''}`)).toEqual([
+      'missing-item <2@x>',
+      'extra-item <3@x>',
+    ]);
+  });
+
+  it('reports an order the dates do not allow, once', () => {
+    const a = list(
+      m('<1@x>', '2026-01-03T00:00:00Z'),
+      m('<2@x>', '2026-01-02T00:00:00Z'),
+      m('<3@x>', '2026-01-01T00:00:00Z'),
+    );
+    const b = list(
+      m('<3@x>', '2026-01-01T00:00:00Z'),
+      m('<2@x>', '2026-01-02T00:00:00Z'),
+      m('<1@x>', '2026-01-03T00:00:00Z'),
+    );
+    expect(show(a, b)).toEqual(['response.messages[] order']);
+  });
+
+  it('pairs by a declared id field, and falls back to indexes without ids', () => {
+    const a = {
+      rows: [
+        { uid: 'a', v: 1 },
+        { uid: 'b', v: 2 },
+      ],
+    };
+    const b = {
+      rows: [
+        { uid: 'b', v: 2 },
+        { uid: 'a', v: 3 },
+      ],
+    };
+    expect(show(a, b, { idFields: ['uid'] })).toEqual(['response.rows[].v value']);
+    expect(show(a, b)).toEqual([
+      'response.rows[].uid value',
+      'response.rows[].v value',
+      'response.rows[].uid value',
+      'response.rows[].v value',
+    ]);
+    expect(show({ x: [{ message_id: null }] }, { x: [{ message_id: null }] })).toEqual([]);
+  });
+});
+
 describe('compareEntries (fabricated HARs)', () => {
   it('pairs by route and order of appearance, whatever the order of the recording', () => {
     const legacy = [

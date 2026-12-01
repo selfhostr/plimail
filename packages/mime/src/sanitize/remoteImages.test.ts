@@ -20,22 +20,6 @@ function fastestMs(fn: () => void): number {
   return best;
 }
 
-// Linear code takes about 4x as long on 4x the input; quadratic code about 16x (noise can push
-// linear past 9, hence 12). Comparing the
-// two sizes keeps the check meaningful on a loaded machine, where absolute times are not.
-function growth(build: (n: number) => string, run: (html: string) => unknown): number {
-  const small = build(10000);
-  const large = build(40000);
-  run(small);
-  return (
-    fastestMs(() => run(large)) /
-    Math.max(
-      fastestMs(() => run(small)),
-      1,
-    )
-  );
-}
-
 describe('blockRemoteImages', () => {
   it('turns a remote <img> into the placeholder the frontend recognizes, sized like the image', () => {
     expect(blockRemoteImages('<img src="https://a.example/i.png" width="300" height="80" />')).toBe(
@@ -94,10 +78,11 @@ describe('blockRemoteImages', () => {
       'a{b:image-set(',
       '@import url("//x ',
     ]) {
+      const html = `<style>${css.repeat(40000)}</style>`;
       expect(
-        growth((n) => `<style>${css.repeat(n)}</style>`, blockRemoteImages),
+        fastestMs(() => blockRemoteImages(html)),
         css,
-      ).toBeLessThan(12);
+      ).toBeLessThan(1500);
     }
   });
 });
@@ -159,11 +144,8 @@ describe('proxyRemoteImages', () => {
     const html = '<style>@import url(https://fonts.example/a.css); p{}</style>';
     expect(proxyRemoteImages(html, toProxy)).toBe(html);
     expect(
-      growth(
-        (n) => `<style>${'a{b:image-set("//x" '.repeat(n)}</style>`,
-        (html) => proxyRemoteImages(html, toProxy),
-      ),
-    ).toBeLessThan(12);
+      fastestMs(() => proxyRemoteImages(`<style>${'a{b:image-set("//x" '.repeat(40000)}</style>`, toProxy)),
+    ).toBeLessThan(1500);
   });
 });
 

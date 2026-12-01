@@ -31,13 +31,21 @@ export function idKeys(o: { [k: string]: Json }): { [k: string]: Json } {
   return out;
 }
 
-/** Rewrites every string of a JSON value (aliases such as the lab mailbox or a run id). */
-export function mapStrings(v: Json, f: (s: string) => string): Json {
+/**
+ * Rewrites every string of a JSON value (aliases such as the lab mailbox or a run id). `num` does the same
+ * for the numbers (a port the backend answers as a number): it gets the number as a string and may return
+ * another one.
+ */
+export function mapStrings(v: Json, f: (s: string) => string, num?: (s: string) => string): Json {
   if (typeof v === 'string') return f(v);
-  if (Array.isArray(v)) return v.map((x) => mapStrings(x, f));
+  if (typeof v === 'number' && num) {
+    const to = num(String(v));
+    return to !== String(v) && Number.isFinite(Number(to)) ? Number(to) : v;
+  }
+  if (Array.isArray(v)) return v.map((x) => mapStrings(x, f, num));
   if (v && typeof v === 'object') {
     const out: { [k: string]: Json } = {};
-    for (const [k, x] of Object.entries(v)) out[k] = mapStrings(x, f);
+    for (const [k, x] of Object.entries(v)) out[k] = mapStrings(x, f, num);
     return out;
   }
   return v;

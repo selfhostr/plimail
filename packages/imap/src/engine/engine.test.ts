@@ -72,6 +72,7 @@ function setup(
     inboxReader?: InboxReader;
     statusStore?: StatusStore;
     prefetchBodies?: boolean;
+    lease?: <T>(run: () => Promise<T>) => Promise<T>;
   } = {},
 ) {
   const log: string[] = [];
@@ -117,7 +118,7 @@ function setup(
     },
     async shutdown() {},
     withClient: (async (_id: string, fn: (c: ImapFlow) => Promise<unknown>) =>
-      fn(client)) as ConnLike['withClient'],
+      opts.lease ? opts.lease(() => fn(client)) : fn(client)) as ConnLike['withClient'],
     withFreshLogin: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
       conn.calls.push(`fresh ${id}`);
       return fn(client);
@@ -438,6 +439,41 @@ describe('ImapMailEngine guarantees', () => {
       ]),
     );
     expect(folders.INBOX).toBeDefined();
+    await t.engine.shutdown();
+  });
+
+  it('a burst of moves on a poll-only account holds one connection, and resyncs on the next tick', async () => {
+    const { client } = fakeClient({
+      // no UIDPLUS: every move leaves its new UID to a sync of Archive
+      capabilities: ['MOVE'],
+      folders: { INBOX: [1, 2, 3, 4, 5].map((uid) => ({ uid, messageId: `<${uid}@x>` })) },
+      uidValidity: { INBOX: 7 },
+    });
+    // a sync that takes a while, as a real one does, so anything run beside the next move overlaps it
+    let open = 0;
+    let peak = 0;
+    const t = setup({
+      client,
+      onSync: (deps, id) => deps.withClient(id, () => new Promise((r) => setTimeout(r, 5))),
+      lease: async (run) => {
+        peak = Math.max(peak, ++open);
+        try {
+          return await run();
+        } finally {
+          open--;
+        }
+      },
+    });
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
+    for (const uid of [1, 2, 3, 4, 5]) await t.engine.move([ref(uid, `<${uid}@x>`, 7)], 'Archive');
+    Object.assign(client, { mailboxCreate: async (path: string) => ({ path, created: true }) });
+    await t.engine.createFolder('a', 'Later');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(peak).toBe(1);
+    expect(t.syncs).toEqual([]);
+    await t.tick('a', 'poll', 'poll-only');
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Archive']);
     await t.engine.shutdown();
   });
 

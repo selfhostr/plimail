@@ -3,7 +3,7 @@
 // unless PLIMAIL_TEST_DATABASE_URL is set; the Lab workflow sets it. See test/README.md.
 import { randomUUID } from 'node:crypto';
 import type { MessageRef } from '@plimail/contract';
-import { createDb, createLogger, encrypt } from '@plimail/core';
+import { createLogger, encrypt } from '@plimail/core';
 import { ScheduledSender } from '@plimail/smtp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgAccountStore } from '../src/accounts/pgStore.ts';
@@ -12,9 +12,12 @@ import { PgSendStore } from '../src/send/pgStore.ts';
 import { scheduledMailer } from '../src/send/scheduled.ts';
 import { createSendServices, smtpConnector } from '../src/send/sending.ts';
 import { accountsOf, sendStore } from '../src/send/store.ts';
+import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, TEST_ENCRYPTION_KEY } from '../src/testing.ts';
 
-const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const url = testDatabaseUrl();
+// Top-level await: the database is needed while the suites are being declared. Skipped without a server.
+const testDb: TestDb = url ? await createTestDb() : ({} as TestDb);
 const MAILPIT = process.env.PLIMAIL_TEST_MAILPIT_API ?? 'http://127.0.0.1:8025';
 const SMTP_PORT = Number(process.env.PLIMAIL_TEST_SMTP_PORT ?? 1025);
 const XRW = { 'X-Requested-With': 'Plimail' };
@@ -34,7 +37,7 @@ async function inMailpit(subject: string): Promise<Array<{ ID: string }>> {
 
 describe.skipIf(!url)('mail-send on Postgres and Mailpit', () => {
   const log = createLogger({ logLevel: 'silent' });
-  const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, log);
+  const { db, pool, close } = testDb;
   const deps = createTestDeps();
   const accounts = new PgAccountStore(db);
   const store = sendStore(accountsOf(accounts), new PgSendStore(db));
@@ -137,7 +140,7 @@ describe.skipIf(!url)('mail-send on Postgres and Mailpit', () => {
   afterAll(async () => {
     await sender.stop(1000);
     if (userId) await pool.query('DELETE FROM users WHERE id = $1', [userId]);
-    await db.destroy();
+    await close();
   });
 
   it('sends through Mailpit, writes the Sent row and learns the recipient', async () => {

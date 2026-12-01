@@ -43,10 +43,13 @@ describe.skipIf(!url)('folder status store (postgres)', () => {
     return f;
   };
 
+  let userId = '';
+
   beforeAll(async () => {
     const u = await pool.query(
-      `INSERT INTO users (username, password_hash) VALUES ('status-test', 'x') RETURNING id`,
+      `INSERT INTO users (username, password_hash) VALUES ('status-test-' || gen_random_uuid(), 'x') RETURNING id`,
     );
+    userId = u.rows[0].id;
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 't', 'st@example.org') RETURNING id`,
       [u.rows[0].id],
@@ -54,6 +57,7 @@ describe.skipIf(!url)('folder status store (postgres)', () => {
     accountId = a.rows[0].id;
   });
   afterAll(async () => {
+    await pool.query('DELETE FROM users WHERE id = $1', [userId]); // cascades to accounts, folders, messages
     await db.destroy();
   });
 

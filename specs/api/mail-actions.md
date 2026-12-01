@@ -446,7 +446,10 @@ goes into a user folder.
   ones deleted), folders and messages repathed, `snoozed_messages.snoozed_folder` and `original_folder`
   repathed (else a wake-up strands the message), folder name updated. No event.
 - Sharp edges: the database work is not in a transaction; a failure halfway after a good IMAP RENAME
-  answers 500 with the server already renamed (the next folder sync converges).
+  answers 500 with the server already renamed (the next folder sync converges). The engine's folder sync
+  sees the RENAME too and files the new path in its own transaction, so the repath can deadlock with it or
+  meet its new row (seen on the lab, #25): on a deadlock, serialization failure or unique violation the
+  whole repath runs again (3 tries in all), each pass starting from what the sync committed.
 - Source: `mail.js` l. 1275-1355; `imapManager.js` l. 7448-7461.
 
 ## mail.emptyFolder

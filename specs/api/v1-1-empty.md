@@ -511,6 +511,19 @@ Front: Only for a listed group: never called.
 
 Source: `backend/src/routes/contactGroups.js` l. 89.
 
+## apiTokens.self
+
+`GET /api/api-tokens/self`. Accepts an API token only (`Authorization: Bearer`), no session.
+
+**V1.1-empty.** `401` `{ "error": "This endpoint needs an API token" }`. V1 issues no tokens, so the route is
+always this answer.
+
+Front: Not called by the frontend; it exists for external clients that want to check their token (the old
+route answered `{ id, name, scopes, createdAt, expiresAt, username }` for a valid token). Listed here so
+every mounted route has a spec.
+
+Source: `backend/src/routes/apiTokens.js` l. 16-22.
+
 ## apiTokens.list
 
 `GET /api/api-tokens`. Session.
@@ -640,6 +653,28 @@ Source: `backend/src/routes/oauth.js` l. 123.
 Front: The provider's redirect, not a front call. Same redirect answer.
 
 Source: `backend/src/routes/oauth.js` l. 622.
+
+## oidc.start
+
+`GET /auth/oidc/:slug/start`. No session. Outside `/api`.
+
+**V1.1-empty.** `302` to `/login?oidc_error=Single%20sign-on%20is%20not%20available`.
+
+Front: A browser navigation from the login page's SSO button, which is not shown in V1 (`oidc.providers`
+answers an empty list), so this only catches a stale bookmark or link. `LoginPage` reads `oidc_error` from the
+query string and shows it. See also `auth.md`, "Single sign-on (OIDC) in V1".
+
+Source: `backend/src/routes/oidc.js` l. 330.
+
+## oidc.callback
+
+`GET /auth/oidc/:slug/callback`. No session. Outside `/api`.
+
+**V1.1-empty.** `302` to `/login?oidc_error=Single%20sign-on%20is%20not%20available`.
+
+Front: The provider's redirect, not a front call. Same redirect answer as `oidc.start`.
+
+Source: `backend/src/routes/oidc.js` l. 409.
 
 ## oauth.microsoftDeviceStart
 

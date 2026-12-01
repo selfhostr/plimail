@@ -1,13 +1,8 @@
 import { z } from 'zod';
-import { defineRoutes, ErrorBody } from '../route.ts';
+import { CodedErrorBody, ErrorBody, OkBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';
-
-/** `{ ok: true }`, the answer of most writes. */
-export const OkBody = z.object({ ok: z.literal(true) });
-
-/** An error the frontend tells apart by its `code` (`err.code` in `utils/api.js`). */
-export const CodedErrorBody = ErrorBody.extend({ code: z.string() });
 
 const Uuid = z.uuid();
 const IdParams = z.object({ id: z.string() });

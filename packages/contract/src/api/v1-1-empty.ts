@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { defineRoutes, ErrorBody } from '../route.ts';
+import { ErrorBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
 
 // Routes of V1.1 and removed features that the frontend still calls. Each answers the smallest thing the
 // frontend accepts: reads are empty, writes are refused with `V11NotAvailable`. See
@@ -449,6 +450,14 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#contactgroupsremovemember',
   },
   {
+    id: 'apiTokens.self',
+    method: 'GET',
+    path: '/api/api-tokens/self',
+    auth: 'none',
+    responses: { 401: ErrorBody },
+    spec: 'specs/api/v1-1-empty.md#apitokensself',
+  },
+  {
     id: 'apiTokens.list',
     method: 'GET',
     path: '/api/api-tokens',
@@ -551,6 +560,22 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 302: V11Redirect },
     spec: 'specs/api/v1-1-empty.md#oauthgooglecallback',
+  },
+  {
+    id: 'oidc.start',
+    method: 'GET',
+    path: '/auth/oidc/:slug/start',
+    auth: 'none',
+    responses: { 302: V11Redirect },
+    spec: 'specs/api/v1-1-empty.md#oidcstart',
+  },
+  {
+    id: 'oidc.callback',
+    method: 'GET',
+    path: '/auth/oidc/:slug/callback',
+    auth: 'none',
+    responses: { 302: V11Redirect },
+    spec: 'specs/api/v1-1-empty.md#oidccallback',
   },
   {
     id: 'oauth.microsoftDeviceStart',

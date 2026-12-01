@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { defineRoutes, ErrorBody } from '../route.ts';
-import { BinaryBody } from './mail-read.ts';
+import { BinaryBody, ErrorBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
 
 // Compose and send: immediate and held sends, reactions, read receipts, drafts, scheduled send and
 // signature images. Behaviour in specs/api/mail-send.md.

@@ -10,6 +10,7 @@ export * from './api/signatures.ts';
 export * from './api/system.ts';
 export * from './api/v1-1-empty.ts';
 export * from './common.ts';
+export * from './dav.ts';
 export type { EngineEvent, MailEngine, MessageRef } from './mailEngine.ts';
 export * from './route.ts';
 export * from './ws.ts';

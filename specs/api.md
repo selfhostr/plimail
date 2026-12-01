@@ -116,7 +116,7 @@ checked against the contract when this table was written.
 | `/api/pgp`                                   | `pgp.js`                                       | 12                 | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
 | `/api/sieve`                                 | `sieve.js`                                     | 7                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
 | `/api/diagnostics`                           | `diagnostics.js`                               | 1                  | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                              |
-| `/carddav`, `/.well-known/carddav`           | `carddav.js`                                   | 3 + WebDAV methods | [contacts.md](api/contacts.md) (spec only, see gaps)                                                                                                      |
+| `/carddav`, `/.well-known/carddav`           | `carddav.js`                                   | 3 + WebDAV methods | [contacts.md](api/contacts.md) (`dav.ts`)                                                                                                                 |
 | `/api/health`, `/api/version`, `/api/update` | `index.js` (inline)                            | 3                  | [system.md](api/system.md)                                                                                                                                |
 | `/ws`                                        | `services/websocket.js`                        | 22 events          | [ws.md](ws.md)                                                                                                                                            |
 
@@ -128,10 +128,8 @@ checked against the contract when this table was written.
   and `oidc.callback` in `v1-1-empty.md` and its contract.
 - `GET /api/api-tokens/self`: not called by the frontend, and in no spec. Closed: `apiTokens.self` in
   `v1-1-empty.md` and its contract (always `401` in V1).
-- CardDAV (`/carddav/...`): specified in `contacts.md` (`carddav.*` sections) but **not in the contract**.
-  `RouteContract.method` is limited to the five REST verbs and the server speaks `PROPFIND`, `REPORT` and
-  `OPTIONS` with XML bodies, so it does not fit the route type. Open: decide whether to widen `HttpMethod`
-  or to cover CardDAV with its own module.
+- CardDAV (`/carddav/...`) does not fit `RouteContract` (WebDAV methods, XML and vCard bodies, Basic auth), so
+  it has its own module, `packages/contract/src/dav.ts` (`davRoutes`), checked by `contract.test.ts` like the others.
 - Every path the frontend calls through `utils/api.js` (245 `request()` calls) and its raw `fetch()` calls
   matches a contract route (checked by comparing method and path, ignoring parameter names).
 - Every event the old backend broadcasts, and every `case` in `useWebSocket.js`, has a section in

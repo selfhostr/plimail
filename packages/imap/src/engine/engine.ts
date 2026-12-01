@@ -52,11 +52,13 @@ import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from 
 import type { ConnEvent, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { COUNT_REFRESH_EVENTS, type WsEvent, ws } from '../events/index.ts';
 import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.ts';
+import { applyRulesToNewMessages, type RuleForwarder, type RulesOutcome } from '../rules/index.ts';
 import { createStatusStore, StatusScheduler, type StatusStore, type WithClient } from '../status/index.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import {
   type FolderSyncOptions,
   type FolderSyncResult,
+  type NewMessagesHook,
   type SyncDeps,
   syncFolder,
   syncFolderList,
@@ -116,6 +118,10 @@ export type ImapMailEngineDeps = {
   prefetchBodies?: boolean;
   /** Test seams of the snippet indexer's scheduling. */
   snippets?: Partial<Pick<SnippetSchedulerDeps, 'index' | 'backlog' | 'now' | 'sweepMs'>>;
+  /** Sends the forwards of inbox rules. Without it a forward rule fails, and its message stays in INBOX. */
+  ruleForwarder?: RuleForwarder;
+  /** New messages carrying invitation parts, per written batch and folder (initial syncs too); never awaited. */
+  onNewMessages?: NewMessagesHook;
   /** Tests hand in their own. */
   bodies?: BodyService;
   inboxReader?: InboxReader;
@@ -155,6 +161,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly readOnly: boolean;
   private readonly backfill: BackfillTuning | undefined;
   private readonly prefetchBodies: boolean;
+  private readonly ruleForwarder: RuleForwarder | undefined;
+  private readonly onNewMessages: NewMessagesHook | undefined;
   private readonly emitter: EngineEmitter;
   private readonly withClient: WithClient;
   private readonly deps: SyncDeps;
@@ -187,6 +195,8 @@ export class ImapMailEngine implements MailEngine {
     this.readOnly = deps.readOnly ?? false;
     this.backfill = deps.backfill;
     this.prefetchBodies = deps.prefetchBodies ?? true;
+    this.ruleForwarder = deps.ruleForwarder;
+    this.onNewMessages = deps.onNewMessages;
     this.actionLog = { warn: (message, fields) => this.log.warn(fields ?? {}, message) };
     this.emitter = new EngineEmitter((err, event) =>
       this.log.error({ err, type: event.type }, 'mail engine listener threw'),
@@ -695,7 +705,13 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private syncDeps(withClient: WithClient): SyncDeps {
-    return { db: this.db, withClient, log: this.log, emit: (accountId, e) => this.onSyncEvent(accountId, e) };
+    return {
+      db: this.db,
+      withClient,
+      log: this.log,
+      emit: (accountId, e) => this.onSyncEvent(accountId, e),
+      ...(this.onNewMessages ? { onNewMessages: this.onNewMessages } : {}),
+    };
   }
 
   private folderOptions(accountId: string): FolderSyncOptions {
@@ -709,11 +725,37 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private async runFolderSync(deps: SyncDeps, accountId: string, folder: string): Promise<FolderSyncResult> {
-    const result = await this.sync.syncFolder(deps, accountId, folder, this.folderOptions(accountId));
+    const options = this.folderOptions(accountId);
+    if (folder === 'INBOX') options.screenNewMail = (ids) => this.applyRules(deps, accountId, ids);
+    const result = await this.sync.syncFolder(deps, accountId, folder, options);
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
     if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
     if (result.mode === 'initial' && result.inserted > 0) this.kickSnippets(accountId);
     return result;
+  }
+
+  /**
+   * The block list and the inbox rules on the rows an incremental INBOX sync inserted, on the sync's own
+   * connection and before the sync announces them. They only ever move mail; `readOnly` evaluates and logs.
+   */
+  private applyRules(deps: SyncDeps, accountId: string, ids: string[]): Promise<RulesOutcome> {
+    return applyRulesToNewMessages(
+      {
+        db: this.db,
+        withClient: deps.withClient,
+        log: this.log,
+        readOnly: this.readOnly,
+        ...(this.ruleForwarder ? { forward: this.ruleForwarder } : {}),
+        queueFlagPush: (ref, flag) => this.queueFlagPush([ref], [flag], true),
+        onFoldersChanged: (id, folders) => {
+          this.scheduler.scheduleCountRefresh(id, folders);
+          for (const f of folders) if (f !== 'INBOX') this.requestSync(id, f);
+        },
+      },
+      accountId,
+      'INBOX',
+      ids.map((id) => ({ id })),
+    );
   }
 
   /** StatusScheduler: a folder's STATUS disagrees with the cache. */

@@ -316,8 +316,13 @@ goes into a user folder.
   own folder); `System folder is not a label target` (special-use inbox, sent, drafts, trash, junk,
   spam, archive, all, flagged; names Inbox, Sent, Drafts, Trash, Spam, Junk, Archive, All Mail, Starred,
   Important; or any folder in `folder_mappings`). 404 `Message not found` (also a deleted row or a
-  disabled account). 502 `Could not copy message`.
-- Effects: IMAP COPY (no guard needed). `false` from the server is a failure. Uid known: a sibling row is
+  disabled account, or nothing at the row's UID on the server any more). 502 `Could not copy message`.
+- Effects: IMAP COPY, after the engine checked that the UID still names the row's message (UIDVALIDITY of
+  the folder when the row's folder has one, then Message-ID, #125): copying another message would put
+  the wrong mail under the label. The engine's errors are told apart by `name` and `code`: `NotFoundError`
+  with `code: "gone"` answers 404 `Message not found`; `MessageMismatchError` with `code` `mismatch`,
+  `unprovable` or `uidvalidity_changed` keeps the 502 for the front but is logged apart (a stale row, not a
+  server failure). Both resync the source folder. `false` from the server is a failure. Uid known: a sibling row is
   inserted at once; if that insert fails, it is **not** reported as a failure (a retry would make a
   second copy), the destination is synced instead. `folder_updated { folder, accountId }`.
 - Sharp edges: for a conversation the front calls it once per message of the thread, one after another

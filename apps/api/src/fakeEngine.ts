@@ -33,17 +33,29 @@ export type FakeMessage = {
 
 type FakeFolder = { uidValidity: number; uidNext: number; messages: Map<number, FakeMessage> };
 
-/** Thrown by the reads when the server copy at the UID is not the caller's message. */
+/**
+ * Thrown by the reads and by copy when the server copy at the UID is not the caller's message. Same
+ * `name` and `code` as packages/imap's, which the API reads.
+ */
 export class MessageMismatchError extends Error {
   override name = 'MessageMismatchError';
+  readonly code: RefusalReason;
+  constructor(message: string, code: RefusalReason = 'mismatch') {
+    super(message);
+    this.code = code;
+  }
 }
 
-/** Thrown when a ref names an account, folder or UID that does not exist. */
+/** Thrown when a ref names an account, folder or UID that does not exist (`code: 'gone'`, as packages/imap). */
 export class NotFoundError extends Error {
   override name = 'NotFoundError';
+  readonly code = 'gone';
 }
 
 export type FakeCall = { method: string; args: unknown[] };
+
+/** A first INBOX sync announces the unread among this many newest messages (packages/imap, #122). */
+const FIRST_SYNC_ANNOUNCED = 20;
 
 /** `<id>` once, whether the caller gave the angle brackets or not. */
 const bracketed = (messageId: string) => (messageId.startsWith('<') ? messageId : `<${messageId}>`);
@@ -58,6 +70,10 @@ export class FakeMailEngine implements MailEngine {
   private readonly listeners = new Map<EngineEventType, Set<(e: EngineEvent) => void>>();
   private readonly failures = new Map<string, Error>();
   private nextUidValidity = 1;
+  /** Accounts whose first start already filled them (once per engine, as packages/imap's walk, #122). */
+  private readonly walked = new Set<string>();
+  /** Per account, the folder list `folders_synced` last announced. */
+  private readonly announcedFolders = new Map<string, string>();
 
   // ── Test helpers ──
 
@@ -136,6 +152,25 @@ export class FakeMailEngine implements MailEngine {
   }
 
   /**
+   * Another client changed a message's flags, and a sync saw it: `flags_synced` only when read or starred
+   * changed, as packages/imap (#122). A keyword or `\Recent` alone reloads nothing.
+   */
+  changeFlagsOnServer(
+    accountId: string,
+    folder: string,
+    uid: number,
+    change: { add?: string[]; remove?: string[] },
+  ): void {
+    const msg = this.folder(accountId, folder, false).messages.get(uid);
+    if (!msg) throw new NotFoundError(`no message at UID ${uid} in ${folder}`);
+    const visible = () => `${msg.flags.has('\\Seen')}/${msg.flags.has('\\Flagged')}`;
+    const before = visible();
+    for (const flag of change.add ?? []) msg.flags.add(flag);
+    for (const flag of change.remove ?? []) msg.flags.delete(flag);
+    if (visible() !== before) this.emit({ type: 'flags_synced', accountId });
+  }
+
+  /**
    * Makes the account fail: `account_error` now, and `health().lastError` until it is started again.
    * With `cooldownUntil`, `health()` reports that backoff until a reconnect clears it.
    */
@@ -154,6 +189,7 @@ export class FakeMailEngine implements MailEngine {
     this.running.add(accountId);
     this.errors.delete(accountId);
     if (!this.accounts.has(accountId)) this.accounts.set(accountId, new Map());
+    this.firstFill(accountId);
   }
 
   async stop(accountId: string): Promise<void> {
@@ -168,6 +204,7 @@ export class FakeMailEngine implements MailEngine {
     this.running.add(accountId);
     if (!this.accounts.has(accountId)) this.accounts.set(accountId, new Map());
     this.emit({ type: 'account_connected', accountId });
+    this.firstFill(accountId);
   }
 
   async reindex(accountId: string): Promise<void> {
@@ -191,7 +228,7 @@ export class FakeMailEngine implements MailEngine {
 
   async syncFolders(accountId: string): Promise<void> {
     this.record('syncFolders', [accountId]);
-    this.emit({ type: 'folders_synced', accountId });
+    this.announceFolders(accountId);
   }
 
   async fetchBody(ref: MessageRef): Promise<StoredBody> {
@@ -339,12 +376,24 @@ export class FakeMailEngine implements MailEngine {
   ): Promise<Array<{ from: MessageRef; newUid: number | null }>> {
     this.record('copy', [refs, target]);
     const dest = this.folder(refs[0]?.accountId ?? '', target, false);
-    return refs.map((from) => {
-      const msg = this.message(from);
-      const newUid = dest.uidNext++;
-      dest.messages.set(newUid, { ...msg, uid: newUid, flags: new Set(msg.flags) });
-      return { from, newUid };
-    });
+    // As packages/imap (#125): a ref that no longer names its message is not copied, the others are,
+    // and then the copy throws (a refusal before a gone UID).
+    const copied: Array<{ from: MessageRef; newUid: number | null }> = [];
+    let refused: RefusalReason | null = null;
+    let gone = false;
+    for (const from of refs) {
+      const msg = this.check(from);
+      if (msg === 'gone') gone = true;
+      else if (typeof msg === 'string') refused ??= msg;
+      else {
+        const newUid = dest.uidNext++;
+        dest.messages.set(newUid, { ...msg, uid: newUid, flags: new Set(msg.flags) });
+        copied.push({ from, newUid });
+      }
+    }
+    if (refused) throw new MessageMismatchError('ref(s) refused: not copied', refused);
+    if (gone) throw new NotFoundError('ref(s) gone: not copied');
+    return copied;
   }
 
   async createFolder(accountId: string, path: string): Promise<string> {
@@ -371,6 +420,59 @@ export class FakeMailEngine implements MailEngine {
   }
 
   // ── Internals ──
+
+  /** `folders_synced` when the folder list differs from the one last announced (MailEngine.syncFolders). */
+  private announceFolders(accountId: string): void {
+    const list = this.folders(accountId).sort().join('\u0000');
+    if (this.announcedFolders.get(accountId) === list) return;
+    this.announcedFolders.set(accountId, list);
+    this.emit({ type: 'folders_synced', accountId });
+  }
+
+  /**
+   * The first start of an account, as packages/imap's first tick (#122): the folder list appears, the
+   * unread among the 20 newest INBOX messages are announced (preview ids are `<account>:INBOX:<uid>`, the
+   * fake has no rows), then every other folder is filled inside `backfill_all_start` ..
+   * `backfill_all_complete`, with a progress and a complete for each folder that has mail.
+   */
+  private firstFill(accountId: string): void {
+    if (this.walked.has(accountId)) return;
+    this.walked.add(accountId);
+    this.announceFolders(accountId);
+    const news = this.messages(accountId, 'INBOX')
+      .sort((a, b) => b.uid - a.uid)
+      .slice(0, FIRST_SYNC_ANNOUNCED)
+      .filter((m) => !m.flags.has('\\Seen'))
+      .reverse()
+      .map((m) => ({
+        id: `${accountId}:INBOX:${m.uid}`,
+        accountId,
+        folder: 'INBOX',
+        subject: null,
+        fromName: null,
+        fromEmail: null,
+      }));
+    if (news.length > 0) {
+      const last = news.slice(-5);
+      this.emit({
+        type: 'new_messages',
+        accountId,
+        folder: 'INBOX',
+        messages: last,
+        count: news.length,
+        alertMessages: last,
+        alertCount: news.length,
+      });
+    }
+    this.emit({ type: 'backfill_all_start', accountId });
+    for (const path of this.folders(accountId)) {
+      const size = path === 'INBOX' ? 0 : this.messages(accountId, path).length;
+      if (size === 0) continue;
+      this.emit({ type: 'backfill_progress', accountId, synced: 0, total: size });
+      this.emit({ type: 'backfill_complete', accountId });
+    }
+    this.emit({ type: 'backfill_all_complete', accountId });
+  }
 
   /** Records a call, then throws the failure `failNext` armed for it, if any. */
   private record(method: string, args: unknown[]): void {
@@ -419,7 +521,7 @@ export class FakeMailEngine implements MailEngine {
     const check = this.check(ref);
     if (check === 'gone') throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
     if (typeof check === 'string')
-      throw new MessageMismatchError(`UID ${ref.uid} in ${ref.folder}: ${check}`);
+      throw new MessageMismatchError(`UID ${ref.uid} in ${ref.folder}: ${check}`, check);
     return check;
   }
 }

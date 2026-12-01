@@ -142,6 +142,14 @@ export const registerAccountRoutes: RouteModule = (api) => {
     }
   }
 
+  /**
+   * `imap_skip_tls_verify=true` is only accepted while the admin allows insecure TLS. The old backend
+   * accepted it and ignored it at connection time; refusing at write time tells the user instead of leaving
+   * an account that silently verifies certificates. The engine has no SMTP counterpart of the flag.
+   */
+  const INSECURE_TLS_REFUSED =
+    'Skipping TLS verification is not allowed: admin must enable "Allow insecure TLS"';
+
   /** Validates a host and port pair as `IMAP` or `SMTP`; the error text, or null. */
   async function checkServer(
     label: 'IMAP' | 'SMTP',
@@ -200,6 +208,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         settings,
       );
       if (smtpError) return c.json({ error: smtpError }, 400);
+      if (body.imap_skip_tls_verify === true && !settings.allowInsecureTls) {
+        return c.json({ error: INSECURE_TLS_REFUSED }, 400);
+      }
 
       const protocol = body.protocol ?? 'imap';
       const imapPort = body.imap_port ?? 993;
@@ -375,7 +386,16 @@ export const registerAccountRoutes: RouteModule = (api) => {
         settings,
       );
       if (smtpError) return c.json({ error: smtpError }, 400);
+      // Only turning the flag on is refused: a form that sends back an old `true` unchanged must still save.
+      if (
+        updates.imap_skip_tls_verify === true &&
+        !owned.imap_skip_tls_verify &&
+        !settings.allowInsecureTls
+      ) {
+        return c.json({ error: INSECURE_TLS_REFUSED }, 400);
+      }
 
+      // Implicit TLS on any x993 port, STARTTLS elsewhere: the old backend's rule, kept as is.
       if ('imap_port' in updates) updates.imap_tls = Number(updates.imap_port) % 1000 === 993;
 
       try {

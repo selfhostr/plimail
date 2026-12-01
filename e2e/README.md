@@ -3,15 +3,16 @@
 Tests that need a running backend and the mail lab. They are not part of `pnpm test` nor of CI: they
 run at the validation gates (`docs/PLAN.md`).
 
-| Path        | What                                                                                                                          |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                                         |
-| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                                   |
-| `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`)              |
-| `har/`      | The screen tour: every screen of the frontend opened once, with a verdict per screen (`pnpm --filter @plimail/e2e-har smoke`) |
-| `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`                   |
-| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                                            |
-| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)                |
+| Path        | What                                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                                                         |
+| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                                                   |
+| `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`)                              |
+| `har/`      | The screen tour: every screen of the frontend opened once, with a verdict per screen (`pnpm --filter @plimail/e2e-har smoke`)                 |
+| `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`                                   |
+| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                                                            |
+| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)                                |
+| `api-soak/` | Long run of the new API with the real engine on the soak lab (G3 preview: memory, IDLE, UIDs), `pnpm --filter @plimail/e2e-api-soak api-soak` |
 
 ## The old backend (`legacy/`)
 

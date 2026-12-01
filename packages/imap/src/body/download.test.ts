@@ -125,3 +125,63 @@ describe('downloadBody', () => {
     expect(await downloadBody(client, 9)).toBeNull();
   });
 });
+
+describe('downloadBody on OpenPGP mail', () => {
+  const ARMOR = '-----BEGIN PGP MESSAGE-----\n\nhF4DpxmJK1STyiUSAQdA\n-----END PGP MESSAGE-----\n';
+  const encrypted = (second: StructNode): StructNode => ({
+    type: 'multipart/encrypted',
+    parameters: { protocol: 'application/pgp-encrypted', boundary: 'b' },
+    childNodes: [{ part: '1', type: 'application/pgp-encrypted', size: 12 }, second],
+  });
+
+  it('reads PGP/MIME from the root, lists only the ciphertext and downloads no body', async () => {
+    const ciphertext: StructNode = {
+      part: '2',
+      type: 'application/octet-stream',
+      size: 600,
+      parameters: { name: 'encrypted.asc' },
+    };
+    const { client, calls } = fakeBodyClient(encrypted(ciphertext), { '2': Buffer.from(ARMOR) });
+    const body = await downloadBody(client, 1);
+    expect(body).toMatchObject({ html: null, text: null, pgp: 'encrypted' });
+    expect(body?.attachments.map((a) => [a.part, a.type, a.filename])).toEqual([
+      ['2', 'application/octet-stream', 'encrypted.asc'],
+    ]);
+    expect(calls.filter((c) => c.startsWith('download'))).toEqual([]);
+  });
+
+  it('never shows a ciphertext part labelled text/html as the body', async () => {
+    const { client, calls } = fakeBodyClient(encrypted({ part: '2', type: 'text/html', size: 600 }), {
+      '2': Buffer.from(`<img src=x onerror=alert(1)>${ARMOR}`),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body).toMatchObject({ html: null, text: null, pgp: 'encrypted' });
+    expect(body?.attachments.map((a) => [a.part, a.type])).toEqual([['2', 'text/html']]);
+    expect(calls.filter((c) => c.startsWith('download'))).toEqual([]);
+  });
+
+  it('says signed for multipart/signed, and encrypted for an inline armored text', async () => {
+    const signed: StructNode = {
+      type: 'multipart/signed',
+      parameters: { protocol: 'application/pgp-signature', micalg: 'pgp-sha256', boundary: 's' },
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 10, parameters: { charset: 'us-ascii' } },
+        { part: '2', type: 'application/pgp-signature', size: 200, parameters: { name: 'signature.asc' } },
+      ],
+    };
+    const s = fakeBodyClient(signed, { '1': Buffer.from('Signed hi') });
+    expect(await downloadBody(s.client, 1)).toMatchObject({ text: 'Signed hi', pgp: 'signed' });
+
+    const inline: StructNode = {
+      part: '1',
+      type: 'text/plain',
+      size: ARMOR.length,
+      parameters: { charset: 'us-ascii' },
+    };
+    const i = fakeBodyClient(inline, { '1': Buffer.from(ARMOR) });
+    expect(await downloadBody(i.client, 1)).toMatchObject({ pgp: 'encrypted' });
+
+    const plain = fakeBodyClient({ ...inline, size: 5 }, { '1': Buffer.from('hello') });
+    expect(await downloadBody(plain.client, 1)).toMatchObject({ text: 'hello', pgp: null });
+  });
+});

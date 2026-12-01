@@ -8,8 +8,11 @@
  *   text / html                     -> old body_text / body_html (html still unsanitized)
  *   attachments[]: partId->part, contentType->type, filename, size, disposition; plus contentId (no <>)
  *   calendars[]                     -> text/calendar parts, raw iCal + METHOD
+ *   pgp                             -> OpenPGP structure for the browser to decrypt/verify (pgp/detect.ts);
+ *                                      pgpBodyKind(parsed) gives the old `pgp` field
  */
 import PostalMime from 'postal-mime';
+import { detectInlinePgp, detectPgpMime, type PgpInfo } from '../pgp/detect.ts';
 import { type Addr, decodeHeaderText, parseAddresses, readHeaders } from './headers.ts';
 import { type Leaf, walkLeaves } from './parts.ts';
 
@@ -52,6 +55,8 @@ export interface ParsedMessage {
   html: string | null;
   attachments: ParsedAttachment[];
   calendars: CalendarPart[];
+  /** PGP/MIME at the root, or an inline armored text body; null for ordinary mail. */
+  pgp: PgpInfo | null;
 }
 
 function toIso(value: string | undefined): string | null {
@@ -151,11 +156,33 @@ export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
     });
   }
 
+  const pgpMime = detectPgpMime(raw);
+  let listed = attachments;
+  if (pgpMime?.kind === 'encrypted') {
+    // Part 1 only says "Version: 1": not a file. The ciphertext is never a body, whatever its part
+    // claims to be (a text/html one is still only something to hand the browser), and stays listed.
+    const id = pgpMime.encryptedPartId;
+    listed = attachments.filter((a) => a.partId !== '1');
+    const leaf = leaves.find((l) => l.partId === id);
+    if (leaf && !listed.some((a) => a.partId === id)) {
+      listed.unshift({
+        partId: id,
+        filename: null,
+        contentType: leaf.contentType,
+        size: Buffer.byteLength(pgpMime.ciphertext ?? ''),
+        contentId: leaf.contentId,
+        disposition: null,
+      });
+    }
+  }
+  const encrypted = pgpMime?.kind === 'encrypted';
+  const text = encrypted ? null : (email.text ?? null);
   return {
     headers: buildHeaders(readHeaders(raw)),
-    text: email.text ?? null,
-    html: email.html ?? null,
-    attachments,
+    text,
+    html: encrypted ? null : (email.html ?? null),
+    attachments: listed,
     calendars,
+    pgp: pgpMime ?? detectInlinePgp(text),
   };
 }

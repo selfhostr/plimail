@@ -108,6 +108,16 @@ describe('diffJson, arrays paired by Message-ID', () => {
     ]);
   });
 
+  it('pairs copies of one Message-ID by order of appearance, not by index', () => {
+    // Two contract runs append the same seed to one mailbox; their run ids alias to one placeholder.
+    const t = '2026-01-01T00:00:00Z';
+    const a = list(m('<1@x>', t), m('<2@x>', t), m('<1@x>', t), m('<2@x>', t, { is_read: true }));
+    const b = list(m('<2@x>', t), m('<1@x>', t), m('<2@x>', t, { is_read: false }), m('<1@x>', t));
+    expect(show(a, b)).toEqual(['response.messages[].is_read value']);
+    const found = diffJson(list(m('<1@x>', t), m('<1@x>', t)), list(m('<1@x>', t)), 'response');
+    expect(found.map((f) => `${f.kind} ${f.legacy}`)).toEqual(['missing-item <1@x> (2)']);
+  });
+
   it('reports an order the dates do not allow, once', () => {
     const a = list(
       m('<1@x>', '2026-01-03T00:00:00Z'),

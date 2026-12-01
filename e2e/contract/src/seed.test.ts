@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { invitationUid, SEED_KEYS, seedMessageId, seedMessages } from './seed.ts';
+import { invitationUid, SEED_KEYS, seedDate, seedMessageId, seedMessages } from './seed.ts';
 
 describe('seedMessages', () => {
   it('gives one CRLF message per key, each with its own Message-ID', () => {
@@ -12,5 +12,16 @@ describe('seedMessages', () => {
     expect(messages[3]).toContain(`In-Reply-To: ${seedMessageId('r1', 'plain')}`);
     expect(messages[5]).toContain(`UID:${invitationUid('r1')}`);
     expect(messages[5]).toMatch(/DTSTART:\d{8}T\d{6}Z/);
+  });
+
+  it('dates the thread opener before its reply, so a threaded list shows the reply', () => {
+    const now = new Date('2026-12-01T10:00:00Z');
+    const [plain, , , reply, receipt] = seedMessages('r1', 'u1@lab.test', now);
+    expect(plain).toContain('Date: Tue, 01 Dec 2026 09:59:00 +0000');
+    expect(reply).toContain('Date: Tue, 01 Dec 2026 10:00:00 +0000');
+    expect(receipt).toContain('Date: Tue, 01 Dec 2026 10:00:00 +0000');
+    // the INTERNALDATE the run appends with, which the backends sort by
+    expect(seedDate('plain', now).toISOString()).toBe('2026-12-01T09:59:00.000Z');
+    expect(seedDate('reply', now)).toEqual(now);
   });
 });

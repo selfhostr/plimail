@@ -79,20 +79,32 @@ function isObj(v: Json | undefined): v is Obj {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** The id field shared by every element of both arrays, when each id is a unique non-empty string. */
+/**
+ * The id field shared by every element of both arrays, when each id is a non-empty string. Ids may
+ * repeat: two copies of one message (the contract runs append the same seed to a shared mailbox, and
+ * their run ids are aliased to one placeholder) are paired by order of appearance (see `byId`).
+ */
 function pairingField(a: readonly Json[], b: readonly Json[], fields: readonly string[]): string | null {
   if (a.length === 0 || b.length === 0) return null;
   const all = [...a, ...b];
   if (!all.every(isObj)) return null;
   for (const f of fields) {
-    const idsOf = (xs: readonly Json[]) => xs.map((x) => (x as Obj)[f]);
-    const ia = idsOf(a);
-    const ib = idsOf(b);
-    const ok = (ids: (Json | undefined)[]) =>
-      ids.every((i) => typeof i === 'string' && i !== '') && new Set(ids).size === ids.length;
-    if (ok(ia) && ok(ib)) return f;
+    if (all.every((x) => typeof (x as Obj)[f] === 'string' && (x as Obj)[f] !== '')) return f;
   }
   return null;
+}
+
+/** Elements by id; the n-th copy of an id (n > 1) is keyed `<id> (n)`. */
+function byId(xs: readonly Json[], field: string): Map<string, Obj> {
+  const seen = new Map<string, number>();
+  const out = new Map<string, Obj>();
+  for (const x of xs) {
+    const id = canonical((x as Obj)[field] as string);
+    const n = (seen.get(id) ?? 0) + 1;
+    seen.set(id, n);
+    out.set(n === 1 ? id : `${id} (${n})`, x as Obj);
+  }
+  return out;
 }
 
 function sortKey(o: Obj, fields: readonly string[]): string {
@@ -113,8 +125,8 @@ function diffById(
   out: Found[],
   opts: DiffOptions,
 ): void {
-  const ma = new Map(a.map((x) => [canonical((x as Obj)[field] as string), x as Obj]));
-  const mb = new Map(b.map((x) => [canonical((x as Obj)[field] as string), x as Obj]));
+  const ma = byId(a, field);
+  const mb = byId(b, field);
   for (const id of ma.keys())
     if (!mb.has(id)) out.push({ path: `${path}[]`, kind: 'missing-item', legacy: id });
   for (const id of mb.keys()) if (!ma.has(id)) out.push({ path: `${path}[]`, kind: 'extra-item', new: id });

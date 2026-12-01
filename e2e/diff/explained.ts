@@ -224,6 +224,39 @@ export const explained: readonly Rule[] = [
       'each side reads its own copy of the seeded message, appended a few seconds apart: their Date headers differ',
   },
   {
+    route: ['mail.listMessages*', 'search.messages*'],
+    source: 'contract',
+    path: 'response.messages[]',
+    kind: ['missing-item', 'extra-item'],
+    legacy: (v) => v === undefined || (typeof v === 'string' && !v.includes('<run>')),
+    new: (v) => v === undefined || (typeof v === 'string' && !v.includes('<run>')),
+    reason:
+      "the edge of a page in the shared mailbox u5: messages of earlier runs carry one Date per run, and both backends break equal dates by a random row id, so the last rows of a page are other messages of the same earlier run. This run's messages are still compared",
+  },
+  {
+    route: 'mailSend.getReplyDraft*',
+    source: 'contract',
+    kind: 'status',
+    legacy: 503,
+    new: 200,
+    reason:
+      'the old backend looks for the reply draft over a fresh IMAP connection and refuses with 503 ("Mail server is limiting connections for this account") while its own sync of the freshly seeded u5 holds the connections it allows itself per account (a timing of the old backend, seen on two fresh stacks out of two)',
+  },
+  {
+    route: ['mail.listFolders*', 'mail.unreadCounts*'],
+    source: 'contract',
+    path: [
+      'response[].status_attempt_revision',
+      'response.snapshots.*.revision',
+      'response.snapshots.*.attemptRevision',
+    ],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && /^[1-9]\d*$/.test(v),
+    new: (v) => typeof v === 'string' && /^[1-9]\d*$/.test(v),
+    reason:
+      'how many STATUS refreshes each backend has made of a folder it has observed: a counter that follows the pace of the run (shared u5, other runs before). "0" (never observed) is still compared',
+  },
+  {
     route: 'rules.setSenderCategory*',
     path: 'response.updated',
     kind: 'value',

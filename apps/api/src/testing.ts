@@ -1,6 +1,7 @@
 // Test wiring shared by every domain's route tests: an app on in-memory stores and the fake engine.
-import { createLogger, EventBus } from '@plimail/core';
+import { createLogger, type DB, EventBus } from '@plimail/core';
 import type { Hono } from 'hono';
+import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { type AccountsDeps, createAccountsDeps } from './accounts/deps.ts';
 import { MemoryAccountStore } from './accounts/memoryStore.ts';
 import { type CreateAppOptions, createApp } from './app.ts';
@@ -80,6 +81,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
       },
     },
     system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),
+    db: emptyDb(),
   };
 }
 
@@ -106,6 +108,18 @@ export function testAccountsDeps(): AccountsDeps & { store: MemoryAccountStore }
     fetchText: refuse,
     reconnect: { waitMs: 500, pollMs: 5 },
   };
+}
+
+/** A database that answers every query with no rows: routes behave as for a user with no data. */
+export function emptyDb(): Kysely<DB> {
+  return new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (db) => new PostgresIntrospector(db),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
 }
 
 export function createTestApp(

@@ -1,0 +1,158 @@
+// Route checks that need no data: auth, input validation with the old messages, and the answers of a
+// user with no account. The behaviour on real rows is tested against Postgres in test/mail.pg.test.ts.
+import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
+import { describe, expect, it } from 'vitest';
+import { createTestApp, createTestDeps, loginCookie } from '../testing.ts';
+import { mailRoutes } from './mail.ts';
+
+const XRW = { 'X-Requested-With': 'Plimail' };
+const ID = '6f1c1a54-8c7e-4c55-9d43-1b1f0b6a7f10';
+
+async function setup() {
+  const deps = createTestDeps();
+  const { app } = createTestApp(deps, { routes: [mailRoutes()] });
+  deps.users.add('u1');
+  return { app, deps, cookie: await loginCookie(deps, { userId: 'u1' }) };
+}
+
+const concrete = (path: string) => path.replace(':id', ID).replace(':part', '2').replace(':threadId', 't');
+
+describe('mail routes without data', () => {
+  it('answers 401 on every route without a session', async () => {
+    const { app } = await setup();
+    for (const r of [...mailReadRoutes, ...mailActionsRoutes]) {
+      if (r.id === 'mail.getImage') continue;
+      const res = await app.request(concrete(r.path), { method: r.method, headers: XRW });
+      expect([r.id, res.status]).toEqual([r.id, 401]);
+    }
+  });
+
+  it('answers a user with no account with empty lists and counts', async () => {
+    const { app, cookie } = await setup();
+    const get = async (path: string) => {
+      const res = await app.request(path, { headers: { cookie } });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await get('/api/mail/messages')).toEqual({ messages: [], total: 0 });
+    expect(await get('/api/mail/messages?threaded=true&folder=Snoozed')).toEqual({ messages: [], total: 0 });
+    expect(await get('/api/mail/unread-counts')).toEqual({
+      total: 0,
+      byAccount: {},
+      snapshots: {},
+      complete: true,
+      snoozed: 0,
+      scheduled: { pending: 0, attention: 0 },
+    });
+    expect(await get('/api/mail/category-counts')).toEqual({ counts: {}, totals: {} });
+    expect(await get('/api/mail/thread?id=abc')).toEqual({ messages: [] });
+    expect(await get('/api/search?q=')).toEqual({ messages: [] });
+    expect(await get('/api/search?q=hello')).toEqual({ messages: [] });
+    expect(await get('/api/search/contacts?q=a')).toEqual({ contacts: [] });
+  });
+
+  it('answers 404 for messages and accounts that are not the user', async () => {
+    const { app, cookie } = await setup();
+    const res = (path: string, method = 'GET', body?: unknown) =>
+      app.request(path, {
+        method,
+        headers: { cookie, ...XRW, 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    for (const path of [
+      '',
+      '/body',
+      '/headers',
+      '/bcc',
+      '/reactions',
+      '/attachments/2',
+      '/attachments.zip',
+      '/raw.eml',
+    ]) {
+      const r = await res(`/api/mail/messages/${ID}${path}`);
+      expect([path, r.status, await r.json()]).toEqual([path, 404, { error: 'Message not found' }]);
+    }
+    expect((await res(`/api/accounts/${ID}/folders`)).status).toBe(404);
+    expect((await res(`/api/mail/messages/${ID}`, 'DELETE')).status).toBe(404);
+    expect((await res(`/api/mail/messages/${ID}/read`, 'PATCH', { read: true })).status).toBe(404);
+    expect((await res('/api/mail/mark-all-read', 'POST', { accountId: ID })).status).toBe(404);
+    expect((await res('/api/mail/folders/empty', 'POST', { accountId: ID, path: 'Trash' })).status).toBe(404);
+    expect((await res('/api/mail/sync', 'POST', { accountId: ID })).status).toBe(404);
+    expect(await (await res('/api/mail/messages/bulk-delete', 'POST', { ids: [ID, ID] })).json()).toEqual({
+      ok: true,
+      deleted: [],
+      failed: [{ id: ID, reason: 'not_found' }],
+    });
+    expect(
+      await (await res('/api/mail/messages/bulk-read', 'POST', { ids: [ID], read: true })).json(),
+    ).toEqual({
+      ok: true,
+      updated: [],
+    });
+  });
+
+  it('answers bad input with the old error messages', async () => {
+    const { app, cookie } = await setup();
+    const send = async (method: string, path: string, body?: unknown) => {
+      const r = await app.request(path, {
+        method,
+        headers: { cookie, ...XRW, 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      expect(r.status).toBe(400);
+      return ((await r.json()) as { error: string }).error;
+    };
+    expect(await send('GET', '/api/mail/messages?sort=size')).toBe('Invalid sort');
+    expect(await send('GET', '/api/mail/messages?dir=up')).toBe('Invalid sort direction');
+    expect(await send('GET', '/api/mail/messages?folder=a%01b')).toBe('Invalid folder name');
+    expect(await send('GET', '/api/mail/messages/nope')).toBe('Invalid message ID');
+    expect(await send('GET', '/api/mail/messages/nope/body')).toBe('Invalid message id');
+    expect(await send('GET', '/api/mail/thread')).toBe('threadId required');
+    expect(await send('GET', '/api/mail/resolve-message')).toBe('Missing ref');
+    expect(await send('GET', '/api/mail/resolve-message?ref=x&accountId=1')).toBe('Invalid accountId');
+    expect(await send('GET', '/api/mail/category-counts?accountId=1')).toBe('Invalid account id');
+    expect(await send('GET', `/api/search?q=${'x'.repeat(501)}`)).toBe('Search query too long');
+    expect(await send('GET', `/api/search/contacts?q=${'x'.repeat(101)}`)).toBe('Query too long');
+    expect(await send('POST', '/api/mail/messages/bulk-read', {})).toBe('ids array required');
+    expect(await send('POST', '/api/mail/messages/bulk-read', { ids: Array(501).fill(ID), read: true })).toBe(
+      'Too many ids — maximum 500 per request',
+    );
+    expect(await send('POST', '/api/mail/messages/bulk-read', { ids: ['x'], read: true })).toBe(
+      'Invalid message IDs',
+    );
+    expect(await send('POST', '/api/mail/messages/bulk-read', { ids: [ID], read: 'yes' })).toBe(
+      'read must be a boolean',
+    );
+    expect(await send('POST', '/api/mail/messages/bulk-delete', { ids: ['x'] })).toBe(
+      'Invalid message id format',
+    );
+    expect(await send('POST', '/api/mail/messages/bulk-move', { ids: [ID] })).toBe(
+      'ids array and folder required',
+    );
+    expect(await send('POST', '/api/mail/messages/bulk-move', { ids: [ID], folder: '' })).toBe(
+      'Invalid destination folder',
+    );
+    expect(await send('POST', `/api/mail/messages/${ID}/snooze`, {})).toBe('until is required');
+    expect(await send('POST', `/api/mail/messages/${ID}/snooze`, { until: '2000-01-01T00:00:00Z' })).toBe(
+      'until must be in the future',
+    );
+    expect(await send('PATCH', `/api/mail/messages/${ID}/category`, { category: 'spam' })).toBe(
+      'Invalid category',
+    );
+    expect(await send('POST', '/api/mail/folders/rename', { accountId: ID, oldPath: 'A' })).toBe(
+      'Missing required fields',
+    );
+    expect(await send('POST', '/api/mail/folders/delete', { accountId: ID, path: 'a\u0001' })).toBe(
+      'Invalid folder path',
+    );
+    expect(await send('POST', '/api/mail/sync-folder', {})).toBe('accountId and folder required');
+  });
+
+  it('limits searches to 60 a minute, with Retry-After', async () => {
+    const { app, cookie } = await setup();
+    for (let i = 0; i < 60; i++) await app.request('/api/search?q=x', { headers: { cookie } });
+    const res = await app.request('/api/search/contacts?q=ab', { headers: { cookie } });
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+});

@@ -1,0 +1,187 @@
+// Reads served from Postgres (specs/api/mail-read.md): folders and counts, a thread, one message,
+// resolve, reactions. Lists are in lists.ts, search in search.ts.
+import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
+import { LIST_EXTRA, ROW_COLUMNS } from './lists.ts';
+import { enabledAccounts, IN_TRASH, IS_DRAFT, LIVE_SNOOZE, LOOSE_UUID, unifiedIds } from './store.ts';
+
+/** Counts observed longer ago than this are stale (INBOX). */
+export const STATUS_STALE_MS = 180_000;
+
+const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+/** How old the counts of a non-INBOX folder may be: the STATUS monitor visits 5 folders a minute. */
+export function staleAllowanceMs(path: string, selectableFolders: number): number {
+  if (path === 'INBOX') return STATUS_STALE_MS;
+  return Math.max(STATUS_STALE_MS, Math.ceil((selectableFolders - 1) / 5) * 60_000 * 1.5);
+}
+
+export async function listFolders(db: Database, userId: string, accountId: string, now = Date.now()) {
+  const account = await db
+    .selectFrom('email_accounts')
+    .select('id')
+    .where('id', '=', sql<string>`${accountId}::text::uuid`)
+    .where('user_id', '=', userId)
+    .executeTakeFirst()
+    .catch(() => undefined);
+  if (!account) return null;
+  const rows = await db
+    .selectFrom('folders')
+    .selectAll()
+    .where('account_id', '=', account.id)
+    .orderBy('path')
+    .execute();
+  const selectable = rows.filter((r) => !r.no_select).length;
+  return rows.map((r) => {
+    const known =
+      r.server_counts_at !== null && r.server_total_count !== null && r.server_unread_count !== null;
+    const age = r.server_counts_at ? now - new Date(r.server_counts_at).getTime() : Number.POSITIVE_INFINITY;
+    return {
+      id: r.id,
+      account_id: r.account_id,
+      path: r.path,
+      name: r.name,
+      delimiter: r.delimiter,
+      special_use: r.special_use,
+      no_select: r.no_select,
+      total_count: known ? num(r.server_total_count) : null,
+      unread_count: known ? num(r.server_unread_count) : null,
+      cached_total_count: r.total_count ?? 0,
+      cached_unread_count: r.unread_count ?? 0,
+      counts_known: known,
+      counts_stale: !known || r.status_error !== null || age > staleAllowanceMs(r.path, selectable),
+      server_counts_at: r.server_counts_at,
+      status_attempt_revision: r.status_attempt_revision,
+    };
+  });
+}
+
+export async function unreadCounts(db: Database, userId: string, now = Date.now()) {
+  const rows = await db
+    .selectFrom('email_accounts as a')
+    .leftJoin('folders as f', (j) => j.onRef('f.account_id', '=', 'a.id').on('f.path', '=', 'INBOX'))
+    .select([
+      'a.id as account_id',
+      'a.include_in_unified_inbox',
+      'f.server_unread_count',
+      'f.server_total_count',
+      'f.server_counts_at',
+      'f.server_count_revision',
+      'f.status_attempt_revision',
+      'f.status_error',
+    ])
+    .where('a.user_id', '=', userId)
+    .where('a.enabled', '=', true)
+    .execute();
+  const byAccount: Record<string, number | null> = {};
+  const snapshots: Record<string, unknown> = {};
+  let total = 0;
+  let complete = true;
+  for (const r of rows) {
+    const known = r.server_unread_count !== null && r.server_counts_at !== null;
+    const count = known ? Number(r.server_unread_count) : null;
+    const stale =
+      !known ||
+      r.status_error !== null ||
+      now - new Date(r.server_counts_at as Date).getTime() > STATUS_STALE_MS;
+    byAccount[r.account_id] = count;
+    snapshots[r.account_id] = {
+      totalCount: known ? num(r.server_total_count) : null,
+      revision: r.server_count_revision ?? '0',
+      attemptRevision: r.status_attempt_revision ?? r.server_count_revision ?? '0',
+      observedAt: r.server_counts_at ?? null,
+      stale,
+      known,
+    };
+    if (r.include_in_unified_inbox !== false) {
+      if (count !== null) total += count;
+      if (stale) complete = false;
+    }
+  }
+  const snoozed = await sql<{ n: number }>`
+    SELECT count(*)::int AS n FROM snoozed_messages sm
+    JOIN email_accounts a ON a.id = sm.account_id AND a.user_id = ${userId} AND a.enabled
+    WHERE sm.user_id = ${userId} AND ${LIVE_SNOOZE}`
+    .execute(db)
+    .then((r) => r.rows[0]?.n ?? 0)
+    .catch(() => 0);
+  const scheduled = await sql<{ pending: number; attention: number }>`
+    SELECT count(*) FILTER (WHERE status IN ('scheduled', 'editing', 'sending'))::int AS pending,
+           count(*) FILTER (WHERE status IN ('failed', 'paused', 'uncertain'))::int AS attention
+    FROM scheduled_messages WHERE user_id = ${userId}`
+    .execute(db)
+    .then((r) => ({ pending: r.rows[0]?.pending ?? 0, attention: r.rows[0]?.attention ?? 0 }))
+    .catch(() => ({ pending: 0, attention: 0 }));
+  return { total, byAccount, snapshots, complete, snoozed, scheduled };
+}
+
+/**
+ * Every message of a thread from every folder, oldest first. Copies of one email in one account
+ * collapse to one (INBOX first, else the oldest); copies in two accounts both stay.
+ */
+export async function getThread(db: Database, userId: string, threadId: string, unified: boolean) {
+  const accounts = await enabledAccounts(db, userId);
+  const ids = unified ? unifiedIds(accounts) : accounts.map((a) => a.id);
+  if (ids.length === 0) return [];
+  const { rows } = await sql<Record<string, unknown>>`
+    WITH deduped AS (
+      SELECT DISTINCT ON (m.account_id, coalesce(m.message_id, m.id::text))
+             ${ROW_COLUMNS}, m.thread_id, ${LIST_EXTRA}, m.unsubscribed_at,
+             ${IS_DRAFT} AS is_draft, ${IN_TRASH} AS in_trash
+      FROM messages m JOIN email_accounts a ON a.id = m.account_id
+      WHERE coalesce(m.is_deleted, false) = false AND m.account_id = ANY(${ids}::uuid[]) AND m.thread_key = ${threadId}
+      ORDER BY m.account_id, coalesce(m.message_id, m.id::text), (m.folder <> 'INBOX'), m.date ASC
+    )
+    SELECT * FROM deduped ORDER BY date ASC NULLS LAST, account_id, id`.execute(db);
+  return rows;
+}
+
+const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, m.unsubscribed_at`;
+
+export async function getMessage(db: Database, userId: string, id: string) {
+  const { rows } = await sql<Record<string, unknown>>`
+    SELECT ${DETAIL} FROM messages m JOIN email_accounts a ON a.id = m.account_id
+    WHERE m.id = ${id} AND a.user_id = ${userId} AND coalesce(m.is_deleted, false) = false`.execute(db);
+  return withoutListOnly(rows[0]);
+}
+
+/** The single-message answer has no `is_bulk` nor `reaction_emoji` (column M of the spec table). */
+function withoutListOnly(row: Record<string, unknown> | undefined) {
+  if (!row) return undefined;
+  const { is_bulk: _b, reaction_emoji: _r, ...rest } = row;
+  return rest;
+}
+
+/** By Message-ID first (INBOX copy, then newest), then by row id when `ref` is a UUID. */
+export async function resolveMessage(db: Database, userId: string, ref: string, accountId?: string) {
+  const account = accountId ? sql`AND m.account_id = ${accountId}` : sql``;
+  const byHeader = await sql<Record<string, unknown>>`
+    SELECT ${DETAIL}, m.thread_id FROM messages m JOIN email_accounts a ON a.id = m.account_id
+    WHERE a.user_id = ${userId} AND m.message_id = ${ref} AND coalesce(m.is_deleted, false) = false ${account}
+    ORDER BY (m.folder <> 'INBOX'), m.date DESC NULLS LAST, m.id
+    LIMIT 1`.execute(db);
+  if (byHeader.rows[0]) return withoutListOnly(byHeader.rows[0]);
+  if (!LOOSE_UUID.test(ref)) return undefined;
+  const byId = await sql<Record<string, unknown>>`
+    SELECT ${DETAIL}, m.thread_id FROM messages m JOIN email_accounts a ON a.id = m.account_id
+    WHERE a.user_id = ${userId} AND m.id = ${ref} AND coalesce(m.is_deleted, false) = false ${account}`.execute(
+    db,
+  );
+  return withoutListOnly(byId.rows[0]);
+}
+
+/** Reactions (RFC 9078) to a message in its own account, one per reaction, at most 200. */
+export async function getReactions(db: Database, accountId: string, messageId: string) {
+  const { rows } = await sql<Record<string, unknown>>`
+    SELECT * FROM (
+      SELECT DISTINCT ON (m.message_id)
+             m.id, m.uid, m.folder, m.account_id, m.message_id, m.in_reply_to, m.from_name, m.from_email,
+             m.date, coalesce(m.is_read, false) AS is_read, m.reaction_emoji
+      FROM messages m
+      WHERE m.account_id = ${accountId} AND m.in_reply_to = ${messageId} AND m.reaction_parts IS NOT NULL
+        AND coalesce(m.is_deleted, false) = false AND m.reaction_emoji IS NOT NULL
+      ORDER BY m.message_id, (m.folder <> 'INBOX'), m.date
+    ) r ORDER BY r.date ASC NULLS LAST, r.id
+    LIMIT 200`.execute(db);
+  return rows;
+}

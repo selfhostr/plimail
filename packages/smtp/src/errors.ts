@@ -1,0 +1,89 @@
+// Errors of the outgoing side and the words the user sees for an SMTP failure.
+// Behaviour: specs/api/mail-send.md, "SMTP transport" (error wording) and "The send input".
+
+/** A problem with the message itself, answered with `status` and `message` as they are. */
+export class SendError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = 'SendError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** The SMTP side failed: `publicMessage` is safe to show, `cause` is the nodemailer error. */
+export class DeliveryError extends Error {
+  readonly publicMessage: string;
+  readonly publicCode: string | undefined;
+  constructor(cause: unknown) {
+    super(errorText(cause), { cause });
+    this.name = 'DeliveryError';
+    this.publicMessage = userSmtpMessage(cause);
+    this.publicCode = isSmtpAuthDisabled(cause) ? SMTP_AUTH_DISABLED : undefined;
+  }
+}
+
+export const SMTP_AUTH_DISABLED = 'smtp_auth_disabled';
+
+/** The fields nodemailer puts on an SMTP error. */
+export type SmtpErrorLike = {
+  message?: string;
+  code?: string;
+  responseCode?: number;
+  response?: string;
+  command?: string;
+  cause?: unknown;
+};
+
+const asSmtp = (err: unknown): SmtpErrorLike =>
+  err !== null && typeof err === 'object' ? (err as SmtpErrorLike) : {};
+
+function errorText(err: unknown): string {
+  const e = asSmtp(err);
+  return typeof e.message === 'string' ? e.message : String(err);
+}
+
+/**
+ * Microsoft refuses SMTP AUTH for a mailbox whose SMTP sending is turned off. Signing in again cannot
+ * fix it, so it has words (and a code) of its own. Only the wording is matched: 5.7.139 covers other cases.
+ */
+export function isSmtpAuthDisabled(err: unknown): boolean {
+  const outer = asSmtp(err);
+  const inner = asSmtp(outer.cause ?? err);
+  const text = [inner.response, inner.message, outer.message].filter((s) => typeof s === 'string').join(' ');
+  return /SmtpClientAuthentication is disabled/i.test(text);
+}
+
+const WORDING: Array<[RegExp, string]> = [
+  [
+    /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EHOSTUNREACH/i,
+    'Could not connect to the mail server. Check your SMTP settings.',
+  ],
+  [
+    /535|534|530|invalid.?login|authentication.?fail|bad.*credentials|username.*password|password.*username/i,
+    'Authentication failed. Check your email account credentials.',
+  ],
+  [
+    /simultaneous|concurrent connections|too many (open )?connections|connection limit/i,
+    'The mail server has too many open connections from your network right now. Please try again in a minute.',
+  ],
+  [
+    /throttl|rate.?limit|too many|4\.2\.|4\.7\.94/i,
+    'The mail server is rate limiting sends. Please try again shortly.',
+  ],
+  [/550|5\.[13]\.|reject|blacklist|spam|not.?accept/i, 'Message was rejected by the mail server.'],
+  [/TLS|SSL|certificate|handshake/i, 'Secure connection to the mail server failed. Check your TLS settings.'],
+];
+
+export const SMTP_AUTH_DISABLED_TEXT =
+  'Microsoft has turned off sending from mail apps (SMTP) for this account. You can still send from Outlook on the web. For a work or school account, your admin can turn it back on.';
+
+/** The user-facing sentence for an SMTP failure. The server's own text never reaches the browser. */
+export function userSmtpMessage(err: unknown): string {
+  if (isSmtpAuthDisabled(err)) return SMTP_AUTH_DISABLED_TEXT;
+  const msg = errorText(asSmtp(err).cause ?? err);
+  for (const [re, text] of WORDING) if (re.test(msg)) return text;
+  return 'Failed to send message. Please try again.';
+}

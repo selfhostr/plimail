@@ -197,7 +197,9 @@ the user. A retry with a key whose send finished gets the cached answer (24 h). 
 answer is returned with a fresh `remainingMs`, unless its status is `lost`, in which case the key is
 freed and the request sends anew. A concurrent request with the same key while delivery runs (an
 in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
-the key. When the store behind this cannot be reached, `503`.
+the key. The new backend keeps the keys and the held-send status in process memory (decided in #52:
+one process serves an instance); the old backend's `503` when its Redis store was down cannot happen
+any more. After a crash a held send that was still pending reads `unknown`, not `lost`.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP fields (V1.1)
@@ -256,7 +258,6 @@ answers this same body with **200** and the current `remainingMs`.
 - `500 { error, code? }` SMTP failure, with the user-facing wording of the SMTP transport section;
   `code: "smtp_auth_disabled"` for Microsoft's SMTP AUTH refusal. Also any unexpected error.
 - `502` a forwarded part or message that could not be fetched.
-- `503 Sending is temporarily unavailable. Please try again shortly.` (idempotency store down).
 
 **Side effects**: SMTP delivery; draft deletion; contact learning; Sent APPEND or sync; local Sent
 row; `drafts_changed` when a draft was deleted.
@@ -267,8 +268,8 @@ row; `drafts_changed` when a draft was deleted.
   twice; the second one fails quietly or answers 409. Harmless, keep it.
 - The send does not check that `accountId` is a UUID; a non-UUID must answer 404, not 500.
 - An unknown `aliasId` falls back to the account identity silently (scheduled send refuses it).
-- Old backend uses Redis for idempotency and held-send status; the new backend has no Redis. Decision
-  needed: Postgres table or memory (memory loses `lost` after a crash and answers `unknown`).
+- Old backend uses Redis for idempotency and held-send status; the new backend keeps them in memory
+  (decided in #52): a crash loses `lost` and answers `unknown`.
 
 Source: `backend/src/routes/send.js` l. 28-140; `backend/src/services/outgoingMail.js` l. 213-282,
 287-448, 690-718, 811-971; `frontend/src/components/ComposeModal.jsx` l. 1247-1300, 1376-1520.
@@ -299,7 +300,8 @@ subject `Re: ...`, `In-Reply-To` and `References` of its thread, no signature. T
   reaction is in flight (60 s lock).
 - `422 { error: "Too many reactions", code: "too_many_reactions" }` (20 distinct emojis per message).
 - `422 { error: "Nobody to send the reaction to", code: "no_recipients" }`.
-- `500` SMTP failure as for send; `503` lock store down.
+- `500` SMTP failure as for send; `403`/`502` transport errors as for send. The 60 s lock lives in
+  process memory (the old backend's `503` when Redis was down cannot happen).
 
 Source: `backend/src/routes/send.js` l. 142-219; `outgoingMail.js` l. 635-674, 707-714;
 `backend/src/services/reactions.js` l. 13, 135-170.
@@ -788,7 +790,11 @@ Source: `backend/src/routes/scheduled.js` l. 858-868.
 - **Backoff** after attempt n: 1 min, 5 min, 15 min, 1 h, 3 h; the 6th failure is `failed gave_up`.
 - **Sent**: content and attachments deleted in the same transaction, result kept encrypted
   (`sentFolder`, `messageId`, `sentCopySaved`, `rejected` (refused for good), `deferred` (4xx at RCPT),
-  `lateReason`), purged after 7 days. Cancelled rows purged after their 10 min window.
+  `lateReason`), purged after 7 days. When the message went out but its Sent copy could not be
+  confirmed, `sentCopySaved: false` with `sentCopyReason`: `no_sent_folder` (the account has no Sent
+  folder), `not_in_sent` (recovery did not find it in Sent), `sent_lookup_failed` (the search or the
+  APPEND failed), `account_missing` or `account_disabled` (the account was deleted or turned off
+  before the bookkeeping). Cancelled rows purged after their 10 min window.
 - Failed, paused and uncertain outcomes send a Web Push (title = subject, `url: /?scheduled=<id>`).
 - Shutdown: stops claiming at once and waits for sends in flight (within the 25 s flush).
 
@@ -829,8 +835,9 @@ Source: `backend/src/routes/signatureImages.js` l. 46-54; `signatureImages.js` l
 
 ## Open points
 
-- **No Redis** in the new backend: the send idempotency cache, the held-send status mirror, the
-  reaction lock and the scheduled create rate limit need a home (Postgres or memory).
+- **No Redis** in the new backend (decided in #52): the send idempotency cache, the held-send status
+  and the reaction lock live in process memory; the scheduled create rate limit is counted in Postgres
+  from `scheduled_messages.created_at`.
 - **Engine calls** the send side needs that `MailEngine` does not have today: append that may return
   no uid (no UIDPLUS) plus a SEARCH by Message-ID; fetch one attachment part; fetch a raw message;
   search Drafts by `In-Reply-To`/`References`; store and remove a keyword (`$MDNSent`) with a

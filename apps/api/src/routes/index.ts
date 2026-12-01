@@ -5,6 +5,7 @@ import { registerAccountRoutes } from './accounts.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAuthRoutes } from './auth.ts';
 import { mailRoutes } from './mail.ts';
+import { registerMailSendRoutes } from './mail-send.ts';
 import { registerOidcRoutes } from './oidc.ts';
 import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
@@ -16,6 +17,7 @@ import { registerV11EmptyRoutes } from './v11Empty.ts';
 export const routeModules: RouteModule[] = [
   registerAccountRoutes,
   mailRoutes(),
+  registerMailSendRoutes,
   registerAdminUserRoutes,
   registerAuthRoutes,
   registerOidcRoutes,

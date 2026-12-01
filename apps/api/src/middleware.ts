@@ -63,6 +63,9 @@ export const TOO_LARGE = 'Request too large. Total attachment size must not exce
 /** Paths whose JSON may carry attachments (25 MB once decoded, about 34 MB of base64). */
 const LARGE_BODY = /^\/api\/mail\/(?:send|draft|scheduled)(?:\/|$)/;
 export const LARGE_BODY_BYTES = 35 * MB;
+/** The signature image upload is a raw image body of at most 5 MB (its route answers its own 413). */
+const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
+export const IMAGE_UPLOAD_BYTES = 5 * MB;
 export const DEFAULT_BODY_BYTES = 1 * MB;
 
 /**
@@ -73,12 +76,17 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
   const onError = (c: Context) => c.json({ error: TOO_LARGE }, 413);
   const small = bodyLimit({ maxSize: DEFAULT_BODY_BYTES, onError });
   const large = bodyLimit({ maxSize: LARGE_BODY_BYTES, onError });
+  const image = bodyLimit({
+    maxSize: IMAGE_UPLOAD_BYTES,
+    onError: (c) => c.json({ error: 'The image may be at most 5 MB' }, 413),
+  });
   return async (c, next) => {
     if (!c.req.path.startsWith('/api/')) return next();
     if (LARGE_BODY.test(c.req.path)) {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return large(c, next);
     }
+    if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
     return small(c, next);
   };
 }

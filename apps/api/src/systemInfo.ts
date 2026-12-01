@@ -1,5 +1,6 @@
 // Version and update check of specs/api/system.md. The browser never talks to the release feed: the
 // server asks it at most once per window and keeps the last good answer when a check fails.
+import { readBounded } from './boundedBody.ts';
 
 export type UpdateStatus = {
   current: string;
@@ -66,7 +67,10 @@ export function createSystemInfo(opts: SystemInfoOptions): SystemInfo {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw new Error(`release feed answered ${res.status}`);
-    const data = (await res.json()) as { tag_name?: unknown; html_url?: unknown };
+    const data = JSON.parse((await readBounded(res, 1024 * 1024)).toString('utf8')) as {
+      tag_name?: unknown;
+      html_url?: unknown;
+    };
     const tag = String(data.tag_name ?? '')
       .trim()
       .replace(/^v/i, '');

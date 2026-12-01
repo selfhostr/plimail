@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { defineRoutes, ErrorBody } from '../route.ts';
+import { ErrorBody, OkBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/signatures.md';
 
@@ -38,8 +39,6 @@ export const SignatureAssignment = z.object({
   signatureId: z.string().nullable(),
   signature: z.string().nullable(),
 });
-
-export const SignaturesOkBody = z.object({ ok: z.literal(true) });
 
 export const signaturesRoutes = defineRoutes([
   {
@@ -84,7 +83,7 @@ export const signaturesRoutes = defineRoutes([
     path: '/api/signatures/:id',
     auth: 'session',
     params: SignatureIdParams,
-    responses: { 200: SignaturesOkBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#signaturesdelete`,
   },
 ]);

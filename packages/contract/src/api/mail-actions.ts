@@ -1,6 +1,7 @@
 // Routes under /api/mail that change mail. Behaviour: specs/api/mail-actions.md.
 import { z } from 'zod';
-import { defineRoutes, ErrorBody } from '../route.ts';
+import { ErrorBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/mail-actions.md';
 

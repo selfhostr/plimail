@@ -9,6 +9,7 @@ run at the validation gates (`docs/PLAN.md`).
 | `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                      |
 | `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`) |
 | `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`      |
+| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                               |
 
 ## The old backend (`legacy/`)
 
@@ -174,16 +175,45 @@ recorded up to that point.
 
 - **Fresh backend needed.** The journey registers its own user (the first one, so the admin) and opens
   the lab to it; on a backend that already has a user it stops at the first step.
-- **The lab mailbox** is `u3` by default (`LAB_USER`): `u1` and `u2` belong to `lab:seed` and the lab's
-  tests, `u4` and `u5` to the contract tests. The journey appends its four messages to its INBOX and
-  replies to boss@lab.test through Mailpit, so use a lab you can throw away.
+- **The lab mailbox** (`LAB_USER`, lab #81) is `u6` when recording the old backend and `u7` for the
+  replay of `pnpm diff:g2`: `u1` to `u3` belong to `lab:seed` and the engine's tests, `u4` and `u5` to
+  the contract tests. The journey first empties the folders it uses (INBOX, Archive, Sent, Drafts, Trash,
+  Junk; `LAB_RESET=0` keeps them), so both backends start from the same mailbox; UIDs still go on from
+  the mailbox's history. It then appends its four messages to INBOX and replies to boss@lab.test through
+  Mailpit, so use a lab you can throw away. `legacy.har.json` was recorded on `u6`, from a fresh Dovecot.
+  The four messages carry fixed past INTERNALDATEs (1 to 4 January 2026, 10:00 UTC): the reply quotes
+  the date and time of the message, so a date relative to now would change the recording every run.
 - **TOTP quirks of the old backend**, handled by the journey: a code is refused if the same one was
   accepted already (it waits for the next 30 s step between enabling 2FA and signing in), and the
   pending sign-in must be saved before the code is sent (it pauses 1.5 s).
+- **Recording again.** Start from a fresh Dovecot and a fresh backend each time (`down -v`, and recreate
+  Dovecot): the mailbox history leaks into the UIDNEXT and MODSEQ values of the folder list. If the shared
+  lab's Dovecot has no `u6` (it mounts the `lab/dovecot/users` of the worktree that started it), run a
+  private one from the `lab/dovecot/users` of your worktree, with its own `COMPOSE_PROJECT_NAME` and a host
+  port other than 1143. The backend is given that port, so it is what the recording holds (`imap_port`):
+
+  ```bash
+  # a private Dovecot: the lab's dovecot service, published on another host port (here 21143)
+  COMPOSE_PROJECT_NAME=har LEGACY_HTTP_PORT=23000 LEGACY_CALDAV_PORT=25232 \
+    docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+  BASE_URL=http://localhost:23000 LAB_IMAP_PORT=21143 LAB_BACKEND_IMAP_PORT=21143 \
+    LAB_CALDAV_HOST_URL=http://localhost:25232/u6/lab/ pnpm --filter @plimail/e2e-har record
+  ```
+
+  Replaying on the lab's standard port 1143 then needs the port aliased, as a number as well as a string:
+  add `1143=21143` to `G2_ALIASES`, next to the mailbox alias (`G2_ALIASES=u7=u6,1143=21143`). The
+  recording stays true to what was sent: no port is rewritten in the artifact.
+  Then format the recording as the repository does (`pnpm biome format --write e2e/har/recordings`).
+  The old backend sometimes answers the first requests after the sign-up with 401 (its session is not
+  stored yet): the journey stops there with a message; start a fresh backend and run again.
+- **Reproducibility.** Two recordings made this way hold the same requests and answers, up to what is
+  timing: the order of requests the page sends in parallel, and the counters that follow the pace of the
+  first sync (`unread-counts` snapshots, a `snippet` not yet filled). Diff by route
+  (`pnpm --filter @plimail/e2e-diff compare`), not line by line.
 - **Normalizing** (`src/normalize.ts`, `pnpm --filter @plimail/e2e-har normalize [raw] [out]`) drops
   cookies and all headers but the content type, timings, dates, tokens and secrets (the password, the
-  TOTP secret, PGP key blocks), keeps JSON bodies and frames, and numbers ids by first appearance
-  (`<uuid:3>`). It refuses to write a file that still matches a cookie or the password. The raw HAR
+  TOTP secret, PGP key blocks), the IMAP UIDVALIDITY, requests that were cut short and keep-alive pings,
+  keeps JSON bodies and frames, and numbers ids by first appearance (`<uuid:3>`, also as an object key). It refuses to write a file that still matches a cookie or the password. The raw HAR
   (`har/recordings/raw/`, git-ignored) holds real session cookies: never commit it. Request order can
   differ a little between runs (parallel polling), so diff by route rather than by line.
 - Settings: `BASE_URL`, `E2E_USERNAME`, `E2E_PASSWORD`, `LAB_USER`, `LAB_ADDRESS`, `LAB_IMAP_HOST`,
@@ -206,10 +236,14 @@ explained.
 ```bash
 pnpm lab:up
 COMPOSE_PROJECT_NAME=g2 LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
-# two new backends on fresh databases at the current schema: the journey registers its own first user,
-# the contract run registers contract-admin, and each needs to be the first one
+# two new backends on fresh databases: the journey registers its own first user, the contract run
+# registers contract-admin, and each needs to be the first one. Each backend creates the default
+# `system_settings` rows (`registration_open` and co) itself at startup, so no dump of an old backend is needed.
 NEW_BASE_URL=http://localhost:13101 NEW_CONTRACT_BASE_URL=http://localhost:13102 \
-  LAB_USER=u5 G2_ALIASES=u5=u3 CONTRACT_NEW_MAIL_HOST=127.0.0.1 pnpm diff:g2
+  LAB_BACKEND_IMAP_HOST=127.0.0.1 LAB_BACKEND_SMTP_HOST=127.0.0.1 \
+  LAB_CALDAV_URL=http://localhost:15232/u7/lab/ LAB_CALDAV_HOST_URL=http://localhost:15232/u7/lab/ \
+  G2_ALIASES=u7=u3,127.0.0.1=host.docker.internal,localhost:15232=radicale:5232 \
+  CONTRACT_NEW_SEED=1 CONTRACT_NEW_MAIL_HOST=127.0.0.1 CONTRACT_NEW_CALDAV_URL=http://localhost:15232/ pnpm diff:g2
 ```
 
 How two answers are compared (`diff/src`):
@@ -220,15 +254,21 @@ How two answers are compared (`diff/src`):
   (old only) or `extra-call` (new only). The contract differential pairs by case.
 - **Answers.** A different status is reported alone. Otherwise: content type, then the response body,
   the request body and the query values, structurally: `missing-key`, `extra-key`, `null-vs-absent`,
-  `type`, `length` (array elements are still compared by index, under `path[]`) and `value`. Volatile
+  `type`, `length` (array elements are compared by index, under `path[]`) and `value`. An array of
+  objects that all carry a Message-ID (`message_id`, `messageId`) is paired by it instead: fields are
+  compared message by message, `missing-item` / `extra-item` are the messages one side lacks, and
+  `order` means two common messages come in another order and their dates differ (a permutation of
+  messages with equal dates is not a difference). Volatile
   values are already placeholders (the normalizer); `<uuid:3>` and `<uuid:7>` compare equal, as the two
   sides number them separately.
 - **WebSocket frames** by direction and type (`WS receive sync_complete`), never one by one: a type
   only one side received is a missing or extra call; for the others, the keys and JSON types seen over
   all frames of that type. Counts and values are not compared (they follow timing).
 - **Aliases** rewrite whole words of the new side that differ on purpose: the lab mailbox of the
-  replay (`G2_ALIASES=u5=u3`, set by default from `LAB_USER`), a host seen from Docker or from the host.
-  The contract differential aliases its run ids and `CONTRACT_NEW_MAIL_HOST` / `CONTRACT_NEW_CALDAV_URL`.
+  replay (by default `<LAB_USER>=<the recording's mailbox>`, read from `legacy.har.json`), a host seen
+  from Docker or from the host. They apply to strings only. The contract differential aliases both run
+  ids on both sides (the two runs share u5 and Radicale) and `CONTRACT_NEW_MAIL_HOST` /
+  `CONTRACT_NEW_CALDAV_URL`.
 
 **Explained differences** (`diff/explained.ts`): one commented rule per known and wanted difference
 (V1.1-empty routes, `category`/`pgp` null in V1, a 400 where the old backend answered 500...), matched
@@ -242,7 +282,8 @@ rules that matched nothing (remove them once the gate is green).
 | `NEW_CONTRACT_BASE_URL` | `NEW_BASE_URL`           | new backend for the contract differential                        |
 | `LEGACY_BASE_URL`       | `http://localhost:13000` | old backend for the contract differential                        |
 | `G2_STEPS`              | `replay,har,contract`    | a subset, e.g. `har` to compare an existing `new.har.json` again |
-| `G2_ALIASES`            | `<LAB_USER>=u3`          | `from=to,...`, rewritten in the new recording before comparing   |
+| `LAB_USER`              | `u7`                     | lab mailbox of the replay                                        |
+| `G2_ALIASES`            | `<LAB_USER>=<recorded>`  | `from=to,...`, rewritten in the new recording before comparing   |
 | `G2_OUT`                | `e2e/diff/out`           | reports                                                          |
 
 The journey's `LAB_*` settings and the contract run's `CONTRACT_*` settings apply. For the contract
@@ -258,3 +299,52 @@ not compared. Two recordings at hand: `pnpm --filter @plimail/e2e-diff compare <
 `scripts/shadow-compare.ts` (G3) is the database side of the same question on real accounts: it
 compares UID sets and flags of two databases that share account ids, which the throwaway G2 stacks do
 not (each backend creates its own accounts), so G2 does not run it.
+
+## Render differential (`diff/src/render.ts`, #25)
+
+`pnpm diff:render` checks what the reader sees: the same corpus goes to two lab mailboxes, the old
+backend reads one and the new backend the other, and both are read through the API, then compared
+message by message (paired by Message-ID) and field by field. Exit 0 when every difference is
+explained, 1 when one is not or a message was not listed, 2 when it could not run.
+
+```bash
+pnpm lab:up
+COMPOSE_PROJECT_NAME=render LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+# the new backend on the host, on a fresh database at the current schema, with ALLOW_PRIVATE_IMAP_HOSTS=true
+RENDER_NEW_URL=http://localhost:13101 pnpm diff:render
+```
+
+- **Corpus** (`src/render/corpus.ts`): every `.eml` of `lab/fixtures`, a 5 MB attachment, and the hard
+  cases, built in code with fixed bytes: ISO-2022-JP, KOI8-R, GBK labelled gb2312, Shift_JIS, Big5,
+  EUC-KR, ISO-8859-2 in QP, raw 8-bit without a charset or a Content-Type, a mislabelled us-ascii part,
+  an unknown charset, a charset only in `<meta>`, raw UTF-8 headers, BOM and NUL, broken encoded
+  words, hostile HTML, a newsletter with tracking pixels, dark mode and light-only CSS, cid images
+  (case, percent-encoding, missing, SVG, Content-Location, unreferenced, 300 KiB), attachment names
+  (RFC 2231, none), message/rfc822, Sender, S/MIME and PGP (signed, encrypted, inline), 2 MB of HTML,
+  and odd dates.
+- **Run.** Empties INBOX of both mailboxes and appends the corpus (`RENDER_SEED=0` skips that), signs
+  in (or registers the first user), opens the lab in the admin settings, adds the mailbox, waits until
+  every Message-ID is listed, then reads, for each message: its list row, `mail.getBody` (images
+  blocked, then `remoteImages=1`), `mail.getMessage`, and the list row again (opening may rewrite the
+  snippet). Use fresh backends: rows of an earlier run share the Message-IDs.
+- **Comparison.** The HTML is compared by what the reader gets (`src/render/html.ts`): visible text,
+  element counts, attribute names, links, images (proxy URLs decoded, `data:` URIs as type, size and
+  hash), CSS `url()`s and anything that could run. Texts are compared without line-end or trailing
+  blank noise; UUIDs become `<uuid>`, ISO dates one form, the account fields (`id`, `account_*`) are
+  dropped, and the new side's mailbox name is aliased to the old one's.
+- **Allowlist.** `renderExplained` in `diff/explained.ts`, plus the G2 rules (V1.1 `pgp`, `category`).
+- **Output** in `RENDER_OUT` (`e2e/diff/out/render`): `render.md`, and `legacy.json` / `new.json` with
+  every raw answer, to look at the HTML itself.
+
+| Variable                                              | Default                                  |                                                               |
+| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
+| `RENDER_LEGACY_URL`                                   | `http://localhost:13000`                 | old backend                                                   |
+| `RENDER_NEW_URL`                                      |                                          | new backend (required)                                        |
+| `RENDER_LEGACY_MAILBOX` / `RENDER_NEW_MAILBOX`        | `u6` / `u7`                              | lab mailboxes (#81), password `RENDER_MAIL_PASSWORD` (`test`) |
+| `RENDER_IMAP_HOST` / `RENDER_IMAP_PORT`               | `127.0.0.1` / `1143`                     | Dovecot as this script reaches it (seeding)                   |
+| `RENDER_LEGACY_MAIL_HOST` / `RENDER_LEGACY_IMAP_PORT` | `host.docker.internal` / `1143`          | Dovecot as the old backend reaches it                         |
+| `RENDER_NEW_MAIL_HOST` / `RENDER_NEW_IMAP_PORT`       | `127.0.0.1` / `1143`                     | Dovecot as the new backend reaches it                         |
+| `RENDER_ADMIN_USER` / `RENDER_ADMIN_PASSWORD`         | `render-admin` / `render-admin-password` |                                                               |
+| `RENDER_SEED`                                         | `1`                                      | `0`: do not touch the mailboxes                               |
+| `RENDER_SYNC_TIMEOUT_MS`                              | `180000`                                 | wait for every Message-ID to be listed                        |
+| `RENDER_OUT`                                          | `e2e/diff/out/render`                    | reports                                                       |

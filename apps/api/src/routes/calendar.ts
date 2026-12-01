@@ -118,8 +118,9 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     } catch {
       return false;
     }
-    const host = target.hostname.toLowerCase();
-    if ([mail.imap_host, mail.smtp_host].some((h) => h && h.toLowerCase() === host)) return true;
+    const norm = (h: string) => h.trim().toLowerCase().replace(/\.+$/, '');
+    const host = norm(target.hostname);
+    if ([mail.imap_host, mail.smtp_host].some((h) => h && norm(h) === host)) return true;
     const found = await services.caldavUrlFor?.(mail.email_address, { allowPrivate }).catch(() => null);
     if (!found) return false;
     try {

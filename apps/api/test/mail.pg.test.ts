@@ -3,21 +3,23 @@
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
 import type { WsServerEvent } from '@plimail/contract';
-import { createDb, createLogger } from '@plimail/core';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
+import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
 
-const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const url = testDatabaseUrl();
+// Top-level await: the database is needed while the suites are being declared. Skipped without a server.
+const testDb: TestDb = url ? await createTestDb() : ({} as TestDb);
 const XRW = { 'X-Requested-With': 'Plimail' };
 const enc = (s: string) => new TextEncoder().encode(s);
 
 type Row = Record<string, unknown>;
 
 describe.skipIf(!url)('mail routes (postgres)', () => {
-  const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, createLogger({ logLevel: 'silent' }));
+  const { db, pool, close } = testDb;
   let deps: TestDeps;
   let runtime: MailRuntime;
   let net: FakeNet;
@@ -135,7 +137,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   });
 
   afterAll(async () => {
-    await db.destroy();
+    await close();
   });
 
   // ── Reads ──
@@ -143,9 +145,10 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   describe('reads', () => {
     it('lists folders with the observed counts, the cache and the staleness', async () => {
       await q(
-        `UPDATE folders SET server_total_count = 12, server_unread_count = 3, server_counts_at = now(),
+        `UPDATE folders SET server_total_count = 12, server_unread_count = 3, server_counts_at = $2,
          status_attempt_revision = 7 WHERE account_id = $1 AND path = 'INBOX'`,
-        [acc],
+        // From the test's clock, like the code under test: the database server's clock may differ.
+        [acc, new Date()],
       );
       const { status, data } = await get(`/api/accounts/${acc}/folders`);
       expect(status).toBe(200);
@@ -170,18 +173,19 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
       expect(list.find((f) => f.path === 'Trash')).toMatchObject({ total_count: null, counts_stale: true });
       const other = await account('Other');
-      await q(
-        'UPDATE email_accounts SET user_id = (SELECT id FROM users WHERE id <> $1 LIMIT 1) WHERE id = $2',
-        [userId, other],
+      const [stranger] = await q(
+        `INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`,
+        [`mail-other-${Date.now()}`],
       );
+      await q('UPDATE email_accounts SET user_id = $1 WHERE id = $2', [stranger?.id, other]);
       expect((await get(`/api/accounts/${other}/folders`)).status).toBe(404);
     });
 
     it('serves unread counts from the server observation, with snoozed and scheduled badges', async () => {
       await q(
-        `UPDATE folders SET server_total_count = 40, server_unread_count = 5, server_counts_at = now() - interval '10 minutes',
+        `UPDATE folders SET server_total_count = 40, server_unread_count = 5, server_counts_at = $2,
          server_count_revision = 9 WHERE account_id = $1 AND path = 'INBOX'`,
-        [acc],
+        [acc, new Date(Date.now() - 600_000)],
       );
       const hidden = await account('Hidden', { include_in_unified_inbox: false });
       const { data } = await get('/api/mail/unread-counts');
@@ -378,6 +382,74 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(shown.data.remoteImagesProxied).toBe(true);
     });
 
+    it('serves the body the engine stored during the fetch, so the first open matches the next ones', async () => {
+      const m = await msg('INBOX');
+      fakeAt('INBOX', m.uid, acc).body = {
+        html: '<p>Signed</p>',
+        text: 'Signed',
+        attachments: [
+          { partId: '2', filename: 'smime.p7s', contentType: 'application/pkcs7-signature', size: 9 },
+        ],
+      };
+      // The real engine stores the body it fetches, with the attachment list as the old backend wrote it.
+      const engineStored = [
+        {
+          part: '2',
+          filename: 'smime.p7s',
+          type: 'application/pkcs7-signature',
+          encoding: 'base64',
+          size: 9,
+          disposition: 'attachment',
+        },
+      ];
+      const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+      deps.engine.fetchBody = async (ref) => {
+        const body = await fetchBody(ref);
+        await q('UPDATE messages SET body_html = $2, body_text = $3, attachments = $4 WHERE id = $1', [
+          m.id,
+          '<p>Signed</p>',
+          'Signed',
+          JSON.stringify(engineStored),
+        ]);
+        return body;
+      };
+      const first = await get(`/api/mail/messages/${m.id}/body`);
+      const second = await get(`/api/mail/messages/${m.id}/body`);
+      expect(first.data.attachments).toEqual(engineStored);
+      expect(first.data).toEqual(second.data);
+    });
+
+    it('also when the stored body is only attachments (an S/MIME encrypted message)', async () => {
+      const m = await msg('INBOX');
+      fakeAt('INBOX', m.uid, acc).body = {
+        html: null,
+        text: null,
+        attachments: [{ partId: '1', filename: 'smime.p7m', contentType: 'application/pkcs7-mime', size: 9 }],
+      };
+      const engineStored = [
+        {
+          part: '1',
+          filename: 'smime.p7m',
+          type: 'application/pkcs7-mime',
+          encoding: 'base64',
+          size: 9,
+          disposition: 'attachment',
+        },
+      ];
+      const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+      deps.engine.fetchBody = async (ref) => {
+        const body = await fetchBody(ref);
+        await q('UPDATE messages SET attachments = $2 WHERE id = $1', [m.id, JSON.stringify(engineStored)]);
+        return body;
+      };
+      const first = await get(`/api/mail/messages/${m.id}/body`);
+      expect(first.data.attachments).toEqual(engineStored);
+      // A stored body of attachments only is a stored body: served as is, never fetched (and stored) again.
+      const second = await get(`/api/mail/messages/${m.id}/body`);
+      expect(second.data).toEqual(first.data);
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchBody').length).toBe(1);
+    });
+
     it('answers 504 when the body fetch fails with a timeout and 500 with the raw error otherwise', async () => {
       const m = await msg('INBOX');
       deps.engine.failNext('fetchBody', new Error('Connection reset'));
@@ -508,6 +580,17 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
           .find((x) => x.uid === a.uid)
           ?.flags.has('\\Seen'),
       ).toBe(true);
+    });
+
+    it('read and star of one message broadcast message_flags with its account, only on a change', async () => {
+      const a = await msg('INBOX');
+      await call('PATCH', `/api/mail/messages/${a.id}/read`, { read: true });
+      await call('PATCH', `/api/mail/messages/${a.id}/read`, { read: true });
+      await call('PATCH', `/api/mail/messages/${a.id}/star`, { starred: true });
+      expect(events).toEqual([
+        { type: 'message_flags', accountId: acc, changes: [{ id: a.id, is_read: true }] },
+        { type: 'message_flags', accountId: acc, changes: [{ id: a.id, is_starred: true }] },
+      ]);
     });
 
     it('I8: a failed STORE keeps the local change and still answers 200', async () => {

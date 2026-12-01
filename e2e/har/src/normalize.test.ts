@@ -66,6 +66,68 @@ describe('normalizeHar', () => {
     expect(text).not.toContain('hunter2');
   });
 
+  it('blanks a base64url token whatever its first or last character', () => {
+    const body = JSON.stringify({ a: `-${'x'.repeat(42)}`, b: `${'y'.repeat(42)}_`, c: 'a-short-one' });
+    const out = JSON.stringify(
+      normalizeHar({
+        log: {
+          entries: [
+            entry({
+              response: { status: 200, content: { mimeType: 'application/json', text: body } },
+            }),
+          ],
+        },
+      }),
+    );
+    expect(out.match(/<token>/g)).toHaveLength(2);
+    expect(out).not.toMatch(/xxxx|yyyy/);
+    expect(out).toContain('a-short-one');
+  });
+
+  it('blanks the IMAP UIDVALIDITY, which the server picks at creation', () => {
+    const text = JSON.stringify({ uid_validity: '1796146613', uidValidity: 1796146613, uid: '4' });
+    const out = JSON.stringify(
+      normalizeHar({
+        log: {
+          entries: [entry({ response: { status: 200, content: { mimeType: 'application/json', text } } })],
+        },
+      }),
+    );
+    expect(out).not.toContain('1796146613');
+    expect(out).toContain('"uid":"4"');
+  });
+
+  it('numbers a uuid used as an object key like one used as a value', () => {
+    const id = '6b5e1892-3bff-4c4f-8e13-e23df7990001';
+    const text = JSON.stringify({ byAccount: { [id]: 1 }, id });
+    const out = JSON.stringify(
+      normalizeHar({
+        log: {
+          entries: [entry({ response: { status: 200, content: { mimeType: 'application/json', text } } })],
+        },
+      }),
+    );
+    expect(out).not.toContain(id);
+    expect(out).toContain('"byAccount":{"<uuid:1>":1}');
+  });
+
+  it('drops a request that was cut short and the keep-alive frames', () => {
+    const cut = entry({ response: { status: -1, content: { mimeType: 'x', text: '' } } });
+    const ws = entry({
+      request: { method: 'GET', url: 'ws://localhost:13000/ws' },
+      response: { status: 101 },
+      _webSocketMessages: [
+        { type: 'send', opcode: 1, data: '{"type":"ping"}' },
+        { type: 'receive', opcode: 1, data: '{"type":"pong"}' },
+        { type: 'receive', opcode: 1, data: '{"type":"connected"}' },
+      ],
+    });
+    const out = JSON.stringify(normalizeHar({ log: { entries: [cut, ws] } }, { dropAborted: true }));
+    expect(out).not.toContain('/api/x');
+    expect(out).not.toMatch(/ping|pong/);
+    expect(out).toContain('"type":"connected"');
+  });
+
   it('keeps WebSocket frames as normalized JSON', () => {
     const ws = {
       request: { method: 'GET', url: 'ws://localhost:13000/ws' },

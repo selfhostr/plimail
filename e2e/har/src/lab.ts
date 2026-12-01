@@ -16,16 +16,38 @@ export const SEED = [
   },
 ];
 
-/** Put the journey's four messages in the lab INBOX. */
+/**
+ * The folders the journey reads or fills, emptied before each run so that both backends start from the
+ * same mailbox: what an earlier run (or the render differential, which shares u6/u7) left would change
+ * the lists and the search results.
+ */
+export const RESET_FOLDERS = ['INBOX', 'Archive', 'Sent', 'Drafts', 'Trash', 'Junk'];
+
+/** Empty the journey's folders (unless `LAB_RESET=0`), then put its four messages in the lab INBOX. */
 export async function seedMailbox(): Promise<void> {
+  // The backends date a message by its INTERNALDATE, and replace one in the future by the time they see
+  // it: one fixed past date per message (in SEED order), or the four tie and the list order changes from
+  // run to run. Fixed, not relative to now: the reply quotes the date and time of the message, so a moving
+  // date makes two recordings differ.
+  const dates = SEED.map((_, i) => new Date(Date.UTC(2026, 0, 1 + i, 10, 0, 0)));
   await appendMessages({
     ...config.imapSeed,
+    empty: config.resetMailbox ? RESET_FOLDERS : [],
     messages: SEED.map(
       (m, i) =>
         `From: ${m.from}\nTo: ${config.mail.address}\nSubject: ${m.subject}\nMessage-ID: <har-${i}@lab.test>\n` +
-        `Date: Mon, 0${i + 1} Dec 2026 10:00:00 +0000\nContent-Type: text/plain; charset=utf-8\n\n${m.body}\n`,
+        `Date: ${dates[i]?.toUTCString().replace('GMT', '+0000')}\nContent-Type: text/plain; charset=utf-8\n\n${m.body}\n`,
     ),
+    internalDates: dates.map(imapDate),
   });
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** IMAP date-time (RFC 3501), in UTC: `01-Dec-2026 10:00:00 +0000`. */
+export function imapDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getUTCDate())}-${MONTHS[d.getUTCMonth()]}-${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} +0000`;
 }
 
 /** Create the CalDAV calendar the event is written to (the lab has no CalDAV server: e2e/legacy runs Radicale). */

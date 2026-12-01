@@ -152,8 +152,8 @@ export async function writeLegacy(
       name: account.name,
       sender_name: account.senderName,
       email_address: mailAddress,
-      imap_host: cfg.mailHost,
-      imap_port: cfg.imapPort,
+      imap_host: cfg.imapServer.host,
+      imap_port: cfg.imapServer.port,
       smtp_host: cfg.mailHost,
       smtp_port: cfg.smtpPort,
       smtp_tls: 'none',
@@ -280,7 +280,7 @@ export async function writeLegacy(
   const cal = expectOk(
     'calendar account',
     await http.post('/api/calendar/accounts', {
-      serverUrl: `http://${cfg.mailHost}:${cfg.caldavPort}/`,
+      serverUrl: `http://${cfg.caldavServer.host}:${cfg.caldavServer.port}/`,
       username: mailAddress,
       password: cfg.mailPassword,
       name: calName,

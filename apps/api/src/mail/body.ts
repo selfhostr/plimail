@@ -472,19 +472,27 @@ export function truncateName(name: string, max: number): string {
   return name.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
 
+/** Device names Windows refuses as a file name, with or without an extension (`CON.txt`). */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
 /**
- * A file name safe to show and to put in a ZIP: no path separator, control character or bidi control
- * (which could fake the extension), Unicode kept, at most 255 units.
+ * A file name safe to show and to put in a ZIP: no path separator, colon, control character or bidi control
+ * (which could fake the extension), not `.` or `..`, no Windows device name (`CON.txt` becomes `CON_.txt`),
+ * Unicode kept, at most 255 units.
  */
 export function safeFilename(name: string): string {
   const cleaned = name
     // Lone surrogates (a name already cut in half elsewhere) become U+FFFD, as String#toWellFormed does.
     .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd')
-    .replace(/[/\\]/g, '_')
+    .replace(/[/\\:]/g, '_')
     // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
     .replace(/[\x00-\x1f\x7f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim();
-  return truncateName(cleaned, 255).trim() || 'attachment';
+  const out = truncateName(cleaned, 255).trim();
+  if (!out || /^\.+$/.test(out)) return 'attachment';
+  const dot = out.indexOf('.');
+  const stem = dot < 0 ? out : out.slice(0, dot);
+  return WINDOWS_RESERVED.test(stem.trimEnd()) ? `${stem}_${out.slice(stem.length)}` : out;
 }
 
 /** `attachment; filename="<ascii>"; filename*=UTF-8''<RFC 5987 encoded>`, with a cleaned name. */

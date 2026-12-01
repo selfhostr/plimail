@@ -179,6 +179,8 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
 }
 
 function registerReads(api: Api, ctx: MailContext) {
+  /** Users with a ZIP being built (in memory, per process). */
+  const zipsInProgress = new Set<string>();
   const { db } = ctx;
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
@@ -496,8 +498,14 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       const fitting = all.filter((a) => a.size <= MAX_ATTACHMENT_BYTES);
       if (fitting.length === 0) return fail(c, 413, 'All attachments exceed the 50 MB per-file limit.');
+      // One ZIP at a time per user: it is built in memory, so parallel requests multiply the peak.
+      const userId = c.get('userId');
+      if (zipsInProgress.has(userId))
+        return fail(c, 429, 'A ZIP is already being prepared, try again shortly');
+      zipsInProgress.add(userId);
       try {
         const files: Array<{ filename: string; content: Uint8Array }> = [];
+        let read = 0;
         for (const att of fitting) {
           const part = await withTimeout(
             ctx.ops.fetchPart(refOf(row), att.part),
@@ -507,6 +515,11 @@ function registerReads(api: Api, ctx: MailContext) {
             return null;
           });
           if (part && part.content.byteLength <= MAX_ATTACHMENT_BYTES) {
+            // The declared sizes can lie: the total counts the bytes really read.
+            read += part.content.byteLength;
+            if (read > MAX_ZIP_BYTES) {
+              return fail(c, 413, 'Total attachment size exceeds the 150 MB ZIP limit.');
+            }
             files.push({ filename: att.filename, content: part.content });
           }
         }
@@ -520,6 +533,8 @@ function registerReads(api: Api, ctx: MailContext) {
           return fail(c, 404, 'Could not fetch attachments');
         ctx.log.warn({ err }, 'zip failed');
         return fail(c, 500, 'Failed to create ZIP');
+      } finally {
+        zipsInProgress.delete(userId);
       }
     },
     { onInvalid: fixed('Invalid message id') },

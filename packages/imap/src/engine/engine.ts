@@ -56,7 +56,7 @@ import {
 import type { ConnectionManager } from '../conn/manager.ts';
 import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
 import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
-import type { ConnEvent, CredentialsProvider, TickHandler } from '../conn/types.ts';
+import type { ConnEvent, ConnState, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { COUNT_REFRESH_EVENTS, type WsEvent, ws } from '../events/index.ts';
 import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.ts';
 import {
@@ -81,8 +81,16 @@ import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
 
-/** The contract's health, plus what the INBOX staleness probe (rule 37) last saw. */
-export type EngineHealth = AccountHealth & { staleness: StalenessHealth };
+/**
+ * The contract's health, plus what the INBOX staleness probe (rule 37) last saw and the connection
+ * layer's verdict: `state`, the broken invariant in words (`problem`), and the age of the last good sync.
+ */
+export type EngineHealth = AccountHealth & {
+  staleness: StalenessHealth;
+  state: ConnState;
+  problem: string | null;
+  lastSyncAgeMs: number;
+};
 
 /** A setFlags with refused refs: their UID may name another message, so they were never touched. */
 export class FlagsRefusedError extends MessageMismatchError {
@@ -399,9 +407,19 @@ export class ImapMailEngine implements MailEngine {
     const h = this.conn.health(accountId);
     return {
       staleness: this.staleness.health(accountId),
+      state: h.state,
+      problem: h.problem,
+      lastSyncAgeMs: h.lastSyncAgeMs,
       connected: h.connected,
       idling: h.idling,
-      mode: !h.connected ? null : h.mode === 'poll-only' ? 'poll' : h.mode === 'persistent' ? 'idle' : null,
+      // `idle` promises IDLE: a persistent connection to a server without it is polled at the interval
+      mode: !h.connected
+        ? null
+        : h.mode === 'poll-only' || (h.mode === 'persistent' && !h.idleExpected)
+          ? 'poll'
+          : h.mode === 'persistent'
+            ? 'idle'
+            : null,
       lastSyncAt: h.lastSyncAt,
       lastError: h.lastError,
       cooldownUntil: h.cooldownUntil,

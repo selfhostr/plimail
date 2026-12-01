@@ -2,34 +2,81 @@ import { describe, expect, it } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { registerSystemRoutes } from './system.ts';
 
-function build() {
+const TOKEN = 'monitor-token-0123456789';
+
+function build(healthToken?: string) {
   const deps = createTestDeps();
+  if (healthToken) deps.system.healthToken = healthToken;
   const { app } = createTestApp(deps, { routes: [registerSystemRoutes] });
   return { app, deps };
 }
 
+async function twoAccounts(deps: ReturnType<typeof build>['deps']) {
+  deps.accounts.ids.push('acc-1', 'acc-2');
+  await deps.engine.start('acc-1');
+  await deps.engine.start('acc-2');
+  deps.engine.fail('acc-2', 'AUTHENTICATIONFAILED imap.internal.lan');
+}
+
 describe('system routes', () => {
-  it('answers health without a session, ok with no account', async () => {
+  it('answers health without a session, ok with no account, only status', async () => {
     const { app } = build();
     const res = await app.request('/api/health?_=1');
     expect(res.status).toBe(200);
-    expect(await jsonOf(res)).toEqual({ status: 'ok', accounts: [] });
+    expect(await jsonOf(res)).toEqual({ status: 'ok' });
   });
 
-  it('reports each enabled account and turns degraded when one fails (INV-12)', async () => {
+  it('shows no per-account field without a session, yet reports degraded (INV-12)', async () => {
     const { app, deps } = build();
-    deps.accounts.ids.push('acc-1', 'acc-2');
-    await deps.engine.start('acc-1');
-    await deps.engine.start('acc-2');
-    const ok = await jsonOf(await app.request('/api/health'));
-    expect(ok.status).toBe('ok');
-    expect(ok.accounts.map((a: { accountId: string }) => a.accountId)).toEqual(['acc-1', 'acc-2']);
-    expect(ok.accounts[0]).toMatchObject({ connected: true, idling: true });
-    deps.engine.fail('acc-2', 'AUTHENTICATIONFAILED');
-    const bad = await jsonOf(await app.request('/api/health'));
-    expect(bad.status).toBe('degraded');
-    expect(bad.accounts[1].problem).toContain('AUTHENTICATIONFAILED');
-    expect(bad.accounts[0].problem).toBeUndefined();
+    await twoAccounts(deps);
+    const res = await app.request('/api/health');
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toEqual({ status: 'degraded' });
+  });
+
+  it('gives an admin the per-account detail', async () => {
+    const { app, deps } = build();
+    deps.users.add('admin', true);
+    await twoAccounts(deps);
+    const cookie = await loginCookie(deps, { userId: 'admin' });
+    const body = await jsonOf(await app.request('/api/health', { headers: { cookie } }));
+    expect(body.status).toBe('degraded');
+    expect(body.accounts.map((a: { accountId: string }) => a.accountId)).toEqual(['acc-1', 'acc-2']);
+    expect(body.accounts[0]).toMatchObject({ connected: true, idling: true });
+    expect(body.accounts[1].problem).toContain('AUTHENTICATIONFAILED');
+    expect(body.accounts[0].problem).toBeUndefined();
+  });
+
+  it('withholds the detail from a non-admin user and from a locked admin', async () => {
+    const { app, deps } = build();
+    deps.users.add('u1');
+    deps.users.add('admin', true);
+    await twoAccounts(deps);
+    const user = await loginCookie(deps, { userId: 'u1' });
+    const locked = await loginCookie(deps, { userId: 'admin', locked: true });
+    for (const cookie of [user, locked]) {
+      expect(await jsonOf(await app.request('/api/health', { headers: { cookie } }))).toEqual({
+        status: 'degraded',
+      });
+    }
+  });
+
+  it('gives the detail to a request with the monitoring token, not to a wrong or absent one', async () => {
+    const { app, deps } = build(TOKEN);
+    await twoAccounts(deps);
+    const get = (authorization?: string) =>
+      app.request('/api/health', authorization ? { headers: { authorization } } : {});
+    expect((await jsonOf(await get(`Bearer ${TOKEN}`))).accounts).toHaveLength(2);
+    expect(await jsonOf(await get('Bearer wrong'))).toEqual({ status: 'degraded' });
+    expect(await jsonOf(await get(TOKEN))).toEqual({ status: 'degraded' });
+    expect(await jsonOf(await get())).toEqual({ status: 'degraded' });
+  });
+
+  it('ignores a bearer token when none is configured', async () => {
+    const { app, deps } = build();
+    await twoAccounts(deps);
+    const res = await app.request('/api/health', { headers: { authorization: 'Bearer ' } });
+    expect(await jsonOf(res)).toEqual({ status: 'degraded' });
   });
 
   it('is degraded for an enabled account the engine never started', async () => {

@@ -117,6 +117,10 @@ without allowing it to change anything. Each safeguard is independent; set all t
 Notes:
 
 - `IMAP_READ_ONLY` fails open while the other two fail closed: write `1` and nothing else.
+- `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
+  answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
+- Each of `SMTP_DISABLED` and `CALDAV_READ_ONLY` that is on logs one warn line at boot
+  (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`), exported for `deploy/shadow` to match.
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.

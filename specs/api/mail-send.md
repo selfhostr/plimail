@@ -1,0 +1,839 @@
+# Mail: compose and send
+
+Routes that build, send, hold, schedule and save outgoing mail, answer read receipts, and serve the
+images a signature carries. Behaviour extracted from the old backend (`backend/src/routes/send.js`,
+`draft.js`, `scheduled.js`, `readReceipts.js`, `signatureImages.js` and the services they call).
+Paths below are absolute; the old backend mounts these routers on `/api/mail` and
+`/api/signature-images` (`backend/src/index.js` l. 184-187 and 207).
+
+Every route here needs a session. Without one the auth middleware answers `401 { "error": ... }`
+before the handler runs (shared behaviour, see the auth spec). Every error body is `{ "error": string }`,
+sometimes with extra fields listed per route. The frontend (`frontend/src/utils/api.js` l. 25-77)
+turns any non-2xx answer into an `Error` carrying `status`, and, when they are strings, `code`,
+`serverNow` and `status` (renamed `state`). Those extra fields are therefore part of the contract.
+
+## Shared behaviour
+
+### Body size limits
+
+The JSON parser accepts up to **35 MB** on `/api/mail/send`, `/api/mail/draft` and
+`/api/mail/scheduled*` (attachments travel base64 inside JSON), and 1 MB everywhere else. There is
+no multipart upload: files go as base64 strings in the JSON body. A body over the limit is a 413 from
+the parser. The signature image upload is the only raw-body route (5 MB, `image/*`).
+Source: `backend/src/middleware/bodyParsers.js` l. 19-31.
+
+### The send input (shared by send, scheduled create and scheduled update)
+
+Checked in this order; the first failure answers `400 { error }` with the message given here.
+
+| Field                          | Type                                               | Rule                                                                                                                                                                                                                                                                |
+| ------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accountId`                    | string                                             | required (with `to`): `accountId and to required`                                                                                                                                                                                                                   |
+| `to`                           | string[]                                           | required, non-empty. Each entry trimmed, non-empty, no CR, LF or NUL, has an `@` that is neither first nor last: `to[i] is empty or not a string`, `to[i] contains invalid characters`, `to[i] is not a valid email address`. `to must be an array` if not an array |
+| `cc`, `bcc`                    | string[]                                           | optional, default `[]`, same checks with their own name                                                                                                                                                                                                             |
+| `aliasId`                      | string                                             | optional. An alias that does not belong to the account is silently ignored by send (the account identity is used); scheduled refuses it (404 `Alias not found`)                                                                                                     |
+| `subject`                      | string                                             | optional; CR, LF and NUL removed, trimmed                                                                                                                                                                                                                           |
+| `body`                         | string                                             | the text or HTML the user wrote                                                                                                                                                                                                                                     |
+| `bodyIsHtml`                   | boolean                                            | default `false`                                                                                                                                                                                                                                                     |
+| `quotedBody`, `quotedBodyHtml` | string                                             | optional; the quoted original of a reply or forward, appended after the signature                                                                                                                                                                                   |
+| `inReplyTo`, `references`      | string                                             | optional; CR, LF, NUL stripped. `references` defaults to `inReplyTo` when only that is given                                                                                                                                                                        |
+| `editedSignature`              | string or null                                     | absent: the identity's stored signature. `''` or `null`: no signature. A string: sanitized (no script, no tracking) and used instead                                                                                                                                |
+| `priority`                     | `'high' \| 'normal' \| 'low'`                      | anything else becomes `normal`; only non-normal sets the header                                                                                                                                                                                                     |
+| `readReceipt`                  | boolean                                            | only `true` counts: adds `Disposition-Notification-To: <from address>`                                                                                                                                                                                              |
+| `composeFont`                  | `{ family?, size? }`                               | the writing font. Anything malformed: `composeFont must be { family, size } with a CSS font stack and a size such as "11px"`                                                                                                                                        |
+| `attachments`                  | `{ filename, content, contentType?, encoding? }[]` | `content` is base64. At most 100 (`Too many attachments (max 100)`), filename required (`attachments[i].filename is required`), content a string (`attachments[i].content must be a base64 string`). `encoding: 'base64'` is sent by the frontend and ignored       |
+| `forwardedAttachments`         | `{ messageId: uuid, part: string }[]`              | parts of messages the user owns, fetched from IMAP at send time. At most 100                                                                                                                                                                                        |
+| `forwardedMessages`            | uuid[]                                             | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept). At most 20                                                                                                                                                                     |
+| `pgp`                          | `{ encrypted: string }`                            | **V1.1**: see "PGP fields" below                                                                                                                                                                                                                                    |
+
+**25 MB total** (26 214 400 bytes) over uploads (decoded size, `ceil(len * 0.75)`), forwarded parts
+and forwarded messages: `Total attachment size exceeds 25 MB` (400). Forwarded parts are first checked
+against their declared size, before any IMAP fetch, then again against the fetched bytes. Forwarded
+messages are checked as each raw source arrives. A forwarded message or part the user does not own, or
+that no longer exists, is `404 Forwarded message not found` / `404 Attachment not found in message`;
+an IMAP fetch that returns nothing is `502 Could not fetch attachment: <filename>` /
+`502 Could not fetch the forwarded message`. Forwarded parts are fetched four at a time.
+
+Source: `backend/src/services/outgoingMail.js` l. 34-37, 162-186, 208-282, 336-448.
+
+### Identity
+
+The From is the account (`sender_name` or `name`, and `email_address`) unless `aliasId` names one of
+its aliases: then the alias name, address, its `reply_to` as `Reply-To`, and its signature when the
+alias has one (`NULL` inherits the account's). An account the user does not own is
+`404 Account not found`. The user preference `plaintextEmail === true` sends text only, no HTML part.
+Signature images (`/api/signature-images/<id>` in an `<img>`) are replaced by the image bytes as a
+`data:` URI, which then becomes an inline `cid:` part, so recipients never load anything from this
+server; an image the user no longer has is dropped from the HTML with a warning in the log.
+Source: `outgoingMail.js` l. 287-329; `backend/src/services/signatureImages.js` l. 100-131.
+
+### Building the message
+
+- **Message-ID** `<32 hex chars@from-domain>`, new for every send (scheduled send fixes one at schedule
+  time). **Date** set once, so the SMTP copy and the Sent copy carry the same one.
+- `X-Mailer` set to the product id.
+- Text part: the body as text, then `\n\n-- \n` and the signature as text when there is one, then
+  `quotedBody`.
+- HTML part (unless `plaintextEmail`): the body (sanitized compose HTML, or the text turned into
+  `<p>` lines in a 14 px sans-serif div), the signature in
+  `<div style="margin-top:16px;color:#555;font-size:13px">`, both wrapped in the `composeFont` div,
+  then `quotedBodyHtml` (or `quotedBody` as HTML). Every `data:` image is turned into an inline `cid:`
+  attachment.
+- Attachments, in order: inline images, uploads, forwarded parts, forwarded messages
+  (`Content-Disposition: attachment`, `.eml` named after the subject, cut to 80 characters).
+- **Bcc** is a header of the message object: nodemailer leaves it out of what goes over SMTP but
+  keeps it in the Sent copy (raw render). The SMTP envelope includes To, Cc and Bcc.
+- Raw renders (Sent copy, drafts) use **CRLF** line ends: some IMAP servers store a bare-LF message as
+  is and other clients then misread its headers.
+
+Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
+
+### SMTP transport (feeds `packages/smtp`, issue #18)
+
+- **Credentials**: OAuth accounts (Microsoft, Google) use XOAUTH2 with the stored access token,
+  refreshed first when it expires within 5 minutes. Otherwise `smtp_auth_user` or else `auth_user`,
+  and `smtp_auth_pass` or else `auth_pass` (each falls back on its own). A password or token that does
+  not decrypt answers `502` with a message asking to reconnect or re-enter the password.
+- **Host check**: the SMTP host is resolved and checked against the admin connection policy (private
+  addresses refused unless allowed). Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
+  `403 Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"` unless the policy
+  allows insecure TLS. `secure` when `smtp_tls = 'SSL'` or port 465 (and not `none`); otherwise
+  `requireTLS` unless insecure TLS is allowed, so a stripped STARTTLS never sends credentials in clear.
+  Certificate checks stay on unless both the policy allows insecure TLS and the account skips TLS
+  verification.
+- **EHLO name**: `SMTP_EHLO_NAME`, else the host name of `APP_URL` when it is a dotted name and not an
+  IPv4 literal, else nodemailer's default. A loopback EHLO gets mail discarded by some providers.
+- **Address failover**: each resolved address is tried in turn, attempt timeout 10 s (at most half of
+  what is left of a **45 s** budget, at least 1 s), but only after a connection error (`command ===
+  'CONN'`) **before MAIL FROM** was sent.
+- **421 retry**: a refusal before MAIL FROM with code 421, or any 4xx at the greeting or EHLO/LHLO
+  (code read from `responseCode` or from `response=NNN` in the message), is retried after 3 s, then
+  8 s, each plus up to 1 s of jitter, as long as the wait plus one attempt still fits the 45 s budget.
+  After MAIL FROM nothing is ever retried: the message may already be delivered.
+- **Stage tracking**: from the transaction log, each attempt records `mailFromSent` and `bodyStarted`
+  (a 2xx or 3xx reply to DATA, matched to commands in order, PIPELINING included; any mismatch counts
+  the body as started as soon as DATA was written). Scheduled send uses it to tell "certainly not
+  sent" from "may have been sent".
+- **Partial refusal**: a server that refuses some recipients at RCPT and takes the rest still counts
+  as sent; the refused addresses come back in `rejected`.
+- **Error wording** shown to the user (first match wins): SMTP AUTH disabled by Microsoft
+  (`SmtpClientAuthentication is disabled`, code `smtp_auth_disabled`); connection errors
+  (`Could not connect to the mail server. Check your SMTP settings.`); 535/534/530 or login wording
+  (`Authentication failed. Check your email account credentials.`); too many connections
+  (`The mail server has too many open connections from your network right now. Please try again in a minute.`);
+  throttling or 4.2.x / 4.7.94 (`The mail server is rate limiting sends. Please try again shortly.`);
+  550, 5.1.x, 5.3.x, reject, spam (`Message was rejected by the mail server.`); TLS
+  (`Secure connection to the mail server failed. Check your TLS settings.`); anything else
+  `Failed to send message. Please try again.`. The server's own text is never sent to the browser.
+
+Source: `backend/src/services/smtpTransport.js` l. 7-49, 67-109, 115-290;
+`outgoingMail.js` l. 96-124, 723-725; `backend/src/services/smtpRefusals.js` l. 1-17.
+
+### After SMTP accepted the message
+
+In this order, none of which can turn a delivered message into a failure:
+
+1. **Delete the draft** it was written in (`draft: { uid, folder, accountId }` of the request), with
+   the same checks as a draft save replacing its previous copy (see `mailSend.saveDraft`): single uid,
+   a Drafts folder, a local row with a Message-ID, and the server copy's Message-ID must match before
+   it is expunged. Done by the server, after delivery, so a held send whose delivery fails never takes
+   the only copy with it. A refusal is logged, never an error.
+2. **Learn recipients**: each To, Cc and Bcc address is upserted into the user's `Personal` address
+   book (created if missing) by `(address_book_id, primary_email)`: `send_count + 1`, `last_sent`,
+   `is_auto = false`, display name replaced only if the contact was automatic; then the touched address
+   books get a new `sync_token` (CardDAV clients see the change). Never fails the send.
+3. **Sent copy**. The Sent folder is the account's mapping, else its `\Sent` folder (a mapping to a
+   non-selectable folder is ignored).
+   - **Server saves it itself** (`serverAutoSavesSent`): every OAuth account, and a Gmail account
+     (provider profile Google) whose SMTP host is `smtp.gmail.com` or `smtp.googlemail.com` and whose
+     SMTP user is empty or equal to the IMAP user. Nothing is appended; the Sent folder is synced after
+     3 s and 15 s, and the local row's metadata (Bcc included) is written once a SEARCH by Message-ID
+     finds the copy (tries after 3, 10 and 20 s). Anything ambiguous appends: a missing Sent copy is
+     worse than a duplicate.
+   - **Otherwise** the raw message (with its Bcc header) is APPENDed to Sent **exactly once**, never
+     retried (APPEND is not idempotent), bounded at 20 s. On success the local row is written at once
+     (subject, from, to, cc, **bcc**, snippet of 200 chars, date, in-reply-to, references,
+     has-attachments not counting inline images) and the folder synced after 1 s. On failure or timeout,
+     `sentCopySaved: false` and the folder is synced after 8 s and 60 s in case the APPEND landed late.
+4. The result: `{ ok: true }` plus `sentCopySaved: false` only when our APPEND failed, `rejected`
+   only when some recipients were refused, and `sentFolder` and `messageId` when a Sent folder was
+   resolved (the composer's "View" opens that message). If anything after SMTP throws, the answer is
+   still `{ ok: true, sentCopySaved: false }` (plus `rejected`).
+
+Source: `outgoingMail.js` l. 144-160, 549-570, 737-795, 811-971; `backend/src/services/draftCopies.js`
+l. 77-130.
+
+### Undo send (held sends)
+
+With `undoSeconds > 0` (an integer; capped at **30**), the send is **held on the server**: everything
+that can fail on the input (validation, identity, forwarded content, SMTP configuration) runs at once
+and answers at once; only delivery waits. The frontend asks for 10 s, or 0 when the user turned undo
+off. Closing the tab does not stop the send.
+
+- A held send has an id (UUID) and a state: `pending` → `sending` → `sent` or `failed`, or `pending`
+  → `cancelled`. It lives in process memory; its state is also mirrored (old backend: Redis, 1 h TTL)
+  so that after a crash a status request can answer `lost` (was still pending: certainly not
+  delivered, the client reopens the message) or `unknown` (was sending: may have gone out). The state
+  is recorded as `sent` as soon as SMTP accepted, before the Sent copy, so a crash during the
+  bookkeeping does not read as "may never have left".
+- Cancel and send-now both check the same synchronous state: whichever reaches a pending job first
+  wins, so a message is never both cancelled and sent, nor sent twice.
+- **Graceful shutdown** (SIGTERM): every held send is delivered at once, and a send request arriving
+  during shutdown is delivered without hold; the process waits up to 25 s, flushes once more after the
+  HTTP server closed, and exits at 28 s at the latest (inside the 30 s compose stop grace period).
+- Undo frees the idempotency key, so the reopened message can be sent again.
+- The frontend (`frontend/src/utils/heldSend.js`) shows Undo for `min(10 s, remainingMs)`, polls
+  `GET /api/mail/send/:id` from `undoMs + 1 s` every 2 s for up to 5 min past the window, and treats
+  `sent`, `cancelled`, `failed`, `lost`, `unknown` as final. `failed` and `lost` reopen the message;
+  `unknown` asks the user to check Sent.
+
+Source: `routes/send.js` l. 21-35, 112-124, 221-238; `backend/src/services/sendHold.js` l. 1-142;
+`backend/src/services/sendShutdown.js` l. 1-46.
+
+### Idempotency of a send
+
+The composer sends a stable `X-Idempotency-Key` header (cut to 128 chars) per logical send, scoped to
+the user. A retry with a key whose send finished gets the cached answer (24 h). A held send's cached
+answer is returned with a fresh `remainingMs`, unless its status is `lost`, in which case the key is
+freed and the request sends anew. A concurrent request with the same key while delivery runs (an
+in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
+the key. When the store behind this cannot be reached, `503`.
+Source: `routes/send.js` l. 43-67, 85-110, 127-139.
+
+### PGP fields (V1.1)
+
+The frontend can send `pgp: { encrypted: "-----BEGIN PGP MESSAGE-----..." }` on `/api/mail/send`,
+`/api/mail/scheduled` (POST and PUT) and `/api/mail/draft`, with the body, quoted text, signature and
+files emptied because they are inside the ciphertext. It does so only when the user's encryption mode
+is PGP, which needs keys from `/api/pgp` (V1.1-empty in the new backend), so in V1 it should never
+happen. The new backend **must refuse** a non-null `pgp` field with `400 { "error": "Encrypted messages are not supported yet" }`:
+ignoring it would send or store a message with an empty body. The old behaviour (RFC 3156
+multipart/encrypted, 35 MB armor cap, files refused next to the ciphertext) is out of V1.
+Source: `outgoingMail.js` l. 41-73, 602-633; `frontend/src/utils/pgpSend.js` l. 179.
+
+Secure (password-protected) messages are removed: the frontend's protected send calls
+`/api/secure-messages` first, which fails, so it never reaches `/api/mail/send`.
+Source: `frontend/src/utils/secureSend.js` l. 93-128.
+
+### WebSocket events emitted here
+
+- `{ "type": "drafts_changed", "accountId": string }` to the user, after a draft save or delete
+  (also the delete of a sent draft), plus a folder count refresh of that Drafts folder.
+- `{ "type": "scheduled_changed", "id": string, "status": string }` to the user, after every change
+  to a scheduled message (`status` is the new status, or `deleted`). Nothing of the message content.
+- The Sent folder sync after a send produces the usual sync events (see the WebSocket spec).
+
+Source: `draftCopies.js` l. 39-50; `routes/scheduled.js` l. 87-94; `routes/draft.js` l. 480.
+
+---
+
+## mailSend.send
+
+`POST /api/mail/send`, session required. Sends a message now, or holds it for the undo window.
+
+**Body**: the send input above, plus:
+
+- `undoSeconds`: integer; `> 0` holds the send for `min(undoSeconds, 30)` seconds; anything else sends
+  at once.
+- `draft`: `{ uid, folder, accountId }`, the saved draft to delete once delivered (optional).
+
+**Header**: `X-Idempotency-Key` (optional, the frontend always sends one).
+
+**200** (sent at once): `{ "ok": true, "sentCopySaved"?: false, "rejected"?: string[], "sentFolder"?: string, "messageId"?: string }`.
+The frontend reads `sentFolder`, `messageId`, `sentCopySaved === false` and `rejected`.
+
+**202** (held): `{ "ok": true, "pending": true, "pendingId": uuid, "sendAt": ISO date, "remainingMs": number }`.
+The frontend reads `pending`, `pendingId` and `remainingMs`. A retry with the same idempotency key
+answers this same body with **200** and the current `remainingMs`.
+
+**Errors**:
+
+- `400` input errors (see the send input), `accountId and to required` checked first, before the
+  idempotency lookup.
+- `403` plain-text SMTP refused by policy; `502` credential that does not decrypt.
+- `404 Account not found`, `404 Forwarded message not found`, `404 Attachment not found in message`.
+- `409 This message is already being sent.` (same key in flight).
+- `500 { error, code? }` SMTP failure, with the user-facing wording of the SMTP transport section;
+  `code: "smtp_auth_disabled"` for Microsoft's SMTP AUTH refusal. Also any unexpected error.
+- `502` a forwarded part or message that could not be fetched.
+- `503 Sending is temporarily unavailable. Please try again shortly.` (idempotency store down).
+
+**Side effects**: SMTP delivery; draft deletion; contact learning; Sent APPEND or sync; local Sent
+row; `drafts_changed` when a draft was deleted.
+
+**Sharp edges**:
+
+- The frontend deletes the draft itself after a 200 (non-held send) too, so the draft delete is tried
+  twice; the second one fails quietly or answers 409. Harmless, keep it.
+- The send does not check that `accountId` is a UUID; a non-UUID must answer 404, not 500.
+- An unknown `aliasId` falls back to the account identity silently (scheduled send refuses it).
+- Old backend uses Redis for idempotency and held-send status; the new backend has no Redis. Decision
+  needed: Postgres table or memory (memory loses `lost` after a crash and answers `unknown`).
+
+Source: `backend/src/routes/send.js` l. 28-140; `backend/src/services/outgoingMail.js` l. 213-282,
+287-448, 690-718, 811-971; `frontend/src/components/ComposeModal.jsx` l. 1247-1300, 1376-1520.
+
+## mailSend.sendReaction
+
+`POST /api/mail/send/reaction`, session required. Sends an emoji reaction (RFC 9078 plus Gmail's
+JSON part) to a message, at once, no undo.
+
+**Body**: `{ "messageId": uuid, "emoji": string }` (a single emoji sequence).
+
+Everything but the emoji comes from the target message: its account sends it (or the alias the
+message was addressed to), to everyone it went to as a reply-all does, minus the user's own addresses,
+subject `Re: ...`, `In-Reply-To` and `References` of its thread, no signature. The MIME is
+`multipart/alternative`: `text/plain` with `Content-Disposition: reaction` holding only the emoji,
+`text/vnd.google.email-reaction+json` `{"version":1,"emoji":...}`, and an HTML sentence
+"<name> reacted <emoji> to your message". Sent copy as for any send; the Sent row records the reaction.
+
+**200**: the send result plus `"emoji"`.
+
+**Errors**:
+
+- `400 messageId required`; `400 { error: "emoji must be a single emoji", code: "invalid_emoji" }`.
+- `404 Message not found` (not the user's, or deleted).
+- `422 { error: "This message cannot be reacted to", code }` with `code` one of `draft`,
+  `no_message_id`, `is_reaction`, `mailing_list`, `too_many_recipients`, `not_a_recipient`.
+- `409 { error: "Already reacted with this emoji", code: "already_reacted" }`, also when the same
+  reaction is in flight (60 s lock).
+- `422 { error: "Too many reactions", code: "too_many_reactions" }` (20 distinct emojis per message).
+- `422 { error: "Nobody to send the reaction to", code: "no_recipients" }`.
+- `500` SMTP failure as for send; `503` lock store down.
+
+Source: `backend/src/routes/send.js` l. 142-219; `outgoingMail.js` l. 635-674, 707-714;
+`backend/src/services/reactions.js` l. 13, 135-170.
+
+## mailSend.sendStatus
+
+`GET /api/mail/send/:id`, session required. Where a held send stands.
+
+**Params**: `id` UUID, else `400 Invalid id`.
+
+**200**: `{ "status": "pending" | "sending" | "cancelled" | "lost" | "unknown" }`,
+`{ "status": "sent", "result": <send result> }` or
+`{ "status": "failed", "error": string, "code"?: "smtp_auth_disabled" }`.
+An id of another user, or one never seen or expired (1 h), is `unknown`, never 404.
+
+Source: `backend/src/routes/send.js` l. 221-226; `backend/src/services/sendHold.js` l. 106-123.
+
+## mailSend.cancelSend
+
+`POST /api/mail/send/:id/cancel`, session required. Undo: cancels a held send that has not started.
+
+**200**: `{ "cancelled": true }`, or `{ "cancelled": false, ...status }` (the sendStatus body) when it
+had already started, finished or is unknown. The frontend reads `cancelled` and `status`.
+
+**Errors**: `400 Invalid id`.
+**Side effects**: frees the idempotency key.
+
+Source: `backend/src/routes/send.js` l. 228-232; `sendHold.js` l. 79-92.
+
+## mailSend.sendHeldNow
+
+`POST /api/mail/send/:id/now`, session required. Skips what is left of the undo window.
+
+**200**: `{ "started": true, "status": "sending" }`, or `{ "started": false, ...status }` when it was
+not pending any more (an Undo that won the race answers `status: "cancelled"`).
+
+**Errors**: `400 Invalid id`.
+
+Source: `backend/src/routes/send.js` l. 234-238; `sendHold.js` l. 94-104.
+
+## mailSend.getReadReceipt
+
+`GET /api/mail/messages/:id/receipt`, session required. Whether the open message asks for a read
+receipt (RFC 8098) and may be answered.
+
+**Params**: `id` UUID, else `400 Invalid message id`.
+
+The user's preference `readReceiptReply` (`ask` default, `always`, `never`) is read first: with
+`never` the answer is `{ status: "none", mode: "never" }` and the mail server is not asked. Otherwise
+headers and flags are fetched from IMAP (never from the client):
+
+- `none`: no `Disposition-Notification-To`.
+- `done`: the message has the keyword `$MDNSent` (answered or declined, here or in another client).
+- `blocked`: Junk, Spam, Drafts or Sent folder, `X-Spam-Flag`/`X-Spam-Status: yes`, a list or bulk
+  message (`List-Id`, `List-Post`, `List-Unsubscribe`, `Precedence: list|bulk|junk`, or `is_bulk`), or
+  an automatic message (`multipart/report`, `Auto-Submitted` not `no`).
+- `confirm` with `reason: "multiple_addresses"` or `"return_path_mismatch"` (the request address is
+  not the `Return-Path`; a missing `Return-Path` is not compared, an empty one is a mismatch).
+- `ok`.
+
+**200**: `{ "status", "mode", "reason"?, "address"? }`, `address` only for `ok` and `confirm`.
+
+**Errors**: `404 Message not found` / `404 Account not found`;
+`409 This message changed on the mail server. Refresh the folder and try again.` (the uid now holds a
+message whose Message-ID differs from the row, or no headers);
+`502 Could not read this message from the mail server.`;
+`500 Failed to look up the read receipt request`.
+
+Source: `backend/src/routes/readReceipts.js` l. 29-79; `backend/src/services/readReceipts.js` l. 21-80.
+
+## mailSend.answerReadReceipt
+
+`POST /api/mail/messages/:id/receipt`, session required. Sends or declines the receipt.
+
+**Body**: `{ "action": "send" | "ignore", "confirm"?: true }`.
+
+Same state check as `getReadReceipt`. The keyword `$MDNSent` is stored on the message **first**; if
+that fails nothing is sent. Then, for `send`, an MDN is built (`multipart/report;
+report-type=disposition-notification`, a human text part and a `message/disposition-notification` with
+`Reporting-UA`, `Final-Recipient`, `Original-Message-ID`,
+`Disposition: manual-action/MDN-sent-manually; displayed`, subject `Read: <subject>`) and sent from
+the account address with the account's SMTP transport. If that send fails, `$MDNSent` is removed again
+(best effort). Not copied to Sent.
+
+**200**: `{ "status": "done" }` (already answered), `{ "status": "ignored" }` or `{ "status": "sent" }`.
+
+**Errors**:
+
+- `400 Invalid message id`, `400 action must be send or ignore`.
+- `409 A read receipt for this message is already being handled.` (in-flight lock per user and
+  message, in memory).
+- `409 { error: "This message cannot be answered with a read receipt.", status: "none" | "blocked" }`.
+- `409 { error: "This request needs your confirmation.", status: "confirm", reason }` for `send`
+  without `confirm: true` on a `confirm` request.
+- `502 Could not record the answer on the mail server, so nothing was sent.`; transport errors with
+  their status; `500 Could not send the read receipt.`; plus the lookup errors of `getReadReceipt`.
+
+Source: `backend/src/routes/readReceipts.js` l. 81-135; `backend/src/services/readReceipts.js` l. 84-160.
+
+## mailSend.replyDraftIndicators
+
+`POST /api/mail/reply-drafts/indicators`, session required. For Inbox rows, whether a reply draft
+exists in a Drafts folder (the list shows a marker).
+
+**Body**: `{ "ids": uuid[] (1 to 100), "accountId"?: uuid, "threaded"?: boolean | "true" }`.
+
+Only rows in `INBOX`, not deleted, of enabled accounts of the user (and of `accountId` when given)
+count. With `threaded`, every Inbox message of the same conversation (`thread_key`) counts, within
+the account or the unified-inbox accounts. A draft matches when its `In-Reply-To` or `References`
+names a message reachable in the reply chain. Read from the local cache only (Drafts rows), never
+from IMAP. A conversation over 10 000 messages answers `{ unknown: true }`.
+
+**200**: `{ "indicators": { [id]: { "exists": boolean, "accountId"?: uuid } | { "unknown": true } } }`;
+ids that are not Inbox rows of the user are left out.
+
+**Errors**: `400 At most 100 message IDs required`; `400` invalid account id (answered with the
+generic message `Could not check reply drafts`); `503 Could not check reply drafts`.
+
+Source: `backend/src/routes/draft.js` l. 54-190; `backend/src/services/replyDraftLookup.js`.
+
+## mailSend.getReplyDraft
+
+`GET /api/mail/messages/:id/reply-draft`, session required. Finds the reply draft of an Inbox
+message on the mail server (IMAP SEARCH by `In-Reply-To` and `References` in the Drafts folders) and,
+with `open=true`, returns its body to reopen it in the composer.
+
+**Query**: `accountId`? uuid, `threaded`? `"true"`, `open`? `"true"`.
+
+**200**: `{ "draft": null }`, `{ "draft": <message row> }` without `open`, or
+`{ "draft": <message row>, "body": { "html": string | null, "text": string | null, ... } }` with
+`open=true`. The row is a stored `messages` row (snake_case): the frontend reads `id`, `account_id`,
+`folder`, `uid`, `uid_validity`, `message_id`, `subject`, `from_email`, `to_addresses`,
+`cc_addresses`, `bcc_addresses`, `in_reply_to`, `thread_references`, `thread_id`, `has_attachments`,
+`attachments_complete`. The body HTML is sanitized keeping the draft signature marker, and remote
+images go through the image proxy.
+
+Before answering an `open`, the server re-reads the draft by uid: if its folder, uid, Message-ID or
+UIDVALIDITY changed, or it no longer replies to the chain, `409 This reply draft changed on the mail server. Try again.`.
+
+**Errors**: `400 Invalid message ID`; `404 Message not found` (not an Inbox row of the user);
+`409` as above; `503 Could not check reply drafts` for every other failure (including a too large
+conversation, more than 1000 ids or 500 drafts).
+
+**Sharp edges**: IMAP lookups are bounded (one per account at a time, 30 s wait, at most 100 distinct
+lookups queued; same lookup shared). Needs an engine call to search Drafts by header, not in
+`MailEngine` today.
+
+Source: `backend/src/routes/draft.js` l. 192-237; `backend/src/services/imapManager.js` l. 6359-6440;
+`frontend/src/utils/openReplyDraft.js` l. 13-90; `frontend/src/utils/openSavedDraft.js`.
+
+## mailSend.saveDraft
+
+`POST /api/mail/draft`, session required. Saves (autosave or explicit) the composer content as a
+draft on IMAP, replacing the previous copy.
+
+**Body**:
+
+- `accountId` (required, `400 accountId required`), `aliasId`?, `to`?, `cc`?, `bcc`? (string or
+  string arrays, empty entries dropped), `subject`?, `body`?, `bodyIsHtml`?, `quotedBody`?,
+  `quotedBodyHtml`?, `editedSignature`?, `inReplyTo`? (one `<id>`), `references`? (`<id>` list, at
+  most 8192 chars; else `400 Invalid reply header`).
+- `existingUid`, `existingFolder`, `existingAccountId`: the previous copy to replace.
+- `attachments`? `{ filename, contentBase64, contentType? }[]`: at most 5, 15 MB decoded in total,
+  filename at most 200 chars without `/`, `\` or control characters. Errors:
+  `attachments: 5 files max`, `Invalid attachment`, `Invalid attachment filename`,
+  `Invalid attachment content`, `Attachments are too large (15 MB max)`. The current frontend does not
+  send them (autosave is off while files are attached).
+- `includeIdentity`? `true`: the answer carries the new Message-ID.
+- `fromScheduled`? `{ id, editToken }`: "Unschedule": the scheduled message being edited is deleted
+  once the draft is stored (only while that edit hold is still the caller's).
+- `pgp`? V1.1, refuse (see "PGP fields").
+
+**Behaviour**:
+
+1. The account must be the user's (`404 Account not found`); the Drafts folder is the mapping, else
+   the `\Drafts` folder (`422 No Drafts folder found for this account`).
+2. The previous copy is pinned down **before** appending: `existingUid` must be a single positive
+   integer (never a range: `1:*` would expunge the folder), `existingFolder` a Drafts folder of the
+   holder account (`existingAccountId`, which may differ when From was switched, must be the user's),
+   and a local row with a Message-ID must exist. Anything else: the old copy is left, with an error in
+   the log.
+3. The new draft is built like a send (new Message-ID, CRLF, signature in a
+   `<div data-mailflow-signature="1" style="margin-top:16px;color:#555;font-size:13px">` block, an empty
+   block when the signature was turned off, so reopening does not add it twice) and **APPENDed first**
+   with flags `\Draft \Seen`.
+4. If the server does not return the uid (no UIDPLUS), it is found by SEARCH on the new Message-ID.
+5. A local Drafts row is written at once (body kept unless the draft has files).
+6. Only then the old copy is expunged, after checking the server copy still has the expected
+   Message-ID (otherwise kept and logged), and its row deleted.
+7. `fromScheduled`: delete the scheduled row if `status = 'editing'` and the edit token matches;
+   `scheduled_changed { status: "deleted" }`.
+
+**200**: `{ "uid": number | null, "folder": string, "messageId"?: string, "scheduledRemoved"?: boolean }`.
+`messageId` only with `includeIdentity: true`; `scheduledRemoved` only with `fromScheduled`. The
+composer keeps `{ uid, folder, accountId }` as the pointer to replace next time.
+
+**Errors**: as above; `500 { error }` with the error message for IMAP failures.
+
+**Side effects**: IMAP APPEND and expunge; `messages` row upsert and delete; `drafts_changed`.
+
+Source: `backend/src/routes/draft.js` l. 25-52, 239-493; `backend/src/services/draftCopies.js`
+l. 52-107; `frontend/src/components/ComposeModal.jsx` l. 2120-2210.
+
+## mailSend.deleteDraft
+
+`DELETE /api/mail/draft/:uid?accountId=&folder=`, session required. Discards a draft.
+
+**Params/query**: `uid` positive integer (`400 Invalid uid`); `accountId` and `folder` required
+(`400 accountId and folder required`).
+
+The folder must be a Drafts folder of the account (mapping, any Drafts path, or `\Drafts`):
+`400 Folder is not a Drafts folder`. When a local row exists, the server copy must still be that row's
+message (Message-ID, date, from, subject) or nothing is deleted: the stale row is dropped, the folder
+re-synced, `drafts_changed` sent and `409 This draft changed on the server and was not deleted. Refresh and try again.`.
+A uid with no row is deleted unchecked (the composer has it from its own save).
+
+**200**: `{ "ok": true }`.
+**Errors**: `404 Account not found`; `500 { error }`.
+
+Source: `backend/src/routes/draft.js` l. 495-535.
+
+## mailSend.createScheduled
+
+`POST /api/mail/scheduled`, session required. Schedules a message.
+
+**Body**: the send input, plus `sendAt` (ISO string or epoch ms), `timeZone`? (IANA, display only,
+anything invalid stored as `null`), `clientKey` (UUID, required: `400 clientKey must be a UUID`),
+`compose`? (an object the composer gets back on edit, stored as is), `draft`? `{ uid, folder, accountId }`.
+
+**Checks**: `accountId and to required`; `sendAt` at least **1 minute** ahead
+(`400 { error: "The scheduled time must be at least a minute from now.", code: "too_soon", serverNow }`)
+and at most **366 days** (`code: "too_far"`), a date (`400 sendAt must be a date and time`);
+`accountId`/`aliasId` UUIDs; account owned and enabled (`404 Account not found`), alias owned
+(`404 Alias not found`); forwarded content fetched **now** and stored; the JSON payload (text, inline
+images) at most **10 MB** (`413 { code: "payload_too_large" }`); per user at most **100** pending
+(`422 { code: "too_many" }`) and **250 MB** stored (`422 { code: "too_much_storage" }`), checked under
+a lock on the user row; at most **30 creates a minute** (`429 { code: "rate_limited" }`).
+
+**Storage** (`scheduled_messages`, `scheduled_message_attachments`): payload, summary and attachments
+encrypted with the instance key (purpose `scheduled-send`, bound to id, user and version), attachments
+cut into 1 MB chunks each with filename, type, kind, size and SHA-256. The Message-ID is fixed now and
+reused on every attempt. The signature and the plain-text choice are fixed now; the From identity is
+read at send time.
+
+**201**: `{ "id": uuid, "sendAt": ISO, "status": "scheduled" }`.
+**200**: the same shape for a retried create with a known `clientKey` (not rate counted).
+
+**Side effects**: deletes `draft` (as a send does) once stored; `scheduled_changed`; wakes the sender.
+
+Source: `backend/src/routes/scheduled.js` l. 96-222, 299-354; `backend/src/services/scheduledSend.js`
+l. 39-53, 111-168.
+
+## mailSend.listScheduled
+
+`GET /api/mail/scheduled`, session required.
+
+**200** (`Cache-Control: no-store`): `{ "messages": ScheduledMessage[], "moreSent": boolean }`: every
+message not sent (any status but `cancelled`/`sent`) and the cancelled ones still restorable, ordered
+by `sendAt`, then the 50 most recent sent ones; `moreSent` when there are older sent ones.
+
+`ScheduledMessage`: `id`, `accountId`, `status` (`scheduled`, `editing`, `sending`, `paused`,
+`failed`, `uncertain`, `cancelled`, `sent`), `sendAt`, `dueAt`, `timeZone` (null), `version`,
+`attempts`, `restoreUntil` (cancelled only, else null), `sendingNow` (a Send now in its window),
+`sentAt`, `sentLate`, `pauseReason` (`user`, `overdue`, `needs_reauth`, `account_disabled`,
+`edit_abandoned`, `restored`, or null), `failureCode`, `failureDetail` (the server's reply line or a
+useful explanation; null for sent, for uncertain without a reply line, and for "try again"),
+`summary` (`{ subject, to, ccCount, bccCount, snippet, attachmentCount }`, **null once sent**, its
+content deleted), `result` (sent only: `{ sentFolder, messageId, sentCopySaved, sentCopyReason?,
+rejected, deferred, lateReason? }`, else null).
+
+Source: `backend/src/routes/scheduled.js` l. 227-276, 356-379; `scheduledSend.js` l. 735-762.
+
+## mailSend.countScheduled
+
+`GET /api/mail/scheduled/count?accountId=`, session required. How many unsent scheduled messages an
+account has (deleting the account deletes them).
+
+**200**: `{ "count": number }`. **Errors**: `404 Account not found` (bad UUID or not the user's).
+
+Must be routed before `/api/mail/scheduled/:id`.
+
+Source: `backend/src/routes/scheduled.js` l. 381-393.
+
+## mailSend.getScheduled
+
+`GET /api/mail/scheduled/:id`, session required. One message, to open it in the composer.
+
+**200** (`no-store`): `ScheduledMessage` plus `spec` (the decrypted payload: `v`, `messageId`,
+`aliasId`, `to`, `cc`, `bcc`, `subject`, `body`, `bodyIsHtml`, `quotedBody`, `quotedBodyHtml`,
+`signature`, `plaintextEmail`, `inReplyTo`, `references`, `priority`, `readReceipt`?, `composeFont`?,
+`compose`?; null once sent) and `attachments` (`{ index, filename, contentType, size, kind }[]`,
+`kind` one of `upload`, `forwarded`, `message`).
+
+**Errors**: `404 Scheduled message not found` (not a UUID, not the user's, or cancelled past its
+restore window); `500 { code: "decrypt_failed" }` when the payload does not decrypt with this key.
+
+Source: `backend/src/routes/scheduled.js` l. 395-405; `scheduledSend.js` l. 219-230.
+
+## mailSend.getScheduledAttachment
+
+`GET /api/mail/scheduled/:id/attachments/:index`, session required. One stored attachment's bytes
+(the composer re-encodes them as base64 when the message is edited or restored).
+
+**Params**: `index` 1 to 3 digits.
+
+**200**: the raw bytes, `Content-Type` as stored, `Content-Disposition: attachment; filename=...`,
+`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`.
+**Errors**: `404 Attachment not found`; `500 { code: "decrypt_failed" }` (a chunk missing, out of
+order, or failing its size or hash check).
+
+Source: `backend/src/routes/scheduled.js` l. 407-427; `scheduledSend.js` l. 172-207.
+
+## mailSend.holdScheduled
+
+`POST /api/mail/scheduled/:id/hold`, session required. Takes or renews the edit hold (30 min lease).
+
+**Body**: `{}` to take a free message (scheduled, paused, failed or uncertain, or editing with a
+lapsed lease); `{ "editToken": uuid }` to renew one's own hold; `{ "takeover": true }` to take it from
+another window.
+
+**200**: `{ "editToken": uuid, "editLeaseUntil": ISO, "version": number, "statusBefore": string | null }`.
+
+**Errors**: `400 editToken must be a UUID`; `404 Scheduled message not found`;
+`409 { code: "held_elsewhere", status: "editing" }`; `409 { code: "hold_lost", status }` (renewal of a
+hold that ended); `409 { error: <state text>, status }` for sending, sent or cancelled.
+
+While held, the sender never claims the message. A hold whose lease lapsed is released by the sender:
+back to its previous status, or `paused` with `edit_abandoned` (plus a push) when it fell due.
+
+Source: `backend/src/routes/scheduled.js` l. 475-511, 535-539; `scheduledSend.js` l. 921-940.
+
+## mailSend.releaseScheduled
+
+`POST /api/mail/scheduled/:id/release`, session required. Gives the hold back (also sent with
+`keepalive` when the page closes).
+
+**Body**: `{ "editToken": uuid, "keepPaused"?: true }`. With `keepPaused` a message that was scheduled
+becomes `paused` (`pauseReason: "user"`); failed and uncertain stay so.
+
+**200**: `{ "status": string }`. **Errors**: `400 editToken is required`; `404`; `409 hold_lost`.
+
+Source: `backend/src/routes/scheduled.js` l. 513-533.
+
+## mailSend.updateScheduled
+
+`PUT /api/mail/scheduled/:id`, session required. Saves an edit under the hold.
+
+**Body**: the send input, plus `editToken`, `version` (integer: `400 version is required`),
+`keepAttachments` (stored attachment indexes to keep), `sendAt` or `sendNow: true`, `timeZone`?,
+`confirm`?, `compose`?.
+
+The Message-ID is kept unless From moved to another domain. Kept and new attachments together at most
+25 MB. The row goes back to `scheduled` with attempts reset, under the next version (everything
+re-encrypted). With `sendNow`, it is saved and due in 10 s in the same transaction, with an Undo token.
+
+**200**: `{ "id", "version", "sendAt", "status": "scheduled" }`, or with `sendNow`
+`{ "id", "version", "status": "scheduled", "sendAt", "undoToken", "undoUntil" }`.
+
+**Errors**: `400` input; `404`; `409 hold_lost`; `409 { code: "version_conflict" }`;
+`409 { code: "confirm_uncertain" | "confirm_restored" }` without `confirm`; `413`/`422` limits;
+`500 decrypt_failed`.
+
+Source: `backend/src/routes/scheduled.js` l. 541-626.
+
+## mailSend.rescheduleScheduled
+
+`PATCH /api/mail/scheduled/:id`, session required. New time for a scheduled, paused, failed or
+uncertain message.
+
+**Body**: `{ "sendAt", "timeZone"?, "confirm"? }`. **200**: `{ "status": "scheduled", "sendAt" }`.
+**Errors**: `404`; `400 too_soon/too_far`; `409 confirm_*`; `409 { status }` other states.
+
+Source: `backend/src/routes/scheduled.js` l. 628-655.
+
+## mailSend.sendScheduledNow
+
+`POST /api/mail/scheduled/:id/send-now`, session required. Due in **10 s**, so its Undo has a window.
+
+**Body**: `{ "confirm"?: true, "editToken"?: uuid }` (`editToken`: sent from the composer holding it).
+
+**200**: `{ "status": "scheduled", "sendAt", "undoToken": string, "undoUntil": ISO }`. The undo token
+is the previous state (status, times, attempts, failure code, pause reason, SMTP start), sealed with
+the instance key and bound to id, user and version: the client cannot forge it.
+
+**Errors**: `400 editToken must be a UUID`; `404`; `409 hold_lost`; `409 { status }`;
+`409 confirm_*`; `409 { error: "This message is about to be sent.", code: "sending_now", status: "scheduled" }`
+(already due within 10 s).
+
+Source: `backend/src/routes/scheduled.js` l. 429-473, 657-703.
+
+## mailSend.undoScheduledSendNow
+
+`POST /api/mail/scheduled/:id/send-now/undo`, session required.
+
+**Body**: `{ "undoToken": string }`. Puts back the previous state if the row was not claimed nor
+changed. A message that would come back due within 60 s comes back `paused` (`user`) instead.
+
+**200**: `{ "status", "sendAt", "pauseReason"? }`.
+**Errors**: `404`; `409 { code: "held_elsewhere", status: "editing" }`; `409 { code: "undo_expired" }`.
+
+Source: `backend/src/routes/scheduled.js` l. 705-738.
+
+## mailSend.resumeScheduled
+
+`POST /api/mail/scheduled/:id/resume`, session required. Sends a paused or failed message now.
+
+**Body**: `{ "confirm"?: true }`. Paused for the account (`needs_reauth`, `account_disabled`): only
+once the account is enabled (`409 account_disabled`) and signed in (`409 needs_reauth`).
+**200**: `{ "status": "scheduled", "sendAt" }`. **Errors**: `404`, `409 { status }`, `409 confirm_*`.
+
+Source: `backend/src/routes/scheduled.js` l. 740-759.
+
+## mailSend.sendScheduledAnyway
+
+`POST /api/mail/scheduled/:id/send-anyway`, session required. Sends an `uncertain` message again.
+
+**Body**: `{ "confirm": true }` (else `409 confirm_uncertain`). **200**: `{ "status": "scheduled", "sendAt" }`.
+**Errors**: `404`, `409 { status }`.
+
+Source: `backend/src/routes/scheduled.js` l. 761-773.
+
+## mailSend.markScheduledSent
+
+`POST /api/mail/scheduled/:id/mark-sent`, session required. The user found the uncertain message in
+Sent: recorded as sent, content and attachments deleted, purged at once.
+
+**200**: `{ "status": "sent" }`. **Errors**: `404`, `409 { status }` (not uncertain).
+
+Source: `backend/src/routes/scheduled.js` l. 775-795.
+
+## mailSend.cancelScheduled
+
+`POST /api/mail/scheduled/:id/cancel`, session required. Delete with Undo: kept 10 minutes, then
+purged. Cancelling an already cancelled message answers the same body.
+
+**200**: `{ "status": "cancelled", "undoUntil": ISO }`. **Errors**: `404`, `409 { status }`
+(sending, sent).
+
+Source: `backend/src/routes/scheduled.js` l. 797-815.
+
+## mailSend.restoreScheduled
+
+`POST /api/mail/scheduled/:id/restore`, session required. Undo of a cancel within its window; back
+to its previous status, or `paused` (`user`) when it would be due within 60 s. Counts against the
+pending limit again.
+
+**200**: `{ "status", "sendAt", "pauseReason"? }`.
+**Errors**: `404`; `409 { status }`; `409 { error: "This can no longer be undone.", status: "cancelled" }`;
+`422 too_many`.
+
+Source: `backend/src/routes/scheduled.js` l. 817-856.
+
+## mailSend.deleteScheduled
+
+`DELETE /api/mail/scheduled/:id`, session required. Deletes for good, anything but `sending`.
+
+**204**, no body. **Errors**: `404`, `409 { status: "sending" }`.
+**Side effects**: `scheduled_changed { status: "deleted" }`.
+
+Source: `backend/src/routes/scheduled.js` l. 858-868.
+
+### The scheduled sender (no route, feeds `packages/smtp`)
+
+- **Tick**: at the next due time, at most every 30 s, at least 250 ms apart; any route change nudges
+  it. At most 2 sends in flight per process and **one per account** (a unique partial index on
+  `status = 'sending'` per account); the account's earliest due message goes first (`due_at`, `id`),
+  claimed with `FOR UPDATE SKIP LOCKED`.
+- **Claim** = `status = 'sending'`, a new `claim_token`, `claimed_at`, `attempts + 1`. Every later
+  write names the token. A heartbeat refreshes `claimed_at` every 60 s; a claim older than **3 min**
+  is stale; no send is refreshed past 15 min.
+- **Recovery** (first tick after start, then every tick): a stale claim is taken with a new token,
+  then: `smtp_accepted_at` set → finish the bookkeeping (Sent lookup by Message-ID after 3, 10, 20 s,
+  else APPEND), always ends `sent`; `smtp_started_at` set without acceptance → `sent` if found in Sent,
+  else **`uncertain`** (never resent without the user); neither → back to `scheduled`.
+- **Before sending**: more than **6 h** late → `paused` (`overdue`, push says offline if it was due
+  before the sender started); account gone → `failed account_missing`; disabled →
+  `paused account_disabled`; alias gone → `failed alias_missing`. `smtp_started_at` is written just
+  before SMTP, `smtp_accepted_at` the moment SMTP accepts. More than 5 min late → `sent_late` and a
+  `lateReason` (`retried`, `offline`, `delayed`).
+- **Error classification**: prepare phase: reauth → `paused needs_reauth`; bad input → `failed
+  invalid_message`; config or refused host → `failed config`; anything else → retry `transient`.
+  Send phase: SMTP 4xx → retry `smtp_temporary`; 5xx auth → `paused needs_reauth`; 552 or 5.3.4 →
+  `failed too_large`; other 5xx → `failed smtp_rejected`; no stage or body started →
+  `uncertain connection_lost`; TLS → `failed tls`; envelope or size → `failed`; otherwise retry
+  `connection_failed`. SMTP AUTH disabled → `failed smtp_auth_disabled`.
+- **Backoff** after attempt n: 1 min, 5 min, 15 min, 1 h, 3 h; the 6th failure is `failed gave_up`.
+- **Sent**: content and attachments deleted in the same transaction, result kept encrypted
+  (`sentFolder`, `messageId`, `sentCopySaved`, `rejected` (refused for good), `deferred` (4xx at RCPT),
+  `lateReason`), purged after 7 days. Cancelled rows purged after their 10 min window.
+- Failed, paused and uncertain outcomes send a Web Push (title = subject, `url: /?scheduled=<id>`).
+- Shutdown: stops claiming at once and waits for sends in flight (within the 25 s flush).
+
+Source: `backend/src/services/scheduledSend.js` l. 20-110, 296-992;
+`backend/src/services/scheduledSendRules.js` l. 1-193.
+
+## mailSend.uploadSignatureImage
+
+`POST /api/signature-images`, session required. Uploads an image into a signature. The body is the
+file itself (`Content-Type: image/*`), at most 5 MB.
+
+The type is sniffed from the bytes (PNG, JPEG, GIF, WebP only). PNG and JPEG are re-encoded (metadata
+dropped, EXIF rotation applied), WebP becomes PNG (alpha) or JPEG, all scaled to at most 600 px wide;
+an animated GIF is kept as is. Stored at most 1 MB; per user at most 50 images and 20 MB. Images no
+signature uses are deleted after 7 days (kept while the user has an unsettled scheduled message).
+
+**201**: `{ "id": uuid, "url": "/api/signature-images/<id>", "width": number, "height": number }`.
+**Errors**: `400 No image was uploaded` / `The image could not be read`; `409 { code: "signature_image_quota" }`;
+`413 The image may be at most 5 MB` / `The image is still over 1 MB once scaled down; use a smaller one`;
+`415 Use a PNG, JPEG, GIF or WebP image`; `429 Too many uploads. Try again in a minute.` (30 a minute,
+`Retry-After`).
+
+Source: `backend/src/routes/signatureImages.js` l. 15-44; `backend/src/services/signatureImages.js`
+l. 12-88, 133-167.
+
+## mailSend.getSignatureImage
+
+`GET /api/signature-images/:id`, session required. The owner's image only.
+
+**200**: the bytes with their type, `Cache-Control: private, max-age=31536000, immutable`,
+`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`,
+`Cross-Origin-Resource-Policy: same-origin`. **404** with an empty body for another user's id or an
+unknown one.
+
+Source: `backend/src/routes/signatureImages.js` l. 46-54; `signatureImages.js` l. 90-98.
+
+---
+
+## Open points
+
+- **No Redis** in the new backend: the send idempotency cache, the held-send status mirror, the
+  reaction lock and the scheduled create rate limit need a home (Postgres or memory).
+- **Engine calls** the send side needs that `MailEngine` does not have today: append that may return
+  no uid (no UIDPLUS) plus a SEARCH by Message-ID; fetch one attachment part; fetch a raw message;
+  search Drafts by `In-Reply-To`/`References`; store and remove a keyword (`$MDNSent`) with a
+  Message-ID check; write the local Sent and Drafts rows right after an APPEND.
+- **Scheduled payload encryption** must stay readable: same key, purpose `scheduled-send`, same
+  additional data, same chunking, or messages scheduled before the switch cannot be sent.

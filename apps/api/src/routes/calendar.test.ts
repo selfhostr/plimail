@@ -1,5 +1,6 @@
 import { encrypt } from '@plimail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCaldavDiscovery } from '../calendar/discovery.ts';
 import { createKit, ics, type Kit } from '../calendar/testKit.ts';
 
 let kit: Kit;
@@ -240,6 +241,37 @@ describe('mail accounts', () => {
       password: 'x',
     });
     expect((await json(both)).error).toBe('Send either a password or a mail account, not both');
+  });
+
+  it('finds the CalDAV host through the real discovery (SRV), with a fake DNS and no network', async () => {
+    kit = await createKit();
+    kit.dav.addCalendar('Work');
+    const id = await mailAccount({ imap_host: 'imap.example.org' });
+    const dav = new URL(kit.dav.origin);
+    kit.deps.calendar.caldavUrlFor = createCaldavDiscovery(
+      {
+        ...kit.deps.mailAccounts,
+        discoveryDns: {
+          ...kit.deps.mailAccounts.discoveryDns,
+          resolveSrv: async (n) =>
+            n === '_caldavs._tcp.example.org'
+              ? [{ name: dav.hostname, port: Number(dav.port) || 443, priority: 0, weight: 0 }]
+              : [],
+          resolveTxt: async () => [],
+        },
+      },
+      kit.deps.calendar.transport.validateHost,
+    );
+    const res = await kit.call('POST', '/api/calendar/accounts', {
+      serverUrl: `${kit.dav.origin}/`,
+      mailAccountId: id,
+    });
+    expect(res.status).toBe(200);
+    const other = await kit.call('POST', '/api/calendar/accounts', {
+      serverUrl: 'https://elsewhere.example/',
+      mailAccountId: id,
+    });
+    expect((await json(other)).code).toBe('mail_password_host');
   });
 
   it('knows a CalDAV host the address publishes (looked up server-side)', async () => {

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./normalize": "./src/normalize.ts"
+    "./normalize": "./src/normalize.ts",
+    "./totp": "./src/totp.ts",
+    "./imap-seed": "./src/imap-seed.ts"
   },
   "scripts": {
     "record": "playwright test && node src/normalize-cli.ts",

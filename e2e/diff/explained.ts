@@ -18,12 +18,18 @@ export const explained: readonly Rule[] = [
   {
     route: v11,
     reason:
-      'V1.1-empty: rules, sieve, categories, block list, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
+      'V1.1-empty: sieve, categories, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
+  },
+  {
+    route: 'rules.run',
+    kind: 'status',
+    new: 503,
+    reason: 'rules run needs the rules engine of #87, not wired into main.ts yet (503 rules_unavailable)',
   },
   {
     route: 'WS receive rules_run_complete',
     kind: 'missing-call',
-    reason: 'V1.1-empty: no mail rules in V1, so no rules run',
+    reason: 'no rules run until the rules engine of #87 is wired (see rules.run)',
   },
   {
     route: '*',

@@ -5,6 +5,7 @@ import type { AccountsDeps } from './accounts/deps.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
+import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
 import type { Session, SessionStore } from './session.ts';
 import type { SignatureStore } from './signatureStore.ts';
@@ -69,6 +70,11 @@ export type AppDeps = {
   db: Database;
   /** Compose and send (routes/mail-send.ts). */
   send: SendServices;
+  /**
+   * The inbox rules engine (routes/rules.ts). Absent until main.ts wires the engine of #87: "run now" and the
+   * dry run then answer 503 `rules_unavailable`; the lists work without it.
+   */
+  rules?: RulesRunner;
 };
 
 export type AppEnv = {

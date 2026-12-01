@@ -38,8 +38,6 @@ const redirect =
 
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
-  'rules.list': json([]),
-  'blockList.list': json([]),
   'categories.listSources': json({ sources: [], builtinSets: [] }),
   'sieve.status': json({ supported: false, reason: 'unreachable' }),
   'pgp.listKeys': json({ keys: [] }),

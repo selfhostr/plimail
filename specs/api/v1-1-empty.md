@@ -1,11 +1,11 @@
 # V1.1 and removed routes the frontend still calls
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
-V1.1 features (rules, sieve, categories, block-list, pgp, contact-groups, api-tokens, integrations, oauth,
+V1.1 features (sieve, categories, pgp, contact-groups, api-tokens, integrations, oauth,
 sender-favicons, mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -15,7 +15,7 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
    written, with the same CSRF and session behaviour as the real one (`401 { "error": "Not authenticated" }`
    without a session, except where a route is marked "No session").
 2. **Reads answer empty.** The shape is the old shape with nothing in it, because the screens map over the
-   fields without a guard (`setRules(data)` then `.map`). Wrong shape (a bare `{}` for a list) breaks the screen.
+   fields without a guard (a list is stored as is, then mapped over). Wrong shape (a bare `{}` for a list) breaks the screen.
 3. **Writes answer `404`** with `{ "error": "Not available in this version", "code": "not_available" }`.
    The frontend's `request()` turns any non-OK answer into `Error(error)` carrying `status` and `code`, and
    every call site here is inside a `try` or `.catch` that shows the text or ignores it. The exceptions are
@@ -47,7 +47,7 @@ its entry. This depends on the default preference `pgpAutoKeys: true` and on `kd
 Several features are off until the user turns them on, so their routes are called rarely: categories
 (`categorizationEnabled` preference or the account flag `categorization_enabled`), sender favicons
 (`senderFavicons` preference), PGP encryption (needs own keys), the AI controls (need `ai.status.enabled`),
-Sieve (needs `supported`). Settings tabs for rules, block list, categories, API tokens, server filters,
+Sieve (needs `supported`). Settings tabs for categories, API tokens, server filters,
 vacation, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
 server cannot hide them; they open on their empty or error state as described below.
 
@@ -70,106 +70,6 @@ each button calls `reauth` first and shows its error as a notification.
 `/api/health`, `/api/update` and `/api/version` (`BackupSettings.jsx` l. 59, `Sidebar.jsx` l. 563,
 `AdminPanel.jsx` l. 5566) and `/api/contacts/photo`, `/api/contacts/gravatar` (`utils/senderAvatar.js`) belong to
 other specs. `/api/mail/messages/:id/raw.eml` (used by the PGP reader) belongs to the mail-read spec.
-
-## rules.list
-
-`GET /api/rules`. Session.
-
-**V1.1-empty.** `200` `[]`.
-
-Front: Settings > Rules (`AdminPanel.jsx` l. 5699) does `setRules(data)` and maps over it: it must be an array. On error the list stays empty and loading ends.
-
-Source: `backend/src/routes/rules.js` l. 93-104.
-
-## rules.create
-
-`POST /api/rules`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: The rule form (`AdminPanel.jsx` l. 5828) shows its own fixed `admin.rules.errorSave` text (not the server text); the rule is not added. Also reached from the message context menu "Create rule" which opens Settings > Rules pre-filled.
-
-Source: `backend/src/routes/rules.js` l. 323.
-
-## rules.update
-
-`PUT /api/rules/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: The form (l. 5831) shows `admin.rules.errorSave`; the enable switch (l. 5778) swallows the error and the rule keeps its state. Only reachable for a listed rule, so never in practice.
-
-Source: `backend/src/routes/rules.js` l. 383.
-
-## rules.delete
-
-`DELETE /api/rules/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Delete button (l. 5793) swallows the error and the row stays; only reachable for a listed rule, so never in practice.
-
-Source: `backend/src/routes/rules.js` l. 438.
-
-## rules.reorder
-
-`PATCH /api/rules/reorder`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Drag to reorder (l. 5850): the local order is restored on error; only reachable with two or more rules, so never in practice.
-
-Source: `backend/src/routes/rules.js` l. 452.
-
-## rules.run
-
-`POST /api/rules/run`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Run rules now (l. 5680): `runError` shows the error text, the spinner stops.
-
-Source: `backend/src/routes/rules.js` l. 106.
-
-## rules.setSenderCategory
-
-`POST /api/rules/sender-category`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Message list "Always for this sender" (`utils/senderCategory.js`): an error notification, nothing changes.
-
-Source: `backend/src/routes/rules.js` l. 156.
-
-## blockList.list
-
-`GET /api/block-list`. Session.
-
-**V1.1-empty.** `200` `[]`.
-
-Front: Settings > Block list (`AdminPanel.jsx` l. 6373): `setEntries(data)` then `.map`; must be an array.
-
-Source: `backend/src/routes/blockList.js` l. 8-19.
-
-## blockList.add
-
-`POST /api/block-list`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ emailAddress }`. Settings form (l. 6385): shows `blockList.errorAdd`. The message context menu "Block sender" (`MessagePane.jsx` l. 1170, `MessageList.jsx` l. 2485) shows an error notification.
-
-Source: `backend/src/routes/blockList.js` l. 21.
-
-## blockList.remove
-
-`DELETE /api/block-list/:id`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Settings (l. 6397): error swallowed, the row stays.
-
-Source: `backend/src/routes/blockList.js` l. 45.
 
 ## categories.listSources
 

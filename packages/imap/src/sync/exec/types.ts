@@ -33,6 +33,15 @@ export type SyncDeps = {
   onNewMessages?: NewMessagesHook;
   /** Waits between batches; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** I6: UIDs a move has in flight. Without it nothing is held. */
+  moveGuard?: MoveGuardView;
+};
+
+/** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */
+export type MoveGuardView = {
+  isHeld(accountId: string, folder: string, uid: number): boolean;
+  /** The sync left these UIDs alone: sync the folder again once nothing holds them. */
+  spared(accountId: string, folder: string, uids: readonly number[]): void;
 };
 
 export type FolderSyncOptions = {

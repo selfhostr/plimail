@@ -32,7 +32,10 @@ import {
   ensureFolder,
   FlagPushQueue,
   guardedExpunge,
+  holdDestinations,
   type MarkAllReadOptions,
+  MoveGuards,
+  type MoveHold,
   markAllRead,
   moveMessages,
   removeMessages,
@@ -202,6 +205,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly bodies: BodyService;
   private readonly scheduler: StatusScheduler;
   private readonly flagQueue: FlagPushQueue;
+  /** I6: UIDs a move has in flight, which the folder sync neither deletes nor inserts. */
+  private readonly moveGuards: MoveGuards;
   private readonly staleness: StalenessWatch;
   private readonly actionLog: ActionLogger;
   private readonly snippets: SnippetScheduler;
@@ -241,6 +246,11 @@ export class ImapMailEngine implements MailEngine {
     this.conn = deps.connect({ credentials: this.credentials, tick: this.tick });
     this.conn.on((e) => this.onConnEvent(e));
 
+    this.moveGuards = new MoveGuards({
+      resync: (accountId, folder) => void this.requestSync(accountId, folder),
+      onExpired: (uids) =>
+        this.log.warn({ uids }, 'move guard expired before it was released: its holder never finished'),
+    });
     const guard = (w: WithClient): WithClient => (this.readOnly ? readOnlyWithClient(w) : w);
     this.withClient = guard(this.conn.withClient);
     this.deps = this.syncDeps(this.withClient);
@@ -585,6 +595,15 @@ export class ImapMailEngine implements MailEngine {
     return report;
   }
 
+  /**
+   * I6: until `release`, a sync neither deletes the rows at `refs` nor inserts a row for the UIDs `move`
+   * gives them in their destination. Take it before `move`, release it in a `finally` after the rows are
+   * updated. A hold never released expires after `MOVE_HOLD_TTL_MS`.
+   */
+  guardMove(refs: MessageRef[]): MoveHold {
+    return this.moveGuards.hold(refs);
+  }
+
   async move(refs: MessageRef[], target: string): Promise<MoveResult> {
     const result: MoveResult = { moved: [], failed: [] };
     if (this.readOnly) {
@@ -595,8 +614,11 @@ export class ImapMailEngine implements MailEngine {
     for (const group of groupBy(refs, (r) => `${r.accountId}\u0000${r.folder}`).values()) {
       const [first] = group;
       if (!first) continue;
+      // Its own hold covers the command; a caller's `guardMove` hold also takes the destination UIDs.
+      const hold = this.moveGuards.hold(group);
       try {
         const out = await moveMessages(this.withClient, group, target, this.actionLog);
+        holdDestinations(hold, out.moved, target);
         result.moved.push(...out.moved);
         result.failed.push(...out.failed);
         if (out.staleUids.length > 0) this.syncInBackground(first.accountId, first.folder);
@@ -607,6 +629,8 @@ export class ImapMailEngine implements MailEngine {
         for (const ref of group) result.failed.push({ ref, reason: 'not_moved' });
         this.syncInBackground(first.accountId, first.folder);
         this.syncInBackground(first.accountId, target);
+      } finally {
+        hold.release();
       }
       this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target]);
     }
@@ -838,6 +862,7 @@ export class ImapMailEngine implements MailEngine {
       withClient,
       log: this.log,
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
+      moveGuard: this.moveGuards,
       ...(this.onNewMessages ? { onNewMessages: this.onNewMessages } : {}),
     };
   }
@@ -881,6 +906,7 @@ export class ImapMailEngine implements MailEngine {
         withClient: deps.withClient,
         log: this.log,
         readOnly: this.readOnly,
+        moveGuard: this.moveGuards,
         ...(this.ruleForwarder ? { forward: this.ruleForwarder } : {}),
         queueFlagPush: (ref, flag) => this.queueFlagPush([ref], [flag], true),
         onFoldersChanged: (id, folders) => {

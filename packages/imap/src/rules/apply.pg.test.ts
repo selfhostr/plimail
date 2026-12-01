@@ -1,6 +1,7 @@
 import { createDb } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FakeMessage, fakeClient } from '../actions/fakeClient.ts';
+import { MoveGuards } from '../actions/moveGuard.ts';
 import type { WithClient } from '../actions/types.ts';
 import { applyRulesToNewMessages, type RuleForwarder, type RulesDeps } from './apply.ts';
 
@@ -120,6 +121,34 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect(moves()).toHaveLength(1);
     expect(second.remaining).toEqual([]);
     expect(await row(id)).toMatchObject({ folder: 'Receipts', uid: 1001 });
+  });
+
+  it('holds the source and destination UIDs from before the MOVE until the row is repointed (I6)', async () => {
+    await addRule([{ type: 'move', value: 'Receipts' }]);
+    const id = await message();
+    const guards = new MoveGuards();
+    const seen: Array<{ inbox: boolean; dest: boolean; row: Promise<unknown> }> = [];
+    const moveGuard = {
+      hold: (refs: Parameters<MoveGuards['hold']>[0]) => {
+        const hold = guards.hold(refs);
+        return {
+          moved: hold.moved,
+          release: () => {
+            seen.push({
+              inbox: guards.isHeld(accountId, 'INBOX', nextUid),
+              dest: guards.isHeld(accountId, 'Receipts', 1001),
+              row: row(id),
+            });
+            hold.release();
+          },
+        };
+      },
+    };
+    await applyRulesToNewMessages(deps({ moveGuard }), accountId, 'INBOX', [{ id }]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ inbox: true, dest: true });
+    expect(await seen[0]?.row).toMatchObject({ folder: 'Receipts', uid: 1001 });
+    expect(guards.isHeld(accountId, 'Receipts', 1001)).toBe(false);
   });
 
   it('two runs at the same time move the message once', async () => {

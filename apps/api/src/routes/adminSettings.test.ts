@@ -1,0 +1,225 @@
+// Admin settings, invites and system email on a database with no rows (emptyDb): guards, refusals and
+// answers that need nothing stored. The stored flows are in test/auth.db.test.ts (lab Postgres).
+import { adminRoutes } from '@plimail/contract';
+import { describe, expect, it } from 'vitest';
+import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
+import { inviteEmailError, registerAdminSettingsRoutes } from './adminSettings.ts';
+import { registerAdminUserRoutes } from './adminUsers.ts';
+
+const XRW = { 'X-Requested-With': 'Plimail', 'Content-Type': 'application/json' };
+const ADMIN = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const USER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+async function build(config = {}) {
+  const deps = createTestDeps(config);
+  deps.users.add(ADMIN, true);
+  deps.users.add(USER, false);
+  const { app } = createTestApp(deps);
+  const admin = await loginCookie(deps, { userId: ADMIN, username: 'root', isAdmin: true });
+  const user = await loginCookie(deps, { userId: USER, username: 'bob' });
+  const call = (method: string, path: string, body?: unknown, cookie = admin) =>
+    app.request(path, {
+      method,
+      headers: { ...XRW, cookie },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  return { app, deps, call, user };
+}
+
+describe('adminRoutes', () => {
+  it('serves every route of the contract, behind the admin guard', async () => {
+    const deps = createTestDeps();
+    deps.users.add(USER, false);
+    const { app } = createTestApp(deps, { routes: [registerAdminUserRoutes, registerAdminSettingsRoutes] });
+    const cookie = await loginCookie(deps, { userId: USER });
+    for (const route of adminRoutes) {
+      const path = route.path.replace(/:\w+/g, ADMIN);
+      const res = await app.request(path, {
+        method: route.method,
+        headers: { ...XRW, cookie },
+        body: route.method === 'GET' ? undefined : '{}',
+      });
+      expect(res.status, route.id).toBe(403);
+    }
+  });
+});
+
+describe('admin guard', () => {
+  it('refuses a non-admin on every new route', async () => {
+    const { call, user } = await build();
+    for (const [method, path] of [
+      ['GET', '/api/admin/settings'],
+      ['PATCH', '/api/admin/settings'],
+      ['GET', '/api/admin/invites'],
+      ['POST', '/api/admin/invites'],
+      ['GET', '/api/admin/system-email'],
+      ['POST', '/api/admin/system-email/test'],
+      ['GET', '/api/admin/oidc'],
+      ['GET', '/api/admin/backup/check'],
+    ] as const) {
+      const res = await call(method, path, method === 'GET' ? undefined : {}, user);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(await jsonOf(res)).toEqual({ error: 'Admin access required' });
+    }
+  });
+});
+
+describe('admin.updateSettings', () => {
+  it('saves nothing and answers ok for an empty patch', async () => {
+    const { call } = await build();
+    expect(await jsonOf(await call('PATCH', '/api/admin/settings', {}))).toEqual({ ok: true });
+  });
+
+  it('never turns password sign-in off: V1 has no SSO provider', async () => {
+    const { call } = await build();
+    const res = await call('PATCH', '/api/admin/settings', { internal_auth_disabled: true });
+    expect(res.status).toBe(400);
+    expect(await jsonOf(res)).toEqual({
+      error: 'Cannot disable password login: no enabled SSO providers are configured.',
+    });
+  });
+
+  it.each([
+    [{ auth_max_attempts: 0 }, 'auth_max_attempts must be between 1 and 100'],
+    [{ auth_max_attempts: 'many' }, 'auth_max_attempts must be between 1 and 100'],
+    [{ auth_window_minutes: 1441 }, 'auth_window_minutes must be between 1 and 1440'],
+    [{ mfa_enforcement: 'sometimes' }, 'mfa_enforcement must be "off" or "required"'],
+    [{ mfa_device_trust: '1y' }, 'mfa_device_trust must be "never", "7d", "30d", or "permanent"'],
+    [{ custom_css: 42 }, 'custom_css must be a string'],
+    [{ custom_css: 'a'.repeat(50_001) }, 'custom_css must not exceed 50,000 characters'],
+  ])('refuses %j', async (body, error) => {
+    const { call } = await build();
+    const res = await call('PATCH', '/api/admin/settings', body);
+    expect(res.status).toBe(400);
+    expect(await jsonOf(res)).toEqual({ error });
+  });
+
+  it('drops the cached connection policy, so allowing private hosts applies at once', async () => {
+    const { call, deps } = await build();
+    let loads = 0;
+    const policy = deps.mailAccounts.policy as unknown as { load: () => Promise<unknown> };
+    const original = policy.load;
+    policy.load = async () => {
+      loads++;
+      return original();
+    };
+    await deps.mailAccounts.policy.get();
+    await call('PATCH', '/api/admin/settings', { allow_private_hosts: true });
+    await deps.mailAccounts.policy.get();
+    expect(loads).toBe(2);
+  });
+});
+
+describe('admin.createInvite', () => {
+  it('asks for a valid address', async () => {
+    const { call } = await build();
+    for (const email of [undefined, '', 'nope', 'a@b']) {
+      const res = await call('POST', '/api/admin/invites', { email });
+      expect(res.status).toBe(400);
+      expect(await jsonOf(res)).toEqual({ error: 'Valid email address required' });
+    }
+  });
+
+  it('refuses without APP_URL, before storing anything', async () => {
+    const { call } = await build({ appUrl: null });
+    const res = await call('POST', '/api/admin/invites', { email: 'new@example.com' });
+    expect(res.status).toBe(500);
+    expect(await jsonOf(res)).toEqual({
+      error: 'APP_URL is not configured, set it in .env before sending invites.',
+    });
+  });
+
+  it('mails the link through the system email, falling back to the admin account', async () => {
+    const { call, deps } = await build({ appUrl: 'https://mail.example.com/' });
+    const body = await jsonOf(await call('POST', '/api/admin/invites', { email: ' New@Example.com ' }));
+    expect(body).toMatchObject({ ok: true, emailSent: true, emailError: null });
+    expect(body.inviteUrl).toMatch(/^https:\/\/mail\.example\.com\/register\?invite=[0-9a-f]{64}$/);
+    const mail = deps.auth.mailer.sent[0];
+    expect(mail).toMatchObject({ to: 'New@Example.com', opts: { fallbackUserId: ADMIN } });
+    expect(mail?.text).toContain(body.inviteUrl);
+  });
+
+  it('still answers ok when there is no way to send, or the send fails', async () => {
+    const { call, deps } = await build();
+    deps.auth.mailer.fail = true;
+    expect(await jsonOf(await call('POST', '/api/admin/invites', { email: 'a@b.co' }))).toMatchObject({
+      emailSent: false,
+      emailError: null,
+    });
+    deps.auth.mailer.fail = '535 5.7.8 Authentication failed';
+    expect(await jsonOf(await call('POST', '/api/admin/invites', { email: 'a@b.co' }))).toMatchObject({
+      emailSent: false,
+      emailError: 'Mail server error. Check your SMTP account settings.',
+    });
+  });
+
+  it('maps send errors to the two messages the admin page shows', () => {
+    expect(inviteEmailError('connect ECONNREFUSED 127.0.0.1:25')).toBe(
+      'Mail server error. Check your SMTP account settings.',
+    );
+    expect(inviteEmailError('Message too big')).toBe('Failed to send invite email.');
+  });
+});
+
+describe('admin.deleteInvite', () => {
+  it('checks the id, and answers ok whether or not the invite exists', async () => {
+    const { call } = await build();
+    expect((await call('DELETE', '/api/admin/invites/42')).status).toBe(400);
+    const res = await call('DELETE', `/api/admin/invites/${USER}`);
+    expect(await jsonOf(res)).toEqual({ ok: true });
+  });
+});
+
+describe('system email', () => {
+  it('has no configuration on a fresh server', async () => {
+    const { call, deps } = await build();
+    expect(await jsonOf(await call('GET', '/api/admin/system-email'))).toEqual({ config: null });
+    const test = await call('POST', '/api/admin/system-email/test');
+    expect(test.status).toBe(400);
+    expect(await jsonOf(test)).toEqual({ error: 'No system email configured' });
+    expect(deps.auth.mailer.verified).toBe(0);
+  });
+
+  it('asks for host and username, and applies the host check', async () => {
+    const { call } = await build();
+    const missing = await call('POST', '/api/admin/system-email', { host: 'smtp.example.com' });
+    expect(await jsonOf(missing)).toEqual({ error: 'SMTP host and username are required' });
+    const local = await call('POST', '/api/admin/system-email', { host: 'localhost', user: 'x' });
+    expect(local.status).toBe(400);
+    expect(await jsonOf(local)).toEqual({ error: 'Host cannot be a local address' });
+  });
+
+  it('deletes the configuration', async () => {
+    const { call } = await build();
+    expect(await jsonOf(await call('DELETE', '/api/admin/system-email'))).toEqual({ ok: true });
+  });
+});
+
+describe('V1.1-empty admin routes', () => {
+  it('lists no SSO provider and refuses to create one', async () => {
+    const { call } = await build();
+    expect(await jsonOf(await call('GET', '/api/admin/oidc'))).toEqual({ providers: [] });
+    const create = await call('POST', '/api/admin/oidc', { name: 'x' });
+    expect(create.status).toBe(400);
+    expect(await jsonOf(create)).toEqual({ error: 'Single sign-on is not available on this server.' });
+    expect((await call('PATCH', `/api/admin/oidc/${USER}`, {})).status).toBe(404);
+    expect((await call('DELETE', '/api/admin/oidc/nope')).status).toBe(400);
+  });
+
+  it('answers every backup route with the unavailable 404', async () => {
+    const { call } = await build();
+    for (const [method, path] of [
+      ['GET', '/api/admin/backup/reauth'],
+      ['POST', '/api/admin/backup/confirm'],
+      ['GET', '/api/admin/backup/check?scope=settings'],
+      ['POST', '/api/admin/backup/restore'],
+    ] as const) {
+      const res = await call(method, path, method === 'POST' ? {} : undefined);
+      expect(res.status).toBe(404);
+      expect(await jsonOf(res)).toEqual({
+        error: 'Backups are not available in this version.',
+        code: 'unavailable',
+      });
+    }
+  });
+});

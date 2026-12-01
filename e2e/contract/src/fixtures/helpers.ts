@@ -1,6 +1,7 @@
+import type { RouteContract } from '@plimail/contract';
 import type { HttpClient } from '../http.ts';
 import { type SeedKey, seedMessageId } from '../seed.ts';
-import type { Ctx } from './types.ts';
+import type { Ctx, FixtureCase } from './types.ts';
 
 /** A message row as the old backend lists it; only the fields fixtures use. */
 export type MessageRow = {
@@ -85,4 +86,52 @@ export async function invitedUser(ctx: Ctx, key = 'user2'): Promise<InvitedUser>
   const user = { id, username, password: INVITED_PASSWORD, client };
   ctx.store.set(storeKey, user);
   return user;
+}
+
+/** An id no row has. */
+export const NO_ID = '00000000-0000-4000-8000-000000000000';
+
+/** A path value for a V1.1-empty route, by parameter name: something the frontend could send. */
+function emptyParam(ctx: Ctx, name: string): string {
+  switch (name) {
+    case 'accountId':
+      return ctx.account.id;
+    case 'provider':
+      return 'microsoft';
+    case 'slug':
+      return 'contract';
+    case 'domain':
+      return 'example.com';
+    case 'token':
+      return 'contract-token';
+    case 'fingerprint':
+      return 'AB'.repeat(20);
+    case 'name':
+      return 'plimail';
+    default:
+      return NO_ID;
+  }
+}
+
+/**
+ * The case of a route the new backend answers V1.1-empty: path values filled in by name, and the
+ * status the contract documents for it. A route with a success or redirect answers below 400;
+ * otherwise its refusal (404 when documented, else the lowest error other than 401), or 401 for a
+ * route that has nothing else. Skipped against the old backend, which implements these routes.
+ */
+export function v11EmptyCase(route: RouteContract, reason: string): FixtureCase {
+  const statuses = Object.keys(route.responses).map(Number);
+  let expectStatus: number | undefined;
+  if (!statuses.some((s) => s < 400)) {
+    const errors = statuses.filter((s) => s !== 401);
+    expectStatus = errors.includes(404) ? 404 : errors.length ? Math.min(...errors) : 401;
+  }
+  const names = [...route.path.matchAll(/:(\w+)/g)].map((m) => m[1] as string);
+  return {
+    legacySkip: reason,
+    ...(names.length
+      ? { params: (ctx: Ctx) => Object.fromEntries(names.map((n) => [n, emptyParam(ctx, n)])) }
+      : {}),
+    ...(expectStatus === undefined ? {} : { expectStatus }),
+  };
 }

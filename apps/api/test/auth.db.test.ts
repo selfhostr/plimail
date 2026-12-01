@@ -8,6 +8,9 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import { generate } from 'otplib';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createAccountsDeps } from '../src/accounts/deps.ts';
+import { PgAccountStore } from '../src/accounts/pgStore.ts';
+import { SettingsMailer } from '../src/auth/mailer.ts';
 import { applyMigrations } from '../src/migrations.ts';
 import { PgSessionStore } from '../src/pgSessionStore.ts';
 import {
@@ -518,5 +521,154 @@ describe('admin users', () => {
     const del = events.events.find((e: { event_type: string }) => e.event_type === 'admin_user_delete');
     expect(del).toMatchObject({ username: 'robert', user_id: null, actor_username: 'alice' });
     expect(typeof del.id).toBe('string');
+  });
+});
+
+describe('admin settings, invites and system email', () => {
+  /** The accounts deps on Postgres, so the connection policy reads the admin settings. */
+  const withPgPolicy = (deps: TestDeps) => {
+    (deps as { mailAccounts: unknown }).mailAccounts = {
+      ...createAccountsDeps({ store: new PgAccountStore(db), encryptionKey: OLD.key }),
+      resolveHost: async () => [],
+    };
+  };
+
+  it('saves settings key by key, keeping those before a refused one', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    const refused = await b.req('PATCH', '/api/admin/settings', {
+      registration_open: true,
+      auth_max_attempts: '20',
+      mfa_device_trust: '7d',
+      mfa_enforcement: 'sometimes',
+      custom_css: 'body{}',
+    });
+    expect(refused).toEqual({
+      status: 400,
+      body: { error: 'mfa_enforcement must be "off" or "required"' },
+    });
+    const { settings } = (await b.get('/api/admin/settings')).body;
+    expect(settings).toMatchObject({ registration_open: 'true', auth_max_attempts: '20' });
+    expect(settings.mfa_device_trust).toBeUndefined();
+    expect(settings.custom_css).toBeUndefined();
+    expect((await b.req('PATCH', '/api/admin/settings', { custom_css: 'a\0b' })).status).toBe(200);
+    expect((await b.get('/api/admin/settings')).body.settings.custom_css).toBe('ab');
+  });
+
+  it('applies a new sign-in budget at once', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    await b.req('PATCH', '/api/admin/settings', { auth_max_attempts: 2, auth_window_minutes: 1 });
+    const stranger = new Browser(app);
+    const attempt = () =>
+      stranger.req('POST', '/api/auth/login', { username: 'nobody', password: 'x' }, '203.0.113.50');
+    expect((await attempt()).status).toBe(401);
+    expect((await attempt()).status).toBe(401);
+    expect((await attempt()).status).toBe(429);
+  });
+
+  it('creates, lists and deletes invites; the invite link registers a user', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    const created = await b.post('/api/admin/invites', { email: 'Bob@Example.com' });
+    expect(created.body).toMatchObject({ ok: true, emailSent: true, emailError: null });
+    expect(deps.auth.mailer.sent).toHaveLength(1);
+    const token = new URL(created.body.inviteUrl).searchParams.get('invite');
+    const list = (await b.get('/api/admin/invites')).body;
+    expect(list.total).toBe(1);
+    expect(list.invites[0]).toMatchObject({ email: 'bob@example.com', token, used_at: null });
+    expect(Date.parse(list.invites[0].expires_at) - Date.now()).toBeGreaterThan(6.9 * 24 * 3600 * 1000);
+
+    const bob = new Browser(app);
+    const reg = await bob.post('/api/auth/register', {
+      username: 'bob',
+      password: 'password-123',
+      inviteToken: token,
+    });
+    expect(reg.status).toBe(200);
+    const used = (await b.get('/api/admin/invites')).body.invites[0];
+    expect(used.used_by_username).toBe('bob');
+    expect(used.used_at).not.toBeNull();
+
+    expect((await b.req('DELETE', `/api/admin/invites/${used.id}`)).body).toEqual({ ok: true });
+    expect((await b.get('/api/admin/invites')).body.total).toBe(0);
+  });
+
+  it('stores the system email with an encrypted password, never returns it, and keeps it on resave', async () => {
+    const { app, deps } = build();
+    withPgPolicy(deps);
+    const { b } = await register(app, 'alice');
+    await b.req('PATCH', '/api/admin/settings', { allow_private_hosts: true });
+    expect(
+      (
+        await b.post('/api/admin/system-email', {
+          host: '127.0.0.1',
+          port: '1025',
+          user: 'sys',
+          pass: 'secret',
+        })
+      ).body,
+    ).toEqual({ ok: true });
+    const stored = await db
+      .selectFrom('system_settings')
+      .select('value')
+      .where('key', '=', 'system_email_config')
+      .executeTakeFirstOrThrow();
+    expect(stored.value).not.toContain('secret');
+    expect((await b.get('/api/admin/system-email')).body).toEqual({
+      config: {
+        host: '127.0.0.1',
+        port: 1025,
+        tls: 'STARTTLS',
+        user: 'sys',
+        pass: '••••••••',
+        fromName: 'Plimail',
+        fromEmail: 'sys',
+      },
+    });
+    await b.post('/api/admin/system-email', { host: '127.0.0.1', port: 1025, user: 'sys', pass: '••••••••' });
+    const again = await db
+      .selectFrom('system_settings')
+      .select('value')
+      .where('key', '=', 'system_email_config')
+      .executeTakeFirstOrThrow();
+    expect(JSON.parse(again.value).pass).toBe(JSON.parse(stored.value).pass);
+    expect((await b.req('DELETE', '/api/admin/system-email')).body).toEqual({ ok: true });
+    expect((await b.get('/api/admin/system-email')).body).toEqual({ config: null });
+  });
+
+  it('tests the system email against the lab Mailpit and sends the invite through it', async () => {
+    const { app, deps } = build();
+    const mailer = new SettingsMailer(db, OLD.key, createLogger({ logLevel: 'silent' }));
+    (deps.auth as { mailer: unknown }).mailer = mailer;
+    withPgPolicy(deps);
+    const { b } = await register(app, 'alice');
+    await b.req('PATCH', '/api/admin/settings', { allow_private_hosts: true });
+    await b.post('/api/admin/system-email', {
+      host: '127.0.0.1',
+      port: 1025,
+      user: 'sys',
+      pass: 'any',
+      fromEmail: 'system@lab.test',
+    });
+    expect((await b.post('/api/admin/system-email/test')).body).toEqual({ ok: true });
+
+    const to = `invite-${randomBytes(4).toString('hex')}@lab.test`;
+    const created = await b.post('/api/admin/invites', { email: to });
+    expect(created.body).toMatchObject({ emailSent: true, emailError: null });
+    const found = await fetch(`http://localhost:8025/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`);
+    const { messages } = (await found.json()) as {
+      messages: { Subject: string; From: { Address: string } }[];
+    };
+    expect(messages[0]).toMatchObject({
+      Subject: "You've been invited to Plimail",
+      From: { Address: 'system@lab.test' },
+    });
+
+    // A port nothing listens on: the SMTP error comes back as a 400.
+    await b.post('/api/admin/system-email', { host: '127.0.0.1', port: 1, user: 'sys', pass: '••••••••' });
+    const down = await b.post('/api/admin/system-email/test');
+    expect(down.status).toBe(400);
+    expect(down.body.error).toMatch(/ECONNREFUSED|connect/i);
   });
 });

@@ -2,6 +2,7 @@
 // object of every sign-in, trusted-device cookie, 429 answers.
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context } from 'hono';
+import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
 import { requestIsSecure } from '../middleware.ts';
 import { readCookie } from '../session.ts';
@@ -11,23 +12,8 @@ import { deviceTrustMs, readSetting, signInBudget } from './settings.ts';
 
 type Ctx = Context<AppEnv>;
 
-/**
- * The client address as Express computed `req.ip` with `trust proxy` = TRUST_PROXY_HOPS: walk
- * `X-Forwarded-For` from the right past the trusted hops; without trust, the socket address.
- */
-export function clientIp(c: Ctx): string {
-  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
-  const socket = env?.incoming?.socket?.remoteAddress ?? '';
-  const { trustProxy, trustProxyHops } = c.get('deps').config;
-  if (!trustProxy) return socket;
-  const forwarded = (c.req.header('x-forwarded-for') ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (forwarded.length === 0) return socket;
-  const chain = [socket, ...forwarded.reverse()];
-  return chain[Math.min(trustProxyHops, chain.length - 1)] ?? socket;
-}
+/** The client address (clientAddress.ts): `X-Forwarded-For` read from the right past `TRUST_PROXY_HOPS`. */
+export const clientIp = (c: Ctx): string => clientAddress(c);
 
 export type UserRow = {
   id: string;

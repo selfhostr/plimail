@@ -136,7 +136,7 @@ async function indexBatch(
 }
 
 /**
- * One run over the account's backlog, the folder with the most missing previews first and the
+ * One run over the account's backlog, INBOX first, then the folder with the most missing previews and the
  * newest mail of each folder first. Stops at the run cap, on a provider refusal (the caller
  * backs the host off), after repeated failures, or when aborted; the next run resumes.
  */
@@ -159,6 +159,8 @@ export async function indexSnippets(
     .where('account_id', '=', accountId)
     .where(missing)
     .groupBy('folder')
+    // INBOX first whatever its size: it is what the user reads, and a huge archive must not starve it
+    .orderBy(sql`upper(folder) = 'INBOX'`, 'desc')
     .orderBy(sql`count(*)`, 'desc')
     .execute();
 

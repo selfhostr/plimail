@@ -65,6 +65,7 @@ import {
 } from '../sync/index.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import { EngineEmitter, toEngineEvent } from './events.ts';
+import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
 
@@ -115,6 +116,8 @@ export type ImapMailEngineDeps = {
   backfill?: BackfillTuning;
   /** Warm the body cache of new unread INBOX mail after a sync that inserted rows. Default true. */
   prefetchBodies?: boolean;
+  /** Test seams of the snippet indexer's scheduling. */
+  snippets?: Partial<Pick<SnippetSchedulerDeps, 'index' | 'backlog' | 'now' | 'sweepMs'>>;
   /** Sends the forwards of inbox rules. Without it a forward rule fails, and its message stays in INBOX. */
   ruleForwarder?: RuleForwarder;
   /** New messages carrying invitation parts, per written batch and folder (initial syncs too); never awaited. */
@@ -168,12 +171,14 @@ export class ImapMailEngine implements MailEngine {
   private readonly flagQueue: FlagPushQueue;
   private readonly staleness: StalenessWatch;
   private readonly actionLog: ActionLogger;
+  private readonly snippets: SnippetScheduler;
   /** Account error writes and their events, in order per account. */
   private readonly errorOrder = new KeyedMutex();
 
   private readonly started = new Set<string>();
   private readonly owners = new Map<string, string>();
   private readonly profiles = new Map<string, ProviderProfile>();
+  private readonly hosts = new Map<string, string>();
   /** Folders the status scheduler asked for, synced by the next drain of the account. */
   private readonly pending = new Map<string, Set<string>>();
   private readonly drains = new Map<string, Promise<void>>();
@@ -210,6 +215,18 @@ export class ImapMailEngine implements MailEngine {
         withFreshClient: guard(this.conn.withFreshLogin),
         log: this.log,
       });
+    this.snippets = new SnippetScheduler({
+      db: this.db,
+      log: this.log,
+      withClient: this.withClient,
+      lastUserActivity: () => this.bodies.lastUserActivity(),
+      hostOf: (id) => {
+        const p = this.profiles.get(id);
+        // like the body prefetch, a poll-only account stays inside its connection budget
+        return p?.snippetIndex && !this.pollOnly(id) ? (this.hosts.get(id) ?? null) : null;
+      },
+      ...deps.snippets,
+    });
     this.scheduler = new StatusScheduler({
       store: deps.statusStore ?? createStatusStore(this.db),
       withClient: this.withClient,
@@ -261,11 +278,13 @@ export class ImapMailEngine implements MailEngine {
     this.started.add(accountId);
     // false: the connect failed or is backing off; the error is already shown and the health check retries
     await this.conn.start(accountId);
+    this.snippets.start(accountId);
   }
 
   async stop(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    await this.snippets.stop(accountId);
     this.staleness.forget(accountId);
     await this.conn.stop(accountId);
   }
@@ -275,6 +294,7 @@ export class ImapMailEngine implements MailEngine {
     this.flagQueue.stop();
     await this.staleness.stop();
     await this.scheduler.stop();
+    await this.snippets.stopAll();
     await this.conn.shutdown();
     this.started.clear();
   }
@@ -657,6 +677,7 @@ export class ImapMailEngine implements MailEngine {
     const account = await this.store.account(accountId);
     if (!account) return null;
     this.owners.set(accountId, account.userId);
+    this.hosts.set(accountId, account.creds.host);
     this.profiles.set(accountId, providerProfile(account.creds.host, account.creds.oauthProvider));
     return account.creds;
   };
@@ -709,6 +730,7 @@ export class ImapMailEngine implements MailEngine {
     const result = await this.sync.syncFolder(deps, accountId, folder, options);
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
     if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
+    if (result.mode === 'initial' && result.inserted > 0) this.kickSnippets(accountId);
     return result;
   }
 
@@ -782,6 +804,10 @@ export class ImapMailEngine implements MailEngine {
     void this.sync.syncFolderList(this.deps, accountId);
   }
 
+  private kickSnippets(accountId: string): void {
+    if (this.started.has(accountId)) void this.snippets.kick(accountId);
+  }
+
   private prefetch(accountId: string): void {
     if (!this.prefetchBodies || this.prefetching.has(accountId)) return;
     this.prefetching.add(accountId);
@@ -831,6 +857,7 @@ export class ImapMailEngine implements MailEngine {
       this.log.warn({ err, accountId }, 'reindex failed');
     } finally {
       this.publish(accountId, ws.backfillAllComplete(accountId));
+      this.kickSnippets(accountId);
     }
   }
 

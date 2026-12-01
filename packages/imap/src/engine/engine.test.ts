@@ -1,7 +1,7 @@
 import type { EngineEvent, MessageRef } from '@plimail/contract';
 import { type Database, EventBus, type Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeClient } from '../actions/fakeClient.ts';
 import type { BodyRef, BodyService } from '../body/index.ts';
 import { BodyUidValidityError } from '../body/index.ts';
@@ -12,7 +12,7 @@ import { ReadOnlyError } from '../readonly.ts';
 import type { StatusStore } from '../status/index.ts';
 import type { FolderState } from '../status/rules.ts';
 import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/index.ts';
-import { type ConnLike, ImapMailEngine, type SyncOps } from './engine.ts';
+import { type ConnLike, ImapMailEngine, type ImapMailEngineDeps, type SyncOps } from './engine.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import type { EngineStore, MessageAt } from './store.ts';
 
@@ -68,6 +68,8 @@ function setup(
       folder: string,
       options?: FolderSyncOptions,
     ) => Promise<void> | void;
+    snippets?: ImapMailEngineDeps['snippets'];
+    syncResult?: Partial<FolderSyncResult>;
     bodies?: BodyService;
     inboxReader?: InboxReader;
     statusStore?: StatusStore;
@@ -142,7 +144,7 @@ function setup(
     syncFolder: async (deps, accountId, folder, options) => {
       syncs.push(`${accountId}:${folder}`);
       await opts.onSync?.(deps, accountId, folder, options);
-      return result(folder);
+      return { ...result(folder), ...opts.syncResult };
     },
     syncFolderList: async (_deps, accountId) => {
       syncs.push(`${accountId}:LIST`);
@@ -170,6 +172,7 @@ function setup(
     statusStore,
     readOnly: opts.readOnly ?? false,
     prefetchBodies: opts.prefetchBodies ?? false,
+    ...(opts.snippets ? { snippets: opts.snippets } : {}),
     ...(opts.bodies ? { bodies: opts.bodies } : {}),
     ...(opts.inboxReader ? { inboxReader: opts.inboxReader } : {}),
     connect: (o) => {
@@ -545,6 +548,90 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.start('a');
     await t.engine.syncFolder('a', 'INBOX');
     await expect(attempt).rejects.toBeInstanceOf(ReadOnlyError);
+    await t.engine.shutdown();
+  });
+});
+
+describe('ImapMailEngine snippet indexer', () => {
+  const run = (stopped = 'done') => ({ indexed: 0, attempted: 0, batches: 0, stopped }) as never;
+
+  it('sweeps a started account every 10 minutes and stops on stop and shutdown', async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: string[] = [];
+      const t = setup({
+        snippets: {
+          backlog: async () => true,
+          index: (async (_d: unknown, id: string) => {
+            calls.push(id);
+            return run();
+          }) as never,
+        },
+      });
+      await t.engine.start('a');
+      await t.engine.start('b');
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(calls.sort()).toEqual(['a', 'b']);
+      await t.engine.stop('a');
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(calls.filter((c) => c === 'a')).toHaveLength(1);
+      expect(calls.filter((c) => c === 'b')).toHaveLength(2);
+      await t.engine.shutdown();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('runs after a backfill (first sync of a folder that inserted rows), not after a plain new-mail sync', async () => {
+    const calls: string[] = [];
+    const snippets = {
+      backlog: async () => true,
+      index: (async (_d: unknown, id: string) => {
+        calls.push(id);
+        return run();
+      }) as never,
+    };
+    const backfill = setup({ snippets, syncResult: { mode: 'initial', inserted: 5 } });
+    await backfill.engine.start('a');
+    await backfill.tick('a', 'initial');
+    await flush();
+    expect(calls).toEqual(['a']);
+    await backfill.engine.shutdown();
+
+    calls.length = 0;
+    const incremental = setup({ snippets, syncResult: { mode: 'incremental', inserted: 5 } });
+    await incremental.engine.start('a');
+    await incremental.tick('a', 'new_mail');
+    await flush();
+    expect(calls).toEqual([]);
+    await incremental.engine.shutdown();
+  });
+
+  it('reads through the read-only wrapper in read-only mode', async () => {
+    let seen: ImapFlow | undefined;
+    const raw = fakeClient({ folders: {} }).client;
+    const t = setup({
+      client: raw,
+      readOnly: true,
+      syncResult: { mode: 'initial', inserted: 1 },
+      snippets: {
+        backlog: async () => true,
+        index: (async (deps: {
+          withClient: (id: string, fn: (c: ImapFlow) => Promise<void>) => Promise<void>;
+        }) => {
+          await deps.withClient('a', async (c) => {
+            seen = c;
+          });
+          return run();
+        }) as never,
+      },
+    });
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    await flush();
+    expect(seen).toBeDefined();
+    expect(seen).not.toBe(raw);
     await t.engine.shutdown();
   });
 });

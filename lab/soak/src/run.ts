@@ -1,4 +1,4 @@
-// Soak test of the IMAP engine against the soak stack (compose.yml in this folder).
+// Soak test of the real IMAP engine (createMailEngine) against the soak stack (compose.yml in this folder).
 //
 //   pnpm lab:soak --minutes=20 [--accounts=10] [--seed=N] [--chaos-seconds=180] [--converge-seconds=300]
 //                 [--max-persistent=8] [--sync-interval=60] [--op-ms=400] [--database-url=...] [--out=dir]
@@ -7,12 +7,12 @@
 // Toxiproxy cuts, latency and hangs on a few accounts) followed by a quiet phase in which every folder's
 // UIDs and flags in Postgres must match Dovecot within --converge-seconds. Every minute: each account is
 // idling, polling on time (poll-only) or in a documented backoff; no unhandled rejection; heap and
-// sockets are sampled and must stay flat. Prints a summary and exits 1 on any violation.
+// sockets are sampled and must stay flat; incomplete INBOX syncs, "server answers disagree" warnings and
+// account_error events are held to rates. Prints a summary and exits 1 on any violation.
 import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDb, createLogger } from '@plimail/core';
-import type { ImapCredentials } from '@plimail/imap';
+import { createDb, createLogger, encrypt } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
 import { Actor, FaultDriver, resetMailbox } from './chaos.ts';
 import {
@@ -20,7 +20,9 @@ import {
   extendExcuse,
   type FolderDiff,
   isConverged,
+  isExplainedError,
   judgeIdle,
+  judgeRates,
   parseFlags,
   rng,
   type Sample,
@@ -44,6 +46,8 @@ const maxPersistent = num('max-persistent', 8);
 const syncIntervalMs = num('sync-interval', 60) * 1000;
 const opMs = num('op-ms', 400);
 const dbUrl = flags.get('database-url') ?? process.env.PLIMAIL_SOAK_DATABASE_URL ?? soak.postgresUrl;
+/** The soak's own key: it only encrypts the throwaway account passwords. */
+const ENCRYPTION_KEY = '5'.repeat(64);
 const outDir = flags.get('out') ?? join(tmpdir(), 'plimail-soak');
 
 /** After a fault is healed: health check (90 s) + tick wall clock (55 s) + slack. */
@@ -79,13 +83,25 @@ mkdirSync(outDir, { recursive: true });
 const stamp = new Date(started).toISOString().replace(/[:.]/g, '-');
 const logFile = createWriteStream(join(outDir, `soak-${stamp}.log`));
 const logTally = new Map<string, number>();
+const INCOMPLETE_MSG = 'sync: incomplete, no checkpoint recorded';
+const DISAGREE_MSG = 'sync: server answers disagree with each other';
+let incompleteInbox = 0;
+let incompleteInboxUnexplained = 0;
+let disagree = 0;
+/** Set once the accounts exist: is the account inside an injected fault or its recovery grace? */
+let excused: (accountId: string, at: number) => boolean = () => false;
 const log = createLogger(
   { logLevel: 'info' },
   {
     write(s: string) {
       logFile.write(s);
       try {
-        const o = JSON.parse(s) as { level?: string; msg?: string };
+        const o = JSON.parse(s) as { level?: string; msg?: string; folder?: string; accountId?: string };
+        if (o.msg === INCOMPLETE_MSG && o.folder === 'INBOX') {
+          incompleteInbox++;
+          if (!excused(o.accountId ?? '', Date.now())) incompleteInboxUnexplained++;
+        }
+        if (o.msg === DISAGREE_MSG) disagree++;
         if (o.level === 'warn' || o.level === 'error' || o.level === 'fatal') {
           const key = `${o.level}: ${o.msg}`;
           logTally.set(key, (logTally.get(key) ?? 0) + 1);
@@ -108,27 +124,30 @@ console.log(
 const { db, pool } = createDb({ databaseUrl: dbUrl }, silent);
 await pool.query(`DELETE FROM users WHERE username LIKE 'soak-run-%'`).catch(() => {});
 const user = await pool.query(
-  `INSERT INTO users (username, password_hash) VALUES ('soak-run-' || gen_random_uuid(), 'x') RETURNING id`,
+  `INSERT INTO users (username, password_hash, preferences)
+   VALUES ('soak-run-' || gen_random_uuid(), 'x', $1::jsonb) RETURNING id`,
+  [JSON.stringify({ syncInterval: syncIntervalMs / 1000 })],
 );
 const accountIds: string[] = [];
-const creds = new Map<string, ImapCredentials>();
 for (let i = 0; i < nAccounts; i++) {
   const name = soak.user(i);
   const r = await pool.query(
-    `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, $2, $3) RETURNING id`,
-    [user.rows[0].id, name, `${name}@soak.test`],
+    `INSERT INTO email_accounts
+       (user_id, name, email_address, protocol, imap_host, imap_port, imap_tls, auth_user, auth_pass, created_at)
+     VALUES ($1, $2, $3, 'imap', $4, $5, false, $6, $7, $8) RETURNING id`,
+    [
+      user.rows[0].id,
+      name,
+      `${name}@soak.test`,
+      soak.host,
+      soak.proxy(i).port,
+      name,
+      encrypt(soak.password, ENCRYPTION_KEY),
+      new Date(started + i * 1000),
+    ],
   );
   const id = r.rows[0].id as string;
   accountIds.push(id);
-  creds.set(id, {
-    host: soak.host,
-    port: soak.proxy(i).port,
-    secure: false,
-    user: name,
-    pass: soak.password,
-    createdAt: new Date(started + i * 1000),
-    syncIntervalMs,
-  });
   await heal(soak.proxy(i).name);
 }
 
@@ -147,10 +166,16 @@ console.log(`setup done in ${elapsed()}`);
 
 // ---- the engine
 
-const harness = createHarness({ db, log, accounts: creds, maxPersistentPerHost: maxPersistent });
+const harness = createHarness({
+  db,
+  log,
+  encryptionKey: ENCRYPTION_KEY,
+  maxPersistentPerHost: maxPersistent,
+});
 const faults = new FaultDriver(nAccounts, random);
 const excusedUntil = accountIds.map(() => 0);
-await harness.start();
+excused = (accountId, at) => isExplainedError(at, excusedUntil[accountIds.indexOf(accountId)] ?? 0);
+await harness.start(accountIds);
 
 // ---- convergence
 
@@ -213,22 +238,23 @@ const rss: Sample[] = [];
 const sockets: Sample[] = [];
 const idleStates: Record<string, number> = {};
 let rejectionsSeen = 0;
+let errorsSeen = 0;
 
 async function minuteCheck(): Promise<void> {
   const now = Date.now();
   for (let i = 0; i < nAccounts; i++) {
     const id = accountIds[i] as string;
-    let verdict = judgeIdle(harness.conn.health(id), now, excusedUntil[i] as number, {
+    let verdict = judgeIdle(harness.health(id), now, excusedUntil[i] as number, {
       maxSyncAgeMs: MAX_SYNC_AGE_MS,
     });
     // a tick in progress leaves IDLE for a moment: look again for up to 20 s before calling it
     for (let k = 0; k < 10 && !verdict.ok; k++) {
       await sleep(2_000);
-      const h = harness.conn.health(id);
+      const h = harness.health(id);
       excusedUntil[i] = extendExcuse(excusedUntil[i] as number, h, Date.now(), RECOVERY_GRACE_MS);
       verdict = judgeIdle(h, Date.now(), excusedUntil[i] as number, { maxSyncAgeMs: MAX_SYNC_AGE_MS });
     }
-    const h = harness.conn.health(id);
+    const h = harness.health(id);
     excusedUntil[i] = extendExcuse(excusedUntil[i] as number, h, Date.now(), RECOVERY_GRACE_MS);
     if (verdict.ok) idleStates[verdict.state] = (idleStates[verdict.state] ?? 0) + 1;
     else {
@@ -252,15 +278,26 @@ async function minuteCheck(): Promise<void> {
       violate('unhandled', r.split('\n').slice(0, 3).join(' | '));
     rejectionsSeen = rejections.length;
   }
+  reportAccountErrors();
   const states = accountIds.map((id) => {
-    const h = harness.conn.health(id);
+    const h = harness.health(id);
     return h.mode === 'poll-only' ? 'P' : h.idling ? 'I' : h.connected ? 'c' : '-';
   });
   console.log(
     `[${elapsed()}] heap ${(mem.heapUsed / 2 ** 20).toFixed(1)} MB, rss ${(mem.rss / 2 ** 20).toFixed(0)} MB, ` +
       `sockets ${s?.total ?? '?'} (engine ${s?.engine.join(',') ?? '?'}), accounts ${states.join('')}, ` +
-      `syncs ${harness.stats.folderSyncs}`,
+      `events ${Object.values(harness.stats.events).reduce((a, b) => a + b, 0)}`,
   );
+}
+
+/** An account_error with no injected fault (or its recovery grace) behind it is a violation. */
+function reportAccountErrors(): void {
+  for (const e of harness.errors.slice(errorsSeen)) {
+    const i = accountIds.indexOf(e.accountId);
+    if (!isExplainedError(e.at, excusedUntil[i] ?? 0))
+      violate('account_error', `${soak.user(i)}: ${e.code}: ${e.error}`);
+  }
+  errorsSeen = harness.errors.length;
 }
 
 let checking = Promise.resolve();
@@ -312,6 +349,7 @@ for (let round = 1; Date.now() + chaosMs < deadline || round === 1; round++) {
 clearInterval(minuteTimer);
 await checking;
 await minuteCheck();
+reportAccountErrors();
 await harness.stop();
 let leftover: number[] = [];
 for (let k = 0; k < 10; k++) {
@@ -334,6 +372,10 @@ if (sockTrend && !sockTrend.ok)
 if (rejections.length > rejectionsSeen)
   for (const r of rejections.slice(rejectionsSeen))
     violate('unhandled', r.split('\n').slice(0, 3).join(' | '));
+
+const durationMs = Date.now() - started;
+for (const v of judgeRates({ incompleteInbox: incompleteInboxUnexplained, disagree }, durationMs))
+  violate('rate', v);
 
 const opsByKind = { append: 0, flag: 0, move: 0, expunge: 0 };
 let opErrors = 0;
@@ -365,6 +407,10 @@ const summary = {
   sockets: sockTrend,
   socketSamples: sockets.map((s) => s.value),
   engine: harness.stats,
+  incompleteInbox,
+  incompleteInboxUnexplained,
+  disagree,
+  accountErrors: harness.errors,
   warnings: Object.fromEntries([...logTally].sort((a, b) => b[1] - a[1])),
   unhandledRejections: rejections.length,
   violations,
@@ -388,8 +434,10 @@ if (heapTrend)
   );
 if (sockTrend)
   console.log(`sockets ${sockTrend.baseline} -> ${sockTrend.last} (${sockTrend.slopePerMin.toFixed(2)}/min)`);
-console.log(`engine ${JSON.stringify({ ...harness.stats, conn: undefined, ws: undefined })}`);
-console.log(`conn events ${JSON.stringify(harness.stats.conn)}`);
+console.log(`engine events ${JSON.stringify(harness.stats.events)}`);
+console.log(
+  `incomplete INBOX syncs ${incompleteInbox} (${incompleteInboxUnexplained} outside a fault), disagree warnings ${disagree}, account errors ${harness.errors.length}`,
+);
 console.log(`warn/error logs ${JSON.stringify(summary.warnings)}`);
 console.log(`unhandled rejections ${rejections.length}`);
 console.log(violations.length === 0 ? 'PASS: no violation' : `FAIL: ${violations.length} violation(s)`);

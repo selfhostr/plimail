@@ -1,0 +1,124 @@
+// Folder management (specs/api/mail-actions.md#mailcreatefolder, #maildeletefolder, #mailrenamefolder,
+// #mailemptyfolder). The server acts first; the database follows only after it succeeded.
+import { sql } from 'kysely';
+import type { MailContext } from './context.ts';
+
+/** The account's usual hierarchy delimiter, `/` when it has no folder yet. */
+async function delimiterOf(ctx: MailContext, accountId: string): Promise<string> {
+  const { rows } = await sql<{ delimiter: string }>`
+    SELECT delimiter FROM folders WHERE account_id = ${accountId} AND delimiter IS NOT NULL
+    GROUP BY delimiter ORDER BY count(*) DESC LIMIT 1`.execute(ctx.db);
+  return rows[0]?.delimiter ?? '/';
+}
+
+export async function createFolder(
+  ctx: MailContext,
+  accountId: string,
+  name: string,
+  parentPath: string | null,
+): Promise<string> {
+  const delimiter = await delimiterOf(ctx, accountId);
+  const segments = name.split('/').filter((s) => s !== '');
+  const wanted = [...(parentPath ? [parentPath] : []), ...segments].join(delimiter);
+  const path = await ctx.ops.createFolder(accountId, wanted);
+  const leaf = segments[segments.length - 1] ?? name;
+  await sql`INSERT INTO folders (account_id, name, path, delimiter) VALUES (${accountId}, ${leaf}, ${path}, ${delimiter})
+    ON CONFLICT (account_id, path) DO NOTHING`.execute(ctx.db);
+  return path;
+}
+
+export async function deleteFolder(ctx: MailContext, accountId: string, path: string): Promise<void> {
+  await ctx.ops.deleteFolder(accountId, path);
+  await ctx.db
+    .deleteFrom('messages')
+    .where('account_id', '=', accountId)
+    .where('folder', '=', path)
+    .execute();
+  await ctx.db.deleteFrom('folders').where('account_id', '=', accountId).where('path', '=', path).execute();
+}
+
+/** `oldPath` with its last segment replaced by `newName`. */
+export async function renameFolder(ctx: MailContext, accountId: string, oldPath: string, newName: string) {
+  if (oldPath.toUpperCase() === 'INBOX') throw new Error('INBOX cannot be renamed');
+  const row = await ctx.db
+    .selectFrom('folders')
+    .select('delimiter')
+    .where('account_id', '=', accountId)
+    .where('path', '=', oldPath)
+    .executeTakeFirst();
+  const delimiter = row?.delimiter || '/';
+  const cut = oldPath.lastIndexOf(delimiter);
+  const newPath = cut >= 0 ? `${oldPath.slice(0, cut + delimiter.length)}${newName}` : newName;
+  if (newPath === oldPath) return newPath;
+  await ctx.ops.renameFolder(accountId, oldPath, newPath);
+
+  // The folder and its subtree. Rows a racing sync already filed under the new paths win.
+  const prefix = `${oldPath}${delimiter}`;
+  const moved = (col: string) =>
+    sql`(${sql.ref(col)} = ${oldPath} OR starts_with(${sql.ref(col)}, ${prefix}))`;
+  const renamed = (col: string) => sql`${newPath} || substr(${sql.ref(col)}, ${oldPath.length + 1})`;
+  await sql`DELETE FROM messages o WHERE o.account_id = ${accountId} AND ${moved('o.folder')}
+    AND EXISTS (SELECT 1 FROM messages n WHERE n.account_id = o.account_id AND n.uid = o.uid
+      AND n.folder = ${renamed('o.folder')})`.execute(ctx.db);
+  await sql`UPDATE messages SET folder = ${renamed('folder')} WHERE account_id = ${accountId} AND ${moved('folder')}`.execute(
+    ctx.db,
+  );
+  await sql`DELETE FROM folders o WHERE o.account_id = ${accountId} AND ${moved('o.path')}
+    AND EXISTS (SELECT 1 FROM folders n WHERE n.account_id = o.account_id AND n.path = ${renamed('o.path')})`.execute(
+    ctx.db,
+  );
+  await sql`UPDATE folders SET path = ${renamed('path')} WHERE account_id = ${accountId} AND ${moved('path')}`.execute(
+    ctx.db,
+  );
+  await sql`UPDATE folders SET name = ${newName} WHERE account_id = ${accountId} AND path = ${newPath}`.execute(
+    ctx.db,
+  );
+  await sql`UPDATE snoozed_messages SET snoozed_folder = ${renamed('snoozed_folder')}
+    WHERE account_id = ${accountId} AND ${moved('snoozed_folder')}`.execute(ctx.db);
+  await sql`UPDATE snoozed_messages SET original_folder = ${renamed('original_folder')}
+    WHERE account_id = ${accountId} AND ${moved('original_folder')}`.execute(ctx.db);
+  return newPath;
+}
+
+/** Starts emptying a folder; false when it is already being emptied (INV-03). */
+export function emptyFolder(ctx: MailContext, userId: string, accountId: string, path: string): boolean {
+  const key = `${accountId}\u0000${path}`;
+  if (ctx.runtime.emptying.has(key)) return false;
+  ctx.runtime.emptying.add(key);
+  ctx.runtime.background(ctx.log, 'empty folder', async () => {
+    try {
+      await ctx.ops.emptyFolder(accountId, path);
+      await ctx.db
+        .deleteFrom('messages')
+        .where('account_id', '=', accountId)
+        .where('folder', '=', path)
+        .execute();
+      await ctx.db
+        .updateTable('folders')
+        .set({ total_count: 0, unread_count: 0 })
+        .where('account_id', '=', accountId)
+        .where('path', '=', path)
+        .execute();
+      ctx.notify(userId, { type: 'folder_emptied', accountId, folder: path, ok: true });
+      ctx.notify(userId, { type: 'sync_complete', accountId });
+    } catch (err) {
+      ctx.log.warn({ err, accountId }, 'empty folder failed; rows left for the next sync');
+      ctx.notify(userId, { type: 'folder_emptied', accountId, folder: path, ok: false });
+    } finally {
+      ctx.runtime.emptying.delete(key);
+    }
+  });
+  return true;
+}
+
+/** `List-Unsubscribe`: the first https link and the first mailto, as written between angle brackets. */
+export function parseListUnsubscribe(header: string): { url: string | null; mailto: string | null } {
+  let url: string | null = null;
+  let mailto: string | null = null;
+  for (const m of header.matchAll(/<([^>]+)>/g)) {
+    const value = (m[1] ?? '').trim();
+    if (!url && /^https:\/\//i.test(value)) url = value;
+    if (!mailto && /^mailto:/i.test(value)) mailto = value;
+  }
+  return { url, mailto };
+}

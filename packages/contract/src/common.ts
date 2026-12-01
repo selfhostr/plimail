@@ -9,5 +9,8 @@ export const CodedErrorBody = ErrorBody.extend({ code: z.string() });
 /** `{ ok: true }`, the answer of most writes. */
 export const OkBody = z.object({ ok: z.literal(true) });
 
+/** A response with no body at all (204, 304, errors sent with `res.status(n).end()`). */
+export const NoBody = z.undefined();
+
 /** A binary response (attachment, ZIP, .eml, image). */
 export const BinaryBody = z.instanceof(Uint8Array);

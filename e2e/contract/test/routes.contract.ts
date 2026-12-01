@@ -55,7 +55,7 @@ it('every fixture names a route of the contract', () => {
 });
 
 const sessionRoutes = domains.flatMap((d) =>
-  d.routes.filter((r) => r.auth === 'session' && !skipped.has(r.id)),
+  d.routes.filter((r) => (r.auth === 'session' || r.auth === 'basic') && !skipped.has(r.id)),
 );
 if (env.authProbe && sessionRoutes.length > 0) {
   describe('without a session', () => {

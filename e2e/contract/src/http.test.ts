@@ -35,6 +35,21 @@ describe('readBody', () => {
   });
 });
 
+describe('HttpClient raw bodies', () => {
+  it('sends the bytes with their own content type', async () => {
+    let seen: RequestInit | undefined;
+    const client = new HttpClient('http://b', async (_url, init) => {
+      seen = init;
+      return new Response(null, { status: 204 });
+    });
+    const bytes = new Uint8Array([137, 80]);
+    await client.request('POST', '/api/signature-images', { raw: { bytes, type: 'image/png' } });
+    const headers = seen?.headers as Record<string, string> | undefined;
+    expect(headers?.['content-type']).toBe('image/png');
+    expect(seen?.body).toBe(bytes);
+  });
+});
+
 describe('HttpClient', () => {
   it('sends the CSRF header, JSON and the cookies it was given', async () => {
     const seen: { url: string; init: RequestInit }[] = [];

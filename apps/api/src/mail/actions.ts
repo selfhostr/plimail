@@ -1,0 +1,571 @@
+// Mail actions (specs/api/mail-actions.md). The data rules that hold throughout:
+// - Moves and deletes change the database only after the engine confirmed them (I10). Flags are the
+//   exception: the database is the user's truth and is written first (I8).
+// - The engine checks UID and Message-ID before moving or expunging (INV-01, INV-02, engine.ts). A
+//   refused message is reported as such (bulk: reason `changed`), never silently counted as done.
+// - One delete per message at a time (INV-03).
+import type { MessageRef } from '@plimail/contract';
+import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
+import type { MailContext } from './context.ts';
+import type { FlagName, MovedRef } from './engine.ts';
+import {
+  adjustCounts,
+  folderRow,
+  mappingsOf,
+  type OwnedMessage,
+  ownedAccount,
+  ownedMessages,
+  refOf,
+  roleFolder,
+  rolePaths,
+} from './store.ts';
+
+/** Columns a moved row carries to its new place (every stored column but the generated ones). */
+const CARRIED = [
+  'attachments',
+  'bcc_addresses',
+  'body_html',
+  'body_text',
+  'category',
+  'cc_addresses',
+  'date',
+  'delivery_addresses',
+  'flags',
+  'forwarded_from_email',
+  'forwarded_from_name',
+  'forwarded_via',
+  'from_email',
+  'from_name',
+  'has_attachments',
+  'in_reply_to',
+  'is_bulk',
+  'is_deleted',
+  'is_read',
+  'is_starred',
+  'list_unsubscribe',
+  'list_unsubscribe_post',
+  'message_id',
+  'provider_msgid',
+  'reaction_emoji',
+  'reaction_parts',
+  'read_changed_at',
+  'reply_to',
+  'sender_email',
+  'sender_name',
+  'snippet',
+  'snippet_attempted_at',
+  'star_changed_at',
+  'subject',
+  'synced_at',
+  'thread_id',
+  'thread_references',
+  'to_addresses',
+  'unsubscribed_at',
+] as const;
+
+const carriedList = sql.join(CARRIED.map((c) => sql.ref(c)));
+
+/**
+ * Puts a moved row at its destination. Known UID: with `keepId` the row is repointed (a row a sync
+ * already put at that UID goes); without, it is re-inserted under a new id, so a replayed delete of the
+ * old id cannot reach the copy in Trash (INV-03), and a synced row at that UID wins, keeping what only
+ * Plimail knew. Unknown UID: the row goes and the destination is synced.
+ */
+export async function relocate(
+  ctx: MailContext,
+  row: OwnedMessage,
+  dest: string,
+  newUid: number | null,
+  keepId: boolean,
+): Promise<string | null> {
+  const db = ctx.db;
+  if (newUid === null) {
+    await db.deleteFrom('messages').where('id', '=', row.id).execute();
+    ctx.runtime.background(ctx.log, 'destination sync', () => ctx.ops.syncFolder(row.account_id, dest));
+    return null;
+  }
+  return db.transaction().execute(async (trx) => {
+    const there = await trx
+      .selectFrom('messages')
+      .select('id')
+      .where('account_id', '=', row.account_id)
+      .where('folder', '=', dest)
+      .where('uid', '=', String(newUid))
+      .where('id', '<>', row.id)
+      .executeTakeFirst();
+    if (keepId) {
+      if (there) await trx.deleteFrom('messages').where('id', '=', there.id).execute();
+      await trx
+        .updateTable('messages')
+        .set({ folder: dest, uid: String(newUid) })
+        .where('id', '=', row.id)
+        .execute();
+      return row.id;
+    }
+    if (there) {
+      await sql`UPDATE messages t SET category = coalesce(t.category, s.category),
+          unsubscribed_at = coalesce(t.unsubscribed_at, s.unsubscribed_at)
+        FROM messages s WHERE t.id = ${there.id} AND s.id = ${row.id}`.execute(trx);
+      await trx.deleteFrom('messages').where('id', '=', row.id).execute();
+      return there.id;
+    }
+    const { rows } = await sql<{ id: string }>`
+      INSERT INTO messages (account_id, folder, uid, ${carriedList})
+      SELECT account_id, ${dest}, ${String(newUid)}, ${carriedList} FROM messages WHERE id = ${row.id}
+      RETURNING id`.execute(trx);
+    await trx.deleteFrom('messages').where('id', '=', row.id).execute();
+    return rows[0]?.id ?? null;
+  });
+}
+
+const unreadDelta = (row: OwnedMessage) => (row.is_read ? 0 : 1);
+
+async function countMove(db: Database, row: OwnedMessage, dest: string | null, newUid: number | null) {
+  await adjustCounts(db, row.account_id, row.folder, -1, -unreadDelta(row));
+  if (dest && newUid !== null) await adjustCounts(db, row.account_id, dest, 1, unreadDelta(row));
+}
+
+// ── Flags ─────────────────────────────────────────────────────────────────────
+
+const FLAG_COLUMN = { seen: 'is_read', flagged: 'is_starred' } as const;
+
+/**
+ * Sets read or star on the user's live messages among `ids`. The database first (with the change
+ * stamp the flag sync honours), counts and `message_flags`, then the IMAP STORE in the background.
+ * Returns the ids whose value changed.
+ */
+export async function setFlags(
+  ctx: MailContext,
+  userId: string,
+  ids: string[],
+  flag: FlagName,
+  value: boolean,
+  opts: { eventAccountId?: string | null } = {},
+): Promise<{ found: OwnedMessage[]; changed: OwnedMessage[] }> {
+  const found = (await ownedMessages(ctx.db, userId, ids)).filter((r) => !r.is_deleted);
+  const col = FLAG_COLUMN[flag];
+  const current = (r: OwnedMessage) => (flag === 'seen' ? r.is_read : r.is_starred);
+  const changed = found.filter((r) => current(r) !== value);
+  if (found.length > 0) {
+    const stamp = flag === 'seen' ? 'read_changed_at' : 'star_changed_at';
+    await ctx.db
+      .updateTable('messages')
+      .set({ [col]: value, [stamp]: sql`now()` })
+      .where(
+        'id',
+        'in',
+        found.map((r) => r.id),
+      )
+      .execute();
+  }
+  if (flag === 'seen') {
+    for (const r of changed) await adjustCounts(ctx.db, r.account_id, r.folder, 0, value ? -1 : 1);
+  }
+  if (changed.length > 0) {
+    const changes = changed.map((r) => ({ id: r.id, [col]: value }));
+    const accountId = opts.eventAccountId;
+    ctx.notify(userId, {
+      type: 'message_flags',
+      ...(accountId ? { accountId } : {}),
+      changes,
+    } as never);
+  }
+  const refs = found.map(refOf);
+  ctx.runtime.background(ctx.log, 'flag push', async () => {
+    const report = await ctx.ops.setFlag(refs, flag, value);
+    if (report.failed.length > 0) {
+      ctx.log.warn({ flag, failed: report.failed.length }, 'flag push failed; the next sync re-checks it');
+    }
+  });
+  return { found, changed };
+}
+
+export async function markAllRead(ctx: MailContext, userId: string, accountId: string, folder: string) {
+  const unread = await ctx.db
+    .selectFrom('messages')
+    .select(['id', 'account_id', 'folder', 'uid', 'message_id'])
+    .where('account_id', '=', accountId)
+    .where('folder', '=', folder)
+    .where('is_deleted', '=', false)
+    .where('is_read', '=', false)
+    .execute();
+  await ctx.db
+    .updateTable('messages')
+    .set({ is_read: true, read_changed_at: sql`now()` })
+    .where('account_id', '=', accountId)
+    .where('folder', '=', folder)
+    .where('is_deleted', '=', false)
+    .execute();
+  await ctx.db
+    .updateTable('folders')
+    .set({ unread_count: 0 })
+    .where('account_id', '=', accountId)
+    .where('path', '=', folder)
+    .execute();
+  ctx.notify(userId, { type: 'sync_complete', accountId });
+  const refs = unread.map(refOf);
+  ctx.runtime.background(ctx.log, 'mark all read', () => ctx.ops.setFlag(refs, 'seen', true));
+}
+
+// ── Delete, move, archive ──────────────────────────────────────────────────────
+
+export type DeleteFailReason = 'not_found' | 'no_trash' | 'changed' | 'imap';
+
+type AccountPlan = {
+  trash: string | null;
+  trashPaths: Set<string>;
+  draftsPaths: Set<string>;
+};
+
+async function deletePlan(db: Database, userId: string, accountId: string): Promise<AccountPlan> {
+  const account = await ownedAccount(db, userId, accountId);
+  const mappings = mappingsOf(account?.folder_mappings);
+  const trashPaths = await rolePaths(db, accountId, mappings, 'trash');
+  const [trash] = trashPaths;
+  return {
+    trash: trash ?? null,
+    trashPaths,
+    draftsPaths: await rolePaths(db, accountId, mappings, 'drafts'),
+  };
+}
+
+/** Rows the engine refused to expunge describe a message the server no longer has at that UID: they go. */
+async function dropRefused(ctx: MailContext, userId: string, rows: OwnedMessage[]) {
+  if (rows.length === 0) return;
+  await ctx.db
+    .deleteFrom('messages')
+    .where(
+      'id',
+      'in',
+      rows.map((r) => r.id),
+    )
+    .execute();
+  const folders = new Map<string, OwnedMessage>();
+  for (const r of rows) {
+    await adjustCounts(ctx.db, r.account_id, r.folder, -1, -unreadDelta(r));
+    folders.set(`${r.account_id}\u0000${r.folder}`, r);
+  }
+  for (const r of folders.values()) {
+    ctx.runtime.background(ctx.log, 'folder sync', () => ctx.ops.syncFolder(r.account_id, r.folder));
+    ctx.notify(userId, { type: 'folder_updated', accountId: r.account_id, folder: r.folder });
+  }
+}
+
+const byRef = (rows: OwnedMessage[]) => {
+  const map = new Map<string, OwnedMessage>();
+  for (const r of rows) map.set(refKey(refOf(r)), r);
+  return (ref: MessageRef) => map.get(refKey(ref)) as OwnedMessage;
+};
+const refKey = (r: MessageRef) => `${r.accountId}\u0000${r.folder}\u0000${r.uid}`;
+
+export type BulkDeleteResult = { deleted: string[]; failed: Array<{ id: string; reason: DeleteFailReason }> };
+
+/** Trash, or expunge what already is in Trash or Drafts. Every requested id ends in exactly one list. */
+export async function bulkDelete(ctx: MailContext, userId: string, ids: string[]): Promise<BulkDeleteResult> {
+  const unique = [...new Set(ids)];
+  const rows = (await ownedMessages(ctx.db, userId, unique)).filter((r) => !r.is_deleted);
+  const result: BulkDeleteResult = { deleted: [], failed: [] };
+  const owned = new Set(rows.map((r) => r.id));
+  for (const id of unique) if (!owned.has(id)) result.failed.push({ id, reason: 'not_found' });
+  const keys = unique.map((id) => `${userId}:${id}`).filter((k) => owned.has(k.slice(userId.length + 1)));
+  const busy = keys.filter((k) => ctx.runtime.deleting.has(k));
+  for (const k of busy) result.failed.push({ id: k.slice(userId.length + 1), reason: 'imap' });
+  const mine = keys.filter((k) => !ctx.runtime.deleting.has(k));
+  for (const k of mine) ctx.runtime.deleting.add(k);
+  try {
+    const todo = rows.filter((r) => mine.includes(`${userId}:${r.id}`));
+    const accounts = new Map<string, OwnedMessage[]>();
+    for (const r of todo) accounts.set(r.account_id, [...(accounts.get(r.account_id) ?? []), r]);
+    for (const [accountId, list] of accounts) {
+      const plan = await deletePlan(ctx.db, userId, accountId);
+      if (!plan.trash) {
+        for (const r of list) result.failed.push({ id: r.id, reason: 'no_trash' });
+        continue;
+      }
+      const expunge = list.filter((r) => plan.trashPaths.has(r.folder) || plan.draftsPaths.has(r.folder));
+      const trash = list.filter((r) => !expunge.includes(r));
+      const rowOf = byRef(list);
+
+      const removed = await ctx.ops.remove(expunge.map(refOf));
+      const gone = removed.deleted.map(rowOf);
+      if (gone.length > 0) {
+        await ctx.db
+          .deleteFrom('messages')
+          .where(
+            'id',
+            'in',
+            gone.map((r) => r.id),
+          )
+          .execute();
+        for (const r of gone) await adjustCounts(ctx.db, r.account_id, r.folder, -1, -unreadDelta(r));
+      }
+      result.deleted.push(...gone.map((r) => r.id));
+      const refused = removed.refused.map(rowOf);
+      await dropRefused(ctx, userId, refused);
+      for (const r of refused) result.failed.push({ id: r.id, reason: 'changed' });
+      for (const ref of removed.failed) result.failed.push({ id: rowOf(ref).id, reason: 'imap' });
+
+      const moved = await ctx.ops.move(trash.map(refOf), plan.trash);
+      await applyMoves(ctx, moved.moved, rowOf, plan.trash, false);
+      result.deleted.push(...moved.moved.map((m) => rowOf(m.ref).id));
+      for (const ref of moved.refused) result.failed.push({ id: rowOf(ref).id, reason: 'changed' });
+      for (const ref of moved.failed) result.failed.push({ id: rowOf(ref).id, reason: 'imap' });
+      resyncSources(ctx, [...moved.refused, ...moved.failed]);
+      if (moved.moved.length > 0) {
+        ctx.notify(userId, { type: 'folder_updated', accountId, folder: plan.trash });
+      }
+    }
+  } finally {
+    for (const k of mine) ctx.runtime.deleting.delete(k);
+  }
+  return result;
+}
+
+/** A move the engine did not make leaves the row; its folder is synced so a stale row is corrected. */
+function resyncSources(ctx: MailContext, refs: MessageRef[]) {
+  const seen = new Set<string>();
+  for (const ref of refs) {
+    const key = `${ref.accountId}\u0000${ref.folder}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ctx.runtime.background(ctx.log, 'folder sync', () => ctx.ops.syncFolder(ref.accountId, ref.folder));
+  }
+}
+
+async function applyMoves(
+  ctx: MailContext,
+  moved: MovedRef[],
+  rowOf: (ref: MessageRef) => OwnedMessage,
+  dest: string,
+  keepId: boolean,
+) {
+  for (const m of moved) {
+    const row = rowOf(m.ref);
+    await relocate(ctx, row, dest, m.newUid, keepId);
+    await countMove(ctx.db, row, dest, m.newUid);
+  }
+}
+
+export type DeleteOneResult = { ok: true } | { status: 404 | 409 | 422 | 500; error: string };
+
+export const CHANGED_ON_SERVER =
+  'This message changed on the server and was not deleted. Refresh and try again.';
+
+export async function deleteMessage(ctx: MailContext, userId: string, id: string): Promise<DeleteOneResult> {
+  const [row] = (await ownedMessages(ctx.db, userId, [id])).filter((r) => !r.is_deleted);
+  if (!row) return { status: 404, error: 'Message not found' };
+  const key = `${userId}:${id}`;
+  if (ctx.runtime.deleting.has(key)) return { status: 409, error: 'This message is already being deleted' };
+  ctx.runtime.deleting.add(key);
+  try {
+    const plan = await deletePlan(ctx.db, userId, row.account_id);
+    const isDraft = plan.draftsPaths.has(row.folder);
+    if (!isDraft && !plan.trash) return { status: 422, error: 'No Trash folder configured for this account' };
+    if (isDraft || plan.trashPaths.has(row.folder)) {
+      const report = await ctx.ops.remove([refOf(row)]);
+      if (report.refused.length > 0) {
+        await dropRefused(ctx, userId, [row]);
+        return { status: 409, error: CHANGED_ON_SERVER };
+      }
+      if (report.deleted.length === 0) {
+        return { status: 500, error: isDraft ? 'Failed to delete draft' : 'Failed to delete message' };
+      }
+      await ctx.db.deleteFrom('messages').where('id', '=', row.id).execute();
+      await adjustCounts(ctx.db, row.account_id, row.folder, -1, -unreadDelta(row));
+    } else {
+      const trash = plan.trash as string;
+      const report = await ctx.ops.move([refOf(row)], trash);
+      const [done] = report.moved;
+      if (!done) {
+        resyncSources(ctx, [refOf(row)]);
+        return { status: 500, error: 'Failed to delete message' };
+      }
+      await relocate(ctx, row, trash, done.newUid, false);
+      await countMove(ctx.db, row, trash, done.newUid);
+    }
+    ctx.notify(userId, { type: 'folder_updated', accountId: row.account_id, folder: row.folder });
+    return { ok: true };
+  } finally {
+    ctx.runtime.deleting.delete(key);
+  }
+}
+
+/** Moves the user's messages to `folder` of their own account. Returns the ids the server moved. */
+export async function bulkMove(
+  ctx: MailContext,
+  userId: string,
+  ids: string[],
+  folder: string,
+): Promise<string[]> {
+  const rows = (await ownedMessages(ctx.db, userId, [...new Set(ids)])).filter((r) => !r.is_deleted);
+  const done: string[] = [];
+  for (const [accountId, list] of groupByAccount(rows)) {
+    if (!(await folderRow(ctx.db, accountId, folder))) continue;
+    const report = await ctx.ops.move(list.map(refOf), folder);
+    await applyMoves(ctx, report.moved, byRef(list), folder, false);
+    done.push(...report.moved.map((m) => byRef(list)(m.ref).id));
+    resyncSources(ctx, [...report.refused, ...report.failed]);
+    if (report.moved.length > 0) ctx.notify(userId, { type: 'folder_updated', accountId, folder });
+  }
+  return done;
+}
+
+export async function bulkArchive(ctx: MailContext, userId: string, ids: string[]) {
+  const rows = (await ownedMessages(ctx.db, userId, [...new Set(ids)])).filter((r) => !r.is_deleted);
+  const archived: string[] = [];
+  const noArchiveFolder: string[] = [];
+  for (const [accountId, list] of groupByAccount(rows)) {
+    const account = await ownedAccount(ctx.db, userId, accountId);
+    const dest = await roleFolder(ctx.db, accountId, mappingsOf(account?.folder_mappings), 'archive');
+    if (!dest) {
+      noArchiveFolder.push(accountId);
+      continue;
+    }
+    const destRow = await folderRow(ctx.db, accountId, dest);
+    const allMail = destRow?.special_use === '\\All';
+    const movable = list.filter((r) => r.folder !== dest);
+    const rowOf = byRef(movable);
+    const report = await ctx.ops.move(movable.map(refOf), dest);
+    for (const m of report.moved) {
+      const row = rowOf(m.ref);
+      if (allMail) {
+        // All Mail is not synced: the message leaves our view.
+        await ctx.db.deleteFrom('messages').where('id', '=', row.id).execute();
+        await countMove(ctx.db, row, null, null);
+      } else {
+        await relocate(ctx, row, dest, m.newUid, false);
+        await countMove(ctx.db, row, dest, m.newUid);
+      }
+      archived.push(row.id);
+    }
+    resyncSources(ctx, [...report.refused, ...report.failed]);
+    if (report.moved.length > 0 && !allMail)
+      ctx.notify(userId, { type: 'folder_updated', accountId, folder: dest });
+  }
+  return { archived, noArchiveFolder };
+}
+
+function groupByAccount(rows: OwnedMessage[]): Map<string, OwnedMessage[]> {
+  const out = new Map<string, OwnedMessage[]>();
+  for (const r of rows) out.set(r.account_id, [...(out.get(r.account_id) ?? []), r]);
+  return out;
+}
+
+// ── Spam, ham, copy ───────────────────────────────────────────────────────────
+
+export type SpamResult =
+  | { ok: true; folder: string; newUid: number | null }
+  | { ok: true; alreadyInFolder: true; folder: string }
+  | { status: 400 | 404 | 422 | 502; error: string };
+
+export async function moveSpam(
+  ctx: MailContext,
+  userId: string,
+  id: string,
+  spam: boolean,
+): Promise<SpamResult> {
+  const [row] = (await ownedMessages(ctx.db, userId, [id])).filter((r) => !r.is_deleted);
+  if (!row) return { status: 404, error: 'Message not found' };
+  const account = await ownedAccount(ctx.db, userId, row.account_id);
+  const mappings = mappingsOf(account?.folder_mappings);
+  const spamPaths = await rolePaths(ctx.db, row.account_id, mappings, 'spam');
+  let dest: string;
+  if (spam) {
+    const [first] = spamPaths;
+    if (!first) return { status: 422, error: 'No spam folder configured for this account' };
+    if (spamPaths.has(row.folder)) return { ok: true, alreadyInFolder: true, folder: row.folder };
+    dest = first;
+  } else {
+    if (!spamPaths.has(row.folder)) return { status: 400, error: 'Message is not in the spam folder' };
+    dest = mappings.inbox || 'INBOX';
+    if (row.folder === dest) return { ok: true, alreadyInFolder: true, folder: dest };
+  }
+  const report = await ctx.ops.move([refOf(row)], dest);
+  const [done] = report.moved;
+  if (!done) {
+    resyncSources(ctx, [refOf(row)]);
+    const detail =
+      report.refused.length > 0 ? 'the message changed on the server' : 'the server refused the move';
+    return { status: 502, error: `IMAP move failed: ${detail}` };
+  }
+  await relocate(ctx, row, dest, done.newUid, true);
+  await countMove(ctx.db, row, dest, done.newUid);
+  if (spam && !mappings.spam) {
+    await sql`UPDATE email_accounts SET folder_mappings = coalesce(folder_mappings, '{}'::jsonb) || jsonb_build_object('spam', ${dest}::text)
+      WHERE id = ${row.account_id}`
+      .execute(ctx.db)
+      .catch(() => {});
+  }
+  ctx.notify(userId, { type: 'folder_updated', accountId: row.account_id, folder: dest });
+  return { ok: true, folder: dest, newUid: done.newUid };
+}
+
+const SYSTEM_SPECIAL_USE = new Set([
+  '\\inbox',
+  '\\sent',
+  '\\drafts',
+  '\\trash',
+  '\\junk',
+  '\\spam',
+  '\\archive',
+  '\\all',
+  '\\flagged',
+]);
+const SYSTEM_NAMES = new Set([
+  'inbox',
+  'sent',
+  'drafts',
+  'trash',
+  'spam',
+  'junk',
+  'archive',
+  'all mail',
+  'starred',
+  'important',
+]);
+
+export type CopyResult = { ok: true; uid: number | null } | { status: 400 | 404 | 502; error: string };
+
+/** A "label": a copy into a user folder; the message stays where it is. */
+export async function copyMessage(
+  ctx: MailContext,
+  userId: string,
+  id: string,
+  folder: string,
+): Promise<CopyResult> {
+  const [row] = (await ownedMessages(ctx.db, userId, [id])).filter((r) => !r.is_deleted && r.account_enabled);
+  if (!row) return { status: 404, error: 'Message not found' };
+  const target = await folderRow(ctx.db, row.account_id, folder);
+  if (!target || target.no_select || target.path === row.folder) {
+    return { status: 400, error: 'Folder is not a copy target' };
+  }
+  const account = await ownedAccount(ctx.db, userId, row.account_id);
+  const mapped = Object.values(mappingsOf(account?.folder_mappings));
+  if (
+    SYSTEM_SPECIAL_USE.has((target.special_use ?? '').toLowerCase()) ||
+    SYSTEM_NAMES.has(target.name.toLowerCase()) ||
+    mapped.includes(target.path)
+  ) {
+    return { status: 400, error: 'System folder is not a label target' };
+  }
+  let uid: number | null;
+  try {
+    uid = await ctx.ops.copy(refOf(row), folder);
+  } catch (err) {
+    ctx.log.warn({ err }, 'copy failed');
+    return { status: 502, error: 'Could not copy message' };
+  }
+  try {
+    if (uid === null) throw new Error('no destination uid');
+    await sql`INSERT INTO messages (account_id, folder, uid, ${carriedList})
+      SELECT account_id, ${folder}, ${String(uid)}, ${carriedList} FROM messages WHERE id = ${row.id}
+      ON CONFLICT DO NOTHING`.execute(ctx.db);
+    await adjustCounts(ctx.db, row.account_id, folder, 1, unreadDelta(row));
+  } catch {
+    // The copy exists on the server: a retry would make a second one. The sync brings the row.
+    ctx.runtime.background(ctx.log, 'folder sync', () => ctx.ops.syncFolder(row.account_id, folder));
+  }
+  ctx.notify(userId, { type: 'folder_updated', accountId: row.account_id, folder });
+  return { ok: true, uid };
+}

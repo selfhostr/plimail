@@ -20,3 +20,9 @@ export const BinaryBody = z.instanceof(Uint8Array);
  * (`SMTP_DISABLED`, the shadow run): nothing was sent, no SMTP server was contacted.
  */
 export const SmtpDisabledBody = ErrorBody.extend({ code: z.literal('smtp_disabled') });
+
+/**
+ * `503` of every route that would write to a remote calendar server while calendar writes are switched
+ * off (`CALDAV_READ_ONLY`, the shadow run): nothing was sent, nothing was written locally either.
+ */
+export const CaldavReadOnlyBody = ErrorBody.extend({ code: z.literal('caldav_read_only') });

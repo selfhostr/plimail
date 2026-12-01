@@ -13,6 +13,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
+import { assertCaldavMethodAllowed } from './readOnly.ts';
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -494,6 +495,8 @@ export class CaldavClient {
     opts: RequestOptions = {},
     hops = 0,
   ): Promise<Response> {
+    // Before anything else, redirect hops included (they re-enter here): no write verb leaves while off.
+    assertCaldavMethodAllowed(method);
     const { depth, body, headers = {}, contentType = 'application/xml; charset=utf-8' } = opts;
     const { username, password, allowPrivate } = creds;
     let target: URL;

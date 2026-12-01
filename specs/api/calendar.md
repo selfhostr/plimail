@@ -112,6 +112,31 @@ Plimail is a CalDAV **client** of external servers (Nextcloud, MDaemon, etc.). D
 - SSRF: the server URL host is validated (`hostValidation`, admin policy `allowPrivateHosts`); plaintext http
   is only accepted for a private address when private hosts are allowed. Rechecked on every connection.
 
+### Calendar writes switched off (`CALDAV_READ_ONLY`)
+
+New in this backend (the old one has no such switch); asked for the shadow run (#23, `deploy/shadow/`), which
+serves real accounts and must not change their calendars. `CALDAV_READ_ONLY` set to anything but empty, `0` or
+`false` switches every CalDAV/WebDAV write to a remote calendar server off. It is read at each use, and fails
+closed. Reads (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`, `REPORT`) are untouched, so sync and the shadow comparison
+work; any other verb (`PUT`, `DELETE`, `MOVE`, `MKCALENDAR`, `PROPPATCH`, `POST`, ...) counts as a write.
+
+- **One point of control**: `assertCaldavMethodAllowed` (`packages/calendar/src/readOnly.ts`) is called first
+  in the one request function of the CalDAV client (`caldavClient.ts`, redirect hops included) and first in
+  the network transport (`pinnedFetch` in `apps/api/src/calendar/transport.ts`), so an injected transport is
+  never reached either. It throws `CaldavReadOnlyError` (`code: "caldav_read_only"`) before any lookup or
+  socket. `packages/calendar/src/readOnly.arch.test.ts` fails on any write verb written elsewhere in the
+  calendar code or any other path to the network.
+- **Answer**: the routes that write refuse before any lookup or local write, so no local copy diverges from the
+  server: `503 { "error": "Calendar writes are turned off on this server (CALDAV_READ_ONLY).", "code":
+  "caldav_read_only" }`. Refused: `calendar.createEvent`, `calendar.updateEvent` (including a move and an
+  attendee's local-only edits), `calendar.deleteEvent`, `calendar.replyEvent`, and `calendar.replyInvitation`
+  for an invitation that sits in a calendar. A mailed invitation is still answered by mail (when
+  `SMTP_DISABLED` allows it); writing it into a calendar is refused and reported as `calendarError`. A write
+  that gets past the route check is still refused by the client and answers the same 503.
+- **Not affected**: account and calendar settings (`addAccount`, `updateAccount`, `updateCalendar`, `syncAccount`,
+  `removeAccount`), which change only the local database or read from the server; the internal CardDAV server
+  ([contacts](contacts.md)), which writes only to the local database and never contacts a remote server.
+
 ### CardDAV
 
 There is no CardDAV client in the old code (the `0027` migration columns `source`, `external_url` exist but no
@@ -394,7 +419,8 @@ read-only", code: "read_only" }`; 400 `Invalid title`, `Invalid location`, `Inva
 `The end must be after the start`, `Invalid time zone`, `Invalid recurrence`, `Invalid attendees`,
 `Invalid attendee address` (`code: "bad_attendee"`), `Invalid reminder`; 400 `{ code: "no_sender" }` when attendees
 are given on a non-scheduling server and no mail account matches the organizer; 409 `{ code: "conflict" }`;
-502 `{ error }` with the CalDAV server's refusal text.
+502 `{ error }` with the CalDAV server's refusal text; 503 `{ error, code: "caldav_read_only" }` while calendar writes are
+switched off, checked first (see [Calendar writes switched off](#calendar-writes-switched-off-caldav_read_only)).
 
 Side effects: creates the object on the CalDAV server (`PUT` with `If-None-Match: *`, href
 `<calendar url>/<uid>.ics`), re-reads it and stores what the server holds; with attendees, sets the organizer
@@ -424,7 +450,7 @@ Body: the fields of `calendar.createEvent` (all optional; `start` and `end` go t
 Response 200 `{ "ok": true, ...mail result }` as in create. Mails: `CANCEL` to removed attendees, `REQUEST` to
 all current ones if the invitation content changed (kind `invite` if there were none before, else `update`).
 Errors: 404 `Event not found`; 403 `read_only`; 400 `Invalid occurrence` (recurrenceId shape) and the validation
-messages of create; 409 `conflict`; 502.
+messages of create; 409 `conflict`; 502; 503 `caldav_read_only` (checked first, see [Calendar writes switched off](#calendar-writes-switched-off-caldav_read_only)).
 
 Conflict: the edit is made against the stored etag (`If-Match`); a row stored without etag is re-read and used
 only if the server still holds identical text, else it is a conflict. On conflict the account is synced before
@@ -441,7 +467,8 @@ leaves no occurrence the resource is deleted. The **body is optional JSON** (the
 `timezone`, `lang`, `mailLabels` for the cancellation mail; an invalid `timezone` gives 400 `Invalid time zone`.
 
 Response 200 `{ "ok": true, ...mail result }`. The organizer's attendees get a `CANCEL` (for scope `this`, only
-that occurrence's cancel object). Errors: 404 `Event not found`; 403 `read_only`; 409 `conflict`; 502.
+that occurrence's cancel object). Errors: 404 `Event not found`; 403 `read_only`; 409 `conflict`; 502; 503
+`caldav_read_only` (checked first, see [Calendar writes switched off](#calendar-writes-switched-off-caldav_read_only)).
 The deletion is guarded by `If-Match`; a 404/410 from the server is treated as already deleted.
 Source: `routes/calendar.js` 715-768.
 
@@ -456,7 +483,7 @@ invited to this event`.
 
 Writes PARTSTAT (and removes RSVP) on every VEVENT that invites one of the user's addresses, PUTs it, stores it,
 then mails a `REPLY` to the organizer (mode mail only). Response 200 `{ "ok": true, ...mail result }`. Errors as
-`calendar.updateEvent` (`read_only`, `conflict`, 404, 502). Source: `routes/calendar.js` 770-787 and 752-768
+`calendar.updateEvent` (`read_only`, `conflict`, 404, 502, 503 `caldav_read_only`). Source: `routes/calendar.js` 770-787 and 752-768
 (`answerEvent`).
 
 ## calendar.listInvitations
@@ -520,7 +547,9 @@ Behaviour:
 
 Response 200 `{ "ok": true, "invitesSent"?: number, "eventId"?: uuid, "calendarId"?: uuid,
 "noCalendar"?: true, "calendarError"?: string, "unchanged"?: true, "inviteError"?: string }`.
-Other errors: 503 `{ error, code: "smtp_disabled" }` for source `mail` while sending is switched off
+Other errors: 503 `{ error, code: "caldav_read_only" }` for source `calendar` while calendar writes are switched off
+(checked before the answer is mailed or stored, see [Calendar writes switched off](#calendar-writes-switched-off-caldav_read_only)); for source `mail` the answer is still mailed and
+recorded, and the refused calendar write is reported as `calendarError`; 503 `{ error, code: "smtp_disabled" }` for source `mail` while sending is switched off
 (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)), before anything is mailed or recorded; 502 `{ error }` (organizer address refused, answer could not be sent); 500 `{ "error": "Could not
 answer the invitation" }`; for calendar source also the write errors (`conflict`, `read_only`).
 

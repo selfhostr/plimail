@@ -47,7 +47,7 @@ import {
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api, RouteModule } from '../route.ts';
-import { sendingOff } from './helpers.ts';
+import { calendarWritesOff, sendingOff } from './helpers.ts';
 
 const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
   [K in (typeof calendarRoutes)[number] as K['id']]: K;
@@ -509,6 +509,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.createEvent'],
     async (c, { body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
       const userId = c.get('userId');
       const calendar = await loadCalendar(db, userId, body.calendarId);
       if (!calendar) return c.json({ error: 'Calendar not found' }, 404);
@@ -554,6 +556,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.updateEvent'],
     async (c, { params, body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
       const userId = c.get('userId');
       const event = await writes.event(userId, params.eventId);
       if (!event) return c.json({ error: 'Event not found' }, 404);
@@ -649,6 +653,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.deleteEvent'],
     async (c, { params, query, body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
       const userId = c.get('userId');
       const event = await writes.event(userId, params.eventId);
       if (!event) return c.json({ error: 'Event not found' }, 404);
@@ -701,6 +707,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.replyEvent'],
     async (c, { params, body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
       const userId = c.get('userId');
       const event = await writes.event(userId, params.eventId);
       if (!event) return c.json({ error: 'Event not found' }, 404);
@@ -744,6 +752,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
         if (inv.status === status) return c.json({ ok: true as const, unchanged: true as const }, 200);
         if (inv.source === 'calendar') {
+          const writesOff = calendarWritesOff(c);
+          if (writesOff) return writesOff;
           const event = inv.eventId ? await writes.event(userId, inv.eventId) : null;
           if (!event) return c.json({ error: 'Event not found', code: 'gone' }, 404);
           try {

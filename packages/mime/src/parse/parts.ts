@@ -7,16 +7,34 @@ export interface Leaf {
   contentId: string | null;
   /** Content-Disposition value, lowercase, null when absent. */
   disposition: string | null;
+  /** Content-Transfer-Encoding, lowercase, null when absent. */
+  cte: string | null;
+  /** The charset parameter, lowercase, null when absent. */
+  charset: string | null;
+  /** The part's body as received, still transfer-encoded. */
+  body: Uint8Array;
+}
+
+export interface Structure {
+  leaves: Leaf[];
+  /** What the walk had to guess or give up on. */
+  warnings: string[];
 }
 
 const dec = new TextDecoder('latin1');
+const MAX_DEPTH = 50;
 
 function paramBoundary(contentType: string): string | null {
   const m = /boundary\s*=\s*(?:"([^"]*)"|([^;\s]+))/i.exec(contentType);
   return m ? (m[1] ?? m[2] ?? null) : null;
 }
 
-function bodyOf(raw: Uint8Array): Uint8Array {
+function paramCharset(contentType: string): string | null {
+  const m = /;\s*charset\s*=\s*(?:"([^"]*)"|([^;\s]+))/i.exec(contentType);
+  return m ? (m[1] ?? m[2] ?? '').trim().toLowerCase() || null : null;
+}
+
+export function bodyOf(raw: Uint8Array): Uint8Array {
   const head = headerBlock(raw);
   let i = head.length;
   // skip the blank line that ends the header block
@@ -47,7 +65,7 @@ function delimiterAt(
   return close ? 'close' : 'open';
 }
 
-function splitMultipart(body: Uint8Array, boundary: string): Uint8Array[] {
+function splitMultipart(body: Uint8Array, boundary: string): { parts: Uint8Array[]; closed: boolean } {
   const text = dec.decode(body); // latin1 keeps byte offsets
   const delim = `--${boundary}`;
   const parts: Uint8Array[] = [];
@@ -64,7 +82,7 @@ function splitMultipart(body: Uint8Array, boundary: string): Uint8Array[] {
         if (end > start && text[end - 1] === '\r') end--;
         parts.push(body.subarray(start, end));
       }
-      if (kind === 'close') return parts;
+      if (kind === 'close') return { parts, closed: true };
       start = nl === -1 ? text.length : nl + 1;
     }
     if (nl === -1) break;
@@ -72,32 +90,49 @@ function splitMultipart(body: Uint8Array, boundary: string): Uint8Array[] {
   }
   // never closed: the last part runs to the end
   if (start !== -1) parts.push(body.subarray(start));
-  return parts;
+  return { parts, closed: false };
 }
 
 /**
  * Leaf parts in document order with IMAP part numbers. A message/rfc822 part is a leaf, followed by the
  * leaves of the message it carries (numbered under it, as IMAP does) unless that message is encoded.
  */
-export function walkLeaves(raw: Uint8Array): Leaf[] {
-  const out: Leaf[] = [];
+export function walkStructure(raw: Uint8Array): Structure {
+  const leaves: Leaf[] = [];
+  const warnings: string[] = [];
   const visit = (part: Uint8Array, id: string, depth: number) => {
     const h = readHeaders(part);
     const ct = (h.get('content-type') ?? 'text/plain').trim();
     const type = (ct.split(';')[0] ?? '').trim().toLowerCase();
     const boundary = type.startsWith('multipart/') ? paramBoundary(ct) : null;
-    if (boundary && depth < 50) {
-      splitMultipart(bodyOf(part), boundary).forEach((child, i) => {
+    if (boundary && depth >= MAX_DEPTH) {
+      warnings.push(
+        `part ${id || '1'}: MIME nesting deeper than ${MAX_DEPTH} levels; the parts below are not numbered`,
+      );
+    } else if (boundary) {
+      const { parts, closed } = splitMultipart(bodyOf(part), boundary);
+      if (parts.length === 0)
+        warnings.push(`part ${id || '1'}: ${type} has no part delimited by its boundary`);
+      else if (!closed) warnings.push(`part ${id || '1'}: ${type} is missing its closing boundary`);
+      parts.forEach((child, i) => {
         visit(child, id ? `${id}.${i + 1}` : `${i + 1}`, depth + 1);
       });
       return;
     }
     const cid = h.get('content-id')?.trim().replace(/^<|>$/g, '') || null;
     const disposition = h.get('content-disposition')?.split(';')[0]?.trim().toLowerCase() || null;
+    const cte = h.get('content-transfer-encoding')?.trim().toLowerCase() || null;
     const partId = id || '1';
-    out.push({ partId, contentType: type, contentId: cid, disposition });
-    const cte = h.get('content-transfer-encoding')?.trim().toLowerCase();
-    if (type === 'message/rfc822' && cte !== 'base64' && cte !== 'quoted-printable' && depth < 50) {
+    leaves.push({
+      partId,
+      contentType: type,
+      contentId: cid,
+      disposition,
+      cte,
+      charset: paramCharset(ct),
+      body: bodyOf(part),
+    });
+    if (type === 'message/rfc822' && cte !== 'base64' && cte !== 'quoted-printable' && depth < MAX_DEPTH) {
       const inner = bodyOf(part);
       const innerCt = (readHeaders(inner).get('content-type') ?? '').trim().toLowerCase();
       // A multipart message's parts are N.1, N.2, ...; a single-part message's body is N.1.
@@ -105,5 +140,9 @@ export function walkLeaves(raw: Uint8Array): Leaf[] {
     }
   };
   visit(raw, '', 0);
-  return out;
+  return { leaves, warnings };
+}
+
+export function walkLeaves(raw: Uint8Array): Leaf[] {
+  return walkStructure(raw).leaves;
 }

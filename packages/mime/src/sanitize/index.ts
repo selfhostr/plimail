@@ -4,7 +4,8 @@
 //
 // Store time, sanitizeEmail, once per body before it is stored:
 // - The HTML is first rebuilt as a browser would (parse5), within a budget proportional to its
-//   size, a depth cap of 512 and a 128 KiB size cap; past any of them it is sanitized as received.
+//   size, a depth cap of 512 and a 128 KiB size cap; past any of them it is sanitized as received,
+//   except markup with over 20 000 start tags, which is always rebuilt or else reduced to its text.
 // - <head> goes with its text; its <style> elements stay, minus Outlook-only <!--[if mso]> blocks.
 // - Allowed tags: text blocks, lists, tables, a, img, figure, inline formatting, font, center,
 //   strike, and <style>. Everything else is discarded but its text kept; the text of script,

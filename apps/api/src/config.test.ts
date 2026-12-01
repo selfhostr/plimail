@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiConfigFromEnv, parseTrustProxyHops } from './config.ts';
+import { apiConfigFromEnv, envFlag, parseTrustProxyHops } from './config.ts';
 
 describe('TRUST_PROXY_HOPS', () => {
   it('defaults to one proxy, also when set but empty', () => {
@@ -17,5 +17,25 @@ describe('TRUST_PROXY_HOPS', () => {
     for (const bad of ['true', '-1', '1.5', 'loopback']) {
       expect(() => parseTrustProxyHops(bad)).toThrow(/whole number/);
     }
+  });
+});
+
+describe('envFlag', () => {
+  it('is on for exactly 1 or true, as the mail engine reads ALLOW_PRIVATE_IMAP_HOSTS', () => {
+    expect(envFlag('1')).toBe(true);
+    expect(envFlag('true')).toBe(true);
+    for (const off of [undefined, '', '0', 'false', 'yes', 'TRUE', ' true']) expect(envFlag(off)).toBe(false);
+  });
+});
+
+describe('VAPID keys', () => {
+  it('needs both keys and ignores surrounding blanks', () => {
+    expect(
+      apiConfigFromEnv({ VAPID_PUBLIC_KEY: ' pub ', VAPID_PRIVATE_KEY: 'priv' }, 's').vapidPublicKey,
+    ).toBe('pub');
+    expect(apiConfigFromEnv({ VAPID_PUBLIC_KEY: 'pub' }, 's').vapidPublicKey).toBeNull();
+    expect(
+      apiConfigFromEnv({ VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: '  ' }, 's').vapidPublicKey,
+    ).toBeNull();
   });
 });

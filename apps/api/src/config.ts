@@ -14,6 +14,14 @@ export function parseTrustProxyHops(raw: string | undefined): number {
   return Number(value);
 }
 
+/**
+ * An on/off switch the way the mail engine reads `ALLOW_PRIVATE_IMAP_HOSTS` (packages/imap): exactly `1`
+ * or `true`. The old backend took only `true`, so `1` is an addition, never a change for a working setup.
+ */
+export function envFlag(raw: string | undefined): boolean {
+  return raw === '1' || raw === 'true';
+}
+
 /** Reads the web settings the old backend took from the environment (APP_URL, FRONTEND_URL, ...). */
 export function apiConfigFromEnv(
   env: Record<string, string | undefined>,
@@ -22,6 +30,9 @@ export function apiConfigFromEnv(
 ): ApiConfig {
   const appUrl = env.APP_URL || null;
   const trustProxyHops = parseTrustProxyHops(env.TRUST_PROXY_HOPS);
+  // Trimmed like packages/push `loadVapid`, so a blank value does not count as a key.
+  const vapidPublic = env.VAPID_PUBLIC_KEY?.trim();
+  const vapidPrivate = env.VAPID_PRIVATE_KEY?.trim();
   return {
     sessionSecret,
     appUrl,
@@ -31,6 +42,6 @@ export function apiConfigFromEnv(
     production: env.NODE_ENV === 'production',
     frontendUrl: env.FRONTEND_URL || null,
     encryptionKey,
-    vapidPublicKey: env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? env.VAPID_PUBLIC_KEY : null,
+    vapidPublicKey: vapidPublic && vapidPrivate ? vapidPublic : null,
   };
 }

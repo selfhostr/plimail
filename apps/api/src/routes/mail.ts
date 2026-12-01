@@ -1,0 +1,790 @@
+// Mail routes: reading (contract mailReadRoutes, specs/api/mail-read.md) and actions (contract
+// mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy
+// (`mail.getImage`) is not served yet: it fetches third-party URLs and needs its own SSRF guard.
+import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
+import type { Context } from 'hono';
+import type { z } from 'zod';
+import type { AppEnv } from '../env.ts';
+import {
+  bulkArchive,
+  bulkDelete,
+  bulkMove,
+  copyMessage,
+  deleteMessage,
+  markAllRead,
+  moveSpam,
+  setFlags,
+} from '../mail/actions.ts';
+import {
+  attachmentsOf,
+  BODY_FETCH_TIMEOUT_MS,
+  bccFromHeaders,
+  bodyRow,
+  buildZip,
+  contentDisposition,
+  FetchTimeoutError,
+  headersFromRow,
+  imagePrefs,
+  loadBody,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ZIP_BYTES,
+  MAX_ZIP_FILES,
+  messageIdFromHeaders,
+  sameMessageId,
+  serveBody,
+  uniqueNames,
+  withTimeout,
+} from '../mail/body.ts';
+import { type MailContext, MailRuntime } from '../mail/context.ts';
+import { MailOps } from '../mail/engine.ts';
+import {
+  createFolder,
+  deleteFolder,
+  emptyFolder,
+  parseListUnsubscribe,
+  renameFolder,
+} from '../mail/folders.ts';
+import { listMessages, pageOf } from '../mail/lists.ts';
+import {
+  getMessage,
+  getReactions,
+  getThread,
+  listFolders,
+  resolveMessage,
+  unreadCounts,
+} from '../mail/reads.ts';
+import { searchMessages, suggestContacts } from '../mail/search.ts';
+import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
+import { enabledAccounts, ownedAccount, ownedMessage } from '../mail/store.ts';
+import type { Api, InputPart, RouteModule } from '../route.ts';
+
+type ReadRoute = (typeof mailReadRoutes)[number];
+type ActionRoute = (typeof mailActionsRoutes)[number];
+
+function readRoute<I extends ReadRoute['id']>(id: I): Extract<ReadRoute, { id: I }> {
+  return mailReadRoutes.find((r) => r.id === id) as Extract<ReadRoute, { id: I }>;
+}
+function actionRoute<I extends ActionRoute['id']>(id: I): Extract<ActionRoute, { id: I }> {
+  return mailActionsRoutes.find((r) => r.id === id) as Extract<ActionRoute, { id: I }>;
+}
+
+type Status = 400 | 404 | 409 | 413 | 422 | 429 | 500 | 502 | 503 | 504;
+
+const fail = (c: Context<AppEnv>, status: Status, error: string, extra: Record<string, unknown> = {}) =>
+  c.json({ error, ...extra }, status);
+
+/** A 400 with the old backend's message, picked from the first failing field. */
+const invalidWith =
+  (pick: (part: InputPart, field: string, issue: z.core.$ZodIssue) => string) =>
+  (c: Context<AppEnv>, part: InputPart, error: z.ZodError) => {
+    const issue = error.issues[0] as z.core.$ZodIssue;
+    return fail(c, 400, pick(part, String(issue.path[0] ?? ''), issue));
+  };
+
+const fixed = (message: string) => invalidWith(() => message);
+
+/** Bulk bodies: `ids` first, then the flag. */
+const bulkInvalid = (badIds: string, flag?: [string, string]) =>
+  invalidWith((_part, field, issue) => {
+    if (field === 'ids') {
+      if (issue.path.length > 1) return badIds;
+      if (issue.code === 'too_big') return 'Too many ids — maximum 500 per request';
+      return 'ids array required';
+    }
+    if (flag && field === flag[0]) return flag[1];
+    return 'ids array required';
+  });
+
+const download = (bytes: Uint8Array, type: string, name: string) =>
+  new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': type,
+      'Content-Disposition': contentDisposition(name),
+      'Content-Length': String(bytes.byteLength),
+    },
+  });
+
+/** The mail routes on a runtime of their own; tests pass one to wait for the background work. */
+export function mailRoutes(runtime = new MailRuntime()): RouteModule {
+  return (api: Api) => {
+    const ctx: MailContext = {
+      db: api.deps.db,
+      ops: new MailOps(api.deps.engine),
+      log: api.deps.log,
+      notify: (userId, event) => api.deps.hub.send(userId, event),
+      runtime,
+    };
+    registerReads(api, ctx);
+    registerActions(api, ctx);
+  };
+}
+
+function registerReads(api: Api, ctx: MailContext) {
+  const { db } = ctx;
+
+  api.route(readRoute('mail.listFolders'), async (c, { params }) => {
+    const folders = await listFolders(db, c.get('userId'), params.id);
+    return folders ? c.json(folders) : fail(c, 404, 'Account not found');
+  });
+
+  api.route(readRoute('mail.unreadCounts'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await unreadCounts(db, c.get('userId')));
+  });
+
+  api.route(
+    readRoute('mail.categoryCounts'),
+    (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ counts: {}, totals: {} });
+    },
+    { onInvalid: fixed('Invalid account id') },
+  );
+
+  api.route(
+    readRoute('mail.listMessages'),
+    async (c, { query }) => {
+      const folder = query.folder ?? 'INBOX';
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+      if (/[\x00-\x1f\x7f]/.test(folder)) return fail(c, 400, 'Invalid folder name');
+      const page = pageOf(query.limit, query.offset);
+      return c.json(
+        await listMessages(db, {
+          userId: c.get('userId'),
+          accountId: query.accountId,
+          folder,
+          ...page,
+          unreadOnly: query.unreadOnly === 'true',
+          threaded: query.threaded === 'true',
+          sort: query.sort ?? 'date',
+          dir: query.dir ?? 'desc',
+          starredFirst: query.starredFirst === 'true',
+        }),
+      );
+    },
+    {
+      onInvalid: invalidWith((_p, field) =>
+        field === 'sort'
+          ? 'Invalid sort'
+          : field === 'dir'
+            ? 'Invalid sort direction'
+            : 'Invalid folder name',
+      ),
+    },
+  );
+
+  const thread = async (c: Context<AppEnv>, id: string, unified: string | undefined) => {
+    try {
+      return c.json({ messages: await getThread(db, c.get('userId'), id, unified === 'true') });
+    } catch (err) {
+      ctx.log.error({ err }, 'thread fetch failed');
+      return fail(c, 500, 'Failed to load thread');
+    }
+  };
+  api.route(readRoute('mail.getThread'), (c, { query }) => thread(c, query.id, query.unified), {
+    onInvalid: fixed('threadId required'),
+  });
+  api.route(readRoute('mail.getThreadByPath'), (c, { params, query }) =>
+    thread(c, params.threadId, query.unified),
+  );
+
+  api.route(
+    readRoute('mail.getMessage'),
+    async (c, { params }) => {
+      try {
+        const row = await getMessage(db, c.get('userId'), params.id);
+        return row ? c.json(row) : fail(c, 404, 'Message not found');
+      } catch (err) {
+        ctx.log.error({ err }, 'message fetch failed');
+        return fail(c, 500, 'Failed to load message');
+      }
+    },
+    { onInvalid: fixed('Invalid message ID') },
+  );
+
+  api.route(
+    readRoute('mail.resolveMessage'),
+    async (c, { query }) => {
+      try {
+        const row = await resolveMessage(db, c.get('userId'), query.ref, query.accountId);
+        return row ? c.json(row) : fail(c, 404, 'Message not found');
+      } catch (err) {
+        ctx.log.error({ err }, 'resolve failed');
+        return fail(c, 500, 'Failed to resolve message');
+      }
+    },
+    { onInvalid: invalidWith((_p, field) => (field === 'accountId' ? 'Invalid accountId' : 'Missing ref')) },
+  );
+
+  api.route(
+    readRoute('mail.getBody'),
+    async (c, { params, query }) => {
+      const userId = c.get('userId');
+      const row = await bodyRow(db, userId, params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      let loaded: typeof row;
+      try {
+        loaded = await loadBody(db, ctx.ops, row);
+      } catch (err) {
+        if (err instanceof FetchTimeoutError) {
+          return fail(c, 504, 'Timed out fetching the message from the mail server', { timeout: true });
+        }
+        const code = (err as { code?: unknown }).code;
+        if (code === 'throttled') return fail(c, 503, (err as Error).message, { throttled: true });
+        if (code === 'provider_limited')
+          return fail(c, 503, (err as Error).message, { providerLimited: true });
+        if (code === 'busy') return fail(c, 503, (err as Error).message, { busy: true });
+        return fail(c, 500, err instanceof Error ? err.message : 'Failed to fetch message body');
+      }
+      const prefs = await imagePrefs(db, userId);
+      return c.json(
+        serveBody(loaded, prefs, {
+          remoteImages: query.remoteImages === '1',
+          original: query.original === '1',
+        }),
+      );
+    },
+    { onInvalid: fixed('Invalid message id') },
+  );
+
+  api.route(
+    readRoute('mail.getHeaders'),
+    async (c, { params }) => {
+      const row = await bodyRow(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      let headers = '';
+      try {
+        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+      } catch {
+        headers = '';
+      }
+      return c.json({ headers: headers.trim() ? headers : headersFromRow(row), subject: row.subject });
+    },
+    { onInvalid: fixed('Invalid message id') },
+  );
+
+  api.route(
+    readRoute('mail.getBcc'),
+    async (c, { params }) => {
+      const row = await bodyRow(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      if (Array.isArray(row.bcc_addresses)) {
+        return c.json({
+          bcc: serveBody(row, { block: true, addresses: [], domains: [] }, noOpts).bccAddresses,
+        });
+      }
+      let headers = '';
+      try {
+        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+      } catch {
+        headers = '';
+      }
+      if (!headers.trim())
+        return fail(c, 502, "Could not read this draft's Bcc recipients from the mail server.");
+      if (!sameMessageId(messageIdFromHeaders(headers), row.message_id)) {
+        return fail(c, 409, 'This draft changed on the mail server. Refresh the folder and try again.');
+      }
+      return c.json({ bcc: bccFromHeaders(headers) });
+    },
+    { onInvalid: fixed('Invalid message id') },
+  );
+
+  api.route(
+    readRoute('mail.getReactions'),
+    async (c, { params }) => {
+      try {
+        const row = await ownedMessage(db, c.get('userId'), params.id);
+        if (!row) return fail(c, 404, 'Message not found');
+        if (!row.message_id) return c.json({ reactions: [] });
+        return c.json({ reactions: await getReactions(db, row.account_id, row.message_id) });
+      } catch (err) {
+        ctx.log.error({ err }, 'reactions fetch failed');
+        return fail(c, 500, 'Failed to load reactions');
+      }
+    },
+    { onInvalid: fixed('Invalid message ID') },
+  );
+
+  api.route(
+    readRoute('mail.getAttachment'),
+    async (c, { params }) => {
+      const row = await bodyRow(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      const att = attachmentsOf(row.attachments).find((a) => a.part === params.part);
+      if (!att) return fail(c, 404, 'Attachment not found');
+      if (att.size > MAX_ATTACHMENT_BYTES)
+        return fail(c, 413, 'Attachment exceeds the 50 MB download limit.');
+      try {
+        const part = await withTimeout(ctx.ops.fetchPart(refOfRow(row), att.part), BODY_FETCH_TIMEOUT_MS);
+        if (!part) return fail(c, 404, 'Could not fetch attachment');
+        return download(part.content, att.type || 'application/octet-stream', att.filename);
+      } catch (err) {
+        if ((err as Error).name === 'EngineUnsupportedError')
+          return fail(c, 404, 'Could not fetch attachment');
+        ctx.log.warn({ err }, 'attachment fetch failed');
+        return fail(c, 500, 'Failed to fetch attachment');
+      }
+    },
+    {
+      onInvalid: invalidWith((_p, field) =>
+        field === 'part' ? 'Invalid attachment part identifier' : 'Invalid message id',
+      ),
+    },
+  );
+
+  api.route(
+    readRoute('mail.getAttachmentsZip'),
+    async (c, { params }) => {
+      const row = await bodyRow(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      const all = attachmentsOf(row.attachments);
+      if (all.length === 0) return fail(c, 404, 'No attachments');
+      if (all.length > MAX_ZIP_FILES) return fail(c, 400, 'Too many attachments (max 100)');
+      const fitting = all.filter((a) => a.size <= MAX_ATTACHMENT_BYTES);
+      if (fitting.length === 0) return fail(c, 413, 'All attachments exceed the 50 MB per-file limit.');
+      if (fitting.reduce((n, a) => n + a.size, 0) > MAX_ZIP_BYTES) {
+        return fail(c, 413, 'Total attachment size exceeds the 150 MB ZIP limit.');
+      }
+      try {
+        const files: Array<{ filename: string; content: Uint8Array }> = [];
+        for (const att of fitting) {
+          const part = await withTimeout(
+            ctx.ops.fetchPart(refOfRow(row), att.part),
+            BODY_FETCH_TIMEOUT_MS,
+          ).catch((err: unknown) => {
+            if ((err as Error).name === 'EngineUnsupportedError') throw err;
+            return null;
+          });
+          if (part && part.content.byteLength <= MAX_ATTACHMENT_BYTES) {
+            files.push({ filename: att.filename, content: part.content });
+          }
+        }
+        if (files.length === 0) return fail(c, 404, 'Could not fetch attachments');
+        const names = uniqueNames(files.map((f) => f.filename));
+        const zip = buildZip(files.map((f, i) => ({ name: names[i] as string, content: f.content })));
+        const base = (row.subject ?? '').slice(0, 100).trim() || 'attachments';
+        return download(zip, 'application/zip', `${base}-attachments.zip`);
+      } catch (err) {
+        if ((err as Error).name === 'EngineUnsupportedError')
+          return fail(c, 404, 'Could not fetch attachments');
+        ctx.log.warn({ err }, 'zip failed');
+        return fail(c, 500, 'Failed to create ZIP');
+      }
+    },
+    { onInvalid: fixed('Invalid message id') },
+  );
+
+  api.route(
+    readRoute('mail.getRawMessage'),
+    async (c, { params }) => {
+      const row = await bodyRow(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      try {
+        const raw = await withTimeout(ctx.ops.fetchRaw(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        if (raw.byteLength === 0) return fail(c, 404, 'Could not fetch message source');
+        const base = (row.subject ?? '').slice(0, 80).trim() || 'message';
+        return download(raw, 'message/rfc822', `${base}.eml`);
+      } catch (err) {
+        if ((err as Error).name === 'EngineUnsupportedError')
+          return fail(c, 404, 'Could not fetch message source');
+        ctx.log.warn({ err }, 'raw fetch failed');
+        return fail(c, 500, 'Failed to fetch message source');
+      }
+    },
+    { onInvalid: fixed('Invalid message id') },
+  );
+
+  const limited = (c: Context<AppEnv>) => {
+    const wait = ctx.runtime.searchLimiter.take(c.get('userId'));
+    if (wait === null) return null;
+    c.header('Retry-After', String(wait));
+    return fail(c, 429, 'Too many search requests. Try again shortly.');
+  };
+
+  api.route(readRoute('search.messages'), async (c, { query }) => {
+    const over = limited(c);
+    if (over) return over;
+    const q = query.q ?? '';
+    const trimmed = q.trim();
+    if (!trimmed) return c.json({ messages: [] });
+    if (trimmed.length > 500) return fail(c, 400, 'Search query too long');
+    const page = pageOf(query.limit, query.offset, 200);
+    try {
+      const rows = await searchMessages(db, {
+        userId: c.get('userId'),
+        q,
+        accountId: query.accountId,
+        folder: query.folder,
+        ...page,
+      });
+      return c.json(rows === null ? { messages: [] } : { messages: rows, query: q });
+    } catch (err) {
+      ctx.log.error({ err }, 'search failed');
+      return fail(c, 500, 'Search failed');
+    }
+  });
+
+  api.route(readRoute('search.contacts'), async (c, { query }) => {
+    const over = limited(c);
+    if (over) return over;
+    const q = (query.q ?? '').trim();
+    if (q.length < 2) return c.json({ contacts: [] });
+    if (q.length > 100) return fail(c, 400, 'Query too long');
+    try {
+      return c.json({ contacts: await suggestContacts(db, c.get('userId'), q) });
+    } catch (err) {
+      ctx.log.error({ err }, 'contact search failed');
+      return fail(c, 500, 'Failed to fetch contacts');
+    }
+  });
+}
+
+const noOpts = { remoteImages: false, original: false };
+
+const refOfRow = (row: { account_id: string; folder: string; uid: string; message_id: string | null }) => ({
+  accountId: row.account_id,
+  folder: row.folder,
+  uid: Number(row.uid),
+  messageId: row.message_id,
+});
+
+function registerActions(api: Api, ctx: MailContext) {
+  const { db } = ctx;
+  const badId = fixed('Invalid message id');
+
+  api.route(
+    actionRoute('mail.setRead'),
+    async (c, { params, body }) => {
+      const { found } = await setFlags(ctx, c.get('userId'), [params.id], 'seen', body.read, {
+        eventAccountId: null,
+      });
+      const [row] = found;
+      if (!row) return fail(c, 404, 'Message not found');
+      return c.json({ ok: true as const, is_read: body.read });
+    },
+    {
+      onInvalid: invalidWith((part) => (part === 'params' ? 'Invalid message id' : 'read must be a boolean')),
+    },
+  );
+
+  api.route(
+    actionRoute('mail.setStar'),
+    async (c, { params, body }) => {
+      const { found } = await setFlags(ctx, c.get('userId'), [params.id], 'flagged', body.starred);
+      if (found.length === 0) return fail(c, 404, 'Message not found');
+      return c.json({ ok: true as const, is_starred: body.starred });
+    },
+    {
+      onInvalid: invalidWith((part) =>
+        part === 'params' ? 'Invalid message id' : 'starred must be a boolean',
+      ),
+    },
+  );
+
+  api.route(
+    actionRoute('mail.bulkRead'),
+    async (c, { body }) => {
+      const { changed } = await setFlags(ctx, c.get('userId'), body.ids, 'seen', body.read);
+      return c.json({ ok: true as const, updated: changed.map((r) => r.id) });
+    },
+    { onInvalid: bulkInvalid('Invalid message IDs', ['read', 'read must be a boolean']) },
+  );
+
+  api.route(
+    actionRoute('mail.bulkStar'),
+    async (c, { body }) => {
+      const { changed } = await setFlags(ctx, c.get('userId'), body.ids, 'flagged', body.starred);
+      return c.json({ ok: true as const, updated: changed.map((r) => r.id) });
+    },
+    { onInvalid: bulkInvalid('Invalid message IDs', ['starred', 'starred must be a boolean']) },
+  );
+
+  api.route(
+    actionRoute('mail.markAllRead'),
+    async (c, { body }) => {
+      const userId = c.get('userId');
+      if (!(await ownedAccount(db, userId, body.accountId))) return fail(c, 404, 'Account not found');
+      await markAllRead(ctx, userId, body.accountId, body.folder ?? 'INBOX');
+      return c.json({ ok: true as const });
+    },
+    {
+      onInvalid: invalidWith((_p, field) =>
+        field === 'folder' ? 'Invalid folder name' : 'Invalid account id',
+      ),
+    },
+  );
+
+  api.route(
+    actionRoute('mail.deleteMessage'),
+    async (c, { params }) => {
+      const res = await deleteMessage(ctx, c.get('userId'), params.id);
+      return 'ok' in res ? c.json({ ok: true as const }) : fail(c, res.status, res.error);
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    actionRoute('mail.bulkDelete'),
+    async (c, { body }) =>
+      c.json({ ok: true as const, ...(await bulkDelete(ctx, c.get('userId'), body.ids)) }),
+    { onInvalid: bulkInvalid('Invalid message id format') },
+  );
+
+  api.route(
+    actionRoute('mail.bulkMove'),
+    async (c, { body }) =>
+      c.json({ ok: true as const, moved: await bulkMove(ctx, c.get('userId'), body.ids, body.folder) }),
+    {
+      onInvalid: invalidWith((_p, field, issue) => {
+        if (field === 'folder') return body400(issue, 'Invalid destination folder');
+        if (field === 'ids' && issue.path.length > 1) return 'Invalid message id format';
+        if (field === 'ids' && issue.code === 'too_big') return 'Too many ids — maximum 500 per request';
+        return 'ids array and folder required';
+      }),
+    },
+  );
+
+  api.route(
+    actionRoute('mail.bulkArchive'),
+    async (c, { body }) =>
+      c.json({ ok: true as const, ...(await bulkArchive(ctx, c.get('userId'), body.ids)) }),
+    { onInvalid: bulkInvalid('Invalid message IDs') },
+  );
+
+  api.route(
+    actionRoute('mail.copyMessage'),
+    async (c, { params, body }) => {
+      const res = await copyMessage(ctx, c.get('userId'), params.id, body.folder);
+      return 'ok' in res ? c.json(res) : fail(c, res.status, res.error);
+    },
+    { onInvalid: fixed('Invalid message or folder') },
+  );
+
+  for (const [id, spam] of [
+    ['mail.markSpam', true],
+    ['mail.markHam', false],
+  ] as const) {
+    api.route(
+      actionRoute(id),
+      async (c, { params }) => {
+        const res = await moveSpam(ctx, c.get('userId'), params.id, spam);
+        return 'ok' in res ? c.json(res) : fail(c, res.status, res.error);
+      },
+      { onInvalid: badId },
+    );
+  }
+
+  const untilInvalid = invalidWith((part) =>
+    part === 'params' ? 'Invalid message id' : 'until is required',
+  );
+
+  api.route(
+    actionRoute('mail.snooze'),
+    async (c, { params, body }) => {
+      const until = parseSnoozeUntil(body.until);
+      if (typeof until === 'string') return fail(c, 400, until);
+      const res = await snooze(ctx, c.get('userId'), params.id, until);
+      return res ? fail(c, res.status, res.error) : c.json({ ok: true as const });
+    },
+    { onInvalid: untilInvalid },
+  );
+
+  api.route(
+    actionRoute('mail.changeSnooze'),
+    async (c, { params, body }) => {
+      const until = parseSnoozeUntil(body.until);
+      if (typeof until === 'string') return fail(c, 400, until);
+      const res = await changeSnooze(ctx, c.get('userId'), params.id, until);
+      return 'error' in res
+        ? fail(c, res.status, res.error)
+        : c.json({ ok: true as const, until: res.until });
+    },
+    { onInvalid: untilInvalid },
+  );
+
+  api.route(
+    actionRoute('mail.unsnooze'),
+    async (c, { params }) => {
+      const res = await unsnooze(ctx, c.get('userId'), params.id);
+      return 'error' in res
+        ? fail(c, res.status, res.error)
+        : c.json({ ok: true as const, restored: res.restored });
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    actionRoute('mail.createFolder'),
+    async (c, { body }) => {
+      const name = body.name.trim();
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+      if (!name || name.length > 255 || /[\x00-\x1f\x7f]/.test(name)) {
+        return fail(c, 400, name ? 'Invalid folder name' : 'accountId and name required');
+      }
+      if (!(await ownedAccount(db, c.get('userId'), body.accountId)))
+        return fail(c, 404, 'Account not found');
+      try {
+        const path = await createFolder(ctx, body.accountId, name, body.parentPath ?? null);
+        return c.json({ ok: true as const, path });
+      } catch (err) {
+        ctx.log.warn({ err }, 'create folder failed');
+        return fail(c, 500, 'Failed to create folder');
+      }
+    },
+    {
+      onInvalid: invalidWith((_p, field, issue) =>
+        field === 'parentPath'
+          ? 'Invalid parent path'
+          : issue.code === 'invalid_type'
+            ? 'accountId and name required'
+            : 'Invalid account id',
+      ),
+    },
+  );
+
+  api.route(
+    actionRoute('mail.deleteFolder'),
+    async (c, { body }) => {
+      if (!(await ownedAccount(db, c.get('userId'), body.accountId)))
+        return fail(c, 404, 'Account not found');
+      try {
+        await deleteFolder(ctx, body.accountId, body.path);
+        return c.json({ ok: true as const });
+      } catch (err) {
+        ctx.log.warn({ err }, 'delete folder failed');
+        return fail(c, 500, 'Failed to delete folder on server');
+      }
+    },
+    { onInvalid: pathInvalid('accountId and path required') },
+  );
+
+  api.route(
+    actionRoute('mail.renameFolder'),
+    async (c, { body }) => {
+      const newName = body.newName.trim();
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+      if (!newName || newName.length > 255 || /[\x00-\x1f\x7f]/.test(newName)) {
+        return fail(c, 400, newName ? 'Invalid folder name' : 'Missing required fields');
+      }
+      if (!(await ownedAccount(db, c.get('userId'), body.accountId)))
+        return fail(c, 404, 'Account not found');
+      try {
+        const newPath = await renameFolder(ctx, body.accountId, body.oldPath, newName);
+        return c.json({ ok: true as const, newPath });
+      } catch (err) {
+        ctx.log.warn({ err }, 'rename folder failed');
+        return fail(c, 500, 'Failed to rename folder');
+      }
+    },
+    { onInvalid: pathInvalid('Missing required fields', 'oldPath') },
+  );
+
+  api.route(
+    actionRoute('mail.emptyFolder'),
+    async (c, { body }) => {
+      const userId = c.get('userId');
+      if (!(await ownedAccount(db, userId, body.accountId))) return fail(c, 404, 'Account not found');
+      if (!emptyFolder(ctx, userId, body.accountId, body.path)) {
+        return fail(c, 409, 'This folder is already being emptied');
+      }
+      return c.json({ ok: true as const, started: true as const }, 202);
+    },
+    { onInvalid: pathInvalid('accountId and path required') },
+  );
+
+  api.route(
+    actionRoute('mail.setCategory'),
+    async (c, { params, body }) => {
+      // V1.1: answered without storing anything (categories are V1.1).
+      if (!(await ownedMessage(db, c.get('userId'), params.id))) return fail(c, 404, 'Message not found');
+      return c.json({ ok: true as const, category: body.category });
+    },
+    { onInvalid: invalidWith((part) => (part === 'params' ? 'Invalid message id' : 'Invalid category')) },
+  );
+
+  api.route(
+    actionRoute('mail.unsubscribe'),
+    async (c, { params }) => {
+      const row = await ownedMessage(db, c.get('userId'), params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      const header = await db
+        .selectFrom('messages')
+        .select('list_unsubscribe')
+        .where('id', '=', row.id)
+        .executeTakeFirst();
+      if (!header?.list_unsubscribe) return fail(c, 400, 'No unsubscribe header');
+      // One-click (RFC 8058) needs an outbound POST with an SSRF guard: not done yet, so the link or
+      // mailto goes back to the frontend, which opens it.
+      const { url, mailto } = parseListUnsubscribe(header.list_unsubscribe);
+      await db
+        .updateTable('messages')
+        .set({ unsubscribed_at: new Date() })
+        .where('id', '=', row.id)
+        .execute();
+      return c.json({ ok: true as const, type: url ? ('url' as const) : ('mailto' as const), url, mailto });
+    },
+    { onInvalid: badId },
+  );
+
+  const accountsFor = async (userId: string, accountId: string | undefined) => {
+    const accounts = await enabledAccounts(db, userId);
+    if (!accountId) return accounts.map((a) => a.id);
+    return accounts.some((a) => a.id === accountId) ? [accountId] : null;
+  };
+
+  api.route(
+    actionRoute('mail.syncNow'),
+    async (c, { body }) => {
+      const ids = await accountsFor(c.get('userId'), body.accountId);
+      if (!ids) return fail(c, 404, 'Account not found');
+      for (const id of ids)
+        ctx.runtime.background(ctx.log, 'manual sync', () => ctx.ops.syncFolder(id, 'INBOX'));
+      return c.json({ ok: true as const });
+    },
+    { onInvalid: fixed('Invalid account id') },
+  );
+
+  api.route(
+    actionRoute('mail.syncFolders'),
+    async (c, { body }) => {
+      const ids = await accountsFor(c.get('userId'), body.accountId);
+      if (!ids) return fail(c, 404, 'Account not found');
+      for (const id of ids)
+        ctx.runtime.background(ctx.log, 'folder list sync', () => ctx.ops.syncFolders(id));
+      return c.json({ ok: true as const });
+    },
+    { onInvalid: fixed('Invalid account id') },
+  );
+
+  api.route(
+    actionRoute('mail.syncFolder'),
+    async (c, { body }) => {
+      const ids = await accountsFor(c.get('userId'), body.accountId);
+      if (!ids) return fail(c, 404, 'Account not found');
+      ctx.runtime.background(ctx.log, 'folder sync', () => ctx.ops.syncFolder(body.accountId, body.folder));
+      return c.json({ ok: true as const });
+    },
+    {
+      onInvalid: invalidWith((_p, field, issue) =>
+        issue.code === 'invalid_type'
+          ? 'accountId and folder required'
+          : field === 'folder'
+            ? 'Invalid folder name'
+            : 'Invalid account id',
+      ),
+    },
+  );
+}
+
+const body400 = (issue: z.core.$ZodIssue, otherwise: string) =>
+  issue.code === 'invalid_type' ? 'ids array and folder required' : otherwise;
+
+/** Folder routes: a missing field, else a bad path, else a bad account id. */
+const pathInvalid = (missing: string, pathField = 'path') =>
+  invalidWith((_p, field, issue) => {
+    if (issue.code === 'invalid_type') return missing;
+    if (field === pathField) return 'Invalid folder path';
+    if (field === 'accountId') return 'Invalid account id';
+    return missing;
+  });

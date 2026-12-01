@@ -1,0 +1,42 @@
+// What the mail routes share: the database, the engine adapter, the per-user WebSocket sender, the
+// in-flight guards, and the background work started after an answer (awaitable in tests).
+import type { WsServerEvent } from '@plimail/contract';
+import type { Database, Logger } from '@plimail/core';
+import type { MailOps } from './engine.ts';
+import { SearchLimiter } from './search.ts';
+
+export type MailContext = {
+  db: Database;
+  ops: MailOps;
+  log: Logger;
+  notify(userId: string, event: WsServerEvent): void;
+  runtime: MailRuntime;
+};
+
+/** State that lives as long as the app: guards, the search limiter, background tasks. */
+export class MailRuntime {
+  /** `user:message` of deletes in flight (INV-03). */
+  readonly deleting = new Set<string>();
+  /** `account:folder` of folders being emptied (INV-03). */
+  readonly emptying = new Set<string>();
+  readonly searchLimiter: SearchLimiter;
+  private readonly pending = new Set<Promise<unknown>>();
+
+  constructor(now: () => number = Date.now) {
+    this.searchLimiter = new SearchLimiter(now);
+  }
+
+  /** Runs `task` after the answer; a failure is logged, never thrown. */
+  background(log: Logger, what: string, task: () => Promise<unknown>): void {
+    const p = Promise.resolve()
+      .then(task)
+      .catch((err: unknown) => log.warn({ err }, `${what} failed`))
+      .finally(() => this.pending.delete(p));
+    this.pending.add(p);
+  }
+
+  /** Resolves once every background task, including those they start, has ended (tests). */
+  async idle(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+}

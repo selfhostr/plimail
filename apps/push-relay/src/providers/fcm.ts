@@ -1,6 +1,13 @@
 import { sign } from 'node:crypto';
 import type { Registration } from '../store.ts';
-import { CIPHERTEXT_KEY, type Delivery, type DeliveryResult, highPriority, type Provider } from './types.ts';
+import {
+  CIPHERTEXT_KEY,
+  type Delivery,
+  type DeliveryResult,
+  highPriority,
+  type Provider,
+  parseRetryAfter,
+} from './types.ts';
 
 export type FcmConfig = {
   projectId: string;
@@ -102,12 +109,17 @@ export class FcmProvider implements Provider {
     const text = await res.text();
     if (res.status === 401) this.access = null;
     // UNREGISTERED comes as 404 (and sometimes 400 with that errorCode): the app was uninstalled or the token rotated.
-    const gone = res.status === 404 || text.includes('"UNREGISTERED"');
+    const code = /"errorCode"\s*:\s*"([A-Z_]{1,40})"/.exec(text)?.[1];
+    const gone = res.status === 404 || code === 'UNREGISTERED';
+    const retryAfterMs = parseRetryAfter(res.headers.get('retry-after'), this.now());
     return {
       ok: false,
       gone,
       retryable: res.status === 429 || res.status >= 500 || res.status === 401,
-      reason: `FCM HTTP ${res.status}`,
+      // The error body may echo the message, so only its error code is kept.
+      reason: `FCM HTTP ${res.status}${code ? ` ${code}` : ''}`,
+      status: res.status,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     };
   }
 }

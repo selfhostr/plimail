@@ -118,14 +118,17 @@ export class ApnsProvider implements Provider {
           return resolve({ ok: false, gone: false, retryable: true, reason: 'APNs: no response' });
         let reason = '';
         try {
-          reason = (JSON.parse(text) as { reason?: string }).reason ?? '';
+          reason = String((JSON.parse(text) as { reason?: unknown }).reason ?? '');
         } catch {}
+        // Apple's reasons are single words; anything else is not echoed into the log.
+        if (!/^[A-Za-z]{1,40}$/.test(reason)) reason = '';
         if (reason === 'ExpiredProviderToken' || reason === 'InvalidProviderToken') this.jwt = null;
         resolve({
           ok: false,
           gone: status === 410 || GONE_REASONS.has(reason),
           retryable: status === 429 || status >= 500 || reason === 'ExpiredProviderToken',
           reason: `APNs HTTP ${status} ${reason}`.trim(),
+          status,
         });
       });
       req.end(body);

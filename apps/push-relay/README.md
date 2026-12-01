@@ -1,9 +1,10 @@
 # Plimail push relay
 
-Forwards Web Push (RFC 8030/8291/8292) to native apps: `POST /push/:token` checks the VAPID JWT against the key the device registered, then hands the **still-encrypted** body to FCM (data message) or APNs (mutable alert); the app decrypts it. The relay stores only `token → platform, device token, VAPID key` in SQLite (`node:sqlite`, one file), no user and no mail. The app calls `POST /register {platform, deviceToken, applicationServerKey, sandbox?}` → `{endpoint}` and `DELETE /register/:token {deviceToken}`; a device the provider reports gone is deleted and answered 410, so the instance drops the subscription.
+Takes Web Push (RFC 8030/8291/8292, aes128gcm) for the native apps and forwards it **still encrypted** to APNs (HTTP/2, ES256 token renewed every 40 min) or FCM HTTP v1 (service account OAuth2); the app decrypts. It stores only `endpoint token → platform, device token, VAPID key` (SQLite, `node:sqlite`).
 
-Payload limit: 3000 bytes of ciphertext (2897 of JSON), larger is 413. Base64 of that still fits FCM's and APNs' 4096 bytes; a `packages/push` new-mail payload is about 200–1500 bytes.
+- App: `POST /register {platform, deviceToken, applicationServerKey, sandbox?}` → `{endpoint}`; `DELETE /register/:token {deviceToken}`.
+- Instance: `POST /push/:token` with VAPID and `X-Relay-Token` (sent by `packages/push` when `PUSH_RELAY_URL` and `PUSH_RELAY_TOKEN` are set). No listed token, 401: the relay starts only with `RELAY_INSTANCES`.
+- Answers: 410 when APNs/FCM say the device is gone (the instance drops the subscription), 413 above 3000 bytes, 429 over the limits (endpoint, device, instance), 502 after a bounded exponential backoff on 429/5xx.
+- Logs carry 12-character hashes, never a device token, endpoint token or payload.
 
-Env: `RELAY_PUBLIC_URL` (origin, required; VAPID `aud`), `PORT` (3001), `RELAY_DB` (`./relay.sqlite`), `TRUST_PROXY` (use `X-Forwarded-For` for rate limits), FCM: `FCM_SERVICE_ACCOUNT_FILE`; APNs: `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_KEY_FILE` (.p8), `APNS_BUNDLE_ID`. At least one platform.
-
-Image: `docker build --target push-relay -t plimail-push-relay .`, mount a volume for `RELAY_DB`. Tests (`pnpm --filter @plimail/push-relay test`) use fake FCM/APNs servers only.
+Config: [`relay.env.example`](relay.env.example). Image: `docker build --target push-relay .`, a volume on `RELAY_DB`. Tests use fake APNs/FCM servers and generated keys only.

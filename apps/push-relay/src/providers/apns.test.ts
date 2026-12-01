@@ -91,6 +91,12 @@ describe('ApnsProvider', () => {
     expect(r).toMatchObject({ ok: false, gone });
   });
 
+  it('keeps Apple reason words and drops anything else from the reason it logs', async () => {
+    fake.state.reply = { status: 400, body: JSON.stringify({ reason: `bad token ${DEVICE}` }) };
+    const r = await provider.send(reg, { ciphertext: fakeCiphertext(200), ttl: 60, urgency: 'normal' });
+    expect(r).toEqual({ ok: false, gone: false, retryable: false, reason: 'APNs HTTP 400', status: 400 });
+  });
+
   it('reports an unreachable gateway as retryable', async () => {
     const down = new ApnsProvider({ ...fake.config, productionUrl: 'http://127.0.0.1:1' });
     const r = await down.send(reg, { ciphertext: fakeCiphertext(200), ttl: 60, urgency: 'normal' });

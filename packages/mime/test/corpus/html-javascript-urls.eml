@@ -1,0 +1,11 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-javascript-urls@corpus.example.test>
+Subject: javascript: URLs
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<a href="javascript:alert(1)">a</a><a href="JaVaScRiPt:alert(2)">b</a><a href=" &#106;avascript:alert(3)">c</a><a href="jav&#x09;ascript:alert(4)">d</a><a href="java
+script:alert(5)">e</a><a href="vbscript:msgbox(1)">f</a><a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">g</a><img src="javascript:alert(6)"><a href="https://ok.example.test/x">ok</a><a href="//proto.example.test">pr</a><a href="mailto:a@example.test">m</a><table background="javascript:alert(7)"><tr><td background="data:text/html,x">cell</td></tr></table>

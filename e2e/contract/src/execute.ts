@@ -1,5 +1,5 @@
 import type { Ctx, FixtureCase, Resolvable } from './fixtures/types.ts';
-import type { HttpResponse } from './http.ts';
+import type { HttpResponse, QueryValue } from './http.ts';
 import type { PlannedCase } from './plan.ts';
 import { type AnyRoute, fillPath, isDav, pathParams } from './routes.ts';
 import {
@@ -49,11 +49,14 @@ function result(
   };
 }
 
+/** What was sent, once the fixture's values are resolved (the differential records it). */
+export type SentRequest = { path: string; query?: Record<string, QueryValue>; body?: unknown };
+
 export async function send(
   ctx: Ctx,
   route: AnyRoute,
   fixture: FixtureCase,
-): Promise<{ input: Check; response?: HttpResponse }> {
+): Promise<{ input: Check; response?: HttpResponse; request?: SentRequest }> {
   const params = await resolve(fixture.params, ctx);
   const query = await resolve(fixture.query, ctx);
   const body = await resolve(fixture.body, ctx);
@@ -77,10 +80,10 @@ export async function send(
       raw: text === undefined ? undefined : { bytes: new TextEncoder().encode(text), type },
       asText: true,
     });
-    return { input, response };
+    return { input, response, request: { path, body: text } };
   }
   const response = await client.request(route.method, path, { query, json: body, form, raw, headers });
-  return { input, response };
+  return { input, response, request: { path, query, body: form || raw ? undefined : body } };
 }
 
 /** Runs one planned case and says how it went. Never throws. */

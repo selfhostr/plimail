@@ -1,0 +1,23 @@
+{
+  "name": "@plimail/e2e-diff",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./explained": "./explained.ts"
+  },
+  "scripts": {
+    "compare": "node src/cli.ts",
+    "g2": "node src/g2.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src"
+  },
+  "dependencies": {
+    "@plimail/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

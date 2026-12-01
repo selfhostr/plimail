@@ -5,10 +5,13 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:contract": "vitest run --config vitest.contract.config.ts"
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "test:diff": "vitest run --config vitest.diff.config.ts"
   },
   "dependencies": {
     "@plimail/contract": "workspace:*",
+    "@plimail/e2e-diff": "workspace:*",
+    "@plimail/e2e-har": "workspace:*",
     "@plimail/lab": "workspace:*",
     "zod": "^4.6.7"
   },

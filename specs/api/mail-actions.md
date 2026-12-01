@@ -110,8 +110,10 @@ between the IMAP move and the row update deletes the message from both folders.
 
 Bulk move, archive and trash relocate rows with one CTE: delete the source rows, re-insert at the
 destination those with a known new uid (new row id, every data column carried), and if a sync already
-inserted that uid keep the synced row and fill in only what MailFlow alone knew (category, unsubscribe)
-(`mail.js` l. 58-120, `relocateRows`). Rows with no new uid are dropped and remembered for the sync (I4).
+inserted that uid keep the synced row and fill in only what MailFlow alone knew (category, unsubscribe,
+Bcc: the moved row's value wins when it has one) (`mail.js` l. 58-120, `relocateRows`,
+`movedRowCarry.js` l. 15-17). `synced_at`, `is_deleted` and `snippet_attempted_at` are not carried: they take
+their defaults, so the moved row is stamped fresh and a destination sync already running keeps it. Rows with no new uid are dropped and remembered for the sync (I4).
 A new `messages` column must be added to the carried list, or every move resets it (guarded by a test
 in the old backend that reads the migrations).
 
@@ -530,3 +532,30 @@ goes into a user folder.
   `reaction_emoji`) and carried by relocation (I7).
 - `POST /api/mail/messages/:id/receipt` (read receipts, `backend/src/routes/readReceipt.js`): send spec.
 - `GET /api/mail/category-counts`: read spec.
+
+## Known differences
+
+Found by the route-by-route audit (#25). The front does not depend on any of them unless said.
+
+- **I6 move guard: missing (open).** The reconciler of the new engine has no hold on uids being moved.
+  `MailEngine` needs a guard/release pair (or `relocate` must notice a source row deleted under it and sync
+  the destination). Engine side, to agree with the engine owner.
+- **markAllRead IMAP pass: different (open).** The route pushes `\Seen` to the rows unread in the
+  database, through `setFlag`; the old pass (`UNSEEN` up to a uid ceiling, even on a folder empty in the
+  database, with retries) exists in the engine (`markAllRead`) but not in `MailEngine`.
+- **I1/I9 without Message-ID: refused.** A message with no Message-ID on either side is never deleted,
+  moved, archived or marked spam (`apps/api/src/mail/engine.ts`): the engine checks identity by Message-ID
+  only. The old date + sender + subject fallback is not carried; the front restores the message and shows
+  its failure toast.
+- **Which 400 wins.** Bodies are checked against the contract first, so an empty string or a value of the
+  wrong type can get the "invalid" message where the old route said "required" (or the reverse), and the
+  key order decides between two bad fields. A numeric snooze `until` is refused. `createFolder` refuses an
+  empty `parentPath` (old: ignored). A falsy `accountId` on the sync routes is a 400 (old: all accounts;
+  the front sends `{}`).
+- **Errors.** spam/ham 502 send fixed details, not the raw IMAP message; the bulk routes answer
+  `500 Internal server error` instead of their own `Failed to ...` sentence.
+- **Unsnooze** of a message the destination sync already filed keeps the Snoozed row's id (the synced row
+  goes); a record whose message is gone is not counted in `restored`. **bulkArchive** skips a message
+  already in the archive folder (old: "moved" onto itself and reported archived).
+- **Manual sync routes** answer 200 for a disabled account of the user without syncing it, and send their
+  completion events (`sync_complete`, `folders_synced`) whatever the engine found, as the old manager did.

@@ -887,19 +887,28 @@ function registerActions(api: Api, ctx: MailContext) {
     { onInvalid: badId },
   );
 
+  /** The enabled accounts to sync; a disabled account of the user is found (200) but not synced. */
   const accountsFor = async (userId: string, accountId: string | undefined) => {
     const accounts = await enabledAccounts(db, userId);
     if (!accountId) return accounts.map((a) => a.id);
-    return accounts.some((a) => a.id === accountId) ? [accountId] : null;
+    if (accounts.some((a) => a.id === accountId)) return [accountId];
+    return (await ownedAccount(db, userId, accountId)) ? [] : null;
   };
 
   api.route(
     actionRoute('mail.syncNow'),
     async (c, { body }) => {
-      const ids = await accountsFor(c.get('userId'), body.accountId);
+      const userId = c.get('userId');
+      const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
-      for (const id of ids)
-        ctx.runtime.background(ctx.log, 'manual sync', () => ctx.ops.syncFolder(id, 'INBOX'));
+      // `sync_complete` once every INBOX sync is over, whatever happened: the Sync button waits for it.
+      ctx.runtime.background(ctx.log, 'manual sync', async () => {
+        const results = await Promise.allSettled(ids.map((id) => ctx.ops.syncFolder(id, 'INBOX')));
+        for (const r of results) {
+          if (r.status === 'rejected') ctx.log.warn({ err: r.reason }, 'manual sync failed');
+        }
+        ctx.notify(userId, { type: 'sync_complete', accountId: body.accountId ?? null });
+      });
       return c.json({ ok: true as const });
     },
     { onInvalid: fixed('Invalid account id') },
@@ -908,10 +917,15 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolders'),
     async (c, { body }) => {
-      const ids = await accountsFor(c.get('userId'), body.accountId);
+      const userId = c.get('userId');
+      const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
+      // `folders_synced` per account whose folder list was read: the front refetches the list on it.
       for (const id of ids)
-        ctx.runtime.background(ctx.log, 'folder list sync', () => ctx.ops.syncFolders(id));
+        ctx.runtime.background(ctx.log, 'folder list sync', async () => {
+          await ctx.ops.syncFolders(id);
+          ctx.notify(userId, { type: 'folders_synced', accountId: id });
+        });
       return c.json({ ok: true as const });
     },
     { onInvalid: fixed('Invalid account id') },
@@ -920,9 +934,14 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolder'),
     async (c, { body }) => {
-      const ids = await accountsFor(c.get('userId'), body.accountId);
+      const userId = c.get('userId');
+      const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
-      ctx.runtime.background(ctx.log, 'folder sync', () => ctx.ops.syncFolder(body.accountId, body.folder));
+      // `sync_complete` after a successful on-demand sync: the list reloads on it.
+      ctx.runtime.background(ctx.log, 'folder sync', async () => {
+        await ctx.ops.syncFolder(body.accountId, body.folder);
+        ctx.notify(userId, { type: 'sync_complete', accountId: body.accountId });
+      });
       return c.json({ ok: true as const });
     },
     {

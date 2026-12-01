@@ -790,6 +790,40 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(deps.engine.messages(acc, 'INBOX').map((m) => m.messageId)).toEqual(['new@x']);
     });
 
+    it('bulk delete takes an owned id sent in uppercase', async () => {
+      const a = await msg('INBOX');
+      const { data } = await call('POST', '/api/mail/messages/bulk-delete', { ids: [a.id.toUpperCase()] });
+      expect(data).toMatchObject({ deleted: [a.id], failed: [] });
+    });
+
+    it('I7: a moved or copied row is stamped fresh, so a destination sync already running keeps it', async () => {
+      const a = await msg('INBOX', { synced_at: new Date('2020-01-01T00:00:00Z') });
+      const before = Date.now() - 1000;
+      await call('POST', '/api/mail/messages/bulk-move', { ids: [a.id], folder: 'Projects' });
+      const [moved] = await q('SELECT synced_at FROM messages WHERE account_id = $1 AND folder = $2', [
+        acc,
+        'Projects',
+      ]);
+      expect(new Date(moved?.synced_at as string).getTime()).toBeGreaterThan(before);
+      const b = await msg('INBOX', { synced_at: new Date('2020-01-01T00:00:00Z') });
+      expect((await call('POST', `/api/mail/messages/${b.id}/copy`, { folder: 'Projects' })).status).toBe(
+        200,
+      );
+      const copies = await q('SELECT synced_at FROM messages WHERE account_id = $1 AND folder = $2', [
+        acc,
+        'Projects',
+      ]);
+      for (const row of copies) expect(new Date(row.synced_at as string).getTime()).toBeGreaterThan(before);
+    });
+
+    it('bulk read writes and pushes only the rows whose value changes', async () => {
+      const read = await msg('INBOX', { is_read: true, read_changed_at: null });
+      const { data } = await call('POST', '/api/mail/messages/bulk-read', { ids: [read.id], read: true });
+      expect(data).toEqual({ ok: true, updated: [] });
+      expect((await rowById(read.id))?.read_changed_at).toBeNull();
+      expect(deps.engine.calls.filter((c) => c.method === 'setFlags')).toEqual([]);
+    });
+
     it('INV-02: bulk move moves what the server confirmed and leaves a stale row where it was', async () => {
       const a = await msg('INBOX');
       const b = await msg('INBOX');
@@ -854,6 +888,26 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
     });
 
+    it('moves a message in a secondary spam-like folder to the resolved spam folder', async () => {
+      await folder('Bulk Mail');
+      const b = await msg('Bulk Mail');
+      expect((await call('POST', `/api/mail/messages/${b.id}/spam`)).data).toMatchObject({
+        ok: true,
+        folder: 'Junk',
+      });
+    });
+
+    it('renames a subtree whose path has an emoji without eating characters', async () => {
+      await folder('📁');
+      await folder('📁/a');
+      const m = await msg('📁/a');
+      expect(
+        (await call('POST', '/api/mail/folders/rename', { accountId: acc, oldPath: '📁', newName: 'New' }))
+          .data,
+      ).toEqual({ ok: true, newPath: 'New' });
+      expect((await rowById(m.id))?.folder).toBe('New/a');
+    });
+
     it('copies to a user folder only', async () => {
       const a = await msg('INBOX');
       const ok = await call('POST', `/api/mail/messages/${a.id}/copy`, { folder: 'Projects' });
@@ -871,13 +925,23 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('snoozes the reply chain, changes the time, and brings it back', async () => {
       const t = 'thread-s';
-      const a = await msg('INBOX', { thread_id: t });
-      const b = await msg('INBOX', { thread_id: t });
+      const a = await msg('INBOX', { thread_id: t, message_id: '<a-s@x>' });
+      // Linked to `a` through a Sent copy that is not in the inbox: still the same conversation.
+      await msg('Sent', { thread_id: t, message_id: '<sent-s@x>', in_reply_to: '<a-s@x>' });
+      const b = await msg('INBOX', {
+        thread_id: t,
+        message_id: '<b-s@x>',
+        thread_references: '<a-s@x> <sent-s@x>',
+        in_reply_to: '<sent-s@x>',
+      });
+      // Same thread_id (same subject) but no header link: not part of the snooze.
+      const c = await msg('INBOX', { thread_id: t, message_id: '<c-s@x>' });
       const until = new Date(Date.now() + 86_400_000).toISOString();
       expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({ ok: true });
       expect(deps.engine.folders(acc)).toContain('Snoozed');
       expect((await rowById(a.id))?.folder).toBe('Snoozed');
       expect((await rowById(b.id))?.folder).toBe('Snoozed');
+      expect((await rowById(c.id))?.folder).toBe('INBOX');
       expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({
         error: 'Message is already snoozed',
       });
@@ -987,6 +1051,15 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ).toEqual({ ok: true });
       expect((await call('POST', '/api/mail/sync-folders', { accountId: acc })).data).toEqual({ ok: true });
       expect(deps.engine.calls.map((c) => c.method)).toEqual(['syncFolder', 'syncFolder', 'syncFolders']);
+      // Each one tells the front it is over, even when nothing changed (the Sync button waits for it).
+      expect(events).toEqual([
+        { type: 'sync_complete', accountId: null },
+        { type: 'sync_complete', accountId: acc },
+        { type: 'folders_synced', accountId: acc },
+      ]);
+      // A disabled account of the user: found, not synced.
+      await q('UPDATE email_accounts SET enabled = false WHERE id = $1', [acc]);
+      expect((await call('POST', '/api/mail/sync-folders', { accountId: acc })).status).toBe(200);
     });
   });
   // ── Image proxy, one-click unsubscribe, body repair (no real network: fake DNS and transport) ──

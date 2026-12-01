@@ -374,6 +374,7 @@ export class ConnectionManager {
       acquireTimeoutMs: this.t.acquireTimeoutMs,
       refreshTimeoutMs: this.t.poolRefreshTimeoutMs,
       stallTimeoutMs: this.t.poolStallTimeoutMs,
+      idleTtlMs: this.t.poolIdleTtlMs,
     });
     return a;
   }

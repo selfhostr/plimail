@@ -25,6 +25,7 @@ function manager(
   creds: ImapCredentials,
   timings: Partial<Timings> = {},
   tick?: (client: ImapFlow) => Promise<void>,
+  logger?: unknown,
 ) {
   const events: ConnEvent[] = [];
   const clients: ImapFlow[] = [];
@@ -40,6 +41,7 @@ function manager(
       await tick?.(client);
     },
     timings,
+    ...(logger ? { logger: logger as never } : {}),
   });
   m.on((e) => events.push(e));
   return { m, events, clients };
@@ -195,5 +197,42 @@ describe('ConnectionManager on Dovecot', () => {
     expect(poolClients()).toHaveLength(opened);
     for (const h of held.splice(0)) h.release();
     await Promise.all(leases);
+  });
+
+  describe('idle pooled sessions', () => {
+    const warns: string[] = [];
+    const logger = {
+      warn: (o: { err?: unknown }, msg?: string) => warns.push(`${msg ?? ''} ${JSON.stringify(o.err ?? '')}`),
+      info: () => {},
+      debug: () => {},
+      error: () => {},
+      child: () => logger,
+    };
+    const socketTimeouts = () => warns.filter((w) => /socket timeout/i.test(w));
+
+    it('an idle pooled session is closed cleanly before the socket timeout, with no warning', async () => {
+      warns.length = 0;
+      const { m } = manager(direct, { socketTimeoutMs: 2_000, poolIdleTtlMs: 800 }, undefined, logger);
+      current = m;
+      await m.start(USER);
+      await m.withClient(USER, async (c) => c.noop());
+      expect(m.health(USER).pool.size).toBe(1);
+      await until(() => m.health(USER).pool.size === 0, 3_000, 'the idle session to be retired');
+      await new Promise((r) => setTimeout(r, 2_500));
+      expect(socketTimeouts()).toEqual([]);
+      // the next command simply logs in again
+      expect(await m.withClient(USER, async (c) => c.usable)).toBe(true);
+    });
+
+    it('a genuine socket timeout is still logged loudly', async () => {
+      warns.length = 0;
+      // TTL off: the session outlives the socket timeout, as before the fix
+      const { m } = manager(direct, { socketTimeoutMs: 1_000, poolIdleTtlMs: 0 }, undefined, logger);
+      current = m;
+      await m.start(USER);
+      await m.withClient(USER, async (c) => c.noop());
+      await until(() => socketTimeouts().length > 0, 4_000, 'the socket timeout warning');
+      expect(m.health(USER).pool.size).toBe(0);
+    });
   });
 });

@@ -2,4 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 // Unit tests only. The tests in test/ need the lab Postgres: `pnpm --filter @plimail/api test:db`.
 // 20 s: a few auth tests run a dozen bcrypt comparisons at cost 12, slow on a shared CI runner.
-export default defineConfig({ test: { include: ['src/**/*.test.ts'], testTimeout: 20_000 } });
+// 60 s for hooks: most suites boot a PGlite (WASM Postgres) and load the schema in beforeAll, which takes
+// seconds when `turbo run test` runs every package at once on a busy machine (the 10 s default failed there).
+export default defineConfig({
+  test: { include: ['src/**/*.test.ts'], testTimeout: 20_000, hookTimeout: 60_000 },
+});

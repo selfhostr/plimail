@@ -957,7 +957,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
           '',
         ].join('\r\n'),
       );
-      fake.parts.set('2', { content: PNG, contentType: 'image/png' });
+      fake.parts.set('2', { partId: '2', data: PNG, contentType: 'image/png', filename: null });
 
       const pre = await app.request(`/api/mail/messages/${m.id}/body?prefetch=1`, { headers: { cookie } });
       expect(pre.status).toBe(204);

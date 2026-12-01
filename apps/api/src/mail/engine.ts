@@ -9,7 +9,7 @@
 //   evidence (INV-01, date + sender + subject) nothing proves the UID still holds it. It comes back failed.
 // - Capabilities MailEngine does not have (headers, copy, folder management) are called when the engine
 //   object provides them, and throw EngineUnsupportedError otherwise.
-import type { MailEngine, MessageRef } from '@plimail/contract';
+import type { AttachmentMeta, MailEngine, MessageRef } from '@plimail/contract';
 import { parseMessage } from '@plimail/mime';
 
 type Flag = Parameters<MailEngine['setFlags']>[1][number];
@@ -82,11 +82,11 @@ export class MailOps {
   /**
    * Content-ID (normalized: no angle brackets, lowercase) to part, for the inline images of a message.
    * Read from the body's attachment entries when the engine gives their `contentId`, else from the raw
-   * source with the mime parser. Throws EngineUnsupportedError when neither is available.
+   * source with the mime parser.
    */
   async contentIds(
     ref: MessageRef,
-    attachments: Array<{ partId: string; contentId?: string | null }>,
+    attachments: Array<Pick<AttachmentMeta, 'partId' | 'contentId'>>,
   ): Promise<Map<string, { partId: string }>> {
     const norm = (cid: string) => cid.trim().replace(/^<|>$/g, '').toLowerCase();
     const out = new Map<string, { partId: string }>();
@@ -103,18 +103,12 @@ export class MailOps {
 
   /**
    * Whether a hover prefetch may fetch a body now: 'later' while the engine backs off the account's
-   * connections (`cooldownUntil` in its health, when it reports one). Plimail has no per-provider
-   * "never prefetch" profile, so 'never' is not answered.
+   * connections (`health().cooldownUntil` in the future). Plimail has no per-provider "never prefetch"
+   * profile, so 'never' is not answered.
    */
   prefetchVerdict(accountId: string): 'yes' | 'later' {
-    try {
-      const health = this.engine.health(accountId) as { cooldownUntil?: string | number | null };
-      const until = health.cooldownUntil;
-      if (until !== undefined && until !== null && new Date(until).getTime() > Date.now()) return 'later';
-    } catch {
-      // No health for this account: nothing says to wait.
-    }
-    return 'yes';
+    const until = this.engine.health(accountId).cooldownUntil;
+    return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
   async fetchHeaders(ref: MessageRef): Promise<string> {

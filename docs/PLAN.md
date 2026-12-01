@@ -40,6 +40,8 @@ Postgres (plus de Redis), imapflow, postal-mime, sanitize-html, nodemailer, bcry
 | G3 shadow      | une nuit sur vrais comptes en lecture seule : mêmes UID, IDLE actif, mémoire stable |
 | G4 prod        | health checks + parcours vert, retour arrière testé                                 |
 
+Commandes, prérequis, lecture du résultat et état de chaque porte : [`GATES.md`](GATES.md).
+
 ## Labo (`lab/`)
 
 Dovecot (IMAP clair, port 1143, IDLE/CONDSTORE/QRESYNC/MOVE), Mailpit (SMTP 1025, API 8025, mode chaos 421),

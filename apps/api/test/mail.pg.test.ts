@@ -145,9 +145,10 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   describe('reads', () => {
     it('lists folders with the observed counts, the cache and the staleness', async () => {
       await q(
-        `UPDATE folders SET server_total_count = 12, server_unread_count = 3, server_counts_at = now(),
+        `UPDATE folders SET server_total_count = 12, server_unread_count = 3, server_counts_at = $2,
          status_attempt_revision = 7 WHERE account_id = $1 AND path = 'INBOX'`,
-        [acc],
+        // From the test's clock, like the code under test: the database server's clock may differ.
+        [acc, new Date()],
       );
       const { status, data } = await get(`/api/accounts/${acc}/folders`);
       expect(status).toBe(200);
@@ -182,9 +183,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('serves unread counts from the server observation, with snoozed and scheduled badges', async () => {
       await q(
-        `UPDATE folders SET server_total_count = 40, server_unread_count = 5, server_counts_at = now() - interval '10 minutes',
+        `UPDATE folders SET server_total_count = 40, server_unread_count = 5, server_counts_at = $2,
          server_count_revision = 9 WHERE account_id = $1 AND path = 'INBOX'`,
-        [acc],
+        [acc, new Date(Date.now() - 600_000)],
       );
       const hidden = await account('Hidden', { include_in_unified_inbox: false });
       const { data } = await get('/api/mail/unread-counts');

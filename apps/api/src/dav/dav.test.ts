@@ -1,6 +1,6 @@
 import { davRoutes } from '@plimail/contract';
 import bcrypt from 'bcryptjs';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MemoryRateLimiter } from '../auth/limits.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createKit, type Kit } from '../contacts/testkit.ts';
@@ -256,7 +256,7 @@ describe('auth', () => {
     for (const auth of [
       null,
       'Bearer x',
-      'Basic ' + Buffer.from('nocolon').toString('base64'),
+      `Basic ${Buffer.from('nocolon').toString('base64')}`,
       basic('nobody', 'x'),
       basic('ann', 'wrong'),
     ]) {
@@ -369,10 +369,12 @@ describe('login budget shared with the web sign-in', () => {
     await kit.pg.db.deleteFrom('auth_events').execute();
     expect((await davFrom('s3cret')).status).toBe(207);
     expect((await davFrom('bad')).status).toBe(401);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await events()).toEqual([
-      { event_type: 'carddav_auth_fail', username: 'ann', ip: ADDR, success: false },
-    ]);
+    // The failure is written after the answer, in the background: wait for it, not for a fixed delay.
+    await vi.waitFor(async () => {
+      expect(await events()).toEqual([
+        { event_type: 'carddav_auth_fail', username: 'ann', ip: ADDR, success: false },
+      ]);
+    });
   });
 
   test('the username is matched like the web does: case and spaces ignored', async () => {

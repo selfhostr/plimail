@@ -11,7 +11,6 @@ import {
   inviteInfo,
   itipMessage,
   itipObjects,
-  MAX_ITERATIONS,
   mergeInvite,
   nextOccurrence,
   occurrenceOnly,
@@ -135,18 +134,20 @@ describe('expandResource', () => {
     ).toThrow(CostlyRecurrenceError);
   });
 
-  it('stops a series after MAX_ITERATIONS occurrences and warns', () => {
+  it('stops a series after maxIterations occurrences and warns', () => {
     const warnings: string[] = [];
     const occ = expandResource(
       fixture('endless-daily.ics'),
       at('2026-01-01T00:00:00Z'),
       at('2026-02-01T00:00:00Z'),
       {
+        // A small cap: walking the real 20000 takes seconds on a loaded CI runner and tests nothing more.
+        maxIterations: 200,
         onWarning: (m) => warnings.push(m),
       },
     );
     expect(occ).toEqual([]);
-    expect(warnings).toEqual([`series endless-daily stopped expanding after ${MAX_ITERATIONS} occurrences`]);
+    expect(warnings).toEqual(['series endless-daily stopped expanding after 200 occurrences']);
   });
 
   it('gives the event loop back in the async variant and returns the same', async () => {

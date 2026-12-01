@@ -404,11 +404,11 @@ export class ImapMailEngine implements MailEngine {
   }
 
   /** The raw header block of one message. Same checks as fetchRaw. */
-  async fetchHeaders(ref: MessageRef): Promise<string> {
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     return this.onServerMessage(ref, async (client) => {
       const msg = found(await client.fetchOne(String(ref.uid), { headers: true }, { uid: true }));
       if (!msg?.headers) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
-      return msg.headers.toString('utf8');
+      return new Uint8Array(msg.headers);
     });
   }
 

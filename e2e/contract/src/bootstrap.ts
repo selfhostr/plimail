@@ -2,7 +2,7 @@ import { connect } from '@plimail/lab';
 import type { ContractEnv } from './env.ts';
 import type { Ctx } from './fixtures/types.ts';
 import { HttpClient, type HttpResponse } from './http.ts';
-import { SEED_KEYS, seedMessageId, seedMessages } from './seed.ts';
+import { SEED_KEYS, type SeedKey, seedDate, seedMessageId, seedMessages } from './seed.ts';
 import { describeBody } from './validate.ts';
 
 function fail(step: string, response: HttpResponse): never {
@@ -106,7 +106,10 @@ export async function bootstrap(env: ContractEnv): Promise<Ctx> {
   if (env.seed) {
     const imap = await connect({ user: env.mail.user });
     try {
-      for (const raw of seedMessages(runId, env.mail.address)) await imap.append('INBOX', raw);
+      const now = new Date();
+      const raws = seedMessages(runId, env.mail.address, now);
+      for (const [i, raw] of raws.entries())
+        await imap.append('INBOX', raw, [], seedDate(SEED_KEYS[i] as SeedKey, now));
     } finally {
       await imap.logout();
     }

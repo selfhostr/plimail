@@ -11,7 +11,7 @@ import { type WsEvent, ws } from '../events/index.ts';
 import { ReadOnlyError } from '../readonly.ts';
 import type { StatusStore } from '../status/index.ts';
 import type { FolderState } from '../status/rules.ts';
-import type { FolderSyncResult, SyncDeps } from '../sync/index.ts';
+import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/index.ts';
 import { type ConnLike, ImapMailEngine, type SyncOps } from './engine.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import type { EngineStore, MessageAt } from './store.ts';
@@ -47,6 +47,7 @@ const result = (folder: string, inserted = 0): FolderSyncResult => ({
   mode: 'incremental',
   resetReason: null,
   inserted,
+  insertedIds: [],
   deleted: 0,
   flagsChanged: 0,
   omitted: 0,
@@ -61,7 +62,12 @@ function setup(
     client?: ImapFlow;
     readOnly?: boolean;
     folders?: Array<{ path: string; noSelect?: boolean }>;
-    onSync?: (deps: SyncDeps, accountId: string, folder: string) => Promise<void> | void;
+    onSync?: (
+      deps: SyncDeps,
+      accountId: string,
+      folder: string,
+      options?: FolderSyncOptions,
+    ) => Promise<void> | void;
     bodies?: BodyService;
     inboxReader?: InboxReader;
     statusStore?: StatusStore;
@@ -133,9 +139,9 @@ function setup(
   };
   const syncs: string[] = [];
   const sync: SyncOps = {
-    syncFolder: async (deps, accountId, folder) => {
+    syncFolder: async (deps, accountId, folder, options) => {
       syncs.push(`${accountId}:${folder}`);
-      await opts.onSync?.(deps, accountId, folder);
+      await opts.onSync?.(deps, accountId, folder, options);
       return result(folder);
     },
     syncFolderList: async (_deps, accountId) => {
@@ -373,6 +379,31 @@ const ref = (uid: number, messageId: string | null, uidValidity?: number): Messa
   uid,
   messageId,
   ...(uidValidity === undefined ? {} : { uidValidity }),
+});
+
+describe('ImapMailEngine inbox rules', () => {
+  it('hands the inbox rules to INBOX syncs only, and a rules failure leaves the new mail in INBOX', async () => {
+    const screens = new Map<string, FolderSyncOptions['screenNewMail']>();
+    const t = setup({
+      folders: [{ path: 'Archive' }],
+      onSync: (_deps, _accountId, folder, options) => {
+        screens.set(folder, options?.screenNewMail);
+      },
+    });
+    await t.engine.start('a');
+    await t.engine.syncFolder('a', 'Archive');
+    await t.engine.syncFolder('a', 'INBOX');
+    expect(screens.get('Archive')).toBeUndefined();
+    const screen = screens.get('INBOX');
+    expect(screen).toBeTypeOf('function');
+    // The fake database cannot answer, so the rules give up and every row stays, announced as usual.
+    await expect(screen?.(['r1', 'r2'])).resolves.toMatchObject({
+      remaining: ['r1', 'r2'],
+      muted: [],
+      notify: [],
+    });
+    await t.engine.shutdown();
+  });
 });
 
 describe('ImapMailEngine guarantees', () => {

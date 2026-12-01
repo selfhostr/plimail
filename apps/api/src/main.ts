@@ -10,6 +10,7 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { logShadowGuards } from './bootGuards.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
@@ -55,7 +56,7 @@ const bus = new EventBus((err, userId, event) =>
 // Until the IMAP engine lands (#21), mail comes from the fake engine.
 log.warn('phase 1 wiring: fake mail engine');
 const engine = new FakeMailEngine();
-if (smtpDisabled()) log.warn('SMTP_DISABLED: every send is refused and no SMTP server is contacted');
+logShadowGuards(log);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),

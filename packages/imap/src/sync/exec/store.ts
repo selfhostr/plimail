@@ -3,9 +3,10 @@
 
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { adoptProvisionalRoots, assignThreadIds } from '../../readmodel/threading.ts';
 import type { CachedFolder, CachedMessage, FlagUpdate, SyncCheckpointState } from '../plan.ts';
 import type { Uid } from '../uidSet.ts';
-import { type MessageRow, threadCandidates, threadIdFor } from './rows.ts';
+import type { MessageRow } from './rows.ts';
 
 /** A local read/star change younger than this is not overwritten by the server's value. */
 export const LOCAL_WINS_SECONDS = 30;
@@ -249,20 +250,9 @@ export async function upsertMessages(
 ): Promise<InsertedRow[]> {
   if (rows.length === 0) return [];
   return db.transaction().execute(async (tx) => {
-    const wanted = [...new Set(rows.flatMap((r) => threadCandidates(r)))];
-    const known = new Map<string, string>();
-    if (wanted.length > 0) {
-      const found = await tx
-        .selectFrom('messages')
-        .select(['message_id', 'thread_id'])
-        .where('account_id', '=', accountId)
-        .where('message_id', '=', sql<string>`ANY(${wanted}::text[])`)
-        .where('thread_id', 'is not', null)
-        .execute();
-      for (const f of found) if (f.message_id && f.thread_id) known.set(f.message_id, f.thread_id);
-    }
+    const threadIds = await assignThreadIds(tx, accountId, rows);
 
-    const values = rows.map((r) => ({
+    const values = rows.map((r, i) => ({
       account_id: accountId,
       uid: r.uid,
       folder,
@@ -280,11 +270,14 @@ export async function upsertMessages(
       has_attachments: r.hasAttachments,
       flags: JSON.stringify(r.flags),
       thread_references: r.references,
-      thread_id: threadIdFor(r, known),
+      thread_id: threadIds[i] ?? null,
       is_bulk: r.isBulk,
       list_unsubscribe: r.listUnsubscribe,
       list_unsubscribe_post: r.listUnsubscribePost,
       provider_msgid: r.providerMsgid,
+      sender_name: r.senderName,
+      sender_email: r.senderEmail,
+      delivery_addresses: JSON.stringify(r.deliveryAddresses),
       synced_at: sql<Date>`now()`,
     }));
 
@@ -321,11 +314,21 @@ export async function upsertMessages(
           is_bulk: sql`COALESCE(messages.is_bulk, excluded.is_bulk)`,
           list_unsubscribe: sql`COALESCE(messages.list_unsubscribe, excluded.list_unsubscribe)`,
           list_unsubscribe_post: sql`COALESCE(messages.list_unsubscribe_post, excluded.list_unsubscribe_post)`,
+          delivery_addresses: sql`COALESCE(messages.delivery_addresses, excluded.delivery_addresses)`,
+          sender_name: sql`COALESCE(excluded.sender_name, messages.sender_name)`,
+          sender_email: sql`COALESCE(excluded.sender_email, messages.sender_email)`,
           synced_at: sql`now()`,
         }),
       )
       .returning(['id', 'uid', sql<boolean>`(xmax = 0)`.as('is_new')])
       .execute();
+
+    // Replies synced before the message they answer follow it into its thread.
+    await adoptProvisionalRoots(
+      tx,
+      accountId,
+      rows.map((r, i) => ({ messageId: r.messageId, threadId: threadIds[i] ?? null })),
+    );
 
     await tx
       .deleteFrom('unfetchable_uids')

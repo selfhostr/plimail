@@ -1,0 +1,446 @@
+// The send side as the routes use it: identity, forwarded content, the SMTP transport of an account,
+// the bookkeeping `@plimail/smtp` asks for, and the objects that live as long as the process (outbox,
+// held sends, scheduled sender). Behaviour: specs/api/mail-send.md, "Shared behaviour".
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import type { WsServerEvent } from '@plimail/contract';
+import { type Database, decrypt, type Logger } from '@plimail/core';
+import { sanitizeSignature } from '@plimail/mime';
+import {
+  accountTransportOptions,
+  type BuildOptions,
+  buildMessage,
+  type DeliverDeps,
+  type Delivery,
+  type DraftBookkeeping,
+  type DraftDeps,
+  type DraftPointer,
+  forwardedMessageAttachment,
+  type HtmlTools,
+  type Identity,
+  MAX_ATTACHMENT_BYTES,
+  Outbox,
+  type OutgoingAttachment,
+  type ScheduledSender,
+  type SendBookkeeping,
+  SendError,
+  type SendInput,
+  type SmtpSend,
+  sendWithRetry,
+  sentRowMeta,
+  serverAutoSavesSent,
+  singleUid,
+  uploadedBytes,
+} from '@plimail/smtp';
+import type { EngineRef, SendMailbox } from './engineMailbox.ts';
+import { htmlTools } from './html.ts';
+import type { AccountRow, MessageRow, SendStore } from './store.ts';
+
+export const MAILER = 'Plimail';
+
+/** Opens the SMTP side of an account. Tests replace it with a fake transport. */
+export type SmtpConnector = (account: AccountRow) => Promise<SmtpSend>;
+
+export type SendServices = {
+  store: SendStore;
+  mailbox: SendMailbox;
+  smtp: SmtpConnector;
+  outbox: Outbox;
+  /** What a delivery needs after SMTP (shared by the outbox and the scheduled sender). */
+  deliver: DeliverDeps;
+  html: HtmlTools;
+  /** The instance ENCRYPTION_KEY (scheduled payloads, undo tokens). */
+  key: string;
+  /** Postgres, for scheduled messages; null where there is none (unit tests): those routes answer 503. */
+  db: Database | null;
+  /** Started by main.ts; null in tests. */
+  scheduler: ScheduledSender | null;
+  /** In-flight locks: reactions (60 s) and read receipts. */
+  locks: Map<string, number>;
+  now: () => number;
+};
+
+/** Pushes a frame to the user's tabs. */
+export type Push = (userId: string, event: WsServerEvent) => void;
+
+// ── Locks ───────────────────────────────────────────────────────────────────
+
+/** Takes `key` for `ms`; false while someone holds it. */
+export function takeLock(svc: SendServices, key: string, ms: number): boolean {
+  const now = svc.now();
+  const until = svc.locks.get(key);
+  if (until !== undefined && until > now) return false;
+  svc.locks.set(key, now + ms);
+  if (svc.locks.size > 10_000) for (const [k, u] of svc.locks) if (u <= now) svc.locks.delete(k);
+  return true;
+}
+
+export const freeLock = (svc: SendServices, key: string) => svc.locks.delete(key);
+
+// ── Identity ────────────────────────────────────────────────────────────────
+
+const SIGNATURE_IMAGE_RE =
+  /\/api\/signature-images\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const IMG_TAG_RE = /<img\b[^>]*>/gi;
+const SRC_RE = /(\ssrc\s*=\s*)(["'])([^"']*)\2/i;
+
+/**
+ * Each `<img>` showing one of the user's uploaded signature images gets the bytes as a `data:` URI
+ * (buildMessage turns it into a cid: part): recipients never load anything from this server. An
+ * image the user no longer has is dropped, with a warning.
+ */
+export async function inlineSignatureImages(
+  store: SendStore,
+  userId: string,
+  html: string | null,
+  log?: Logger,
+): Promise<string | null> {
+  if (!html || !SIGNATURE_IMAGE_RE.test(html)) return html;
+  const idOf = (tag: string) => SRC_RE.exec(tag)?.[3]?.match(SIGNATURE_IMAGE_RE)?.[1]?.toLowerCase();
+  const ids = new Set((html.match(IMG_TAG_RE) ?? []).map(idOf).filter((id): id is string => !!id));
+  if (!ids.size) return html;
+  const found = new Map(
+    (await store.signatureImages(userId, [...ids])).map((r) => [
+      r.id.toLowerCase(),
+      `data:${r.contentType};base64,${r.data.toString('base64')}`,
+    ]),
+  );
+  return html.replace(IMG_TAG_RE, (tag) => {
+    const id = idOf(tag);
+    if (!id) return tag;
+    const uri = found.get(id);
+    if (!uri) {
+      log?.warn({ imageId: id }, 'signature image missing; left out of the message');
+      return '';
+    }
+    return tag.replace(SRC_RE, `$1"${uri}"`);
+  });
+}
+
+export type ResolvedIdentity = { account: AccountRow; identity: Identity; aliasId: string | null };
+
+/**
+ * From: the account, or the alias named when it is the account's. `strictAlias` (scheduled) answers
+ * 404 for an alias that is not; send falls back on the account silently. `signature`: undefined reads
+ * the stored one, null is none, a string is sanitized and used instead.
+ */
+export async function resolveIdentity(
+  svc: SendServices,
+  userId: string,
+  input: { accountId: string; aliasId?: string | undefined; editedSignature?: string | null | undefined },
+  opts: { strictAlias?: boolean; log?: Logger; inlineImages?: boolean } = {},
+): Promise<ResolvedIdentity> {
+  const [account, prefs] = await Promise.all([
+    svc.store.account(userId, input.accountId),
+    svc.store.preferences(userId),
+  ]);
+  if (!account) throw new SendError(404, 'Account not found');
+  let fromName = account.sender_name || account.name;
+  let fromEmail = account.email_address;
+  let replyTo: string | null = null;
+  let stored = account.signature;
+  let aliasId: string | null = null;
+  if (input.aliasId) {
+    const alias = await svc.store.alias(userId, account.id, input.aliasId);
+    if (alias) {
+      aliasId = alias.id;
+      fromName = alias.name;
+      fromEmail = alias.email;
+      replyTo = alias.reply_to || null;
+      if (alias.signature !== null) stored = alias.signature;
+    } else if (opts.strictAlias) {
+      throw new SendError(404, 'Alias not found');
+    }
+  }
+  const inline = (html: string | null) =>
+    opts.inlineImages === false ? html : inlineSignatureImages(svc.store, userId, html, opts.log);
+  // A signature edited in the composer is the client's HTML: its uploaded images are inlined first
+  // (the sanitizer keeps data: images, not this server's paths), then it is sanitized.
+  const signature =
+    input.editedSignature === undefined
+      ? await inline(stored)
+      : input.editedSignature
+        ? sanitizeSignature((await inline(input.editedSignature)) ?? '')
+        : null;
+  return {
+    account,
+    aliasId,
+    identity: {
+      fromName,
+      fromEmail,
+      replyTo,
+      signature: signature || null,
+      plaintextEmail: prefs.plaintextEmail === true,
+    },
+  };
+}
+
+// ── Forwarded content ───────────────────────────────────────────────────────
+
+export function refOf(row: MessageRow): EngineRef {
+  return {
+    accountId: row.account_id,
+    folder: row.folder,
+    uid: row.uid,
+    messageId: row.message_id,
+    ...(row.uid_validity !== null ? { uidValidity: row.uid_validity } : {}),
+  };
+}
+
+async function inBatches<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size)
+    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  return out;
+}
+
+/**
+ * Forwarded parts (four at a time) and whole messages, fetched from the mail server, within 25 MB
+ * together with the uploads. Parts are checked against their declared size before any fetch.
+ */
+export async function resolveForwarded(
+  svc: SendServices,
+  userId: string,
+  input: Pick<SendInput, 'attachments' | 'forwardedAttachments' | 'forwardedMessages'>,
+): Promise<{ parts: OutgoingAttachment[]; messages: OutgoingAttachment[] }> {
+  let total = uploadedBytes(input.attachments);
+  const tooBig = () => new SendError(400, 'Total attachment size exceeds 25 MB');
+  const fetchFailed = (what: string) => (err: unknown) => {
+    if (err instanceof SendError) throw err;
+    throw new SendError(502, what);
+  };
+
+  const wanted = await Promise.all(
+    input.forwardedAttachments.map(async (f) => {
+      const row = await svc.store.message(userId, f.messageId);
+      if (!row) throw new SendError(404, 'Forwarded message not found');
+      const meta = row.attachments.find((a) => (a.partId ?? a.part) === f.part);
+      if (!meta) throw new SendError(404, 'Attachment not found in message');
+      total += Number(meta.size) || 0;
+      return { row, part: f.part, filename: meta.filename || 'attachment' };
+    }),
+  );
+  if (total > MAX_ATTACHMENT_BYTES) throw tooBig();
+  total = uploadedBytes(input.attachments);
+
+  const parts = await inBatches(wanted, 4, async (w) => {
+    const got = await svc.mailbox
+      .fetchPart(refOf(w.row), w.part)
+      .catch(fetchFailed(`Could not fetch attachment: ${w.filename}`));
+    if (!got) throw new SendError(502, `Could not fetch attachment: ${w.filename}`);
+    return { w, got };
+  });
+  const partAttachments = parts.map(({ w, got }): OutgoingAttachment => {
+    total += got.data.length;
+    if (total > MAX_ATTACHMENT_BYTES) throw tooBig();
+    return {
+      filename: w.filename,
+      content: Buffer.from(got.data),
+      contentType: got.contentType || 'application/octet-stream',
+    };
+  });
+
+  const messages: OutgoingAttachment[] = [];
+  for (const id of input.forwardedMessages) {
+    const row = await svc.store.message(userId, id);
+    if (!row) throw new SendError(404, 'Forwarded message not found');
+    const raw = await svc.mailbox
+      .fetchRaw(refOf(row))
+      .catch(fetchFailed('Could not fetch the forwarded message'));
+    if (!raw?.length) throw new SendError(502, 'Could not fetch the forwarded message');
+    total += raw.length;
+    if (total > MAX_ATTACHMENT_BYTES) throw tooBig();
+    messages.push(forwardedMessageAttachment(row.subject, Buffer.from(raw)));
+  }
+  return { parts: partAttachments, messages };
+}
+
+// ── SMTP transport ──────────────────────────────────────────────────────────
+
+const PRIVATE_V4 = [
+  /^10\./,
+  /^127\./,
+  /^169\.254\./,
+  /^172\.(1[6-9]|2\d|3[01])\./,
+  /^192\.168\./,
+  /^0\./,
+  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
+];
+
+export function isPrivateAddress(address: string): boolean {
+  if (isIP(address) === 4) return PRIVATE_V4.some((re) => re.test(address));
+  const a = address.toLowerCase();
+  if (a.startsWith('::ffff:')) return isPrivateAddress(a.slice(7));
+  return a === '::1' || a === '::' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a);
+}
+
+const STANDARD_SMTP_PORTS = new Set([25, 465, 587]);
+
+/** The real connector: admin connection policy, resolved addresses, retry and failover of `@plimail/smtp`. */
+export function smtpConnector(
+  store: SendStore,
+  key: string,
+  env: { SMTP_EHLO_NAME?: string; APP_URL?: string },
+  log: Logger,
+): SmtpConnector {
+  return async (account) => {
+    const policy = await store.connectionPolicy();
+    const host = account.smtp_host?.trim();
+    if (!host) throw new SendError(400, 'This account has no SMTP server configured');
+    const options = accountTransportOptions(account, policy, (v) => decrypt(v, key), env, host);
+    const port = Number(options.port);
+    const refused = (message: string) => Object.assign(new SendError(403, message), { hostRefused: true });
+    if (!policy.allowNonstandardPorts && !STANDARD_SMTP_PORTS.has(port)) {
+      throw refused('This SMTP port is not allowed: admin must enable "Allow non-standard ports"');
+    }
+    let addresses: string[];
+    try {
+      addresses = isIP(host) ? [host] : (await lookup(host, { all: true })).map((a) => a.address);
+    } catch {
+      throw new SendError(502, 'Could not connect to the mail server. Check your SMTP settings.');
+    }
+    if (!policy.allowPrivateHosts && addresses.some(isPrivateAddress)) {
+      throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
+    }
+    return (mail) =>
+      sendWithRetry(mail, {
+        addresses,
+        host,
+        options,
+        onRetry: (info) => log.warn({ accountId: account.id, ...info }, 'smtp retry'),
+      });
+  };
+}
+
+// ── Bookkeeping ─────────────────────────────────────────────────────────────
+
+export function draftsChanged(push: Push, userId: string, accountId: string): void {
+  push(userId, { type: 'drafts_changed', accountId });
+  push(userId, { type: 'folder_counts', accountId });
+}
+
+/** The draft checks of a save replacing its copy, then the guarded expunge. Never throws. */
+export async function deleteSentDraft(
+  store: SendStore,
+  mailbox: SendMailbox,
+  push: Push,
+  log: Logger,
+  userId: string,
+  draft: DraftPointer,
+): Promise<void> {
+  const uid = singleUid(draft.uid);
+  const { folder, accountId } = draft;
+  if (uid === null || typeof folder !== 'string' || typeof accountId !== 'string') {
+    if (draft.uid !== undefined && draft.uid !== null)
+      log.error({}, 'sent draft: not a single uid in a folder; kept');
+    return;
+  }
+  if (!(await store.account(userId, accountId)) || !(await store.isDraftsFolder(accountId, folder))) {
+    log.error({ accountId, folder }, 'sent draft: not in a Drafts folder of the user; kept');
+    return;
+  }
+  const messageId = await store.rowMessageId(accountId, folder, uid);
+  if (!messageId) {
+    log.error({ accountId, folder, uid }, 'sent draft: no local row with a Message-ID; kept');
+    return;
+  }
+  const outcome = await mailbox.removeIfMessageId({ accountId, folder, uid, messageId });
+  if (outcome === 'mismatch') {
+    log.error({ accountId, folder, uid }, 'sent draft: the uid now holds another message; kept');
+    return;
+  }
+  await store.deleteRow(accountId, folder, uid);
+  draftsChanged(push, userId, accountId);
+}
+
+export function sendBookkeeping(
+  store: SendStore,
+  mailbox: SendMailbox,
+  push: Push,
+  log: Logger,
+): SendBookkeeping {
+  return {
+    sentFolder: (accountId) => store.sentFolder(accountId),
+    writeSentRow: (accountId, folder, uid, meta) => store.writeSentRow(accountId, folder, uid, meta),
+    deleteSentDraft: (userId, draft) => deleteSentDraft(store, mailbox, push, log, userId, draft),
+    learnRecipients: (userId, addresses, at) => store.learnRecipients(userId, addresses, at),
+  };
+}
+
+export function draftDeps(svc: SendServices, push: Push, log: Logger): DraftDeps {
+  const { store } = svc;
+  const drafts: DraftBookkeeping = {
+    draftsFolder: (a) => store.draftsFolder(a),
+    isDraftsFolder: (a, f) => store.isDraftsFolder(a, f),
+    ownsAccount: async (userId, accountId) => (await store.account(userId, accountId)) !== null,
+    rowMessageId: (a, f, u) => store.rowMessageId(a, f, u),
+    writeDraftRow: (a, f, u, d) => store.writeDraftRow(a, f, u, d),
+    deleteRow: (a, f, u) => store.deleteRow(a, f, u),
+    changed: (userId, accountId) => draftsChanged(push, userId, accountId),
+  };
+  return { mailbox: svc.mailbox, drafts, html: svc.html, log, mailer: MAILER };
+}
+
+// ── Building a delivery ─────────────────────────────────────────────────────
+
+/** The Gmail provider profile of the IMAP side, as far as the account row tells. */
+const googleImap = (a: AccountRow & { imap_host?: string | null }) =>
+  /(^|\.)(gmail|googlemail)\.com$/i.test(a.imap_host ?? '') || a.oauth_provider === 'google';
+
+/** Builds the message for `input` from `identity` and opens the account's SMTP side. */
+export async function prepareDelivery(
+  svc: SendServices,
+  userId: string,
+  resolved: ResolvedIdentity,
+  input: SendInput,
+  extra: OutgoingAttachment[],
+  options: BuildOptions = {},
+): Promise<Delivery> {
+  const send = await svc.smtp(resolved.account);
+  const built = buildMessage(input, resolved.identity, svc.html, extra, { mailer: MAILER, ...options });
+  const text = typeof built.mail.text === 'string' ? built.mail.text : '';
+  return {
+    userId,
+    accountId: resolved.account.id,
+    built,
+    send,
+    serverAutoSaves: serverAutoSavesSent(resolved.account, googleImap(resolved.account)),
+    sentMeta: sentRowMeta(built, text, input.attachments.length + extra.length > 0),
+  };
+}
+
+export type CreateSendServicesOptions = {
+  store: SendStore;
+  mailbox: SendMailbox;
+  smtp: SmtpConnector;
+  key: string;
+  push: Push;
+  log: Logger;
+  db?: Database | null;
+  html?: HtmlTools;
+  now?: () => number;
+  later?: DeliverDeps['later'];
+};
+
+export function createSendServices(o: CreateSendServicesOptions): SendServices {
+  const now = o.now ?? Date.now;
+  const deliver: DeliverDeps = {
+    mailbox: o.mailbox,
+    bookkeeping: sendBookkeeping(o.store, o.mailbox, o.push, o.log),
+    log: o.log,
+    ...(o.later ? { later: o.later } : {}),
+  };
+  return {
+    store: o.store,
+    mailbox: o.mailbox,
+    smtp: o.smtp,
+    outbox: new Outbox(deliver, { now }),
+    deliver,
+    html: o.html ?? htmlTools,
+    key: o.key,
+    db: o.db ?? null,
+    scheduler: null,
+    locks: new Map(),
+    now,
+  };
+}

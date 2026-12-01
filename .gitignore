@@ -7,3 +7,5 @@ coverage/
 .env.*
 !.env.example
 .worktrees/
+e2e/har/recordings/raw/
+e2e/har/test-results/

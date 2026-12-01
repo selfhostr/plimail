@@ -15,6 +15,10 @@ import {
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
+import { engineMailbox } from './send/engineMailbox.ts';
+import { MemorySendStore } from './send/memoryStore.ts';
+import { createSendServices, type SendServices } from './send/sending.ts';
+import { accountsOf, sendStore } from './send/store.ts';
 import { MemorySessionStore, SESSION_IDLE_MS, type SessionData, signSessionId } from './session.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { MemorySignatureStore } from './signatureStore.ts';
@@ -52,6 +56,18 @@ export class MemoryUserDirectory implements UserDirectory {
   }
 }
 
+/** A stand-in for the SMTP side: records each message, or fails with `failWith`. */
+export class FakeSmtp {
+  readonly sent: Array<{ accountId: string; mail: Record<string, unknown> }> = [];
+  failWith: unknown = null;
+  rejected: string[] = [];
+  readonly connect: SendServices['smtp'] = async (account) => async (mail) => {
+    if (this.failWith) throw this.failWith;
+    this.sent.push({ accountId: account.id, mail: mail as Record<string, unknown> });
+    return { accepted: [], rejected: this.rejected, messageId: String(mail.messageId ?? '') } as never;
+  };
+}
+
 export type TestDeps = AppDeps & {
   sessions: MemorySessionStore;
   users: MemoryUserDirectory;
@@ -62,6 +78,9 @@ export type TestDeps = AppDeps & {
   passwords: MemoryPasswordVerifier;
   /** Ids the health check watches. */
   accounts: { ids: string[]; listEnabledIds(): Promise<string[]> };
+  /** The send side's tables behind `send.store`. */
+  sendTables: MemorySendStore;
+  smtp: FakeSmtp;
   auth: TestAuthServices;
 };
 
@@ -88,6 +107,20 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     log,
     folderCountsDelayMs: 10,
   });
+  const engine = new FakeMailEngine();
+  const mailAccounts = testAccountsDeps();
+  const sendTables = new MemorySendStore((id) => mailAccounts.store.accounts.get(id)?.user_id);
+  const smtp = new FakeSmtp();
+  const send = createSendServices({
+    store: sendStore(accountsOf(mailAccounts.store), sendTables),
+    mailbox: engineMailbox(engine),
+    smtp: smtp.connect,
+    key: TEST_ENCRYPTION_KEY,
+    push: (userId, event) => hub.send(userId, event),
+    log,
+    // Bookkeeping that would wait (Sent syncs and lookups) is dropped in tests.
+    later: () => {},
+  });
   return {
     config: full,
     log,
@@ -96,8 +129,11 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     users: new MemoryUserDirectory(),
     bus: new EventBus(),
     hub,
-    engine: new FakeMailEngine(),
-    mailAccounts: testAccountsDeps(),
+    engine,
+    send,
+    sendTables,
+    smtp,
+    mailAccounts,
     signatures: new MemorySignatureStore(sanitizeSignatureHtml),
     pgp: new MemoryPgpDirectory(),
     passwords: new MemoryPasswordVerifier(),

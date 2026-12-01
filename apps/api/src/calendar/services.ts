@@ -17,7 +17,7 @@ export type CalendarServices = {
   allowPrivateHosts(): Promise<boolean>;
   /**
    * The CalDAV server an address publishes (autoconfig, SRV, .well-known), looked up server-side. Lets a mail
-   * account's password go to that host. Absent until the accounts package provides autodiscovery.
+   * account's password go to that host. Read-only, so `CALDAV_READ_ONLY` does not affect it.
    */
   caldavUrlFor?(email: string, opts: { allowPrivate: boolean }): Promise<string | null>;
 };

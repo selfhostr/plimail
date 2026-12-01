@@ -2,6 +2,9 @@
   "name": "@plimail/e2e-contract",
   "private": true,
   "type": "module",
+  "exports": {
+    "./http": "./src/http.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

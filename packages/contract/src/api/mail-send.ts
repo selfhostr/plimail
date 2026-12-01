@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, ErrorBody } from '../common.ts';
+import { BinaryBody, ErrorBody, NoBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 // Compose and send: immediate and held sends, reactions, read receipts, drafts, scheduled send and
@@ -17,9 +17,6 @@ export const SendErrorBody = ErrorBody.extend({
   serverNow: z.string().optional(),
   reason: z.string().optional(),
 });
-
-/** 204: no body at all. */
-export const NoContent = z.null();
 
 export const UploadedAttachment = z.object({
   filename: z.string(),
@@ -689,7 +686,7 @@ export const mailSendRoutes = defineRoutes([
     path: '/api/mail/scheduled/:id',
     auth: 'session',
     params: IdParams,
-    responses: { 204: NoContent, 404: ErrorBody, 409: SendErrorBody },
+    responses: { 204: NoBody, 404: ErrorBody, 409: SendErrorBody },
     spec: `${SPEC}#mailsenddeletescheduled`,
   },
   {
@@ -714,7 +711,7 @@ export const mailSendRoutes = defineRoutes([
     path: '/api/signature-images/:id',
     auth: 'session',
     params: IdParams,
-    responses: { 200: BinaryBody, 404: NoContent },
+    responses: { 200: BinaryBody, 404: NoBody },
     spec: `${SPEC}#mailsendgetsignatureimage`,
   },
 ]);

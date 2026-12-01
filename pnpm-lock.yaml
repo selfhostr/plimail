@@ -218,12 +218,18 @@ importers:
       '@plimail/imap':
         specifier: workspace:*
         version: link:../../packages/imap
+      '@plimail/mime':
+        specifier: workspace:*
+        version: link:../../packages/mime
       '@plimail/smtp':
         specifier: workspace:*
         version: link:../../packages/smtp
       bcryptjs:
         specifier: ^3.0.3
         version: 3.0.3
+      fast-xml-parser:
+        specifier: ^5.12.1
+        version: 5.12.1
       hono:
         specifier: ^4.13.23
         version: 4.13.23

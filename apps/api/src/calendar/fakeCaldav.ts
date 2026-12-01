@@ -106,14 +106,14 @@ export function fakeCaldav(opts: FakeCaldavOptions = {}) {
       if (h['if-match'] && (!e || e.etag !== h['if-match'])) return new Response('', { status: 412 });
       const etag = nextEtag();
       events.set(path, { etag, ical: hooks.onPut ? hooks.onPut(req.body) : req.body });
-      return new Response('', { status: e ? 204 : 201, headers: { etag } });
+      return new Response(e ? null : '', { status: e ? 204 : 201, headers: { etag } });
     }
     if (req.method === 'DELETE') {
       const match = Object.entries(req.headers).find(([k]) => k.toLowerCase() === 'if-match')?.[1];
       if (!e) return new Response('', { status: 404 });
       if (match && match !== e.etag) return new Response('', { status: 412 });
       events.delete(path);
-      return new Response('', { status: 204 });
+      return new Response(null, { status: 204 });
     }
     if (req.method === 'MOVE') {
       if (opts.refuseMove) return new Response('', { status: opts.refuseMove });

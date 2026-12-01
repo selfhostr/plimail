@@ -414,15 +414,23 @@ describe('listing and searching events', () => {
   it('searches without regard to case or accents, upcoming first, one hit per event', async () => {
     kit = await createKit();
     const cal = await kit.seedCalendar();
+    const at = (days: number) =>
+      `${new Date(Date.now() + days * 86400000).toISOString().slice(0, 10).replaceAll('-', '')}T090000Z`;
     await kit.seedEvent(
       cal,
       'a.ics',
-      ics({ uid: 'a', summary: 'Réunion équipe', extra: ['RRULE:FREQ=DAILY'] }),
+      ics({
+        uid: 'a',
+        summary: 'Réunion équipe',
+        start: at(2),
+        end: at(2).replace('09', '10'),
+        extra: ['RRULE:FREQ=DAILY'],
+      }),
     );
     await kit.seedEvent(
       cal,
       'b.ics',
-      ics({ uid: 'b', summary: 'Dentist', start: '20990310T090000Z', end: '20990310T100000Z' }),
+      ics({ uid: 'b', summary: 'Dentist', start: at(5), end: at(5).replace('09', '10') }),
     );
     const res = await kit.call('GET', `/api/calendar/events/search?q=${encodeURIComponent('REUNION')}`);
     expect(res.status).toBe(200);
@@ -573,7 +581,7 @@ describe('creating events', () => {
     expect(put?.body).toContain('ORGANIZER');
   });
 
-  it('writes the event but reports no_sender when no mail account sends for the organizer', async () => {
+  it('refuses with no_sender when no mail account sends for the organizer, and reports a mail failure beside the success', async () => {
     kit = await createKit();
     const cal = await kit.seedCalendar();
     const res = await kit.call(
@@ -581,8 +589,8 @@ describe('creating events', () => {
       '/api/calendar/events',
       create(cal, { attendees: [{ email: 'bob@example.org' }] }),
     );
-    expect(res.status).toBe(200);
-    expect(await json(res)).toMatchObject({ ok: true });
+    expect(res.status).toBe(400);
+    expect((await json(res)).code).toBe('no_sender');
     await mailAccount(kit);
     kit.deps.calendar.mail.failWith = 'SMTP is down';
     const failed = await json(
@@ -886,5 +894,200 @@ describe('editing and deleting events', () => {
     await kit.pg.db.updateTable('email_accounts').set({ email_address: 'someone@else.org' }).execute();
     const other = await kit.call('POST', `/api/calendar/events/${eventId}/reply`, { status: 'ACCEPTED' });
     expect(other.status).toBe(400);
+  });
+});
+
+describe('invitations', () => {
+  /** A mailed invitation: message row, `mail_invites` row, and the part bytes the engine would read. */
+  async function mailedInvite(accountId: string, o: Parameters<typeof ics>[0]) {
+    const msg = await kit.pg.db
+      .insertInto('messages')
+      .values({
+        account_id: accountId,
+        folder: 'INBOX',
+        uid: String(Math.floor(Math.random() * 1e6)),
+        message_id: `<${o.uid}@x>`,
+        date: new Date(),
+      })
+      .returning(['id', 'uid'])
+      .executeTakeFirstOrThrow();
+    await kit.pg.db
+      .insertInto('mail_invites')
+      .values({
+        message_id: msg.id,
+        account_id: accountId,
+        parts: JSON.stringify([
+          { part: '1.2', type: 'text/calendar', encoding: '7bit', charset: 'utf-8', method: 'REQUEST' },
+        ]),
+      })
+      .execute();
+    kit.deps.calendar.partBytes.set(
+      `${accountId}/INBOX/${msg.uid}/1.2`,
+      new TextEncoder().encode(ics({ method: 'REQUEST', ...o })),
+    );
+    return msg.id;
+  }
+  /** The front lists invitations before answering, which is what reads the mailed objects. */
+  const opened = () => kit.call('GET', '/api/calendar/invitations');
+  const meeting = { uid: 'm1', summary: 'Board', organizer: 'boss@example.org', attendees: [{ email: ME }] };
+
+  it('lists a mailed invitation (reading the part first) with conflicts from the calendar', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'own.ics', ics({ uid: 'own', summary: 'Clash' }));
+    const messageId = await mailedInvite(account, meeting);
+    const res = await kit.call('GET', '/api/calendar/invitations');
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body.answered).toEqual([]);
+    expect(body.invitations).toHaveLength(1);
+    expect(body.invitations[0]).toMatchObject({
+      uid: 'm1',
+      source: 'mail',
+      status: 'NEEDS-ACTION',
+      summary: 'Board',
+      invitedAs: ME,
+      messageIds: [messageId],
+      accountEmail: ME,
+      eventId: null,
+      organizer: { email: 'boss@example.org' },
+      conflicts: [{ summary: 'Clash', start: '2099-03-01T09:00:00.000Z', end: '2099-03-01T10:00:00.000Z' }],
+    });
+    expect(body.invitations[0]).not.toHaveProperty('ical');
+  });
+
+  it('answers a mailed invitation: REPLY first, answer recorded, event written to a calendar', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await mailedInvite(account, meeting);
+    await opened();
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body).toMatchObject({ ok: true, invitesSent: 1, calendarId: cal.calendarId });
+    expect(body.eventId).toEqual(expect.any(String));
+    expect(kit.deps.calendar.sent[0]).toMatchObject({
+      to: ['boss@example.org'],
+      icalEvent: { method: 'REPLY' },
+    });
+    const put = kit.deps.calendar.seen.find((r) => r.method === 'PUT');
+    expect(put?.headers['Schedule-Reply']).toBe('F');
+    expect(put?.body).toContain('PARTSTAT=ACCEPTED');
+    const replies = await kit.pg.db.selectFrom('calendar_invite_replies').selectAll().execute();
+    expect(replies).toMatchObject([{ uid: 'm1', partstat: 'ACCEPTED', recurrence_id: '', sequence: 0 }]);
+    // Asked again with the same answer: nothing is sent twice.
+    const again = await json(
+      await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' }),
+    );
+    expect(again).toEqual({ ok: true, unchanged: true });
+    expect(kit.deps.calendar.sent).toHaveLength(1);
+    const listed = await json(await kit.call('GET', '/api/calendar/invitations'));
+    expect(listed.invitations).toEqual([]);
+    // The answer now lives on the calendar copy, which is what the list reads from.
+    expect(listed.answered).toEqual([]);
+  });
+
+  it('a declined mailed invitation is recorded but not added to a calendar', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await kit.seedCalendar();
+    await mailedInvite(account, meeting);
+    await opened();
+    const res = await json(
+      await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'DECLINED' }),
+    );
+    expect(res).toMatchObject({ ok: true, invitesSent: 1 });
+    expect(res.eventId).toBeUndefined();
+    expect([...kit.dav.events.keys()]).toEqual([]);
+  });
+
+  it('answers with noCalendar when the user has none, and no_sender without a sending account', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await mailedInvite(account, meeting);
+    await opened();
+    const res = await json(
+      await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'TENTATIVE' }),
+    );
+    expect(res).toMatchObject({ ok: true, noCalendar: true });
+    await kit.pg.db.updateTable('email_accounts').set({ email_address: 'other@example.org' }).execute();
+    // The invitation was for ann@example.org, which is no longer one of the user's addresses.
+    const gone = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(gone.status).toBe(404);
+    expect((await json(gone)).code).toBe('gone');
+  });
+
+  it('is 404 gone for an unknown invitation, 400 for bad input, and busy while one is being answered', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await kit.seedCalendar();
+    await mailedInvite(account, meeting);
+    await opened();
+    const unknown = await kit.call('POST', '/api/calendar/invitations/reply', {
+      uid: 'nope',
+      status: 'ACCEPTED',
+    });
+    expect(unknown.status).toBe(404);
+    expect(await json(unknown)).toEqual({ error: 'This invitation is no longer open', code: 'gone' });
+    const cases: [Record<string, unknown>, string][] = [
+      [{ uid: '', status: 'ACCEPTED' }, 'Invalid invitation'],
+      [{ uid: 'm1', status: 'NO' }, 'Invalid answer'],
+      [{ uid: 'm1', status: 'ACCEPTED', calendarId: 'x' }, 'Invalid calendar'],
+      [{ uid: 'm1', status: 'ACCEPTED', timezone: 'Mars/Base' }, 'Invalid time zone'],
+      [{ uid: 'm1', status: 'ACCEPTED', recurrenceId: 'x'.repeat(41) }, 'Invalid occurrence'],
+    ];
+    for (const [body, error] of cases) {
+      const res = await kit.call('POST', '/api/calendar/invitations/reply', body);
+      expect(res.status).toBe(400);
+      expect(await json(res)).toEqual({ error });
+    }
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const original = kit.deps.calendar.mailer.sendItip;
+    kit.deps.calendar.mailer.sendItip = async (m) => {
+      await held;
+      return original(m);
+    };
+    const first = kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    await new Promise((r) => setTimeout(r, 300));
+    const second = await kit.call('POST', '/api/calendar/invitations/reply', {
+      uid: 'm1',
+      status: 'DECLINED',
+    });
+    expect(second.status).toBe(409);
+    expect((await json(second)).code).toBe('busy');
+    release();
+    expect((await first).status).toBe(200);
+  });
+
+  it('a mail failure on the answer is a 502 and records nothing', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await kit.seedCalendar();
+    await mailedInvite(account, meeting);
+    await opened();
+    kit.deps.calendar.mail.failWith = 'Relay denied';
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(res.status).toBe(502);
+    expect(await json(res)).toEqual({ error: 'Relay denied' });
+    expect(await kit.pg.db.selectFrom('calendar_invite_replies').select('uid').execute()).toEqual([]);
+  });
+
+  it('lists and answers an invitation a scheduling server put in the calendar', async () => {
+    kit = await createKit();
+    await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'inv.ics', ics(meeting));
+    const listed = await json(await kit.call('GET', '/api/calendar/invitations'));
+    expect(listed.invitations).toHaveLength(1);
+    expect(listed.invitations[0]).toMatchObject({ source: 'calendar', calendarId: cal.calendarId });
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(await json(res)).toMatchObject({ ok: true, invitesSent: 1 });
+    const row = await kit.pg.db.selectFrom('calendar_events').select('ical').executeTakeFirstOrThrow();
+    expect(row.ical).toContain('PARTSTAT=ACCEPTED');
   });
 });

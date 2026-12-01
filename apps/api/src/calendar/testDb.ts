@@ -61,6 +61,7 @@ CREATE TABLE messages (
   uid BIGINT NOT NULL,
   message_id TEXT,
   date TIMESTAMPTZ,
+  subject TEXT,
   is_deleted BOOLEAN DEFAULT FALSE
 );
 

@@ -16,6 +16,7 @@
     "check": "biome check . && turbo run typecheck test --affected",
     "lab:up": "docker compose -f lab/compose.yml up -d --wait",
     "lab:down": "docker compose -f lab/compose.yml down -v",
+    "lab:testdb": "scripts/lab-testdb.sh",
     "lab:seed": "pnpm --filter @plimail/lab seed",
     "lab:other-client": "pnpm --filter @plimail/lab other-client",
     "lab:soak:up": "docker compose -f lab/soak/compose.yml up -d --wait",
@@ -23,7 +24,8 @@
     "lab:soak": "pnpm --filter @plimail/soak soak",
     "test:lab": "pnpm --filter @plimail/lab test:lab",
     "test:scripts": "node --test scripts/*.test.ts",
-    "test:contract": "pnpm --filter @plimail/e2e-contract test:contract"
+    "test:contract": "pnpm --filter @plimail/e2e-contract test:contract",
+    "diff:g2": "node e2e/diff/src/g2.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

@@ -18,7 +18,7 @@ const silent = {
   child: () => silent,
 } as never;
 
-type Msg = { flags: string[]; subject: string; refuse?: boolean; headerless?: boolean };
+type Msg = { flags: string[]; subject: string; refuse?: boolean; headerless?: boolean; from?: string };
 
 /** Just enough of imapflow for the executor, over an in-memory mailbox without CONDSTORE. */
 class FakeImap {
@@ -92,7 +92,9 @@ class FakeImap {
             uid,
             flags: new Set(m.flags),
             headers: query.headers
-              ? Buffer.from(`Subject: ${m.subject}\r\nMessage-ID: <${uid}.${m.subject}@t>\r\n\r\n`)
+              ? Buffer.from(
+                  `${m.from ? `From: ${m.from}\r\n` : ''}Subject: ${m.subject}\r\nMessage-ID: <${uid}.${m.subject}@t>\r\n\r\n`,
+                )
               : undefined,
             envelope: query.envelope ? { subject: m.subject, messageId: `<${uid}@t>` } : undefined,
           });
@@ -318,6 +320,27 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(events).toContainEqual({ type: 'drafts_changed', accountId });
     // Outside INBOX nothing alerts.
     expect(events.find((e) => e.type === 'new_messages')).toMatchObject({ alertCount: 0 });
+  });
+
+  it('remembers who wrote new unread INBOX mail, not the senders of the first sync', async () => {
+    const contacts = async () =>
+      (
+        await pool.query(
+          `SELECT c.primary_email FROM contacts c JOIN email_accounts a ON a.user_id = c.user_id
+            WHERE a.id = $1 AND c.is_auto ORDER BY 1`,
+          [accountId],
+        )
+      ).rows.map((r) => r.primary_email);
+    await pool.query(
+      'DELETE FROM contacts WHERE user_id = (SELECT user_id FROM email_accounts WHERE id = $1)',
+      [accountId],
+    );
+    box.add('old', [], { from: 'Old <old@p.example>' });
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    box.add('fresh', [], { from: 'Anna <anna@p.example>' });
+    box.add('seen', ['\\Seen'], { from: 'seen@p.example' });
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(await contacts()).toEqual(['anna@p.example']);
   });
 
   it('refuses a checkpoint for another epoch', async () => {

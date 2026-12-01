@@ -3,6 +3,7 @@
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
 import type { WsServerEvent } from '@plimail/contract';
+import { PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeEngineToBus } from '../src/engineBridge.ts';
@@ -476,6 +477,46 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const second = await get(`/api/mail/messages/${m.id}/body`);
       expect(second.data).toEqual(first.data);
       expect(deps.engine.calls.filter((c) => c.method === 'fetchBody').length).toBe(1);
+    });
+
+    it('serves pgp from the body the engine returns, on the first open and on the next ones', async () => {
+      const enc = await msg('INBOX');
+      fakeAt('INBOX', enc.uid, acc).body = {
+        html: null,
+        text: null,
+        attachments: [],
+        snippet: PGP_ENCRYPTED_SNIPPET,
+      };
+      const signed = await msg('INBOX');
+      fakeAt('INBOX', signed.uid, acc).body = {
+        html: null,
+        text: 'Hello Bob, this message is signed.',
+        attachments: [
+          { partId: '2', filename: 'signature.asc', contentType: 'application/pgp-signature', size: 9 },
+        ],
+      };
+      const plain = await msg('INBOX');
+      for (const [m, pgp] of [
+        [enc, 'encrypted'],
+        [signed, 'signed'],
+        [plain, null],
+      ] as const) {
+        const first = await get(`/api/mail/messages/${m.id}/body`);
+        const second = await get(`/api/mail/messages/${m.id}/body`);
+        expect(first.data.pgp).toBe(pgp);
+        expect(second.data.pgp).toBe(pgp);
+      }
+      expect((await rowById(enc.id))?.snippet).toBe(PGP_ENCRYPTED_SNIPPET);
+    });
+
+    it('serves an encrypted message as pgp from its list marker, before any body is fetched', async () => {
+      const m = await msg('INBOX');
+      await q('UPDATE messages SET snippet = $2, body_html = $3 WHERE id = $1', [
+        m.id,
+        PGP_ENCRYPTED_SNIPPET,
+        '<p>x</p>',
+      ]);
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.pgp).toBe('encrypted');
     });
 
     it('answers 504 when the body fetch fails with a timeout and 500 with the raw error otherwise', async () => {

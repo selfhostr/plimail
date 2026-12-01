@@ -17,7 +17,10 @@ export const AccountHealthReport = z.object({
   problem: z.string().optional(),
 });
 
-/** `status` is `ok` or `degraded`; the front reads only the HTTP status, monitors read `status`. */
+/**
+ * `status` is `ok` or `degraded`; the front reads only the HTTP status, monitors read `status`. `accounts`
+ * is present only for an unlocked admin session or a request carrying the `HEALTH_TOKEN` bearer token.
+ */
 export const HealthBody = z.object({
   status: z.string(),
   accounts: z.array(AccountHealthReport).optional(),

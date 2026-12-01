@@ -162,6 +162,47 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('probeState says which connection is current and how long its tick has run', async () => {
+    let hang = false;
+    const { m, created } = setup({
+      tick: async ({ client }) => {
+        if (hang) await asFake(client).hang();
+      },
+    });
+    await m.start('a1');
+    const first = persistent(created)[0];
+    expect(m.probeState('a1')).toEqual({ connection: first, syncRunningMs: null });
+    hang = true;
+    void m.syncNow('a1');
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(m.probeState('a1').syncRunningMs).toBe(31_000);
+    expect(m.probeState('nobody')).toEqual({ connection: null, syncRunningMs: null });
+    await m.shutdown();
+  });
+
+  it('recycleStale closes the observed connection and the pool, then ticks into a new one', async () => {
+    const { m, created, ticks } = setup();
+    await m.start('a1');
+    const first = persistent(created)[0];
+    await m.withClient('a1', async () => {});
+    const pooled = created.filter((c) => c.options.disableAutoIdle !== false);
+    expect(pooled.length).toBeGreaterThan(0);
+    expect(m.recycleStale('a1', {}, 0)).toBe(false); // not the current connection: left alone
+    expect(first?.closed).toBe(false);
+    expect(m.recycleStale('a1', first as object, 3_000)).toBe(true);
+    expect(first?.closed).toBe(true);
+    expect(first?.logoutCalls).toBe(0);
+    expect(pooled.every((c) => c.closed)).toBe(true);
+    ticks.length = 0;
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(persistent(created)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(persistent(created)).toHaveLength(2);
+    expect(ticks).toMatchObject([{ accountId: 'a1', reason: 'manual', mode: 'persistent' }]);
+    expect(m.probeState('a1').connection).toBe(persistent(created)[1]);
+    await m.shutdown();
+  });
+
   it('a connection closed by the server is reconnected by the health check', async () => {
     const { m, created, ofType } = setup();
     await m.start('a1');

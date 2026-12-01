@@ -25,6 +25,23 @@ export interface BodyRef {
   accountId: string;
   folder: string;
   uid: number | string;
+  /**
+   * The UIDVALIDITY the row was read under. When given, a download checks it against the server's value at
+   * SELECT and refuses a mismatch: the UID would name another message.
+   */
+  uidValidity?: number;
+}
+
+/** The folder was renumbered since the row was read: its UID may name another message. */
+export class BodyUidValidityError extends Error {
+  readonly expected: number;
+  readonly actual: number;
+  constructor(folder: string, expected: number, actual: number) {
+    super(`UIDVALIDITY of ${folder} is ${actual}, the row was read under ${expected}`);
+    this.name = 'BodyUidValidityError';
+    this.expected = expected;
+    this.actual = actual;
+  }
 }
 
 export interface BodyServiceDeps {
@@ -63,6 +80,9 @@ export function createBodyService(deps: BodyServiceDeps) {
     using(ref.accountId, async (client) => {
       const lock = await client.getMailboxLock(ref.folder);
       try {
+        const actual = client.mailbox ? client.mailbox.uidValidity : undefined;
+        if (ref.uidValidity !== undefined && actual != null && Number(actual) !== ref.uidValidity)
+          throw new BodyUidValidityError(ref.folder, ref.uidValidity, Number(actual));
         return await downloadBody(client, ref.uid);
       } finally {
         lock.release();

@@ -1,0 +1,1 @@
+[{ "name": "imap", "listen": "[::]:1144", "upstream": "dovecot:143", "enabled": true }]

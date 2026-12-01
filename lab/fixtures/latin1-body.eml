@@ -1,0 +1,10 @@
+From: André <andre@example.test>
+To: u1@lab.test
+Subject: Latin-1 body
+Date: Mon, 01 Dec 2025 10:01:00 +0000
+Message-ID: <latin1-body@lab.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=ISO-8859-1
+Content-Transfer-Encoding: 8bit
+
+Crème brûlée, à la façon de Zürich: ½ litre, 5 £, © 2025.

@@ -1,0 +1,31 @@
+From: Organizer <organizer@example.test>
+To: u1@lab.test
+Subject: Invitation: Sprint review
+Date: Mon, 01 Dec 2025 10:05:00 +0000
+Message-ID: <invitation@lab.test>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="CAL"
+
+--CAL
+Content-Type: text/plain; charset=utf-8
+
+You are invited to Sprint review.
+--CAL
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+Content-Transfer-Encoding: 7bit
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Plimail Lab//EN
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:sprint-review-1@lab.test
+DTSTAMP:20251201T090000Z
+DTSTART:20251208T140000Z
+DTEND:20251208T150000Z
+SUMMARY:Sprint review
+ORGANIZER:mailto:organizer@example.test
+ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:u1@lab.test
+END:VEVENT
+END:VCALENDAR
+--CAL--

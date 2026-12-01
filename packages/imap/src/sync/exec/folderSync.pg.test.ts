@@ -460,6 +460,40 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(seen[1]?.messages[0]?.rowId).toBe(rowId);
   });
 
+  it('hands INBOX invitations to the hook after the rules, with the ref where the rules left each message', async () => {
+    const invite = { type: 'application/ics', size: 300 };
+    const seen: NewMessagesEvent[] = [];
+    deps.onNewMessages = async (e) => {
+      seen.push(e);
+    };
+    box.add('old');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    seen.length = 0;
+    const stays = box.add('stays', [], { structure: invite });
+    const filed = box.add('filed', [], { structure: invite });
+    const lost = box.add('lost', [], { structure: invite });
+    const screenNewMail: FolderSyncOptions['screenNewMail'] = async (ids) => {
+      // A rule moved "filed" to Archive with a UID, and "lost" without one (its row is gone until Archive syncs).
+      await pool.query(`UPDATE messages SET folder = 'Archive', uid = 70 + uid WHERE id = ANY($1)`, [
+        (await rows(ids, 'filed')).map((r) => r.id),
+      ]);
+      await pool.query('DELETE FROM messages WHERE id = ANY($1)', [
+        (await rows(ids, 'lost')).map((r) => r.id),
+      ]);
+      return { remaining: [], muted: [], notify: [] };
+    };
+    const rows = (ids: string[], subject: string) =>
+      db.selectFrom('messages').select('id').where('id', 'in', ids).where('subject', '=', subject).execute();
+    await syncFolder(deps, accountId, 'INBOX', opts({ screenNewMail }));
+    await new Promise((r) => setImmediate(r));
+    const got = seen.map((e) => [e.folder, e.messages.map((m) => [m.ref.folder, m.ref.uid])]);
+    expect(got.sort()).toEqual([
+      ['Archive', [['Archive', 70 + filed]]],
+      ['INBOX', [['INBOX', stays]]],
+    ]);
+    expect(lost).toBeGreaterThan(0);
+  });
+
   it('remembers who wrote new unread INBOX mail, not the senders of the first sync', async () => {
     const contacts = async () =>
       (

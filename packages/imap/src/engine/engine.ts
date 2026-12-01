@@ -52,7 +52,12 @@ import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from 
 import type { ConnEvent, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { COUNT_REFRESH_EVENTS, type WsEvent, ws } from '../events/index.ts';
 import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.ts';
-import { applyRulesToNewMessages, type RuleForwarder, type RulesOutcome } from '../rules/index.ts';
+import {
+  applyRulesToNewMessages,
+  type RuleForwarder,
+  type RulesOptions,
+  type RulesOutcome,
+} from '../rules/index.ts';
 import { createStatusStore, StatusScheduler, type StatusStore, type WithClient } from '../status/index.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import {
@@ -716,7 +721,12 @@ export class ImapMailEngine implements MailEngine {
    * The block list and the inbox rules on the rows an incremental INBOX sync inserted, on the sync's own
    * connection and before the sync announces them. They only ever move mail; `readOnly` evaluates and logs.
    */
-  private applyRules(deps: SyncDeps, accountId: string, ids: string[]): Promise<RulesOutcome> {
+  private applyRules(
+    deps: SyncDeps,
+    accountId: string,
+    ids: string[],
+    options: RulesOptions = {},
+  ): Promise<RulesOutcome> {
     return applyRulesToNewMessages(
       {
         db: this.db,
@@ -733,7 +743,17 @@ export class ImapMailEngine implements MailEngine {
       accountId,
       'INBOX',
       ids.map((id) => ({ id })),
+      options,
     );
+  }
+
+  /**
+   * "Run now": the inbox rules on existing INBOX rows, on demand. `skipBlockList` applies the rules only (the
+   * old backend's behaviour); new mail always gets the block list too. Never throws; rows no longer in INBOX
+   * are left out of `remaining`.
+   */
+  applyInboxRules(accountId: string, rowIds: string[], options: RulesOptions = {}): Promise<RulesOutcome> {
+    return this.applyRules(this.deps, accountId, rowIds, options);
   }
 
   /** StatusScheduler: a folder's STATUS disagrees with the cache. */

@@ -42,6 +42,11 @@ export type RulesDeps = {
 };
 
 /** A row the sync just inserted; `headers` (lower-cased names) adds to what the row itself holds. */
+export type RulesOptions = {
+  /** Apply the rules only: a blocked sender's mail is not trashed (the "run now" path, as in the old backend). */
+  skipBlockList?: boolean;
+};
+
 export type NewMessage = { id: string; headers?: Readonly<Record<string, string>> };
 
 export type RulesOutcome = {
@@ -77,13 +82,14 @@ export async function applyRulesToNewMessages(
   accountId: string,
   folder: string,
   rows: readonly NewMessage[],
+  options: RulesOptions = {},
 ): Promise<RulesOutcome> {
   const outcome: RulesOutcome = { remaining: rows.map((r) => r.id), muted: [], notify: [], plans: new Map() };
   if (folder !== 'INBOX' || rows.length === 0) return outcome;
   const mine = rows.filter((r) => !inFlight.has(r.id));
   for (const r of mine) inFlight.add(r.id);
   try {
-    await run(deps, accountId, folder, mine, outcome);
+    await run(deps, accountId, folder, mine, outcome, options);
   } catch (err) {
     deps.log.error({ err, accountId }, 'inbox rules: run failed, messages left in place');
   } finally {
@@ -98,11 +104,15 @@ async function run(
   folder: string,
   rows: readonly NewMessage[],
   outcome: RulesOutcome,
+  options: RulesOptions,
 ): Promise<void> {
   const store = createRulesStore(deps.db);
   const userId = await store.ownerOf(accountId);
   if (!userId) return;
-  const [loaded, blocked] = await Promise.all([store.rules(userId, accountId), store.blockList(userId)]);
+  const [loaded, blocked] = await Promise.all([
+    store.rules(userId, accountId),
+    options.skipBlockList ? new Set<string>() : store.blockList(userId),
+  ]);
   // A pattern is checked when it is saved, but the stored one is what runs: check it again.
   const rules = loaded.filter((rule) => {
     if (!hasUnsafePattern(rule)) return true;

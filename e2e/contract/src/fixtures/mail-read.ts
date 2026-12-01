@@ -1,0 +1,72 @@
+import { type SeedKey, seedMessageId } from '../seed.ts';
+import { seeded } from './helpers.ts';
+import { type Ctx, defineFixtures } from './types.ts';
+
+const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
+
+/** The thread of the seeded plain message and its reply. Flat list rows carry no thread_id. */
+async function threadId(ctx: Ctx): Promise<string> {
+  const resolved = await ctx.http.get('/api/mail/resolve-message', {
+    query: { ref: seedMessageId(ctx.runId, 'reply'), accountId: ctx.account.id },
+  });
+  const thread = (resolved.body as { thread_id?: string | null } | undefined)?.thread_id;
+  if (!thread) throw new Error(`the seeded reply resolves without a thread_id (${resolved.status})`);
+  return thread;
+}
+
+/** The IMAP part of an attachment of the seeded `attachment` message, read from its body. */
+async function attachmentPart(ctx: Ctx, filename: string): Promise<{ id: string; part: string }> {
+  const { id: messageId } = await seeded(ctx, 'attachment');
+  const body = await ctx.http.get(`/api/mail/messages/${messageId}/body`);
+  const attachments = (body.body as { attachments?: { part: string; filename: string }[] }).attachments ?? [];
+  const found = attachments.find((a) => a.filename === filename);
+  if (!found) throw new Error(`no ${filename} in the attachments of the seeded message (${body.status})`);
+  return { id: messageId, part: found.part };
+}
+
+/** Fixtures of the mail-read routes, by route id. See e2e/README.md. */
+export default defineFixtures({
+  'mail.listFolders': { params: (ctx) => ({ id: ctx.account.id }) },
+  'mail.listMessages': [
+    { name: 'inbox', query: (ctx) => ({ accountId: ctx.account.id, folder: 'INBOX', limit: 50 }) },
+    { name: 'threaded', query: (ctx) => ({ accountId: ctx.account.id, folder: 'INBOX', threaded: 'true' }) },
+    { name: 'unified', query: { folder: 'INBOX' } },
+  ],
+  'mail.categoryCounts': { query: (ctx) => ({ accountId: ctx.account.id }) },
+  'mail.getThread': { query: async (ctx) => ({ id: await threadId(ctx) }) },
+  'mail.getThreadByPath': { params: async (ctx) => ({ threadId: await threadId(ctx) }) },
+  'mail.getMessage': [
+    { name: 'plain', params: id('plain') },
+    { name: 'attachment', params: id('attachment') },
+  ],
+  'mail.resolveMessage': [
+    { name: 'message-id', query: (ctx) => ({ ref: seedMessageId(ctx.runId, 'plain') }) },
+    {
+      name: 'row id',
+      query: async (ctx) => ({ ref: (await seeded(ctx, 'html')).id, accountId: ctx.account.id }),
+    },
+  ],
+  'mail.getBody': [
+    { name: 'plain', params: id('plain') },
+    { name: 'html', params: id('html') },
+    { name: 'attachment', params: id('attachment') },
+  ],
+  'mail.getHeaders': { params: id('reply') },
+  'mail.getBcc': { params: id('plain') },
+  'mail.getReactions': { params: id('plain') },
+  'mail.getAttachment': [
+    { name: 'text', params: (ctx) => attachmentPart(ctx, 'notes.txt') },
+    { name: 'image', params: (ctx) => attachmentPart(ctx, 'pixel.png') },
+  ],
+  'mail.getAttachmentsZip': { params: id('attachment') },
+  'mail.getImage': {
+    name: 'reference not in the message',
+    params: id('html'),
+    // Not in the message's HTML: the proxy refuses it without fetching anything.
+    query: { u: 'https://example.com/not-in-the-message.png' },
+    expectStatus: 404,
+  },
+  'mail.getRawMessage': { params: id('plain') },
+  'search.messages': { query: (ctx) => ({ q: ctx.runId }) },
+  'search.contacts': { query: { q: 'contract' } },
+});

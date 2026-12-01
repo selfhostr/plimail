@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { readEnv } from './env.ts';
+
+describe('readEnv', () => {
+  it('defaults to the legacy stack and the lab', () => {
+    const env = readEnv({});
+    expect(env.baseUrl).toBe('http://localhost:13000');
+    expect(env.mail).toMatchObject({
+      host: 'host.docker.internal',
+      imapPort: 1143,
+      smtpPort: 1025,
+      user: 'u5',
+    });
+    expect(env.seed).toBe(true);
+    expect(env.authProbe).toBe(true);
+    expect(env.target).toBe('legacy');
+  });
+
+  it('reads overrides', () => {
+    const env = readEnv({
+      CONTRACT_BASE_URL: 'http://x:1/',
+      CONTRACT_IMAP_PORT: '11143',
+      CONTRACT_SEED: '0',
+      CONTRACT_AUTH_PROBE: '0',
+    });
+    expect(env.baseUrl).toBe('http://x:1');
+    expect(env.mail.imapPort).toBe(11143);
+    expect(env.seed).toBe(false);
+    expect(env.authProbe).toBe(false);
+    expect(() => readEnv({ CONTRACT_IMAP_PORT: 'abc' })).toThrow(/whole number/);
+    expect(readEnv({ CONTRACT_TARGET: 'new' }).target).toBe('new');
+    expect(() => readEnv({ CONTRACT_TARGET: 'old' })).toThrow(/legacy or new/);
+  });
+});

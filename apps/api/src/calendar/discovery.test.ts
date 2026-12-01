@@ -17,7 +17,11 @@ function setup(opts: { dns?: Partial<DiscoveryDns>; docs?: Record<string, string
         fetched.push(url);
         return opts.docs?.[url] ?? null;
       },
-      policy: new ConnectionPolicy(async () => ({ allowPrivateHosts: false, allowNonstandardPorts: false })),
+      policy: new ConnectionPolicy(async () => ({
+        allowPrivateHosts: false,
+        allowNonstandardPorts: false,
+        allowInsecureTls: false,
+      })),
       allowAnyPort: false,
     },
     async (host) => (opts.blocked?.includes(host) ? 'blocked' : null),

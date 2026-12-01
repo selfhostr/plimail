@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
-import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender } from '@plimail/smtp';
+import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createApp } from './app.ts';
@@ -10,7 +10,10 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { calendarRuntime } from './calendar/runtime.ts';
+import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv } from './config.ts';
+import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
@@ -52,9 +55,10 @@ const bus = new EventBus((err, userId, event) =>
 // Until the IMAP engine lands (#21), mail comes from the fake engine.
 log.warn('phase 1 wiring: fake mail engine');
 const engine = new FakeMailEngine();
+if (smtpDisabled()) log.warn('SMTP_DISABLED: every send is refused and no SMTP server is contacted');
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
-  new SettingsMailer(db, config.encryptionKey, log, { disabled: process.env.SMTP_DISABLED === '1' }),
+  new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
 const hub = new WsHub({
@@ -92,8 +96,9 @@ send.scheduler = new ScheduledSender({
   log,
 });
 send.scheduler.start();
-const app = createApp({
+const deps: AppDeps = {
   config: api,
+  calendar: createCalendarServices({ accounts: mailAccounts, engine, log }),
   log,
   auth,
   sessions,
@@ -118,7 +123,9 @@ const app = createApp({
   },
   system: systemInfoFromEnv(process.env),
   db,
-});
+};
+const app = createApp(deps);
+calendarRuntime(deps).sync.start();
 
 const housekeeping = [
   setInterval(() => auth.prune(), 5 * 60 * 1000),

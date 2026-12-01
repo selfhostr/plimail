@@ -1,11 +1,11 @@
 # V1.1 and removed routes the frontend still calls
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
-V1.1 features (sieve, categories, pgp, contact-groups, api-tokens, integrations, oauth,
+V1.1 features (categories, pgp, contact-groups, api-tokens, integrations, oauth,
 sender-favicons, mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`. Server filters and the out-of-office reply (Sieve) are implemented: see `specs/api/sieve.md`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -49,9 +49,7 @@ its entry. This depends on the default preference `pgpAutoKeys: true` and on `kd
 
 Several features are off until the user turns them on, so their routes are called rarely: categories
 (`categorizationEnabled` preference or the account flag `categorization_enabled`), sender favicons
-(`senderFavicons` preference), PGP encryption (needs own keys), the AI controls (need `ai.status.enabled`),
-Sieve (needs `supported`). Settings tabs for categories, API tokens, server filters,
-vacation, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
+(`senderFavicons` preference), PGP encryption (needs own keys), the AI controls (need `ai.status.enabled`). Settings tabs for categories, API tokens, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
 server cannot hide them; they open on their empty or error state as described below.
 
 ## Category routes owned elsewhere
@@ -143,76 +141,6 @@ Source: `backend/src/routes/categories.js` l. 206.
 Front: Only offered when the AI status is enabled (`MessagePane.jsx` l. 1918), which it never is in V1: never called.
 
 Source: `backend/src/routes/categories.js` l. 235.
-
-## sieve.status
-
-`GET /api/sieve/:accountId`. Session.
-
-**V1.1-empty.** `200` `{ "supported": false, "reason": "unreachable" }`.
-
-Front: Settings > Server filters and > Vacation (`ServerFiltersSection.jsx` l. 242, `VacationSection.jsx` l. 68). With `supported: false` both screens show the "unsupported" pill and `reasonText(reason)`: `oauth`, `no_starttls`, `tls_failed` and `no_plain` have their own text, any other value (use `unreachable`) reads as "server unreachable". The forms and every other sieve call are hidden. A non-200 answer shows `loadError` instead, which is also acceptable but noisier. `:accountId` is not checked.
-
-Source: `backend/src/routes/sieve.js` l. 65-92.
-
-## sieve.getScript
-
-`GET /api/sieve/:accountId/scripts/:name`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Unreachable while `supported` is false.
-
-Source: `backend/src/routes/sieve.js` l. 94.
-
-## sieve.check
-
-`POST /api/sieve/:accountId/check`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Unreachable while `supported` is false.
-
-Source: `backend/src/routes/sieve.js` l. 106.
-
-## sieve.saveRules
-
-`PUT /api/sieve/:accountId/rules`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Unreachable while `supported` is false.
-
-Source: `backend/src/routes/sieve.js` l. 162.
-
-## sieve.saveVacation
-
-`PUT /api/sieve/:accountId/vacation`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Unreachable while `supported` is false.
-
-Source: `backend/src/routes/sieve.js` l. 192.
-
-## sieve.saveScript
-
-`PUT /api/sieve/:accountId/scripts/:name`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Unreachable while `supported` is false.
-
-Source: `backend/src/routes/sieve.js` l. 216.
-
-## sieve.setActive
-
-`POST /api/sieve/:accountId/active`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Unreachable while `supported` is false.
-
-Source: `backend/src/routes/sieve.js` l. 230.
 
 ## pgp.listKeys
 

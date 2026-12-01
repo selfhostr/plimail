@@ -106,6 +106,12 @@ update, in a `finally`. The guard is reference-counted so overlapping operations
 reconciler skips guarded uids (`imapManager.js` l. 8266-8286, l. 8382). Without it, a reconcile tick
 between the IMAP move and the row update deletes the message from both folders.
 
+New backend: the contract method is `MailEngine.guardMove(refs): MoveGuard` (`{ release() }`, idempotent).
+Beyond the source rows, the guard also keeps a sync from inserting a row for the uid `move` gives the message
+in the destination, so no duplicate exists before the row is relocated. It is taken before `move` and released
+in a `finally` after the relocation (`MailOps.guarded`). Used by bulk move, archive, delete to Trash, spam
+and ham, snooze and unsnooze; never by permanent delete. A guard never released expires after 10 minutes.
+
 ### I7. Database relocation is one statement
 
 Bulk move, archive and trash relocate rows with one CTE: delete the source rows, re-insert at the

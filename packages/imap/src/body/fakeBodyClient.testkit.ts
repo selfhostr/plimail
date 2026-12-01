@@ -11,13 +11,15 @@ export interface FakePart {
 export function fakeBodyClient(
   structure: StructNode,
   parts: Record<string, Buffer>,
-  opts: { failFirst?: Error } = {},
+  opts: { failFirst?: Error; uidValidity?: number } = {},
 ) {
   const calls: string[] = [];
   let failures = opts.failFirst ? 1 : 0;
   const client = {
+    mailbox: false as false | { path: string; uidValidity: bigint },
     async getMailboxLock(path: string) {
       calls.push(`lock ${path}`);
+      if (opts.uidValidity !== undefined) client.mailbox = { path, uidValidity: BigInt(opts.uidValidity) };
       return { release: () => calls.push('release') };
     },
     async fetchOne() {

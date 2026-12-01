@@ -1,5 +1,7 @@
+import type { MessageRef } from '@plimail/contract';
 import type { ImapFlow } from 'imapflow';
 import { describe, expect, it, vi } from 'vitest';
+import { fakeClient } from './fakeClient.ts';
 import {
   FLAG_PUSH_MAX_ATTEMPTS,
   FlagPushQueue,
@@ -11,28 +13,76 @@ import { markAllRead } from './markAllRead.ts';
 
 const lockable = (extra: object) =>
   ({ getMailboxLock: async () => ({ release() {} }), ...extra }) as unknown as ImapFlow;
-const ref = (uid: number) => ({ accountId: 'a', folder: 'INBOX', uid, messageId: null });
+const ref = (uid: number, over: Partial<MessageRef> = {}): MessageRef => ({
+  accountId: 'a',
+  folder: 'INBOX',
+  uid,
+  uidValidity: 7,
+  messageId: `<m${uid}@x>`,
+  ...over,
+});
+/** INBOX at UIDVALIDITY 7 holding UIDs 1..3 with Message-ID <m{uid}@x>; `store` replaces the STORE answer. */
+function inbox(store?: (...args: unknown[]) => Promise<boolean>) {
+  const fake = fakeClient({
+    folders: { INBOX: [1, 2, 3].map((uid) => ({ uid, messageId: `<m${uid}@x>` })) },
+    uidValidity: { INBOX: 7 },
+  });
+  const client = fake.client as unknown as Record<string, unknown>;
+  if (store) client.messageFlagsAdd = store;
+  const stores = () => fake.calls.filter((c) => c.name === 'flagsAdd' || c.name === 'flagsRemove');
+  return {
+    ...fake,
+    stores,
+    withClient: (async (_a: string, fn: (c: ImapFlow) => Promise<unknown>) => fn(fake.client)) as never,
+  };
+}
 
 describe('setFlags', () => {
   it('an unconfirmed STORE is a failure, retried once, then thrown', async () => {
     const add = vi.fn(async () => false);
-    const client = lockable({ messageFlagsAdd: add });
-    await expect(
-      setFlags(async (_a, fn) => fn(client), [ref(1)], ['\\Seen'], 'add', { retryDelayMs: 0 }),
-    ).rejects.toThrow(/no matching/);
+    const t = inbox(add);
+    await expect(setFlags(t.withClient, [ref(1)], ['\\Seen'], 'add', { retryDelayMs: 0 })).rejects.toThrow(
+      /no matching/,
+    );
     expect(add).toHaveBeenCalledTimes(2);
   });
   it('succeeds on the second attempt', async () => {
     const add = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    const client = lockable({ messageFlagsAdd: add });
-    await setFlags(async (_a, fn) => fn(client), [ref(1), ref(2)], ['\\Seen'], 'add', { retryDelayMs: 0 });
+    const t = inbox(add);
+    const report = await setFlags(t.withClient, [ref(1), ref(2)], ['\\Seen'], 'add', { retryDelayMs: 0 });
     expect(add).toHaveBeenLastCalledWith('1,2', ['\\Seen'], { uid: true });
+    expect(report).toEqual({ applied: [ref(1), ref(2)], gone: [], refused: [] });
   });
   it('remove mode removes', async () => {
-    const remove = vi.fn(async () => true);
-    const client = lockable({ messageFlagsRemove: remove });
-    await setFlags(async (_a, fn) => fn(client), [ref(3)], ['\\Flagged'], 'remove');
-    expect(remove).toHaveBeenCalledWith('3', ['\\Flagged'], { uid: true });
+    const t = inbox();
+    await setFlags(t.withClient, [ref(3)], ['\\Flagged'], 'remove');
+    expect(t.stores()).toEqual([{ name: 'flagsRemove', args: ['3', ['\\Flagged']] }]);
+  });
+  it('refuses a ref read under another UIDVALIDITY and never stores on it', async () => {
+    const t = inbox();
+    const stale = ref(2, { uidValidity: 6 });
+    const report = await setFlags(t.withClient, [ref(1), stale], ['\\Seen'], 'add');
+    expect(report.refused).toEqual([{ ref: stale, reason: 'uidvalidity_changed' }]);
+    expect(report.applied).toEqual([ref(1)]);
+    expect(t.stores()).toEqual([{ name: 'flagsAdd', args: ['1', ['\\Seen']] }]);
+  });
+  it('refuses a ref whose UID now holds another Message-ID, and reports a vanished UID as gone', async () => {
+    const t = inbox();
+    const other = ref(2, { messageId: '<someone-else@x>' });
+    const report = await setFlags(t.withClient, [other, ref(9)], ['\\Seen'], 'add');
+    expect(report).toEqual({ applied: [], gone: [ref(9)], refused: [{ ref: other, reason: 'mismatch' }] });
+    expect(t.stores()).toEqual([]);
+  });
+  it('a message without Message-ID is flagged only when its UIDVALIDITY was checked', async () => {
+    const fake = fakeClient({ folders: { INBOX: [{ uid: 4 }] }, uidValidity: { INBOX: 7 } });
+    const withClient = (async (_a: string, fn: (c: ImapFlow) => Promise<unknown>) =>
+      fn(fake.client)) as never;
+    const checked = ref(4, { messageId: null });
+    const unchecked: MessageRef = { accountId: 'a', folder: 'INBOX', uid: 4, messageId: null };
+    expect((await setFlags(withClient, [checked], ['\\Seen'], 'add')).applied).toEqual([checked]);
+    expect((await setFlags(withClient, [unchecked], ['\\Seen'], 'add')).refused).toEqual([
+      { ref: unchecked, reason: 'unprovable' },
+    ]);
   });
 });
 

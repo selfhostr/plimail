@@ -4,7 +4,7 @@ import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeBodyClient } from './fakeBodyClient.testkit.ts';
 import { prefetchRecentBodies } from './prefetch.ts';
-import { type BodyRef, createBodyService } from './service.ts';
+import { type BodyRef, BodyUidValidityError, createBodyService } from './service.ts';
 import type { StructNode } from './structure.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
@@ -132,6 +132,20 @@ describe.skipIf(!url)('body service (postgres)', () => {
     const { svc, used } = serviceOver(broken, fresh);
     expect((await svc.fetchBody(ref)).html).toContain('ok');
     expect(used).toEqual(['pooled', 'fresh']);
+  });
+
+  it('refuses to download when the server renumbered the folder since the row was read', async () => {
+    const ref = await insert();
+    const fake = fakeBodyClient(
+      htmlStructure,
+      { '1': Buffer.from('<p>someone else</p>') },
+      { uidValidity: 8 },
+    );
+    const { svc } = serviceOver(fake);
+    await expect(svc.fetchBody({ ...ref, uidValidity: 7 })).rejects.toBeInstanceOf(BodyUidValidityError);
+    expect(fake.calls).not.toContain('fetchOne');
+    expect((await row(ref.id)).body_html).toBeNull();
+    expect((await svc.fetchBody({ ...ref, uidValidity: 8 })).html).toContain('someone else');
   });
 
   it('does not retry an error that is not transient', async () => {

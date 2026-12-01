@@ -1,6 +1,7 @@
 import { parseMessage } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { assembleBodyMessage, type DownloadedText } from './assemble.ts';
+import { renderCalendarInvite } from './calendarInvite.ts';
 import { type AttachmentEntry, analyzeStructure, type StructNode, sniffImageType } from './structure.ts';
 
 /** One referenced image may be this big to be embedded; larger ones stay listed as attachments. */
@@ -84,7 +85,23 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
   }
   const parsed = texts.length > 0 ? await parseMessage(assembleBodyMessage(texts)) : null;
   let html = parsed?.html ?? null;
-  const text = parsed?.text ?? null;
+  let text = parsed?.text ?? null;
+
+  // An invitation with no other body (an Outlook forwarded meeting): a readable card, or the raw
+  // calendar text when it has no event to render, rather than nothing.
+  if (!html && !text) {
+    for (const p of analysis.calendarParts) {
+      const bytes = await downloadPart(client, uid, p.part, MAX_TEXT_PART_BYTES);
+      if (bytes.length === 0) continue;
+      const source = bytes.toString('utf8');
+      const invite = renderCalendarInvite(source);
+      if (invite) {
+        ({ html, text } = invite);
+        break;
+      }
+      text ??= source;
+    }
+  }
 
   const attachments = [...analysis.attachments];
   let cidsComplete = true;

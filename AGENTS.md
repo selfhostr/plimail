@@ -38,6 +38,7 @@ pnpm check                                   # biome + typecheck + tests of affe
 pnpm turbo run test --filter=@plimail/imap   # one package
 pnpm dev                                     # API with --watch, runs .ts directly
 ```
+Tests against the lab: `pnpm lab:up && pnpm lab:testdb`, then `PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test` enables every `*.pg.test.ts` and `*.lab.test.ts` (schema in `packages/core/test/schema.sql`; CI: `.github/workflows/lab.yml`).
 TypeScript is run without a build step (Node type stripping): no `enum`, no `namespace`, no parameter
 properties (`erasableSyntaxOnly`). Relative imports end in `.ts`.
 

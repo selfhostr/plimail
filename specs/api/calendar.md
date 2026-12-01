@@ -93,6 +93,11 @@ Two paths deliver invitations, chosen per CalDAV account by probing the server o
   detectInviteParts, max 256 KiB per part, max 2 parts, `text/calendar` first); the object is fetched from IMAP
   on demand by `calendar.listInvitations`. The message detail route of the mail package also exposes the
   `invite` field produced by the parser (mail-read spec); this spec only covers the calendar side.
+- **Catch-up of old mail** (`catchUpInvites`, background): messages of the last 30 days with no recorded
+  invitation are probed by fetching the raw source, at most 100 per run. A message whose size known to the
+  database (stored attachment sizes plus the stored text and HTML bodies; there is no `messages.size`
+  column) is over 2 MB is never fetched: it is marked as "not an invitation" at once. A fetched source over
+  2 MB gets the same mark.
 - **Answering from a mail** is `calendar.replyInvitation` (same route whether the invite came from mail or
   from the calendar). The mail bar in the reader (`MailInviteBar.jsx`) finds its invitation in the list
   `GET /invitations` by `messageIds`, so opening a mail triggers no extra request.

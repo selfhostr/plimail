@@ -65,6 +65,7 @@ const app = createApp({
     },
   },
   system: systemInfoFromEnv(process.env),
+  db,
 });
 
 const server = serve({ fetch: app.fetch, port: config.port }, () =>

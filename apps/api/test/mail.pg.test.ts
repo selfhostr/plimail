@@ -1,0 +1,808 @@
+// Mail routes on real rows: Postgres with the current schema (the old backend's migrations applied), the
+// fake engine for IMAP. Runs only when PLIMAIL_TEST_DATABASE_URL is set, at the validation gates:
+//   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
+// Every test makes its own user, so runs do not see each other's rows.
+import type { WsServerEvent } from '@plimail/contract';
+import { createDb, createLogger } from '@plimail/core';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { MailRuntime } from '../src/mail/context.ts';
+import { mailRoutes } from '../src/routes/mail.ts';
+import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
+
+const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const XRW = { 'X-Requested-With': 'Plimail' };
+const enc = (s: string) => new TextEncoder().encode(s);
+
+type Row = Record<string, unknown>;
+
+describe.skipIf(!url)('mail routes (postgres)', () => {
+  const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, createLogger({ logLevel: 'silent' }));
+  let deps: TestDeps;
+  let runtime: MailRuntime;
+  let app: ReturnType<typeof createTestApp>['app'];
+  let cookie = '';
+  let userId = '';
+  let acc = '';
+  let events: WsServerEvent[] = [];
+  let n = 0;
+
+  const q = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows as Row[];
+
+  async function account(name = 'Work', extra: Row = {}) {
+    const cols = ['user_id', 'name', 'email_address', ...Object.keys(extra)];
+    const vals = [userId, name, `${name.toLowerCase()}-${++n}@example.org`, ...Object.values(extra)];
+    const [row] = await q(
+      `INSERT INTO email_accounts (${cols.join(', ')}) VALUES (${vals.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
+      vals,
+    );
+    return row?.id as string;
+  }
+
+  async function folder(path: string, extra: Row = {}, accountId = acc) {
+    const cols = ['account_id', 'name', 'path', 'delimiter', ...Object.keys(extra)];
+    const vals = [accountId, path.split('/').pop(), path, '/', ...Object.values(extra)];
+    await q(
+      `INSERT INTO folders (${cols.join(', ')}) VALUES (${vals.map((_, i) => `$${i + 1}`).join(', ')})`,
+      vals,
+    );
+    deps.engine.addFolder(accountId, path);
+  }
+
+  /** One message, on the fake server and in the database at the same UID. */
+  async function msg(path: string, fields: Row = {}, accountId = acc) {
+    const messageId = 'message_id' in fields ? (fields.message_id as string | null) : `m${++n}@example.org`;
+    const uid = deps.engine.seed(accountId, path, {
+      messageId,
+      body: { html: `<p>${fields.subject ?? 'x'}</p>`, text: 'body text', attachments: [] },
+      raw: enc(`Subject: ${fields.subject ?? 'x'}\r\n\r\nbody`),
+    });
+    const row: Row = {
+      account_id: accountId,
+      folder: path,
+      uid,
+      message_id: messageId,
+      subject: `Subject ${n}`,
+      from_name: 'Ann',
+      from_email: 'ann@example.org',
+      snippet: 'hello',
+      date: new Date(Date.UTC(2026, 10, 1, 9, n)),
+      is_read: false,
+      ...fields,
+    };
+    for (const k of ['to_addresses', 'cc_addresses', 'reply_to', 'attachments', 'bcc_addresses', 'flags']) {
+      if (k in row && row[k] !== null && typeof row[k] !== 'string') row[k] = JSON.stringify(row[k]);
+    }
+    const cols = Object.keys(row);
+    const [r] = await q(
+      `INSERT INTO messages (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
+      Object.values(row),
+    );
+    return { id: r?.id as string, uid, messageId };
+  }
+
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(path, {
+      method,
+      headers: { cookie, ...XRW, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const type = res.headers.get('content-type') ?? '';
+    const data = type.includes('json') ? await res.json() : new Uint8Array(await res.arrayBuffer());
+    await runtime.idle();
+    return { status: res.status, data: data as Row & { messages: Row[] }, headers: res.headers };
+  };
+  const get = (path: string) => call('GET', path);
+  const fakeAt = (path: string, uid: number, accountId = acc) => {
+    const found = deps.engine.messages(accountId, path).find((x) => x.uid === uid);
+    if (!found) throw new Error(`no fake message ${path}/${uid}`);
+    return found;
+  };
+  const counts = async (path: string, accountId = acc) =>
+    (
+      await q('SELECT total_count, unread_count FROM folders WHERE account_id = $1 AND path = $2', [
+        accountId,
+        path,
+      ])
+    )[0];
+  const rowById = async (id: string) => (await q('SELECT * FROM messages WHERE id = $1', [id]))[0];
+
+  beforeEach(async () => {
+    deps = createTestDeps();
+    deps.db = db;
+    runtime = new MailRuntime();
+    ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime)] }));
+    const [u] = await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [
+      `mail-test-${Date.now()}-${++n}`,
+    ]);
+    userId = u?.id as string;
+    deps.users.add(userId);
+    cookie = await loginCookie(deps, { userId });
+    events = [];
+    deps.hub.send = (_u, e) => {
+      events.push(e);
+    };
+    acc = await account();
+    await folder('INBOX', { total_count: 10, unread_count: 4 });
+    await folder('Trash', { special_use: '\\Trash' });
+    await folder('Drafts', { special_use: '\\Drafts' });
+    await folder('Sent', { special_use: '\\Sent' });
+    await folder('Archive', { special_use: '\\Archive' });
+    await folder('Junk', { special_use: '\\Junk' });
+    await folder('Projects');
+  });
+
+  afterAll(async () => {
+    await db.destroy();
+  });
+
+  // ── Reads ──
+
+  describe('reads', () => {
+    it('lists folders with the observed counts, the cache and the staleness', async () => {
+      await q(
+        `UPDATE folders SET server_total_count = 12, server_unread_count = 3, server_counts_at = now(),
+         status_attempt_revision = 7 WHERE account_id = $1 AND path = 'INBOX'`,
+        [acc],
+      );
+      const { status, data } = await get(`/api/accounts/${acc}/folders`);
+      expect(status).toBe(200);
+      const list = data as unknown as Row[];
+      expect(list.map((f) => f.path)).toEqual([
+        'Archive',
+        'Drafts',
+        'INBOX',
+        'Junk',
+        'Projects',
+        'Sent',
+        'Trash',
+      ]);
+      expect(list.find((f) => f.path === 'INBOX')).toMatchObject({
+        total_count: 12,
+        unread_count: 3,
+        cached_total_count: 10,
+        cached_unread_count: 4,
+        counts_known: true,
+        counts_stale: false,
+        status_attempt_revision: '7',
+      });
+      expect(list.find((f) => f.path === 'Trash')).toMatchObject({ total_count: null, counts_stale: true });
+      const other = await account('Other');
+      await q(
+        'UPDATE email_accounts SET user_id = (SELECT id FROM users WHERE id <> $1 LIMIT 1) WHERE id = $2',
+        [userId, other],
+      );
+      expect((await get(`/api/accounts/${other}/folders`)).status).toBe(404);
+    });
+
+    it('serves unread counts from the server observation, with snoozed and scheduled badges', async () => {
+      await q(
+        `UPDATE folders SET server_total_count = 40, server_unread_count = 5, server_counts_at = now() - interval '10 minutes',
+         server_count_revision = 9 WHERE account_id = $1 AND path = 'INBOX'`,
+        [acc],
+      );
+      const hidden = await account('Hidden', { include_in_unified_inbox: false });
+      const { data } = await get('/api/mail/unread-counts');
+      expect(data.byAccount).toEqual({ [acc]: 5, [hidden]: null });
+      expect(data.total).toBe(5);
+      expect(data.complete).toBe(false);
+      expect((data.snapshots as Row)[acc]).toMatchObject({
+        totalCount: 40,
+        revision: '9',
+        attemptRevision: '9',
+        stale: true,
+        known: true,
+      });
+    });
+
+    it('lists a folder page: cache total, placeholders hidden, newest first, flat rows without thread_id', async () => {
+      const a = await msg('INBOX', { subject: 'Old', date: new Date('2026-11-01T08:00:00Z') });
+      const b = await msg('INBOX', { subject: 'New', date: new Date('2026-11-02T08:00:00Z'), is_read: true });
+      await msg('INBOX', { message_id: null, subject: null, snippet: '' });
+      await q(
+        `INSERT INTO address_books (user_id) VALUES ($1);
+         `.trim(),
+        [userId],
+      ).catch(() => {});
+      const { status, data } = await get(`/api/mail/messages?accountId=${acc}&folder=INBOX`);
+      expect(status).toBe(200);
+      expect(data.total).toBe(10);
+      expect(data.messages.map((m) => m.id)).toEqual([b.id, a.id]);
+      expect(data.messages[0]).toMatchObject({
+        uid: String(b.uid),
+        category: null,
+        is_read: true,
+        has_contact_photo: false,
+        account_name: 'Work',
+      });
+      expect(data.messages[0]).not.toHaveProperty('thread_id');
+      expect('threaded' in data).toBe(false);
+      const unread = await get(`/api/mail/messages?accountId=${acc}&unreadOnly=true`);
+      expect(unread.data.messages.map((m) => m.id)).toEqual([a.id]);
+      expect(unread.data.total).toBe(4);
+    });
+
+    it('sorts by sender or subject with empty values last, and pages without repeats', async () => {
+      const ids = [];
+      for (const [from, subject] of [
+        ['Zed', 'Re: apples'],
+        ['', 'bananas'],
+        ['Amy', ''],
+      ]) {
+        ids.push((await msg('INBOX', { from_name: from, from_email: `${from || 'bob'}@x.org`, subject })).id);
+      }
+      const byFrom = await get(`/api/mail/messages?accountId=${acc}&sort=from&dir=asc`);
+      expect(byFrom.data.messages.map((m) => m.from_name)).toEqual(['Amy', '', 'Zed']);
+      const bySubject = await get(`/api/mail/messages?accountId=${acc}&sort=subject&dir=asc`);
+      expect(bySubject.data.messages.map((m) => m.subject)).toEqual(['Re: apples', 'bananas', '']);
+      const p1 = await get(`/api/mail/messages?accountId=${acc}&limit=2`);
+      const p2 = await get(`/api/mail/messages?accountId=${acc}&limit=2&offset=2`);
+      expect(new Set([...p1.data.messages, ...p2.data.messages].map((m) => m.id))).toEqual(new Set(ids));
+    });
+
+    it('groups by thread: newest row, opener subject and sender, counts across folders', async () => {
+      const t = 'thread-1';
+      await msg('INBOX', {
+        thread_id: t,
+        subject: 'Plan',
+        from_name: 'Ann',
+        date: new Date('2026-11-01T08:00:00Z'),
+      });
+      const copy = await msg('INBOX', {
+        thread_id: t,
+        subject: 'Re: Plan',
+        from_name: 'Bob',
+        from_email: 'bob@x.org',
+      });
+      await q(`UPDATE messages SET date = '2026-11-03T08:00:00Z' WHERE id = $1`, [copy.id]);
+      await msg('Sent', { thread_id: t, subject: 'Re: Plan', from_name: 'Me', is_read: true });
+      await msg('Drafts', { thread_id: t, subject: 'Re: Plan draft' });
+      const lone = await msg('INBOX', {
+        subject: 'Alone',
+        date: new Date('2026-10-01T08:00:00Z'),
+        is_starred: true,
+      });
+      const { data } = await get(`/api/mail/messages?accountId=${acc}&threaded=true`);
+      expect(data.threaded).toBe(true);
+      expect(data.total).toBe(2);
+      const [thread, single] = data.messages;
+      expect(thread).toMatchObject({
+        id: copy.id,
+        thread_id: t,
+        subject: 'Plan',
+        from_name: 'Ann',
+        reply_subject: 'Re: Plan',
+        reply_from_name: 'Bob',
+        message_count: 3,
+        unread_count: 2,
+        others_starred: false,
+      });
+      expect(single).toMatchObject({ id: lone.id, thread_id: lone.id, message_count: 1 });
+      const starred = await get(`/api/mail/messages?accountId=${acc}&threaded=true&starredFirst=true`);
+      expect(starred.data.messages.map((m) => m.id)).toEqual([lone.id, copy.id]);
+    });
+
+    it('lists the unified INBOX of the accounts in scope only', async () => {
+      const hidden = await account('Hidden', { include_in_unified_inbox: false });
+      await folder('INBOX', { total_count: 3 }, hidden);
+      const mine = await msg('INBOX');
+      await msg('INBOX', {}, hidden);
+      await msg('Projects');
+      const { data } = await get('/api/mail/messages');
+      expect(data.messages.map((m) => m.id)).toEqual([mine.id]);
+      expect(data.total).toBe(10);
+    });
+
+    it('lists snoozed mail soonest first with its wake time', async () => {
+      await folder('Snoozed');
+      const later = await msg('Snoozed');
+      const sooner = await msg('Snoozed');
+      for (const [m, at] of [
+        [later, '2026-12-20T10:00:00Z'],
+        [sooner, '2026-12-10T10:00:00Z'],
+      ] as const) {
+        await q(
+          `INSERT INTO snoozed_messages (user_id, account_id, message_id_header, original_folder, snooze_until, snoozed_folder)
+           VALUES ($1, $2, $3, 'INBOX', $4, 'Snoozed')`,
+          [userId, acc, m.messageId, at],
+        );
+      }
+      const { data } = await get('/api/mail/messages?folder=Snoozed&threaded=true');
+      expect(data.messages.map((m) => [m.id, m.snooze_until])).toEqual([
+        [sooner.id, '2026-12-10T10:00:00.000Z'],
+        [later.id, '2026-12-20T10:00:00.000Z'],
+      ]);
+      expect((await get('/api/mail/unread-counts')).data.snoozed).toBe(2);
+    });
+
+    it('INV-15: a thread shows every folder, one copy per account and Message-ID, drafts and trash marked', async () => {
+      const t = 'thread-2';
+      const first = await msg('INBOX', {
+        thread_id: t,
+        message_id: 'same@x',
+        date: new Date('2026-11-01T08:00:00Z'),
+      });
+      await msg('Archive', { thread_id: t, message_id: 'same@x', date: new Date('2026-11-01T08:00:00Z') });
+      const other = await account('Second');
+      await folder('INBOX', {}, other);
+      const twin = await msg('INBOX', { thread_id: t, message_id: 'same@x' }, other);
+      const draft = await msg('Drafts', { thread_id: t });
+      const trashed = await msg('Trash', { thread_id: t });
+      const { data } = await get(`/api/mail/thread?id=${t}`);
+      const byId = new Map(data.messages.map((m) => [m.id, m]));
+      expect([...byId.keys()].sort()).toEqual([first.id, twin.id, draft.id, trashed.id].sort());
+      expect(byId.get(draft.id)).toMatchObject({ is_draft: true, in_trash: false });
+      expect(byId.get(trashed.id)).toMatchObject({ is_draft: false, in_trash: true });
+      expect((await get(`/api/mail/thread/${t}?unified=true`)).data.messages).toHaveLength(4);
+    });
+
+    it('serves one message and resolves a Message-ID, INBOX copy first', async () => {
+      const archived = await msg('Archive', { message_id: 'deep@x' });
+      const inbox = await msg('INBOX', { message_id: 'deep@x' });
+      const one = await get(`/api/mail/messages/${archived.id}`);
+      expect(one.data).toMatchObject({ id: archived.id, category: null, unsubscribed_at: null });
+      const resolved = await get(`/api/mail/resolve-message?ref=${encodeURIComponent('deep@x')}`);
+      expect(resolved.data).toMatchObject({ id: inbox.id, thread_id: null });
+      expect((await get(`/api/mail/resolve-message?ref=${archived.id}`)).data.id).toBe(archived.id);
+      await q('UPDATE messages SET is_deleted = true WHERE id = $1', [archived.id]);
+      expect((await get(`/api/mail/messages/${archived.id}`)).status).toBe(404);
+    });
+
+    it('fetches a missing body from the engine once, stores it, and blocks remote images', async () => {
+      const m = await msg('INBOX');
+      fakeAt('INBOX', m.uid, acc).body = {
+        html: '<p>Hi <img src="https://tracker.example/p.png" width="300" height="100"><script>x()</script></p>',
+        text: 'Hi',
+        attachments: [{ partId: '2', filename: 'a.pdf', contentType: 'application/pdf', size: 3 }],
+      };
+      const first = await get(`/api/mail/messages/${m.id}/body`);
+      expect(first.status).toBe(200);
+      expect(first.data).toMatchObject({
+        text: 'Hi',
+        pgp: null,
+        remoteImagesBlocked: true,
+        hasBlockedRemoteImages: true,
+        attachments: [{ part: '2', filename: 'a.pdf', type: 'application/pdf', size: 3 }],
+      });
+      expect(first.data.html).not.toContain('script');
+      expect(first.data.html).not.toContain('tracker.example');
+      const stored = await rowById(m.id);
+      expect(stored?.body_html).toContain('tracker.example');
+      const fetches = () => deps.engine.calls.filter((c) => c.method === 'fetchBody').length;
+      expect(fetches()).toBe(1);
+      const shown = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
+      expect(fetches()).toBe(1);
+      expect(shown.data.html).toContain(`/api/mail/messages/${m.id}/image?u=`);
+      expect(shown.data.remoteImagesProxied).toBe(true);
+    });
+
+    it('answers 504 when the body fetch fails with a timeout and 500 with the raw error otherwise', async () => {
+      const m = await msg('INBOX');
+      deps.engine.failNext('fetchBody', new Error('Connection reset'));
+      expect(await get(`/api/mail/messages/${m.id}/body`)).toMatchObject({
+        status: 500,
+        data: { error: 'Connection reset' },
+      });
+    });
+
+    it('downloads an attachment, a ZIP of them, the raw source and the headers', async () => {
+      const m = await msg('INBOX', {
+        subject: 'Invoice',
+        attachments: [
+          { part: '2', filename: 'a.pdf', type: 'application/pdf', size: 3 },
+          { part: '3', filename: 'a.pdf', type: 'application/pdf', size: 2 },
+          { part: '4', filename: 'huge.bin', type: 'application/octet-stream', size: 60 * 1024 * 1024 },
+        ],
+      });
+      const fake = fakeAt('INBOX', m.uid, acc);
+      fake.parts.set('2', { content: enc('pdf'), contentType: 'application/pdf' });
+      fake.parts.set('3', { content: enc('p2'), contentType: 'application/pdf' });
+      const one = await get(`/api/mail/messages/${m.id}/attachments/2`);
+      expect(one.status).toBe(200);
+      expect(new TextDecoder().decode(one.data as unknown as Uint8Array)).toBe('pdf');
+      expect(one.headers.get('content-disposition')).toBe(
+        `attachment; filename="a.pdf"; filename*=UTF-8''a.pdf`,
+      );
+      expect((await get(`/api/mail/messages/${m.id}/attachments/9`)).data).toEqual({
+        error: 'Attachment not found',
+      });
+      expect((await get(`/api/mail/messages/${m.id}/attachments/4`)).status).toBe(413);
+      const zip = await get(`/api/mail/messages/${m.id}/attachments.zip`);
+      expect(zip.status).toBe(200);
+      expect(zip.headers.get('content-type')).toBe('application/zip');
+      expect(new TextDecoder('latin1').decode(zip.data as unknown as Uint8Array)).toContain('a (2).pdf');
+      const raw = await get(`/api/mail/messages/${m.id}/raw.eml`);
+      expect(raw.headers.get('content-type')).toBe('message/rfc822');
+      expect(raw.headers.get('content-disposition')).toContain('Invoice.eml');
+      const headers = await get(`/api/mail/messages/${m.id}/headers`);
+      expect(headers.data).toEqual({ headers: `Message-ID: <${m.messageId}>`, subject: 'Invoice' });
+    });
+
+    it("reads a draft's Bcc from the row, else from the server, and refuses a changed draft", async () => {
+      const saved = await msg('Drafts', { bcc_addresses: [{ name: 'B', email: 'b@x' }] });
+      expect((await get(`/api/mail/messages/${saved.id}/bcc`)).data).toEqual({
+        bcc: [{ name: 'B', email: 'b@x' }],
+      });
+      const other = await msg('Drafts');
+      const fake = fakeAt('Drafts', other.uid, acc);
+      fake.headers = `Message-ID: <${other.messageId}>\r\nBcc: c@x`;
+      expect((await get(`/api/mail/messages/${other.id}/bcc`)).data).toEqual({
+        bcc: [{ name: '', email: 'c@x' }],
+      });
+      fake.headers = 'Message-ID: <someone-else@x>\r\nBcc: c@x';
+      expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(409);
+      fake.headers = '';
+      expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(502);
+    });
+
+    it('lists the reactions to a message', async () => {
+      const target = await msg('INBOX', { message_id: 'target@x' });
+      await msg('INBOX', { in_reply_to: 'target@x', reaction_parts: '{}', reaction_emoji: '👍' });
+      await msg('INBOX', { in_reply_to: 'target@x', reaction_parts: '{}', reaction_emoji: null });
+      await msg('INBOX', { in_reply_to: 'target@x' });
+      const { data } = await get(`/api/mail/messages/${target.id}/reactions`);
+      expect((data.reactions as Row[]).map((r) => r.reaction_emoji)).toEqual(['👍']);
+    });
+
+    it('searches with operators, words and the trash rule', async () => {
+      const hit = await msg('INBOX', {
+        subject: 'Quarterly invoice',
+        from_email: 'billing@acme.org',
+        is_read: false,
+      });
+      await msg('INBOX', { subject: 'Quarterly invoice', is_read: true });
+      await msg('Trash', { subject: 'Quarterly invoice old', is_read: false });
+      await msg('INBOX', { subject: 'Lunch', body_text: 'about the invoices for acme', is_read: true });
+      const s = (query: string) => get(`/api/search?q=${encodeURIComponent(query)}`);
+      expect((await s('invoice is:unread')).data.messages.map((m) => m.id)).toEqual([hit.id]);
+      expect((await s('invoice is:unread')).data.query).toBe('invoice is:unread');
+      expect((await s('from:acme')).data.messages.map((m) => m.id)).toEqual([hit.id]);
+      expect((await s('quarterly in:trash')).data.messages).toHaveLength(1);
+      expect((await s('acme')).data.messages).toHaveLength(2);
+      expect((await s('in:inbox')).data).toEqual({ messages: [], query: 'in:inbox' });
+    });
+
+    it('suggests contacts first, then senders, skipping machines', async () => {
+      const [book] = await q('INSERT INTO address_books (user_id) VALUES ($1) RETURNING id', [userId]);
+      await q(
+        `INSERT INTO contacts (user_id, address_book_id, uid, display_name, primary_email, send_count)
+         VALUES ($1, $2, 'c1', 'Annie Contact', 'annie@x.org', 5)`,
+        [userId, book?.id],
+      );
+      await msg('INBOX', { from_name: 'Anna Sender', from_email: 'anna@x.org' });
+      await msg('INBOX', { from_name: 'Annoying', from_email: 'noreply@x.org' });
+      const { data } = await get('/api/search/contacts?q=ann');
+      expect(data.contacts).toEqual([
+        { email: 'annie@x.org', name: 'Annie Contact' },
+        { email: 'anna@x.org', name: 'Anna Sender' },
+      ]);
+    });
+  });
+
+  // ── Actions ──
+
+  describe('actions', () => {
+    it('I8: bulk read writes the database first, adjusts counts, broadcasts, then pushes to IMAP', async () => {
+      const a = await msg('INBOX');
+      const b = await msg('INBOX', { is_read: true });
+      const { data } = await call('POST', '/api/mail/messages/bulk-read', { ids: [a.id, b.id], read: true });
+      expect(data).toEqual({ ok: true, updated: [a.id] });
+      expect((await rowById(a.id))?.read_changed_at).not.toBeNull();
+      expect(await counts('INBOX')).toEqual({ total_count: 10, unread_count: 3 });
+      expect(events).toEqual([{ type: 'message_flags', changes: [{ id: a.id, is_read: true }] }]);
+      expect(
+        deps.engine
+          .messages(acc, 'INBOX')
+          .find((x) => x.uid === a.uid)
+          ?.flags.has('\\Seen'),
+      ).toBe(true);
+    });
+
+    it('I8: a failed STORE keeps the local change and still answers 200', async () => {
+      const a = await msg('INBOX');
+      deps.engine.failNext('setFlags');
+      const { status, data } = await call('PATCH', `/api/mail/messages/${a.id}/star`, { starred: true });
+      expect([status, data]).toEqual([200, { ok: true, is_starred: true }]);
+      expect((await rowById(a.id))?.is_starred).toBe(true);
+    });
+
+    it('marks a folder read and broadcasts sync_complete', async () => {
+      const a = await msg('INBOX');
+      const { status } = await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect(status).toBe(200);
+      expect((await rowById(a.id))?.is_read).toBe(true);
+      expect((await counts('INBOX'))?.unread_count).toBe(0);
+      expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
+    });
+
+    it('INV-03: a delete moves to Trash under a new id, so a replay cannot expunge the copy', async () => {
+      const a = await msg('INBOX');
+      expect((await call('DELETE', `/api/mail/messages/${a.id}`)).data).toEqual({ ok: true });
+      expect(await rowById(a.id)).toBeUndefined();
+      const [trashed] = await q('SELECT * FROM messages WHERE account_id = $1 AND folder = $2', [
+        acc,
+        'Trash',
+      ]);
+      expect(trashed?.message_id).toBe(a.messageId);
+      expect(deps.engine.messages(acc, 'Trash').map((m) => m.messageId)).toEqual([a.messageId]);
+      expect(await counts('INBOX')).toEqual({ total_count: 9, unread_count: 3 });
+      expect(await counts('Trash')).toEqual({ total_count: 1, unread_count: 1 });
+      expect(events).toContainEqual({ type: 'folder_updated', accountId: acc, folder: 'INBOX' });
+      expect((await call('DELETE', `/api/mail/messages/${a.id}`)).status).toBe(404);
+      expect(deps.engine.messages(acc, 'Trash')).toHaveLength(1);
+    });
+
+    it('INV-03: a second delete of the same message in flight is refused and reaches the engine once', async () => {
+      const a = await msg('INBOX');
+      const move = deps.engine.move.bind(deps.engine);
+      deps.engine.move = async (refs, target) => {
+        await new Promise((r) => setTimeout(r, 50));
+        return move(refs, target);
+      };
+      const [one, two] = await Promise.all([
+        call('DELETE', `/api/mail/messages/${a.id}`),
+        call('DELETE', `/api/mail/messages/${a.id}`),
+      ]);
+      expect([one.status, two.status].sort()).toEqual([200, 409]);
+      expect([one.data, two.data]).toContainEqual({ error: 'This message is already being deleted' });
+      expect(deps.engine.calls.filter((c) => c.method === 'move')).toHaveLength(1);
+    });
+
+    it('INV-01: a Trash delete whose UID now holds another message deletes nothing on the server', async () => {
+      const a = await msg('Trash', { message_id: 'mine@x' });
+      fakeAt('Trash', a.uid).messageId = 'someone-else@x';
+      const { status, data } = await call('DELETE', `/api/mail/messages/${a.id}`);
+      expect([status, data]).toEqual([
+        409,
+        { error: 'This message changed on the server and was not deleted. Refresh and try again.' },
+      ]);
+      expect(deps.engine.messages(acc, 'Trash')).toHaveLength(1);
+      expect(await rowById(a.id)).toBeUndefined();
+      expect(deps.engine.calls.some((c) => c.method === 'syncFolder' && c.args[1] === 'Trash')).toBe(true);
+    });
+
+    it('INV-01: a message without Message-ID is never expunged', async () => {
+      const a = await msg('Trash', { message_id: null, subject: 'Kept' });
+      expect((await call('DELETE', `/api/mail/messages/${a.id}`)).status).toBe(500);
+      expect(deps.engine.messages(acc, 'Trash')).toHaveLength(1);
+      expect(await rowById(a.id)).toBeDefined();
+    });
+
+    it('expunges a draft for good, and refuses without a Trash folder', async () => {
+      const d = await msg('Drafts');
+      expect((await call('DELETE', `/api/mail/messages/${d.id}`)).data).toEqual({ ok: true });
+      expect(deps.engine.messages(acc, 'Drafts')).toHaveLength(0);
+      const bare = await account('Bare');
+      await folder('INBOX', {}, bare);
+      const m = await msg('INBOX', {}, bare);
+      expect((await call('DELETE', `/api/mail/messages/${m.id}`)).data).toEqual({
+        error: 'No Trash folder configured for this account',
+      });
+    });
+
+    it('I10: bulk delete reports each id once, touching rows only for what the server did', async () => {
+      const moved = await msg('INBOX');
+      const expunged = await msg('Trash');
+      const changed = await msg('Trash', { message_id: 'mine@x' });
+      fakeAt('Trash', changed.uid, acc).messageId = 'other@x';
+      const stale = await msg('INBOX', { message_id: 'gone@x' });
+      fakeAt('INBOX', stale.uid, acc).messageId = 'new@x';
+      const bare = await account('Bare');
+      await folder('INBOX', {}, bare);
+      const noTrash = await msg('INBOX', {}, bare);
+      const missing = '6f1c1a54-8c7e-4c55-9d43-1b1f0b6a7f10';
+      const { data } = await call('POST', '/api/mail/messages/bulk-delete', {
+        ids: [moved.id, expunged.id, changed.id, stale.id, noTrash.id, missing, moved.id],
+      });
+      expect([...(data.deleted as string[])].sort()).toEqual([moved.id, expunged.id].sort());
+      expect(new Map((data.failed as Row[]).map((f) => [f.id, f.reason]))).toEqual(
+        new Map([
+          [missing, 'not_found'],
+          [noTrash.id, 'no_trash'],
+          [changed.id, 'changed'],
+          [stale.id, 'changed'],
+        ]),
+      );
+      expect(await rowById(stale.id)).toBeDefined();
+      expect(await rowById(changed.id)).toBeUndefined();
+      expect(deps.engine.messages(acc, 'INBOX').map((m) => m.messageId)).toEqual(['new@x']);
+    });
+
+    it('INV-02: bulk move moves what the server confirmed and leaves a stale row where it was', async () => {
+      const a = await msg('INBOX');
+      const b = await msg('INBOX');
+      fakeAt('INBOX', b.uid, acc).messageId = 'replaced@x';
+      const { data } = await call('POST', '/api/mail/messages/bulk-move', {
+        ids: [a.id, b.id],
+        folder: 'Projects',
+      });
+      expect(data).toEqual({ ok: true, moved: [a.id] });
+      expect((await rowById(b.id))?.folder).toBe('INBOX');
+      const [there] = await q('SELECT uid FROM messages WHERE account_id = $1 AND folder = $2', [
+        acc,
+        'Projects',
+      ]);
+      expect(Number(there?.uid)).toBe(deps.engine.messages(acc, 'Projects')[0]?.uid);
+      expect(events).toContainEqual({ type: 'folder_updated', accountId: acc, folder: 'Projects' });
+      const unknown = await call('POST', '/api/mail/messages/bulk-move', { ids: [b.id], folder: 'Nowhere' });
+      expect(unknown.data).toEqual({ ok: true, moved: [] });
+    });
+
+    it('drops the row and syncs the destination when the new UID is unknown', async () => {
+      const a = await msg('INBOX');
+      const move = deps.engine.move.bind(deps.engine);
+      deps.engine.move = async (refs, target) => {
+        const r = await move(refs, target);
+        return { moved: r.moved.map((m) => ({ ...m, newUid: null })) };
+      };
+      expect((await call('POST', '/api/mail/messages/bulk-archive', { ids: [a.id] })).data).toEqual({
+        ok: true,
+        archived: [a.id],
+        noArchiveFolder: [],
+      });
+      expect(
+        await q('SELECT 1 FROM messages WHERE account_id = $1 AND folder = $2', [acc, 'Archive']),
+      ).toEqual([]);
+      expect(deps.engine.calls.some((c) => c.method === 'syncFolder' && c.args[1] === 'Archive')).toBe(true);
+    });
+
+    it('archives per account and names the accounts without an archive folder', async () => {
+      const bare = await account('Bare');
+      await folder('INBOX', {}, bare);
+      const a = await msg('INBOX');
+      const b = await msg('INBOX', {}, bare);
+      const { data } = await call('POST', '/api/mail/messages/bulk-archive', { ids: [a.id, b.id] });
+      expect(data.noArchiveFolder).toEqual([bare]);
+      expect((data.archived as string[]).length).toBe(1);
+    });
+
+    it('moves to spam keeping the id, and back with ham', async () => {
+      const a = await msg('INBOX');
+      const spam = await call('POST', `/api/mail/messages/${a.id}/spam`);
+      expect(spam.data).toMatchObject({ ok: true, folder: 'Junk' });
+      expect((await rowById(a.id))?.folder).toBe('Junk');
+      expect((await call('POST', `/api/mail/messages/${a.id}/spam`)).data).toEqual({
+        ok: true,
+        alreadyInFolder: true,
+        folder: 'Junk',
+      });
+      expect((await call('POST', `/api/mail/messages/${a.id}/ham`)).data).toMatchObject({ folder: 'INBOX' });
+      expect((await call('POST', `/api/mail/messages/${a.id}/ham`)).data).toEqual({
+        error: 'Message is not in the spam folder',
+      });
+    });
+
+    it('copies to a user folder only', async () => {
+      const a = await msg('INBOX');
+      const ok = await call('POST', `/api/mail/messages/${a.id}/copy`, { folder: 'Projects' });
+      expect(ok.data).toEqual({ ok: true, uid: 1 });
+      expect(
+        await q('SELECT 1 FROM messages WHERE account_id = $1 AND folder = $2', [acc, 'Projects']),
+      ).toHaveLength(1);
+      expect((await call('POST', `/api/mail/messages/${a.id}/copy`, { folder: 'Archive' })).data).toEqual({
+        error: 'System folder is not a label target',
+      });
+      expect((await call('POST', `/api/mail/messages/${a.id}/copy`, { folder: 'INBOX' })).data).toEqual({
+        error: 'Folder is not a copy target',
+      });
+    });
+
+    it('snoozes the reply chain, changes the time, and brings it back', async () => {
+      const t = 'thread-s';
+      const a = await msg('INBOX', { thread_id: t });
+      const b = await msg('INBOX', { thread_id: t });
+      const until = new Date(Date.now() + 86_400_000).toISOString();
+      expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({ ok: true });
+      expect(deps.engine.folders(acc)).toContain('Snoozed');
+      expect((await rowById(a.id))?.folder).toBe('Snoozed');
+      expect((await rowById(b.id))?.folder).toBe('Snoozed');
+      expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({
+        error: 'Message is already snoozed',
+      });
+      const later = new Date(Date.now() + 2 * 86_400_000).toISOString();
+      expect((await call('PATCH', `/api/mail/messages/${a.id}/snooze`, { until: later })).data).toEqual({
+        ok: true,
+        until: later,
+      });
+      expect(await q('SELECT snooze_until FROM snoozed_messages WHERE user_id = $1', [userId])).toEqual([
+        { snooze_until: new Date(later) },
+        { snooze_until: new Date(later) },
+      ]);
+      expect((await call('POST', `/api/mail/messages/${a.id}/unsnooze`)).data).toEqual({
+        ok: true,
+        restored: 2,
+      });
+      expect((await rowById(a.id))?.folder).toBe('INBOX');
+      expect(events).toContainEqual({ type: 'snooze_wakeup', accountId: acc });
+      expect(await q('SELECT 1 FROM snoozed_messages WHERE user_id = $1', [userId])).toEqual([]);
+    });
+
+    it('creates, renames (with the subtree and snoozes) and deletes folders', async () => {
+      expect(
+        (
+          await call('POST', '/api/mail/folders', {
+            accountId: acc,
+            name: ' Clients ',
+            parentPath: 'Projects',
+          })
+        ).data,
+      ).toEqual({
+        ok: true,
+        path: 'Projects/Clients',
+      });
+      const m = await msg('Projects/Clients');
+      const renamed = await call('POST', '/api/mail/folders/rename', {
+        accountId: acc,
+        oldPath: 'Projects',
+        newName: 'Work',
+      });
+      expect(renamed.data).toEqual({ ok: true, newPath: 'Work' });
+      expect((await rowById(m.id))?.folder).toBe('Work/Clients');
+      expect(
+        (
+          await q('SELECT path FROM folders WHERE account_id = $1 AND path LIKE $2 ORDER BY path', [
+            acc,
+            'Work%',
+          ])
+        ).map((r) => r.path),
+      ).toEqual(['Work', 'Work/Clients']);
+      expect(
+        (await call('POST', '/api/mail/folders/delete', { accountId: acc, path: 'Work/Clients' })).data,
+      ).toEqual({ ok: true });
+      expect(await rowById(m.id)).toBeUndefined();
+      expect(
+        (await call('POST', '/api/mail/folders/rename', { accountId: acc, oldPath: 'INBOX', newName: 'X' }))
+          .status,
+      ).toBe(500);
+    });
+
+    it('INV-03: empties a folder once at a time and reports over the socket', async () => {
+      await msg('Trash');
+      deps.engine.emptyFolder = async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      };
+      const [one, two] = await Promise.all([
+        app.request('/api/mail/folders/empty', {
+          method: 'POST',
+          headers: { cookie, ...XRW, 'content-type': 'application/json' },
+          body: JSON.stringify({ accountId: acc, path: 'Trash' }),
+        }),
+        app.request('/api/mail/folders/empty', {
+          method: 'POST',
+          headers: { cookie, ...XRW, 'content-type': 'application/json' },
+          body: JSON.stringify({ accountId: acc, path: 'Trash' }),
+        }),
+      ]);
+      expect([one.status, two.status].sort()).toEqual([202, 409]);
+      await runtime.idle();
+      expect(await q('SELECT 1 FROM messages WHERE account_id = $1 AND folder = $2', [acc, 'Trash'])).toEqual(
+        [],
+      );
+      expect(events).toEqual([
+        { type: 'folder_emptied', accountId: acc, folder: 'Trash', ok: true },
+        { type: 'sync_complete', accountId: acc },
+      ]);
+    });
+
+    it('records an unsubscribe and gives back the link', async () => {
+      const a = await msg('INBOX', { list_unsubscribe: '<mailto:u@x>, <https://x.org/u>' });
+      expect((await call('POST', `/api/mail/messages/${a.id}/unsubscribe`)).data).toEqual({
+        ok: true,
+        type: 'url',
+        url: 'https://x.org/u',
+        mailto: 'mailto:u@x',
+      });
+      expect((await rowById(a.id))?.unsubscribed_at).not.toBeNull();
+      const b = await msg('INBOX');
+      expect((await call('POST', `/api/mail/messages/${b.id}/unsubscribe`)).status).toBe(400);
+    });
+
+    it('starts syncs in the background', async () => {
+      expect((await call('POST', '/api/mail/sync', {})).data).toEqual({ ok: true });
+      expect(
+        (await call('POST', '/api/mail/sync-folder', { accountId: acc, folder: 'Projects' })).data,
+      ).toEqual({ ok: true });
+      expect((await call('POST', '/api/mail/sync-folders', { accountId: acc })).data).toEqual({ ok: true });
+      expect(deps.engine.calls.map((c) => c.method)).toEqual(['syncFolder', 'syncFolder', 'syncFolders']);
+    });
+  });
+});

@@ -13,7 +13,10 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
 
 1. **Never 500, never an unrouted 404 from the framework.** Every route listed here exists and answers as
    written, with the same CSRF and session behaviour as the real one (`401 { "error": "Not authenticated" }`
-   without a session, except where a route is marked "No session").
+   without a session, except where a route is marked "No session"). That includes the CSRF guard and the
+   screen lock: both hold `/api` only, never `/oauth/*`. The fixed `not_available` answers read no body,
+   so no body limit applies to the removed upload routes (`mailTransfer.import`, `secureMessages.create`,
+   `secureMessages.publicReply`).
 2. **Reads answer empty.** The shape is the old shape with nothing in it, because the screens map over the
    fields without a guard (a list is stored as is, then mapped over). Wrong shape (a bare `{}` for a list) breaks the screen.
 3. **Writes answer `404`** with `{ "error": "Not available in this version", "code": "not_available" }`.
@@ -476,7 +479,7 @@ Source: `backend/src/routes/integrations.js` l. 130-160.
 
 ## integrations.save
 
-`POST /api/integrations/:provider`. Session.
+`POST /api/integrations/:provider`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -486,7 +489,7 @@ Source: `backend/src/routes/integrations.js` l. 176.
 
 ## integrations.delete
 
-`DELETE /api/integrations/:provider`. Session.
+`DELETE /api/integrations/:provider`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -496,7 +499,7 @@ Source: `backend/src/routes/integrations.js` l. 217.
 
 ## integrations.setMicrosoftBuiltinApp
 
-`PUT /api/integrations/microsoft/builtin-app`. Session.
+`PUT /api/integrations/microsoft/builtin-app`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -648,7 +651,7 @@ Source: `backend/src/routes/ai.js` l. 187-208.
 
 ## ai.adminGetConfig
 
-`GET /api/admin/ai`. Session.
+`GET /api/admin/ai`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -658,7 +661,7 @@ Source: `backend/src/routes/ai.js` l. 92.
 
 ## ai.adminSaveConfig
 
-`PATCH /api/admin/ai`. Session.
+`PATCH /api/admin/ai`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -668,7 +671,7 @@ Source: `backend/src/routes/ai.js` l. 102.
 
 ## ai.adminDeleteConfig
 
-`DELETE /api/admin/ai`. Session.
+`DELETE /api/admin/ai`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -678,7 +681,7 @@ Source: `backend/src/routes/ai.js` l. 112.
 
 ## ai.adminTest
 
-`POST /api/admin/ai/test`. Session.
+`POST /api/admin/ai/test`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -688,7 +691,7 @@ Source: `backend/src/routes/ai.js` l. 121.
 
 ## ai.adminOpenrouterModels
 
-`GET /api/admin/ai/openrouter/models`. Session.
+`GET /api/admin/ai/openrouter/models`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -698,7 +701,7 @@ Source: `backend/src/routes/ai.js` l. 129.
 
 ## ai.codexStart
 
-`POST /api/admin/ai/codex/device`. Session.
+`POST /api/admin/ai/codex/device`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -708,7 +711,7 @@ Source: `backend/src/routes/ai.js` l. 139.
 
 ## ai.codexPoll
 
-`POST /api/admin/ai/codex/device/poll`. Session.
+`POST /api/admin/ai/codex/device/poll`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -718,7 +721,7 @@ Source: `backend/src/routes/ai.js` l. 147.
 
 ## ai.codexStatus
 
-`GET /api/admin/ai/codex/status`. Session.
+`GET /api/admin/ai/codex/status`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -728,7 +731,7 @@ Source: `backend/src/routes/ai.js` l. 167.
 
 ## ai.codexCancel
 
-`DELETE /api/admin/ai/codex/device`. Session.
+`DELETE /api/admin/ai/codex/device`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -738,7 +741,7 @@ Source: `backend/src/routes/ai.js` l. 157.
 
 ## ai.codexDisconnect
 
-`DELETE /api/admin/ai/codex`. Session.
+`DELETE /api/admin/ai/codex`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 
@@ -908,7 +911,7 @@ Source: `backend/src/routes/diagnostics.js` l. 13.
 
 ## backup.download
 
-`GET /api/admin/backup`. Session.
+`GET /api/admin/backup`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
 
 **V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
 

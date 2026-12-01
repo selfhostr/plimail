@@ -32,15 +32,21 @@ describe('string form', () => {
     expect(decrypt(null, KEY)).toBeNull();
     expect(decrypt('', KEY)).toBe('');
   });
-  it('encrypt throws when the key is missing or malformed', () => {
+  it('encrypt throws on a missing or malformed key, but only for non-empty input', () => {
     expect(() => encrypt('x', undefined)).toThrow();
     expect(() => encrypt('x', 'abcd')).toThrow();
+    expect(encrypt('', undefined)).toBe('');
+    expect(encrypt(null, undefined)).toBeNull();
+    expect(encrypt(undefined, undefined)).toBeUndefined();
   });
-  it('rejects the wrong key and tampering', () => {
-    expect(() => decrypt(STRING_VECTOR, OTHER)).toThrow();
-    const tampered = STRING_VECTOR.replace(/ff$/, 'fe');
-    expect(() => decrypt(tampered, KEY)).toThrow();
-    expect(() => decrypt('enc:v1:00:11', KEY)).toThrow();
+  it('logs and returns null on wrong key, tampering, malformed values and a missing key', () => {
+    const errors: object[] = [];
+    const log = { error: (o: object) => void errors.push(o) };
+    expect(decrypt(STRING_VECTOR, OTHER, log)).toBeNull();
+    expect(decrypt(STRING_VECTOR.replace(/ff$/, 'fe'), KEY, log)).toBeNull();
+    expect(decrypt('enc:v1:00:11', KEY, log)).toBeNull();
+    expect(decrypt(STRING_VECTOR, undefined, log)).toBeNull();
+    expect(errors).toHaveLength(4);
   });
 });
 

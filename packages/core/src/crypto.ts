@@ -17,27 +17,42 @@ export function encrypt<T extends string | null | undefined>(
   plaintext: T,
   keyHex: string | undefined,
 ): T | string {
-  const key = parseKey(keyHex);
   if (!plaintext) return plaintext;
+  const key = parseKey(keyHex);
   const iv = randomBytes(IV_LEN);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return `${PREFIX}${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${ct.toString('hex')}`;
 }
 
-/** Values without the `enc:v1:` prefix are legacy plaintext and come back unchanged. Throws on tampering. */
+export type DecryptLog = { error(obj: object, msg: string): void };
+
+const stderrLog: DecryptLog = {
+  error: (obj, msg) => process.stderr.write(`${JSON.stringify({ level: 'error', msg, ...obj })}\n`),
+};
+
+/**
+ * Values without the `enc:v1:` prefix are legacy plaintext and come back unchanged.
+ * A malformed or tampered value, or a missing key, is logged and yields null: callers rely on null, never a throw.
+ */
 export function decrypt<T extends string | null | undefined>(
   value: T,
   keyHex: string | undefined,
-): T | string {
+  log: DecryptLog = stderrLog,
+): T | string | null {
   if (!value?.startsWith(PREFIX)) return value;
-  const key = parseKey(keyHex);
-  const parts = value.slice(PREFIX.length).split(':');
-  if (parts.length !== 3) throw new Error('malformed encrypted value');
-  const [ivHex, tagHex, ctHex] = parts as [string, string, string];
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
-  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
-  return Buffer.concat([decipher.update(Buffer.from(ctHex, 'hex')), decipher.final()]).toString('utf8');
+  try {
+    const key = parseKey(keyHex);
+    const parts = value.slice(PREFIX.length).split(':');
+    if (parts.length !== 3) throw new Error('malformed encrypted value');
+    const [ivHex, tagHex, ctHex] = parts as [string, string, string];
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    return Buffer.concat([decipher.update(Buffer.from(ctHex, 'hex')), decipher.final()]).toString('utf8');
+  } catch (err) {
+    log.error({ err: err instanceof Error ? err.message : String(err) }, 'decrypt failed');
+    return null;
+  }
 }
 
 /** HKDF-SHA256, empty salt, info = "mailflow:" + purpose. The info string is kept for compatibility with stored data. */

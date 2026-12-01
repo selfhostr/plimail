@@ -11,6 +11,7 @@ import {
 import { decrypt } from '@plimail/core';
 import { SmtpDisabledError, smtpDisabled } from '@plimail/smtp';
 import type { AppDeps } from '../env.ts';
+import { catchUpInvites, createInviteRecorder, type NewMessagesHook } from './inviteRecorder.ts';
 
 export class CalendarRuntime {
   readonly client: CaldavClient;
@@ -18,8 +19,10 @@ export class CalendarRuntime {
   readonly invites: CalendarInvites;
   readonly mailInvites: MailInvites;
   readonly #background = new Set<Promise<unknown>>();
+  readonly #deps: AppDeps;
 
   constructor(deps: AppDeps) {
+    this.#deps = deps;
     const { db, log, calendar: services } = deps;
     this.client = new CaldavClient(services.transport);
     this.sync = new CaldavSync({
@@ -46,6 +49,33 @@ export class CalendarRuntime {
       log,
     });
     this.mailInvites = new MailInvites({ db, reader: services.parts, log });
+  }
+
+  /** The hook for the engine to call after it wrote new message rows (records `text/calendar` parts). */
+  newMessagesHook(): NewMessagesHook {
+    return createInviteRecorder({ mailInvites: this.mailInvites, log: this.#deps.log });
+  }
+
+  /**
+   * Records the invitations of recent mail the hook never saw, once shortly after start. Off when
+   * `INVITE_CATCHUP` is `0` or `false`. Returns a function that cancels the pending run.
+   */
+  startInviteCatchUp(opts: { delayMs?: number; days?: number; maxProbes?: number } = {}): () => void {
+    const flag = (process.env.INVITE_CATCHUP ?? '').trim().toLowerCase();
+    if (flag === '0' || flag === 'false') return () => {};
+    const deps = this.#deps;
+    const timer = setTimeout(() => {
+      this.background(
+        catchUpInvites(
+          { db: deps.db, engine: deps.engine, mailInvites: this.mailInvites, log: deps.log },
+          { days: opts.days, maxProbes: opts.maxProbes },
+        ),
+        deps.log,
+        'invitation catch-up',
+      );
+    }, opts.delayMs ?? 30_000);
+    timer.unref();
+    return () => clearTimeout(timer);
   }
 
   /** Runs work that outlives the request (the first sync of a new account); failures are logged. */

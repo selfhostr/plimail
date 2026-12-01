@@ -301,6 +301,31 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
+  e2e/api-soak:
+    dependencies:
+      '@plimail/e2e-contract':
+        specifier: workspace:*
+        version: link:../contract
+      imapflow:
+        specifier: ^2.12.2
+        version: 2.12.2
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+
   e2e/contract:
     dependencies:
       '@plimail/contract':

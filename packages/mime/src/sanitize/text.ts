@@ -1,0 +1,68 @@
+// Small string helpers shared by the sanitizer passes. Every search here moves forward only, so
+// hostile input (thousands of unclosed openers) costs time in proportion to its length.
+
+const needlePatterns = new Map<string, RegExp>();
+
+// Case-insensitive indexOf for an ASCII needle, searched in the text itself. A lowercased copy
+// would put positions in the wrong place once the text holds a character whose lowercase is
+// longer (İ becomes two characters).
+export function indexOfCi(text: string, needle: string, from = 0): number {
+  let pattern = needlePatterns.get(needle);
+  if (!pattern) {
+    pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    needlePatterns.set(needle, pattern);
+  }
+  pattern.lastIndex = from;
+  return pattern.exec(text)?.index ?? -1;
+}
+
+// Every `<name …>content</name>` span replaced by `replace(open, content, close)`. The opening
+// tag ends at its first `>`, the content at the nearest closing tag. Once either is missing it is
+// missing for every later opener too, so the scan stops there.
+export function replaceElements(
+  html: string,
+  name: string,
+  replace: (open: string, content: string, close: string) => string,
+): string {
+  const opener = new RegExp(`<${name}\\b`, 'gi');
+  const closeTag = `</${name}>`;
+  let out = '';
+  let pos = 0;
+  for (let m = opener.exec(html); m; m = opener.exec(html)) {
+    const gt = html.indexOf('>', m.index);
+    if (gt === -1) break;
+    const close = indexOfCi(html, closeTag, gt + 1);
+    if (close === -1) break;
+    const end = close + closeTag.length;
+    out +=
+      html.slice(pos, m.index) +
+      replace(html.slice(m.index, gt + 1), html.slice(gt + 1, close), html.slice(close, end));
+    pos = end;
+    opener.lastIndex = end;
+  }
+  return out + html.slice(pos);
+}
+
+// A URL attribute as the browser reads it: the URL standard drops every tab and line break inside
+// it and trims C0 controls and spaces from both ends.
+export function asBrowserUrl(value: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the C0 range is what the URL standard trims
+  return value.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+|[\u0000- ]+$/g, '');
+}
+
+export const upgradeHttp = (url: string): string =>
+  url.startsWith('http://') ? `https://${url.slice(7)}` : url;
+
+// Attribute text as sanitize-html writes it (double quotes, `"` `&` `<` `>` escaped), and back.
+export function decodeAttr(value: string): string {
+  return value
+    .replace(/&quot;|&#0*34;|&#x0*22;/gi, '"')
+    .replace(/&apos;|&#0*39;|&#x0*27;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&');
+}
+
+export function encodeAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}

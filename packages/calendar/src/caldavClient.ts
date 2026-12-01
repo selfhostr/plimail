@@ -105,6 +105,16 @@ const statusOf = (err: unknown): number | undefined => (err instanceof CaldavErr
 const flagOf = (err: unknown, flag: 'tooLarge' | 'otherOrigin'): boolean =>
   err instanceof CaldavError && Boolean(err[flag]);
 
+/** Thrown by a transport that stopped reading an answer at `limit` bytes; the client reports it as too large. */
+export class ResponseTooLargeError extends Error {
+  readonly limit: number;
+  constructor(limit: number) {
+    super(`Response exceeds ${limit} bytes`);
+    this.name = 'ResponseTooLargeError';
+    this.limit = limit;
+  }
+}
+
 const MAX_REDIRECTS = 5;
 const WELL_KNOWN_PATHS = [
   '/.well-known/caldav',
@@ -138,7 +148,7 @@ export type CaldavTransport = {
   fetch(
     url: string,
     init: RequestInit,
-    policy: { allowPrivate: boolean; plaintextPrivateOnly: boolean },
+    policy: { allowPrivate: boolean; plaintextPrivateOnly: boolean; maxBytes?: number },
   ): Promise<Response>;
   /** An error message when the host may not be contacted, else null. */
   validateHost(hostname: string, opts: { allowPrivate: boolean }): Promise<string | null>;
@@ -445,6 +455,8 @@ type RequestOptions = {
   body?: string;
   headers?: Record<string, string>;
   contentType?: string;
+  /** Cap on the answer, enforced while it is read off the socket. Defaults to MAX_RESPONSE_BYTES. */
+  maxBytes?: number;
 };
 
 const HOME_PROPFIND = `<?xml version="1.0" encoding="utf-8"?>
@@ -518,9 +530,10 @@ export class CaldavClient {
         return await this.#transport.fetch(
           url,
           { method, headers: all, body, redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
-          { allowPrivate, plaintextPrivateOnly: true },
+          { allowPrivate, plaintextPrivateOnly: true, maxBytes: opts.maxBytes ?? MAX_RESPONSE_BYTES },
         );
       } catch (err) {
+        if (err instanceof ResponseTooLargeError) throw tooLargeError(url, err.limit);
         if (err instanceof Error && err.name === 'TimeoutError') {
           throw new CaldavError('CalDAV server did not respond (timed out)', {}, { cause: err });
         }
@@ -589,7 +602,7 @@ export class CaldavClient {
     opts: RequestOptions = {},
     limit = MAX_RESPONSE_BYTES,
   ): Promise<{ text: string; url: string }> {
-    const res = await this.#request(method, url, creds, opts);
+    const res = await this.#request(method, url, creds, { ...opts, maxBytes: limit });
     if (!res.ok) {
       await discard(res);
       throw new CaldavError(`CalDAV request failed (${res.status} ${res.statusText})`, {
@@ -892,7 +905,7 @@ export class CaldavClient {
     url: string,
     creds: CaldavCredentials,
   ): Promise<{ etag: string | null; ical: string } | null> {
-    const res = await this.#request('GET', url, creds);
+    const res = await this.#request('GET', url, creds, { maxBytes: MAX_EVENT_DATA_BYTES });
     if (res.status === 404 || res.status === 410) {
       await discard(res);
       return null;

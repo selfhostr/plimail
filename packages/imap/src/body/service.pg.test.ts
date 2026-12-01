@@ -148,6 +148,28 @@ describe.skipIf(!url)('body service (postgres)', () => {
     expect((await svc.fetchBody({ ...ref, uidValidity: 8 })).html).toContain('someone else');
   });
 
+  it('a ref without UIDVALIDITY (prefetch, warm) is checked against the folder row', async () => {
+    const ref = await insert();
+    await pool.query(
+      `INSERT INTO folders (account_id, path, name, uid_validity) VALUES ($1, 'INBOX', 'INBOX', 7)
+       ON CONFLICT (account_id, path) DO UPDATE SET uid_validity = 7`,
+      [accountId],
+    );
+    try {
+      const fake = fakeBodyClient(
+        htmlStructure,
+        { '1': Buffer.from('<p>someone else</p>') },
+        { uidValidity: 8 },
+      );
+      const { svc } = serviceOver(fake);
+      await expect(svc.fetchBody(ref, { background: true })).rejects.toBeInstanceOf(BodyUidValidityError);
+      expect(fake.calls).not.toContain('fetchOne');
+      expect((await row(ref.id)).body_html).toBeNull();
+    } finally {
+      await pool.query(`DELETE FROM folders WHERE account_id = $1 AND path = 'INBOX'`, [accountId]);
+    }
+  });
+
   it('does not retry an error that is not transient', async () => {
     const ref = await insert();
     const broken = fakeBodyClient(htmlStructure, {}, { failFirst: new Error('Authentication failed') });

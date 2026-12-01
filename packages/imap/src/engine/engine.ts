@@ -13,6 +13,7 @@ import type {
   MailEngine,
   MessageRef,
   MoveResult,
+  RefusalReason,
   RemoveDraftOutcome,
   RemoveOutcome,
   RemoveResult,
@@ -23,6 +24,8 @@ import type { FetchMessageObject, ImapFlow, MessageStructureObject, SearchObject
 import { compareMessageIds, uidValidityChanged, verifyIdentity } from '../actions/identity.ts';
 import {
   appendMessage,
+  type CopyOutcome,
+  type CopyTarget,
   copyMessages,
   deleteFolder,
   emptyFolder,
@@ -81,6 +84,30 @@ export class FlagsRefusedError extends MessageMismatchError {
     this.report = report;
   }
 }
+
+/** A copy with refused refs: their UID may name another message, so they were never copied. */
+export class CopyRefusedError extends MessageMismatchError {
+  readonly report: CopyOutcome;
+  constructor(report: CopyOutcome) {
+    const refused = report.failed.filter((f) => f.reason !== 'stale');
+    const [first] = refused;
+    const code: RefusalReason = first && first.reason !== 'stale' ? first.reason : 'mismatch';
+    super(code, `${refused.length} ref(s) refused: not copied`);
+    this.report = report;
+  }
+}
+
+/** A copy whose refs (some or all) no longer exist on the server; the others were copied. */
+export class CopyGoneError extends NotFoundError {
+  readonly report: CopyOutcome;
+  constructor(report: CopyOutcome) {
+    super(`${report.failed.length} ref(s) gone: not copied`);
+    this.report = report;
+  }
+}
+
+/** How many appended or found UIDs the engine remembers the UIDVALIDITY of, for removeDraft. */
+const ISSUED_UIDS_LIMIT = 1000;
 
 /** The part of the connection manager the engine uses; tests hand in a fake. */
 export type ConnLike = Pick<
@@ -187,6 +214,8 @@ export class ImapMailEngine implements MailEngine {
   /** Accounts whose first INBOX fill already started the walk of the other folders (once per process). */
   private readonly walked = new Set<string>();
   private backgroundStarted = false;
+  /** UIDVALIDITY of the UIDs `append` and `findUidByMessageId` handed out: removeDraft takes a bare UID. */
+  private readonly issuedUids = new Map<string, number>();
 
   constructor(deps: ImapMailEngineDeps) {
     this.db = deps.db;
@@ -453,7 +482,10 @@ export class ImapMailEngine implements MailEngine {
         // SEARCH HEADER matches substrings: keep only an exact Message-ID
         const found = await fetchIdentities(client, hits);
         for (const uid of hits.sort((a, b) => a - b)) {
-          if (compareMessageIds(messageId, found.get(uid)?.envelope?.messageId) === true) return uid;
+          if (compareMessageIds(messageId, found.get(uid)?.envelope?.messageId) === true) {
+            if (client.mailbox) this.rememberUid(accountId, folder, uid, Number(client.mailbox.uidValidity));
+            return uid;
+          }
         }
         return null;
       } finally {
@@ -589,9 +621,13 @@ export class ImapMailEngine implements MailEngine {
 
   async removeDraft(accountId: string, folder: string, uid: number): Promise<RemoveDraftOutcome> {
     this.refuseIfReadOnly('removeDraft');
+    const issued = this.issuedUids.get(issuedKey(accountId, folder, uid));
     const outcome = await this.withClient(accountId, async (client) => {
       const lock = await client.getMailboxLock(folder);
       try {
+        // Drafts was renumbered since this UID was handed out: it may name another draft.
+        if (issued !== undefined && uidValidityChanged(client, { uidValidity: issued }))
+          return 'renumbered' as const;
         const msg: FetchMessageObject | false = await client.fetchOne(
           String(uid),
           { flags: true },
@@ -608,6 +644,11 @@ export class ImapMailEngine implements MailEngine {
         lock.release();
       }
     });
+    if (outcome === 'renumbered') {
+      this.syncInBackground(accountId, folder);
+      throw new MessageMismatchError('uidvalidity_changed', `${folder} was renumbered`);
+    }
+    this.issuedUids.delete(issuedKey(accountId, folder, uid));
     if (outcome === 'removed') this.scheduler.scheduleCountRefresh(accountId, [folder]);
     return outcome;
   }
@@ -625,23 +666,53 @@ export class ImapMailEngine implements MailEngine {
   async append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null> {
     this.refuseIfReadOnly('append');
     // APPEND once, never retried: a retry could store the message twice
-    const { uid } = await appendMessage(this.withClient, accountId, folder, raw, flags);
+    const { uid, uidValidity } = await appendMessage(this.withClient, accountId, folder, raw, flags);
+    if (uid !== null && uidValidity !== null) this.rememberUid(accountId, folder, uid, uidValidity);
     this.syncInBackground(accountId, folder);
     this.scheduler.scheduleCountRefresh(accountId, [folder]);
     return uid;
   }
 
+  /**
+   * COPY of the refs that still name their message (UIDVALIDITY, then Message-ID). Throws CopyRefusedError
+   * when one was refused, CopyGoneError when one no longer exists; neither was copied, and the error's
+   * report says what was. `copyReport` answers per ref.
+   */
   async copy(
     refs: MessageRef[],
     target: string,
   ): Promise<Array<{ from: MessageRef; newUid: number | null }>> {
+    const report = await this.copyReport(refs, target);
+    if (report.failed.some((f) => f.reason !== 'stale')) throw new CopyRefusedError(report);
+    if (report.failed.length > 0) throw new CopyGoneError(report);
+    return report.copied;
+  }
+
+  async copyReport(refs: CopyTarget[], target: string): Promise<CopyOutcome> {
     this.refuseIfReadOnly('copy');
-    const copied = await copyMessages(this.withClient, refs, target);
-    for (const accountId of new Set(refs.map((r) => r.accountId))) {
-      this.syncInBackground(accountId, target);
-      this.scheduler.scheduleCountRefresh(accountId, [target]);
+    let report: CopyOutcome;
+    try {
+      report = await copyMessages(this.withClient, refs, target, this.actionLog);
+    } finally {
+      for (const accountId of new Set(refs.map((r) => r.accountId))) {
+        this.syncInBackground(accountId, target);
+        this.scheduler.scheduleCountRefresh(accountId, [target]);
+      }
     }
-    return copied;
+    if (report.failed.length > 0) {
+      this.log.warn(
+        { failed: report.failed.map((f) => ({ folder: f.ref.folder, uid: f.ref.uid, reason: f.reason })) },
+        'copy: refs that no longer name their message were not copied',
+      );
+      for (const [, group] of groupBy(
+        report.failed.map((f) => f.ref),
+        (r) => `${r.accountId}\u0000${r.folder}`,
+      )) {
+        const [first] = group;
+        if (first) this.syncInBackground(first.accountId, first.folder);
+      }
+    }
+    return report;
   }
 
   /** Creates the folder (an existing one is not an error) and returns the path the server uses. */
@@ -925,6 +996,16 @@ export class ImapMailEngine implements MailEngine {
     return verdict.value;
   }
 
+  private rememberUid(accountId: string, folder: string, uid: number, uidValidity: number): void {
+    const key = issuedKey(accountId, folder, uid);
+    this.issuedUids.delete(key);
+    this.issuedUids.set(key, uidValidity);
+    if (this.issuedUids.size > ISSUED_UIDS_LIMIT) {
+      const oldest = this.issuedUids.keys().next().value;
+      if (oldest !== undefined) this.issuedUids.delete(oldest);
+    }
+  }
+
   private onConnEvent(e: ConnEvent): void {
     switch (e.type) {
       case 'account_error':
@@ -1002,4 +1083,8 @@ export class ImapMailEngine implements MailEngine {
   private refusedReadOnly(method: Mutation, count: number): void {
     this.log.warn({ method, count }, 'IMAP read-only mode: change refused');
   }
+}
+
+function issuedKey(accountId: string, folder: string, uid: number): string {
+  return `${accountId}\u0000${folder}\u0000${uid}`;
 }

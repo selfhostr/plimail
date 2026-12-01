@@ -225,4 +225,35 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
       await other.expunge('INBOX', uid);
     }
   }, 120_000);
+
+  it('gives INBOX rows a snippet after the backfill without anyone opening the message', async () => {
+    const id = unique();
+    // read mail: the body prefetch only warms unread INBOX mail, so only the indexer can fill the preview
+    const uid = await other.add('INBOX', mail(id, `snippet ${id}`), ['\\Seen']);
+    const engine = newEngine();
+    try {
+      await engine.start(accountId);
+      await engine.syncFolder(accountId, 'INBOX');
+      const row = () =>
+        db
+          .selectFrom('messages')
+          .select(['snippet', 'body_html'])
+          .where('account_id', '=', accountId)
+          .where('message_id', '=', `<${id}>`)
+          .executeTakeFirst();
+      await engine.reindex(accountId);
+      const deadline = Date.now() + 60_000;
+      let snippet = '';
+      while (Date.now() < deadline && !snippet) {
+        snippet = (await row())?.snippet ?? '';
+        if (!snippet) await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(snippet).toContain('Hello');
+      // no body was fetched: the message was never opened
+      expect((await row())?.body_html ?? null).toBeNull();
+    } finally {
+      await engine.shutdown();
+      await other.expunge('INBOX', uid);
+    }
+  }, 120_000);
 });

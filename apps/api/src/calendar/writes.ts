@@ -9,6 +9,7 @@ import {
   type InvitePlan,
   type ItipMethod,
   inviteInfo,
+  isCaldavReadOnlyError,
   type MailKind,
   type MailLabels,
   mailLabels,
@@ -23,7 +24,7 @@ import { type CalendarForWrite, type EventForWrite, loadEvent, upsertEvent } fro
 import { zoneName } from './validation.ts';
 
 /** An HTTP answer a write decided on. */
-export type Failure = { status: 400 | 403 | 404 | 409 | 502; body: { error: string; code?: string } };
+export type Failure = { status: 400 | 403 | 404 | 409 | 502 | 503; body: { error: string; code?: string } };
 
 /** A refusal that is the caller's fault, not the server's (answering an event that is not an invitation). */
 export class BadRequestError extends Error {
@@ -39,6 +40,8 @@ export const readOnly = (): Failure => ({
 export async function writeFailure(deps: AppDeps, err: unknown, accountId: string): Promise<Failure> {
   const runtime = calendarRuntime(deps);
   const message = err instanceof Error ? err.message : String(err);
+  // Backstop of the route-level check: a write that got this far is still refused by the client.
+  if (isCaldavReadOnlyError(err)) return { status: 503, body: { error: message, code: err.code } };
   if (err instanceof CaldavError) {
     if (err.conflict) {
       await runtime.sync

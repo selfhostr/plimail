@@ -12,6 +12,15 @@ afterEach(async () => {
 // biome-ignore lint/suspicious/noExplicitAny: test helper reading loosely
 const json = (res: Response): Promise<any> => res.json();
 
+const WRITE_VERBS = new Set(['PUT', 'DELETE', 'MOVE', 'MKCALENDAR', 'PROPPATCH', 'POST', 'PATCH']);
+/** Requests the fake calendar server saw after `from` that would have changed it. */
+const writesSince = (k: Kit, from: number) =>
+  k.deps.calendar.seen.slice(from).filter((r) => WRITE_VERBS.has(r.method));
+const CALDAV_OFF = {
+  error: 'Calendar writes are turned off on this server (CALDAV_READ_ONLY).',
+  code: 'caldav_read_only',
+};
+
 describe('accounts', () => {
   it('adds an account after discovery, starts the first sync and lists it', async () => {
     kit = await createKit();
@@ -586,6 +595,25 @@ describe('creating events', () => {
     expect(kit.deps.calendar.sent).toHaveLength(0);
   });
 
+  it('answers 503 while calendar writes are off: nothing sent to the server, nothing stored', async () => {
+    kit = await createKit();
+    await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    const seen = kit.deps.calendar.seen.length;
+    vi.stubEnv('CALDAV_READ_ONLY', '1');
+    const res = await kit.call(
+      'POST',
+      '/api/calendar/events',
+      create(cal, { attendees: [{ email: 'bob@example.org' }] }),
+    );
+    expect(res.status).toBe(503);
+    expect(await json(res)).toEqual(CALDAV_OFF);
+    expect(writesSince(kit, seen)).toEqual([]);
+    expect(kit.deps.calendar.seen).toHaveLength(seen);
+    expect(await kit.pg.db.selectFrom('calendar_events').selectAll().execute()).toEqual([]);
+    expect(kit.deps.calendar.sent).toHaveLength(0);
+  });
+
   it('leaves invitations to a scheduling server', async () => {
     kit = await createKit({ schedules: [ME] });
     await mailAccount(kit);
@@ -872,6 +900,76 @@ describe('editing and deleting events', () => {
     expect(kit.deps.calendar.sent).toHaveLength(0);
   });
 
+  describe('with calendar writes off (CALDAV_READ_ONLY)', () => {
+    const storedIcal = async () =>
+      (await kit.pg.db.selectFrom('calendar_events').select('ical').executeTakeFirstOrThrow()).ical;
+
+    it('refuses an edit, before the server or the local copy is touched', async () => {
+      const { eventId } = await withEvent({ uid: 'a', summary: 'Old' });
+      const seen = kit.deps.calendar.seen.length;
+      const before = await storedIcal();
+      vi.stubEnv('CALDAV_READ_ONLY', '1');
+      const res = await kit.call('PATCH', `/api/calendar/events/${eventId}`, { summary: 'New' });
+      expect(res.status).toBe(503);
+      expect(await json(res)).toEqual(CALDAV_OFF);
+      expect(kit.deps.calendar.seen).toHaveLength(seen);
+      expect(await storedIcal()).toBe(before);
+    });
+
+    it('refuses a move to another calendar (MOVE)', async () => {
+      const { eventId, cal } = await withEvent({ uid: 'a' });
+      const other = await kit.seedCalendar({ name: 'Other', accountId: cal.accountId });
+      const seen = kit.deps.calendar.seen.length;
+      vi.stubEnv('CALDAV_READ_ONLY', '1');
+      const res = await kit.call('PATCH', `/api/calendar/events/${eventId}`, {
+        calendarId: other.calendarId,
+      });
+      expect(res.status).toBe(503);
+      expect(writesSince(kit, seen)).toEqual([]);
+      const row = await kit.pg.db
+        .selectFrom('calendar_events')
+        .select('calendar_id')
+        .executeTakeFirstOrThrow();
+      expect(row.calendar_id).toBe(cal.calendarId);
+    });
+
+    it('refuses a deletion, and the event stays', async () => {
+      const { eventId } = await withEvent({ uid: 'a' });
+      const seen = kit.deps.calendar.seen.length;
+      vi.stubEnv('CALDAV_READ_ONLY', '1');
+      const res = await kit.call('DELETE', `/api/calendar/events/${eventId}`, { timezone: 'Europe/Zurich' });
+      expect(res.status).toBe(503);
+      expect(await json(res)).toEqual(CALDAV_OFF);
+      expect(kit.deps.calendar.seen).toHaveLength(seen);
+      expect(await kit.pg.db.selectFrom('calendar_events').selectAll().execute()).toHaveLength(1);
+    });
+
+    it('refuses to answer an invitation of the calendar, mailing nothing', async () => {
+      const { eventId } = await withEvent({
+        uid: 'a',
+        organizer: 'boss@example.org',
+        attendees: [{ email: ME }],
+      });
+      await mailAccount(kit);
+      const seen = kit.deps.calendar.seen.length;
+      const before = await storedIcal();
+      vi.stubEnv('CALDAV_READ_ONLY', '1');
+      const res = await kit.call('POST', `/api/calendar/events/${eventId}/reply`, { status: 'ACCEPTED' });
+      expect(res.status).toBe(503);
+      expect(await json(res)).toEqual(CALDAV_OFF);
+      expect(kit.deps.calendar.seen).toHaveLength(seen);
+      expect(kit.deps.calendar.sent).toHaveLength(0);
+      expect(await storedIcal()).toBe(before);
+    });
+
+    it('still reads: the calendar list works', async () => {
+      await withEvent({ uid: 'a' });
+      vi.stubEnv('CALDAV_READ_ONLY', '1');
+      const res = await kit.call('GET', '/api/calendar/calendars');
+      expect(res.status).toBe(200);
+    });
+  });
+
   it('treats an event already gone on the server as deleted', async () => {
     const { eventId, href } = await withEvent({ uid: 'a' });
     kit.dav.events.delete(new URL(href).pathname);
@@ -1038,6 +1136,42 @@ describe('invitations', () => {
     expect(kit.deps.calendar.sent).toHaveLength(0);
     expect(await kit.pg.db.selectFrom('calendar_invite_replies').selectAll().execute()).toEqual([]);
     expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT')).toEqual([]);
+  });
+
+  it('answers an invitation of the calendar with 503 while calendar writes are off', async () => {
+    kit = await createKit();
+    await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'inv.ics', ics(meeting));
+    await kit.call('GET', '/api/calendar/invitations');
+    const seen = kit.deps.calendar.seen.length;
+    vi.stubEnv('CALDAV_READ_ONLY', '1');
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(res.status).toBe(503);
+    expect(await json(res)).toEqual(CALDAV_OFF);
+    expect(kit.deps.calendar.seen).toHaveLength(seen);
+    expect(kit.deps.calendar.sent).toHaveLength(0);
+    const row = await kit.pg.db.selectFrom('calendar_events').select('ical').executeTakeFirstOrThrow();
+    expect(row.ical).not.toContain('PARTSTAT=ACCEPTED');
+  });
+
+  it('a mailed invitation is answered by mail only while calendar writes are off', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await kit.seedCalendar();
+    await mailedInvite(account, meeting);
+    await opened();
+    const seen = kit.deps.calendar.seen.length;
+    vi.stubEnv('CALDAV_READ_ONLY', '1');
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      ok: true,
+      invitesSent: 1,
+      calendarError: 'Calendar writes are turned off on this server (CALDAV_READ_ONLY).',
+    });
+    expect(writesSince(kit, seen)).toEqual([]);
+    expect(await kit.pg.db.selectFrom('calendar_events').selectAll().execute()).toEqual([]);
   });
 
   it('a declined mailed invitation is recorded but not added to a calendar', async () => {

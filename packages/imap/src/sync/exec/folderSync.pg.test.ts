@@ -615,14 +615,14 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     const screenNewMail: FolderSyncOptions['screenNewMail'] = async (ids) => {
       // A rule moved "filed" to Archive with a UID, and "lost" without one (its row is gone until Archive syncs).
       await pool.query(`UPDATE messages SET folder = 'Archive', uid = 70 + uid WHERE id = ANY($1)`, [
-        (await rows(ids, 'filed')).map((r) => r.id),
+        (await bySubject(ids, 'filed')).map((r) => r.id),
       ]);
       await pool.query('DELETE FROM messages WHERE id = ANY($1)', [
-        (await rows(ids, 'lost')).map((r) => r.id),
+        (await bySubject(ids, 'lost')).map((r) => r.id),
       ]);
       return { remaining: [], muted: [], notify: [] };
     };
-    const rows = (ids: string[], subject: string) =>
+    const bySubject = (ids: string[], subject: string) =>
       db.selectFrom('messages').select('id').where('id', 'in', ids).where('subject', '=', subject).execute();
     await syncFolder(deps, accountId, 'INBOX', opts({ screenNewMail }));
     await new Promise((r) => setImmediate(r));

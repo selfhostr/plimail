@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { defineRoutes, ErrorBody } from '../route.ts';
+import { ErrorBody, OkBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/accounts.md';
 
@@ -12,9 +13,6 @@ export const SignatureMovedError = ErrorBody.extend({ code: z.literal('signature
 export const PasswordRequiredForHostError = ErrorBody.extend({
   code: z.literal('password_required_for_host'),
 });
-
-/** `{ ok: true }`, the answer of most mutations. */
-export const AccountsOkBody = z.object({ ok: z.literal(true) });
 
 export const AccountIdParams = z.object({ id: z.uuid() });
 export const AccountAliasParams = z.object({ id: z.uuid(), aliasId: z.uuid() });
@@ -159,7 +157,7 @@ export const AliasBody = z.object({
 export const ReconnectQuery = z.object({ wait: z.string().optional() });
 
 /** Answer of `reconnect` without `wait`. */
-export const ReconnectAccepted = AccountsOkBody;
+export const ReconnectAccepted = OkBody;
 
 /** Answer of `reconnect?wait=1`. `code` falls back to `connection`. */
 export const ReconnectReport = z.discriminatedUnion('connection', [
@@ -199,7 +197,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/order',
     auth: 'session',
     body: ReorderBody,
-    responses: { 200: AccountsOkBody, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody, 500: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountsreorder`,
   },
   {
@@ -233,7 +231,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/:id',
     auth: 'session',
     params: AccountIdParams,
-    responses: { 200: AccountsOkBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountsdelete`,
   },
   {
@@ -287,7 +285,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/:id/aliases/:aliasId',
     auth: 'session',
     params: AccountAliasParams,
-    responses: { 200: AccountsOkBody, 401: ErrorBody, 404: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#accountsdeletealias`,
   },
   {

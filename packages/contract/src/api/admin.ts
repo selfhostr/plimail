@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { defineRoutes, ErrorBody } from '../route.ts';
-import { CodedErrorBody, OkBody } from './auth.ts';
+import { CodedErrorBody, ErrorBody, OkBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/admin.md';
 

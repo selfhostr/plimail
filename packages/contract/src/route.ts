@@ -1,9 +1,10 @@
-import { z } from 'zod';
+import type { z } from 'zod';
+import { ErrorBody } from './common.ts';
+
+// Re-exported so existing imports from `route.ts` keep working; the definition lives in `common.ts`.
+export { ErrorBody };
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-
-/** The error body every route returns on a 4xx or 5xx. */
-export const ErrorBody = z.object({ error: z.string() });
 
 export type RouteContract = {
   /** Stable id, `<group>.<name>`, e.g. `mail.listMessages`. */

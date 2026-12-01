@@ -1,0 +1,23 @@
+export { type AppendResult, appendMessage } from './append.ts';
+export { copyMessages } from './copy.ts';
+export { type DeleteReport, type DeleteTarget, removeMessages } from './delete.ts';
+export { guardedExpunge } from './expunge.ts';
+export {
+  type FlagPushHooks,
+  type FlagPushOp,
+  FlagPushQueue,
+  LOCAL_WINS_WINDOW_MS,
+  serverMayOverwrite,
+} from './flagPush.ts';
+export { setFlags } from './flags.ts';
+export { deleteFolder, emptyFolder, ensureFolder, renameFolder } from './folders.ts';
+export { compareMessageIds, type ExpectedFallback, normalizeMessageId } from './identity.ts';
+export { type MarkAllReadOptions, markAllRead } from './markAllRead.ts';
+export {
+  classifyMoveBySearch,
+  type MoveOutcome,
+  type MoveTarget,
+  moveMessages,
+  pairByContent,
+} from './move.ts';
+export { ActionError, type ActionLogger, type WithClient } from './types.ts';

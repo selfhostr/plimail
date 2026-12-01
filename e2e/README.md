@@ -203,6 +203,7 @@ recorded up to that point.
   Replaying on the lab's standard port 1143 then needs the port aliased, as a number as well as a string:
   add `1143=21143` to `G2_ALIASES`, next to the mailbox alias (`G2_ALIASES=u7=u6,1143=21143`). The
   recording stays true to what was sent: no port is rewritten in the artifact.
+  Then format the recording as the repository does (`pnpm biome format --write e2e/har/recordings`).
   The old backend sometimes answers the first requests after the sign-up with 401 (its session is not
   stored yet): the journey stops there with a message; start a fresh backend and run again.
 - **Reproducibility.** Two recordings made this way hold the same requests and answers, up to what is

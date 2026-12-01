@@ -275,12 +275,7 @@
         "responseBody": {
           "enabled": false,
           "reauth": "password",
-          "expiryChoices": [
-            7,
-            30,
-            90,
-            365
-          ],
+          "expiryChoices": [7, 30, 90, 365],
           "maxTokens": "<redacted>",
           "tokens": "<redacted>"
         },
@@ -373,12 +368,7 @@
         "responseBody": {
           "enabled": false,
           "reauth": "totp",
-          "expiryChoices": [
-            7,
-            30,
-            90,
-            365
-          ],
+          "expiryChoices": [7, 30, 90, 365],
           "maxTokens": "<redacted>",
           "tokens": "<redacted>"
         },
@@ -727,9 +717,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -778,9 +766,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -829,9 +815,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -880,9 +864,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -934,9 +916,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -985,9 +965,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1036,9 +1014,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1087,9 +1063,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1271,9 +1245,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1322,9 +1294,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1373,9 +1343,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1424,9 +1392,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1478,9 +1444,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1529,9 +1493,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1580,9 +1542,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1631,9 +1591,7 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": [
-                    "\\Recent"
-                  ],
+                  "flags": ["\\Recent"],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1911,12 +1869,8 @@
             "id": "<uuid:7>",
             "accountId": "<uuid:2>",
             "fingerprint": "<token>",
-            "emails": [
-              "u6@lab.test"
-            ],
-            "userIds": [
-              "Lab u1 <u6@lab.test>"
-            ],
+            "emails": ["u6@lab.test"],
+            "userIds": ["Lab u1 <u6@lab.test>"],
             "algorithm": 22,
             "keyCreatedAt": "<date>",
             "createdAt": "<date>",
@@ -2133,12 +2087,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:5>",
-            "<uuid:4>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:5>", "<uuid:4>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -2217,16 +2166,12 @@
         "url": "/api/mail/messages/bulk-read",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:3>"],
           "read": true
         },
         "responseBody": {
           "ok": true,
-          "updated": [
-            "<uuid:3>"
-          ]
+          "updated": ["<uuid:3>"]
         },
         "responseType": "application/json"
       },
@@ -2259,12 +2204,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:5>",
-            "<uuid:4>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:5>", "<uuid:4>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -2295,12 +2235,8 @@
               "id": "<uuid:7>",
               "accountId": "<uuid:2>",
               "fingerprint": "<token>",
-              "emails": [
-                "u6@lab.test"
-              ],
-              "userIds": [
-                "Lab u1 <u6@lab.test>"
-              ],
+              "emails": ["u6@lab.test"],
+              "userIds": ["Lab u1 <u6@lab.test>"],
               "algorithm": 22,
               "keyCreatedAt": "<date>",
               "createdAt": "<date>",
@@ -2395,9 +2331,7 @@
         "status": 202,
         "requestBody": {
           "accountId": "<uuid:2>",
-          "to": [
-            "boss@lab.test"
-          ],
+          "to": ["boss@lab.test"],
           "cc": [],
           "bcc": [],
           "subject": "Re: Lab report question",
@@ -2422,9 +2356,7 @@
         "url": "/api/pgp/lookup",
         "status": 200,
         "requestBody": {
-          "emails": [
-            "boss@lab.test"
-          ]
+          "emails": ["boss@lab.test"]
         },
         "responseBody": {
           "results": {
@@ -2473,9 +2405,7 @@
         "status": 202,
         "requestBody": {
           "accountId": "<uuid:2>",
-          "to": [
-            "boss@lab.test"
-          ],
+          "to": ["boss@lab.test"],
           "cc": [],
           "bcc": [],
           "subject": "Re: Lab report question",
@@ -2725,16 +2655,12 @@
         "url": "/api/mail/messages/bulk-read",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:4>"
-          ],
+          "ids": ["<uuid:4>"],
           "read": true
         },
         "responseBody": {
           "ok": true,
-          "updated": [
-            "<uuid:4>"
-          ]
+          "updated": ["<uuid:4>"]
         },
         "responseType": "application/json"
       },
@@ -2992,11 +2918,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:5>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:5>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -3114,11 +3036,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:5>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:5>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -3312,12 +3230,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:5>",
-            "<uuid:4>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:5>", "<uuid:4>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -3399,16 +3312,12 @@
         "url": "/api/mail/messages/bulk-move",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:4>"
-          ],
+          "ids": ["<uuid:4>"],
           "folder": "Archive"
         },
         "responseBody": {
           "ok": true,
-          "moved": [
-            "<uuid:4>"
-          ]
+          "moved": ["<uuid:4>"]
         },
         "responseType": "application/json"
       },
@@ -3576,12 +3485,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:5>",
-            "<uuid:4>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:5>", "<uuid:4>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -3604,11 +3508,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:5>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:5>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -3656,16 +3556,12 @@
         "url": "/api/mail/messages/bulk-read",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:5>"
-          ],
+          "ids": ["<uuid:5>"],
           "read": true
         },
         "responseBody": {
           "ok": true,
-          "updated": [
-            "<uuid:5>"
-          ]
+          "updated": ["<uuid:5>"]
         },
         "responseType": "application/json"
       },
@@ -3717,10 +3613,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -3966,10 +3859,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>",
-            "<uuid:3>"
-          ],
+          "ids": ["<uuid:6>", "<uuid:3>"],
           "threaded": false
         },
         "responseBody": {
@@ -4035,9 +3925,7 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": [
-            "<uuid:6>"
-          ],
+          "ids": ["<uuid:6>"],
           "threaded": false
         },
         "responseBody": {

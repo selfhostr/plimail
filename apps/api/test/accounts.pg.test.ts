@@ -258,7 +258,7 @@ describe.skipIf(!url)('postgres', () => {
       const accounts = testAccountsDeps();
       deps.users = new PgUserDirectory(db, log) as never;
       Object.assign(deps, {
-        accounts: { ...accounts, store: pg, policy: new ConnectionPolicy(() => pg.connectionSettings()) },
+        mailAccounts: { ...accounts, store: pg, policy: new ConnectionPolicy(() => pg.connectionSettings()) },
       });
       const { app } = createTestApp(deps);
       const cookie = await loginCookie(deps, { userId: user });

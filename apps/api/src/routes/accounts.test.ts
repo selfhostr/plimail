@@ -68,7 +68,7 @@ describe('accounts', () => {
     expect(first).not.toHaveProperty('auth_pass');
     expect(first).not.toHaveProperty('smtp_auth_pass');
 
-    const stored = deps.accounts.store.accounts.get(second.id);
+    const stored = deps.mailAccounts.store.accounts.get(second.id);
     expect(stored?.auth_pass).toMatch(/^enc:v1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
     expect(decrypt(stored?.auth_pass, TEST_ENCRYPTION_KEY)).toBe('secret');
     expect(decrypt(stored?.smtp_auth_pass, TEST_ENCRYPTION_KEY)).toBe('smtp-secret');
@@ -100,11 +100,11 @@ describe('accounts', () => {
 
   it('refuses an account when the encryption key is invalid: no clear text fallback', async () => {
     const { deps, call } = await setup();
-    deps.accounts.encryptionKey = 'nope';
+    deps.mailAccounts.encryptionKey = 'nope';
     const r = await call('POST', '/api/accounts', { name: 'A', email_address: 'a@b.co', auth_pass: 'x' });
     expect(r.status).toBe(500);
     expect(r.json).toEqual({ error: 'Failed to add account' });
-    expect(deps.accounts.store.accounts.size).toBe(0);
+    expect(deps.mailAccounts.store.accounts.size).toBe(0);
   });
 
   it('validates the create body with the old messages', async () => {
@@ -140,17 +140,17 @@ describe('accounts', () => {
     expect(await err({ smtp_host: 'smtp.example.org', smtp_port: 25 })).toBe(
       'SMTP: Port 25 is not allowed. Allowed: 465, 587',
     );
-    deps.accounts.resolveHost = async () => ['192.168.1.2'];
+    deps.mailAccounts.resolveHost = async () => ['192.168.1.2'];
     expect(await err({ imap_host: 'sneaky.example.org' })).toBe(
       'IMAP: Host resolves to a private or reserved IP address',
     );
 
-    deps.accounts.store.settings = {
+    deps.mailAccounts.store.settings = {
       allowPrivateHosts: true,
       allowInsecureTls: false,
       allowNonstandardPorts: true,
     };
-    deps.accounts.policy.invalidate();
+    deps.mailAccounts.policy.invalidate();
     const ok = await call('POST', '/api/accounts', {
       name: 'Lab',
       email_address: 'u5@lab.test',
@@ -166,7 +166,7 @@ describe('accounts', () => {
     const a = await add({ signature: '<p>Hi <script>alert(1)</script><b>there</b></p>' });
     expect(a.signature_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(a.signature).not.toContain('script');
-    expect(deps.accounts.store.library[0]).toMatchObject({
+    expect(deps.mailAccounts.store.library[0]).toMatchObject({
       name: 'Work (me@example.org)',
       id: a.signature_id,
     });
@@ -174,7 +174,7 @@ describe('accounts', () => {
 
   it('keeps the account when the library refuses the signature', async () => {
     const { deps, add } = await setup();
-    deps.accounts.store.adoptSignature = async () => {
+    deps.mailAccounts.store.adoptSignature = async () => {
       throw new Error('full');
     };
     const a = await add({ signature: '<p>Hi</p>' });
@@ -234,7 +234,7 @@ describe('accounts', () => {
         sort_order: 0,
       });
       expect(r.json).not.toHaveProperty('bogus');
-      expect(decrypt(deps.accounts.store.accounts.get(a.id)?.auth_pass, TEST_ENCRYPTION_KEY)).toBe(
+      expect(decrypt(deps.mailAccounts.store.accounts.get(a.id)?.auth_pass, TEST_ENCRYPTION_KEY)).toBe(
         'new-secret',
       );
     });
@@ -297,7 +297,7 @@ describe('accounts', () => {
     it('drops the server and password fields of an OAuth account', async () => {
       const { deps, call, add } = await setup();
       const a = await add();
-      const row = deps.accounts.store.accounts.get(a.id)!;
+      const row = deps.mailAccounts.store.accounts.get(a.id)!;
       row.oauth_provider = 'google';
       const r = await call('PUT', `/api/accounts/${a.id}`, {
         imap_host: 'evil.example',
@@ -345,8 +345,8 @@ describe('accounts', () => {
     expect(r.json).toEqual({ ok: true });
     await tick();
     expect(deps.engine.calls).toEqual([{ method: 'stop', args: [a.id] }]);
-    expect(deps.accounts.store.accounts.size).toBe(0);
-    expect(deps.accounts.store.aliases.size).toBe(0);
+    expect(deps.mailAccounts.store.accounts.size).toBe(0);
+    expect(deps.mailAccounts.store.aliases.size).toBe(0);
     expect((await call('DELETE', `/api/accounts/${a.id}`)).status).toBe(404);
   });
 
@@ -401,7 +401,7 @@ describe('accounts', () => {
       const { deps, call, add, tick } = await setup();
       const a = await add();
       await tick();
-      await deps.accounts.store.setSyncError(a.id, 'old failure', 'connection');
+      await deps.mailAccounts.store.setSyncError(a.id, 'old failure', 'connection');
       deps.engine.start = async () => {
         throw new Error('Command failed: AUTHENTICATIONFAILED');
       };
@@ -425,7 +425,7 @@ describe('accounts', () => {
         connection: 'connecting',
       });
       deps.engine.start = () => new Promise(() => {}); // hangs: the wait runs out
-      deps.accounts.reconnect = { waitMs: 30, pollMs: 5 };
+      deps.mailAccounts.reconnect = { waitMs: 30, pollMs: 5 };
       expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
         ok: true,
         connection: 'connecting',
@@ -502,7 +502,7 @@ describe('accounts', () => {
     it('syncs every selectable folder once and reports alreadyRunning', async () => {
       const { deps, call, add } = await setup();
       const a = await add();
-      deps.accounts.store.folders.set(a.id, ['INBOX', 'Sent']);
+      deps.mailAccounts.store.folders.set(a.id, ['INBOX', 'Sent']);
       let release: () => void = () => {};
       deps.engine.syncFolder = (_id, _f) => new Promise<void>((r) => (release = r));
       expect((await call('POST', `/api/accounts/${a.id}/reindex`)).json).toEqual({
@@ -538,8 +538,8 @@ describe('accounts', () => {
     it('answers from an injected autoconfig document, no network', async () => {
       const { deps, call } = await setup();
       const urls: string[] = [];
-      deps.accounts.discoveryDns = dns();
-      deps.accounts.fetchText = async (url) => {
+      deps.mailAccounts.discoveryDns = dns();
+      deps.mailAccounts.fetchText = async (url) => {
         urls.push(url);
         return url.startsWith('https://autoconfig.example.org/')
           ? `<clientConfig><emailProvider id="x">
@@ -576,8 +576,8 @@ describe('accounts', () => {
 
     it('falls back to a guess, and to Google by MX', async () => {
       const { deps, call } = await setup();
-      deps.accounts.fetchText = async () => null;
-      deps.accounts.discoveryDns = dns({
+      deps.mailAccounts.fetchText = async () => null;
+      deps.mailAccounts.discoveryDns = dns({
         resolve4: async (h) => (h === 'mail.example.net' ? ['203.0.113.9'] : []),
       });
       const guessed = await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' });
@@ -588,7 +588,7 @@ describe('accounts', () => {
         username: 'a@example.net',
         smtpUsername: null,
       });
-      deps.accounts.discoveryDns = dns({
+      deps.mailAccounts.discoveryDns = dns({
         resolveMx: async () => [{ exchange: 'aspmx.l.google.com', priority: 1 }],
       });
       const google = await call('POST', '/api/accounts/autodiscover', { email: 'a@corp.example' });
@@ -602,8 +602,8 @@ describe('accounts', () => {
 
     it('drops servers the instance could not use', async () => {
       const { deps, call } = await setup();
-      deps.accounts.discoveryDns = dns();
-      deps.accounts.fetchText = async (url) =>
+      deps.mailAccounts.discoveryDns = dns();
+      deps.mailAccounts.fetchText = async (url) =>
         url.includes('autoconfig.thunderbird.net')
           ? `<clientConfig><emailProvider id="x">
               <incomingServer type="imap"><hostname>127.0.0.1</hostname><port>993</port><socketType>SSL</socketType></incomingServer>
@@ -645,8 +645,8 @@ describe('accounts', () => {
 
     it('limits to 20 lookups a minute per user with Retry-After', async () => {
       const { deps, call, other } = await setup();
-      deps.accounts.discoveryDns = dns();
-      deps.accounts.fetchText = async () => null;
+      deps.mailAccounts.discoveryDns = dns();
+      deps.mailAccounts.fetchText = async () => null;
       for (let i = 0; i < 20; i++)
         expect((await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' })).status).toBe(
           200,
@@ -662,7 +662,7 @@ describe('accounts', () => {
 
     it('answers 502 when the lookup itself breaks', async () => {
       const { deps, call } = await setup();
-      deps.accounts.policy.get = async () => {
+      deps.mailAccounts.policy.get = async () => {
         throw new Error('db down');
       };
       const r = await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' });
@@ -683,7 +683,7 @@ describe('password storage compatibility', () => {
     const { deps, call, add } = await setup();
     const a = await add({ auth_pass: 'Pässw0rd!old' });
     void call;
-    const [, , iv, tag, ct] = (deps.accounts.store.accounts.get(a.id)?.auth_pass ?? '').split(
+    const [, , iv, tag, ct] = (deps.mailAccounts.store.accounts.get(a.id)?.auth_pass ?? '').split(
       ':',
     ) as string[];
     expect([iv?.length, tag?.length]).toEqual([24, 32]);

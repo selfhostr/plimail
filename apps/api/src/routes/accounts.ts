@@ -112,8 +112,8 @@ const badId = (c: Context<AppEnv>, _part: InputPart, error: z.ZodError) =>
 
 export const registerAccountRoutes: RouteModule = (api) => {
   const { deps } = api;
-  const { store, policy } = deps.accounts;
-  const acc = deps.accounts;
+  const { store, policy } = deps.mailAccounts;
+  const acc = deps.mailAccounts;
   const log = deps.log;
   const engine = deps.engine;
   const serialized = createKeyedSerializer();

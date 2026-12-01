@@ -6,7 +6,11 @@ import { MemoryAccountStore } from './accounts/memoryStore.ts';
 import { type CreateAppOptions, createApp } from './app.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
+import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
 import { MemorySessionStore, SESSION_IDLE_MS, type SessionData, signSessionId } from './session.ts';
+import { sanitizeSignatureHtml } from './signatureHtml.ts';
+import { MemorySignatureStore } from './signatureStore.ts';
+import { createSystemInfo } from './systemInfo.ts';
 import { WsHub } from './ws/hub.ts';
 
 export const TEST_SECRET = 'test-secret-that-is-at-least-32-characters';
@@ -30,7 +34,12 @@ export type TestDeps = AppDeps & {
   sessions: MemorySessionStore;
   users: MemoryUserDirectory;
   engine: FakeMailEngine;
-  accounts: AccountsDeps & { store: MemoryAccountStore };
+  mailAccounts: AccountsDeps & { store: MemoryAccountStore };
+  signatures: MemorySignatureStore;
+  pgp: MemoryPgpDirectory;
+  passwords: MemoryPasswordVerifier;
+  /** Ids the health check watches. */
+  accounts: { ids: string[]; listEnabledIds(): Promise<string[]> };
 };
 
 export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
@@ -60,13 +69,23 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
     bus: new EventBus(),
     hub,
     engine: new FakeMailEngine(),
-    accounts: testAccountsDeps(),
+    mailAccounts: testAccountsDeps(),
+    signatures: new MemorySignatureStore(sanitizeSignatureHtml),
+    pgp: new MemoryPgpDirectory(),
+    passwords: new MemoryPasswordVerifier(),
+    accounts: {
+      ids: [] as string[],
+      async listEnabledIds() {
+        return this.ids;
+      },
+    },
+    system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),
   };
 }
 
 /**
  * Accounts on a Map store. DNS and HTTP refuse to run: a test that reaches the network fails, it must
- * inject what it needs (`deps.accounts.discoveryDns`, `.fetchText`, `.resolveHost`).
+ * inject what it needs (`deps.mailAccounts.discoveryDns`, `.fetchText`, `.resolveHost`).
  */
 export function testAccountsDeps(): AccountsDeps & { store: MemoryAccountStore } {
   const store = new MemoryAccountStore();
@@ -105,3 +124,7 @@ export async function loginCookie(
   await deps.sessions.set(id, data, new Date(Date.now() + SESSION_IDLE_MS));
   return `connect.sid=${encodeURIComponent(signSessionId(id, deps.config.sessionSecret))}`;
 }
+
+/** A JSON answer read loosely: the route tests assert on the fields they care about. */
+// biome-ignore lint/suspicious/noExplicitAny: test helper
+export const jsonOf = (res: Response): Promise<any> => res.json();

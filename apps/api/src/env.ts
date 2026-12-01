@@ -3,6 +3,7 @@ import type { MailEngine } from '@plimail/contract';
 import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
 import type { AuthServices } from './auth/services.ts';
+import type { CalendarServices } from './calendar/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { SendServices } from './send/sending.ts';
 import type { Session, SessionStore } from './session.ts';
@@ -56,6 +57,8 @@ export type AppDeps = {
   bus: EventBus;
   hub: WsHub;
   engine: MailEngine;
+  /** What the calendar and contacts routes reach outside the database (CalDAV, SMTP, IMAP, Gravatar). */
+  calendar: CalendarServices;
   mailAccounts: AccountsDeps;
   signatures: SignatureStore;
   pgp: PgpDirectory;

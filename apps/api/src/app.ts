@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { mountDav } from './dav/index.ts';
 import type { AppDeps, AppEnv } from './env.ts';
 import {
   bodyLimits,
@@ -51,6 +52,8 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
 
   const api = createApi(app, deps, opts);
   for (const register of opts.routes ?? routeModules) register(api);
+  // CardDAV speaks WebDAV (its own methods, XML, Basic auth), so it sits beside /api, not in it.
+  mountDav(app, { now: opts.now });
 
   if (opts.staticDir !== false) mountStatic(app, opts.staticDir);
   app.notFound(notFound);

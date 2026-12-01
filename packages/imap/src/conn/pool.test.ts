@@ -21,6 +21,7 @@ function pool(over: Partial<PoolDeps> = {}, plan: ConnectBehaviour[] = []) {
     acquireTimeoutMs: 35_000,
     refreshTimeoutMs: 10_000,
     stallTimeoutMs: 45_000,
+    idleTtlMs: 240_000,
     ...over,
   });
   return { p, created: f.created, growErrors, block: (until: number) => (blockedUntil = until) };
@@ -42,6 +43,37 @@ function hold(p: AccountPool, opts = {}) {
 describe('AccountPool', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it('closes an unused session cleanly after the idle TTL, and opens a new one after', async () => {
+    const { p, created } = pool({ idleTtlMs: 240_000 });
+    await p.lease(async () => {});
+    const first = created[0];
+    expect(p.stats().idle).toBe(1);
+    await vi.advanceTimersByTimeAsync(239_000);
+    expect(p.stats().size).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(p.stats().size).toBe(0);
+    expect(first?.logoutCalls).toBe(1);
+    // the fake never answers LOGOUT: the socket is cut after the grace period
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(first?.closeCalls).toBeGreaterThan(0);
+    await p.lease(async () => {});
+    expect(created).toHaveLength(2);
+  });
+
+  it('does not expire a session that is in use or was reused', async () => {
+    const { p, created } = pool({ idleTtlMs: 1_000 });
+    await p.lease(async () => {});
+    await vi.advanceTimersByTimeAsync(900);
+    const h = hold(p);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(p.stats().size).toBe(1);
+    expect(created[0]?.logoutCalls).toBe(0);
+    h.release();
+    await h.lease;
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(p.stats().size).toBe(0);
+  });
 
   it('grows up to the cap and reuses idle sessions', async () => {
     const { p, created } = pool();

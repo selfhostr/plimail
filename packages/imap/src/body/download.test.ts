@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { downloadBody, INLINE_IMAGE_REPEAT_BUDGET } from './download.ts';
+import { fakeBodyClient } from './fakeBodyClient.testkit.ts';
+import type { StructNode } from './structure.ts';
+
+const PNG = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(40, 1)]);
+
+const related = (html: string, imgs: StructNode[] = []): StructNode => ({
+  type: 'multipart/mixed',
+  childNodes: [
+    {
+      type: 'multipart/related',
+      part: '1',
+      childNodes: [
+        { part: '1.1', type: 'text/html', parameters: { charset: 'utf-8' }, size: html.length },
+        ...imgs,
+      ],
+    },
+    {
+      part: '2',
+      type: 'application/pdf',
+      size: 5_000_000,
+      disposition: 'attachment',
+      dispositionParameters: { filename: 'a‮txt.pdf' },
+      encoding: 'base64',
+    },
+  ],
+});
+const img = (part: string, id: string, size = PNG.length): StructNode => ({
+  part,
+  type: 'image/png',
+  id: `<${id}>`,
+  size,
+  encoding: 'base64',
+  disposition: 'inline',
+});
+
+describe('downloadBody', () => {
+  it('embeds a referenced cid image as a data: URI and never downloads the attachment', async () => {
+    const html = '<p>hi</p><img src="cid:logo@x">';
+    const { client, calls } = fakeBodyClient(related(html, [img('1.2', 'logo@x')]), {
+      '1.1': Buffer.from(html),
+      '1.2': PNG,
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.html).toContain(`src="data:image/png;base64,${PNG.toString('base64')}"`);
+    expect(body?.html).not.toContain('cid:');
+    expect(body?.cidsComplete).toBe(true);
+    expect(calls).not.toContain('download 2');
+    expect(body?.attachments).toEqual([
+      {
+        part: '2',
+        filename: 'atxt.pdf',
+        type: 'application/pdf',
+        encoding: 'base64',
+        size: 5_000_000,
+        disposition: 'attachment',
+      },
+    ]);
+  });
+
+  it('lists an image the HTML does not reference as an attachment, without downloading it', async () => {
+    const { client, calls } = fakeBodyClient(related('<p>x</p>', [img('1.2', 'unused')]), {
+      '1.1': Buffer.from('<p>x</p>'),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.attachments.map((a) => a.part)).toEqual(['1.2', '2']);
+    expect(calls).not.toContain('download 1.2');
+  });
+
+  it('lists a referenced "image" whose bytes are text as an attachment and leaves no data: URI', async () => {
+    const html = '<img src="cid:a">';
+    const { client } = fakeBodyClient(related(html, [img('1.2', 'a')]), {
+      '1.1': Buffer.from(html),
+      '1.2': Buffer.from('<html>not an image</html>'),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.html).not.toContain('data:');
+    expect(body?.attachments.map((a) => a.part)).toContain('1.2');
+  });
+
+  it('reports cidsComplete=false when an image part came back empty', async () => {
+    const html = '<img src="cid:a">';
+    const { client } = fakeBodyClient(related(html, [img('1.2', 'a')]), { '1.1': Buffer.from(html) });
+    const body = await downloadBody(client, 1);
+    expect(body?.cidsComplete).toBe(false);
+    expect(body?.html).toContain('cid:a');
+  });
+
+  it('embeds the first reference always, later repeats only within the budget', async () => {
+    const big = Buffer.concat([PNG, Buffer.alloc(Math.floor(INLINE_IMAGE_REPEAT_BUDGET * 0.4))]);
+    const html = '<img src="cid:a"><img src="cid:a"><img src="cid:a"><img src="cid:a">';
+    const { client } = fakeBodyClient(related(html, [img('1.2', 'a', big.length)]), {
+      '1.1': Buffer.from(html),
+      '1.2': big,
+    });
+    const out = (await downloadBody(client, 1))?.html ?? '';
+    const embedded = out.split('data:image/png').length - 1;
+    const left = out.split('cid:a').length - 1;
+    expect(embedded).toBeGreaterThanOrEqual(2);
+    expect(left).toBeGreaterThan(0);
+    expect(embedded + left).toBe(4);
+  });
+
+  it('keeps a plain and an HTML part as alternatives instead of joining them', async () => {
+    const structure: StructNode = {
+      type: 'multipart/alternative',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 5 },
+        { part: '2', type: 'text/html', size: 12 },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, {
+      '1': Buffer.from('plain'),
+      '2': Buffer.from('<p>html é</p>'),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.text?.trim()).toBe('plain');
+    expect(body?.html?.trim()).toBe('<p>html é</p>');
+  });
+
+  it('returns null for a message that is gone', async () => {
+    const { client } = fakeBodyClient({ type: 'text/plain' }, {});
+    (client as unknown as { fetchOne: () => Promise<false> }).fetchOne = async () => false;
+    expect(await downloadBody(client, 9)).toBeNull();
+  });
+});

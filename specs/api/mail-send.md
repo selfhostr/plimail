@@ -296,6 +296,11 @@ when, and keeps the (rule, message) ledger in `inbox_rule_forwards`; this side i
   already carries the mailbox's token returns `'loop'` and sends nothing. A forward carries the newest nine
   received well-formed tokens and its own (at most 10), so tokens a sender adds cannot stop a forward and a
   loop through up to ten mailboxes is caught.
+- **Machine mail and cap**: a forward carries `Auto-Submitted: auto-forwarded` (RFC 3834). A message that
+  has `Auto-Submitted` other than `no`, or `Precedence: bulk`, `list` or `junk`, is not forwarded: `'loop'`,
+  nothing sent. Each rule sends at most 30 forwards per hour (sliding window, in memory, per process: a
+  restart resets it); past that the answer is `'loop'` (the engine's only "do not retry" result) and a
+  warning is logged. A forward that fails does not use a slot.
 - **Transport**: the account's SMTP connector (admin policy, retry, failover, `guard.ts`); a refused
   recipient at RCPT throws. Logs carry the rule and message ids only, never the recipient or error text.
 

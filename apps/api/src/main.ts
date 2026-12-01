@@ -2,6 +2,8 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
+import { createAccountsDeps } from './accounts/deps.ts';
+import { PgAccountStore } from './accounts/pgStore.ts';
 import { createApp } from './app.ts';
 import { apiConfigFromEnv } from './config.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
@@ -39,6 +41,11 @@ const app = createApp({
   bus,
   hub,
   engine: new FakeMailEngine(),
+  accounts: createAccountsDeps({
+    store: new PgAccountStore(db),
+    encryptionKey: config.encryptionKey,
+    allowAnyPort: process.env.ALLOW_PRIVATE_IMAP_HOSTS === 'true',
+  }),
 });
 
 const server = serve({ fetch: app.fetch, port: config.port }, () =>

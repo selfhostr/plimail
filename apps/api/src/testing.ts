@@ -1,6 +1,8 @@
 // Test wiring shared by every domain's route tests: an app on in-memory stores and the fake engine.
 import { createLogger, EventBus } from '@plimail/core';
 import type { Hono } from 'hono';
+import { type AccountsDeps, createAccountsDeps } from './accounts/deps.ts';
+import { MemoryAccountStore } from './accounts/memoryStore.ts';
 import { type CreateAppOptions, createApp } from './app.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
@@ -8,6 +10,7 @@ import { MemorySessionStore, SESSION_IDLE_MS, type SessionData, signSessionId } 
 import { WsHub } from './ws/hub.ts';
 
 export const TEST_SECRET = 'test-secret-that-is-at-least-32-characters';
+export const TEST_ENCRYPTION_KEY = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
 
 export class MemoryUserDirectory implements UserDirectory {
   readonly users = new Map<string, UserRecord>();
@@ -27,6 +30,7 @@ export type TestDeps = AppDeps & {
   sessions: MemorySessionStore;
   users: MemoryUserDirectory;
   engine: FakeMailEngine;
+  accounts: AccountsDeps & { store: MemoryAccountStore };
 };
 
 export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
@@ -56,6 +60,32 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
     bus: new EventBus(),
     hub,
     engine: new FakeMailEngine(),
+    accounts: testAccountsDeps(),
+  };
+}
+
+/**
+ * Accounts on a Map store. DNS and HTTP refuse to run: a test that reaches the network fails, it must
+ * inject what it needs (`deps.accounts.discoveryDns`, `.fetchText`, `.resolveHost`).
+ */
+export function testAccountsDeps(): AccountsDeps & { store: MemoryAccountStore } {
+  const store = new MemoryAccountStore();
+  const refuse = async (): Promise<never> => {
+    throw new Error('network access in a test: inject a fake');
+  };
+  return {
+    ...createAccountsDeps({ store, encryptionKey: TEST_ENCRYPTION_KEY }),
+    store,
+    resolveHost: async () => [],
+    discoveryDns: {
+      resolveSrv: refuse,
+      resolveMx: refuse,
+      resolveTxt: refuse,
+      resolve4: refuse,
+      resolve6: refuse,
+    },
+    fetchText: refuse,
+    reconnect: { waitMs: 500, pollMs: 5 },
   };
 }
 

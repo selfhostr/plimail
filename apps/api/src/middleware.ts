@@ -1,0 +1,120 @@
+// The request chain of specs/api/auth.md#request-chain: CORS, security headers, session, body size,
+// CSRF header, screen lock; plus the JSON error and 404 answers.
+
+import type { Logger } from '@plimail/core';
+import type { Context, ErrorHandler, MiddlewareHandler, NotFoundHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
+import type { AppEnv } from './env.ts';
+
+export const MB = 1024 * 1024;
+
+/** True when the browser reached us over HTTPS, as the proxy says (Express `req.secure` with trust proxy). */
+export function requestIsSecure(c: Context, trustProxy: boolean): boolean {
+  if (trustProxy) {
+    const fwd = c.req.header('x-forwarded-proto');
+    if (fwd) return fwd.split(',')[0]?.trim().toLowerCase() === 'https';
+  }
+  return new URL(c.req.url).protocol === 'https:';
+}
+
+export function corsMiddleware(origin: string): MiddlewareHandler<AppEnv> {
+  const handler = cors({ origin, credentials: true });
+  // Not for /carddav, whose own OPTIONS answer tells contact apps what it serves.
+  return (c, next) => (/^\/carddav(?:\/|$)/.test(c.req.path) ? next() : handler(c, next));
+}
+
+function contentSecurityPolicy(secure: boolean): string {
+  return `${[
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data: https:",
+    "img-src 'self' data: https: blob:",
+    `connect-src 'self' wss:${secure ? '' : ' ws:'}`,
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join('; ')};`;
+}
+
+/** On every response. A route that sets its own Content-Security-Policy keeps it. */
+export function securityHeaders(trustProxy: boolean): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    await next();
+    const secure = requestIsSecure(c, trustProxy);
+    const headers: Array<[string, string]> = [
+      ['X-Content-Type-Options', 'nosniff'],
+      ['X-Frame-Options', 'DENY'],
+      ['Referrer-Policy', 'same-origin'],
+      ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()'],
+      ['Content-Security-Policy', contentSecurityPolicy(secure)],
+    ];
+    // Only behind a proxy that says HTTPS: over plain HTTP it would lock a LAN install out.
+    const viaProxy = trustProxy && secure && new URL(c.req.url).protocol !== 'https:';
+    if (viaProxy) headers.push(['Strict-Transport-Security', 'max-age=63072000']);
+    for (const [k, v] of headers) if (!c.res.headers.has(k)) c.res.headers.set(k, v);
+  };
+}
+
+export const TOO_LARGE = 'Request too large. Total attachment size must not exceed 25 MB.';
+
+/** Paths whose JSON may carry attachments (25 MB once decoded, about 34 MB of base64). */
+const LARGE_BODY = /^\/api\/mail\/(?:send|draft|scheduled)(?:\/|$)/;
+export const LARGE_BODY_BYTES = 35 * MB;
+export const DEFAULT_BODY_BYTES = 1 * MB;
+
+/**
+ * 1 MB everywhere, 35 MB on send, draft and scheduled. Those three answer 401 to a signed-out
+ * request before reading its body, so nobody can make the server buffer 35 MB without signing in.
+ */
+export function bodyLimits(): MiddlewareHandler<AppEnv> {
+  const onError = (c: Context) => c.json({ error: TOO_LARGE }, 413);
+  const small = bodyLimit({ maxSize: DEFAULT_BODY_BYTES, onError });
+  const large = bodyLimit({ maxSize: LARGE_BODY_BYTES, onError });
+  return async (c, next) => {
+    if (!c.req.path.startsWith('/api/')) return next();
+    if (LARGE_BODY.test(c.req.path)) {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return large(c, next);
+    }
+    return small(c, next);
+  };
+}
+
+const CSRF_SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. */
+export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
+  return c.json({ error: 'Missing required X-Requested-With header' }, 403);
+};
+
+/** What a locked session may still reach: the lock screen, unlock, sign out. Compared without the query. */
+export const LOCK_ALLOWED = new Set([
+  '/api/auth/unlock',
+  '/api/auth/logout',
+  '/api/auth/me',
+  '/api/health',
+  '/api/version',
+]);
+
+export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.get('session').data.locked && !LOCK_ALLOWED.has(c.req.path)) {
+    return c.json({ error: 'Locked', locked: true }, 423);
+  }
+  return next();
+};
+
+export const notFound: NotFoundHandler<AppEnv> = (c) => c.json({ error: 'Not found' }, 404);
+
+export function errorHandler(log: Logger): ErrorHandler<AppEnv> {
+  return (err, c) => {
+    if (err instanceof HTTPException && err.status < 500) {
+      return c.json({ error: err.message || 'Bad request' }, err.status);
+    }
+    log.error({ err, method: c.req.method, path: c.req.path }, 'unhandled route error');
+    return c.json({ error: 'Internal server error' }, 500);
+  };
+}

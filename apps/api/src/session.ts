@@ -1,0 +1,238 @@
+// Cookie sessions as the old backend's express-session set them (specs/api/auth.md#session):
+// cookie `connect.sid` = `s:<id>.<HMAC-SHA256(id) base64 without padding>`, URL-encoded, 7 days rolling,
+// no cookie until something is written to the session. Storage is behind SessionStore; the Postgres
+// store is issue #15, MemorySessionStore serves the tests.
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Context, MiddlewareHandler } from 'hono';
+
+export const SESSION_COOKIE = 'connect.sid';
+export const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** What a session may hold. Field names are the old backend's, see the table in specs/api/auth.md#session-data. */
+export type SessionData = {
+  userId?: string;
+  username?: string;
+  isAdmin?: boolean;
+  locked?: boolean;
+  pendingUserId?: string;
+  [key: string]: unknown;
+};
+
+export type StoredSession = { data: SessionData; expiresAt: Date };
+
+/** Session persistence. `get` returns null for an unknown or expired id. */
+export interface SessionStore {
+  get(id: string): Promise<StoredSession | null>;
+  /** Creates or replaces the session. `data.userId` is what `destroyUser` matches on. */
+  set(id: string, data: SessionData, expiresAt: Date): Promise<void>;
+  /** Moves the expiry of an unchanged session (rolling cookie). */
+  touch(id: string, expiresAt: Date): Promise<void>;
+  destroy(id: string): Promise<void>;
+  /** Ends every session of a user except `exceptId`; returns the ids it removed, to close their sockets. */
+  destroyUser(userId: string, exceptId?: string): Promise<string[]>;
+}
+
+export class MemorySessionStore implements SessionStore {
+  readonly sessions = new Map<string, StoredSession>();
+  private readonly now: () => number;
+
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  async get(id: string): Promise<StoredSession | null> {
+    const s = this.sessions.get(id);
+    if (!s) return null;
+    if (s.expiresAt.getTime() <= this.now()) {
+      this.sessions.delete(id);
+      return null;
+    }
+    return { data: structuredClone(s.data), expiresAt: s.expiresAt };
+  }
+
+  async set(id: string, data: SessionData, expiresAt: Date): Promise<void> {
+    this.sessions.set(id, { data: structuredClone(data), expiresAt });
+  }
+
+  async touch(id: string, expiresAt: Date): Promise<void> {
+    const s = this.sessions.get(id);
+    if (s) s.expiresAt = expiresAt;
+  }
+
+  async destroy(id: string): Promise<void> {
+    this.sessions.delete(id);
+  }
+
+  async destroyUser(userId: string, exceptId?: string): Promise<string[]> {
+    const removed: string[] = [];
+    for (const [id, s] of this.sessions) {
+      if (s.data.userId === userId && id !== exceptId) {
+        this.sessions.delete(id);
+        removed.push(id);
+      }
+    }
+    return removed;
+  }
+}
+
+// ── Cookie value ────────────────────────────────────────────────────────────
+
+function sign(id: string, secret: string): string {
+  return createHmac('sha256', secret).update(id).digest('base64').replace(/=+$/, '');
+}
+
+/** The cookie value before URL encoding: `s:<id>.<signature>`. */
+export function signSessionId(id: string, secret: string): string {
+  return `s:${id}.${sign(id, secret)}`;
+}
+
+/** Returns the session id of a raw (URL-decoded) cookie value, or null when it is unsigned or forged. */
+export function unsignSessionId(value: string, secret: string): string | null {
+  if (!value.startsWith('s:')) return null;
+  const dot = value.lastIndexOf('.');
+  if (dot < 3) return null;
+  const id = value.slice(2, dot);
+  const given = Buffer.from(value.slice(dot + 1));
+  const expected = Buffer.from(sign(id, secret));
+  return given.length === expected.length && timingSafeEqual(given, expected) ? id : null;
+}
+
+/** Reads one cookie from a `Cookie` header. The first occurrence wins, as in the `cookie` package. */
+export function readCookie(header: string | null | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0 || part.slice(0, eq).trim() !== name) continue;
+    let v = part.slice(eq + 1).trim();
+    if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
+    try {
+      return decodeURIComponent(v);
+    } catch {
+      return v;
+    }
+  }
+  return null;
+}
+
+/** Session id carried by a `Cookie` header, verified against the secret. */
+export function sessionIdFromCookieHeader(header: string | null | undefined, secret: string): string | null {
+  const raw = readCookie(header, SESSION_COOKIE);
+  return raw === null ? null : unsignSessionId(raw, secret);
+}
+
+function newSessionId(): string {
+  return randomBytes(24).toString('base64url');
+}
+
+// ── Per-request session ─────────────────────────────────────────────────────
+
+/** The session of one request. Routes read and write `data`; the middleware saves it after the handler. */
+export class Session {
+  /** Null until the session is first saved. */
+  id: string | null;
+  data: SessionData;
+  /** Ids to delete from the store when the request ends (regenerate, destroy). */
+  readonly dropped: string[] = [];
+  destroyed = false;
+  private readonly loaded: string;
+  private readonly existed: boolean;
+
+  constructor(id: string | null, data: SessionData) {
+    this.id = id;
+    this.data = data;
+    this.existed = id !== null;
+    this.loaded = JSON.stringify(data);
+  }
+
+  get userId(): string | undefined {
+    return this.data.userId;
+  }
+
+  /** New id and empty data, as express-session's regenerate. Call before storing `userId` at sign-in. */
+  regenerate(): void {
+    if (this.id) this.dropped.push(this.id);
+    this.id = null;
+    this.data = {};
+    this.destroyed = false;
+  }
+
+  /** Ends the session. No cookie is sent for it; the route clears the cookie itself if it wants to. */
+  destroy(): void {
+    if (this.id) this.dropped.push(this.id);
+    this.id = null;
+    this.data = {};
+    this.destroyed = true;
+  }
+
+  /** True when the session must be written (new data, or changed data). */
+  get dirty(): boolean {
+    return JSON.stringify(this.data) !== this.loaded || (!this.existed && this.id === null);
+  }
+
+  /** True when there is something to keep: an existing session, or a new one with data in it. */
+  get shouldPersist(): boolean {
+    if (this.destroyed) return false;
+    if (this.id !== null) return true;
+    return Object.keys(this.data).length > 0;
+  }
+}
+
+export type SessionOptions = {
+  store: SessionStore;
+  secret: string;
+  /** Whether the request reached the proxy over HTTPS; decides the `Secure` attribute. */
+  isSecure: (c: Context) => boolean;
+  now?: () => number;
+};
+
+export function serializeSessionCookie(id: string, secret: string, secure: boolean, now: number): string {
+  const expires = new Date(now + SESSION_IDLE_MS);
+  return [
+    `${SESSION_COOKIE}=${encodeURIComponent(signSessionId(id, secret))}`,
+    'Path=/',
+    `Expires=${expires.toUTCString()}`,
+    'HttpOnly',
+    ...(secure ? ['Secure'] : []),
+    'SameSite=Lax',
+  ].join('; ');
+}
+
+/** A `Set-Cookie` value that removes the session cookie (logout). */
+export function clearSessionCookie(secure: boolean): string {
+  return [
+    `${SESSION_COOKIE}=`,
+    'Path=/',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    'HttpOnly',
+    ...(secure ? ['Secure'] : []),
+    'SameSite=Lax',
+  ].join('; ');
+}
+
+/** Loads the session before the handler, saves it after, and sends the rolling cookie. */
+export function sessionMiddleware(
+  opts: SessionOptions,
+): MiddlewareHandler<{ Variables: { session: Session } }> {
+  const now = opts.now ?? Date.now;
+  return async (c, next) => {
+    const id = sessionIdFromCookieHeader(c.req.header('cookie'), opts.secret);
+    const stored = id ? await opts.store.get(id) : null;
+    const session = stored && id ? new Session(id, stored.data) : new Session(null, {});
+    c.set('session', session);
+    await next();
+
+    for (const old of session.dropped) await opts.store.destroy(old);
+    if (!session.shouldPersist) return;
+    const t = now();
+    const expiresAt = new Date(t + SESSION_IDLE_MS);
+    if (session.id === null) {
+      session.id = newSessionId();
+      await opts.store.set(session.id, session.data, expiresAt);
+    } else if (session.dirty) {
+      await opts.store.set(session.id, session.data, expiresAt);
+    } else {
+      await opts.store.touch(session.id, expiresAt);
+    }
+    c.res.headers.append('Set-Cookie', serializeSessionCookie(session.id, opts.secret, opts.isSecure(c), t));
+  };
+}

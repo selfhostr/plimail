@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { createLogger, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { generate } from 'otplib';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAccountsDeps } from '../src/accounts/deps.ts';
 import { PgAccountStore } from '../src/accounts/pgStore.ts';
 import { SettingsMailer } from '../src/auth/mailer.ts';
@@ -360,6 +360,10 @@ describe('password', () => {
     });
     expect(deps.auth.mailer.sent).toHaveLength(0);
     await anon.post('/api/auth/forgot-password', { email: 'ALICE@example.com' });
+    // Mailed after the answer (no timing difference between known and unknown addresses).
+    await vi.waitFor(async () => {
+      expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toHaveLength(1);
+    });
     const token = /reset_token=([0-9a-f]{64})/.exec(deps.auth.mailer.sent[0]?.text ?? '')?.[1];
     expect(deps.auth.mailer.sent[0]?.text).toContain('https://mail.example.com/?reset_token=');
     expect((await anon.post('/api/auth/reset-password', { token, password: 'brand-new-pw' })).body).toEqual({
@@ -382,6 +386,7 @@ describe('password', () => {
     expect(
       (await new Browser(app).post('/api/auth/forgot-password', { email: 'alice@example.com' })).status,
     ).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 100)); // the background send has failed by now
     expect(await db.selectFrom('password_reset_tokens').selectAll().execute()).toEqual([]);
   });
 });

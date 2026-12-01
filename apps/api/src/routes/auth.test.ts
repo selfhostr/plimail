@@ -335,7 +335,11 @@ describe('SMTP_DISABLED', () => {
 
   it('send-email-otp answers 503 to a pending sign-in', async () => {
     const { app, deps } = build();
-    const cookie = await loginCookie(deps, { pendingUserId: USER, pendingTOTPExpiry: Date.now() + 60_000 });
+    const cookie = await loginCookie(deps, {
+      pendingUserId: USER,
+      pendingTOTPExpiry: Date.now() + 60_000,
+      pendingMethod: 'email',
+    });
     vi.stubEnv('SMTP_DISABLED', '1');
     const res = await app.request('/api/auth/2fa/send-email-otp', post({}, { Cookie: cookie }));
     expect(res.status).toBe(503);

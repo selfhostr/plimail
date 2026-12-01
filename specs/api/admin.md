@@ -1,0 +1,319 @@
+# Admin API: users, invites, sign-in settings
+
+Routes under `/api/admin`. V1 covers user management and what sign-in depends on (sign-in settings,
+invites, system email, security log). Session, cookie, tables and common rules are in
+[auth.md](auth.md).
+
+## Common rules
+
+- Every route requires an admin (`requireAdmin`): no session user gives
+  `401 { "error": "Not authenticated" }`; a user whose `is_admin` **in the database** is false gives
+  `403 { "error": "Admin access required" }` (the session flag is not trusted, so a demoted admin loses
+  access at once). Each admin request records activity (`last_seen_at`).
+  (Source: `backend/src/middleware/auth.js:25-50`)
+- A `:id` that is not a uuid answers `400 { "error": "Invalid id" }` before any query
+  (`:identityId`: `"Invalid identityId"`). (Source: `backend/src/routes/admin.js:24-26`, `backend/src/utils/uuid.js`)
+- Changes an admin makes to another account (password, recovery email, 2FA, delete, role) are written
+  to `auth_events` with `actor_username` = the admin's current username read from the database.
+  (Source: `backend/src/routes/admin.js:68-79`)
+- CSRF header and screen lock rules of [auth.md](auth.md#request-chain) apply.
+
+There is no "create user" route: an admin creates accounts through invites (or by opening
+registration). "Reset" means setting a password for the user ([admin.setUserPassword](#adminsetuserpassword))
+or turning off their 2FA ([admin.disableUserTotp](#admindisableusertotp)).
+
+## admin.listUsers
+
+`GET /api/admin/users?limit=&offset=`. `limit` defaults to 100, at most 200 (a non-number gives 100);
+`offset` defaults to 0, never negative.
+
+`200 { "users": AdminUser[], "total": number }`, ordered by `created_at` ascending. `AdminUser`:
+
+| Field           | Type                 | Notes                                                          |
+| --------------- | -------------------- | -------------------------------------------------------------- |
+| `id`            | uuid                 |                                                                |
+| `username`      | string               |                                                                |
+| `created_at`    | ISO string           | snake case, as the old backend sends it                        |
+| `avatar`        | string or `null`     | only a `data:image/(jpeg                                       | png | webp | gif);base64,...`value, anything else is`null` |
+| `isAdmin`       | boolean              |                                                                |
+| `totpEnabled`   | boolean              |                                                                |
+| `lastSeenAt`    | ISO string or `null` |                                                                |
+| `recoveryEmail` | string or `null`     |                                                                |
+| `hasPassword`   | boolean              |                                                                |
+| `aiEnabled`     | boolean              | AI is removed; the column stays and the toggle still writes it |
+
+The admin page loads 100 and appends pages while `users.length < total`.
+
+Source: `backend/src/routes/admin.js:30-66`, `frontend/src/components/AdminPanel.jsx:4448-4465`
+
+## admin.updateUser
+
+`PATCH /api/admin/users/:id`. Body: any of `{ isAdmin?: boolean, aiEnabled?: boolean, username?: string, recoveryEmail?: string | null }`.
+
+- The admin sets `isAdmin: false` on themselves: `400 "Cannot remove your own admin status"`.
+- `isAdmin` / `aiEnabled` not boolean: `400 "isAdmin must be true or false"` / `"aiEnabled must be true or false"`.
+- `username`: same rules as registration (lower case, trimmed, 1-120, no control characters), errors
+  `400 "Username required"` (not a string), `"Username must be between 1 and 120 characters"`,
+  `"Username contains invalid characters"`.
+- `recoveryEmail`: trimmed, lower case, empty or null clears; not like `a@b.c`: `400 "Invalid email address"`.
+- Nothing given: `400 "Nothing to change"`. User missing: `404 "User not found"`.
+- Duplicate username: `409 "Username already taken"`.
+
+In one transaction: update the columns; when the recovery email changed, delete the user's reset
+tokens and email codes. An admin renaming themselves also updates `session.username`. Event
+`admin_user_update`. The target's session keeps its old `isAdmin` until its next `/auth/me`, but admin
+routes re-check the database anyway.
+
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:100-189`
+
+## admin.deleteUser
+
+`DELETE /api/admin/users/:id`.
+
+- Self: `400 "Cannot delete your own account"`. Missing: `404 "User not found"`.
+- Stop the user's mail connections first (they look up the user's accounts), then delete the user:
+  the cascade removes accounts, messages, sessions, passkeys, trusted devices and the rest.
+- Event `admin_user_delete` with `user_id` NULL and the deleted username (the row is gone).
+
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:267-284`
+
+## admin.disableUserTotp
+
+`POST /api/admin/users/:id/totp/disable`. No body.
+
+- Self: `400 "Use your account settings to manage your own 2FA."`. Missing: `404 "User not found"`.
+- In one transaction: clear `totp_secret`, `totp_enabled = false`, delete **all** the user's API
+  tokens (V1.1 table). Event `admin_totp_disable`.
+
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:81-98`
+
+## admin.setUserPassword
+
+`POST /api/admin/users/:id/password`. Body: `{ password: string, pgpKeys?: array }`.
+
+- `pgpKeys` for another user: `400 "Only your own keys can be re-encrypted"`.
+- Password policy ([auth.md](auth.md#password-policy)): `400`. Missing user: `404 "User not found"`.
+- In one transaction: lock the user row, store `pgpKeys` when given (V1.1, see auth.md open
+  question 4), set the hash, delete the user's trusted devices, reset tokens, email codes, linked
+  identities (V1.1) and API tokens.
+- After commit: end every session of the user and their sockets, except the admin's current session
+  when the admin targets themselves. Events `admin_password_set` (and `identity_unlinked` per removed
+  identity).
+
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:191-240`
+
+## admin.listUserIdentities
+
+`GET /api/admin/users/:id/identities`. **V1.1-empty**.
+
+V1: missing user `404 "User not found"`, else `200 { "identities": [] }`.
+
+Source: `backend/src/routes/admin.js:242-248`
+
+## admin.unlinkUserIdentity
+
+`DELETE /api/admin/users/:id/identities/:identityId`. **V1.1-empty**.
+
+V1: missing user `404 "User not found"`, else `404 "Identity not found"`.
+
+Source: `backend/src/routes/admin.js:250-265`
+
+## admin.getSettings
+
+`GET /api/admin/settings`.
+
+`200 { "settings": Record<string, string> }`: every `system_settings` row, values as stored text
+(`'true'`, `'false'`, `'10'`, ...). The admin page reads `registration_open`, `internal_auth_disabled`,
+`auth_max_attempts`, `auth_window_minutes`, `mfa_enforcement`, `mfa_device_trust`, `custom_css`,
+`allow_private_hosts`, `allow_insecure_tls`, `allow_nonstandard_ports`. `system_email_config` is one of
+the rows; its password is encrypted, as the old backend returned it.
+
+Source: `backend/src/routes/admin.js:288-293`
+
+## admin.updateSettings
+
+`PATCH /api/admin/settings`. Body: any of the keys below; each is upserted on its own, in this order,
+so a refused key after an accepted one leaves the earlier ones saved.
+
+| Key                                                                                           | Accepted                                       | Refusal (400)                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `registration_open`                                                                           | boolean, else ignored                          |                                                                                                                                                                                                                                                                  |
+| `api_tokens_enabled`                                                                          | boolean, else ignored (V1.1: stored only)      |                                                                                                                                                                                                                                                                  |
+| `internal_auth_disabled`                                                                      | boolean, else ignored                          | `true` with no enabled OIDC provider: `"Cannot disable password login: no enabled SSO providers are configured."`; with no identity linked to the admin: `"Cannot disable password login: link your account to an SSO provider first so you can still sign in."` |
+| `auth_max_attempts`                                                                           | integer 1-100 (parsed), unless null            | `"auth_max_attempts must be between 1 and 100"`                                                                                                                                                                                                                  |
+| `auth_window_minutes`                                                                         | integer 1-1440 (parsed), unless null           | `"auth_window_minutes must be between 1 and 1440"`                                                                                                                                                                                                               |
+| `allow_private_hosts`, `allow_insecure_tls`, `allow_nonstandard_ports`, `backup_include_mail` | boolean, else ignored                          |                                                                                                                                                                                                                                                                  |
+| `mfa_enforcement`                                                                             | `off`, `required`, unless null                 | `"mfa_enforcement must be \"off\" or \"required\""`                                                                                                                                                                                                              |
+| `mfa_device_trust`                                                                            | `never`, `7d`, `30d`, `permanent`, unless null | `"mfa_device_trust must be \"never\", \"7d\", \"30d\", or \"permanent\""`                                                                                                                                                                                        |
+| `custom_css`                                                                                  | string up to 50000 characters, NUL removed     | not a string: `"custom_css must be a string"`; longer: `"custom_css must not exceed 50,000 characters"`                                                                                                                                                          |
+
+Booleans are stored as `'true'` / `'false'`, numbers as their decimal string. Side effects: new rate
+limit values apply at once (no restart); turning `internal_auth_disabled` on or `mfa_enforcement` to
+`required` also revokes API tokens no longer allowed (V1.1, empty table). Connection policy caches are
+refreshed.
+
+In V1 no OIDC provider exists, so `internal_auth_disabled: true` is always refused with the first
+message: password sign-in cannot be turned off.
+
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:309-447`
+
+## admin.getAuthEvents
+
+`GET /api/admin/auth-events?limit=&offset=`. `limit` default 100, at most 500; `offset` default 0.
+
+`200 { "events": AuthEvent[], "total": number }`, newest first. `AuthEvent` is the raw row:
+`{ id: number | string, event_type, username: string | null, user_id: uuid | null, actor_username: string | null, ip: string | null, success: boolean, created_at: ISO string }`.
+`id` is a `BIGSERIAL`; node-postgres returns it as a **string**, which the frontend only uses as a key.
+
+Source: `backend/src/routes/admin.js:295-307`
+
+## admin.listInvites
+
+`GET /api/admin/invites?limit=&offset=`. `limit` default 100, at most 200.
+
+`200 { "invites": Invite[], "total": number }`, newest first. `Invite` is the raw row joined with the
+user who used it: `{ id, email, token, created_at, expires_at, used_at: string | null, used_by_username: string | null }`.
+The page splits pending (`!used_at && expires_at > now`) from used or expired invites.
+
+Source: `backend/src/routes/admin.js:451-467`, `frontend/src/components/AdminPanel.jsx:4574-4575`
+
+## admin.createInvite
+
+`POST /api/admin/invites`. Body: `{ email: string }`.
+
+- Missing or not like `a@b.c` after trim: `400 "Valid email address required"`.
+- Inserts the invite (email trimmed, lower case; random 32-byte hex token; expires in 7 days;
+  `created_by` = admin) **before** checking `APP_URL`: without `APP_URL` the row is kept and the answer
+  is `500 "APP_URL is not configured, set it in .env before sending invites."` (the old text joins the
+  two parts with a long dash). The new backend checks `APP_URL` first and does not insert; it keeps the
+  status, which the admin page shows as an error.
+- Link: `<APP_URL>/register?invite=<token>`.
+- Sends `You've been invited to Plimail` through the system email, else the admin's first enabled
+  account with SMTP. A send failure does not fail the request.
+
+`200 { "ok": true, "inviteUrl": string, "emailSent": boolean, "emailError": string | null }`.
+`emailError` is `"Mail server error. Check your SMTP account settings."` for connection and
+authentication errors, else `"Failed to send invite email."`, and `null` when sent or when no transport
+exists (then `emailSent: false`).
+
+Source: `backend/src/routes/admin.js:469-600`
+
+## admin.deleteInvite
+
+`DELETE /api/admin/invites/:id`. Deletes the row if any (no 404). `200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:602-605`
+
+## admin.getSystemEmail
+
+`GET /api/admin/system-email`.
+
+`200 { "config": null }` when unset or unreadable, else
+`200 { "config": { host, port, tls, user, pass, fromName, fromEmail } }` where `pass` is
+`"••••••••"` when a password is stored, else `""`. The stored password is never returned.
+
+Source: `backend/src/routes/admin.js:609-621`
+
+## admin.saveSystemEmail
+
+`POST /api/admin/system-email`. Body: `{ host: string, port?: number | string, tls?: string, user: string, pass?: string, fromName?: string, fromEmail?: string }`.
+
+- `host` or `user` missing: `400 "SMTP host and username are required"`.
+- Host refused by the host check (private hosts allowed only when `allow_private_hosts`): `400` with
+  the host check message.
+- `pass` empty or equal to the placeholder `"••••••••"` keeps the stored password; otherwise it is
+  stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`).
+- Stored JSON: `port` parsed, default 587; `tls` default `STARTTLS`; `fromName` default `Plimail`;
+  `fromEmail` default `user`.
+
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:623-665`
+
+## admin.testSystemEmail
+
+`POST /api/admin/system-email/test`. Opens an SMTP connection and authenticates, sends nothing.
+
+- Unset: `400 "No system email configured"`. Unreadable JSON: `500 "Corrupted system email config"`.
+- No password: `400 "No password stored, save the configuration first"` (the old text used a long dash).
+- Connection or authentication failure: `400` with the SMTP error message.
+
+TLS: implicit on port 465, else STARTTLS when offered; certificates verified. `200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:667-698`
+
+## admin.deleteSystemEmail
+
+`DELETE /api/admin/system-email`. Deletes the setting. `200 { "ok": true }`.
+
+Source: `backend/src/routes/admin.js:700-703`
+
+## admin.listOidcProviders
+
+`GET /api/admin/oidc`. **V1.1-empty**. V1: `200 { "providers": [] }`.
+
+Source: `backend/src/routes/admin.js:720-729`
+
+## admin.createOidcProvider
+
+`POST /api/admin/oidc`. **V1.1-empty**. V1: `400 { "error": "Single sign-on is not available on this server." }`.
+
+Source: `backend/src/routes/admin.js:731-802`
+
+## admin.updateOidcProvider
+
+`PATCH /api/admin/oidc/:id`. **V1.1-empty**. V1: `404 { "error": "Provider not found" }`.
+
+Source: `backend/src/routes/admin.js:804-910`
+
+## admin.deleteOidcProvider
+
+`DELETE /api/admin/oidc/:id`. **V1.1-empty**. V1: `404 { "error": "Provider not found" }`.
+
+Source: `backend/src/routes/admin.js:912-919`
+
+## admin.backupReauth
+
+`GET /api/admin/backup/reauth`. **V1.1-empty** (backup is not in V1).
+
+The backup screen calls this route and the three below only when the admin clicks a backup or restore
+button. V1 answers every backup route with
+`404 { "error": "Backups are not available in this version.", "code": "unavailable" }`; the screen
+shows the message as an error notification.
+
+Source: `backend/src/routes/backup.js:28-37`, `frontend/src/components/BackupSettings.jsx:120-160`
+
+## admin.backupConfirm
+
+`POST /api/admin/backup/confirm`. **V1.1-empty**. Same answer as [admin.backupReauth](#adminbackupreauth).
+
+Source: `backend/src/routes/backup.js:39-51`
+
+## admin.backupCheck
+
+`GET /api/admin/backup/check?scope=`. **V1.1-empty**. Same answer as [admin.backupReauth](#adminbackupreauth).
+
+Source: `backend/src/routes/backup.js:53-59`
+
+## admin.backupRestore
+
+`POST /api/admin/backup/restore`. **V1.1-empty**. Same answer as [admin.backupReauth](#adminbackupreauth).
+The download itself (`GET /api/admin/backup?scope=`) is a plain link: the same 404 JSON shows as a
+failed download.
+
+Source: `backend/src/routes/backup.js:61-120`
+
+## Not covered here
+
+- `/api/admin/ai/*`: AI is removed (`docs/PLAN.md`); no route, a 404 is expected.
+- `/api/api-tokens/*`: V1.1, in its own spec.

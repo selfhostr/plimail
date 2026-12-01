@@ -1,0 +1,569 @@
+import { z } from 'zod';
+import { defineRoutes, ErrorBody } from '../route.ts';
+
+const SPEC = 'specs/api/auth.md';
+
+/** `{ ok: true }`, the answer of most writes. */
+export const OkBody = z.object({ ok: z.literal(true) });
+
+/** An error the frontend tells apart by its `code` (`err.code` in `utils/api.js`). */
+export const CodedErrorBody = ErrorBody.extend({ code: z.string() });
+
+const Uuid = z.uuid();
+const IdParams = z.object({ id: z.string() });
+
+/** The user every completed sign-in answers with. */
+export const AuthUser = z.object({
+  id: Uuid,
+  username: z.string(),
+  displayName: z.string().nullable(),
+  avatar: z.string().nullable(),
+  isAdmin: z.boolean(),
+  totpEnabled: z.boolean(),
+});
+
+export const SignedInBody = z.object({ user: AuthUser });
+
+/** `GET /api/auth/me`: the sign-in user plus what the app start needs. */
+export const MeUser = AuthUser.extend({
+  hasPassword: z.boolean(),
+  hasLockPin: z.boolean(),
+  locked: z.boolean(),
+});
+
+/** The second step the login page must show after a right password. */
+export const LoginChallenge = z.union([
+  z.object({ requiresTOTP: z.literal(true), deviceTrustAvailable: z.boolean() }),
+  z.object({ requiresEmailOTP: z.literal(true), emailHint: z.string(), deviceTrustAvailable: z.boolean() }),
+  z.object({ requiresMFAEnrollment: z.literal(true) }),
+]);
+
+export const TotpSetupBody = z.object({ secret: z.string(), qrCode: z.string() });
+
+export const LockedBody = ErrorBody.extend({ locked: z.literal(true) });
+
+const SecondFactorBody = z.object({ code: z.string(), rememberDevice: z.boolean().optional() });
+
+const ListSortEntry = z.object({
+  sort: z.enum(['date', 'from', 'subject']),
+  dir: z.enum(['asc', 'desc']),
+  starredFirst: z.boolean(),
+});
+
+/**
+ * `users.preferences` as stored. Several numbers are stored as strings (`pageSize`, `syncInterval`,
+ * `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`, `folderSyncInterval`), so those
+ * accept both. Unknown keys are tolerated.
+ */
+export const Preferences = z.object({
+  theme: z.string().optional(),
+  font: z.string().optional(),
+  layout: z.string().optional(),
+  language: z.string().optional(),
+  pageSize: z.union([z.string(), z.number()]).optional(),
+  syncInterval: z.union([z.string(), z.number()]).optional(),
+  fontSize: z.union([z.string(), z.number()]).optional(),
+  sidebarWidth: z.union([z.string(), z.number()]).optional(),
+  markReadDelay: z.union([z.string(), z.number()]).optional(),
+  autoLockMinutes: z.union([z.string(), z.number()]).optional(),
+  folderSyncInterval: z.union([z.string(), z.number()]).optional(),
+  threadedView: z.boolean().optional(),
+  blockRemoteImages: z.boolean().optional(),
+  imageWhitelist: z
+    .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
+    .optional(),
+  favoriteFolders: z.array(z.unknown()).optional(),
+  listSort: z.record(z.string(), ListSortEntry).optional(),
+  defaultSender: z.string().optional(),
+  customCss: z.string().optional(),
+});
+
+/** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */
+export const PreferencesPatch = z.record(z.string(), z.unknown());
+
+/** A passkey as Settings lists it. */
+export const Passkey = z.object({
+  id: Uuid,
+  name: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  backedUp: z.boolean(),
+});
+
+export const PasskeyStatus = z.union([
+  z.object({ available: z.literal(true), rpId: z.string() }),
+  z.object({ available: z.literal(false), reason: z.enum(['noAppUrl', 'ip', 'insecure']) }),
+]);
+
+/** A refused password or code confirmation: says what to confirm with. */
+export const ReauthErrorBody = ErrorBody.extend({ reauth: z.string() });
+
+const PasskeyUnavailable = CodedErrorBody.extend({ reason: z.string() });
+const PasswordConfirm = z.object({ password: z.string() });
+/** A WebAuthn JSON object from `@simplewebauthn/browser`; checked by the WebAuthn library, not here. */
+const WebAuthnJson = z.object({ id: z.string() });
+const WebAuthnOptions = z.object({ options: z.object({ challenge: z.string() }) });
+
+export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
+
+export const authRoutes = defineRoutes([
+  {
+    id: 'auth.register',
+    method: 'POST',
+    path: '/api/auth/register',
+    auth: 'none',
+    body: z.object({ username: z.string(), password: z.string(), inviteToken: z.string().optional() }),
+    responses: {
+      200: SignedInBody,
+      400: ErrorBody,
+      403: ErrorBody,
+      409: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#authregister`,
+  },
+  {
+    id: 'auth.login',
+    method: 'POST',
+    path: '/api/auth/login',
+    auth: 'none',
+    body: z.object({ username: z.string(), password: z.string() }),
+    responses: {
+      200: z.union([SignedInBody, LoginChallenge]),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#authlogin`,
+  },
+  {
+    id: 'auth.totpChallenge',
+    method: 'POST',
+    path: '/api/auth/2fa/challenge',
+    auth: 'none',
+    body: SecondFactorBody,
+    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#authtotpchallenge`,
+  },
+  {
+    id: 'auth.sendEmailOtp',
+    method: 'POST',
+    path: '/api/auth/2fa/send-email-otp',
+    auth: 'none',
+    responses: {
+      200: z.object({ ok: z.literal(true), emailHint: z.string() }),
+      400: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#authsendemailotp`,
+  },
+  {
+    id: 'auth.verifyEmailOtp',
+    method: 'POST',
+    path: '/api/auth/2fa/verify-email-otp',
+    auth: 'none',
+    body: SecondFactorBody,
+    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#authverifyemailotp`,
+  },
+  {
+    id: 'auth.enrollmentSetup',
+    method: 'GET',
+    path: '/api/auth/2fa/enrollment/setup',
+    auth: 'none',
+    responses: { 200: TotpSetupBody, 400: ErrorBody },
+    spec: `${SPEC}#authenrollmentsetup`,
+  },
+  {
+    id: 'auth.enrollmentEnable',
+    method: 'POST',
+    path: '/api/auth/2fa/enrollment/enable',
+    auth: 'none',
+    body: z.object({ code: z.string() }),
+    responses: { 200: SignedInBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#authenrollmentenable`,
+  },
+  {
+    id: 'auth.logout',
+    method: 'POST',
+    path: '/api/auth/logout',
+    auth: 'none',
+    body: z.object({ pushEndpoint: z.string().optional() }).optional(),
+    responses: { 200: z.object({ ok: z.literal(true), endSessionUrl: z.string().nullable() }) },
+    spec: `${SPEC}#authlogout`,
+  },
+  {
+    id: 'auth.me',
+    method: 'GET',
+    path: '/api/auth/me',
+    auth: 'session',
+    responses: { 200: z.object({ user: MeUser }), 401: ErrorBody },
+    spec: `${SPEC}#authme`,
+  },
+  {
+    id: 'auth.lock',
+    method: 'POST',
+    path: '/api/auth/lock',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody },
+    spec: `${SPEC}#authlock`,
+  },
+  {
+    id: 'auth.unlock',
+    method: 'POST',
+    path: '/api/auth/unlock',
+    auth: 'session',
+    body: z.object({ pin: z.string() }),
+    responses: {
+      200: OkBody,
+      400: ErrorBody,
+      401: z.union([ErrorBody.extend({ signedOut: z.literal(true) }), ErrorBody]),
+    },
+    spec: `${SPEC}#authunlock`,
+  },
+  {
+    id: 'auth.setLockPin',
+    method: 'POST',
+    path: '/api/auth/lock-pin',
+    auth: 'session',
+    body: z.object({ pin: z.string(), currentPin: z.string().optional() }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#authsetlockpin`,
+  },
+  {
+    id: 'auth.removeLockPin',
+    method: 'DELETE',
+    path: '/api/auth/lock-pin',
+    auth: 'session',
+    body: z.object({ currentPin: z.string().optional() }),
+    responses: { 200: OkBody, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#authremovelockpin`,
+  },
+  {
+    id: 'auth.updateProfile',
+    method: 'PATCH',
+    path: '/api/auth/profile',
+    auth: 'session',
+    body: z.object({ displayName: z.string().nullable() }),
+    responses: {
+      200: z.object({ ok: z.literal(true), displayName: z.string().nullable() }),
+      400: ErrorBody,
+      401: ErrorBody,
+    },
+    spec: `${SPEC}#authupdateprofile`,
+  },
+  {
+    id: 'auth.uploadAvatar',
+    method: 'POST',
+    path: '/api/auth/avatar',
+    auth: 'session',
+    body: z.object({ avatar: z.string().max(512 * 1024) }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#authuploadavatar`,
+  },
+  {
+    id: 'auth.deleteAvatar',
+    method: 'DELETE',
+    path: '/api/auth/avatar',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody },
+    spec: `${SPEC}#authdeleteavatar`,
+  },
+  {
+    id: 'auth.registrationStatus',
+    method: 'GET',
+    path: '/api/auth/registration-status',
+    auth: 'none',
+    responses: { 200: z.object({ open: z.boolean(), internalAuthDisabled: z.boolean() }) },
+    spec: `${SPEC}#authregistrationstatus`,
+  },
+  {
+    id: 'auth.validateInvite',
+    method: 'GET',
+    path: '/api/auth/invite/:token',
+    auth: 'none',
+    params: z.object({ token: z.string() }),
+    responses: { 200: z.object({ valid: z.literal(true), email: z.string() }), 404: ErrorBody },
+    spec: `${SPEC}#authvalidateinvite`,
+  },
+  {
+    id: 'auth.getPreferences',
+    method: 'GET',
+    path: '/api/auth/preferences',
+    auth: 'session',
+    responses: { 200: Preferences, 401: ErrorBody },
+    spec: `${SPEC}#authgetpreferences`,
+  },
+  {
+    id: 'auth.patchPreferences',
+    method: 'PATCH',
+    path: '/api/auth/preferences',
+    auth: 'session',
+    body: PreferencesPatch,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#authpatchpreferences`,
+  },
+  {
+    id: 'auth.whitelistAdd',
+    method: 'POST',
+    path: '/api/auth/preferences/whitelist-add',
+    auth: 'session',
+    body: z.object({ type: z.enum(['address', 'domain']), value: z.string().min(1) }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#authwhitelistadd`,
+  },
+  {
+    id: 'auth.getRecoveryEmail',
+    method: 'GET',
+    path: '/api/auth/profile/recovery-email',
+    auth: 'session',
+    responses: { 200: z.object({ email: z.string().nullable() }), 401: ErrorBody },
+    spec: `${SPEC}#authgetrecoveryemail`,
+  },
+  {
+    id: 'auth.updateRecoveryEmail',
+    method: 'PATCH',
+    path: '/api/auth/profile/recovery-email',
+    auth: 'session',
+    body: z.object({ email: z.string().nullable() }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#authupdaterecoveryemail`,
+  },
+  {
+    id: 'auth.changePassword',
+    method: 'POST',
+    path: '/api/auth/password',
+    auth: 'session',
+    body: z.object({
+      currentPassword: z.string().min(1).max(1024),
+      newPassword: z.string(),
+      pgpKeys: z.array(z.unknown()).optional(),
+    }),
+    responses: {
+      200: OkBody,
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      403: CodedErrorBody,
+      409: CodedErrorBody,
+      429: CodedErrorBody,
+    },
+    spec: `${SPEC}#authchangepassword`,
+  },
+  {
+    id: 'auth.forgotPassword',
+    method: 'POST',
+    path: '/api/auth/forgot-password',
+    auth: 'none',
+    body: z.object({ email: z.string() }),
+    responses: { 200: OkBody, 400: ErrorBody, 403: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#authforgotpassword`,
+  },
+  {
+    id: 'auth.resetPassword',
+    method: 'POST',
+    path: '/api/auth/reset-password',
+    auth: 'none',
+    body: z.object({ token: z.string(), password: z.string() }),
+    responses: { 200: OkBody, 400: ErrorBody, 429: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#authresetpassword`,
+  },
+  {
+    id: 'auth.pushVapidKey',
+    method: 'GET',
+    path: '/api/auth/push/vapid-key',
+    auth: 'session',
+    responses: { 200: z.object({ publicKey: z.string() }), 401: ErrorBody, 503: ErrorBody },
+    spec: `${SPEC}#authpushvapidkey`,
+  },
+  {
+    id: 'auth.pushSubscribe',
+    method: 'POST',
+    path: '/api/auth/push/subscribe',
+    auth: 'session',
+    body: z.object({ endpoint: z.string(), keys: z.object({ p256dh: z.string(), auth: z.string() }) }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#authpushsubscribe`,
+  },
+  {
+    id: 'auth.pushUnsubscribe',
+    method: 'POST',
+    path: '/api/auth/push/unsubscribe',
+    auth: 'session',
+    body: z.object({ endpoint: z.string() }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#authpushunsubscribe`,
+  },
+  {
+    id: 'totp.setup',
+    method: 'GET',
+    path: '/api/totp/setup',
+    auth: 'session',
+    responses: { 200: TotpSetupBody, 401: ErrorBody },
+    spec: `${SPEC}#totpsetup`,
+  },
+  {
+    id: 'totp.enable',
+    method: 'POST',
+    path: '/api/totp/enable',
+    auth: 'session',
+    body: z.object({ code: z.string() }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#totpenable`,
+  },
+  {
+    id: 'totp.cancel',
+    method: 'POST',
+    path: '/api/totp/cancel',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody },
+    spec: `${SPEC}#totpcancel`,
+  },
+  {
+    id: 'totp.disable',
+    method: 'POST',
+    path: '/api/totp/disable',
+    auth: 'session',
+    body: PasswordConfirm,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#totpdisable`,
+  },
+  {
+    id: 'passkeys.status',
+    method: 'GET',
+    path: '/api/passkeys/status',
+    auth: 'none',
+    responses: { 200: PasskeyStatus },
+    spec: `${SPEC}#passkeysstatus`,
+  },
+  {
+    id: 'passkeys.loginOptions',
+    method: 'POST',
+    path: '/api/passkeys/login/options',
+    auth: 'none',
+    responses: { 200: WebAuthnOptions, 403: CodedErrorBody, 409: PasskeyUnavailable, 429: ErrorBody },
+    spec: `${SPEC}#passkeysloginoptions`,
+  },
+  {
+    id: 'passkeys.loginVerify',
+    method: 'POST',
+    path: '/api/passkeys/login/verify',
+    auth: 'none',
+    body: z.object({ response: WebAuthnJson }),
+    responses: {
+      200: SignedInBody,
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      403: CodedErrorBody,
+      409: PasskeyUnavailable,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#passkeysloginverify`,
+  },
+  {
+    id: 'passkeys.list',
+    method: 'GET',
+    path: '/api/passkeys',
+    auth: 'session',
+    responses: { 200: z.object({ passkeys: z.array(Passkey) }), 401: ErrorBody },
+    spec: `${SPEC}#passkeyslist`,
+  },
+  {
+    id: 'passkeys.registrationOptions',
+    method: 'POST',
+    path: '/api/passkeys/registration/options',
+    auth: 'session',
+    body: PasswordConfirm,
+    responses: {
+      200: WebAuthnOptions,
+      400: ReauthErrorBody,
+      401: ErrorBody,
+      403: CodedErrorBody,
+      404: ErrorBody,
+      409: CodedErrorBody,
+      429: ReauthErrorBody,
+    },
+    spec: `${SPEC}#passkeysregistrationoptions`,
+  },
+  {
+    id: 'passkeys.registrationVerify',
+    method: 'POST',
+    path: '/api/passkeys/registration/verify',
+    auth: 'session',
+    body: z.object({ response: z.object({}), name: z.string().optional() }),
+    responses: {
+      201: z.object({ passkey: Passkey }),
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      409: CodedErrorBody,
+    },
+    spec: `${SPEC}#passkeysregistrationverify`,
+  },
+  {
+    id: 'passkeys.rename',
+    method: 'PATCH',
+    path: '/api/passkeys/:id',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ name: z.string() }),
+    responses: { 200: z.object({ passkey: Passkey }), 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#passkeysrename`,
+  },
+  {
+    id: 'passkeys.remove',
+    method: 'DELETE',
+    path: '/api/passkeys/:id',
+    auth: 'session',
+    params: IdParams,
+    body: PasswordConfirm,
+    responses: {
+      200: OkBody,
+      400: ReauthErrorBody,
+      401: ErrorBody,
+      403: CodedErrorBody,
+      404: ErrorBody,
+      429: ReauthErrorBody,
+    },
+    spec: `${SPEC}#passkeysremove`,
+  },
+  {
+    id: 'oidc.providers',
+    method: 'GET',
+    path: '/api/auth/oidc/providers',
+    auth: 'none',
+    responses: { 200: z.object({ providers: z.array(OidcProvider) }) },
+    spec: `${SPEC}#oidcproviders`,
+  },
+  {
+    id: 'oidc.identities',
+    method: 'GET',
+    path: '/api/auth/oidc/identities',
+    auth: 'session',
+    responses: {
+      200: z.object({ identities: z.array(z.object({ id: Uuid })), reauth: z.string().optional() }),
+      401: ErrorBody,
+    },
+    spec: `${SPEC}#oidcidentities`,
+  },
+  {
+    id: 'oidc.linkConfirm',
+    method: 'POST',
+    path: '/api/auth/oidc/link-confirm',
+    auth: 'session',
+    body: z.object({ password: z.string().optional(), totpCode: z.string().optional() }),
+    responses: { 200: z.object({ ok: z.literal(true), until: z.string() }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#oidclinkconfirm`,
+  },
+  {
+    id: 'oidc.unlinkIdentity',
+    method: 'DELETE',
+    path: '/api/auth/oidc/identities/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#oidcunlinkidentity`,
+  },
+]);

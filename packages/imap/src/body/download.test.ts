@@ -119,6 +119,83 @@ describe('downloadBody', () => {
     expect(body?.html?.trim()).toBe('<p>html é</p>');
   });
 
+  it('matches cid: references to Content-IDs case-insensitively, percent-decoded, with or without brackets', async () => {
+    const html = '<img src="cid:Logo@X"><img src="cid:img%201@x"><img src=\'cid:<Br@X>\'>';
+    const { client } = fakeBodyClient(
+      related(html, [img('1.2', 'logo@x'), img('1.3', 'IMG 1@x'), img('1.4', 'br@x')]),
+      {
+        '1.1': Buffer.from(html),
+        '1.2': PNG,
+        '1.3': PNG,
+        '1.4': PNG,
+      },
+    );
+    const body = await downloadBody(client, 1);
+    expect(body?.html).not.toContain('cid:');
+    expect(body?.html?.split('data:image/png').length).toBe(4);
+    expect(body?.attachments.map((a) => a.part)).toEqual(['2']);
+  });
+
+  it('resolves an image of a multipart/related by its Content-Location or file name', async () => {
+    const html =
+      '<img src="banner.png"><img src=photo.jpg><td style="background:url(\'https://x.test/bg.png\')"><img src="https://x.test/remote.png">';
+    const loc = (part: string, location: string): StructNode => ({
+      part,
+      type: 'image/png',
+      location,
+      size: PNG.length,
+    });
+    const named: StructNode = { ...loc('1.3', ''), parameters: { name: 'photo.jpg' } };
+    const { client, calls } = fakeBodyClient(
+      related(html, [
+        loc('1.2', 'banner.png'),
+        named,
+        loc('1.4', 'https://x.test/bg.png'),
+        loc('1.5', 'unused.png'),
+      ]),
+      { '1.1': Buffer.from(html), '1.2': PNG, '1.3': PNG, '1.4': PNG },
+    );
+    const body = await downloadBody(client, 1);
+    const uri = `data:image/png;base64,${PNG.toString('base64')}`;
+    expect(body?.html).toBe(
+      `<img src="${uri}"><img src="${uri}"><td style="background:url(${uri})"><img src="https://x.test/remote.png">`,
+    );
+    expect(calls).not.toContain('download 1.5');
+    expect(body?.attachments.map((a) => [a.part, a.filename])).toEqual([
+      ['1.5', 'attachment'],
+      ['2', 'atxt.pdf'],
+    ]);
+  });
+
+  it('does not resolve a Content-Location outside a multipart/related', async () => {
+    const html = '<img src="banner.png">';
+    const structure: StructNode = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/html', size: html.length },
+        { part: '2', type: 'image/png', location: 'banner.png', size: PNG.length },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, { '1': Buffer.from(html), '2': PNG });
+    const body = await downloadBody(client, 1);
+    expect(body?.html?.trim()).toBe(html);
+    expect(body?.attachments.map((a) => a.part)).toEqual(['2']);
+  });
+
+  it('names an attachment that has no file name "attachment"', async () => {
+    const structure: StructNode = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 2 },
+        { part: '2', type: 'application/vnd.ms-excel', disposition: 'ATTACHMENT', size: 10 },
+        { part: '3', type: 'application/pdf', dispositionParameters: { filename: ' \u202e ' }, size: 10 },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, { '1': Buffer.from('hi') });
+    const body = await downloadBody(client, 1);
+    expect(body?.attachments.map((a) => a.filename)).toEqual(['attachment', 'attachment']);
+  });
+
   it('returns null for a message that is gone', async () => {
     const { client } = fakeBodyClient({ type: 'text/plain' }, {});
     (client as unknown as { fetchOne: () => Promise<false> }).fetchOne = async () => false;

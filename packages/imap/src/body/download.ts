@@ -33,42 +33,64 @@ export async function downloadPart(client: ImapFlow, uid: number | string, part:
   return readStream(content);
 }
 
-const CID_REFERENCE = /(["'(]\s*)cid:([^"'\s)<>]+)/gi;
+// RFC 2392: a cid: URL is the Content-ID, percent-encoded, without its angle brackets; some senders
+// keep the brackets anyway. Content-IDs are compared case-insensitively, as mail clients do.
+const CID_REFERENCE = /(["'(]\s*)cid:(?:<([^"'\s)<>]+)>|([^"'\s)<>]+))/gi;
+// A URL an image is loaded from: src and background attributes, CSS url().
+const NAME_REFERENCE =
+  /(\s(?:src|background)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))|(\burl\(\s*)(?:"([^"]*)"|'([^']*)'|([^\s"')]+))\s*\)/gi;
+
+function cidKey(raw: string): string {
+  try {
+    return decodeURIComponent(raw).toLowerCase();
+  } catch {
+    return raw.toLowerCase();
+  }
+}
 
 function referencedCids(html: string): Set<string> {
   const found = new Set<string>();
-  for (const m of html.matchAll(CID_REFERENCE)) {
-    const raw = m[2] ?? '';
-    found.add(raw);
-    try {
-      found.add(decodeURIComponent(raw));
-    } catch {
-      // not percent-encoded
-    }
+  for (const m of html.matchAll(CID_REFERENCE)) found.add(cidKey(m[2] ?? m[3] ?? ''));
+  return found;
+}
+
+function referencedNames(html: string): Set<string> {
+  const found = new Set<string>();
+  for (const m of html.matchAll(NAME_REFERENCE)) {
+    const url = m[2] ?? m[3] ?? m[4] ?? m[6] ?? m[7] ?? m[8];
+    if (url?.trim()) found.add(url.trim());
   }
   return found;
 }
 
-function embedImages(html: string, images: Map<string, string>): string {
+function embedImages(html: string, byCid: Map<string, string>, byName: Map<string, string>): string {
   const seen = new Set<string>();
   let repeated = 0;
-  return html.replace(CID_REFERENCE, (match, lead: string, raw: string) => {
-    let key = raw;
-    if (!images.has(key)) {
-      try {
-        key = decodeURIComponent(raw);
-      } catch {
-        return match;
-      }
-    }
-    const uri = images.get(key);
-    if (!uri) return match;
+  const embed = (key: string, uri: string | undefined): string | null => {
+    if (!uri) return null;
     if (seen.has(key)) {
-      if (repeated + uri.length > INLINE_IMAGE_REPEAT_BUDGET) return match;
+      if (repeated + uri.length > INLINE_IMAGE_REPEAT_BUDGET) return null;
       repeated += uri.length;
     } else seen.add(key);
-    return `${lead}${uri}`;
-  });
+    return uri;
+  };
+  let out = html;
+  if (byCid.size > 0)
+    out = out.replace(CID_REFERENCE, (match, lead: string, bracketed?: string, bare?: string) => {
+      const key = cidKey(bracketed ?? bare ?? '');
+      const uri = embed(`cid ${key}`, byCid.get(key));
+      return uri ? `${lead}${uri}` : match;
+    });
+  if (byName.size > 0)
+    out = out.replace(NAME_REFERENCE, (match, ...g: (string | undefined)[]) => {
+      const lead = g[0] ?? g[4] ?? '';
+      const url = (g[1] ?? g[2] ?? g[3] ?? g[5] ?? g[6] ?? g[7] ?? '').trim();
+      const uri = embed(`name ${url}`, byName.get(url));
+      if (!uri) return match;
+      // A data: URI has no quote, space or parenthesis: unquoted inside url() it cannot end a style attribute.
+      return g[0] !== undefined ? `${lead}"${uri}"` : `${lead}${uri})`;
+    });
+  return out;
 }
 
 /** Fetches what a reader needs of one message: its text and HTML, referenced inline images, attachment list. */
@@ -105,10 +127,14 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
 
   const attachments = [...analysis.attachments];
   let cidsComplete = true;
-  const images = new Map<string, string>();
-  const wanted = html ? referencedCids(html) : new Set<string>();
+  const byCid = new Map<string, string>();
+  const byName = new Map<string, string>();
+  const wantedCids = html ? referencedCids(html) : new Set<string>();
+  const wantedNames = html ? referencedNames(html) : new Set<string>();
   for (const cand of analysis.inline) {
-    const referenced = wanted.has(cand.cid) || [...wanted].some((w) => safeDecode(w) === cand.cid);
+    const cid = cand.cid.toLowerCase();
+    const names = cand.names.filter((n) => wantedNames.has(n) && !byName.has(n));
+    const referenced = (cid !== '' && wantedCids.has(cid) && !byCid.has(cid)) || names.length > 0;
     if (!referenced || cand.entry.size > MAX_INLINE_IMAGE_BYTES) {
       attachments.push(cand.entry);
       continue;
@@ -123,20 +149,14 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
       attachments.push(cand.entry); // its bytes are not an image: a file, not something to show
       continue;
     }
-    images.set(cand.cid, `data:${type};base64,${bytes.toString('base64')}`);
+    const uri = `data:${type};base64,${bytes.toString('base64')}`;
+    if (cid && !byCid.has(cid)) byCid.set(cid, uri);
+    for (const n of names) byName.set(n, uri);
   }
-  if (html && images.size > 0) html = embedImages(html, images);
+  if (html && (byCid.size > 0 || byName.size > 0)) html = embedImages(html, byCid, byName);
   attachments.sort((a, b) => partOrder(a.part, b.part));
   return { html, text, attachments, cidsComplete };
 }
-
-const safeDecode = (s: string): string => {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-};
 
 function partOrder(a: string, b: string): number {
   const pa = a.split('.').map(Number);

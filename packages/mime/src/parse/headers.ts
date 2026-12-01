@@ -85,8 +85,69 @@ function utf7WordsAsUtf8(value: string): string {
   });
 }
 
+const WORD = /=\?([^?\s*]+)(?:\*[^?\s]*)?\?([bq])\?([^?\s]*)\?=/gi;
+
+function wordBytes(mode: string, payload: string): Buffer | null {
+  if (mode.toLowerCase() === 'b')
+    return /^[A-Za-z0-9+/]*={0,2}$/.test(payload) ? Buffer.from(payload, 'base64') : null;
+  const bytes: number[] = [];
+  for (let i = 0; i < payload.length; i++) {
+    const c = payload.charCodeAt(i);
+    const hex = c === 0x3d ? payload.slice(i + 1, i + 3) : '';
+    if (/^[0-9a-f]{2}$/i.test(hex)) {
+      bytes.push(Number.parseInt(hex, 16));
+      i += 2;
+    } else if (c > 0xff) return null;
+    else bytes.push(c === 0x5f ? 0x20 : c);
+  }
+  return Buffer.from(bytes);
+}
+
+// RFC 2047 says each encoded word stands alone, but mailers cut a long header between the bytes of
+// one character (=?UTF-8?Q?caf=C3?= =?UTF-8?Q?=A9?=). Adjacent words of one charset, B or Q, become
+// one word holding all their bytes, so the character is decoded whole. postal-mime joins only words
+// whose charset is spelled the same, and splits them again as soon as anything else in the header
+// does not decode.
+function joinAdjacentWords(value: string): string {
+  let out = '';
+  let last = 0;
+  let run: { start: number; end: number; charset: string; bytes: Buffer[] } | null = null;
+  const flush = () => {
+    if (!run) return;
+    out +=
+      run.bytes.length > 1
+        ? `=?${run.charset}?B?${Buffer.concat(run.bytes).toString('base64')}?=`
+        : value.slice(run.start, run.end);
+    last = run.end;
+    run = null;
+  };
+  for (const m of value.matchAll(WORD)) {
+    const start = m.index;
+    const charset = m[1] ?? '';
+    const bytes = wordBytes(m[2] ?? '', m[3] ?? '');
+    const joins =
+      run !== null &&
+      bytes !== null &&
+      run.charset.toLowerCase() === charset.toLowerCase() &&
+      /^\s*$/.test(value.slice(run.end, start));
+    if (run && joins && bytes) {
+      run.bytes.push(bytes);
+      run.end = start + m[0].length;
+      continue;
+    }
+    flush();
+    out += value.slice(last, start);
+    last = start;
+    if (bytes) run = { start, end: start + m[0].length, charset, bytes: [bytes] };
+  }
+  flush();
+  return out + value.slice(last);
+}
+
+const prepareWords = (value: string): string => joinAdjacentWords(utf7WordsAsUtf8(value));
+
 export function decodeHeaderText(value: string | undefined): string {
-  return value ? decodeWords(utf7WordsAsUtf8(value)).trim() : '';
+  return value ? decodeWords(prepareWords(value)).trim() : '';
 }
 
 /** Address list; groups are flattened and entries without an address are dropped. */
@@ -94,7 +155,7 @@ export function parseAddresses(value: string | undefined): Addr[] {
   if (!value) return [];
   let parsed: ReturnType<typeof addressParser>;
   try {
-    parsed = addressParser(utf7WordsAsUtf8(value.replaceAll('\n', ', ')), { flatten: true });
+    parsed = addressParser(prepareWords(value.replaceAll('\n', ', ')), { flatten: true });
   } catch {
     return [];
   }

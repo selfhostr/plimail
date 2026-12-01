@@ -1,4 +1,4 @@
-import { secondSession } from './helpers.ts';
+import { INVITED_PASSWORD, invitedUser, secondSession } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const PIN = '4815';
@@ -6,6 +6,7 @@ const NO_ID = '00000000-0000-4000-8000-000000000000';
 const PIXEL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const pushEndpoint = (ctx: Ctx) => `https://push.invalid/contract/${ctx.runId}`;
+const totpUser = async (ctx: Ctx) => (await invitedUser(ctx, 'totp')).client;
 const credentials = (ctx: Ctx) => ({ username: ctx.admin.username, password: ctx.admin.password });
 
 /**
@@ -108,10 +109,11 @@ export default defineFixtures({
     body: (ctx) => ({ endpoint: pushEndpoint(ctx), keys: { p256dh: 'contract-key', auth: 'contract-auth' } }),
   },
   'auth.pushUnsubscribe': { body: (ctx) => ({ endpoint: pushEndpoint(ctx) }) },
-  'totp.enable': { name: 'wrong code', body: { code: '000000' }, expectStatus: 400 },
-  'totp.cancel': {},
+  // The totp routes share a per-user budget of 5 calls per 15 minutes: a fresh user each run.
+  'totp.enable': { name: 'wrong code', client: totpUser, body: { code: '000000' }, expectStatus: 400 },
+  'totp.cancel': { client: totpUser },
   // Answers ok even when two-factor is off.
-  'totp.disable': { body: (ctx) => ({ password: ctx.admin.password }) },
+  'totp.disable': { client: totpUser, body: { password: INVITED_PASSWORD } },
   'passkeys.loginOptions': { anonymous: true },
   'passkeys.loginVerify': {
     name: 'bogus answer',

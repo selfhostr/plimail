@@ -56,24 +56,33 @@ export function inviteToken(inviteUrl: string): string {
   return token;
 }
 
+export type InvitedUser = { id: string | number; username: string; password: string; client: HttpClient };
+
+export const INVITED_PASSWORD = 'invited-user-password';
+
 /**
- * A second, non-admin user, registered once through an invite: the target of the admin user routes.
- * Its id is kept in `ctx.store` under `user2`.
+ * A non-admin user, registered once per `key` through an invite, with its signed-in client. Fresh
+ * users keep per-user limits of the backend (e.g. 5 two-factor attempts per 15 minutes) from
+ * carrying over between runs.
  */
-export async function invitedUser(ctx: Ctx): Promise<string | number> {
-  const existing = ctx.store.get('user2') as string | number | undefined;
-  if (existing !== undefined) return existing;
-  const email = `user2.${ctx.runId}@contract.plimail.test`;
+export async function invitedUser(ctx: Ctx, key = 'user2'): Promise<InvitedUser> {
+  const storeKey = `invited:${key}`;
+  const existing = ctx.store.get(storeKey) as InvitedUser | undefined;
+  if (existing) return existing;
+  const email = `${key}.${ctx.runId}@contract.plimail.test`;
   const invite = await ctx.http.post('/api/admin/invites', { email });
-  if (invite.status !== 200) throw new Error(`invite for the second user answered ${invite.status}`);
+  if (invite.status !== 200) throw new Error(`invite for ${key} answered ${invite.status}`);
   const token = inviteToken((invite.body as { inviteUrl: string }).inviteUrl);
-  const registered = await ctx.anonymous().post('/api/auth/register', {
-    username: `user2-${ctx.runId}`,
-    password: 'user2-password',
+  const client = ctx.anonymous();
+  const username = `${key}-${ctx.runId}`;
+  const registered = await client.post('/api/auth/register', {
+    username,
+    password: INVITED_PASSWORD,
     inviteToken: token,
   });
-  if (registered.status !== 200) throw new Error(`register with the invite answered ${registered.status}`);
+  if (registered.status !== 200) throw new Error(`register of ${key} answered ${registered.status}`);
   const id = (registered.body as { user: { id: string | number } }).user.id;
-  ctx.store.set('user2', id);
-  return id;
+  const user = { id, username, password: INVITED_PASSWORD, client };
+  ctx.store.set(storeKey, user);
+  return user;
 }

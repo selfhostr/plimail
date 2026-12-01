@@ -2,7 +2,7 @@ import { invitedUser } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const NO_ID = '00000000-0000-4000-8000-000000000000';
-const user2 = async (ctx: Ctx) => ({ id: await invitedUser(ctx) });
+const user2 = async (ctx: Ctx) => ({ id: (await invitedUser(ctx)).id });
 const inviteEmail = (ctx: Ctx) => `invitee.${ctx.runId}@contract.plimail.test`;
 const v11 = 'V1.1-empty: the contract has the new answer, the old backend still implements it';
 

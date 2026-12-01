@@ -6,7 +6,22 @@ import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/system.md';
 
-export const HealthBody = z.object({ status: z.string() });
+/** One enabled account as the health check sees it (INV-12). `problem` is absent when it is fine. */
+export const AccountHealthReport = z.object({
+  accountId: z.string(),
+  connected: z.boolean(),
+  idling: z.boolean(),
+  mode: z.enum(['idle', 'poll']).nullable(),
+  lastSyncAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+  problem: z.string().optional(),
+});
+
+/** `status` is `ok` or `degraded`; the front reads only the HTTP status, monitors read `status`. */
+export const HealthBody = z.object({
+  status: z.string(),
+  accounts: z.array(AccountHealthReport).optional(),
+});
 
 export const VersionBody = z.object({ version: z.string(), sha: z.string() });
 

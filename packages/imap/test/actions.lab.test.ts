@@ -168,4 +168,19 @@ describe('copy on Dovecot', () => {
     expect(ok.copied[0]?.newUid).toBeGreaterThan(0);
     expect(await uidsIn(dst)).toEqual([ok.copied[0]?.newUid]);
   });
+
+  it('copies a message without Message-ID by its checked UIDVALIDITY, and refuses it once renumbered', async () => {
+    const noId = `From: a@lab.test\r\nTo: b@lab.test\r\nSubject: no id ${tag}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
+    const uid = await other.add(src, noId);
+    const epoch = await epochOf(src);
+    const before = (await uidsIn(dst)).length;
+    const ok = await copyMessages(withClient, [at(uid, null, epoch)], dst);
+    expect(ok.failed).toEqual([]);
+    expect(ok.copied).toHaveLength(1);
+    expect(await uidsIn(dst)).toHaveLength(before + 1);
+
+    const refused = await copyMessages(withClient, [at(uid, null, epoch - 1)], dst);
+    expect(refused.failed).toEqual([{ ref: at(uid, null, epoch - 1), reason: 'uidvalidity_changed' }]);
+    expect(await uidsIn(dst)).toHaveLength(before + 1);
+  });
 });

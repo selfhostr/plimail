@@ -59,6 +59,20 @@ describe('copyMessages', () => {
     expect(copiedSet(calls)).toEqual([]);
   });
 
+  it('a message without Message-ID is copied when its UIDVALIDITY was checked, refused once renumbered', async () => {
+    const { client, calls } = fakeClient({
+      folders: { INBOX: [{ uid: 6 }] },
+      uidValidity: { INBOX: 4 },
+    });
+    const checked = ref(6, null, 4);
+    const out = await copyMessages(async (_a, fn) => fn(client), [checked], 'Label');
+    expect(out).toEqual({ copied: [{ from: checked, newUid: null }], failed: [] });
+    const renumbered = ref(6, null, 3);
+    const refused = await copyMessages(async (_a, fn) => fn(client), [renumbered], 'Label');
+    expect(refused.failed).toEqual([{ ref: renumbered, reason: 'uidvalidity_changed' }]);
+    expect(copiedSet(calls)).toEqual(['6']);
+  });
+
   it('a UID with no message any more is stale, not copied', async () => {
     const { client, calls } = fakeClient({ folders: { INBOX: [] } });
     const out = await copyMessages(async (_a, fn) => fn(client), [ref(9, '<z@x>')], 'Label');

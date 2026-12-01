@@ -24,10 +24,10 @@ export type CopyOutcome = {
 };
 
 /**
- * UID COPY of the refs that still name their message, checked as move checks them, under the source
- * folder's lock: UIDVALIDITY, then Message-ID (or the fallback). Only a proven ref is copied: a wrong one
- * would put another message in the target and the caller would clone the source row onto it. `false`
- * from the server throws.
+ * UID COPY of the refs that still name their message, checked under the source folder's lock: UIDVALIDITY,
+ * then Message-ID (or the fallback). Only a proven ref is copied: a wrong one would put another message in
+ * the target and the caller would clone the source row onto it. As for flags, a message with no Message-ID
+ * on either side is proven by a checked UIDVALIDITY. `false` from the server throws.
  */
 export async function copyMessages(
   withClient: WithClient,
@@ -70,6 +70,7 @@ async function proveRefs(
     client,
     candidates.map((r) => r.uid),
   );
+  const serverUidValidity = client.mailbox ? client.mailbox.uidValidity : undefined;
   const proven: CopyTarget[] = [];
   for (const ref of candidates) {
     const verdict = await verifyIdentity(
@@ -80,6 +81,9 @@ async function proveRefs(
       ref.fallback,
     );
     if (verdict === 'match') proven.push(ref);
+    // Nothing else proves it, but UID plus a checked UIDVALIDITY names it (RFC 3501), and a copy is not an expunge.
+    else if (verdict === 'unprovable' && ref.uidValidity !== undefined && serverUidValidity != null)
+      proven.push(ref);
     else if (verdict === 'absent') out.failed.push({ ref, reason: 'stale' });
     else {
       log.warn('refusing to copy: server message is not the expected one', {

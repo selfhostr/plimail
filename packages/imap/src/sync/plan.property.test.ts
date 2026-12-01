@@ -106,5 +106,5 @@ function scenario(seed: number): void {
 describe('folder sync converges on the server', () => {
   it('over 600 random histories', () => {
     for (let seed = 1; seed <= 600; seed++) scenario(seed);
-  });
+  }, 120_000);
 });

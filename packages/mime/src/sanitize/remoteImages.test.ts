@@ -12,12 +12,28 @@ import {
 
 function fastestMs(fn: () => void): number {
   let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 2; i += 1) {
+  for (let i = 0; i < 3; i += 1) {
     const start = performance.now();
     fn();
     best = Math.min(best, performance.now() - start);
   }
   return best;
+}
+
+// Linear code takes about 4x as long on 4x the input; quadratic code about 16x (noise can push
+// linear past 9, hence 12). Comparing the
+// two sizes keeps the check meaningful on a loaded machine, where absolute times are not.
+function growth(build: (n: number) => string, run: (html: string) => unknown): number {
+  const small = build(10000);
+  const large = build(40000);
+  run(small);
+  return (
+    fastestMs(() => run(large)) /
+    Math.max(
+      fastestMs(() => run(small)),
+      1,
+    )
+  );
 }
 
 describe('blockRemoteImages', () => {
@@ -78,11 +94,10 @@ describe('blockRemoteImages', () => {
       'a{b:image-set(',
       '@import url("//x ',
     ]) {
-      const html = `<style>${css.repeat(40000)}</style>`;
       expect(
-        fastestMs(() => blockRemoteImages(html)),
+        growth((n) => `<style>${css.repeat(n)}</style>`, blockRemoteImages),
         css,
-      ).toBeLessThan(1500);
+      ).toBeLessThan(12);
     }
   });
 });
@@ -144,8 +159,11 @@ describe('proxyRemoteImages', () => {
     const html = '<style>@import url(https://fonts.example/a.css); p{}</style>';
     expect(proxyRemoteImages(html, toProxy)).toBe(html);
     expect(
-      fastestMs(() => proxyRemoteImages(`<style>${'a{b:image-set("//x" '.repeat(40000)}</style>`, toProxy)),
-    ).toBeLessThan(1500);
+      growth(
+        (n) => `<style>${'a{b:image-set("//x" '.repeat(n)}</style>`,
+        (html) => proxyRemoteImages(html, toProxy),
+      ),
+    ).toBeLessThan(12);
   });
 });
 

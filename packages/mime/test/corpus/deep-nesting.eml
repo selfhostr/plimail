@@ -1,0 +1,74 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <deep-nesting@corpus.example.test>
+Subject: Deeply nested multiparts
+Content-Type: multipart/mixed; boundary="d0"
+
+--d0
+Content-Type: multipart/mixed; boundary="d1"
+
+--d1
+Content-Type: multipart/mixed; boundary="d2"
+
+--d2
+Content-Type: multipart/mixed; boundary="d3"
+
+--d3
+Content-Type: multipart/mixed; boundary="d4"
+
+--d4
+Content-Type: multipart/mixed; boundary="d5"
+
+--d5
+Content-Type: multipart/mixed; boundary="d6"
+
+--d6
+Content-Type: multipart/mixed; boundary="d7"
+
+--d7
+Content-Type: multipart/mixed; boundary="d8"
+
+--d8
+Content-Type: multipart/mixed; boundary="d9"
+
+--d9
+Content-Type: multipart/mixed; boundary="d10"
+
+--d10
+Content-Type: multipart/mixed; boundary="d11"
+
+--d11
+Content-Type: multipart/mixed; boundary="d12"
+
+--d12
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+deep leaf
+--d12--
+
+--d11--
+
+--d10--
+
+--d9--
+
+--d8--
+
+--d7--
+
+--d6--
+
+--d5--
+
+--d4--
+
+--d3--
+
+--d2--
+
+--d1--
+
+--d0--

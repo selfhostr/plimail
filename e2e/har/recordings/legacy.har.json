@@ -194,6 +194,34 @@
       },
       {
         "method": "GET",
+        "url": "ws://{BASE}/ws",
+        "status": 101,
+        "responseType": "x-unknown",
+        "frames": [
+          {
+            "dir": "receive",
+            "data": {
+              "type": "connected"
+            }
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "url": "ws://{BASE}/ws",
+        "status": 101,
+        "responseType": "x-unknown",
+        "frames": [
+          {
+            "dir": "receive",
+            "data": {
+              "type": "connected"
+            }
+          }
+        ]
+      },
+      {
+        "method": "GET",
         "url": "/api/contacts?limit=100&offset=0",
         "status": 200,
         "responseBody": {
@@ -201,34 +229,6 @@
           "total": 0
         },
         "responseType": "application/json"
-      },
-      {
-        "method": "GET",
-        "url": "ws://{BASE}/ws",
-        "status": 101,
-        "responseType": "x-unknown",
-        "frames": [
-          {
-            "dir": "receive",
-            "data": {
-              "type": "connected"
-            }
-          }
-        ]
-      },
-      {
-        "method": "GET",
-        "url": "ws://{BASE}/ws",
-        "status": 101,
-        "responseType": "x-unknown",
-        "frames": [
-          {
-            "dir": "receive",
-            "data": {
-              "type": "connected"
-            }
-          }
-        ]
       },
       {
         "method": "GET",
@@ -275,7 +275,12 @@
         "responseBody": {
           "enabled": false,
           "reauth": "password",
-          "expiryChoices": [7, 30, 90, 365],
+          "expiryChoices": [
+            7,
+            30,
+            90,
+            365
+          ],
           "maxTokens": "<redacted>",
           "tokens": "<redacted>"
         },
@@ -368,7 +373,12 @@
         "responseBody": {
           "enabled": false,
           "reauth": "totp",
-          "expiryChoices": [7, 30, 90, 365],
+          "expiryChoices": [
+            7,
+            30,
+            90,
+            365
+          ],
           "maxTokens": "<redacted>",
           "tokens": "<redacted>"
         },
@@ -691,7 +701,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -705,10 +715,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "boss@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Lab report question",
                     "message-id": "<har-0@lab.test>",
-                    "date": "Mon, 01 Dec 2026 10:00:00 +0000",
+                    "date": "Thu, 01 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -717,7 +727,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -740,7 +752,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -754,10 +766,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "news@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Archive me",
                     "message-id": "<har-1@lab.test>",
-                    "date": "Mon, 02 Dec 2026 10:00:00 +0000",
+                    "date": "Fri, 02 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -766,7 +778,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -789,7 +803,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -803,10 +817,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "spam@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Delete me",
                     "message-id": "<har-2@lab.test>",
-                    "date": "Mon, 03 Dec 2026 10:00:00 +0000",
+                    "date": "Sat, 03 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -815,7 +829,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -838,7 +854,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -852,10 +868,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "pm@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Quarterly meeting agenda",
                     "message-id": "<har-3@lab.test>",
-                    "date": "Mon, 04 Dec 2026 10:00:00 +0000",
+                    "date": "Sun, 04 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -864,7 +880,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -890,7 +908,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -904,10 +922,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "boss@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Lab report question",
                     "message-id": "<har-0@lab.test>",
-                    "date": "Mon, 01 Dec 2026 10:00:00 +0000",
+                    "date": "Thu, 01 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -916,7 +934,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -939,7 +959,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -953,10 +973,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "news@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Archive me",
                     "message-id": "<har-1@lab.test>",
-                    "date": "Mon, 02 Dec 2026 10:00:00 +0000",
+                    "date": "Fri, 02 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -965,7 +985,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -988,7 +1010,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -1002,10 +1024,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "spam@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Delete me",
                     "message-id": "<har-2@lab.test>",
-                    "date": "Mon, 03 Dec 2026 10:00:00 +0000",
+                    "date": "Sat, 03 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -1014,7 +1036,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1037,7 +1061,7 @@
                   "to": [
                     {
                       "name": "",
-                      "email": "u3@lab.test"
+                      "email": "u6@lab.test"
                     }
                   ],
                   "cc": [],
@@ -1051,10 +1075,10 @@
                   "references": null,
                   "parsedHeaders": {
                     "from": "pm@lab.test",
-                    "to": "u3@lab.test",
+                    "to": "u6@lab.test",
                     "subject": "Quarterly meeting agenda",
                     "message-id": "<har-3@lab.test>",
-                    "date": "Mon, 04 Dec 2026 10:00:00 +0000",
+                    "date": "Sun, 04 Jan 2026 10:00:00 +0000",
                     "content-type": "text/plain; charset=utf-8"
                   },
                   "deliveryAddresses": [],
@@ -1063,7 +1087,9 @@
                   "isRead": false,
                   "isStarred": false,
                   "hasAttachments": false,
-                  "flags": ["\\Recent"],
+                  "flags": [
+                    "\\Recent"
+                  ],
                   "isBulk": false,
                   "reaction": null,
                   "invite": null,
@@ -1137,10 +1163,542 @@
           {
             "dir": "receive",
             "data": {
+              "type": "sync_complete",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "folder_counts",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "folder_updated",
+              "folder": "Archive",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
               "type": "message_flags",
               "changes": [
                 {
+                  "id": "<uuid:5>",
+                  "is_read": true
+                }
+              ]
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "folder_counts",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "folder_updated",
+              "folder": "INBOX",
+              "accountId": "<uuid:2>"
+            }
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "url": "ws://{BASE}/ws",
+        "status": 101,
+        "responseType": "x-unknown",
+        "frames": [
+          {
+            "dir": "receive",
+            "data": {
+              "type": "connected"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "new_messages",
+              "accountId": "<uuid:2>",
+              "folder": "INBOX",
+              "messages": [
+                {
+                  "uid": 1,
+                  "providerMsgid": null,
+                  "messageId": "<har-0@lab.test>",
+                  "subject": "Lab report question",
+                  "fromName": "boss",
+                  "fromEmail": "boss@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "boss@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "boss@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Lab report question",
+                    "message-id": "<har-0@lab.test>",
+                    "date": "Thu, 01 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
+                  "id": "<uuid:3>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                },
+                {
+                  "uid": 2,
+                  "providerMsgid": null,
+                  "messageId": "<har-1@lab.test>",
+                  "subject": "Archive me",
+                  "fromName": "news",
+                  "fromEmail": "news@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "news@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "news@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Archive me",
+                    "message-id": "<har-1@lab.test>",
+                    "date": "Fri, 02 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
+                  "id": "<uuid:4>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                },
+                {
+                  "uid": 3,
+                  "providerMsgid": null,
+                  "messageId": "<har-2@lab.test>",
+                  "subject": "Delete me",
+                  "fromName": "spam",
+                  "fromEmail": "spam@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "spam@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "spam@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Delete me",
+                    "message-id": "<har-2@lab.test>",
+                    "date": "Sat, 03 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
+                  "id": "<uuid:5>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                },
+                {
+                  "uid": 4,
+                  "providerMsgid": null,
+                  "messageId": "<har-3@lab.test>",
+                  "subject": "Quarterly meeting agenda",
+                  "fromName": "pm",
+                  "fromEmail": "pm@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "pm@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "pm@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Quarterly meeting agenda",
+                    "message-id": "<har-3@lab.test>",
+                    "date": "Sun, 04 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
                   "id": "<uuid:6>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                }
+              ],
+              "count": 4,
+              "alertMessages": [
+                {
+                  "uid": 1,
+                  "providerMsgid": null,
+                  "messageId": "<har-0@lab.test>",
+                  "subject": "Lab report question",
+                  "fromName": "boss",
+                  "fromEmail": "boss@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "boss@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "boss@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Lab report question",
+                    "message-id": "<har-0@lab.test>",
+                    "date": "Thu, 01 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
+                  "id": "<uuid:3>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                },
+                {
+                  "uid": 2,
+                  "providerMsgid": null,
+                  "messageId": "<har-1@lab.test>",
+                  "subject": "Archive me",
+                  "fromName": "news",
+                  "fromEmail": "news@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "news@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "news@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Archive me",
+                    "message-id": "<har-1@lab.test>",
+                    "date": "Fri, 02 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
+                  "id": "<uuid:4>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                },
+                {
+                  "uid": 3,
+                  "providerMsgid": null,
+                  "messageId": "<har-2@lab.test>",
+                  "subject": "Delete me",
+                  "fromName": "spam",
+                  "fromEmail": "spam@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "spam@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "spam@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Delete me",
+                    "message-id": "<har-2@lab.test>",
+                    "date": "Sat, 03 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
+                  "id": "<uuid:5>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                },
+                {
+                  "uid": 4,
+                  "providerMsgid": null,
+                  "messageId": "<har-3@lab.test>",
+                  "subject": "Quarterly meeting agenda",
+                  "fromName": "pm",
+                  "fromEmail": "pm@lab.test",
+                  "senderName": null,
+                  "senderEmail": null,
+                  "forwardedFromName": null,
+                  "forwardedFromEmail": null,
+                  "forwardedVia": null,
+                  "to": [
+                    {
+                      "name": "",
+                      "email": "u6@lab.test"
+                    }
+                  ],
+                  "cc": [],
+                  "replyTo": [
+                    {
+                      "name": "",
+                      "email": "pm@lab.test"
+                    }
+                  ],
+                  "inReplyTo": null,
+                  "references": null,
+                  "parsedHeaders": {
+                    "from": "pm@lab.test",
+                    "to": "u6@lab.test",
+                    "subject": "Quarterly meeting agenda",
+                    "message-id": "<har-3@lab.test>",
+                    "date": "Sun, 04 Jan 2026 10:00:00 +0000",
+                    "content-type": "text/plain; charset=utf-8"
+                  },
+                  "deliveryAddresses": [],
+                  "date": "<date>",
+                  "snippet": "",
+                  "isRead": false,
+                  "isStarred": false,
+                  "hasAttachments": false,
+                  "flags": [
+                    "\\Recent"
+                  ],
+                  "isBulk": false,
+                  "reaction": null,
+                  "invite": null,
+                  "id": "<uuid:6>",
+                  "accountId": "<uuid:2>",
+                  "folder": "INBOX"
+                }
+              ],
+              "alertCount": 4
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "backfill_all_start",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "account_connected",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "folder_counts",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "message_flags",
+              "changes": [
+                {
+                  "id": "<uuid:3>",
+                  "is_read": true
+                }
+              ]
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "backfill_all_complete",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "folder_counts",
+              "accountId": "<uuid:2>"
+            }
+          },
+          {
+            "dir": "receive",
+            "data": {
+              "type": "message_flags",
+              "changes": [
+                {
+                  "id": "<uuid:4>",
                   "is_read": true
                 }
               ]
@@ -1206,546 +1764,6 @@
           "total": 0
         },
         "responseType": "application/json"
-      },
-      {
-        "method": "GET",
-        "url": "ws://{BASE}/ws",
-        "status": 101,
-        "responseType": "x-unknown",
-        "frames": [
-          {
-            "dir": "receive",
-            "data": {
-              "type": "connected"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "new_messages",
-              "accountId": "<uuid:2>",
-              "folder": "INBOX",
-              "messages": [
-                {
-                  "uid": 1,
-                  "providerMsgid": null,
-                  "messageId": "<har-0@lab.test>",
-                  "subject": "Lab report question",
-                  "fromName": "boss",
-                  "fromEmail": "boss@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "boss@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "boss@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Lab report question",
-                    "message-id": "<har-0@lab.test>",
-                    "date": "Mon, 01 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:3>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                },
-                {
-                  "uid": 2,
-                  "providerMsgid": null,
-                  "messageId": "<har-1@lab.test>",
-                  "subject": "Archive me",
-                  "fromName": "news",
-                  "fromEmail": "news@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "news@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "news@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Archive me",
-                    "message-id": "<har-1@lab.test>",
-                    "date": "Mon, 02 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:4>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                },
-                {
-                  "uid": 3,
-                  "providerMsgid": null,
-                  "messageId": "<har-2@lab.test>",
-                  "subject": "Delete me",
-                  "fromName": "spam",
-                  "fromEmail": "spam@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "spam@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "spam@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Delete me",
-                    "message-id": "<har-2@lab.test>",
-                    "date": "Mon, 03 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:5>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                },
-                {
-                  "uid": 4,
-                  "providerMsgid": null,
-                  "messageId": "<har-3@lab.test>",
-                  "subject": "Quarterly meeting agenda",
-                  "fromName": "pm",
-                  "fromEmail": "pm@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "pm@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "pm@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Quarterly meeting agenda",
-                    "message-id": "<har-3@lab.test>",
-                    "date": "Mon, 04 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:6>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                }
-              ],
-              "count": 4,
-              "alertMessages": [
-                {
-                  "uid": 1,
-                  "providerMsgid": null,
-                  "messageId": "<har-0@lab.test>",
-                  "subject": "Lab report question",
-                  "fromName": "boss",
-                  "fromEmail": "boss@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "boss@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "boss@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Lab report question",
-                    "message-id": "<har-0@lab.test>",
-                    "date": "Mon, 01 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:3>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                },
-                {
-                  "uid": 2,
-                  "providerMsgid": null,
-                  "messageId": "<har-1@lab.test>",
-                  "subject": "Archive me",
-                  "fromName": "news",
-                  "fromEmail": "news@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "news@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "news@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Archive me",
-                    "message-id": "<har-1@lab.test>",
-                    "date": "Mon, 02 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:4>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                },
-                {
-                  "uid": 3,
-                  "providerMsgid": null,
-                  "messageId": "<har-2@lab.test>",
-                  "subject": "Delete me",
-                  "fromName": "spam",
-                  "fromEmail": "spam@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "spam@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "spam@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Delete me",
-                    "message-id": "<har-2@lab.test>",
-                    "date": "Mon, 03 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:5>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                },
-                {
-                  "uid": 4,
-                  "providerMsgid": null,
-                  "messageId": "<har-3@lab.test>",
-                  "subject": "Quarterly meeting agenda",
-                  "fromName": "pm",
-                  "fromEmail": "pm@lab.test",
-                  "senderName": null,
-                  "senderEmail": null,
-                  "forwardedFromName": null,
-                  "forwardedFromEmail": null,
-                  "forwardedVia": null,
-                  "to": [
-                    {
-                      "name": "",
-                      "email": "u3@lab.test"
-                    }
-                  ],
-                  "cc": [],
-                  "replyTo": [
-                    {
-                      "name": "",
-                      "email": "pm@lab.test"
-                    }
-                  ],
-                  "inReplyTo": null,
-                  "references": null,
-                  "parsedHeaders": {
-                    "from": "pm@lab.test",
-                    "to": "u3@lab.test",
-                    "subject": "Quarterly meeting agenda",
-                    "message-id": "<har-3@lab.test>",
-                    "date": "Mon, 04 Dec 2026 10:00:00 +0000",
-                    "content-type": "text/plain; charset=utf-8"
-                  },
-                  "deliveryAddresses": [],
-                  "date": "<date>",
-                  "snippet": "",
-                  "isRead": false,
-                  "isStarred": false,
-                  "hasAttachments": false,
-                  "flags": ["\\Recent"],
-                  "isBulk": false,
-                  "reaction": null,
-                  "invite": null,
-                  "id": "<uuid:6>",
-                  "accountId": "<uuid:2>",
-                  "folder": "INBOX"
-                }
-              ],
-              "alertCount": 4
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "backfill_all_start",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "account_connected",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "folder_counts",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "message_flags",
-              "changes": [
-                {
-                  "id": "<uuid:3>",
-                  "is_read": true
-                }
-              ]
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "backfill_all_complete",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "folder_counts",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "message_flags",
-              "changes": [
-                {
-                  "id": "<uuid:4>",
-                  "is_read": true
-                }
-              ]
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "message_flags",
-              "changes": [
-                {
-                  "id": "<uuid:6>",
-                  "is_read": true
-                }
-              ]
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "sync_complete",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "folder_counts",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "folder_updated",
-              "folder": "Archive",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "message_flags",
-              "changes": [
-                {
-                  "id": "<uuid:5>",
-                  "is_read": true
-                }
-              ]
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "folder_counts",
-              "accountId": "<uuid:2>"
-            }
-          },
-          {
-            "dir": "receive",
-            "data": {
-              "type": "folder_updated",
-              "folder": "INBOX",
-              "accountId": "<uuid:2>"
-            }
-          }
-        ]
       },
       {
         "method": "GET",
@@ -1815,18 +1833,18 @@
         "status": 200,
         "requestBody": {
           "name": "Lab u1",
-          "email_address": "u3@lab.test",
+          "email_address": "u6@lab.test",
           "color": "#6366f1",
           "protocol": "imap",
           "imap_host": "host.docker.internal",
-          "imap_port": "1143",
+          "imap_port": "21143",
           "imap_skip_tls_verify": false,
           "smtp_host": "host.docker.internal",
           "smtp_port": "1025",
           "smtp_tls": "STARTTLS",
           "smtp_auth_user": "",
           "smtp_auth_pass": "",
-          "auth_user": "u3",
+          "auth_user": "u6",
           "auth_pass": "<redacted>",
           "categorization_enabled": false
         },
@@ -1834,18 +1852,18 @@
           "id": "<uuid:2>",
           "name": "Lab u1",
           "sender_name": null,
-          "email_address": "u3@lab.test",
+          "email_address": "u6@lab.test",
           "color": "#6366f1",
           "icon": null,
           "protocol": "imap",
           "imap_host": "host.docker.internal",
-          "imap_port": 1143,
+          "imap_port": 21143,
           "imap_tls": false,
           "imap_skip_tls_verify": false,
           "smtp_host": "host.docker.internal",
           "smtp_port": 1025,
           "smtp_tls": "STARTTLS",
-          "auth_user": "u3",
+          "auth_user": "u6",
           "smtp_auth_user": null,
           "oauth_provider": null,
           "oauth_public_client": false,
@@ -1893,8 +1911,12 @@
             "id": "<uuid:7>",
             "accountId": "<uuid:2>",
             "fingerprint": "<token>",
-            "emails": ["u3@lab.test"],
-            "userIds": ["Lab u1 <u3@lab.test>"],
+            "emails": [
+              "u6@lab.test"
+            ],
+            "userIds": [
+              "Lab u1 <u6@lab.test>"
+            ],
             "algorithm": 22,
             "keyCreatedAt": "<date>",
             "createdAt": "<date>",
@@ -1914,46 +1936,6 @@
         "responseBody": {
           "messages": [
             {
-              "id": "<uuid:4>",
-              "uid": "2",
-              "folder": "INBOX",
-              "message_id": "<har-1@lab.test>",
-              "subject": "Archive me",
-              "from_name": "news",
-              "from_email": "news@lab.test",
-              "to_addresses": [
-                {
-                  "name": "",
-                  "email": "u3@lab.test"
-                }
-              ],
-              "cc_addresses": [],
-              "reply_to": [
-                {
-                  "name": "",
-                  "email": "news@lab.test"
-                }
-              ],
-              "in_reply_to": null,
-              "thread_references": null,
-              "date": "<date>",
-              "snippet": "",
-              "is_read": false,
-              "is_starred": false,
-              "has_attachments": false,
-              "account_id": "<uuid:2>",
-              "category": null,
-              "list_unsubscribe": null,
-              "list_unsubscribe_post": null,
-              "delivery_addresses": [],
-              "is_bulk": false,
-              "reaction_emoji": null,
-              "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
-              "account_color": "#6366f1",
-              "has_contact_photo": false
-            },
-            {
               "id": "<uuid:6>",
               "uid": "4",
               "folder": "INBOX",
@@ -1964,7 +1946,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -1989,47 +1971,7 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
-              "account_color": "#6366f1",
-              "has_contact_photo": false
-            },
-            {
-              "id": "<uuid:3>",
-              "uid": "1",
-              "folder": "INBOX",
-              "message_id": "<har-0@lab.test>",
-              "subject": "Lab report question",
-              "from_name": "boss",
-              "from_email": "boss@lab.test",
-              "to_addresses": [
-                {
-                  "name": "",
-                  "email": "u3@lab.test"
-                }
-              ],
-              "cc_addresses": [],
-              "reply_to": [
-                {
-                  "name": "",
-                  "email": "boss@lab.test"
-                }
-              ],
-              "in_reply_to": null,
-              "thread_references": null,
-              "date": "<date>",
-              "snippet": "",
-              "is_read": false,
-              "is_starred": false,
-              "has_attachments": false,
-              "account_id": "<uuid:2>",
-              "category": null,
-              "list_unsubscribe": null,
-              "list_unsubscribe_post": null,
-              "delivery_addresses": [],
-              "is_bulk": false,
-              "reaction_emoji": null,
-              "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             },
@@ -2044,7 +1986,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -2069,7 +2011,87 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
+              "account_color": "#6366f1",
+              "has_contact_photo": false
+            },
+            {
+              "id": "<uuid:4>",
+              "uid": "2",
+              "folder": "INBOX",
+              "message_id": "<har-1@lab.test>",
+              "subject": "Archive me",
+              "from_name": "news",
+              "from_email": "news@lab.test",
+              "to_addresses": [
+                {
+                  "name": "",
+                  "email": "u6@lab.test"
+                }
+              ],
+              "cc_addresses": [],
+              "reply_to": [
+                {
+                  "name": "",
+                  "email": "news@lab.test"
+                }
+              ],
+              "in_reply_to": null,
+              "thread_references": null,
+              "date": "<date>",
+              "snippet": "",
+              "is_read": false,
+              "is_starred": false,
+              "has_attachments": false,
+              "account_id": "<uuid:2>",
+              "category": null,
+              "list_unsubscribe": null,
+              "list_unsubscribe_post": null,
+              "delivery_addresses": [],
+              "is_bulk": false,
+              "reaction_emoji": null,
+              "account_name": "Lab u1",
+              "account_email": "u6@lab.test",
+              "account_color": "#6366f1",
+              "has_contact_photo": false
+            },
+            {
+              "id": "<uuid:3>",
+              "uid": "1",
+              "folder": "INBOX",
+              "message_id": "<har-0@lab.test>",
+              "subject": "Lab report question",
+              "from_name": "boss",
+              "from_email": "boss@lab.test",
+              "to_addresses": [
+                {
+                  "name": "",
+                  "email": "u6@lab.test"
+                }
+              ],
+              "cc_addresses": [],
+              "reply_to": [
+                {
+                  "name": "",
+                  "email": "boss@lab.test"
+                }
+              ],
+              "in_reply_to": null,
+              "thread_references": null,
+              "date": "<date>",
+              "snippet": "",
+              "is_read": false,
+              "is_starred": false,
+              "has_attachments": false,
+              "account_id": "<uuid:2>",
+              "category": null,
+              "list_unsubscribe": null,
+              "list_unsubscribe_post": null,
+              "delivery_addresses": [],
+              "is_bulk": false,
+              "reaction_emoji": null,
+              "account_name": "Lab u1",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             }
@@ -2085,10 +2107,10 @@
         "responseBody": {
           "total": 0,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": null
+            "<uuid:2>": null
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": null,
               "revision": "0",
               "attemptRevision": "0",
@@ -2111,21 +2133,26 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:4>", "<uuid:6>", "<uuid:3>", "<uuid:5>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:5>",
+            "<uuid:4>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "13a7f67d-77ec-4ad4-8b3c-051675627dc0": {
+            "<uuid:4>": {
               "exists": false
             },
-            "e91be567-3705-4234-b9ee-4cb4ca4da044": {
+            "<uuid:5>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -2139,10 +2166,10 @@
         "responseBody": {
           "total": 4,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 4
+            "<uuid:2>": 4
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "1",
               "attemptRevision": "1",
@@ -2190,12 +2217,16 @@
         "url": "/api/mail/messages/bulk-read",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:3>"],
+          "ids": [
+            "<uuid:3>"
+          ],
           "read": true
         },
         "responseBody": {
           "ok": true,
-          "updated": ["<uuid:3>"]
+          "updated": [
+            "<uuid:3>"
+          ]
         },
         "responseType": "application/json"
       },
@@ -2228,21 +2259,26 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:4>", "<uuid:6>", "<uuid:3>", "<uuid:5>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:5>",
+            "<uuid:4>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "13a7f67d-77ec-4ad4-8b3c-051675627dc0": {
+            "<uuid:4>": {
               "exists": false
             },
-            "e91be567-3705-4234-b9ee-4cb4ca4da044": {
+            "<uuid:5>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -2259,8 +2295,12 @@
               "id": "<uuid:7>",
               "accountId": "<uuid:2>",
               "fingerprint": "<token>",
-              "emails": ["u3@lab.test"],
-              "userIds": ["Lab u1 <u3@lab.test>"],
+              "emails": [
+                "u6@lab.test"
+              ],
+              "userIds": [
+                "Lab u1 <u6@lab.test>"
+              ],
               "algorithm": 22,
               "keyCreatedAt": "<date>",
               "createdAt": "<date>",
@@ -2298,15 +2338,40 @@
       },
       {
         "method": "GET",
+        "url": "/api/mail/messages/<uuid:4>/body",
+        "status": 200,
+        "responseBody": {
+          "html": null,
+          "darkCss": null,
+          "lightOnly": false,
+          "inlineImagesFitted": false,
+          "text": "Please move this message to the Archive folder.\r\n",
+          "attachments": [],
+          "pgp": null,
+          "hasBlockedRemoteImages": false,
+          "remoteImagesBlocked": true,
+          "remoteImagesProxied": false,
+          "trackersBlocked": 0,
+          "senderEmail": null,
+          "senderName": null,
+          "forwardedFromEmail": null,
+          "forwardedFromName": null,
+          "forwardedVia": null,
+          "bccAddresses": []
+        },
+        "responseType": "application/json"
+      },
+      {
+        "method": "GET",
         "url": "/api/mail/unread-counts",
         "status": 200,
         "responseBody": {
           "total": 4,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 4
+            "<uuid:2>": 4
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "1",
               "attemptRevision": "1",
@@ -2325,85 +2390,20 @@
         "responseType": "application/json"
       },
       {
-        "method": "GET",
-        "url": "/api/mail/messages/<uuid:5>/body",
-        "status": 200,
-        "responseBody": {
-          "html": null,
-          "darkCss": null,
-          "lightOnly": false,
-          "inlineImagesFitted": false,
-          "text": "This message should be deleted.\r\n",
-          "attachments": [],
-          "pgp": null,
-          "hasBlockedRemoteImages": false,
-          "remoteImagesBlocked": true,
-          "remoteImagesProxied": false,
-          "trackersBlocked": 0,
-          "senderEmail": null,
-          "senderName": null,
-          "forwardedFromEmail": null,
-          "forwardedFromName": null,
-          "forwardedVia": null,
-          "bccAddresses": []
-        },
-        "responseType": "application/json"
-      },
-      {
-        "method": "GET",
-        "url": "/api/mail/messages/<uuid:6>/body",
-        "status": 200,
-        "responseBody": {
-          "html": null,
-          "darkCss": null,
-          "lightOnly": false,
-          "inlineImagesFitted": false,
-          "text": "The agenda for the quarterly meeting is attached.\r\n",
-          "attachments": [],
-          "pgp": null,
-          "hasBlockedRemoteImages": false,
-          "remoteImagesBlocked": true,
-          "remoteImagesProxied": false,
-          "trackersBlocked": 0,
-          "senderEmail": null,
-          "senderName": null,
-          "forwardedFromEmail": null,
-          "forwardedFromName": null,
-          "forwardedVia": null,
-          "bccAddresses": []
-        },
-        "responseType": "application/json"
-      },
-      {
-        "method": "POST",
-        "url": "/api/pgp/lookup",
-        "status": 200,
-        "requestBody": {
-          "emails": ["boss@lab.test"]
-        },
-        "responseBody": {
-          "results": {
-            "boss@lab.test": {
-              "source": null,
-              "keys": []
-            }
-          }
-        },
-        "responseType": "application/json"
-      },
-      {
         "method": "POST",
         "url": "/api/mail/send",
         "status": 202,
         "requestBody": {
           "accountId": "<uuid:2>",
-          "to": ["boss@lab.test"],
+          "to": [
+            "boss@lab.test"
+          ],
           "cc": [],
           "bcc": [],
           "subject": "Re: Lab report question",
           "body": "<p>Thanks, the report follows tomorrow.</p>",
           "bodyIsHtml": true,
-          "quotedBody": "\n\n---\nOn 12/1/2026, 2:03:05 PM, boss <boss@lab.test> wrote:\n> Hello, could you send me the lab report for sample 42?\r\n> ",
+          "quotedBody": "\n\n---\nOn 1/1/2026, 10:00:00 AM, boss <boss@lab.test> wrote:\n> Hello, could you send me the lab report for sample 42?\r\n> ",
           "inReplyTo": "<har-0@lab.test>",
           "references": "<har-0@lab.test>",
           "undoSeconds": 10
@@ -2413,7 +2413,26 @@
           "pending": true,
           "pendingId": "<uuid:8>",
           "sendAt": "<date>",
-          "remainingMs": 9999
+          "remainingMs": 10000
+        },
+        "responseType": "application/json"
+      },
+      {
+        "method": "POST",
+        "url": "/api/pgp/lookup",
+        "status": 200,
+        "requestBody": {
+          "emails": [
+            "boss@lab.test"
+          ]
+        },
+        "responseBody": {
+          "results": {
+            "boss@lab.test": {
+              "source": null,
+              "keys": []
+            }
+          }
         },
         "responseType": "application/json"
       },
@@ -2454,13 +2473,15 @@
         "status": 202,
         "requestBody": {
           "accountId": "<uuid:2>",
-          "to": ["boss@lab.test"],
+          "to": [
+            "boss@lab.test"
+          ],
           "cc": [],
           "bcc": [],
           "subject": "Re: Lab report question",
           "body": "<p>Thanks, the report follows tomorrow.</p>",
           "bodyIsHtml": true,
-          "quotedBody": "\n\n---\nOn 12/1/2026, 2:03:05 PM, boss <boss@lab.test> wrote:\n> Hello, could you send me the lab report for sample 42?\r\n> ",
+          "quotedBody": "\n\n---\nOn 1/1/2026, 10:00:00 AM, boss <boss@lab.test> wrote:\n> Hello, could you send me the lab report for sample 42?\r\n> ",
           "editedSignature": "",
           "inReplyTo": "<har-0@lab.test>",
           "references": "<har-0@lab.test>",
@@ -2471,7 +2492,7 @@
           "pending": true,
           "pendingId": "<uuid:9>",
           "sendAt": "<date>",
-          "remainingMs": 9999
+          "remainingMs": 10000
         },
         "responseType": "application/json"
       },
@@ -2481,46 +2502,6 @@
         "status": 200,
         "responseBody": {
           "messages": [
-            {
-              "id": "<uuid:4>",
-              "uid": "2",
-              "folder": "INBOX",
-              "message_id": "<har-1@lab.test>",
-              "subject": "Archive me",
-              "from_name": "news",
-              "from_email": "news@lab.test",
-              "to_addresses": [
-                {
-                  "name": "",
-                  "email": "u3@lab.test"
-                }
-              ],
-              "cc_addresses": [],
-              "reply_to": [
-                {
-                  "name": "",
-                  "email": "news@lab.test"
-                }
-              ],
-              "in_reply_to": null,
-              "thread_references": null,
-              "date": "<date>",
-              "snippet": "Please move this message to the Archive folder.",
-              "is_read": false,
-              "is_starred": false,
-              "has_attachments": false,
-              "account_id": "<uuid:2>",
-              "category": null,
-              "list_unsubscribe": null,
-              "list_unsubscribe_post": null,
-              "delivery_addresses": [],
-              "is_bulk": false,
-              "reaction_emoji": null,
-              "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
-              "account_color": "#6366f1",
-              "has_contact_photo": false
-            },
             {
               "id": "<uuid:6>",
               "uid": "4",
@@ -2532,7 +2513,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -2557,47 +2538,7 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
-              "account_color": "#6366f1",
-              "has_contact_photo": false
-            },
-            {
-              "id": "<uuid:3>",
-              "uid": "1",
-              "folder": "INBOX",
-              "message_id": "<har-0@lab.test>",
-              "subject": "Lab report question",
-              "from_name": "boss",
-              "from_email": "boss@lab.test",
-              "to_addresses": [
-                {
-                  "name": "",
-                  "email": "u3@lab.test"
-                }
-              ],
-              "cc_addresses": [],
-              "reply_to": [
-                {
-                  "name": "",
-                  "email": "boss@lab.test"
-                }
-              ],
-              "in_reply_to": null,
-              "thread_references": null,
-              "date": "<date>",
-              "snippet": "Hello, could you send me the lab report for sample 42?",
-              "is_read": true,
-              "is_starred": false,
-              "has_attachments": false,
-              "account_id": "<uuid:2>",
-              "category": null,
-              "list_unsubscribe": null,
-              "list_unsubscribe_post": null,
-              "delivery_addresses": [],
-              "is_bulk": false,
-              "reaction_emoji": null,
-              "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             },
@@ -2612,7 +2553,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -2637,7 +2578,87 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
+              "account_color": "#6366f1",
+              "has_contact_photo": false
+            },
+            {
+              "id": "<uuid:4>",
+              "uid": "2",
+              "folder": "INBOX",
+              "message_id": "<har-1@lab.test>",
+              "subject": "Archive me",
+              "from_name": "news",
+              "from_email": "news@lab.test",
+              "to_addresses": [
+                {
+                  "name": "",
+                  "email": "u6@lab.test"
+                }
+              ],
+              "cc_addresses": [],
+              "reply_to": [
+                {
+                  "name": "",
+                  "email": "news@lab.test"
+                }
+              ],
+              "in_reply_to": null,
+              "thread_references": null,
+              "date": "<date>",
+              "snippet": "Please move this message to the Archive folder.",
+              "is_read": false,
+              "is_starred": false,
+              "has_attachments": false,
+              "account_id": "<uuid:2>",
+              "category": null,
+              "list_unsubscribe": null,
+              "list_unsubscribe_post": null,
+              "delivery_addresses": [],
+              "is_bulk": false,
+              "reaction_emoji": null,
+              "account_name": "Lab u1",
+              "account_email": "u6@lab.test",
+              "account_color": "#6366f1",
+              "has_contact_photo": false
+            },
+            {
+              "id": "<uuid:3>",
+              "uid": "1",
+              "folder": "INBOX",
+              "message_id": "<har-0@lab.test>",
+              "subject": "Lab report question",
+              "from_name": "boss",
+              "from_email": "boss@lab.test",
+              "to_addresses": [
+                {
+                  "name": "",
+                  "email": "u6@lab.test"
+                }
+              ],
+              "cc_addresses": [],
+              "reply_to": [
+                {
+                  "name": "",
+                  "email": "boss@lab.test"
+                }
+              ],
+              "in_reply_to": null,
+              "thread_references": null,
+              "date": "<date>",
+              "snippet": "Hello, could you send me the lab report for sample 42?",
+              "is_read": true,
+              "is_starred": false,
+              "has_attachments": false,
+              "account_id": "<uuid:2>",
+              "category": null,
+              "list_unsubscribe": null,
+              "list_unsubscribe_post": null,
+              "delivery_addresses": [],
+              "is_bulk": false,
+              "reaction_emoji": null,
+              "account_name": "Lab u1",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             }
@@ -2653,10 +2674,10 @@
         "responseBody": {
           "total": 3,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 3
+            "<uuid:2>": 3
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "7",
               "attemptRevision": "7",
@@ -2704,12 +2725,16 @@
         "url": "/api/mail/messages/bulk-read",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:4>"],
+          "ids": [
+            "<uuid:4>"
+          ],
           "read": true
         },
         "responseBody": {
           "ok": true,
-          "updated": ["<uuid:4>"]
+          "updated": [
+            "<uuid:4>"
+          ]
         },
         "responseType": "application/json"
       },
@@ -2737,13 +2762,13 @@
             "unread_count": 0,
             "special_use": "\\Archive",
             "updated_at": "<date>",
-            "uid_validity": "1796133786",
+            "uid_validity": "<uidvalidity>",
             "highest_modseq": null,
             "no_select": false,
             "server_total_count": "0",
             "server_unread_count": "0",
             "server_uid_next": "1",
-            "server_uid_validity": "1796133786",
+            "server_uid_validity": "<uidvalidity>",
             "server_highest_modseq": "1",
             "server_counts_at": "<date>",
             "server_count_revision": "8",
@@ -2751,7 +2776,7 @@
             "status_attempted_at": "<date>",
             "status_error": null,
             "status_synced_uid_next": "1",
-            "status_synced_uid_validity": "1796133786",
+            "status_synced_uid_validity": "<uidvalidity>",
             "status_synced_modseq": "1",
             "status_synced_at": "<date>",
             "status_sync_attempted_at": "<date>",
@@ -2776,7 +2801,7 @@
             "server_total_count": "0",
             "server_unread_count": "0",
             "server_uid_next": "1",
-            "server_uid_validity": "1796133787",
+            "server_uid_validity": "<uidvalidity>",
             "server_highest_modseq": "1",
             "server_counts_at": "<date>",
             "server_count_revision": "9",
@@ -2803,13 +2828,13 @@
             "unread_count": 3,
             "special_use": "\\Inbox",
             "updated_at": "<date>",
-            "uid_validity": "1796133785",
-            "highest_modseq": "5",
+            "uid_validity": "<uidvalidity>",
+            "highest_modseq": "6",
             "no_select": false,
             "server_total_count": "4",
             "server_unread_count": "3",
             "server_uid_next": "5",
-            "server_uid_validity": "1796133785",
+            "server_uid_validity": "<uidvalidity>",
             "server_highest_modseq": "6",
             "server_counts_at": "<date>",
             "server_count_revision": "7",
@@ -2817,8 +2842,8 @@
             "status_attempted_at": "<date>",
             "status_error": null,
             "status_synced_uid_next": "5",
-            "status_synced_uid_validity": "1796133785",
-            "status_synced_modseq": "5",
+            "status_synced_uid_validity": "<uidvalidity>",
+            "status_synced_modseq": "6",
             "status_synced_at": "<date>",
             "status_sync_attempted_at": "<date>",
             "cached_total_count": 4,
@@ -2842,7 +2867,7 @@
             "server_total_count": "0",
             "server_unread_count": "0",
             "server_uid_next": "1",
-            "server_uid_validity": "1796133788",
+            "server_uid_validity": "<uidvalidity>",
             "server_highest_modseq": "1",
             "server_counts_at": "<date>",
             "server_count_revision": "10",
@@ -2875,7 +2900,7 @@
             "server_total_count": "0",
             "server_unread_count": "0",
             "server_uid_next": "1",
-            "server_uid_validity": "1796133789",
+            "server_uid_validity": "<uidvalidity>",
             "server_highest_modseq": "1",
             "server_counts_at": "<date>",
             "server_count_revision": "11",
@@ -2908,7 +2933,7 @@
             "server_total_count": "0",
             "server_unread_count": "0",
             "server_uid_next": "1",
-            "server_uid_validity": "1796133790",
+            "server_uid_validity": "<uidvalidity>",
             "server_highest_modseq": "1",
             "server_counts_at": "<date>",
             "server_count_revision": "12",
@@ -2930,14 +2955,14 @@
       },
       {
         "method": "GET",
-        "url": "/api/mail/messages/<uuid:6>/body",
+        "url": "/api/mail/messages/<uuid:3>/body",
         "status": 200,
         "responseBody": {
           "html": null,
           "darkCss": null,
           "lightOnly": false,
           "inlineImagesFitted": false,
-          "text": "The agenda for the quarterly meeting is attached.\r\n",
+          "text": "Hello, could you send me the lab report for sample 42?\r\n",
           "attachments": [],
           "pgp": null,
           "hasBlockedRemoteImages": false,
@@ -2954,22 +2979,8 @@
         "responseType": "application/json"
       },
       {
-        "method": "POST",
-        "url": "/api/mail/messages/bulk-read",
-        "status": 200,
-        "requestBody": {
-          "ids": ["<uuid:6>"],
-          "read": true
-        },
-        "responseBody": {
-          "ok": true,
-          "updated": ["<uuid:6>"]
-        },
-        "responseType": "application/json"
-      },
-      {
         "method": "GET",
-        "url": "/api/mail/messages/<uuid:6>/reactions",
+        "url": "/api/mail/messages/<uuid:3>/reactions",
         "status": 200,
         "responseBody": {
           "reactions": []
@@ -2981,18 +2992,22 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:6>", "<uuid:3>", "<uuid:5>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:5>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "e91be567-3705-4234-b9ee-4cb4ca4da044": {
+            "<uuid:5>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3006,10 +3021,10 @@
         "responseBody": {
           "total": 3,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 3
+            "<uuid:2>": 3
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "7",
               "attemptRevision": "7",
@@ -3024,6 +3039,31 @@
             "pending": 0,
             "attention": 0
           }
+        },
+        "responseType": "application/json"
+      },
+      {
+        "method": "GET",
+        "url": "/api/mail/messages/<uuid:5>/body",
+        "status": 200,
+        "responseBody": {
+          "html": null,
+          "darkCss": null,
+          "lightOnly": false,
+          "inlineImagesFitted": false,
+          "text": "This message should be deleted.\r\n",
+          "attachments": [],
+          "pgp": null,
+          "hasBlockedRemoteImages": false,
+          "remoteImagesBlocked": true,
+          "remoteImagesProxied": false,
+          "trackersBlocked": 0,
+          "senderEmail": null,
+          "senderName": null,
+          "forwardedFromEmail": null,
+          "forwardedFromName": null,
+          "forwardedVia": null,
+          "bccAddresses": []
         },
         "responseType": "application/json"
       },
@@ -3048,10 +3088,10 @@
         "responseBody": {
           "total": 3,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 3
+            "<uuid:2>": 3
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "7",
               "attemptRevision": "7",
@@ -3074,18 +3114,22 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:6>", "<uuid:3>", "<uuid:5>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:5>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "e91be567-3705-4234-b9ee-4cb4ca4da044": {
+            "<uuid:5>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3099,6 +3143,86 @@
         "responseBody": {
           "messages": [
             {
+              "id": "<uuid:6>",
+              "uid": "4",
+              "folder": "INBOX",
+              "message_id": "<har-3@lab.test>",
+              "subject": "Quarterly meeting agenda",
+              "from_name": "pm",
+              "from_email": "pm@lab.test",
+              "to_addresses": [
+                {
+                  "name": "",
+                  "email": "u6@lab.test"
+                }
+              ],
+              "cc_addresses": [],
+              "reply_to": [
+                {
+                  "name": "",
+                  "email": "pm@lab.test"
+                }
+              ],
+              "in_reply_to": null,
+              "thread_references": null,
+              "date": "<date>",
+              "snippet": "The agenda for the quarterly meeting is attached.",
+              "is_read": false,
+              "is_starred": false,
+              "has_attachments": false,
+              "account_id": "<uuid:2>",
+              "category": null,
+              "list_unsubscribe": null,
+              "list_unsubscribe_post": null,
+              "delivery_addresses": [],
+              "is_bulk": false,
+              "reaction_emoji": null,
+              "account_name": "Lab u1",
+              "account_email": "u6@lab.test",
+              "account_color": "#6366f1",
+              "has_contact_photo": false
+            },
+            {
+              "id": "<uuid:5>",
+              "uid": "3",
+              "folder": "INBOX",
+              "message_id": "<har-2@lab.test>",
+              "subject": "Delete me",
+              "from_name": "spam",
+              "from_email": "spam@lab.test",
+              "to_addresses": [
+                {
+                  "name": "",
+                  "email": "u6@lab.test"
+                }
+              ],
+              "cc_addresses": [],
+              "reply_to": [
+                {
+                  "name": "",
+                  "email": "spam@lab.test"
+                }
+              ],
+              "in_reply_to": null,
+              "thread_references": null,
+              "date": "<date>",
+              "snippet": "This message should be deleted.",
+              "is_read": false,
+              "is_starred": false,
+              "has_attachments": false,
+              "account_id": "<uuid:2>",
+              "category": null,
+              "list_unsubscribe": null,
+              "list_unsubscribe_post": null,
+              "delivery_addresses": [],
+              "is_bulk": false,
+              "reaction_emoji": null,
+              "account_name": "Lab u1",
+              "account_email": "u6@lab.test",
+              "account_color": "#6366f1",
+              "has_contact_photo": false
+            },
+            {
               "id": "<uuid:4>",
               "uid": "2",
               "folder": "INBOX",
@@ -3109,7 +3233,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -3134,47 +3258,7 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
-              "account_color": "#6366f1",
-              "has_contact_photo": false
-            },
-            {
-              "id": "<uuid:6>",
-              "uid": "4",
-              "folder": "INBOX",
-              "message_id": "<har-3@lab.test>",
-              "subject": "Quarterly meeting agenda",
-              "from_name": "pm",
-              "from_email": "pm@lab.test",
-              "to_addresses": [
-                {
-                  "name": "",
-                  "email": "u3@lab.test"
-                }
-              ],
-              "cc_addresses": [],
-              "reply_to": [
-                {
-                  "name": "",
-                  "email": "pm@lab.test"
-                }
-              ],
-              "in_reply_to": null,
-              "thread_references": null,
-              "date": "<date>",
-              "snippet": "The agenda for the quarterly meeting is attached.",
-              "is_read": true,
-              "is_starred": false,
-              "has_attachments": false,
-              "account_id": "<uuid:2>",
-              "category": null,
-              "list_unsubscribe": null,
-              "list_unsubscribe_post": null,
-              "delivery_addresses": [],
-              "is_bulk": false,
-              "reaction_emoji": null,
-              "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             },
@@ -3189,7 +3273,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -3214,47 +3298,7 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
-              "account_color": "#6366f1",
-              "has_contact_photo": false
-            },
-            {
-              "id": "<uuid:5>",
-              "uid": "3",
-              "folder": "INBOX",
-              "message_id": "<har-2@lab.test>",
-              "subject": "Delete me",
-              "from_name": "spam",
-              "from_email": "spam@lab.test",
-              "to_addresses": [
-                {
-                  "name": "",
-                  "email": "u3@lab.test"
-                }
-              ],
-              "cc_addresses": [],
-              "reply_to": [
-                {
-                  "name": "",
-                  "email": "spam@lab.test"
-                }
-              ],
-              "in_reply_to": null,
-              "thread_references": null,
-              "date": "<date>",
-              "snippet": "This message should be deleted.",
-              "is_read": false,
-              "is_starred": false,
-              "has_attachments": false,
-              "account_id": "<uuid:2>",
-              "category": null,
-              "list_unsubscribe": null,
-              "list_unsubscribe_post": null,
-              "delivery_addresses": [],
-              "is_bulk": false,
-              "reaction_emoji": null,
-              "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             }
@@ -3268,21 +3312,26 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:4>", "<uuid:6>", "<uuid:3>", "<uuid:5>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:5>",
+            "<uuid:4>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "13a7f67d-77ec-4ad4-8b3c-051675627dc0": {
+            "<uuid:4>": {
               "exists": false
             },
-            "e91be567-3705-4234-b9ee-4cb4ca4da044": {
+            "<uuid:5>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3296,10 +3345,10 @@
         "responseBody": {
           "total": 3,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 3
+            "<uuid:2>": 3
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "7",
               "attemptRevision": "7",
@@ -3322,12 +3371,12 @@
         "url": "/api/mail/unread-counts",
         "status": 200,
         "responseBody": {
-          "total": 1,
+          "total": 2,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 1
+            "<uuid:2>": 2
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "13",
               "attemptRevision": "13",
@@ -3350,12 +3399,16 @@
         "url": "/api/mail/messages/bulk-move",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:4>"],
+          "ids": [
+            "<uuid:4>"
+          ],
           "folder": "Archive"
         },
         "responseBody": {
           "ok": true,
-          "moved": ["<uuid:4>"]
+          "moved": [
+            "<uuid:4>"
+          ]
         },
         "responseType": "application/json"
       },
@@ -3376,7 +3429,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -3390,7 +3443,7 @@
               "thread_references": null,
               "date": "<date>",
               "snippet": "The agenda for the quarterly meeting is attached.",
-              "is_read": true,
+              "is_read": false,
               "is_starred": false,
               "has_attachments": false,
               "account_id": "<uuid:2>",
@@ -3401,47 +3454,7 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
-              "account_color": "#6366f1",
-              "has_contact_photo": false
-            },
-            {
-              "id": "<uuid:3>",
-              "uid": "1",
-              "folder": "INBOX",
-              "message_id": "<har-0@lab.test>",
-              "subject": "Lab report question",
-              "from_name": "boss",
-              "from_email": "boss@lab.test",
-              "to_addresses": [
-                {
-                  "name": "",
-                  "email": "u3@lab.test"
-                }
-              ],
-              "cc_addresses": [],
-              "reply_to": [
-                {
-                  "name": "",
-                  "email": "boss@lab.test"
-                }
-              ],
-              "in_reply_to": null,
-              "thread_references": null,
-              "date": "<date>",
-              "snippet": "Hello, could you send me the lab report for sample 42?",
-              "is_read": true,
-              "is_starred": false,
-              "has_attachments": false,
-              "account_id": "<uuid:2>",
-              "category": null,
-              "list_unsubscribe": null,
-              "list_unsubscribe_post": null,
-              "delivery_addresses": [],
-              "is_bulk": false,
-              "reaction_emoji": null,
-              "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             },
@@ -3456,7 +3469,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -3481,7 +3494,47 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
+              "account_color": "#6366f1",
+              "has_contact_photo": false
+            },
+            {
+              "id": "<uuid:3>",
+              "uid": "1",
+              "folder": "INBOX",
+              "message_id": "<har-0@lab.test>",
+              "subject": "Lab report question",
+              "from_name": "boss",
+              "from_email": "boss@lab.test",
+              "to_addresses": [
+                {
+                  "name": "",
+                  "email": "u6@lab.test"
+                }
+              ],
+              "cc_addresses": [],
+              "reply_to": [
+                {
+                  "name": "",
+                  "email": "boss@lab.test"
+                }
+              ],
+              "in_reply_to": null,
+              "thread_references": null,
+              "date": "<date>",
+              "snippet": "Hello, could you send me the lab report for sample 42?",
+              "is_read": true,
+              "is_starred": false,
+              "has_attachments": false,
+              "account_id": "<uuid:2>",
+              "category": null,
+              "list_unsubscribe": null,
+              "list_unsubscribe_post": null,
+              "delivery_addresses": [],
+              "is_bulk": false,
+              "reaction_emoji": null,
+              "account_name": "Lab u1",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             }
@@ -3495,12 +3548,12 @@
         "url": "/api/mail/unread-counts",
         "status": 200,
         "responseBody": {
-          "total": 1,
+          "total": 2,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 1
+            "<uuid:2>": 2
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "13",
               "attemptRevision": "13",
@@ -3523,18 +3576,23 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:4>", "<uuid:6>", "<uuid:3>", "<uuid:5>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:5>",
+            "<uuid:4>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "e91be567-3705-4234-b9ee-4cb4ca4da044": {
+            "<uuid:5>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3546,18 +3604,22 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:6>", "<uuid:3>", "<uuid:5>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:5>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "e91be567-3705-4234-b9ee-4cb4ca4da044": {
+            "<uuid:5>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3594,12 +3656,16 @@
         "url": "/api/mail/messages/bulk-read",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:5>"],
+          "ids": [
+            "<uuid:5>"
+          ],
           "read": true
         },
         "responseBody": {
           "ok": true,
-          "updated": ["<uuid:5>"]
+          "updated": [
+            "<uuid:5>"
+          ]
         },
         "responseType": "application/json"
       },
@@ -3651,15 +3717,18 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:6>", "<uuid:3>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3671,12 +3740,12 @@
         "url": "/api/mail/unread-counts",
         "status": 200,
         "responseBody": {
-          "total": 1,
+          "total": 2,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 1
+            "<uuid:2>": 2
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 4,
               "revision": "13",
               "attemptRevision": "13",
@@ -3691,6 +3760,31 @@
             "pending": 0,
             "attention": 0
           }
+        },
+        "responseType": "application/json"
+      },
+      {
+        "method": "GET",
+        "url": "/api/mail/messages/<uuid:6>/body",
+        "status": 200,
+        "responseBody": {
+          "html": null,
+          "darkCss": null,
+          "lightOnly": false,
+          "inlineImagesFitted": false,
+          "text": "The agenda for the quarterly meeting is attached.\r\n",
+          "attachments": [],
+          "pgp": null,
+          "hasBlockedRemoteImages": false,
+          "remoteImagesBlocked": true,
+          "remoteImagesProxied": false,
+          "trackersBlocked": 0,
+          "senderEmail": null,
+          "senderName": null,
+          "forwardedFromEmail": null,
+          "forwardedFromName": null,
+          "forwardedVia": null,
+          "bccAddresses": []
         },
         "responseType": "application/json"
       },
@@ -3716,12 +3810,12 @@
         "url": "/api/mail/unread-counts",
         "status": 200,
         "responseBody": {
-          "total": 0,
+          "total": 1,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 0
+            "<uuid:2>": 1
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 3,
               "revision": "19",
               "attemptRevision": "19",
@@ -3765,7 +3859,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -3779,7 +3873,7 @@
               "thread_references": null,
               "date": "<date>",
               "snippet": "The agenda for the quarterly meeting is attached.",
-              "is_read": true,
+              "is_read": false,
               "is_starred": false,
               "has_attachments": false,
               "account_id": "<uuid:2>",
@@ -3790,7 +3884,7 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             },
@@ -3805,7 +3899,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -3830,7 +3924,7 @@
               "is_bulk": false,
               "reaction_emoji": null,
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1",
               "has_contact_photo": false
             }
@@ -3844,12 +3938,12 @@
         "url": "/api/mail/unread-counts",
         "status": 200,
         "responseBody": {
-          "total": 0,
+          "total": 1,
           "byAccount": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": 0
+            "<uuid:2>": 1
           },
           "snapshots": {
-            "e3db5f58-9110-4512-bbc3-87963d83997a": {
+            "<uuid:2>": {
               "totalCount": 3,
               "revision": "19",
               "attemptRevision": "19",
@@ -3872,15 +3966,18 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:6>", "<uuid:3>"],
+          "ids": [
+            "<uuid:6>",
+            "<uuid:3>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "788ea113-2d12-44f7-a39b-40be62e60b83": {
+            "<uuid:3>": {
               "exists": false
             },
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3904,7 +4001,7 @@
               "to_addresses": [
                 {
                   "name": "",
-                  "email": "u3@lab.test"
+                  "email": "u6@lab.test"
                 }
               ],
               "cc_addresses": [],
@@ -3920,12 +4017,12 @@
               "thread_references": null,
               "date": "<date>",
               "snippet": "The agenda for the quarterly meeting is attached.",
-              "is_read": true,
+              "is_read": false,
               "is_starred": false,
               "has_attachments": false,
               "account_id": "<uuid:2>",
               "account_name": "Lab u1",
-              "account_email": "u3@lab.test",
+              "account_email": "u6@lab.test",
               "account_color": "#6366f1"
             }
           ],
@@ -3938,12 +4035,14 @@
         "url": "/api/mail/reply-drafts/indicators",
         "status": 200,
         "requestBody": {
-          "ids": ["<uuid:6>"],
+          "ids": [
+            "<uuid:6>"
+          ],
           "threaded": false
         },
         "responseBody": {
           "indicators": {
-            "3befa4c0-fbbd-4014-99b2-1e0fc298c7d8": {
+            "<uuid:6>": {
               "exists": false
             }
           }
@@ -3994,9 +4093,9 @@
         "responseBody": [
           {
             "id": "<uuid:2>",
-            "email": "u3@lab.test",
+            "email": "u6@lab.test",
             "host": "host.docker.internal",
-            "username": "u3",
+            "username": "u6",
             "connected": false
           }
         ],
@@ -4009,9 +4108,9 @@
         "responseBody": [
           {
             "id": "<uuid:2>",
-            "email": "u3@lab.test",
+            "email": "u6@lab.test",
             "host": "host.docker.internal",
-            "username": "u3",
+            "username": "u6",
             "connected": false
           }
         ],
@@ -4022,15 +4121,15 @@
         "url": "/api/calendar/accounts",
         "status": 200,
         "requestBody": {
-          "serverUrl": "http://radicale:5232/u3/lab/",
-          "username": "u3",
+          "serverUrl": "http://radicale:5232/u6/lab/",
+          "username": "u6",
           "password": "<redacted>"
         },
         "responseBody": {
           "id": "<uuid:16>",
           "name": "radicale",
-          "serverUrl": "http://radicale:5232/u3/lab/",
-          "username": "u3",
+          "serverUrl": "http://radicale:5232/u6/lab/",
+          "username": "u6",
           "intervalMin": 15,
           "lastSyncAt": null,
           "lastError": null,
@@ -4047,8 +4146,8 @@
           {
             "id": "<uuid:16>",
             "name": "radicale",
-            "serverUrl": "http://radicale:5232/u3/lab/",
-            "username": "u3",
+            "serverUrl": "http://radicale:5232/u6/lab/",
+            "username": "u6",
             "intervalMin": 15,
             "lastSyncAt": null,
             "lastError": null,
@@ -4066,8 +4165,8 @@
           {
             "id": "<uuid:16>",
             "name": "radicale",
-            "serverUrl": "http://radicale:5232/u3/lab/",
-            "username": "u3",
+            "serverUrl": "http://radicale:5232/u6/lab/",
+            "username": "u6",
             "intervalMin": 15,
             "lastSyncAt": "<date>",
             "lastError": null,
@@ -4152,8 +4251,36 @@
       {
         "method": "GET",
         "url": "/api/calendar/events?from=<date>&to=<date>&tz=UTC",
-        "status": -1,
-        "responseType": "x-unknown"
+        "status": 200,
+        "responseBody": {
+          "events": [
+            {
+              "summary": "Lab review",
+              "location": "Room 4",
+              "description": null,
+              "url": null,
+              "allDay": false,
+              "start": "<date>",
+              "end": "<date>",
+              "timezone": null,
+              "status": null,
+              "organizer": null,
+              "attendees": [],
+              "reminderMinutes": null,
+              "recurrenceId": null,
+              "isRecurring": false,
+              "recurrence": null,
+              "recurrenceCustom": false,
+              "id": "<uuid:18>:",
+              "eventId": "<uuid:18>",
+              "calendarId": "<uuid:17>",
+              "readOnly": false,
+              "organizerIsMe": false,
+              "myStatus": null
+            }
+          ]
+        },
+        "responseType": "application/json"
       }
     ]
   }

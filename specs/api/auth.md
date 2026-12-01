@@ -88,6 +88,13 @@ left are written by the client and never read, so a forged header cannot pick th
 the security log and the PGP password check use this one address.
 (Source: `backend/src/index.js:86-91`, `backend/src/utils/trustProxy.js`)
 
+`TRUST_PROXY_HOPS` is a security setting: with a value above 0 and no proxy in front, any client can forge
+`X-Forwarded-For` and choose the address that limits and the log see. The default stays 1 because production
+runs behind one proxy. New in this backend: the first time a request carries `X-Forwarded-For` over a socket
+that is neither private nor loopback while hops > 0 (a sign the API is reached directly), the server logs
+one warning at `warn` level, once per process. Set `TRUST_PROXY_HOPS=0` when nothing sits in front of the API.
+(`docs/CONFIG.md` does not exist on main yet; add the variable there when it lands.)
+
 A limited request answers `429` with a `Retry-After` header in seconds and
 `{ "error": "Too many attempts. Please try again later." }` unless the route says otherwise.
 (Source: `backend/src/routes/auth.js:83-98`, `backend/src/services/loginLimiter.js:13-40`,
@@ -144,6 +151,7 @@ the switch (trusted devices survive, they are in Postgres).
 | `pendingUserId`                               | login with a second factor due                | password checked, second factor not yet                                                                                               |
 | `pendingTOTPExpiry`                           | same                                          | epoch ms: 5 min for TOTP, 10 min for email code or forced enrollment. `/api/totp/setup` reuses this name for its own 10-minute expiry |
 | `pendingMFAEnrollment`                        | login when 2FA is required and none is usable | forced enrollment in progress                                                                                                         |
+| `pendingMethod`                               | login with a second factor due                | `'totp'` or `'email'`: the factor the login answer asked for. The email code routes refuse any other (new, not in the old backend)    |
 | `pendingTOTPSecret`, `pendingTOTPSetupExpiry` | TOTP setup (both flows)                       | base32 secret shown, not yet confirmed; 10 min                                                                                        |
 | `passkeyChallenge`                            | passkey options routes                        | `{ purpose: 'login' or 'register', challenge, userId, until }`, 5 min                                                                 |
 
@@ -322,7 +330,8 @@ Then, in one transaction serialized by a Postgres advisory lock (the old code us
   (`403 "Invalid or expired invite link."`).
 - Insert the user (`ai_enabled` from the "AI for new users" setting, which is V1.1: default true).
 - With an invite: mark it `used_by`, `used_at = NOW()`, and copy its email (lower case) into
-  `users.recovery_email`.
+  `users.recovery_email`, unless another account already has that address (then the account is made
+  without a recovery email and a warning is logged; see [auth.updateRecoveryEmail](#authupdaterecoveryemail)).
 - Duplicate username: `409 "Username already taken"`. Other failure: `500 "Registration failed"`.
 
 After commit: regenerate the session, store `userId`, `username`, `isAdmin`, start the user's mail
@@ -346,15 +355,16 @@ Order:
 2. Login per account limit (counted for any username, existing or not): `429`.
 3. Look up `username` lower-cased and trimmed. Unknown user: compare against a dummy bcrypt hash to
    equalize timing, log `login_fail`, `401 "Invalid credentials"`.
-4. User without password: dummy compare, `login_fail`,
-   `401 "This account uses single sign-on. Please sign in with your SSO provider."`.
+4. User without password: dummy compare, `login_fail`, `401 "Invalid credentials"`. The old backend
+   answered `"This account uses single sign-on. Please sign in with your SSO provider."`, which told
+   anyone that the name exists; the frontend only shows the message, so one answer for every failure.
 5. Wrong password: `login_fail`, `401 "Invalid credentials"`.
 6. Password right: hand back both rate limit hits, regenerate the session.
 7. Trusted device cookie valid (see [Trusted devices](#trusted-devices-migration-0020)): full sign-in.
-8. `totp_enabled`: store `pendingUserId`, expiry 5 min, answer
+8. `totp_enabled`: store `pendingUserId`, `pendingMethod = 'totp'`, expiry 5 min, answer
    `200 { "requiresTOTP": true, "deviceTrustAvailable": boolean }`.
 9. `mfa_enforcement = 'required'` (user has no TOTP): store `pendingUserId`, expiry 10 min. If the
-   user has a `recovery_email` and sending a code to it works, answer
+   user has a `recovery_email` and sending a code to it works, set `pendingMethod = 'email'` and answer
    `200 { "requiresEmailOTP": true, "emailHint": string, "deviceTrustAvailable": boolean }`.
    Otherwise set `pendingMFAEnrollment` and answer `200 { "requiresMFAEnrollment": true }`.
 10. Otherwise: full sign-in.
@@ -400,7 +410,10 @@ budget, 3 sends per 5 min per pending user.
 
 No body.
 
-- No pending sign-in, or enrollment pending: `400 "No pending authentication"`.
+- No pending sign-in, enrollment pending, or a pending sign-in whose `pendingMethod` is not `'email'`
+  (the login asked for TOTP): `400 "No pending authentication"`. The old backend accepted the email
+  code for a TOTP user too, so a stolen password plus access to the recovery mailbox skipped the
+  authenticator; the frontend only offers the email code after `requiresEmailOTP`.
 - Window over: `400 "Authentication timed out. Please log in again."`.
 - Send limit: `429 "Too many code requests. Please wait before requesting another."` (no `Retry-After`).
 - No recovery email: `400 "No recovery email configured"`.
@@ -419,7 +432,8 @@ budget, second factor per pending user.
 Body: `{ code: string, rememberDevice?: boolean }`.
 
 Errors as [auth.totpChallenge](#authtotpchallenge) for missing code, no pending sign-in, timeout and
-limit. The trimmed code's SHA-256 must match an unused, unexpired row of the user (newest first),
+limit. A pending sign-in whose `pendingMethod` is not `'email'` counts as none:
+`400 "No pending authentication"` (see [auth.sendEmailOtp](#authsendemailotp)). The trimmed code's SHA-256 must match an unused, unexpired row of the user (newest first),
 else `totp_fail`, `401 "Invalid or expired code"`. The row is marked `used_at = NOW()`.
 
 Success as the TOTP challenge (event `totp_success`): `200 { "user": AuthUser }`.
@@ -667,8 +681,17 @@ Source: `backend/src/routes/auth.js:1062-1066`
 `PATCH /api/auth/profile/recovery-email`. Auth: session.
 
 Body: `{ email: string | null }`. Absent: `400 "email required"`. Trimmed, lower-cased; empty or null
-clears it. Not like `a@b.c`: `400 "Invalid email address"`. When the value changes, the user's
-password reset tokens and email codes are deleted in the same transaction. `200 { "ok": true }`.
+clears it. Not like `a@b.c`: `400 "Invalid email address"`. Another account already has that address
+(compared lower-cased): `409 "This recovery email is already used by another account."`, nothing
+written (new: the old backend allowed it, and its reset then picked one of the accounts at random; the
+frontend shows the message as is). The check takes a transaction advisory lock on the address, so two
+concurrent saves cannot both pass. When the value changes, the user's password reset tokens and email
+codes are deleted in the same transaction. `200 { "ok": true }`.
+
+After commit, when an old address existed and differs from the new value, a notice goes to the **old**
+address in the background (the answer does not wait for SMTP; a failure is only logged; nothing is sent
+while `SMTP_DISABLED` is set): subject `Your Plimail recovery email was changed`, naming the account and
+the new address masked like `emailHint`, or saying it was removed. The old backend sent nothing.
 
 Source: `backend/src/routes/auth.js:1068-1089`
 
@@ -704,10 +727,15 @@ Body: `{ email: string }`.
 - `internal_auth_disabled = 'true'`: `403 "Password login is disabled on this server."`.
 - `503 { error, code: "smtp_disabled" }` while sending is switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)), next, before the address is read or looked up (the same answer for every address).
 - Missing or not a string: `400 "Email required"`. Not like `a@b.c`: `400 "Invalid email address"`.
-- Otherwise always `200 { "ok": true }`, whether or not a user has that recovery email, and even when
-  sending fails (logged only).
+- Otherwise always `200 { "ok": true }` **at once**, whether or not a user has that recovery email,
+  and even when sending fails (logged only). The lookup and the mail run after the answer: the old
+  backend sent before answering, only for a known address, so the response time told who has an
+  account.
 
-When a user with that `recovery_email` and a password exists: make a random 32-byte hex token, send
+In the background: look up the users whose `recovery_email` (lower-cased) is the address. Several
+(rows from before the write-time check of [auth.updateRecoveryEmail](#authupdaterecoveryemail)): send
+nothing and log a warning, since there is no right account to pick (the old backend took any one).
+Exactly one, with a password: make a random 32-byte hex token, send
 `<APP_URL>/?reset_token=<token>` (valid 1 hour, subject `Reset your Plimail password`) through the
 system email configuration, else the user's first enabled account with SMTP, else an admin's; only
 after sending, replace the user's reset tokens with the token's SHA-256.
@@ -983,3 +1011,13 @@ Source: `backend/src/routes/oidc.js:291-310`
    `pgpKeys` with 400. Proposal: ignore.
 5. **System email** (`system_email_config`) is needed by forgot password, email codes and invites,
    so its admin routes are V1 (see [admin.md](admin.md)).
+6. **Security audit, left for a decision** (each would change what the unchanged frontend does):
+   - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` (the frontend sends only
+     `{ email }`), `totp.enable` (only `{ code }` of the new secret) and creating or editing a rule with
+     a `forward` action (the rule form sends no password and drops the error text) take no password or
+     code. Requiring one would break these screens. Done instead: the old recovery address is told of a
+     change. Options: a forward notice to the recovery address, or re-authentication when the
+     frontend gains a prompt.
+   - _Unique recovery email in the schema._ Without an index, the write-time check above plus the
+     reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
+     (after fixing existing duplicates) is proposed to laupernoe (issue #49).

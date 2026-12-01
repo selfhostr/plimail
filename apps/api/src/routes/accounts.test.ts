@@ -161,6 +161,57 @@ describe('accounts', () => {
     expect(ok.json).toMatchObject({ imap_port: 1143, imap_tls: false });
   });
 
+  it('refuses imap_skip_tls_verify unless the admin allows insecure TLS', async () => {
+    const { deps, call, add } = await setup();
+    const msg = 'Skipping TLS verification is not allowed: admin must enable "Allow insecure TLS"';
+    const refused = await call('POST', '/api/accounts', {
+      name: 'A',
+      email_address: 'a@b.co',
+      imap_host: 'imap.example.org',
+      imap_skip_tls_verify: true,
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.json.error).toBe(msg);
+    expect(deps.mailAccounts.store.accounts.size).toBe(0);
+
+    const acct = await add({ imap_skip_tls_verify: false });
+    const upd = await call('PUT', `/api/accounts/${acct.id}`, { imap_skip_tls_verify: true });
+    expect(upd.status).toBe(400);
+    expect(upd.json.error).toBe(msg);
+    expect(deps.mailAccounts.store.accounts.get(acct.id)?.imap_skip_tls_verify).toBe(false);
+
+    deps.mailAccounts.store.settings = { ...deps.mailAccounts.store.settings, allowInsecureTls: true };
+    deps.mailAccounts.policy.invalidate();
+    const allowed = await call('PUT', `/api/accounts/${acct.id}`, { imap_skip_tls_verify: true });
+    expect(allowed.status).toBe(200);
+    expect(allowed.json.imap_skip_tls_verify).toBe(true);
+
+    // The admin turns it off again: an unchanged `true` still saves, switching it on elsewhere does not.
+    deps.mailAccounts.store.settings = { ...deps.mailAccounts.store.settings, allowInsecureTls: false };
+    deps.mailAccounts.policy.invalidate();
+    const same = await call('PUT', `/api/accounts/${acct.id}`, {
+      imap_skip_tls_verify: true,
+      name: 'Renamed',
+    });
+    expect(same.status).toBe(200);
+    const off = await call('PUT', `/api/accounts/${acct.id}`, { imap_skip_tls_verify: false });
+    expect(off.status).toBe(200);
+  });
+
+  it('derives imap_tls from the port on write, ignoring a sent imap_tls (old backend rule: port % 1000 === 993)', async () => {
+    const { deps, call, add } = await setup();
+    expect((await add({ imap_port: 993 })).imap_tls).toBe(true);
+    expect((await add({ imap_port: 143 })).imap_tls).toBe(false);
+    const acct = await add();
+    const tlsAfter = async (imap_port: number) => {
+      const r = await call('PUT', `/api/accounts/${acct.id}`, { imap_port, imap_tls: imap_port === 143 });
+      expect(r.status).toBe(200);
+      return deps.mailAccounts.store.accounts.get(acct.id)?.imap_tls;
+    };
+    expect(await tlsAfter(143)).toBe(false);
+    expect(await tlsAfter(993)).toBe(true);
+  });
+
   it('adopts a sent signature into the library, sanitized', async () => {
     const { deps, add } = await setup();
     const a = await add({ signature: '<p>Hi <script>alert(1)</script><b>there</b></p>' });

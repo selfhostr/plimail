@@ -136,9 +136,23 @@ admin changes them; admin API is out of this spec).
 - Port: a number or a decimal string (the frontend sends strings), integer 1 to 65535, else `Port <p> is not a valid port number`. Unless `allow_nonstandard_ports`
   (or the env switch `ALLOW_PRIVATE_IMAP_HOSTS=true`) the port must be 143 or 993 for IMAP and 465 or 587
   for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`.
+- Reserved ranges (one list, `apps/api/src/accounts/hosts.ts`, shared by accounts, CalDAV, SMTP, the image
+  proxy and the unsubscribe call): IPv4 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24,
+  192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 (multicast), 240/4
+  (includes 255.255.255.255); IPv6 `::/96` (unspecified, loopback, IPv4-compatible), 100::/64, 2001::/32
+  (Teredo), 2001:2::/48, 2001:db8::/32, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8. An
+  IPv4 address carried in IPv6 must itself be public: `::ffff:0:0/96`, `::ffff:0:0:0/96`, `64:ff9b::/96`,
+  `64:ff9b:1::/48` (RFC 8215, IPv4 in bits 48-63 and 72-87; a non-zero bits 64-71 is refused) and 2002::/16.
 - The error is returned as `400 { "error": "IMAP: <text>" }` or `"SMTP: <text>"`.
+- `imap_skip_tls_verify=true` is refused on `POST`, and on `PUT` when it turns the flag on, while
+  `allow_insecure_tls` is false: `400 { "error": "Skipping TLS verification is not allowed: admin must enable
+  \"Allow insecure TLS\"" }` (no `code`). The old backend accepted it and only ignored it at connection time
+  (`rejectUnauthorized` stayed true); this is stricter at write time on purpose. An unchanged `true` on `PUT`
+  is accepted so that a form that sends every field back still saves. There is no SMTP skip flag.
 - `imap_tls` is not sent by the client: it is stored as `imap_port % 1000 === 993` (so 993 is implicit TLS,
-  everything else STARTTLS). `PUT` recomputes it whenever `imap_port` is in the body.
+  everything else STARTTLS). `PUT` recomputes it whenever `imap_port` is in the body, whatever `imap_tls` the
+  body carries. Same rule as the old backend (`backend/src/routes/accounts.js:200,380`); since the port policy
+  allows 143 and 993 only (unless non-standard ports are on), `x993` matters only for ports such as 1993.
 
 ## Icon
 

@@ -1,0 +1,219 @@
+import { inflateRawSync } from 'node:zlib';
+import type { MessageRef } from '@plimail/contract';
+import { describe, expect, it } from 'vitest';
+import { FakeMailEngine } from '../fakeEngine.ts';
+import {
+  bccFromHeaders,
+  buildZip,
+  contentDisposition,
+  crc32,
+  headersFromRow,
+  imagesBlocked,
+  messageIdFromHeaders,
+  sameMessageId,
+  uniqueNames,
+} from './body.ts';
+import { MailOps } from './engine.ts';
+import { parseListUnsubscribe } from './folders.ts';
+import { pageOf } from './lists.ts';
+import { staleAllowanceMs } from './reads.ts';
+import { folderScope, parseSearchQuery, SearchLimiter } from './search.ts';
+import { parseSnoozeUntil } from './snooze.ts';
+import { resolveScope } from './store.ts';
+
+const A = '11111111-1111-4111-8111-111111111111';
+
+describe('MailOps (engine adapter)', () => {
+  const ref = (engine: FakeMailEngine, folder: string, messageId: string | null): MessageRef => ({
+    accountId: A,
+    folder,
+    uid: engine.seed(A, folder, { messageId }),
+    messageId,
+  });
+
+  it('INV-02: refuses only the message whose UID now holds another one, and moves the rest', async () => {
+    const engine = new FakeMailEngine();
+    engine.addFolder(A, 'Trash');
+    const good = ref(engine, 'INBOX', 'a@x');
+    const stale = { ...ref(engine, 'INBOX', 'b@x'), messageId: 'someone-else@x' };
+    const report = await new MailOps(engine).move([good, stale], 'Trash');
+    expect(report.moved.map((m) => m.ref)).toEqual([good]);
+    expect(report.refused).toEqual([stale]);
+    expect(engine.messages(A, 'INBOX').map((m) => m.messageId)).toEqual(['b@x']);
+  });
+
+  it('INV-01: never hands a message without Message-ID to remove or move', async () => {
+    const engine = new FakeMailEngine();
+    const blind = ref(engine, 'Trash', null);
+    const ops = new MailOps(engine);
+    expect(await ops.remove([blind])).toEqual({ deleted: [], refused: [], failed: [blind] });
+    expect((await ops.move([blind], 'INBOX')).failed).toEqual([blind]);
+    expect(engine.calls.filter((c) => c.method === 'remove' || c.method === 'move')).toEqual([]);
+    expect(engine.messages(A, 'Trash')).toHaveLength(1);
+  });
+
+  it('INV-01: reports a refused expunge apart, and a UID already gone as deleted', async () => {
+    const engine = new FakeMailEngine();
+    const good = ref(engine, 'Trash', 'a@x');
+    const stale = { ...ref(engine, 'Trash', 'b@x'), messageId: 'c@x' };
+    const gone = { accountId: A, folder: 'Trash', uid: 99, messageId: 'd@x' };
+    const report = await new MailOps(engine).remove([good, stale, gone]);
+    expect(report.deleted).toEqual([good, gone]);
+    expect(report.refused).toEqual([stale]);
+    expect(engine.messages(A, 'Trash').map((m) => m.messageId)).toEqual(['b@x']);
+  });
+
+  it('counts an engine failure as failed, never as done', async () => {
+    const engine = new FakeMailEngine();
+    engine.addFolder(A, 'Archive');
+    const one = ref(engine, 'INBOX', 'a@x');
+    engine.failNext('move', new Error('connection lost'));
+    const report = await new MailOps(engine).move([one], 'Archive');
+    expect(report).toEqual({ moved: [], refused: [], failed: [one] });
+    engine.failNext('setFlags');
+    expect(await new MailOps(engine).setFlag([one], 'seen', true)).toEqual({ done: [], failed: [one] });
+  });
+});
+
+describe('search parsing', () => {
+  it('splits operators, quoted values, negations and words', () => {
+    expect(parseSearchQuery('from:"John Smith" -is:read invoice -draft in:Archive')).toEqual({
+      filters: [
+        { key: 'from', value: 'john smith', negate: false },
+        { key: 'is', value: 'read', negate: true },
+        { key: 'in', value: 'archive', negate: false },
+      ],
+      terms: [
+        { value: 'invoice', negate: false },
+        { value: 'draft', negate: true },
+      ],
+    });
+  });
+
+  it('lets in: win over the folder parameter, in:all search everywhere', () => {
+    expect(folderScope([{ key: 'in', value: 'all', negate: false }], 'INBOX')).toEqual({
+      scope: null,
+      fuzzy: false,
+    });
+    expect(folderScope([{ key: 'in', value: 'work', negate: false }], 'INBOX')).toEqual({
+      scope: 'work',
+      fuzzy: true,
+    });
+    expect(folderScope([], ' INBOX ')).toEqual({ scope: 'INBOX', fuzzy: false });
+    expect(folderScope([], undefined)).toEqual({ scope: null, fuzzy: false });
+  });
+
+  it('limits to 60 searches a minute per user', () => {
+    let now = 0;
+    const limiter = new SearchLimiter(() => now);
+    for (let i = 0; i < 60; i++) expect(limiter.take('u')).toBeNull();
+    expect(limiter.take('u')).toBe(60);
+    expect(limiter.take('other')).toBeNull();
+    now = 60_001;
+    expect(limiter.take('u')).toBeNull();
+  });
+});
+
+describe('small rules', () => {
+  it('clamps pages like the old backend', () => {
+    expect(pageOf(undefined, undefined)).toEqual({ limit: 50, offset: 0 });
+    expect(pageOf('9999', '-3')).toEqual({ limit: 500, offset: 0 });
+    expect(pageOf('abc', '20')).toEqual({ limit: 50, offset: 20 });
+    expect(pageOf('900', '0', 200)).toEqual({ limit: 200, offset: 0 });
+  });
+
+  it('falls back to the unified scope for an account that is not the user', () => {
+    const accounts = [
+      { id: 'a', include_in_unified_inbox: true },
+      { id: 'b', include_in_unified_inbox: false },
+      { id: 'c', include_in_unified_inbox: null },
+    ];
+    expect(resolveScope(accounts, 'b')).toEqual({ accountId: 'b', ids: ['b'] });
+    expect(resolveScope(accounts, 'zzz')).toEqual({ accountId: null, ids: ['a', 'c'] });
+  });
+
+  it('allows stale counts by folder count', () => {
+    expect(staleAllowanceMs('INBOX', 100)).toBe(180_000);
+    expect(staleAllowanceMs('Archive', 3)).toBe(180_000);
+    expect(staleAllowanceMs('Archive', 21)).toBe(4 * 60_000 * 1.5);
+  });
+
+  it('checks snooze times', () => {
+    const now = Date.parse('2026-12-01T10:00:00Z');
+    expect(parseSnoozeUntil(undefined, now)).toBe('until is required');
+    expect(parseSnoozeUntil('soon', now)).toBe('until must be a valid ISO date');
+    expect(parseSnoozeUntil('2026-12-01T09:00:00Z', now)).toBe('until must be in the future');
+    expect(parseSnoozeUntil('2027-02-01T09:00:00Z', now)).toBe('until must be within 30 days');
+    expect(parseSnoozeUntil('2026-12-02T09:00:00Z', now)).toEqual(new Date('2026-12-02T09:00:00Z'));
+  });
+
+  it('blocks remote images unless the preference, sender or a parent domain allows them', () => {
+    const prefs = { block: true, addresses: ['a@x.org'], domains: ['example.com'] };
+    expect(imagesBlocked(prefs, 'b@x.org', false)).toBe(true);
+    expect(imagesBlocked(prefs, 'A@X.org', false)).toBe(false);
+    expect(imagesBlocked(prefs, 'n@mail.example.com', false)).toBe(false);
+    expect(imagesBlocked(prefs, 'b@x.org', true)).toBe(false);
+    expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
+  });
+
+  it('reads Bcc and Message-ID from a header block', () => {
+    const headers = 'From: a@x\r\nBcc: "Doe, J" <j@x>,\r\n k@x\r\nMessage-ID: <ID@x>\r\n';
+    expect(bccFromHeaders(headers)).toEqual([
+      { name: 'Doe, J', email: 'j@x' },
+      { name: '', email: 'k@x' },
+    ]);
+    expect(messageIdFromHeaders(headers)).toBe('<ID@x>');
+    expect(sameMessageId('<ID@x>', ' id@X')).toBe(true);
+    expect(sameMessageId('<ID@x>', null)).toBe(false);
+  });
+
+  it('rebuilds headers from the row', () => {
+    const headers = headersFromRow({
+      from_name: 'Ann',
+      from_email: 'ann@x',
+      to_addresses: [{ name: '', email: 'bob@x' }],
+      subject: 'Hi\r\nthere',
+      message_id: 'm@x',
+    } as never);
+    expect(headers).toBe('From: "Ann" <ann@x>\r\nTo: bob@x\r\nSubject: Hi there\r\nMessage-ID: <m@x>');
+  });
+
+  it('builds a safe Content-Disposition', () => {
+    expect(contentDisposition('a/b‮.pdf')).toBe(`attachment; filename="a_b.pdf"; filename*=UTF-8''a_b.pdf`);
+    expect(contentDisposition('résumé "1".pdf')).toBe(
+      `attachment; filename="r_sum_ _1_.pdf"; filename*=UTF-8''r%C3%A9sum%C3%A9%20%221%22.pdf`,
+    );
+    expect(contentDisposition('')).toMatch(/^attachment; filename="attachment"/);
+  });
+
+  it('numbers duplicate names in a ZIP', () => {
+    expect(uniqueNames(['a.pdf', 'a.pdf', 'b', 'b', 'a.pdf'])).toEqual([
+      'a.pdf',
+      'a (2).pdf',
+      'b',
+      'b (2)',
+      'a (3).pdf',
+    ]);
+  });
+
+  it('writes a ZIP whose entries inflate back to the input', () => {
+    const content = new TextEncoder().encode('hello hello hello');
+    const zip = Buffer.from(buildZip([{ name: 'h.txt', content }]));
+    expect(zip.readUInt32LE(0)).toBe(0x04034b50);
+    expect(zip.readUInt32LE(14)).toBe(crc32(content));
+    const nameLen = zip.readUInt16LE(26);
+    const size = zip.readUInt32LE(18);
+    const data = zip.subarray(30 + nameLen, 30 + nameLen + size);
+    expect(new TextDecoder().decode(inflateRawSync(data))).toBe('hello hello hello');
+    expect(zip.readUInt32LE(zip.length - 22)).toBe(0x06054b50);
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
+  });
+
+  it('finds the https link and the mailto of List-Unsubscribe', () => {
+    expect(parseListUnsubscribe('<mailto:u@x?subject=stop>, <http://x/u>, <https://x/u?a=1>')).toEqual({
+      url: 'https://x/u?a=1',
+      mailto: 'mailto:u@x?subject=stop',
+    });
+    expect(parseListUnsubscribe('nothing')).toEqual({ url: null, mailto: null });
+  });
+});

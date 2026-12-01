@@ -1,0 +1,460 @@
+import ICAL from 'ical.js';
+import { describe, expect, it } from 'vitest';
+import { CalendarCodeError, CalendarNotFoundError, CostlyRecurrenceError } from './errors.ts';
+import {
+  applyEdit,
+  buildEvent,
+  eventTimes,
+  expandResource,
+  expandResourceAsync,
+  inviteContent,
+  inviteInfo,
+  itipMessage,
+  itipObjects,
+  MAX_ITERATIONS,
+  mergeInvite,
+  nextOccurrence,
+  occurrenceOnly,
+  removeOccurrence,
+  replyMessage,
+  resourceInfo,
+  seriesMarkers,
+  setInviteReply,
+  setReply,
+  vtimezoneBlock,
+} from './icalEvents.ts';
+import { fixture } from './testing/fixtures.ts';
+
+const at = (iso: string) => Date.parse(iso);
+const vevents = (ics: string) =>
+  new ICAL.Component(ICAL.parse(ics) as unknown[]).getAllSubcomponents('vevent');
+
+describe('expandResource', () => {
+  const weekly = fixture('weekly-zurich.ics');
+
+  it('expands a weekly series across DST, with EXDATE, a moved and a cancelled exception', () => {
+    const occ = expandResource(weekly, at('2026-03-01T00:00:00Z'), at('2026-05-01T00:00:00Z'));
+    expect(occ.map((o) => [o.recurrenceId, o.start, o.end])).toEqual([
+      // Overrides first: the 7 April occurrence moved to the 8th at 10:00 CEST.
+      ['2026-04-07T09:00:00', '2026-04-08T08:00:00.000Z', '2026-04-08T08:30:00.000Z'],
+      // 09:00 Zurich is 08:00Z in CET and 07:00Z in CEST (from 29 March 2026).
+      ['2026-03-10T09:00:00', '2026-03-10T08:00:00.000Z', '2026-03-10T08:30:00.000Z'],
+      ['2026-03-17T09:00:00', '2026-03-17T08:00:00.000Z', '2026-03-17T08:30:00.000Z'],
+      // 24 March is an EXDATE, 14 April a CANCELLED override.
+      ['2026-03-31T09:00:00', '2026-03-31T07:00:00.000Z', '2026-03-31T07:30:00.000Z'],
+      ['2026-04-21T09:00:00', '2026-04-21T07:00:00.000Z', '2026-04-21T07:30:00.000Z'],
+      ['2026-04-28T09:00:00', '2026-04-28T07:00:00.000Z', '2026-04-28T07:30:00.000Z'],
+    ]);
+  });
+
+  it('describes an occurrence the way the front reads it', () => {
+    const [moved, first] = expandResource(weekly, at('2026-03-01T00:00:00Z'), at('2026-05-01T00:00:00Z'));
+    expect(first).toMatchObject({
+      summary: 'Standup, team Alpha',
+      location: 'Room 4; 2nd floor',
+      description: 'Daily sync.\nBring your notes.',
+      allDay: false,
+      timezone: 'Europe/Zurich',
+      reminderMinutes: 15,
+      isRecurring: true,
+      recurrence: { freq: 'WEEKLY', interval: 1, until: '2026-04-28', count: null },
+      recurrenceCustom: false,
+      organizer: { name: 'Ann Lee', email: 'ann@example.org' },
+    });
+    expect(first?.attendees).toEqual([
+      { name: 'Ann Lee', email: 'ann@example.org', status: 'ACCEPTED' },
+      { name: 'Bob Roe', email: 'bob@example.net', status: 'NEEDS-ACTION' },
+    ]);
+    // An exception carries the series' rule so "edit all" from it shows it.
+    expect(moved).toMatchObject({ summary: 'Standup (moved)', recurrence: { freq: 'WEEKLY' } });
+  });
+
+  it('returns all-day dates with an exclusive end', () => {
+    const occ = expandResource(
+      fixture('birthday-allday.ics'),
+      at('2027-12-01T00:00:00Z'),
+      at('2028-12-01T00:00:00Z'),
+    );
+    expect(occ).toHaveLength(1);
+    expect(occ[0]).toMatchObject({
+      allDay: true,
+      start: '2028-02-29',
+      end: '2028-03-01',
+      timezone: null,
+      summary: 'Café with Zoé',
+    });
+  });
+
+  it("reads a zone only the resource's VTIMEZONE defines (Outlook)", () => {
+    const [occ] = expandResource(
+      fixture('outlook-romance.ics'),
+      at('2026-12-01T00:00:00Z'),
+      at('2027-01-01T00:00:00Z'),
+    );
+    expect(occ).toMatchObject({
+      start: '2026-12-03T09:00:00.000Z',
+      end: '2026-12-03T10:30:00.000Z',
+      timezone: 'Romance Standard Time',
+      recurrenceId: null,
+      isRecurring: false,
+    });
+  });
+
+  it('reads floating times in the viewer zone when given, else as UTC; unescapes MDaemon quotes', () => {
+    const ics = fixture('floating-daily.ics');
+    const from = at('2026-01-01T00:00:00Z');
+    const to = at('2026-02-01T00:00:00Z');
+    const ny = expandResource(ics, from, to, { floatingTz: 'America/New_York' });
+    expect(ny.map((o) => o.start)).toEqual([
+      '2026-01-05T12:00:00.000Z',
+      '2026-01-07T12:00:00.000Z',
+      '2026-01-09T12:00:00.000Z',
+      '2026-01-11T12:00:00.000Z',
+      '2026-01-13T12:00:00.000Z',
+    ]);
+    expect(ny[0]).toMatchObject({ summary: 'Yoga "Flow"', timezone: null, end: '2026-01-05T13:00:00.000Z' });
+    expect(ny[0]?.recurrence).toEqual({ freq: 'DAILY', interval: 2, until: null, count: 5 });
+    expect(expandResource(ics, from, to, { floatingTz: 'Not/AZone' })[0]?.start).toBe(
+      '2026-01-05T07:00:00.000Z',
+    );
+  });
+
+  it('marks rules the form cannot express as custom', () => {
+    const custom = buildEvent({
+      summary: 'x',
+      start: '2026-01-05T09:00:00.000Z',
+      end: '2026-01-05T10:00:00.000Z',
+    }).ical.replace('END:VEVENT', 'RRULE:FREQ=MONTHLY;BYDAY=1MO\r\nEND:VEVENT');
+    const [occ] = expandResource(custom, at('2026-01-01T00:00:00Z'), at('2026-01-31T00:00:00Z'));
+    expect(occ?.recurrenceCustom).toBe(true);
+  });
+
+  it('refuses a rule that never yields within its step budget, as a costly resource', () => {
+    expect(() =>
+      expandResource(fixture('costly-rule.ics'), at('2026-01-01T00:00:00Z'), at('2026-12-01T00:00:00Z')),
+    ).toThrow(CostlyRecurrenceError);
+  });
+
+  it('stops a series after MAX_ITERATIONS occurrences and warns', () => {
+    const warnings: string[] = [];
+    const occ = expandResource(
+      fixture('endless-daily.ics'),
+      at('2026-01-01T00:00:00Z'),
+      at('2026-02-01T00:00:00Z'),
+      {
+        onWarning: (m) => warnings.push(m),
+      },
+    );
+    expect(occ).toEqual([]);
+    expect(warnings).toEqual([`series endless-daily stopped expanding after ${MAX_ITERATIONS} occurrences`]);
+  });
+
+  it('gives the event loop back in the async variant and returns the same', async () => {
+    let pauses = 0;
+    const from = at('2026-03-01T00:00:00Z');
+    const to = at('2026-05-01T00:00:00Z');
+    const occ = await expandResourceAsync(weekly, from, to, {}, async () => {
+      pauses++;
+    });
+    expect(occ).toEqual(expandResource(weekly, from, to));
+    expect(pauses).toBeGreaterThan(0);
+  });
+
+  it('stops at limit', () => {
+    expect(
+      expandResource(weekly, at('2026-03-01T00:00:00Z'), at('2026-05-01T00:00:00Z'), { limit: 2 }),
+    ).toHaveLength(2);
+  });
+});
+
+describe('resourceInfo', () => {
+  it('bounds a series by its UNTIL, with a day of slack', () => {
+    expect(resourceInfo(fixture('weekly-zurich.ics'))).toEqual({
+      uid: 'weekly-standup-7f3a@cloud.example.org',
+      rangeStart: new Date('2026-03-09T08:00:00.000Z'),
+      rangeEnd: new Date('2026-04-29T07:30:00.000Z'),
+    });
+  });
+
+  it('walks a short COUNT, and leaves an endless series open', () => {
+    expect(resourceInfo(fixture('floating-daily.ics'))?.rangeEnd).toEqual(
+      new Date('2026-01-14T08:00:00.000Z'),
+    );
+    expect(resourceInfo(fixture('endless-daily.ics'))?.rangeEnd).toBeNull();
+  });
+
+  it('throws on something that is not iCalendar', () => {
+    expect(() => resourceInfo('BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n')).toThrow(
+      'Not an iCalendar object',
+    );
+  });
+});
+
+describe('buildEvent', () => {
+  it('writes a timed event in its zone with a VTIMEZONE, alarm and attendees', () => {
+    const { uid, ical } = buildEvent(
+      {
+        summary: 'Planning',
+        location: 'HQ',
+        start: '2026-07-01T07:00:00.000Z',
+        end: '2026-07-01T08:00:00.000Z',
+        timezone: 'Europe/Zurich',
+        recurrence: { freq: 'WEEKLY', interval: 2, until: '2026-07-29' },
+        reminderMinutes: 10,
+        attendees: [{ email: 'bob@example.net', name: 'Bob' }],
+        organizer: { email: 'ann@example.org', name: 'Ann' },
+      },
+      'fixed-uid',
+    );
+    expect(uid).toBe('fixed-uid');
+    expect(ical).toContain('DTSTART;TZID=Europe/Zurich:20260701T090000');
+    expect(ical).toContain('BEGIN:VTIMEZONE');
+    expect(ical).toContain('RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20260729T070000Z');
+    const occ = expandResource(ical, at('2026-06-01T00:00:00Z'), at('2026-09-01T00:00:00Z'));
+    expect(occ.map((o) => o.start)).toEqual([
+      '2026-07-01T07:00:00.000Z',
+      '2026-07-15T07:00:00.000Z',
+      '2026-07-29T07:00:00.000Z',
+    ]);
+    expect(occ[0]).toMatchObject({
+      timezone: 'Europe/Zurich',
+      reminderMinutes: 10,
+      organizer: { email: 'ann@example.org', name: 'Ann' },
+      recurrence: { freq: 'WEEKLY', interval: 2, until: '2026-07-29', count: null },
+    });
+    expect(occ[0]?.attendees.map((a) => [a.email, a.status])).toEqual([
+      ['ann@example.org', 'ACCEPTED'],
+      ['bob@example.net', 'NEEDS-ACTION'],
+    ]);
+  });
+
+  it('needs an organizer to invite anyone', () => {
+    expect(() =>
+      buildEvent({
+        start: '2026-07-01',
+        end: '2026-07-02',
+        allDay: true,
+        attendees: [{ email: 'bob@example.net' }],
+      }),
+    ).toThrow(CalendarCodeError);
+  });
+
+  it('writes a timed event without a zone in UTC', () => {
+    const { ical } = buildEvent({
+      summary: 'x',
+      start: '2026-07-01T07:00:00.000Z',
+      end: '2026-07-01T08:00:00.000Z',
+    });
+    expect(ical).toContain('DTSTART:20260701T070000Z');
+    expect(ical).not.toContain('VTIMEZONE');
+  });
+});
+
+describe('vtimezoneBlock', () => {
+  it('derives yearly DST rules from Intl', () => {
+    const block = vtimezoneBlock('Europe/Zurich', at('2026-06-01T00:00:00Z'));
+    expect(block).toContain('RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU');
+    expect(block).toContain('RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU');
+    expect(block).toContain('TZOFFSETTO:+0200');
+  });
+
+  it('writes a fixed offset for a zone without DST', () => {
+    const block = vtimezoneBlock('Asia/Kolkata', at('2026-06-01T00:00:00Z'));
+    expect(block).toContain('TZOFFSETFROM:+0530');
+    expect(block).not.toContain('RRULE');
+  });
+});
+
+describe('applyEdit', () => {
+  const weekly = fixture('weekly-zurich.ics');
+  const window = [at('2026-03-01T00:00:00Z'), at('2026-05-01T00:00:00Z')] as const;
+
+  it('edits one occurrence as a new RECURRENCE-ID override', () => {
+    const out = applyEdit(
+      weekly,
+      { summary: 'Standup with guests', start: '2026-03-17T09:00:00.000Z', end: '2026-03-17T09:30:00.000Z' },
+      { scope: 'this', recurrenceId: '2026-03-17T09:00:00' },
+    );
+    const occ = expandResource(out, ...window);
+    const edited = occ.find((o) => o.recurrenceId === '2026-03-17T09:00:00');
+    expect(edited).toMatchObject({ summary: 'Standup with guests', start: '2026-03-17T09:00:00.000Z' });
+    expect(occ).toHaveLength(6);
+    expect(seriesMarkers(out)).toBe(seriesMarkers(weekly) + 1);
+  });
+
+  it('refuses an occurrence the series does not have', () => {
+    expect(() =>
+      applyEdit(weekly, { summary: 'x' }, { scope: 'this', recurrenceId: '2026-03-18T09:00:00' }),
+    ).toThrow(CalendarNotFoundError);
+  });
+
+  it('moves a whole series on its wall clock and keeps exclusions and exceptions with it', () => {
+    // Drag the first occurrence one day later, same time: every Wednesday from then.
+    const out = applyEdit(weekly, { start: '2026-03-11T08:00:00.000Z', end: '2026-03-11T08:30:00.000Z' });
+    const occ = expandResource(out, ...window);
+    const starts = occ.map((o) => o.start).sort();
+    expect(starts).toEqual([
+      '2026-03-11T08:00:00.000Z',
+      '2026-03-18T08:00:00.000Z',
+      // 25 March stays excluded, the moved exception stays moved, 15 April stays cancelled.
+      '2026-04-01T07:00:00.000Z',
+      '2026-04-08T08:00:00.000Z',
+      '2026-04-22T07:00:00.000Z',
+    ]);
+    expect(out).toContain('RRULE:FREQ=WEEKLY;BYDAY=WE');
+    // A new time asks the attendees again.
+    expect(vevents(out)[0]?.getAllProperties('attendee')[1]?.getParameter('partstat')).toBe('NEEDS-ACTION');
+  });
+
+  it('a title-only edit keeps answers and how times are written', () => {
+    const out = applyEdit(weekly, { summary: 'Renamed' });
+    expect(eventTimes(out)).toBe(eventTimes(weekly));
+    expect(out).toContain('DTSTART;TZID=Europe/Zurich:20260310T090000');
+    expect(inviteContent(out)).not.toBe(inviteContent(weekly));
+  });
+
+  it('a reminder-only edit changes nothing attendees see', () => {
+    const out = applyEdit(weekly, { reminderMinutes: 30 });
+    expect(inviteContent(out)).toBe(inviteContent(weekly));
+    expect(expandResource(out, ...window)[1]?.reminderMinutes).toBe(30);
+  });
+
+  it('a series made a single event drops its exclusions and exceptions', () => {
+    const out = applyEdit(weekly, { recurrence: null });
+    expect(seriesMarkers(out)).toBe(0);
+    expect(expandResource(out, ...window)).toHaveLength(1);
+  });
+
+  it('switching a series to all-day keeps its exclusions by day', () => {
+    const out = applyEdit(weekly, { allDay: true, start: '2026-03-10', end: '2026-03-11' });
+    const days = expandResource(out, ...window).map((o) => o.start);
+    expect(days).not.toContain('2026-03-24');
+    expect(days).toContain('2026-03-31');
+    expect(out).toContain('EXDATE;VALUE=DATE:20260324');
+  });
+
+  it("an attendee's own edit keeps the organizer's SEQUENCE", () => {
+    const out = applyEdit(weekly, { reminderMinutes: 5 }, { asAttendee: true });
+    expect(vevents(out)[0]?.getFirstPropertyValue('sequence')).toBe(2);
+    expect(vevents(applyEdit(weekly, { reminderMinutes: 5 }))[0]?.getFirstPropertyValue('sequence')).toBe(3);
+  });
+});
+
+describe('removeOccurrence and occurrenceOnly', () => {
+  const weekly = fixture('weekly-zurich.ics');
+
+  it('excludes one occurrence of a series', () => {
+    const out = removeOccurrence(weekly, '2026-03-17T09:00:00');
+    expect(out).not.toBeNull();
+    const starts = expandResource(out as string, at('2026-03-01T00:00:00Z'), at('2026-05-01T00:00:00Z')).map(
+      (o) => o.start,
+    );
+    expect(starts).not.toContain('2026-03-17T08:00:00.000Z');
+    expect(starts).toHaveLength(5);
+  });
+
+  it('turns a moved exception into an exclusion of its slot', () => {
+    const out = removeOccurrence(weekly, '2026-04-07T09:00:00') as string;
+    expect(out).not.toContain('Standup (moved)');
+    expect(out).toContain('EXDATE;TZID=Europe/Zurich:20260407T090000');
+  });
+
+  it('returns null when nothing is left', () => {
+    const only = occurrenceOnly(weekly, '2026-03-17T09:00:00');
+    // Without a series, the API names the occurrence in UTC (see expandResource).
+    expect(removeOccurrence(only, '2026-03-17T08:00:00Z')).toBeNull();
+  });
+
+  it('builds the object of a CANCEL for one occurrence', () => {
+    const only = occurrenceOnly(weekly, '2026-03-31T09:00:00');
+    const events = vevents(only);
+    expect(events).toHaveLength(1);
+    expect(only).toContain('RECURRENCE-ID;TZID=Europe/Zurich:20260331T090000');
+    expect(only).not.toContain('RRULE:FREQ=WEEKLY');
+    const cancel = itipMessage(only, 'CANCEL');
+    expect(cancel).toContain('METHOD:CANCEL');
+    expect(cancel).toContain('STATUS:CANCELLED');
+    expect(cancel).toContain('SEQUENCE:3');
+    expect(cancel).not.toContain('VALARM');
+  });
+});
+
+describe('invitations (iTIP)', () => {
+  const request = fixture('outlook-romance.ics');
+
+  it('reads who organizes and who is invited', () => {
+    expect(inviteInfo(request)).toEqual({
+      organizer: 'carla@partner.example.com',
+      attendees: ['theo@example.org'],
+      summary: 'Revue trimestrielle',
+      uid: '040000008200E00074C5B7101A82E00800000000A0B1C2D3E4F5A60100000000000000001000000012345678',
+    });
+    expect(itipObjects(request, ['Theo@Example.org'])).toMatchObject({
+      method: 'REQUEST',
+      events: [
+        {
+          recurrenceId: null,
+          sequence: 0,
+          stamp: at('2026-11-10T09:15:00Z'),
+          cancelled: false,
+          organizer: { email: 'carla@partner.example.com', name: 'Carla Diaz' },
+          me: { email: 'theo@example.org', status: 'NEEDS-ACTION' },
+        },
+      ],
+    });
+  });
+
+  it('keys an occurrence by its UTC instant, whoever wrote it', () => {
+    const { events } = itipObjects(fixture('cancel-occurrence.ics'), ['bob@example.net']);
+    expect(events[0]).toMatchObject({
+      recurrenceId: '2026-03-17T08:00:00.000Z',
+      cancelled: true,
+      sequence: 3,
+    });
+  });
+
+  it('answers an invitation and builds the REPLY with only the one answering', () => {
+    const { ical, email } = setInviteReply(request, ['theo@example.org'], 'ACCEPTED');
+    expect(email).toBe('theo@example.org');
+    expect(ical).not.toContain('METHOD:');
+    expect(ical).toContain('PARTSTAT=ACCEPTED');
+    const reply = replyMessage(ical, email);
+    expect(reply).toContain('METHOD:REPLY');
+    expect(reply.match(/^ATTENDEE/gm)).toHaveLength(1);
+    expect(() => setInviteReply(request, ['nobody@example.org'], 'ACCEPTED')).toThrow(CalendarNotFoundError);
+  });
+
+  it('sets the answer on every component of a calendar copy', () => {
+    const { ical } = setReply(fixture('weekly-zurich.ics'), ['bob@example.net'], 'DECLINED');
+    expect(ical.match(/PARTSTAT=DECLINED/g)).toHaveLength(2);
+    expect(ical).not.toMatch(/RSVP=TRUE[^\r\n]*bob@example.net/);
+  });
+
+  it('a CANCEL to removed attendees keeps the organizer', () => {
+    const out = itipMessage(fixture('weekly-zurich.ics'), 'CANCEL', { only: ['bob@example.net'] });
+    const master = vevents(out)[0];
+    expect(master?.getAllProperties('attendee').map((p) => String(p.getFirstValue()))).toEqual([
+      'mailto:ann@example.org',
+      'mailto:bob@example.net',
+    ]);
+  });
+
+  it("merges a newer invitation over the calendar copy and keeps the user's alarms", () => {
+    const existing = applyEdit(
+      request.replace('METHOD:REQUEST\r\n', ''),
+      { reminderMinutes: 20 },
+      { asAttendee: true },
+    );
+    const newer = request.replace('SEQUENCE:0', 'SEQUENCE:1').replace('LOCATION:Teams', 'LOCATION:Room 2');
+    const merged = mergeInvite(existing, newer);
+    expect(merged).not.toContain('METHOD:');
+    expect(merged).toContain('LOCATION:Room 2');
+    expect(merged).toContain('TRIGGER:-PT20M');
+  });
+
+  it('shows the next occurrence an invitation is about', () => {
+    const next = nextOccurrence(fixture('weekly-zurich.ics'), null, at('2026-04-01T00:00:00Z'));
+    expect(next?.start).toBe('2026-04-08T08:00:00.000Z');
+    expect(nextOccurrence(request, null, at('2027-01-01T00:00:00Z'))).toBeNull();
+  });
+});

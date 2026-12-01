@@ -10,7 +10,10 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@plimail/core": "workspace:*"
+    "@plimail/core": "workspace:*",
+    "fast-xml-parser": "^5.12.1",
+    "ical.js": "^2.2.1",
+    "kysely": "^0.29.9"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

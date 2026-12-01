@@ -167,8 +167,25 @@ describe('forgot-password', () => {
       expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toHaveLength(1);
     });
     expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
-    // Without a system email, the link goes out from her account with SMTP, else an admin's.
-    expect(deps.auth.mailer.sent[0]?.opts).toEqual({ fallbackUserId: alice, fallbackToAdmins: true });
+    // System email only: no option that would let the mailer pick a personal account.
+    expect(alice).toBeTruthy();
+    expect(deps.auth.mailer.sent[0]?.opts).toBeUndefined();
+  });
+
+  it('answers the same, and stores no link, when the system email is missing or failing', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'alice@example.com' });
+    const anon = new Browser(app);
+    const unknown = await anon.post('/api/auth/forgot-password', { email: 'nobody@example.com' });
+    for (const fail of [true, 'smtp down']) {
+      deps.auth.mailer.fail = fail;
+      const r = await anon.post('/api/auth/forgot-password', { email: 'alice@example.com' });
+      expect(r).toEqual(unknown);
+      expect(r).toEqual({ status: 200, body: { ok: true } });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(deps.auth.mailer.sent).toEqual([]);
+    expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toEqual([]);
   });
 
   it('mails no account when several share the recovery email', async () => {

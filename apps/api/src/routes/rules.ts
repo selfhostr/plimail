@@ -144,7 +144,8 @@ export function registerRulesRoutes(api: Api): void {
           const ids = await store.inboxBatch(accountId, after, RUN_BATCH);
           if (ids.length === 0) break;
           after = ids[ids.length - 1] as string;
-          const { remaining } = await runner.applyToInbox(accountId, ids);
+          // The rules only, as the old "run now": the block list is for new mail (rules.md, rules.run).
+          const { remaining } = await runner.applyToInbox(accountId, ids, { skipBlockList: true });
           processed += ids.length;
           matched += ids.length - remaining.length;
           if (ids.length < RUN_BATCH) break;

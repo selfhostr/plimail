@@ -166,7 +166,9 @@ Runs the rules now on mail already in INBOX ("Run rules now").
 - Otherwise `202 { "ok": true, "started": true }` at once; the run goes on in the background (a large
   mailbox takes minutes, past any proxy timeout). For each account in turn: skipped when the user has no
   enabled rule for it; otherwise its INBOX rows (not deleted) in batches of 500, by id, go through the
-  engine as new mail does (`RulesRunner.applyToInbox`). One account failing is logged and the others go on.
+  engine's rules as new mail does, **without the block list**, as the old "run now"
+  (`RulesRunner.applyToInbox` with `skipBlockList: true`, the engine's `applyInboxRules` of #141). One
+  account failing is logged and the others go on.
 - At the end, to the user's sockets: `rules_run_complete` with `ok: true, processed, matched` (`processed`
   = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself failed.
 
@@ -174,8 +176,6 @@ Differences with the old backend, on purpose:
 
 - The engine re-reads each row and acts at most once per message (forward ledger, identity checks before a
   move), so running twice is safe.
-- The engine entry point also applies the block list, which the old "run now" did not: an INBOX message of
-  a blocked sender goes to Trash. Open question for #87 (an option to skip it, or keep it).
 
 Front: Settings > Rules "Run now" (l. 5677) shows a spinner until `rules_run_complete`; an error answer
 shows its text (`runError`).

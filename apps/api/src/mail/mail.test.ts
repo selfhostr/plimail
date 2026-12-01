@@ -2,6 +2,7 @@ import { inflateRawSync } from 'node:zlib';
 import type { MessageRef } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { FakeMailEngine } from '../fakeEngine.ts';
+import { copyErrorKind } from './actions.ts';
 import {
   bccFromHeaders,
   buildZip,
@@ -19,7 +20,7 @@ import { pageOf } from './lists.ts';
 import { staleAllowanceMs } from './reads.ts';
 import { folderScope, parseSearchQuery, SearchLimiter } from './search.ts';
 import { parseSnoozeUntil } from './snooze.ts';
-import { resolveScope } from './store.ts';
+import { refOf, resolveScope } from './store.ts';
 
 const A = '11111111-1111-4111-8111-111111111111';
 
@@ -72,6 +73,33 @@ describe('MailOps (engine adapter)', () => {
     expect(report).toEqual({ moved: [], refused: [], failed: [one] });
     engine.failNext('setFlags');
     expect(await new MailOps(engine).setFlag([one], 'seen', true)).toEqual({ done: [], failed: [one] });
+  });
+});
+
+describe('engine refs and errors', () => {
+  const row = { account_id: A, folder: 'INBOX', uid: '42', message_id: '<a@x>' };
+
+  it("refOf carries the folder's UIDVALIDITY when the row has one (#125)", () => {
+    expect(refOf({ ...row, uid_validity: '1796146613' })).toEqual({
+      accountId: A,
+      folder: 'INBOX',
+      uid: 42,
+      uidValidity: 1796146613,
+      messageId: '<a@x>',
+    });
+    expect(refOf({ ...row, uid_validity: null })).not.toHaveProperty('uidValidity');
+    expect(refOf(row)).not.toHaveProperty('uidValidity');
+  });
+
+  it("tells the engine's copy errors apart by name and code, without importing them", () => {
+    const named = (name: string, code?: string) => Object.assign(new Error('x'), { name, code });
+    expect(copyErrorKind(named('NotFoundError', 'gone'))).toBe('gone');
+    for (const code of ['mismatch', 'unprovable', 'uidvalidity_changed'])
+      expect(copyErrorKind(named('MessageMismatchError', code))).toBe('refused');
+    expect(copyErrorKind(named('MessageMismatchError', 'stale'))).toBe('other');
+    expect(copyErrorKind(named('NotFoundError'))).toBe('other');
+    expect(copyErrorKind(new Error('connection lost'))).toBe('other');
+    expect(copyErrorKind('gone')).toBe('other');
   });
 });
 

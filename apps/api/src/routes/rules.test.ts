@@ -223,6 +223,11 @@ describe('rules.run', () => {
       [accountId, 2],
     ]);
     expect(new Set(kit.runner.applied.flatMap((a) => a.rowIds))).toEqual(new Set(ids));
+    // "Run now" applies the rules only, as the old backend: the block list is for new mail.
+    expect(kit.runner.applied.map((a) => a.options)).toEqual([
+      { skipBlockList: true },
+      { skipBlockList: true },
+    ]);
     await kit.pg.db.deleteFrom('email_accounts').where('id', '=', second).execute();
   });
 

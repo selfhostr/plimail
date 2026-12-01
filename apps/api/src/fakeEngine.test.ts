@@ -173,6 +173,107 @@ describe('FakeMailEngine accounts', () => {
   });
 });
 
+describe('FakeMailEngine events, as packages/imap after #122', () => {
+  const record = (engine: FakeMailEngine) => {
+    const seen: string[] = [];
+    for (const t of [
+      'folders_synced',
+      'flags_synced',
+      'new_messages',
+      'backfill_all_start',
+      'backfill_progress',
+      'backfill_complete',
+      'backfill_all_complete',
+    ] as const)
+      engine.on(t, (e) =>
+        seen.push(
+          e.type === 'new_messages'
+            ? `new_messages ${e.count} ${e.messages.map((m) => m.id).join(',')}`
+            : e.type === 'backfill_progress'
+              ? `${e.type} ${e.synced}/${e.total}`
+              : e.type,
+        ),
+      );
+    return seen;
+  };
+
+  it('a first start lists the folders, announces the unread INBOX mail, then fills the other folders', async () => {
+    const engine = new FakeMailEngine();
+    engine.seed('acc', 'INBOX', { messageId: '<a@x>', flags: ['\\Seen'] });
+    const unread = engine.seed('acc', 'INBOX', { messageId: '<b@x>' });
+    engine.seed('acc', 'Archive', { messageId: '<c@x>' });
+    engine.addFolder('acc', 'Empty');
+    const seen = record(engine);
+    await engine.start('acc');
+    expect(seen).toEqual([
+      'folders_synced',
+      `new_messages 1 acc:INBOX:${unread}`,
+      'backfill_all_start',
+      'backfill_progress 0/1',
+      'backfill_complete',
+      'backfill_all_complete',
+    ]);
+    seen.length = 0;
+    await engine.stop('acc');
+    await engine.start('acc');
+    await engine.reconnect('acc');
+    expect(seen).toEqual([]);
+  });
+
+  it('a first start of an empty account still walks its folders, and announces nothing', async () => {
+    const engine = new FakeMailEngine();
+    const seen = record(engine);
+    await engine.reconnect('acc');
+    expect(seen).toEqual(['folders_synced', 'backfill_all_start', 'backfill_all_complete']);
+  });
+
+  it('sends folders_synced only when the folder list changed', async () => {
+    const engine = new FakeMailEngine();
+    await engine.start('acc');
+    const seen = record(engine);
+    await engine.syncFolders('acc');
+    expect(seen).toEqual([]);
+    await engine.createFolder('acc', 'Projects');
+    await engine.syncFolders('acc');
+    await engine.syncFolders('acc');
+    expect(seen).toEqual(['folders_synced']);
+  });
+
+  it('sends flags_synced only when another client changed read or starred', () => {
+    const engine = new FakeMailEngine();
+    const uid = engine.seed('acc', 'INBOX', { messageId: '<a@x>' });
+    const seen = record(engine);
+    engine.changeFlagsOnServer('acc', 'INBOX', uid, { add: ['\\Recent', '$Label1'] });
+    expect(seen).toEqual([]);
+    engine.changeFlagsOnServer('acc', 'INBOX', uid, { add: ['\\Seen'] });
+    engine.changeFlagsOnServer('acc', 'INBOX', uid, { add: ['\\Flagged'], remove: ['$Label1'] });
+    engine.changeFlagsOnServer('acc', 'INBOX', uid, { add: ['\\Seen'] });
+    expect(seen).toEqual(['flags_synced', 'flags_synced']);
+  });
+
+  it('copy refuses a stale ref and says gone for a vanished one, by name and code', async () => {
+    const engine = new FakeMailEngine();
+    engine.addFolder('acc', 'Projects');
+    const ref = engine.ref('acc', 'INBOX', engine.seed('acc', 'INBOX', { messageId: '<a@x>' }));
+    await expect(engine.copy([{ ...ref, messageId: '<other@x>' }], 'Projects')).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'mismatch',
+    });
+    engine.renumber('acc', 'INBOX');
+    await expect(engine.copy([ref], 'Projects')).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'uidvalidity_changed',
+    });
+    await expect(
+      engine.copy([{ ...ref, uid: 99, uidValidity: undefined }], 'Projects'),
+    ).rejects.toMatchObject({
+      name: 'NotFoundError',
+      code: 'gone',
+    });
+    expect(engine.messages('acc', 'Projects')).toEqual([]);
+  });
+});
+
 describe('MailEngine.on typing', () => {
   it('narrows the event to the type listened to', () => {
     const engine: MailEngine = new FakeMailEngine();

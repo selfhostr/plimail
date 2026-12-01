@@ -924,6 +924,46 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
     });
 
+    it('copy: a vanished message is 404, a stale uid is 502 and copies nothing (#125)', async () => {
+      const gone = await msg('INBOX');
+      await deps.engine.remove([deps.engine.ref(acc, 'INBOX', gone.uid)]);
+      expect(await call('POST', `/api/mail/messages/${gone.id}/copy`, { folder: 'Projects' })).toMatchObject({
+        status: 404,
+        data: { error: 'Message not found' },
+      });
+      const stale = await msg('INBOX');
+      fakeAt('INBOX', stale.uid).messageId = 'someone-else@example.org';
+      expect(await call('POST', `/api/mail/messages/${stale.id}/copy`, { folder: 'Projects' })).toMatchObject(
+        {
+          status: 502,
+          data: { error: 'Could not copy message' },
+        },
+      );
+      expect(deps.engine.messages(acc, 'Projects')).toEqual([]);
+      expect(deps.engine.calls.filter((c) => c.method === 'syncFolder').map((c) => c.args)).toEqual([
+        [acc, 'INBOX'],
+        [acc, 'INBOX'],
+      ]);
+    });
+
+    it("refs carry the folder's UIDVALIDITY: a renumbered folder refuses the copy (#125)", async () => {
+      await folder('Lab');
+      const m = await msg('Lab');
+      const { uidValidity } = deps.engine.ref(acc, 'Lab', m.uid);
+      await q('UPDATE folders SET uid_validity = $1 WHERE account_id = $2 AND path = $3', [
+        uidValidity,
+        acc,
+        'Lab',
+      ]);
+      deps.engine.renumber(acc, 'Lab');
+      expect((await call('POST', `/api/mail/messages/${m.id}/copy`, { folder: 'Projects' })).status).toBe(
+        502,
+      );
+      expect(deps.engine.messages(acc, 'Projects')).toEqual([]);
+      const [copy] = deps.engine.calls.filter((c) => c.method === 'copy');
+      expect(copy?.args[0]).toEqual([expect.objectContaining({ uid: m.uid, uidValidity })]);
+    });
+
     it('snoozes the reply chain, changes the time, and brings it back', async () => {
       const t = 'thread-s';
       const a = await msg('INBOX', { thread_id: t, message_id: '<a-s@x>' });

@@ -337,6 +337,12 @@ importers:
       '@plimail/mime':
         specifier: workspace:*
         version: link:../mime
+      imapflow:
+        specifier: ^2.12.2
+        version: 2.12.2
+      kysely:
+        specifier: ^0.29.9
+        version: 0.29.9
     devDependencies:
       '@types/node':
         specifier: ^22.20.7

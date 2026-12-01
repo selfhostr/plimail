@@ -1,0 +1,215 @@
+import type { ImapFlow } from 'imapflow';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WsEvent } from '../events/index.ts';
+import type { FolderState } from './rules.ts';
+import { StatusScheduler } from './scheduler.ts';
+import type { StatusStore } from './store.ts';
+
+const silent = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, trace() {} } as never;
+
+const T0 = new Date('2026-01-01T12:00:00Z');
+const fresh = () => ({ uidNext: '11', uidValidity: '7', modseq: null, at: new Date(Date.now() - 60_000) });
+
+function mkFolder(path: string, o: Partial<FolderState> = {}): FolderState {
+  return {
+    id: path,
+    path,
+    cachedTotal: 10,
+    cachedUnread: 2,
+    attemptedAt: null,
+    server: null,
+    statusError: null,
+    checkpoint: fresh(),
+    ...o,
+  };
+}
+
+const goodAnswer = { messages: 10, unseen: 2, uidNext: 11, uidValidity: 7 };
+
+function setup(folders: FolderState[], answer: (path: string) => unknown = () => goodAnswer) {
+  const asked: string[] = [];
+  const closed = vi.fn();
+  const client = {
+    status: async (path: string) => {
+      asked.push(path);
+      const a = answer(path);
+      if (a instanceof Error) throw a;
+      return a;
+    },
+    close: closed,
+  } as unknown as ImapFlow;
+  let rev = 0;
+  const samples: string[] = [];
+  const errors: { folder: string; message: string }[] = [];
+  const store: StatusStore = {
+    listSelectable: async () => folders,
+    nextRevision: async () => String(++rev),
+    recordSample: async (id) => {
+      samples.push(id);
+      return true;
+    },
+    recordError: async (folder, _r, message) => {
+      errors.push({ folder, message });
+    },
+    checkpoint: async () => true,
+  };
+  const events: WsEvent[] = [];
+  const syncs: string[] = [];
+  const withClientCalls = vi.fn();
+  let accept = () => true;
+  const sched = new StatusScheduler({
+    store,
+    log: silent,
+    accounts: async () => ['acc'],
+    emit: (_id, e) => events.push(e),
+    requestSync: (_id, folder) => {
+      const ok = accept();
+      if (ok) syncs.push(folder);
+      return ok;
+    },
+    withClient: async (id, fn) => {
+      withClientCalls(id);
+      return fn(client);
+    },
+  });
+  return {
+    sched,
+    asked,
+    closed,
+    samples,
+    errors,
+    events,
+    syncs,
+    withClientCalls,
+    refuse: () => (accept = () => false),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+});
+afterEach(() => vi.useRealTimers());
+
+describe('StatusScheduler cycle', () => {
+  it('asks INBOX first, at most 6 folders, and broadcasts folder_counts', async () => {
+    const folders = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'INBOX'].map((p) => mkFolder(p));
+    const t = setup(folders);
+    await t.sched.tick();
+    expect(t.asked).toHaveLength(6);
+    expect(t.asked[0]).toBe('INBOX');
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'acc' }]);
+  });
+
+  it('never treats equal counts as healthy: a 15 minute old checkpoint requests a sync', async () => {
+    const old = { uidNext: '11', uidValidity: '7', modseq: null, at: new Date(Date.now() - 15 * 60_000) };
+    const t = setup([mkFolder('INBOX', { checkpoint: old }), mkFolder('Fresh')]);
+    await t.sched.tick();
+    expect(t.syncs).toEqual(['INBOX']);
+  });
+
+  it('queues at most 2 syncs per cycle, counting only those the engine accepted', async () => {
+    const none = { uidNext: null, uidValidity: null, modseq: null, at: null };
+    const folders = ['INBOX', 'A', 'B', 'C'].map((p) => mkFolder(p, { checkpoint: none }));
+    const t = setup(folders);
+    await t.sched.tick();
+    expect(t.syncs).toHaveLength(2);
+
+    const t2 = setup(folders);
+    t2.refuse();
+    await t2.sched.tick();
+    expect(t2.syncs).toHaveLength(0);
+  });
+
+  it('records an inconsistent STATUS as an error, keeps no sample, and backs off 60 s', async () => {
+    const t = setup([mkFolder('INBOX')], () => ({ ...goodAnswer, unseen: 99 }));
+    await t.sched.tick();
+    expect(t.samples).toEqual([]);
+    expect(t.errors).toHaveLength(1);
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'acc' }]);
+    expect(t.syncs).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    await t.sched.tick();
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await t.sched.tick();
+    expect(t.withClientCalls).toHaveBeenCalledTimes(2);
+  });
+
+  it('doubles the account backoff on consecutive failures', async () => {
+    const t = setup([mkFolder('INBOX')], () => new Error('nope'));
+    await t.sched.tick();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await t.sched.tick();
+    expect(t.withClientCalls).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(119_000);
+    await t.sched.tick();
+    expect(t.withClientCalls).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await t.sched.tick();
+    expect(t.withClientCalls).toHaveBeenCalledTimes(3);
+  });
+
+  it('runs a healthy account once per 60 s', async () => {
+    const t = setup([mkFolder('INBOX')]);
+    await t.sched.tick();
+    await vi.advanceTimersByTimeAsync(59_000);
+    await t.sched.tick();
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await t.sched.tick();
+    expect(t.withClientCalls).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes the connection on a STATUS timeout and leaves the other folders for the next cycle', async () => {
+    const folders = [mkFolder('INBOX'), mkFolder('A'), mkFolder('B')];
+    const hang = new Promise(() => {});
+    const t2 = setup(folders, (p) => (p === 'INBOX' ? hang : goodAnswer));
+    const run = t2.sched.tick();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await run;
+    expect(t2.closed).toHaveBeenCalledTimes(1);
+    expect(t2.asked).toEqual(['INBOX']);
+    expect(t2.errors[0]?.message).toMatch(/timed out/);
+  });
+});
+
+describe('StatusScheduler forced refresh', () => {
+  it('debounces to 5 s after the last request and queues the touched folder ahead', async () => {
+    const folders = [
+      mkFolder('INBOX', { attemptedAt: new Date() }),
+      mkFolder('A', { attemptedAt: new Date(1) }),
+      mkFolder('Arch', { attemptedAt: new Date() }),
+    ];
+    const t = setup(folders);
+    t.sched.scheduleCountRefresh('acc', ['Arch']);
+    await vi.advanceTimersByTimeAsync(4_000);
+    t.sched.scheduleCountRefresh('acc');
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(t.withClientCalls).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+    expect(t.asked.slice(0, 2)).toEqual(['INBOX', 'Arch']);
+  });
+
+  it('holds a refresh that fires less than 5 s after a cycle started, rather than dropping it', async () => {
+    const t = setup([mkFolder('INBOX')]);
+    t.sched.scheduleCountRefresh('acc'); // would fire at +5 s
+    await vi.advanceTimersByTimeAsync(4_000);
+    await t.sched.tick(); // a cycle starts at +4 s
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4_900); // +8.9 s: the forced refresh fired at +5 s and is held
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(100); // +9 s = cycle start + 5 s
+    expect(t.withClientCalls).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not override the backoff of a failing account', async () => {
+    const t = setup([mkFolder('INBOX')], () => new Error('nope'));
+    await t.sched.tick();
+    t.sched.scheduleCountRefresh('acc');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+  });
+});

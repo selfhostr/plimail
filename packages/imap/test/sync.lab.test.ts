@@ -11,8 +11,9 @@ import {
   type WsEvent,
 } from '../src/index.ts';
 
-// u5 is this file's own mailbox. The database is a disposable PostgreSQL loaded with the schema.
-const USER = 'u5';
+// u3 (shared with actions.lab.test.ts; lab files run one at a time). The database is a disposable
+// PostgreSQL loaded with the schema.
+const USER = 'u3';
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
   debug() {},
@@ -39,7 +40,7 @@ const fast: FolderSyncOptions = {
 };
 
 const mail = (id: string, subject: string) =>
-  `Message-ID: <${id}>\r\nFrom: Other <other@lab.test>\r\nTo: u5@lab.test\r\nSubject: ${subject}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
+  `Message-ID: <${id}>\r\nFrom: Other <other@lab.test>\r\nTo: u3@lab.test\r\nSubject: ${subject}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
 const unique = () => `${Date.now()}.${Math.random().toString(36).slice(2)}@lab.test`;
 
 describe.skipIf(!url)('folder sync on Dovecot', () => {
@@ -128,7 +129,7 @@ describe.skipIf(!url)('folder sync on Dovecot', () => {
       `INSERT INTO users (username, password_hash) VALUES ('sync-lab-' || gen_random_uuid(), 'x') RETURNING id`,
     );
     const a = await pool.query(
-      `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'u5', 'u5@lab.test') RETURNING id`,
+      `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'u3', 'u3@lab.test') RETURNING id`,
       [u.rows[0].id],
     );
     accountId = a.rows[0].id;

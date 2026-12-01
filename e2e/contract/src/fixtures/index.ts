@@ -3,6 +3,7 @@ import admin from './admin.ts';
 import auth from './auth.ts';
 import calendar from './calendar.ts';
 import contacts from './contacts.ts';
+import dav from './dav.ts';
 import mailActions from './mail-actions.ts';
 import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
@@ -17,6 +18,7 @@ export const fixtureFiles: readonly DomainFixtures[] = [
   auth,
   calendar,
   contacts,
+  dav,
   mailActions,
   mailRead,
   mailSend,

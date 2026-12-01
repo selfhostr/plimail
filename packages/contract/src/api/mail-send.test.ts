@@ -235,7 +235,7 @@ const examples: Record<string, Array<[number, unknown]>> = {
   'mailSend.cancelScheduled': [[200, { status: 'cancelled', undoUntil: '2026-12-01T10:10:00.000Z' }]],
   'mailSend.restoreScheduled': [[200, { status: 'scheduled', sendAt: '2026-12-02T08:00:00.000Z' }]],
   'mailSend.deleteScheduled': [
-    [204, null],
+    [204, undefined],
     [409, { error: 'This message is being sent now.', status: 'sending' }],
   ],
   'mailSend.uploadSignatureImage': [
@@ -245,7 +245,7 @@ const examples: Record<string, Array<[number, unknown]>> = {
       { error: 'You have reached the limit of 50 signature images or 20 MB.', code: 'signature_image_quota' },
     ],
   ],
-  'mailSend.getSignatureImage': [[404, null]],
+  'mailSend.getSignatureImage': [[404, undefined]],
 };
 
 describe('mailSendRoutes', () => {

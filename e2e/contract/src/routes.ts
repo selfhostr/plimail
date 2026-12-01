@@ -1,8 +1,15 @@
-import type { RouteContract } from '@plimail/contract';
+import type { DavRouteContract, RouteContract } from '@plimail/contract';
 
-export type DomainRoutes = { domain: string; exportName: string; routes: readonly RouteContract[] };
+/** A REST route, or a CardDAV one (`dav.*`: WebDAV methods, text bodies, Basic auth). */
+export type AnyRoute = RouteContract | DavRouteContract;
 
-function isRoute(value: unknown): value is RouteContract {
+export function isDav(route: AnyRoute): route is DavRouteContract {
+  return route.id.startsWith('dav.');
+}
+
+export type DomainRoutes = { domain: string; exportName: string; routes: readonly AnyRoute[] };
+
+function isRoute(value: unknown): value is AnyRoute {
   if (!value || typeof value !== 'object') return false;
   const route = value as Record<string, unknown>;
   return (

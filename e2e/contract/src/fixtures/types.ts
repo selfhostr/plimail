@@ -1,5 +1,5 @@
 import type { ContractEnv } from '../env.ts';
-import type { HttpClient, QueryValue } from '../http.ts';
+import type { HttpClient, QueryValue, RawBody } from '../http.ts';
 
 /** What a fixture can use: the signed-in client, the lab account and values shared between cases. */
 export type Ctx = {
@@ -37,6 +37,10 @@ export type FixtureCase = {
   body?: Resolvable<object | string | number | boolean | null>;
   /** Multipart body instead of JSON (uploads). */
   form?: Resolvable<FormData>;
+  /** Extra request headers (lowercase names), e.g. `depth` or `if-match` for the CardDAV routes. */
+  headers?: Resolvable<Record<string, string>>;
+  /** Raw body with its content type (uploads the frontend sends as a bare file). */
+  raw?: Resolvable<RawBody>;
   /** Exact status expected. Without it, any status below 400 passes (if the contract documents it). */
   expectStatus?: number;
   /** Send without the session cookie. */

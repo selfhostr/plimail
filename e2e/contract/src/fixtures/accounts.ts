@@ -5,8 +5,8 @@ const account2 = (ctx: Ctx) => ({ id: stored<string>(ctx, 'account2') });
 const alias = (ctx: Ctx) => ({ id: ctx.account.id, aliasId: stored<string>(ctx, 'alias') });
 
 /**
- * Fixtures of the accounts routes, by route id. See e2e/README.md. A second account on the same
- * lab mailbox takes the changes; the bootstrap account only gets an alias.
+ * Fixtures of the accounts routes, by route id. See e2e/README.md. A second account (lab mailbox
+ * u4, only read) takes the changes; the bootstrap account only gets an alias.
  */
 export default defineFixtures({
   'accounts.create': {
@@ -18,7 +18,9 @@ export default defineFixtures({
       smtp_host: ctx.env.mail.host,
       smtp_port: ctx.env.mail.smtpPort,
       smtp_tls: 'none',
-      auth_user: ctx.env.mail.user,
+      // Another lab mailbox than the main account's: the old backend backs off per mailbox, and
+      // reconnecting or deleting this account must not slow the main one down.
+      auth_user: 'u4',
       auth_pass: ctx.env.mail.password,
     }),
     after: (ctx, body) => {

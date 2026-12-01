@@ -1,0 +1,927 @@
+// Sign-in, session, second factor at sign-in, profile, preferences, password, push
+// (specs/api/auth.md). Bodies are read loosely (`loose`) and checked here, in the order and with the
+// messages of the spec: the sign-in budget must count a request before its body is looked at.
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { authRoutes } from '@plimail/contract';
+import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
+import { logAuthEvent } from '../auth/events.ts';
+import {
+  authUser,
+  clearDeviceCookie,
+  clientIp,
+  completeSignIn,
+  forgetDevice,
+  rememberDevice,
+  signInBudgetHit,
+  TOO_MANY,
+  tooMany,
+  trustedDevice,
+  USER_COLUMNS,
+} from '../auth/http.ts';
+import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
+import {
+  equalizeTiming,
+  hashPassword,
+  looksLikeEmail,
+  normalizeUsername,
+  PIN_COST,
+  passwordProblem,
+  verifyPassword,
+} from '../auth/password.ts';
+import { normalizePreferencesPatch } from '../auth/preferences.ts';
+import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
+import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import { requestIsSecure } from '../middleware.ts';
+import type { Api } from '../route.ts';
+import { clearSessionCookie } from '../session.ts';
+import { byId, type Ctx, loose, str } from './helpers.ts';
+
+const SECOND_FACTOR_MS = 5 * 60 * 1000;
+const EMAIL_CODE_MS = 10 * 60 * 1000;
+const SETUP_MS = 10 * 60 * 1000;
+const RESET_LINK_MS = 60 * 60 * 1000;
+const UNLOCK_FAILS = 5;
+const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
+const REPLAY_MS = 90 * 1000;
+const LOCK_PIN_RE = /^\d{4,6}$/;
+const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
+const REGISTRATION_LOCK = 7936352;
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+/** `jdoe@example.com` gives `j**e@example.com`. */
+export function maskEmail(email: string): string {
+  const at = email.indexOf('@');
+  if (at < 0) return email;
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  const masked =
+    local.length <= 2
+      ? `${local[0] ?? ''}*`
+      : `${local[0]}${'*'.repeat(Math.min(local.length - 2, 4))}${local[local.length - 1]}`;
+  return `${masked}@${domain}`;
+}
+
+class Refusal extends Error {
+  readonly status: 403 | 409;
+  constructor(status: 403 | 409, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function selectUser(c: Ctx, userId: string) {
+  return c
+    .get('deps')
+    .db.selectFrom('users')
+    .select([...USER_COLUMNS, 'totp_secret', 'recovery_email', 'password_hash'])
+    .where('id', '=', userId)
+    .executeTakeFirst();
+}
+
+/** Six digits, stored as SHA-256 for 10 minutes after the user's unused codes are dropped, then mailed. */
+async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> {
+  const { db, auth } = c.get('deps');
+  const code = String(randomInt(100000, 1000000));
+  await db
+    .deleteFrom('email_otp_tokens')
+    .where('user_id', '=', userId)
+    .where('used_at', 'is', null)
+    .execute();
+  await db
+    .insertInto('email_otp_tokens')
+    .values({ user_id: userId, code_hash: sha256(code), expires_at: new Date(auth.now() + EMAIL_CODE_MS) })
+    .execute();
+  await auth.mailer.send({
+    to,
+    subject: 'Your Plimail sign-in code',
+    text: `Your sign-in code is: ${code}\n\nThis code expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`,
+  });
+}
+
+/** The pending sign-in of the session, or the 400 to answer. Clears an expired one. */
+function pendingSignIn(
+  c: Ctx,
+  opts: { enrollment: boolean; clearOnTimeout: boolean },
+): { refusal: Response; userId?: undefined } | { refusal?: undefined; userId: string } {
+  const session = c.get('session');
+  const d = session.data;
+  const enrolling = d.pendingMFAEnrollment === true;
+  if (typeof d.pendingUserId !== 'string' || enrolling !== opts.enrollment) {
+    return {
+      refusal: c.json(
+        { error: opts.enrollment ? 'No pending enrollment' : 'No pending authentication' },
+        400,
+      ),
+    };
+  }
+  if (c.get('deps').auth.now() > Number(d.pendingTOTPExpiry ?? 0)) {
+    if (opts.clearOnTimeout) {
+      delete d.pendingUserId;
+      delete d.pendingTOTPExpiry;
+    }
+    const error = opts.enrollment
+      ? 'Session expired. Please log in again.'
+      : 'Authentication timed out. Please log in again.';
+    return { refusal: c.json({ error }, 400) };
+  }
+  return { userId: d.pendingUserId };
+}
+
+/** The per-pending-user budget of second factor attempts. */
+function secondFactorHit(c: Ctx, userId: string): Response | null {
+  const { limiter } = c.get('deps').auth;
+  const r = limiter.consume(`totp:${userId}`, SECOND_FACTOR_LIMIT.max, SECOND_FACTOR_LIMIT.windowMs);
+  return r.limited ? tooMany(c, r.resetMs, { error: 'Too many attempts. Please log in again.' }) : null;
+}
+
+export function registerAuthRoutes(api: Api): void {
+  const R = byId(authRoutes);
+  const { deps } = api;
+
+  api.route(loose(R['auth.register']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    const { username, password, inviteToken } = body;
+    if (!username || !password || typeof username !== 'string') {
+      return c.json({ error: 'Username and password required' }, 400);
+    }
+    const problem = passwordProblem(password);
+    if (problem) return c.json({ error: problem }, 400);
+    const normalized = normalizeUsername(username);
+    if ('error' in normalized) return c.json({ error: normalized.error }, 400);
+    const invite = typeof inviteToken === 'string' && inviteToken ? inviteToken : null;
+    const hash = await hashPassword(password as string);
+
+    let user: Awaited<ReturnType<typeof selectUser>>;
+    try {
+      user = await deps.db.transaction().execute(async (trx) => {
+        await sql`SELECT pg_advisory_xact_lock(${REGISTRATION_LOCK})`.execute(trx);
+        const { count } = await trx
+          .selectFrom('users')
+          .select((eb) => eb.fn.countAll<string>().as('count'))
+          .executeTakeFirstOrThrow();
+        const first = Number(count) === 0;
+        if (!first) {
+          const s = await readSettings(trx, ['registration_open', 'internal_auth_disabled']);
+          if (s.internal_auth_disabled === 'true') {
+            throw new Refusal(
+              403,
+              'Password-based registration is disabled. Please sign in with your SSO provider.',
+            );
+          }
+          if (s.registration_open !== 'true' && !invite) {
+            throw new Refusal(403, 'Registration is currently by invitation only.');
+          }
+          if (invite) {
+            const row = await trx
+              .selectFrom('invites')
+              .select('id')
+              .where('token', '=', invite)
+              .where('used_at', 'is', null)
+              .where('expires_at', '>', sql<Date>`NOW()`)
+              .forUpdate()
+              .executeTakeFirst();
+            if (!row) throw new Refusal(403, 'Invalid or expired invite link.');
+          }
+        }
+        const created = await trx
+          .insertInto('users')
+          .values({ username: normalized.username, password_hash: hash, is_admin: first, ai_enabled: true })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        if (first) {
+          await trx
+            .insertInto('system_settings')
+            .values({ key: 'registration_open', value: 'false', updated_at: sql`NOW()` })
+            .onConflict((oc) => oc.column('key').doUpdateSet({ value: 'false', updated_at: sql`NOW()` }))
+            .execute();
+        }
+        if (invite) {
+          const used = await trx
+            .updateTable('invites')
+            .set({ used_by: created.id, used_at: sql`NOW()` })
+            .where('token', '=', invite)
+            .returning('email')
+            .executeTakeFirst();
+          if (used?.email) {
+            await trx
+              .updateTable('users')
+              .set({ recovery_email: used.email.toLowerCase().trim() })
+              .where('id', '=', created.id)
+              .execute();
+          }
+        }
+        return trx
+          .selectFrom('users')
+          .select([...USER_COLUMNS, 'totp_secret', 'recovery_email', 'password_hash'])
+          .where('id', '=', created.id)
+          .executeTakeFirst();
+      });
+    } catch (err) {
+      if (err instanceof Refusal) return c.json({ error: err.message }, err.status);
+      if ((err as { code?: string }).code === '23505')
+        return c.json({ error: 'Username already taken' }, 409);
+      deps.log.error({ err }, 'registration failed');
+      return c.json({ error: 'Registration failed' }, 500);
+    }
+    if (!user) return c.json({ error: 'Registration failed' }, 500);
+    return c.json(
+      completeSignIn(c, { ...user, display_name: null, avatar: null, totp_enabled: false }, null),
+    );
+  });
+
+  api.route(loose(R['auth.login']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    const { username, password } = body;
+    if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
+      return c.json({ error: 'Username and password required' }, 400);
+    }
+    const ip = clientIp(c);
+    try {
+      if (await passwordLoginDisabled(deps.db)) {
+        return c.json({ error: 'Password login is disabled. Please sign in with your SSO provider.' }, 403);
+      }
+      const name = username.toLowerCase().trim();
+      const attempt = consumeLoginAttempt(deps.auth.limiter, name, ip);
+      if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
+
+      const user = await deps.db
+        .selectFrom('users')
+        .select([...USER_COLUMNS, 'password_hash', 'recovery_email'])
+        .where('username', '=', name)
+        .executeTakeFirst();
+      const fail = (error: string) => {
+        void logAuthEvent(deps.db, deps.log, 'login_fail', {
+          username: user?.username ?? name,
+          userId: user?.id,
+          ip,
+          success: false,
+        });
+        return c.json({ error }, 401);
+      };
+      if (!user) {
+        await equalizeTiming(password);
+        return fail('Invalid credentials');
+      }
+      if (!user.password_hash) {
+        await equalizeTiming(password);
+        return fail('This account uses single sign-on. Please sign in with your SSO provider.');
+      }
+      if (!(await verifyPassword(password, user.password_hash))) return fail('Invalid credentials');
+
+      attempt.succeeded();
+      budget.release();
+      const session = c.get('session');
+      session.regenerate();
+
+      const policy = await readSettings(deps.db, ['mfa_enforcement', 'mfa_device_trust']);
+      const trustMs = deviceTrustMs(policy.mfa_device_trust);
+      const deviceTrustAvailable = trustMs > 0;
+      if (await trustedDevice(c, user.id, trustMs)) {
+        return c.json(completeSignIn(c, user, 'login_success'));
+      }
+      const now = deps.auth.now();
+      if (user.totp_enabled) {
+        session.data.pendingUserId = user.id;
+        session.data.pendingTOTPExpiry = now + SECOND_FACTOR_MS;
+        return c.json({ requiresTOTP: true as const, deviceTrustAvailable });
+      }
+      if ((policy.mfa_enforcement ?? 'off') === 'required') {
+        session.data.pendingUserId = user.id;
+        session.data.pendingTOTPExpiry = now + EMAIL_CODE_MS;
+        if (user.recovery_email) {
+          try {
+            await sendEmailCode(c, user.id, user.recovery_email);
+            return c.json({
+              requiresEmailOTP: true as const,
+              emailHint: maskEmail(user.recovery_email),
+              deviceTrustAvailable,
+            });
+          } catch (err) {
+            deps.log.warn({ err }, 'sign-in code not sent, falling back to enrollment');
+          }
+        }
+        session.data.pendingMFAEnrollment = true;
+        return c.json({ requiresMFAEnrollment: true as const });
+      }
+      return c.json(completeSignIn(c, user, 'login_success'));
+    } catch (err) {
+      deps.log.error({ err }, 'login failed');
+      return c.json({ error: 'Login failed' }, 500);
+    }
+  });
+
+  api.route(loose(R['auth.totpChallenge']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    if (!body.code) return c.json({ error: 'Code required' }, 400);
+    const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: true });
+    if (pending.refusal) return pending.refusal;
+    const limited = secondFactorHit(c, pending.userId);
+    if (limited) return limited;
+
+    const ip = clientIp(c);
+    const user = await selectUser(c, pending.userId);
+    const fail = (error: string) => {
+      void logAuthEvent(deps.db, deps.log, 'totp_fail', {
+        username: user?.username,
+        userId: pending.userId,
+        ip,
+        success: false,
+      });
+      return c.json({ error }, 401);
+    };
+    const secret = user && decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log);
+    if (!user || !secret) return fail('Authentication failed');
+    const code = normalizeCode(body.code);
+    if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('Invalid code');
+    if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS)) return fail('Invalid code');
+
+    const answer = completeSignIn(c, user, 'totp_success');
+    if (body.rememberDevice === true) await rememberDevice(c, user.id);
+    budget.release();
+    deps.auth.limiter.reset(`totp:${pending.userId}`);
+    return c.json(answer);
+  });
+
+  api.route(R['auth.sendEmailOtp'], async (c) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: false });
+    if (pending.refusal) return pending.refusal;
+    const { max, windowMs } = EMAIL_CODE_SEND_LIMIT;
+    if (deps.auth.limiter.consume(`otp-send:${pending.userId}`, max, windowMs).limited) {
+      return c.json({ error: 'Too many code requests. Please wait before requesting another.' }, 429);
+    }
+    const user = await selectUser(c, pending.userId);
+    if (!user?.recovery_email) return c.json({ error: 'No recovery email configured' }, 400);
+    try {
+      await sendEmailCode(c, user.id, user.recovery_email);
+    } catch (err) {
+      deps.log.error({ err }, 'sign-in code not sent');
+      return c.json({ error: 'Failed to send verification code. Check system email configuration.' }, 500);
+    }
+    return c.json({ ok: true as const, emailHint: maskEmail(user.recovery_email) });
+  });
+
+  api.route(loose(R['auth.verifyEmailOtp']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    if (!body.code) return c.json({ error: 'Code required' }, 400);
+    const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: true });
+    if (pending.refusal) return pending.refusal;
+    const limited = secondFactorHit(c, pending.userId);
+    if (limited) return limited;
+
+    const used = await deps.db
+      .updateTable('email_otp_tokens')
+      .set({ used_at: sql`NOW()` })
+      .where(
+        'id',
+        '=',
+        deps.db
+          .selectFrom('email_otp_tokens')
+          .select('id')
+          .where('user_id', '=', pending.userId)
+          .where('code_hash', '=', sha256(String(body.code).trim()))
+          .where('used_at', 'is', null)
+          .where('expires_at', '>', sql<Date>`NOW()`)
+          .orderBy('created_at', 'desc')
+          .limit(1),
+      )
+      .where('used_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+    if (!used) {
+      void logAuthEvent(deps.db, deps.log, 'totp_fail', {
+        userId: pending.userId,
+        ip: clientIp(c),
+        success: false,
+      });
+      return c.json({ error: 'Invalid or expired code' }, 401);
+    }
+    const user = await selectUser(c, pending.userId);
+    if (!user) return c.json({ error: 'Authentication failed' }, 401);
+    const answer = completeSignIn(c, user, 'totp_success');
+    if (body.rememberDevice === true) await rememberDevice(c, user.id);
+    budget.release();
+    deps.auth.limiter.reset(`totp:${pending.userId}`);
+    return c.json(answer);
+  });
+
+  api.route(R['auth.enrollmentSetup'], async (c) => {
+    const pending = pendingSignIn(c, { enrollment: true, clearOnTimeout: false });
+    if (pending.refusal) return pending.refusal;
+    const user = await selectUser(c, pending.userId);
+    const setup = await totpSetup(user?.username ?? 'user');
+    const d = c.get('session').data;
+    d.pendingTOTPSecret = setup.secret;
+    d.pendingTOTPSetupExpiry = deps.auth.now() + SETUP_MS;
+    return c.json(setup);
+  });
+
+  api.route(loose(R['auth.enrollmentEnable']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    if (!body.code) return c.json({ error: 'Code required' }, 400);
+    const pending = pendingSignIn(c, { enrollment: true, clearOnTimeout: false });
+    if (pending.refusal) return pending.refusal;
+    const d = c.get('session').data;
+    const secret = d.pendingTOTPSecret;
+    if (typeof secret !== 'string' || deps.auth.now() > Number(d.pendingTOTPSetupExpiry ?? 0)) {
+      return c.json({ error: 'Setup session expired. Start over.' }, 400);
+    }
+    const limited = secondFactorHit(c, pending.userId);
+    if (limited) return limited;
+    if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
+      return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
+    }
+    await deps.db
+      .updateTable('users')
+      .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
+      .where('id', '=', pending.userId)
+      .execute();
+    const user = await selectUser(c, pending.userId);
+    if (!user) return c.json({ error: 'Authentication failed' }, 401);
+    const answer = completeSignIn(c, user, 'totp_success');
+    budget.release();
+    deps.auth.limiter.reset(`totp:${pending.userId}`);
+    return c.json(answer);
+  });
+
+  api.route(loose(R['auth.logout']), async (c, { body }) => {
+    const session = c.get('session');
+    const userId = session.userId;
+    const sessionId = session.id;
+    if (userId) {
+      await forgetDevice(c, userId);
+      if (typeof body.pushEndpoint === 'string' && body.pushEndpoint) {
+        await deps.db
+          .deleteFrom('push_subscriptions')
+          .where('user_id', '=', userId)
+          .where('endpoint', '=', body.pushEndpoint)
+          .execute()
+          .catch((err) => deps.log.error({ err }, 'removing the push subscription at logout failed'));
+      }
+    }
+    session.destroy();
+    if (userId && sessionId) session.afterSave.push(() => deps.hub.closeSession(sessionId, 'Unauthorized'));
+    c.header('Set-Cookie', clearSessionCookie(requestIsSecure(c, deps.config.trustProxy)), { append: true });
+    clearDeviceCookie(c);
+    if (userId) void deps.auth.mail.disconnectUser(userId);
+    return c.json({ ok: true as const, endSessionUrl: null });
+  });
+
+  api.route(R['auth.me'], async (c) => {
+    const session = c.get('session');
+    const user = await deps.db
+      .selectFrom('users')
+      .select([...USER_COLUMNS, 'password_hash', 'lock_pin_hash'])
+      .where('id', '=', c.get('userId'))
+      .executeTakeFirst();
+    if (!user) return c.json({ error: 'Not authenticated' }, 401);
+    session.data.isAdmin = user.is_admin;
+    return c.json({
+      user: {
+        ...authUser(user),
+        hasPassword: !!user.password_hash,
+        hasLockPin: !!user.lock_pin_hash,
+        locked: session.data.locked === true,
+      },
+    });
+  });
+
+  api.route(R['auth.lock'], async (c) => {
+    const session = c.get('session');
+    session.data.locked = true;
+    const id = session.id;
+    // After the save: a socket that reconnects at once is then refused as locked.
+    if (id) session.afterSave.push(() => deps.hub.closeSession(id, 'Locked'));
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.unlock']), async (c, { body }) => {
+    const userId = c.get('userId');
+    const pin = str(body.pin);
+    if (!pin) return c.json({ error: 'PIN required' }, 400);
+    const row = await deps.db
+      .selectFrom('users')
+      .select('lock_pin_hash')
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!row?.lock_pin_hash) return c.json({ error: 'No lock PIN set for this account' }, 400);
+    const failKey = `unlock:${userId}`;
+    if (!(await verifyPassword(pin, row.lock_pin_hash))) {
+      // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
+      if (deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS).limited) {
+        deps.auth.limiter.reset(failKey);
+        c.get('session').destroy();
+        return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
+      }
+      return c.json({ error: 'Incorrect PIN' }, 401);
+    }
+    deps.auth.limiter.reset(failKey);
+    c.get('session').data.locked = false;
+    return c.json({ ok: true as const });
+  });
+
+  async function currentPinOk(userId: string, given: unknown): Promise<boolean | null> {
+    const row = await deps.db
+      .selectFrom('users')
+      .select('lock_pin_hash')
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!row?.lock_pin_hash) return null;
+    const pin = str(given);
+    return !!pin && (await verifyPassword(pin, row.lock_pin_hash));
+  }
+
+  api.route(loose(R['auth.setLockPin']), async (c, { body }) => {
+    const userId = c.get('userId');
+    const pin = str(body.pin);
+    if (!LOCK_PIN_RE.test(pin)) return c.json({ error: 'PIN must be 4 to 6 digits' }, 400);
+    if ((await currentPinOk(userId, body.currentPin)) === false) {
+      return c.json({ error: 'Current PIN is incorrect' }, 403);
+    }
+    const hash = await hashPassword(pin, PIN_COST);
+    await deps.db.updateTable('users').set({ lock_pin_hash: hash }).where('id', '=', userId).execute();
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.removeLockPin']), async (c, { body }) => {
+    const userId = c.get('userId');
+    const ok = await currentPinOk(userId, body.currentPin);
+    if (ok === null) return c.json({ ok: true as const });
+    if (!ok) return c.json({ error: 'Current PIN is incorrect' }, 403);
+    await deps.db.updateTable('users').set({ lock_pin_hash: null }).where('id', '=', userId).execute();
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.updateProfile']), async (c, { body }) => {
+    if (body.displayName === undefined) return c.json({ error: 'Nothing to update' }, 400);
+    const name =
+      String(body.displayName ?? '')
+        .trim()
+        .slice(0, 100) || null;
+    await deps.db
+      .updateTable('users')
+      .set({ display_name: name })
+      .where('id', '=', c.get('userId'))
+      .execute();
+    return c.json({ ok: true as const, displayName: name });
+  });
+
+  api.route(loose(R['auth.uploadAvatar']), async (c, { body }) => {
+    const { avatar } = body;
+    if (!avatar || typeof avatar !== 'string') return c.json({ error: 'Invalid avatar' }, 400);
+    if (!AVATAR_RE.test(avatar)) return c.json({ error: 'Invalid image format' }, 400);
+    if (avatar.length > 512 * 1024) return c.json({ error: 'Image too large' }, 400);
+    await deps.db.updateTable('users').set({ avatar }).where('id', '=', c.get('userId')).execute();
+    return c.json({ ok: true as const });
+  });
+
+  api.route(R['auth.deleteAvatar'], async (c) => {
+    await deps.db.updateTable('users').set({ avatar: null }).where('id', '=', c.get('userId')).execute();
+    return c.json({ ok: true as const });
+  });
+
+  api.route(R['auth.registrationStatus'], async (c) => {
+    const s = await readSettings(deps.db, ['registration_open', 'internal_auth_disabled']);
+    return c.json({
+      open: s.registration_open === 'true',
+      internalAuthDisabled: s.internal_auth_disabled === 'true',
+    });
+  });
+
+  api.route(R['auth.validateInvite'], async (c, { params }) => {
+    const row = await deps.db
+      .selectFrom('invites')
+      .select('email')
+      .where('token', '=', params.token)
+      .where('used_at', 'is', null)
+      .where('expires_at', '>', sql<Date>`NOW()`)
+      .executeTakeFirst();
+    if (!row) return c.json({ error: 'Invalid or expired invite' }, 404);
+    return c.json({ valid: true as const, email: row.email });
+  });
+
+  api.route(R['auth.getPreferences'], async (c) => {
+    const [row, css] = await Promise.all([
+      deps.db.selectFrom('users').select('preferences').where('id', '=', c.get('userId')).executeTakeFirst(),
+      readSetting(deps.db, 'custom_css'),
+    ]);
+    const stored = row?.preferences;
+    const prefs: Record<string, unknown> =
+      stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...stored } : {};
+    if (css) prefs.customCss = css;
+    return c.json(prefs);
+  });
+
+  api.route(loose(R['auth.patchPreferences']), async (c, { body }) => {
+    const result = normalizePreferencesPatch(body);
+    if ('error' in result) return c.json({ error: result.error }, 400);
+    if (Object.keys(result.set).length > 0) {
+      await deps.db
+        .updateTable('users')
+        .set({ preferences: sql`preferences || ${JSON.stringify(result.set)}::jsonb` })
+        .where('id', '=', c.get('userId'))
+        .execute();
+    }
+    // syncInterval and folderSyncInterval also retimed the user's IMAP polling in the old backend;
+    // MailEngine has no per-user interval yet, so the stored value is all that changes for now.
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.whitelistAdd']), async (c, { body }) => {
+    const { type, value } = body;
+    if ((type !== 'address' && type !== 'domain') || typeof value !== 'string' || !value.trim()) {
+      return c.json(
+        { error: 'type must be "address" or "domain" and value must be a non-empty string' },
+        400,
+      );
+    }
+    const v = value.trim().toLowerCase();
+    if (type === 'domain') {
+      const bare = v.startsWith('.') ? v.slice(1) : v;
+      const label = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
+      if (!new RegExp(`^${label}(\\.${label})*\\.[a-z]{2,}$`).test(bare)) {
+        return c.json({ error: 'Invalid domain format' }, 400);
+      }
+    } else if (!looksLikeEmail(v)) {
+      return c.json({ error: 'Invalid email address format' }, 400);
+    }
+    const key = type === 'address' ? 'addresses' : 'domains';
+    // One statement, so two adds at once both land (no read-modify-write).
+    const list = sql`COALESCE(preferences->'imageWhitelist'->${key}::text, '[]'::jsonb)`;
+    const merged = sql`(SELECT COALESCE(jsonb_agg(DISTINCT x), '[]'::jsonb) FROM jsonb_array_elements_text(${list} || to_jsonb(${v}::text)) AS x)`;
+    const whitelist = sql`COALESCE(preferences->'imageWhitelist', '{}'::jsonb) || jsonb_build_object(${key}::text, ${merged})`;
+    await deps.db
+      .updateTable('users')
+      .set({
+        preferences: sql`COALESCE(preferences, '{}'::jsonb) || jsonb_build_object('imageWhitelist', ${whitelist})`,
+      })
+      .where('id', '=', c.get('userId'))
+      .execute();
+    return c.json({ ok: true as const });
+  });
+
+  api.route(R['auth.getRecoveryEmail'], async (c) => {
+    const row = await deps.db
+      .selectFrom('users')
+      .select('recovery_email')
+      .where('id', '=', c.get('userId'))
+      .executeTakeFirst();
+    return c.json({ email: row?.recovery_email || null });
+  });
+
+  api.route(loose(R['auth.updateRecoveryEmail']), async (c, { body }) => {
+    if (body.email === undefined) return c.json({ error: 'email required' }, 400);
+    const email = body.email ? String(body.email).trim().toLowerCase() || null : null;
+    if (email && !looksLikeEmail(email)) return c.json({ error: 'Invalid email address' }, 400);
+    await deps.db.transaction().execute((trx) => applyRecoveryEmail(trx, c.get('userId'), email));
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.changePassword']), async (c, { body }) => {
+    const userId = c.get('userId');
+    const { currentPassword, newPassword } = body;
+    if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 1024) {
+      return c.json({ error: 'currentPassword is required' }, 400);
+    }
+    const problem = passwordProblem(newPassword);
+    if (problem) return c.json({ error: problem }, 400);
+    const user = await deps.db
+      .selectFrom('users')
+      .select(['username', 'password_hash'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!user) return c.json({ error: 'Not authenticated' }, 401);
+    if (!user.password_hash) {
+      return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
+    }
+    const ip = clientIp(c);
+    const attempt = consumeLoginAttempt(deps.auth.limiter, user.username.toLowerCase().trim(), ip);
+    if (attempt.limited) {
+      return tooMany(c, attempt.resetMs, {
+        error: 'Too many attempts. Try again later.',
+        code: 'rate_limited',
+      });
+    }
+    if (!(await verifyPassword(currentPassword, user.password_hash))) {
+      void logAuthEvent(deps.db, deps.log, 'password_change_fail', {
+        userId,
+        username: user.username,
+        ip,
+        success: false,
+      });
+      return c.json({ error: 'The current password is wrong', code: 'wrong_password' }, 403);
+    }
+    attempt.succeeded();
+    // pgpKeys: PGP is V1.1, the field is accepted and ignored (specs/api/auth.md, open question 4).
+    const hash = await hashPassword(newPassword as string);
+    const changed = await deps.db.transaction().execute(async (trx) => {
+      const locked = await trx
+        .selectFrom('users')
+        .select('password_hash')
+        .where('id', '=', userId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (locked?.password_hash !== user.password_hash) return false;
+      await trx.updateTable('users').set({ password_hash: hash }).where('id', '=', userId).execute();
+      await trx.deleteFrom('password_reset_tokens').where('user_id', '=', userId).execute();
+      await trx.deleteFrom('email_otp_tokens').where('user_id', '=', userId).execute();
+      return true;
+    });
+    if (!changed) return c.json({ error: 'The password changed meanwhile', code: 'password_changed' }, 409);
+    const keep = c.get('session').id ?? undefined;
+    await deps.sessions.destroyUser(userId, keep);
+    deps.hub.closeUser(userId, keep);
+    void logAuthEvent(deps.db, deps.log, 'password_changed', {
+      userId,
+      username: user.username,
+      ip,
+      success: true,
+    });
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.forgotPassword']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    if (await passwordLoginDisabled(deps.db)) {
+      return c.json({ error: 'Password login is disabled on this server.' }, 403);
+    }
+    const { email } = body;
+    if (!email || typeof email !== 'string') return c.json({ error: 'Email required' }, 400);
+    const address = email.trim().toLowerCase();
+    if (!looksLikeEmail(address)) return c.json({ error: 'Invalid email address' }, 400);
+    try {
+      const user = await deps.db
+        .selectFrom('users')
+        .select(['id', 'password_hash'])
+        .where('recovery_email', '=', address)
+        .executeTakeFirst();
+      if (user?.password_hash) {
+        const token = randomBytes(32).toString('hex');
+        const link = `${deps.config.appUrl ?? ''}/?reset_token=${token}`;
+        await deps.auth.mailer.send({
+          to: address,
+          subject: 'Reset your Plimail password',
+          text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
+        });
+        // Only once the mail is out: a failed send leaves the earlier link working.
+        await deps.db.transaction().execute(async (trx) => {
+          await trx.deleteFrom('password_reset_tokens').where('user_id', '=', user.id).execute();
+          await trx
+            .insertInto('password_reset_tokens')
+            .values({
+              user_id: user.id,
+              token_hash: sha256(token),
+              expires_at: new Date(deps.auth.now() + RESET_LINK_MS),
+            })
+            .execute();
+        });
+      }
+    } catch (err) {
+      deps.log.error({ err }, 'forgot-password mail not sent');
+    }
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.resetPassword']), async (c, { body }) => {
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    const { token, password } = body;
+    if (!token || typeof token !== 'string') return c.json({ error: 'Token required' }, 400);
+    const problem = passwordProblem(password);
+    if (problem) return c.json({ error: problem }, 400);
+    const ip = clientIp(c);
+    try {
+      const hash = await hashPassword(password as string);
+      const ssoOn = !(await passwordLoginDisabled(deps.db));
+      const reset = await deps.db.transaction().execute(async (trx) => {
+        const row = await trx
+          .deleteFrom('password_reset_tokens')
+          .where('token_hash', '=', sha256(token.trim()))
+          .where('expires_at', '>', sql<Date>`NOW()`)
+          .returning('user_id')
+          .executeTakeFirst();
+        if (!row) return null;
+        const id = row.user_id;
+        const user = await trx
+          .selectFrom('users')
+          .select('username')
+          .where('id', '=', id)
+          .forUpdate()
+          .executeTakeFirst();
+        await trx.updateTable('users').set({ password_hash: hash }).where('id', '=', id).execute();
+        await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
+        // With password sign-in on, a reset also drops linked identities (V1.1 table, usually empty).
+        const unlinked = ssoOn
+          ? await trx.deleteFrom('user_identities').where('user_id', '=', id).returning('id').execute()
+          : [];
+        await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        return { id, username: user?.username ?? null, unlinked: unlinked.length };
+      });
+      if (!reset) return c.json({ error: 'Invalid or expired reset link' }, 400);
+      await deps.sessions.destroyUser(reset.id);
+      deps.hub.closeUser(reset.id);
+      for (let i = 0; i < reset.unlinked; i++) {
+        void logAuthEvent(deps.db, deps.log, 'identity_unlinked', {
+          userId: reset.id,
+          username: reset.username,
+          ip,
+          success: true,
+        });
+      }
+      budget.release();
+      return c.json({ ok: true as const });
+    } catch (err) {
+      deps.log.error({ err }, 'reset-password failed');
+      return c.json({ error: 'Failed to reset password' }, 500);
+    }
+  });
+
+  api.route(R['auth.pushVapidKey'], (c) => {
+    const key = deps.config.vapidPublicKey;
+    if (!key) return c.json({ error: 'Push notifications are not configured on this server.' }, 503);
+    return c.json({ publicKey: key });
+  });
+
+  api.route(loose(R['auth.pushSubscribe']), async (c, { body }) => {
+    const { endpoint } = body;
+    const keys = (body.keys ?? {}) as Record<string, unknown>;
+    if (
+      !endpoint ||
+      typeof endpoint !== 'string' ||
+      !keys.p256dh ||
+      typeof keys.p256dh !== 'string' ||
+      !keys.auth ||
+      typeof keys.auth !== 'string'
+    ) {
+      return c.json({ error: 'Invalid push subscription object.' }, 400);
+    }
+    let url: URL;
+    try {
+      url = new URL(endpoint);
+    } catch {
+      return c.json({ error: 'Push endpoint is not a valid URL.' }, 400);
+    }
+    if (url.protocol !== 'https:') return c.json({ error: 'Push endpoint must use HTTPS.' }, 400);
+    if (!(await deps.auth.isPublicHost(url.hostname))) {
+      return c.json({ error: 'Push endpoint host is not allowed.' }, 400);
+    }
+    try {
+      await deps.db
+        .insertInto('push_subscriptions')
+        .values({ user_id: c.get('userId'), endpoint, p256dh: keys.p256dh, auth: keys.auth })
+        .onConflict((oc) =>
+          oc
+            .columns(['user_id', 'endpoint'])
+            .doUpdateSet({ p256dh: keys.p256dh as string, auth: keys.auth as string }),
+        )
+        .execute();
+    } catch (err) {
+      deps.log.error({ err }, 'push subscription not saved');
+      return c.json({ error: 'Failed to save push subscription.' }, 500);
+    }
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['auth.pushUnsubscribe']), async (c, { body }) => {
+    const { endpoint } = body;
+    if (!endpoint || typeof endpoint !== 'string') return c.json({ error: 'endpoint required.' }, 400);
+    try {
+      await deps.db
+        .deleteFrom('push_subscriptions')
+        .where('user_id', '=', c.get('userId'))
+        .where('endpoint', '=', endpoint)
+        .execute();
+    } catch (err) {
+      deps.log.error({ err }, 'push subscription not removed');
+      return c.json({ error: 'Failed to remove push subscription.' }, 500);
+    }
+    return c.json({ ok: true as const });
+  });
+}
+
+/**
+ * Sets the recovery address inside the caller's transaction; when it changes, reset links and sign-in
+ * codes sent to the old one stop working.
+ */
+export async function applyRecoveryEmail(trx: Database, userId: string, email: string | null): Promise<void> {
+  const current = await trx
+    .selectFrom('users')
+    .select('recovery_email')
+    .where('id', '=', userId)
+    .forUpdate()
+    .executeTakeFirst();
+  await trx.updateTable('users').set({ recovery_email: email }).where('id', '=', userId).execute();
+  if ((current?.recovery_email ?? null) !== email) {
+    await trx.deleteFrom('password_reset_tokens').where('user_id', '=', userId).execute();
+    await trx.deleteFrom('email_otp_tokens').where('user_id', '=', userId).execute();
+  }
+}

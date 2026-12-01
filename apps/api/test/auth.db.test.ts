@@ -1,0 +1,522 @@
+// Auth against a real Postgres: a throwaway database in the lab server (`pnpm lab:up`), with the
+// production tables the auth routes touch (schema.sql) and our additive migrations.
+// Run: pnpm --filter @plimail/api test:db   (PLIMAIL_TEST_DATABASE_URL overrides the lab URL)
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createLogger, type Database, type DB } from '@plimail/core';
+import { Kysely, PostgresDialect, sql } from 'kysely';
+import { generate } from 'otplib';
+import pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { applyMigrations } from '../src/migrations.ts';
+import { PgSessionStore } from '../src/pgSessionStore.ts';
+import {
+  createTestApp,
+  createTestAuthServices,
+  createTestDeps,
+  jsonOf,
+  type TestDeps,
+} from '../src/testing.ts';
+import { PgUserDirectory } from '../src/users.ts';
+
+const BASE = process.env.PLIMAIL_TEST_DATABASE_URL ?? 'postgres://plimail:plimail@localhost:5433/plimail';
+const NAME = `plimail_auth_${randomBytes(4).toString('hex')}`;
+const XRW = { 'X-Requested-With': 'Plimail', 'Content-Type': 'application/json' };
+
+// Produced by the old backend's code (bcryptjs 2.4.3, otplib 12, its encryption service) with the
+// test encryption key: a user it stored must still sign in.
+const OLD = {
+  key: '0123456789abcdef'.repeat(4),
+  hash: '$2a$12$r4WlWDlFM38eMnkl1yrSGOIfifp2MeJvTlcS8b5DKCHkzNibiUHMu',
+  password: 'correct horse battery',
+  totpStored:
+    'enc:v1:58a0db2d5ebd422d5bba5a40:ab61804e9cd9469e05578b8ed09de657:cd790d3f0533810ee0fe9ec13cfe0fe556b467d2b8da180ba7560597b02c1396',
+  epochMs: 1796132490000,
+  token: '300129',
+};
+
+let admin: pg.Client;
+let pool: pg.Pool;
+let db: Database;
+
+beforeAll(async () => {
+  admin = new pg.Client({ connectionString: BASE });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${NAME}`);
+  const url = new URL(BASE);
+  url.pathname = `/${NAME}`;
+  pool = new pg.Pool({ connectionString: url.toString(), max: 5 });
+  pool.on('error', () => {}); // DROP DATABASE ... WITH (FORCE) at the end cuts idle clients
+  db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+  await sql.raw(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')).execute(db);
+  await applyMigrations(db);
+  await applyMigrations(db); // idempotent
+});
+
+afterAll(async () => {
+  await db?.destroy();
+  await admin.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`);
+  await admin.end();
+});
+
+beforeEach(async () => {
+  await sql`TRUNCATE users, system_settings, auth_events, sessions CASCADE`.execute(db);
+});
+
+let now = Date.now();
+
+function build(config: Parameters<typeof createTestDeps>[0] = {}) {
+  now = Date.now();
+  const deps = createTestDeps(
+    { appUrl: 'https://mail.example.com', encryptionKey: OLD.key, ...config },
+    db,
+  ) as TestDeps;
+  const log = createLogger({ logLevel: 'silent' });
+  (deps as { sessions: unknown }).sessions = new PgSessionStore(db);
+  (deps as { users: unknown }).users = new PgUserDirectory(db, log);
+  deps.auth = createTestAuthServices(() => now);
+  const { app } = createTestApp(deps);
+  return { app, deps };
+}
+
+type App = ReturnType<typeof build>['app'];
+
+/** A browser: keeps the cookies the server sets. */
+class Browser {
+  readonly cookies = new Map<string, string>();
+  readonly app: App;
+  constructor(app: App) {
+    this.app = app;
+  }
+  async req(method: string, path: string, body?: unknown, ip = '198.51.100.1') {
+    const headers: Record<string, string> = { ...XRW, 'X-Forwarded-For': ip };
+    if (this.cookies.size) headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+    const res = await this.app.request(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    for (const c of res.headers.getSetCookie()) {
+      const [pair] = c.split(';');
+      const eq = (pair as string).indexOf('=');
+      const k = (pair as string).slice(0, eq);
+      const v = (pair as string).slice(eq + 1);
+      if (v === '' || /Expires=Thu, 01 Jan 1970/.test(c)) this.cookies.delete(k);
+      else this.cookies.set(k, v);
+    }
+    return {
+      status: res.status,
+      body: res.headers.get('content-type')?.includes('json') ? await jsonOf(res) : null,
+    };
+  }
+  get = (path: string) => this.req('GET', path);
+  post = (path: string, body: unknown = {}) => this.req('POST', path, body);
+}
+
+async function register(app: App, username: string, password = 'password-123') {
+  const b = new Browser(app);
+  const r = await b.post('/api/auth/register', { username, password });
+  return { b, r };
+}
+
+describe('PgSessionStore', () => {
+  it('stores, rolls, ends one or every session of a user, and follows the user row', async () => {
+    const store = new PgSessionStore(db);
+    const { id } = await db
+      .insertInto('users')
+      .values({ username: 'u' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const later = new Date(Date.now() + 60_000);
+    await store.set('a', { userId: id, username: 'u' }, later);
+    await store.set('b', { userId: id }, later);
+    await store.set('pending', { pendingUserId: id }, later);
+    await store.set('ghost', { userId: '00000000-0000-4000-8000-000000000000' }, later);
+    expect((await store.get('a'))?.data).toEqual({ userId: id, username: 'u' });
+    const rows = await sql<{
+      id: string;
+      user_id: string | null;
+    }>`SELECT id, user_id FROM sessions ORDER BY id`.execute(db);
+    expect(rows.rows).toEqual([
+      { id: 'a', user_id: id },
+      { id: 'b', user_id: id },
+      { id: 'ghost', user_id: null },
+      { id: 'pending', user_id: null },
+    ]);
+    expect(await store.destroyUser(id, 'a')).toEqual(['b']);
+    expect(await store.get('b')).toBeNull();
+    await store.set('old', {}, new Date(Date.now() - 1000));
+    expect(await store.get('old')).toBeNull();
+    expect(await store.prune()).toBe(1);
+    await db.deleteFrom('users').where('id', '=', id).execute();
+    expect(await store.get('a')).toBeNull();
+  });
+});
+
+describe('registration and sign-in', () => {
+  it('makes the first user admin, closes registration, and signs in with the password', async () => {
+    const { app } = build();
+    const { b, r } = await register(app, '  Alice ');
+    expect(r.status).toBe(200);
+    expect(r.body.user).toMatchObject({
+      username: 'alice',
+      isAdmin: true,
+      totpEnabled: false,
+      displayName: null,
+    });
+    expect((await b.get('/api/auth/me')).body.user).toMatchObject({
+      hasPassword: true,
+      hasLockPin: false,
+      locked: false,
+    });
+    expect((await register(app, 'bob')).r).toEqual({
+      status: 403,
+      body: { error: 'Registration is currently by invitation only.' },
+    });
+
+    const fresh = new Browser(app);
+    expect((await fresh.post('/api/auth/login', { username: 'ALICE', password: 'nope-nope' })).status).toBe(
+      401,
+    );
+    const ok = await fresh.post('/api/auth/login', { username: 'ALICE', password: 'password-123' });
+    expect(ok.body.user.username).toBe('alice');
+    const events = await db
+      .selectFrom('auth_events')
+      .select(['event_type', 'success'])
+      .orderBy('id')
+      .execute();
+    expect(events).toEqual([
+      { event_type: 'login_fail', success: false },
+      { event_type: 'login_success', success: true },
+    ]);
+  });
+
+  it('registers with an invite and copies its email', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    const me = (await b.get('/api/auth/me')).body.user;
+    await db
+      .insertInto('invites')
+      .values({
+        email: 'Bob@Example.com',
+        token: 'tok',
+        created_by: me.id,
+        expires_at: new Date(Date.now() + 60_000),
+      })
+      .execute();
+    const anon = new Browser(app);
+    expect((await anon.get('/api/auth/invite/tok')).body).toEqual({ valid: true, email: 'Bob@Example.com' });
+    const r = await anon.post('/api/auth/register', {
+      username: 'bob',
+      password: 'password-123',
+      inviteToken: 'tok',
+    });
+    expect(r.body.user.isAdmin).toBe(false);
+    expect((await anon.get('/api/auth/profile/recovery-email')).body).toEqual({ email: 'bob@example.com' });
+    expect((await new Browser(app).get('/api/auth/invite/tok')).status).toBe(404);
+  });
+
+  it('signs in a user the old backend stored (bcrypt $2a$, encrypted TOTP secret)', async () => {
+    const { app, deps } = build();
+    await db
+      .insertInto('users')
+      .values({
+        username: 'legacy',
+        password_hash: OLD.hash,
+        totp_secret: OLD.totpStored,
+        totp_enabled: true,
+      })
+      .execute();
+    now = OLD.epochMs;
+    const b = new Browser(app);
+    expect((await b.post('/api/auth/login', { username: 'legacy', password: OLD.password })).body).toEqual({
+      requiresTOTP: true,
+      deviceTrustAvailable: true,
+    });
+    const r = await b.post('/api/auth/2fa/challenge', { code: OLD.token, rememberDevice: true });
+    expect(r.status).toBe(200);
+    expect(r.body.user).toMatchObject({ username: 'legacy', totpEnabled: true });
+    expect(b.cookies.has('mf_td')).toBe(true);
+    expect(deps.auth.mail.connected).toHaveLength(1);
+
+    // Replay of the same code: refused, even from a new pending sign-in.
+    const other = new Browser(app);
+    await other.post('/api/auth/login', { username: 'legacy', password: OLD.password });
+    expect((await other.post('/api/auth/2fa/challenge', { code: OLD.token })).body).toEqual({
+      error: 'Invalid code',
+    });
+
+    // The remembered device skips the second factor, until logout forgets it.
+    const again = await b.post('/api/auth/login', { username: 'legacy', password: OLD.password });
+    expect(again.body.user?.username).toBe('legacy');
+    await b.post('/api/auth/logout');
+    b.cookies.set('mf_td', 'stale');
+    expect(
+      (await b.post('/api/auth/login', { username: 'legacy', password: OLD.password })).body.requiresTOTP,
+    ).toBe(true);
+  });
+
+  it('does not trust devices when the setting is never', async () => {
+    const { app } = build();
+    await register(app, 'alice');
+    await db.insertInto('system_settings').values({ key: 'mfa_device_trust', value: 'never' }).execute();
+    await db.updateTable('users').set({ totp_secret: OLD.totpStored, totp_enabled: true }).execute();
+    now = OLD.epochMs;
+    const b = new Browser(app);
+    expect((await b.post('/api/auth/login', { username: 'alice', password: 'password-123' })).body).toEqual({
+      requiresTOTP: true,
+      deviceTrustAvailable: false,
+    });
+    await b.post('/api/auth/2fa/challenge', { code: OLD.token, rememberDevice: true });
+    expect(b.cookies.has('mf_td')).toBe(false);
+  });
+});
+
+describe('second factor', () => {
+  it('enables TOTP from Settings, stores it encrypted, and asks for it at sign-in', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    const setup = await b.get('/api/totp/setup');
+    const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
+    expect((await b.post('/api/totp/enable', { code })).body).toEqual({ ok: true });
+    const row = await db
+      .selectFrom('users')
+      .select(['totp_secret', 'totp_enabled'])
+      .executeTakeFirstOrThrow();
+    expect(row.totp_enabled).toBe(true);
+    expect(row.totp_secret).toMatch(/^enc:v1:/);
+    expect(row.totp_secret).not.toContain(setup.body.secret);
+
+    const c = new Browser(app);
+    expect(
+      (await c.post('/api/auth/login', { username: 'alice', password: 'password-123' })).body.requiresTOTP,
+    ).toBe(true);
+    // A pending sign-in is not signed in.
+    expect((await c.get('/api/auth/me')).status).toBe(401);
+    expect((await c.post('/api/totp/disable', { password: 'wrong-password' })).status).toBe(401);
+    expect((await b.post('/api/totp/disable', { password: 'wrong-password' })).body).toEqual({
+      error: 'Incorrect password',
+    });
+    expect((await b.post('/api/totp/disable', { password: 'password-123' })).body).toEqual({ ok: true });
+    expect(deps.auth.mailer.sent).toEqual([]);
+  });
+
+  it('mails a code when 2FA is required and the user has a recovery email', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'Alice@Example.com' });
+    await db.insertInto('system_settings').values({ key: 'mfa_enforcement', value: 'required' }).execute();
+    const c = new Browser(app);
+    const login = await c.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    expect(login.body).toEqual({
+      requiresEmailOTP: true,
+      emailHint: 'a***e@example.com',
+      deviceTrustAvailable: true,
+    });
+    const mail = deps.auth.mailer.sent[0];
+    expect(mail?.to).toBe('alice@example.com');
+    const code = /code is: (\d{6})/.exec(mail?.text ?? '')?.[1];
+    expect((await c.post('/api/auth/2fa/verify-email-otp', { code: '000000' })).status).toBe(401);
+    const ok = await c.post('/api/auth/2fa/verify-email-otp', { code });
+    expect(ok.body.user.username).toBe('alice');
+  });
+
+  it('forces enrollment when 2FA is required and no code can be mailed', async () => {
+    const { app } = build();
+    await register(app, 'alice');
+    await db.insertInto('system_settings').values({ key: 'mfa_enforcement', value: 'required' }).execute();
+    const c = new Browser(app);
+    expect((await c.post('/api/auth/login', { username: 'alice', password: 'password-123' })).body).toEqual({
+      requiresMFAEnrollment: true,
+    });
+    expect((await c.post('/api/auth/2fa/send-email-otp')).body).toEqual({
+      error: 'No pending authentication',
+    });
+    const setup = await c.get('/api/auth/2fa/enrollment/setup');
+    const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
+    const r = await c.post('/api/auth/2fa/enrollment/enable', { code });
+    expect(r.body.user).toMatchObject({ username: 'alice', totpEnabled: true });
+  });
+});
+
+describe('password', () => {
+  it('changes the password, ending the other sessions only', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    const other = new Browser(app);
+    await other.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    const closed: string[] = [];
+    deps.hub.closeUser = (userId, except) => void closed.push(`${userId}:${except}`);
+    expect(
+      (await b.post('/api/auth/password', { currentPassword: 'nope-nope', newPassword: 'new-password' }))
+        .body,
+    ).toEqual({
+      error: 'The current password is wrong',
+      code: 'wrong_password',
+    });
+    expect(
+      (await b.post('/api/auth/password', { currentPassword: 'password-123', newPassword: 'new-password' }))
+        .status,
+    ).toBe(200);
+    expect((await b.get('/api/auth/me')).status).toBe(200);
+    expect((await other.get('/api/auth/me')).status).toBe(401);
+    expect(closed).toHaveLength(1);
+  });
+
+  it('resets a forgotten password through the mailed link, once', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'alice@example.com' });
+    const anon = new Browser(app);
+    expect((await anon.post('/api/auth/forgot-password', { email: 'nobody@example.com' })).body).toEqual({
+      ok: true,
+    });
+    expect(deps.auth.mailer.sent).toHaveLength(0);
+    await anon.post('/api/auth/forgot-password', { email: 'ALICE@example.com' });
+    const token = /reset_token=([0-9a-f]{64})/.exec(deps.auth.mailer.sent[0]?.text ?? '')?.[1];
+    expect(deps.auth.mailer.sent[0]?.text).toContain('https://mail.example.com/?reset_token=');
+    expect((await anon.post('/api/auth/reset-password', { token, password: 'brand-new-pw' })).body).toEqual({
+      ok: true,
+    });
+    expect((await anon.post('/api/auth/reset-password', { token, password: 'brand-new-pw' })).body).toEqual({
+      error: 'Invalid or expired reset link',
+    });
+    expect((await b.get('/api/auth/me')).status).toBe(401);
+    expect((await anon.post('/api/auth/login', { username: 'alice', password: 'brand-new-pw' })).status).toBe(
+      200,
+    );
+  });
+
+  it('answers 200 to forgot-password even when the mail cannot be sent, and keeps no token', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'alice@example.com' });
+    deps.auth.mailer.fail = true;
+    expect(
+      (await new Browser(app).post('/api/auth/forgot-password', { email: 'alice@example.com' })).status,
+    ).toBe(200);
+    expect(await db.selectFrom('password_reset_tokens').selectAll().execute()).toEqual([]);
+  });
+});
+
+describe('profile, lock and preferences', () => {
+  it('sets a PIN, locks, refuses a wrong PIN and signs out on the 5th failure', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.post('/api/auth/lock-pin', { pin: '4815' })).body).toEqual({ ok: true });
+    expect((await b.post('/api/auth/lock-pin', { pin: '1234', currentPin: '0000' })).status).toBe(403);
+    await b.post('/api/auth/lock');
+    expect((await b.get('/api/auth/me')).body.user.locked).toBe(true);
+    expect((await b.get('/api/auth/preferences')).status).toBe(423);
+    expect((await b.post('/api/auth/unlock', { pin: '4815' })).body).toEqual({ ok: true });
+    await b.post('/api/auth/lock');
+    for (let i = 0; i < 4; i++)
+      expect((await b.post('/api/auth/unlock', { pin: '0000' })).body.error).toBe('Incorrect PIN');
+    expect((await b.post('/api/auth/unlock', { pin: '0000' })).body).toEqual({
+      error: 'Too many attempts',
+      signedOut: true,
+    });
+    expect((await b.get('/api/auth/me')).status).toBe(401);
+  });
+
+  it('merges preferences and adds to the image whitelist atomically', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    await db.insertInto('system_settings').values({ key: 'custom_css', value: 'body{}' }).execute();
+    await b.req('PATCH', '/api/auth/preferences', { pageSize: 50, theme: 'nord', threadedView: true });
+    await Promise.all([
+      b.post('/api/auth/preferences/whitelist-add', { type: 'domain', value: 'Example.com' }),
+      b.post('/api/auth/preferences/whitelist-add', { type: 'domain', value: 'other.org' }),
+      b.post('/api/auth/preferences/whitelist-add', { type: 'address', value: 'a@b.co' }),
+    ]);
+    await b.post('/api/auth/preferences/whitelist-add', { type: 'domain', value: 'example.com' });
+    const prefs = (await b.get('/api/auth/preferences')).body;
+    expect(prefs).toMatchObject({ pageSize: '50', theme: 'system', threadedView: true, customCss: 'body{}' });
+    expect(prefs.imageWhitelist.domains.sort()).toEqual(['example.com', 'other.org']);
+    expect(prefs.imageWhitelist.addresses).toEqual(['a@b.co']);
+  });
+
+  it('updates the profile and the avatar', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.req('PATCH', '/api/auth/profile', { displayName: '  Alice A.  ' })).body).toEqual({
+      ok: true,
+      displayName: 'Alice A.',
+    });
+    await b.post('/api/auth/avatar', { avatar: 'data:image/png;base64,AAAA' });
+    expect((await b.get('/api/auth/me')).body.user).toMatchObject({
+      displayName: 'Alice A.',
+      avatar: 'data:image/png;base64,AAAA',
+    });
+    await b.req('DELETE', '/api/auth/avatar');
+    expect((await b.get('/api/auth/me')).body.user.avatar).toBeNull();
+  });
+});
+
+describe('passkeys', () => {
+  it('asks for the password before registration options, and lists none', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.get('/api/passkeys')).body).toEqual({ passkeys: [] });
+    expect((await b.post('/api/passkeys/registration/options', { password: 'nope' })).body).toEqual({
+      error: 'Incorrect password',
+      reauth: 'password',
+    });
+    const r = await b.post('/api/passkeys/registration/options', { password: 'password-123' });
+    expect(r.body.options.rp).toEqual({ name: 'Plimail', id: 'mail.example.com' });
+    expect(r.body.options.authenticatorSelection).toMatchObject({
+      residentKey: 'required',
+      userVerification: 'required',
+    });
+    const notFound = await b.req('DELETE', '/api/passkeys/00000000-0000-4000-8000-000000000000', {
+      password: 'password-123',
+    });
+    expect(notFound).toEqual({ status: 404, body: { error: 'Passkey not found' } });
+  });
+});
+
+describe('admin users', () => {
+  it('lists, renames, demotes, sets a password and deletes, logging each change', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    await db
+      .insertInto('system_settings')
+      .values({ key: 'registration_open', value: 'true' })
+      .onConflict((oc) => oc.column('key').doUpdateSet({ value: 'true' }))
+      .execute();
+    const bob = await register(app, 'bob');
+    const bobId = bob.r.body.user.id;
+
+    const list = await b.get('/api/admin/users');
+    expect(list.body.total).toBe(2);
+    expect(list.body.users.map((u: { username: string }) => u.username)).toEqual(['alice', 'bob']);
+    expect((await bob.b.get('/api/admin/users')).status).toBe(403);
+
+    expect((await b.req('PATCH', `/api/admin/users/${bobId}`, { username: 'alice' })).status).toBe(409);
+    expect(
+      (await b.req('PATCH', `/api/admin/users/${bobId}`, { username: 'Robert', isAdmin: true })).body,
+    ).toEqual({
+      ok: true,
+    });
+    expect((await bob.b.get('/api/admin/users')).status).toBe(200);
+
+    expect((await b.post(`/api/admin/users/${bobId}/password`, { password: 'set-by-admin' })).body).toEqual({
+      ok: true,
+    });
+    expect((await bob.b.get('/api/auth/me')).status).toBe(401);
+    expect(
+      (await new Browser(app).post('/api/auth/login', { username: 'robert', password: 'set-by-admin' }))
+        .status,
+    ).toBe(200);
+
+    expect((await b.req('DELETE', `/api/admin/users/${bobId}`)).body).toEqual({ ok: true });
+    const events = (await b.get('/api/admin/auth-events')).body;
+    const types = events.events.map((e: { event_type: string }) => e.event_type);
+    expect(types).toContain('admin_user_update');
+    expect(types).toContain('admin_password_set');
+    expect(types).toContain('admin_user_delete');
+    const del = events.events.find((e: { event_type: string }) => e.event_type === 'admin_user_delete');
+    expect(del).toMatchObject({ username: 'robert', user_id: null, actor_username: 'alice' });
+    expect(typeof del.id).toBe('string');
+  });
+});

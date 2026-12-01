@@ -1,0 +1,305 @@
+// User administration and the security log (specs/api/admin.md, users part). Every route is behind
+// the admin guard, which re-reads `users.is_admin`.
+import { adminRoutes } from '@plimail/contract';
+import { sql } from 'kysely';
+import { logAuthEvent } from '../auth/events.ts';
+import { clientIp } from '../auth/http.ts';
+import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
+import type { Api, RouteOptions } from '../route.ts';
+import { applyRecoveryEmail } from './auth.ts';
+import { byId, type Ctx, loose, UUID_RE } from './helpers.ts';
+
+const ADMIN: RouteOptions = { guard: 'admin' };
+const AVATAR_RE = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+/** `parseInt(v) || fallback`, as the old backend read paging numbers. */
+function pageNumber(v: unknown, fallback: number): number {
+  const n = Number.parseInt(String(v ?? ''), 10);
+  return Number.isNaN(n) || n === 0 ? fallback : n;
+}
+
+function paging(query: { limit?: string; offset?: string }, max: number) {
+  return {
+    limit: Math.max(Math.min(pageNumber(query.limit, 100), max), 1),
+    offset: Math.max(pageNumber(query.offset, 0), 0),
+  };
+}
+
+export function registerAdminUserRoutes(api: Api): void {
+  const R = byId(adminRoutes);
+  const { deps } = api;
+
+  /** Logs a change an admin made to an account, with the admin's current username. */
+  const logAdminChange = async (c: Ctx, type: string, target: { id: string | null; username: string }) => {
+    const actor = await deps.db
+      .selectFrom('users')
+      .select('username')
+      .where('id', '=', c.get('userId'))
+      .executeTakeFirst()
+      .catch(() => undefined);
+    await logAuthEvent(deps.db, deps.log, type, {
+      username: target.username,
+      userId: target.id,
+      actorUsername: actor?.username ?? c.get('session').data.username ?? null,
+      ip: clientIp(c),
+      success: true,
+    });
+  };
+
+  const badId = (c: Ctx, params: Record<string, string>) => {
+    if (!UUID_RE.test(params.id ?? '')) return c.json({ error: 'Invalid id' }, 400);
+    if (params.identityId !== undefined && !UUID_RE.test(params.identityId)) {
+      return c.json({ error: 'Invalid identityId' }, 400);
+    }
+    return null;
+  };
+
+  const target = (id: string) =>
+    deps.db
+      .selectFrom('users')
+      .select(['username', 'recovery_email'])
+      .where('id', '=', id)
+      .executeTakeFirst();
+
+  api.route(
+    R['admin.listUsers'],
+    async (c, { query }) => {
+      const { limit, offset } = paging(query, 200);
+      const [rows, total] = await Promise.all([
+        deps.db
+          .selectFrom('users')
+          .select([
+            'id',
+            'username',
+            'created_at',
+            'avatar',
+            'is_admin',
+            'totp_enabled',
+            'last_seen_at',
+            'recovery_email',
+            'ai_enabled',
+            sql<boolean>`password_hash IS NOT NULL`.as('has_password'),
+          ])
+          .orderBy('created_at', 'asc')
+          .limit(limit)
+          .offset(offset)
+          .execute(),
+        deps.db
+          .selectFrom('users')
+          .select((eb) => eb.fn.countAll<string>().as('n'))
+          .executeTakeFirstOrThrow(),
+      ]);
+      return c.json({
+        users: rows.map((u) => ({
+          id: u.id,
+          username: u.username,
+          created_at: u.created_at ? u.created_at.toISOString() : '',
+          avatar: typeof u.avatar === 'string' && AVATAR_RE.test(u.avatar) ? u.avatar : null,
+          isAdmin: u.is_admin,
+          totpEnabled: u.totp_enabled,
+          lastSeenAt: u.last_seen_at ? u.last_seen_at.toISOString() : null,
+          recoveryEmail: u.recovery_email,
+          hasPassword: u.has_password,
+          aiEnabled: u.ai_enabled,
+        })),
+        total: Number(total.n),
+      });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    loose(R['admin.updateUser']),
+    async (c, { params, body }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      const { id } = params;
+      const { isAdmin, aiEnabled, username, recoveryEmail } = body;
+      if (id === c.get('userId') && isAdmin === false) {
+        return c.json({ error: 'Cannot remove your own admin status' }, 400);
+      }
+      const set: { is_admin?: boolean; ai_enabled?: boolean; username?: string } = {};
+      if (isAdmin !== undefined) {
+        if (typeof isAdmin !== 'boolean') return c.json({ error: 'isAdmin must be true or false' }, 400);
+        set.is_admin = isAdmin;
+      }
+      if (aiEnabled !== undefined) {
+        if (typeof aiEnabled !== 'boolean') return c.json({ error: 'aiEnabled must be true or false' }, 400);
+        set.ai_enabled = aiEnabled;
+      }
+      if (username !== undefined) {
+        if (typeof username !== 'string') return c.json({ error: 'Username required' }, 400);
+        const n = normalizeUsername(username);
+        if ('error' in n) return c.json({ error: n.error }, 400);
+        set.username = n.username;
+      }
+      let email: string | null | undefined;
+      if (recoveryEmail !== undefined) {
+        email = recoveryEmail ? String(recoveryEmail).trim().toLowerCase() || null : null;
+        if (email && !looksLikeEmail(email)) return c.json({ error: 'Invalid email address' }, 400);
+      }
+      if (Object.keys(set).length === 0 && email === undefined)
+        return c.json({ error: 'Nothing to change' }, 400);
+      const before = await target(id);
+      if (!before) return c.json({ error: 'User not found' }, 404);
+      try {
+        await deps.db.transaction().execute(async (trx) => {
+          if (Object.keys(set).length > 0)
+            await trx.updateTable('users').set(set).where('id', '=', id).execute();
+          if (email !== undefined) await applyRecoveryEmail(trx, id, email);
+        });
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505')
+          return c.json({ error: 'Username already taken' }, 409);
+        throw err;
+      }
+      const finalName = set.username ?? before.username;
+      if (id === c.get('userId')) c.get('session').data.username = finalName;
+      await logAdminChange(c, 'admin_user_update', { id, username: finalName });
+      return c.json({ ok: true as const });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.deleteUser'],
+    async (c, { params }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      const { id } = params;
+      if (id === c.get('userId')) return c.json({ error: 'Cannot delete your own account' }, 400);
+      const before = await target(id);
+      if (!before) return c.json({ error: 'User not found' }, 404);
+      // Accounts first: stopping them looks them up. The cascade then removes sessions and the rest.
+      await deps.auth.mail.disconnectUser(id);
+      await deps.db.deleteFrom('users').where('id', '=', id).execute();
+      deps.hub.closeUser(id);
+      await logAdminChange(c, 'admin_user_delete', { id: null, username: before.username });
+      return c.json({ ok: true as const });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.disableUserTotp'],
+    async (c, { params }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      const { id } = params;
+      if (id === c.get('userId')) {
+        return c.json({ error: 'Use your account settings to manage your own 2FA.' }, 400);
+      }
+      const before = await target(id);
+      if (!before) return c.json({ error: 'User not found' }, 404);
+      await deps.db.transaction().execute(async (trx) => {
+        await trx
+          .updateTable('users')
+          .set({ totp_secret: null, totp_enabled: false })
+          .where('id', '=', id)
+          .execute();
+        await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+      });
+      await logAdminChange(c, 'admin_totp_disable', { id, username: before.username });
+      return c.json({ ok: true as const });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    loose(R['admin.setUserPassword']),
+    async (c, { params, body }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      const { id } = params;
+      const self = id === c.get('userId');
+      if (body.pgpKeys !== undefined && !self) {
+        return c.json({ error: 'Only your own keys can be re-encrypted' }, 400);
+      }
+      const problem = passwordProblem(body.password);
+      if (problem) return c.json({ error: problem }, 400);
+      const before = await target(id);
+      if (!before) return c.json({ error: 'User not found' }, 404);
+      const hash = await hashPassword(body.password as string);
+      // pgpKeys: V1.1, accepted and ignored (specs/api/auth.md, open question 4).
+      const unlinked = await deps.db.transaction().execute(async (trx) => {
+        await trx.selectFrom('users').select('id').where('id', '=', id).forUpdate().execute();
+        await trx.updateTable('users').set({ password_hash: hash }).where('id', '=', id).execute();
+        await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
+        await trx.deleteFrom('password_reset_tokens').where('user_id', '=', id).execute();
+        await trx.deleteFrom('email_otp_tokens').where('user_id', '=', id).execute();
+        const gone = await trx
+          .deleteFrom('user_identities')
+          .where('user_id', '=', id)
+          .returning('id')
+          .execute();
+        await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        return gone.length;
+      });
+      const keep = self ? (c.get('session').id ?? undefined) : undefined;
+      await deps.sessions.destroyUser(id, keep);
+      deps.hub.closeUser(id, keep);
+      await logAdminChange(c, 'admin_password_set', { id, username: before.username });
+      for (let i = 0; i < unlinked; i++)
+        await logAdminChange(c, 'identity_unlinked', { id, username: before.username });
+      return c.json({ ok: true as const });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.listUserIdentities'],
+    async (c, { params }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      if (!(await target(params.id))) return c.json({ error: 'User not found' }, 404);
+      return c.json({ identities: [] });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.unlinkUserIdentity'],
+    async (c, { params }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      if (!(await target(params.id))) return c.json({ error: 'User not found' }, 404);
+      return c.json({ error: 'Identity not found' }, 404);
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.getAuthEvents'],
+    async (c, { query }) => {
+      const { limit, offset } = paging(query, 500);
+      const [rows, total] = await Promise.all([
+        deps.db
+          .selectFrom('auth_events')
+          .select([
+            'id',
+            'event_type',
+            'username',
+            'user_id',
+            'actor_username',
+            'ip',
+            'success',
+            'created_at',
+          ])
+          .orderBy('created_at', 'desc')
+          .orderBy('id', 'desc')
+          .limit(limit)
+          .offset(offset)
+          .execute(),
+        deps.db
+          .selectFrom('auth_events')
+          .select((eb) => eb.fn.countAll<string>().as('n'))
+          .executeTakeFirstOrThrow(),
+      ]);
+      return c.json({
+        events: rows.map((e) => ({ ...e, created_at: e.created_at.toISOString() })),
+        total: Number(total.n),
+      });
+    },
+    ADMIN,
+  );
+}

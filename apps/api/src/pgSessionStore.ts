@@ -1,0 +1,81 @@
+// Sessions in Postgres (table `sessions`, migrations.ts), behind the SessionStore of session.ts.
+// `user_id` mirrors `data.userId` so that ending every session of a user is one DELETE, and deleting
+// the user deletes their sessions (ON DELETE CASCADE).
+import type { Database } from '@plimail/core';
+import type { Generated, Kysely } from 'kysely';
+import { sql } from 'kysely';
+import type { SessionData, SessionStore, StoredSession } from './session.ts';
+
+export type SessionsTable = {
+  id: string;
+  user_id: string | null;
+  data: SessionData;
+  expires_at: Date;
+  created_at: Generated<Date>;
+};
+
+type SessionDb = Kysely<{ sessions: SessionsTable; users: { id: string } }>;
+
+/** A rolling expiry is only rewritten when it moves by more than this, to spare a write per request. */
+export const TOUCH_SLACK_MS = 60 * 1000;
+
+export class PgSessionStore implements SessionStore {
+  private readonly db: SessionDb;
+
+  constructor(db: Database) {
+    this.db = db.withTables<{ sessions: SessionsTable }>() as unknown as SessionDb;
+  }
+
+  async get(id: string): Promise<StoredSession | null> {
+    const row = await this.db
+      .selectFrom('sessions')
+      .select(['data', 'expires_at'])
+      .where('id', '=', id)
+      .where('expires_at', '>', sql<Date>`NOW()`)
+      .executeTakeFirst();
+    return row ? { data: row.data, expiresAt: row.expires_at } : null;
+  }
+
+  async set(id: string, data: SessionData, expiresAt: Date): Promise<void> {
+    // A user deleted meanwhile gives NULL rather than a foreign key error: the guard then signs it out.
+    const userId =
+      typeof data.userId === 'string' && /^[0-9a-f-]{36}$/i.test(data.userId)
+        ? sql<string | null>`(SELECT id FROM users WHERE id = ${data.userId}::uuid)`
+        : sql<string | null>`NULL`;
+    const json = sql<SessionData>`${JSON.stringify(data)}::jsonb`;
+    await this.db
+      .insertInto('sessions')
+      .values({ id, user_id: userId, data: json, expires_at: expiresAt })
+      .onConflict((oc) => oc.column('id').doUpdateSet({ user_id: userId, data: json, expires_at: expiresAt }))
+      .execute();
+  }
+
+  async touch(id: string, expiresAt: Date): Promise<void> {
+    await this.db
+      .updateTable('sessions')
+      .set({ expires_at: expiresAt })
+      .where('id', '=', id)
+      .where('expires_at', '<', new Date(expiresAt.getTime() - TOUCH_SLACK_MS))
+      .execute();
+  }
+
+  async destroy(id: string): Promise<void> {
+    await this.db.deleteFrom('sessions').where('id', '=', id).execute();
+  }
+
+  async destroyUser(userId: string, exceptId?: string): Promise<string[]> {
+    let q = this.db.deleteFrom('sessions').where('user_id', '=', userId);
+    if (exceptId) q = q.where('id', '<>', exceptId);
+    const rows = await q.returning('id').execute();
+    return rows.map((r) => r.id);
+  }
+
+  /** Deletes expired rows; main.ts runs it periodically. Returns how many. */
+  async prune(): Promise<number> {
+    const r = await this.db
+      .deleteFrom('sessions')
+      .where('expires_at', '<=', sql<Date>`NOW()`)
+      .executeTakeFirst();
+    return Number(r.numDeletedRows);
+  }
+}

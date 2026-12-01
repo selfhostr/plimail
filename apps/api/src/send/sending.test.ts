@@ -1,0 +1,237 @@
+import { encrypt } from '@plimail/core';
+import { SendError } from '@plimail/smtp';
+import { describe, expect, it, vi } from 'vitest';
+import { TEST_ENCRYPTION_KEY } from '../testing.ts';
+import { deleteSentDraft, resolveForwarded, type SendServices, smtpConnector } from './sending.ts';
+import type { SendStore } from './store.ts';
+
+const quiet = () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() });
+const ACCOUNT = '11111111-1111-4111-8111-111111111111';
+
+describe('smtpConnector: the admin connection policy', () => {
+  const policy = (over: Partial<Record<string, boolean>> = {}) => ({
+    allowInsecureTls: false,
+    allowPrivateHosts: false,
+    allowNonstandardPorts: false,
+    ...over,
+  });
+  const connector = (p: ReturnType<typeof policy>) =>
+    smtpConnector(
+      { connectionPolicy: async () => p } as unknown as SendStore,
+      TEST_ENCRYPTION_KEY,
+      {},
+      quiet() as never,
+    );
+  const account = (over: Record<string, unknown> = {}) =>
+    ({
+      id: ACCOUNT,
+      email_address: 'a@example.test',
+      smtp_host: '10.0.0.5',
+      smtp_port: 587,
+      smtp_tls: 'STARTTLS',
+      auth_user: 'a',
+      auth_pass: encrypt('pw', TEST_ENCRYPTION_KEY),
+      ...over,
+    }) as never;
+
+  it('refuses a private SMTP address unless the admin allowed private hosts', async () => {
+    for (const host of ['10.0.0.5', '127.0.0.1', '169.254.169.254', '::1', 'localhost']) {
+      await expect(connector(policy())(account({ smtp_host: host })), host).rejects.toMatchObject({
+        status: 403,
+        hostRefused: true,
+        message: expect.stringContaining('private network'),
+      });
+    }
+    await expect(connector(policy({ allowPrivateHosts: true }))(account())).resolves.toBeTypeOf('function');
+  });
+
+  it('refuses a port outside 25, 465 and 587 unless the admin allowed other ports', async () => {
+    await expect(
+      connector(policy())(account({ smtp_port: 6379, smtp_host: '93.184.216.34' })),
+    ).rejects.toMatchObject({
+      status: 403,
+      hostRefused: true,
+      message: expect.stringContaining('port'),
+    });
+    await expect(
+      connector(policy({ allowNonstandardPorts: true }))(
+        account({ smtp_port: 2525, smtp_host: '93.184.216.34' }),
+      ),
+    ).resolves.toBeTypeOf('function');
+  });
+
+  it('refuses plain-text SMTP unless insecure TLS is allowed, before any lookup', async () => {
+    await expect(
+      connector(policy())(account({ smtp_tls: 'none', smtp_host: '93.184.216.34' })),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: expect.stringContaining('Plain-text'),
+    });
+  });
+
+  it('answers 400 for an account without an SMTP server, and 502 for a password it cannot decrypt', async () => {
+    await expect(connector(policy())(account({ smtp_host: '  ' }))).rejects.toMatchObject({ status: 400 });
+    await expect(
+      connector(policy({ allowPrivateHosts: true }))(account({ auth_pass: 'enc:v1:garbage' })),
+    ).rejects.toBeInstanceOf(SendError);
+  });
+
+  it('answers 502 when the name does not resolve, without saying why', async () => {
+    await expect(connector(policy())(account({ smtp_host: 'no-such-host.invalid' }))).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining('Could not connect'),
+    });
+  });
+});
+
+describe('deleteSentDraft: a draft is expunged only when every check holds (INV-01)', () => {
+  const setup = (over: Partial<Record<string, unknown>> = {}) => {
+    const store = {
+      account: vi.fn(async () => ({ id: ACCOUNT })),
+      isDraftsFolder: vi.fn(async () => true),
+      rowMessageId: vi.fn(async () => '<d@x>'),
+      deleteRow: vi.fn(async () => {}),
+      ...over,
+    };
+    const mailbox = { removeIfMessageId: vi.fn(async () => 'removed' as string) };
+    const push = vi.fn();
+    const log = quiet();
+    const run = (draft: Record<string, unknown>) =>
+      deleteSentDraft(store as never, mailbox as never, push, log as never, 'u1', draft as never);
+    return { store, mailbox, push, log, run };
+  };
+  const draft = { accountId: ACCOUNT, folder: 'Drafts', uid: 7 };
+
+  it('removes the copy, the local row, and tells the tabs', async () => {
+    const t = setup();
+    await t.run(draft);
+    expect(t.mailbox.removeIfMessageId).toHaveBeenCalledWith({
+      accountId: ACCOUNT,
+      folder: 'Drafts',
+      uid: 7,
+      messageId: '<d@x>',
+    });
+    expect(t.store.deleteRow).toHaveBeenCalledWith(ACCOUNT, 'Drafts', 7);
+    expect(t.push).toHaveBeenCalledWith('u1', { type: 'drafts_changed', accountId: ACCOUNT });
+  });
+
+  it('keeps the draft when the UID now holds another message', async () => {
+    const t = setup();
+    t.mailbox.removeIfMessageId.mockResolvedValue('mismatch');
+    await t.run(draft);
+    expect(t.store.deleteRow).not.toHaveBeenCalled();
+    expect(t.log.error).toHaveBeenCalled();
+  });
+
+  it('keeps it when the folder is not a Drafts folder, the account is not the user’s, or there is no Message-ID', async () => {
+    for (const over of [
+      { isDraftsFolder: async () => false },
+      { account: async () => null },
+      { rowMessageId: async () => null },
+    ]) {
+      const t = setup(over);
+      await t.run(draft);
+      expect(t.mailbox.removeIfMessageId).not.toHaveBeenCalled();
+      expect(t.store.deleteRow).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps it when the pointer is not a single UID in a folder (a range, a list, a missing folder)', async () => {
+    for (const bad of [
+      { accountId: ACCOUNT, folder: 'Drafts', uid: '1:5' },
+      { accountId: ACCOUNT, folder: 'Drafts', uid: [1, 2] },
+      { accountId: ACCOUNT, uid: 7 },
+    ]) {
+      const t = setup();
+      await t.run(bad);
+      expect(t.mailbox.removeIfMessageId).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does nothing, and logs nothing, for no pointer at all', async () => {
+    const t = setup();
+    await t.run({});
+    expect(t.log.error).not.toHaveBeenCalled();
+    expect(t.mailbox.removeIfMessageId).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveForwarded', () => {
+  const row = (attachments: unknown[] = []) => ({
+    account_id: ACCOUNT,
+    folder: 'INBOX',
+    uid: 3,
+    message_id: '<m@x>',
+    uid_validity: null,
+    subject: 'Fwd',
+    attachments,
+  });
+  const svc = (store: Record<string, unknown>, mailbox: Record<string, unknown> = {}) =>
+    ({ store, mailbox }) as unknown as SendServices;
+  const none = { attachments: [], forwardedAttachments: [], forwardedMessages: [] };
+
+  it('404s a message or a part that is not there, never fetching anything', async () => {
+    const fetchPart = vi.fn();
+    const s = svc({ message: async () => null }, { fetchPart });
+    await expect(
+      resolveForwarded(s, 'u1', { ...none, forwardedAttachments: [{ messageId: 'x', part: '2' }] }),
+    ).rejects.toMatchObject({ status: 404, message: 'Forwarded message not found' });
+    await expect(resolveForwarded(s, 'u1', { ...none, forwardedMessages: ['x'] })).rejects.toMatchObject({
+      status: 404,
+    });
+    const s2 = svc({ message: async () => row([{ partId: '1', size: 5 }]) }, { fetchPart });
+    await expect(
+      resolveForwarded(s2, 'u1', { ...none, forwardedAttachments: [{ messageId: 'x', part: '9' }] }),
+    ).rejects.toMatchObject({ status: 404, message: 'Attachment not found in message' });
+    expect(fetchPart).not.toHaveBeenCalled();
+  });
+
+  it('refuses by the declared size before fetching a single byte (25 MB with the uploads)', async () => {
+    const fetchPart = vi.fn();
+    const s = svc(
+      { message: async () => row([{ partId: '1', size: 26 * 1024 * 1024, filename: 'big.bin' }]) },
+      { fetchPart },
+    );
+    await expect(
+      resolveForwarded(s, 'u1', { ...none, forwardedAttachments: [{ messageId: 'x', part: '1' }] }),
+    ).rejects.toMatchObject({ status: 400, message: 'Total attachment size exceeds 25 MB' });
+    expect(fetchPart).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 when the mail server cannot give the part or the message, and counts what it really got', async () => {
+    const store = { message: async () => row([{ partId: '1', size: 1, filename: 'a.txt' }]) };
+    await expect(
+      resolveForwarded(svc(store, { fetchPart: async () => null }), 'u1', {
+        ...none,
+        forwardedAttachments: [{ messageId: 'x', part: '1' }],
+      }),
+    ).rejects.toMatchObject({ status: 502, message: 'Could not fetch attachment: a.txt' });
+    await expect(
+      resolveForwarded(
+        svc(store, {
+          fetchPart: async () => {
+            throw new Error('connection lost');
+          },
+        }),
+        'u1',
+        { ...none, forwardedAttachments: [{ messageId: 'x', part: '1' }] },
+      ),
+    ).rejects.toMatchObject({ status: 502 });
+    await expect(
+      resolveForwarded(svc(store, { fetchRaw: async () => new Uint8Array() }), 'u1', {
+        ...none,
+        forwardedMessages: ['x'],
+      }),
+    ).rejects.toMatchObject({ status: 502, message: 'Could not fetch the forwarded message' });
+    // A part that declared 1 byte but is huge still hits the cap.
+    await expect(
+      resolveForwarded(
+        svc(store, {
+          fetchPart: async () => ({ data: new Uint8Array(26 * 1024 * 1024), contentType: 'x/y' }),
+        }),
+        'u1',
+        { ...none, forwardedAttachments: [{ messageId: 'x', part: '1' }] },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+});

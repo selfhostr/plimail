@@ -5,5 +5,15 @@ import { defineConfig } from 'vitest/config';
 // 60 s for hooks: most suites boot a PGlite (WASM Postgres) and load the schema in beforeAll, which takes
 // seconds when `turbo run test` runs every package at once on a busy machine (the 10 s default failed there).
 export default defineConfig({
-  test: { include: ['src/**/*.test.ts'], testTimeout: 20_000, hookTimeout: 60_000 },
+  test: {
+    include: ['src/**/*.test.ts'],
+    testTimeout: 20_000,
+    hookTimeout: 60_000,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.test.ts', 'src/**/testing/**', 'src/**/fixtures/**'],
+      reporter: ['text-summary', 'json-summary', 'html'],
+    },
+  },
 });

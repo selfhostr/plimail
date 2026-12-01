@@ -13,7 +13,7 @@ import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
-import { apiConfigFromEnv } from './config.ts';
+import { apiConfigFromEnv, envFlag } from './config.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import type { AppDeps } from './env.ts';
 import { applyMigrations } from './migrations.ts';
@@ -73,7 +73,7 @@ hub.relay(bus);
 const mailAccounts = createAccountsDeps({
   store: new PgAccountStore(db),
   encryptionKey: config.encryptionKey,
-  allowAnyPort: process.env.ALLOW_PRIVATE_IMAP_HOSTS === 'true',
+  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
 });
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 const send = createSendServices({

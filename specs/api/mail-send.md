@@ -263,6 +263,37 @@ which serves real accounts read-only: no message may leave. `SMTP_DISABLED` set 
   applies). A claim that meets the switch anyway is put back as it was (`scheduled`, same due time,
   attempt not counted). Lapsed edit holds are still released and old rows still purged.
 
+### Rule forwards (`apps/api/src/send/ruleForwarder.ts`)
+
+The `forward` action of an inbox rule (V1.1, engine side in `packages/imap/src/rules`). The engine decides
+when, and keeps the (rule, message) ledger in `inbox_rule_forwards`; this side is the callback
+`RuleForwarder({ accountId, ruleId, messageRowId, recipient }) => 'sent' | 'loop'`, passed to
+`createMailEngine({ ruleForwarder })`. It throws whenever nothing left, so the engine releases its reservation.
+
+- **Order**: `SMTP_DISABLED` first (throws `smtp_disabled`, nothing loaded or fetched), then the recipient
+  (one plain address, no spaces, brackets, commas or line breaks), the account (owner read from
+  `email_accounts`; unknown: throws), the message row of that account (missing: throws), the whole message
+  from the server (`fetchRaw`, which checks UIDVALIDITY and Message-ID; gone: throws), the loop check, then SMTP.
+- **A forward, not a redirect**: a new message from the account (`sender_name` or `name`, then the address),
+  no Reply-To, no Resent-* headers, `X-Mailer: Plimail`. Subject `Fwd: <subject>` (no second prefix). The body
+  starts with `---------- Forwarded message ----------` and the original From, Date (UTC), Subject, To and
+  Cc, in text and HTML (values escaped), followed by the original text and HTML. The HTML is sanitized again
+  as a stored body and the sender's dark-scheme CSS is left out. Original headers are not copied.
+- **Attachments**: every attachment part and `text/calendar` part, fetched part by part, 25 MB together
+  (checked before any fetch). An inline image the HTML shows by `cid:` stays inline with its cid. A part that
+  cannot be fetched stops the forward: a copy missing a file is a silent loss.
+- **Loop**: header `X-MailFlow-Loop`, a comma-separated list of 16-hex tokens. The token of a mailbox is
+  `HMAC-SHA256(address lower-cased)` under the key derived from `ENCRYPTION_KEY` with purpose
+  `rule-forward-loop`, cut to 16 hex (same as the old backend), per mailbox, not per rule. A message that
+  already carries the mailbox's token returns `'loop'` and sends nothing. A forward carries the newest nine
+  received well-formed tokens and its own (at most 10), so tokens a sender adds cannot stop a forward and a
+  loop through up to ten mailboxes is caught.
+- **Transport**: the account's SMTP connector (admin policy, retry, failover, `guard.ts`); a refused
+  recipient at RCPT throws. Logs carry the rule and message ids only, never the recipient or error text.
+
+Source: `backend/src/services/ruleForwarder.js` l. 1-190 (loop and content), l. 190-330 (reservation and send,
+which stay on the engine side here).
+
 ---
 
 ## mailSend.send

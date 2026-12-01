@@ -1,0 +1,59 @@
+# Soak stack: its own Dovecot, Toxiproxy and Postgres, so the soak's network faults never reach the
+# shared lab (lab/compose.yml) that other tests use. Same Dovecot config and users file as the lab.
+#   PLIMAIL_SCHEMA_SQL=/path/to/schema.sql pnpm lab:soak:up     the production schema (pg_dump -s)
+#   pnpm lab:soak --minutes=20
+#   pnpm lab:soak:down
+# Ports: IMAP 1153, Toxiproxy API 8484, one proxy per soak account on 11601..11610, Postgres 5444.
+# Logins: soak01..soak10 / test.  Postgres: plimail / plimail / plimail.
+name: plimail-soak
+
+services:
+  dovecot:
+    image: dovecot/dovecot:latest
+    ports:
+      - "1153:143"
+    volumes:
+      - ../dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ../dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:latest
+    depends_on:
+      dovecot:
+        condition: service_healthy
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./toxiproxy.json:/config/toxiproxy.json:ro
+    ports:
+      - "8484:8474"
+      - "11601-11610:11601-11610"
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: plimail
+      POSTGRES_PASSWORD: plimail
+      POSTGRES_DB: plimail
+    ports:
+      - "5444:5432"
+    volumes:
+      - ${PLIMAIL_SCHEMA_SQL:?set PLIMAIL_SCHEMA_SQL to the production schema (pg_dump -s)}:/docker-entrypoint-initdb.d/schema.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U plimail -d plimail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

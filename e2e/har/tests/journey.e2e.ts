@@ -75,8 +75,25 @@ test('journey: 2FA login, mail account, read, reply, undo send, move, delete, se
       await register.click();
       await page.locator('input[autocomplete^=username]').fill(config.username);
       await page.locator('input.mf-password-input').fill(config.password);
+      // The old backend sometimes answers the first requests after the sign-up with 401: the session is
+      // not stored yet. The page then stays signed out, and the account exists, so the journey cannot go
+      // on: stop with a clear message, a fresh backend and another run fix it.
+      const sessionLost = page
+        .waitForResponse((r) => r.url().endsWith('/api/auth/preferences') && r.status() === 401)
+        .then(() => 'lost')
+        .catch(() => new Promise<string>(() => {}));
       await page.getByRole('button', { name: 'Create account' }).click();
-      await page.getByPlaceholder('Search…').waitFor();
+      const outcome = await Promise.race([
+        page
+          .getByPlaceholder('Search…')
+          .waitFor()
+          .then(() => 'ok'),
+        sessionLost,
+      ]);
+      expect(
+        outcome,
+        'the backend refused the session it had just created: start a fresh one and run again',
+      ).toBe('ok');
     });
 
     await test.step('open settings and turn on the authenticator app', async () => {
@@ -114,8 +131,15 @@ test('journey: 2FA login, mail account, read, reply, undo send, move, delete, se
     });
 
     await test.step('add the lab mail account', async () => {
+      // The form reads the mail policy (GET /api/admin/settings) when it opens, and parses the port as a
+      // number until the policy says non-standard ports are allowed: type it only once the policy is in,
+      // or `imap_port` is sent as a number or a string depending on timing.
+      const policy = page.waitForResponse(
+        (r) => r.url().endsWith('/api/admin/settings') && r.request().method() === 'GET',
+      );
       await page.getByRole('button', { name: 'Add account' }).first().click();
       await page.getByRole('button', { name: /Other \(IMAP\)/ }).click();
+      await policy;
       const port = (n: number) =>
         page
           .locator('label', { hasText: /^\s*Port\s*$/ })
@@ -212,8 +236,15 @@ test('journey: 2FA login, mail account, read, reply, undo send, move, delete, se
       const created = page.waitForResponse(
         (r) => r.url().endsWith('/api/calendar/events') && r.request().method() === 'POST',
       );
+      // The frontend lists the events again once the event is saved: wait for that answer and for the
+      // network to settle, or closing the context aborts it and the recording differs from run to run.
+      const refetched = page.waitForResponse(
+        (r) => /\/api\/calendar\/events\?/.test(r.url()) && r.request().method() === 'GET',
+      );
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       expect((await created).status()).toBe(200);
+      await refetched;
+      await page.waitForLoadState('networkidle');
     });
   } finally {
     await context.close();

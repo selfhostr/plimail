@@ -31,23 +31,123 @@ export function idKeys(o: { [k: string]: Json }): { [k: string]: Json } {
   return out;
 }
 
-/** Rewrites every string of a JSON value (aliases such as the lab mailbox or a run id). */
-export function mapStrings(v: Json, f: (s: string) => string): Json {
+/**
+ * Rewrites every string of a JSON value (aliases such as the lab mailbox or a run id). `num` does the same
+ * for the numbers (a port the backend answers as a number): it gets the number as a string and may return
+ * another one.
+ */
+export function mapStrings(v: Json, f: (s: string) => string, num?: (s: string) => string): Json {
   if (typeof v === 'string') return f(v);
-  if (Array.isArray(v)) return v.map((x) => mapStrings(x, f));
+  if (typeof v === 'number' && num) {
+    const to = num(String(v));
+    return to !== String(v) && Number.isFinite(Number(to)) ? Number(to) : v;
+  }
+  if (Array.isArray(v)) return v.map((x) => mapStrings(x, f, num));
   if (v && typeof v === 'object') {
     const out: { [k: string]: Json } = {};
-    for (const [k, x] of Object.entries(v)) out[k] = mapStrings(x, f);
+    for (const [k, x] of Object.entries(v)) out[k] = mapStrings(x, f, num);
     return out;
   }
   return v;
 }
 
+/** Fields that identify a message: arrays of objects carrying one are paired by it, not by index. */
+export const DEFAULT_ID_FIELDS: readonly string[] = ['message_id', 'messageId'];
+
+/** Fields a list is sorted by (the order only matters when these differ between two messages). */
+export const DEFAULT_SORT_FIELDS: readonly string[] = [
+  'date',
+  'internal_date',
+  'internalDate',
+  'received_at',
+  'receivedAt',
+  'start',
+  'created_at',
+  'createdAt',
+];
+
+export type DiffOptions = {
+  /** Stable id fields (default `message_id`, `messageId`); the first one every element has is used. */
+  idFields?: readonly string[];
+  /** Fields a list is sorted by (default: dates). */
+  sortFields?: readonly string[];
+};
+
+type Obj = { [k: string]: Json };
+
+function isObj(v: Json | undefined): v is Obj {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** The id field shared by every element of both arrays, when each id is a unique non-empty string. */
+function pairingField(a: readonly Json[], b: readonly Json[], fields: readonly string[]): string | null {
+  if (a.length === 0 || b.length === 0) return null;
+  const all = [...a, ...b];
+  if (!all.every(isObj)) return null;
+  for (const f of fields) {
+    const idsOf = (xs: readonly Json[]) => xs.map((x) => (x as Obj)[f]);
+    const ia = idsOf(a);
+    const ib = idsOf(b);
+    const ok = (ids: (Json | undefined)[]) =>
+      ids.every((i) => typeof i === 'string' && i !== '') && new Set(ids).size === ids.length;
+    if (ok(ia) && ok(ib)) return f;
+  }
+  return null;
+}
+
+function sortKey(o: Obj, fields: readonly string[]): string {
+  return JSON.stringify(fields.map((f) => (o[f] === undefined ? null : o[f])));
+}
+
+/**
+ * Arrays of objects with a stable id: elements are paired by it (path `path[]`, compared field by
+ * field), those on one side only are `missing-item` / `extra-item` (legacy or new = the id), and
+ * `order` is reported once when two common elements come in the other order on the two sides AND
+ * their sort fields (dates) differ: with equal sort keys the order is arbitrary.
+ */
+function diffById(
+  a: readonly Json[],
+  b: readonly Json[],
+  field: string,
+  path: string,
+  out: Found[],
+  opts: DiffOptions,
+): void {
+  const ma = new Map(a.map((x) => [canonical((x as Obj)[field] as string), x as Obj]));
+  const mb = new Map(b.map((x) => [canonical((x as Obj)[field] as string), x as Obj]));
+  for (const id of ma.keys())
+    if (!mb.has(id)) out.push({ path: `${path}[]`, kind: 'missing-item', legacy: id });
+  for (const id of mb.keys()) if (!ma.has(id)) out.push({ path: `${path}[]`, kind: 'extra-item', new: id });
+  const common = [...ma.keys()].filter((id) => mb.has(id));
+  for (const id of common) diffJson(ma.get(id), mb.get(id), `${path}[]`, out, opts);
+  const posB = new Map([...mb.keys()].map((id, i) => [id, i]));
+  const sortFields = opts.sortFields ?? DEFAULT_SORT_FIELDS;
+  for (let i = 0; i < common.length; i++) {
+    for (let j = i + 1; j < common.length; j++) {
+      const x = common[i] as string;
+      const y = common[j] as string;
+      if ((posB.get(x) as number) < (posB.get(y) as number)) continue;
+      // x before y in the old list, y before x in the new one
+      if (sortKey(ma.get(x) as Obj, sortFields) === sortKey(ma.get(y) as Obj, sortFields)) continue;
+      out.push({ path: `${path}[]`, kind: 'order', legacy: x, new: y });
+      return;
+    }
+  }
+}
+
 /**
  * Structural diff of two JSON values: keys, types, null vs absent, array lengths, and scalar values
- * (after placeholders lost their numbers). Array elements are compared by index under `path[]`.
+ * (after placeholders lost their numbers). Arrays of objects with a Message-ID (or another declared
+ * id field) are paired by it (see `diffById`); other array elements are compared by index under
+ * `path[]`.
  */
-export function diffJson(a: Value, b: Value, path: string, out: Found[] = []): Found[] {
+export function diffJson(
+  a: Value,
+  b: Value,
+  path: string,
+  out: Found[] = [],
+  opts: DiffOptions = {},
+): Found[] {
   if (a === undefined && b === undefined) return out;
   if (a === undefined) {
     out.push({ path, kind: b === null ? 'null-vs-absent' : 'extra-key', legacy: undefined, new: b });
@@ -64,15 +164,20 @@ export function diffJson(a: Value, b: Value, path: string, out: Found[] = []): F
     return out;
   }
   if (Array.isArray(a) && Array.isArray(b)) {
+    const field = pairingField(a, b, opts.idFields ?? DEFAULT_ID_FIELDS);
+    if (field) {
+      diffById(a, b, field, path, out, opts);
+      return out;
+    }
     if (a.length !== b.length) out.push({ path, kind: 'length', legacy: a.length, new: b.length });
-    for (let i = 0; i < Math.min(a.length, b.length); i++) diffJson(a[i], b[i], `${path}[]`, out);
+    for (let i = 0; i < Math.min(a.length, b.length); i++) diffJson(a[i], b[i], `${path}[]`, out, opts);
     return out;
   }
   if (ta === 'object') {
     const oa = idKeys(a as { [k: string]: Json });
     const ob = idKeys(b as { [k: string]: Json });
     const keys = [...Object.keys(oa), ...Object.keys(ob).filter((k) => !(k in oa))];
-    for (const k of keys) diffJson(oa[k], ob[k], `${path}.${k}`, out);
+    for (const k of keys) diffJson(oa[k], ob[k], `${path}.${k}`, out, opts);
     return out;
   }
   const same = typeof a === 'string' ? canonical(a) === canonical(b as string) : a === b;

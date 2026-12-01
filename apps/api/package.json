@@ -21,6 +21,7 @@
     "@plimail/imap": "workspace:*",
     "@plimail/mime": "workspace:*",
     "@plimail/push": "workspace:*",
+    "@plimail/sieve": "workspace:*",
     "@plimail/smtp": "workspace:*",
     "@simplewebauthn/server": "^14.1.0",
     "bcryptjs": "^3.0.3",

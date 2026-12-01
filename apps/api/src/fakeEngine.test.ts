@@ -1,36 +1,86 @@
-import type { EngineEvent, MessageRef } from '@plimail/contract';
-import { describe, expect, it } from 'vitest';
+import type { EngineEvent, EngineEventOf, MailEngine } from '@plimail/contract';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { bridgeEngineToBus } from './engineBridge.ts';
 import { FakeMailEngine, MessageMismatchError, NotFoundError } from './fakeEngine.ts';
 
 function setup() {
   const engine = new FakeMailEngine();
   const uid = engine.seed('acc', 'INBOX', { messageId: '<a@x>', body: { text: 'hello' } });
-  const ref: MessageRef = { accountId: 'acc', folder: 'INBOX', uid, messageId: '<a@x>' };
-  return { engine, ref };
+  return { engine, ref: engine.ref('acc', 'INBOX', uid) };
 }
 
 describe('FakeMailEngine', () => {
   it('moves a message when the Message-ID matches and gives its new UID', async () => {
     const { engine, ref } = setup();
     const res = await engine.move([ref], 'Archive');
-    expect(res.moved).toEqual([{ from: ref, newUid: 1 }]);
+    expect(res).toEqual({ moved: [{ from: ref, newUid: 1 }], failed: [] });
     expect(engine.messages('acc', 'INBOX')).toEqual([]);
-    expect((await engine.fetchBody({ ...ref, folder: 'Archive', uid: 1 })).text).toBe('hello');
+    expect((await engine.fetchBody(engine.ref('acc', 'Archive', 1))).text).toBe('hello');
   });
 
-  it('refuses move and remove when another message sits at the UID, and touches nothing', async () => {
+  it('reports a ref whose Message-ID differs, moves the others, and never touches it', async () => {
     const { engine, ref } = setup();
-    const other = engine.seed('acc', 'INBOX', { messageId: '<b@x>' });
+    const other = engine.ref('acc', 'INBOX', engine.seed('acc', 'INBOX', { messageId: '<b@x>' }));
     const wrong = { ...ref, messageId: '<stale@x>' };
-    await expect(engine.move([{ ...ref, uid: other, messageId: '<b@x>' }, wrong], 'Archive')).rejects.toThrow(
-      MessageMismatchError,
-    );
-    await expect(engine.remove([wrong])).rejects.toThrow(MessageMismatchError);
-    expect(engine.messages('acc', 'INBOX')).toHaveLength(2);
+    expect(await engine.move([other, wrong], 'Archive')).toEqual({
+      moved: [{ from: other, newUid: 1 }],
+      failed: [{ ref: wrong, reason: 'mismatch' }],
+    });
+    expect(await engine.remove([wrong])).toEqual([{ ref: wrong, outcome: 'mismatch' }]);
+    expect(engine.messages('acc', 'INBOX')).toHaveLength(1);
+    await expect(engine.fetchRaw(wrong)).rejects.toThrow(MessageMismatchError);
   });
 
-  it('sets and clears flags, appends with a fresh UID', async () => {
+  it('refuses every ref of a folder whose UIDVALIDITY changed', async () => {
+    const { engine, ref } = setup();
+    engine.renumber('acc', 'INBOX');
+    expect(await engine.remove([ref])).toEqual([{ ref, outcome: 'uidvalidity_changed' }]);
+    expect((await engine.move([ref], 'Archive')).failed).toEqual([{ ref, reason: 'uidvalidity_changed' }]);
+    expect(engine.messages('acc', 'INBOX')).toHaveLength(1);
+  });
+
+  it('tells removed from gone', async () => {
+    const { engine, ref } = setup();
+    expect(await engine.remove([ref])).toEqual([{ ref, outcome: 'removed' }]);
+    expect(await engine.remove([ref])).toEqual([{ ref, outcome: 'gone' }]);
+  });
+
+  it('removes a draft without a row only when it carries \\Draft', async () => {
+    const engine = new FakeMailEngine();
+    const draft = engine.seed('acc', 'Drafts', { messageId: '<d@x>', flags: ['\\Draft'] });
+    const mail = engine.seed('acc', 'Drafts', { messageId: '<m@x>' });
+    expect(await engine.removeDraft('acc', 'Drafts', mail)).toBe('not_a_draft');
+    expect(await engine.removeDraft('acc', 'Drafts', draft)).toBe('removed');
+    expect(await engine.removeDraft('acc', 'Drafts', draft)).toBe('gone');
+    expect(engine.messages('acc', 'Drafts').map((m) => m.uid)).toEqual([mail]);
+  });
+
+  it('reads parts and the raw message, and finds messages by header', async () => {
+    const engine = new FakeMailEngine();
+    const ics = {
+      partId: '2',
+      contentType: 'text/calendar',
+      filename: 'invite.ics',
+      data: new Uint8Array([66]),
+    };
+    const uid = engine.seed('acc', 'INBOX', {
+      messageId: '<a@x>',
+      raw: new Uint8Array([1, 2]),
+      parts: [ics],
+    });
+    const ref = engine.ref('acc', 'INBOX', uid);
+    expect(await engine.fetchParts(ref, ['2', '9'])).toEqual([ics]);
+    expect(await engine.fetchRaw(ref)).toEqual(new Uint8Array([1, 2]));
+    expect(await engine.findUidByMessageId('acc', 'INBOX', '<a@x>')).toBe(uid);
+    expect(await engine.findUidByMessageId('acc', 'INBOX', '<none@x>')).toBeNull();
+    const d = engine.seed('acc', 'Drafts', { messageId: '<d@x>', inReplyTo: '<a@x>' });
+    engine.seed('acc', 'Drafts', { messageId: '<e@x>', references: ['<z@x>'] });
+    expect(await engine.findDrafts('acc', 'Drafts', { inReplyTo: ['<a@x>'], references: ['<a@x>'] })).toEqual(
+      [engine.ref('acc', 'Drafts', d)],
+    );
+  });
+
+  it('sets and clears flags, appends with a fresh UID, empties a folder', async () => {
     const { engine, ref } = setup();
     await engine.setFlags([ref], ['\\Seen'], 'add');
     expect(engine.messages('acc', 'INBOX')[0]?.flags.has('\\Seen')).toBe(true);
@@ -38,6 +88,8 @@ describe('FakeMailEngine', () => {
     expect(engine.messages('acc', 'INBOX')[0]?.flags.size).toBe(0);
     expect(await engine.append('acc', 'Sent', new Uint8Array([1]), ['\\Seen'])).toBe(1);
     await expect(engine.fetchBody({ ...ref, uid: 99 })).rejects.toThrow(NotFoundError);
+    expect(await engine.emptyFolder('acc', 'INBOX')).toBe(1);
+    expect(engine.messages('acc', 'INBOX')).toEqual([]);
   });
 
   it('is idempotent on start and reports errors through health and events', async () => {
@@ -46,10 +98,53 @@ describe('FakeMailEngine', () => {
     engine.on('account_error', (e) => seen.push(e));
     await engine.start('acc');
     await engine.start('acc');
-    expect(engine.health('acc')).toMatchObject({ connected: true, lastError: null });
+    expect(engine.health('acc')).toMatchObject({ connected: true, mode: 'idle', lastError: null });
+    await engine.syncFolders('acc');
     engine.fail('acc', 'Authentication failed');
-    expect(engine.health('acc')).toMatchObject({ connected: false, lastError: 'Authentication failed' });
-    expect(seen).toEqual([{ type: 'account_error', accountId: 'acc', error: 'Authentication failed' }]);
+    expect(engine.health('acc')).toMatchObject({
+      connected: false,
+      mode: null,
+      lastError: 'Authentication failed',
+    });
+    expect(seen).toEqual([
+      { type: 'account_error', accountId: 'acc', error: 'Authentication failed', code: 'connection' },
+    ]);
+  });
+
+  it('hands a listener only the events of its type', () => {
+    const engine = new FakeMailEngine();
+    const seen: string[] = [];
+    engine.on('backfill_progress', (e) => seen.push(`${e.synced}/${e.total}`));
+    engine.emit({ type: 'backfill_complete', accountId: 'acc' });
+    engine.emit({ type: 'backfill_progress', accountId: 'acc', synced: 1, total: 2 });
+    expect(seen).toEqual(['1/2']);
+  });
+});
+
+describe('MailEngine.on typing', () => {
+  it('narrows the event to the type listened to', () => {
+    const engine: MailEngine = new FakeMailEngine();
+    engine.on('new_messages', (e) => {
+      expectTypeOf(e).toEqualTypeOf<EngineEventOf<'new_messages'>>();
+      expectTypeOf(e.alertCount).toBeNumber();
+    });
+    engine.on('account_error', (e) => {
+      expectTypeOf(e.code).toEqualTypeOf<
+        | 'ms_imap_disabled_personal'
+        | 'ms_imap_disabled_work'
+        | 'oauth_reauth'
+        | 'oauth_app_config'
+        | 'auth_failed'
+        | 'connection'
+      >();
+    });
+    engine.on('sync_complete', (e) => {
+      expectTypeOf(e.accountId).toBeString();
+    });
+    // @ts-expect-error the API emits folder_updated itself, the engine never does
+    engine.on('folder_updated', () => {});
+    // @ts-expect-error a folders_synced listener has no folder
+    engine.on('folders_synced', (e) => e.folder);
   });
 });
 
@@ -65,10 +160,14 @@ describe('bridgeEngineToBus', () => {
       (e) => orphans.push(e),
     );
     engine.emit({ type: 'folders_synced', accountId: 'acc' });
+    engine.emit({ type: 'drafts_changed', accountId: 'acc' });
     engine.emit({ type: 'folders_synced', accountId: 'unknown' });
     off();
     engine.emit({ type: 'folders_synced', accountId: 'acc' });
-    expect(published).toEqual([['u1', { type: 'folders_synced', accountId: 'acc' }]]);
+    expect(published).toEqual([
+      ['u1', { type: 'folders_synced', accountId: 'acc' }],
+      ['u1', { type: 'drafts_changed', accountId: 'acc' }],
+    ]);
     expect(orphans).toHaveLength(1);
   });
 });

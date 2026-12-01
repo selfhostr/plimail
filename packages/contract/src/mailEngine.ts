@@ -1,10 +1,20 @@
 // The only boundary between the API (apps/api) and the IMAP engine (packages/imap).
-// Draft from docs/PLAN.md, to be frozen by both developers at the end of phase 0.
+// Frozen with laupernoe (issue #3): any change goes through a PR reviewed by both.
+import type { WsServerEvent, WsServerEventType } from './ws.ts';
 
+/**
+ * A message on the server. The engine acts on it only when the folder still has this UIDVALIDITY and
+ * the message at the UID still has this Message-ID (null: the engine checks other evidence instead).
+ */
 export type MessageRef = {
   accountId: string;
   folder: string;
   uid: number;
+  /**
+   * Optional only for the transition: packages/imap's tests build refs without it. It becomes required
+   * once they set it (listed in the PR that added it); until then, an absent value is not checked.
+   */
+  uidValidity?: number;
   messageId: string | null;
 };
 
@@ -14,34 +24,131 @@ export type StoredBody = { html: string | null; text: string | null; attachments
 
 export type AttachmentMeta = { partId: string; filename: string | null; contentType: string; size: number };
 
-export type MoveResult = { moved: Array<{ from: MessageRef; newUid: number | null }> };
+/** One MIME part read from the server, transfer encoding removed. */
+export type FetchedPart = {
+  partId: string;
+  contentType: string;
+  filename: string | null;
+  data: Uint8Array;
+};
+
+/** Why a ref was left untouched. `uidvalidity_changed`: the folder was renumbered since the ref was read. */
+export type RefusalReason = 'mismatch' | 'unprovable' | 'uidvalidity_changed';
+
+export type MoveFailureReason = RefusalReason | 'stale' | 'not_moved' | 'same_folder';
+
+/** Every ref ends up in exactly one list. `newUid` is null when the server does not say (no UIDPLUS). */
+export type MoveResult = {
+  moved: Array<{ from: MessageRef; newUid: number | null }>;
+  failed: Array<{ ref: MessageRef; reason: MoveFailureReason }>;
+};
+
+/**
+ * Per ref: `removed` (expunged now), `gone` (nothing at that UID any more), a refusal (left untouched),
+ * or `failed` (the expunge was not confirmed).
+ */
+export type RemoveOutcome = 'removed' | 'gone' | RefusalReason | 'failed';
+
+export type RemoveResult = Array<{ ref: MessageRef; outcome: RemoveOutcome }>;
+
+/** `not_a_draft`: the message at the UID has no `\Draft` flag, so it was left untouched. */
+export type RemoveDraftOutcome = 'removed' | 'gone' | 'not_a_draft';
+
+/** Header values to look for in a Drafts folder; any match counts. Message-IDs keep their angle brackets. */
+export type DraftQuery = { inReplyTo?: string[]; references?: string[] };
 
 export type AccountHealth = {
   connected: boolean;
   idling: boolean;
+  /** `idle`: a persistent connection runs IDLE. `poll`: over the per-host budget, polled. null: not connected. */
+  mode: 'idle' | 'poll' | null;
   lastSyncAt: string | null;
   lastError: string | null;
 };
 
+/**
+ * The WebSocket events the engine emits, in the wire format of `ws.ts`: the API forwards them as they
+ * are, except `folder_counts` (coalesced per account) and `exists_hint` (dropped, the frontend ignores it).
+ * The others (`message_flags`, `folder_updated`, `folder_emptied`, `scheduled_changed`, `snooze_wakeup`,
+ * `mail_import_progress`, ...) are emitted by the API after its own calls.
+ */
+export const ENGINE_EVENT_TYPES = [
+  'new_messages',
+  'exists_hint',
+  'sync_complete',
+  'flags_synced',
+  'folders_synced',
+  'folder_counts',
+  'account_connected',
+  'account_error',
+  'backfill_all_start',
+  'backfill_progress',
+  'backfill_complete',
+  'backfill_all_complete',
+  'drafts_changed',
+] as const satisfies readonly WsServerEventType[];
+
+export type EngineEventType = (typeof ENGINE_EVENT_TYPES)[number];
+
+/**
+ * The engine subset of `WsServerEvent`. Every event names its account: `sync_complete` with a null
+ * account (manual sync of all accounts) is the API's, not the engine's.
+ *
+ * Semantics the engine guarantees:
+ * - `new_messages`: `count` is the new unread rows kept after block list and rules, not an EXISTS delta;
+ *   `messages` are the last 5 previews; `alertMessages`/`alertCount` before muting, which the API applies.
+ * - `sync_complete`: the folder content changed (rows inserted or removed, reconcile included), never
+ *   "a sync finished".
+ * - `folder_counts`: one STATUS cycle of the account is done (the API refetches the counts).
+ * - `account_error`: after the error and its code are stored; deduplicated on (code, error) by the engine.
+ * - `account_connected`: on connect, on entering poll mode, and when an error clears.
+ * - `drafts_changed`: the Drafts folder gained or lost rows.
+ */
 export type EngineEvent =
-  | { type: 'sync_complete'; accountId: string; folder: string }
-  | { type: 'flags_synced'; accountId: string; folder: string }
-  | { type: 'folders_synced'; accountId: string }
-  | { type: 'new_messages'; accountId: string; folder: string; count: number }
-  | { type: 'folder_counts'; accountId: string; folder: string; total: number; unread: number }
-  | { type: 'account_error'; accountId: string; error: string };
+  | Extract<WsServerEvent, { type: Exclude<EngineEventType, 'sync_complete'> }>
+  | { type: 'sync_complete'; accountId: string };
+
+/** The event delivered to a listener of `type`. */
+export type EngineEventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 
 export interface MailEngine {
+  /**
+   * Connects the account and starts its sync. Idempotent: the API calls it for every account of a user
+   * on every WebSocket connect; a running account is left as it is, an account in error retries.
+   */
   start(accountId: string): Promise<void>;
   stop(accountId: string): Promise<void>;
+  /** Refreshes the folder list (LIST); emits `folders_synced` when it changed. */
+  syncFolders(accountId: string): Promise<void>;
+  /** Pulls one folder now; emits `sync_complete` only when its content changed. */
   syncFolder(accountId: string, folder: string): Promise<void>;
   fetchBody(ref: MessageRef): Promise<StoredBody>;
+  /**
+   * Reads parts of one message (attachments, text/calendar), in the order asked; a part id that does not
+   * exist is left out. Same checks as `fetchRaw`.
+   */
+  fetchParts(ref: MessageRef, partIds: string[]): Promise<FetchedPart[]>;
+  /** The whole message as stored on the server. Throws when the ref no longer names the message. */
+  fetchRaw(ref: MessageRef): Promise<Uint8Array>;
+  /** `UID SEARCH HEADER Message-ID` in one folder: the UID, or null. */
+  findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null>;
+  /** Searches a Drafts folder by `In-Reply-To` and `References`: the matching drafts. */
+  findDrafts(accountId: string, folder: string, query: DraftQuery): Promise<MessageRef[]>;
   setFlags(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<void>;
-  /** Refuses to act when the Message-ID found on the server differs from ref.messageId. */
+  /** Checks UIDVALIDITY and Message-ID of each ref; a ref that fails is reported, never moved. */
   move(refs: MessageRef[], target: string): Promise<MoveResult>;
-  /** Refuses to act when the Message-ID found on the server differs from ref.messageId. */
-  remove(refs: MessageRef[]): Promise<void>;
-  append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number>;
+  /** Checks UIDVALIDITY and Message-ID of each ref; a ref that fails is reported, never expunged. */
+  remove(refs: MessageRef[]): Promise<RemoveResult>;
+  /**
+   * Expunges a draft the caller has no row for (a UID the composer saved itself). The only check is the
+   * `\Draft` flag on the server copy: use `remove` whenever a Message-ID is known.
+   */
+  removeDraft(accountId: string, folder: string, uid: number): Promise<RemoveDraftOutcome>;
+  /** Expunges every message of the folder, without Message-ID checks; the number removed. */
+  emptyFolder(accountId: string, folder: string): Promise<number>;
+  /** APPEND once, never retried. The new UID, or null when the server does not say (no UIDPLUS). */
+  append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null>;
   health(accountId: string): AccountHealth;
-  on(type: EngineEvent['type'], fn: (event: EngineEvent) => void): () => void;
+  /** Subscribes to one event type; returns the unsubscribe function. */
+  on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void;
 }

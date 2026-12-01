@@ -1,7 +1,7 @@
 // Cookie sessions as the old backend's express-session set them (specs/api/auth.md#session):
 // cookie `connect.sid` = `s:<id>.<HMAC-SHA256(id) base64 without padding>`, URL-encoded, 7 days rolling,
-// no cookie until something is written to the session. Storage is behind SessionStore; the Postgres
-// store is issue #15, MemorySessionStore serves the tests.
+// no cookie until something is written to the session. Storage is behind SessionStore: PgSessionStore
+// (pgSessionStore.ts) in the app, MemorySessionStore in the tests.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 
@@ -134,6 +134,8 @@ export class Session {
   /** Ids to delete from the store when the request ends (regenerate, destroy). */
   readonly dropped: string[] = [];
   destroyed = false;
+  /** Run once the session is saved (or deleted) in the store, e.g. closing sockets after a lock. */
+  readonly afterSave: Array<() => void> = [];
   private readonly loaded: string;
   private readonly existed: boolean;
 
@@ -221,6 +223,14 @@ export function sessionMiddleware(
     c.set('session', session);
     await next();
 
+    try {
+      await persist(c, session);
+    } finally {
+      for (const hook of session.afterSave) hook();
+    }
+  };
+
+  async function persist(c: Context, session: Session): Promise<void> {
     for (const old of session.dropped) await opts.store.destroy(old);
     if (!session.shouldPersist) return;
     const t = now();
@@ -234,5 +244,5 @@ export function sessionMiddleware(
       await opts.store.touch(session.id, expiresAt);
     }
     c.res.headers.append('Set-Cookie', serializeSessionCookie(session.id, opts.secret, opts.isSecure(c), t));
-  };
+  }
 }

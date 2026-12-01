@@ -1,0 +1,188 @@
+// Request helpers shared by the auth, totp, passkeys and admin routes: client address, the user
+// object of every sign-in, trusted-device cookie, 429 answers.
+import { createHash, randomBytes } from 'node:crypto';
+import type { Context } from 'hono';
+import type { AppEnv } from '../env.ts';
+import { requestIsSecure } from '../middleware.ts';
+import { readCookie } from '../session.ts';
+import { logAuthEvent } from './events.ts';
+import { rateLimitAddress } from './limits.ts';
+import { deviceTrustMs, readSetting, signInBudget } from './settings.ts';
+
+type Ctx = Context<AppEnv>;
+
+/**
+ * The client address as Express computed `req.ip` with `trust proxy` = TRUST_PROXY_HOPS: walk
+ * `X-Forwarded-For` from the right past the trusted hops; without trust, the socket address.
+ */
+export function clientIp(c: Ctx): string {
+  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+  const socket = env?.incoming?.socket?.remoteAddress ?? '';
+  const { trustProxy, trustProxyHops } = c.get('deps').config;
+  if (!trustProxy) return socket;
+  const forwarded = (c.req.header('x-forwarded-for') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (forwarded.length === 0) return socket;
+  const chain = [socket, ...forwarded.reverse()];
+  return chain[Math.min(trustProxyHops, chain.length - 1)] ?? socket;
+}
+
+export type UserRow = {
+  id: string;
+  username: string;
+  display_name: string | null;
+  avatar: string | null;
+  is_admin: boolean;
+  totp_enabled: boolean;
+};
+
+export const USER_COLUMNS = ['id', 'username', 'display_name', 'avatar', 'is_admin', 'totp_enabled'] as const;
+
+/** The `user` object of every completed sign-in. */
+export function authUser(u: UserRow) {
+  return {
+    id: u.id,
+    username: u.username,
+    displayName: u.display_name,
+    avatar: u.avatar,
+    isAdmin: u.is_admin,
+    totpEnabled: u.totp_enabled,
+  };
+}
+
+/**
+ * A completed sign-in: new session id (no fixation), the signed-in fields, the user's mail accounts
+ * started, the event logged. Returns the `{ user }` body.
+ */
+export function completeSignIn(c: Ctx, user: UserRow, event: 'login_success' | 'totp_success' | null) {
+  const { db, log, auth } = c.get('deps');
+  const session = c.get('session');
+  session.regenerate();
+  session.data.userId = user.id;
+  session.data.username = user.username;
+  session.data.isAdmin = user.is_admin;
+  auth.mail.connectUser(user.id);
+  if (event) {
+    void logAuthEvent(db, log, event, {
+      username: user.username,
+      userId: user.id,
+      ip: clientIp(c),
+      success: true,
+    });
+  }
+  return { user: authUser(user) };
+}
+
+/** 429 with `Retry-After` in whole seconds (at least 1). */
+export function tooMany(c: Ctx, resetMs: number, body: Record<string, unknown>) {
+  c.header('Retry-After', String(Math.max(1, Math.ceil(resetMs / 1000))));
+  return c.json(body, 429);
+}
+
+export const TOO_MANY = 'Too many attempts. Please try again later.';
+
+// ── Trusted devices (specs/api/auth.md#trusted-devices-migration-0020) ────────
+
+export const DEVICE_COOKIE = 'mf_td';
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+function deviceCookie(c: Ctx, value: string, maxAgeSeconds: number | null): string {
+  const secure = requestIsSecure(c, c.get('deps').config.trustProxy);
+  const parts = [`${DEVICE_COOKIE}=${value}`, 'Path=/'];
+  if (maxAgeSeconds === null) parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  else {
+    parts.push(`Max-Age=${maxAgeSeconds}`);
+    parts.push(`Expires=${new Date(c.get('deps').auth.now() + maxAgeSeconds * 1000).toUTCString()}`);
+  }
+  parts.push('HttpOnly');
+  if (secure) parts.push('Secure');
+  parts.push('SameSite=Lax');
+  return parts.join('; ');
+}
+
+export function clearDeviceCookie(c: Ctx): void {
+  c.header('Set-Cookie', deviceCookie(c, '', null), { append: true });
+}
+
+export function deviceToken(c: Ctx): string | null {
+  return readCookie(c.req.header('cookie'), DEVICE_COOKIE);
+}
+
+/** Remembers this browser after a second factor, unless the setting is `never`. Failures are logged only. */
+export async function rememberDevice(c: Ctx, userId: string): Promise<void> {
+  const { db, log, auth } = c.get('deps');
+  try {
+    const trustMs = deviceTrustMs(await readSetting(db, 'mfa_device_trust'));
+    if (trustMs === 0) return;
+    const token = randomBytes(32).toString('hex');
+    await db
+      .insertInto('trusted_devices')
+      .values({ user_id: userId, token_hash: sha256(token), expires_at: new Date(auth.now() + trustMs) })
+      .execute();
+    c.header('Set-Cookie', deviceCookie(c, token, Math.floor(trustMs / 1000)), { append: true });
+  } catch (err) {
+    log.error({ err }, 'remembering the device failed');
+  }
+}
+
+/**
+ * True when the browser's `mf_td` cookie is a device of this user still trusted under the current
+ * setting (lowering the duration shortens existing trust; `never` disables it). Marks it used.
+ */
+export async function trustedDevice(c: Ctx, userId: string, trustMs: number): Promise<boolean> {
+  const token = deviceToken(c);
+  if (!token || trustMs === 0) return false;
+  const { db, auth } = c.get('deps');
+  const row = await db
+    .selectFrom('trusted_devices')
+    .select('id')
+    .where('user_id', '=', userId)
+    .where('token_hash', '=', sha256(token))
+    .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', new Date(auth.now()))]))
+    .where('created_at', '>', new Date(auth.now() - trustMs))
+    .executeTakeFirst();
+  if (!row) return false;
+  await db
+    .updateTable('trusted_devices')
+    .set({ last_used_at: new Date() })
+    .where('id', '=', row.id)
+    .execute();
+  return true;
+}
+
+export async function forgetDevice(c: Ctx, userId: string): Promise<void> {
+  const token = deviceToken(c);
+  if (!token) return;
+  const { db, log } = c.get('deps');
+  await db
+    .deleteFrom('trusted_devices')
+    .where('user_id', '=', userId)
+    .where('token_hash', '=', sha256(token))
+    .execute()
+    .catch((err) => log.error({ err }, 'forgetting the trusted device failed'));
+}
+
+export { sha256 };
+
+// ── Sign-in budget (per client address) ────────────────────────────────────
+
+export type Budget = { release(): void };
+
+/**
+ * Counts one hit on the address's sign-in budget (`auth_max_attempts` per `auth_window_minutes`).
+ * Returns the 429 to answer, or a handle whose `release()` gives the hit back after a success.
+ */
+export async function signInBudgetHit(
+  c: Ctx,
+  limitedBody: Record<string, unknown> = { error: TOO_MANY },
+): Promise<Response | Budget> {
+  const { db, auth } = c.get('deps');
+  const key = `auth:${rateLimitAddress(clientIp(c))}`;
+  const { max, windowMs } = await signInBudget(db);
+  const r = auth.limiter.consume(key, max, windowMs);
+  if (r.limited) return tooMany(c, r.resetMs, limitedBody);
+  return { release: () => auth.limiter.release(key) };
+}

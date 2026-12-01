@@ -1,0 +1,13 @@
+# Noé: the engine
+/packages/core/      @laupernoe
+/packages/mime/      @laupernoe
+/packages/imap/      @laupernoe
+/lab/                @laupernoe
+
+# Theroxat: the surface
+/packages/contract/  @Theroxat
+/packages/smtp/      @Theroxat
+/packages/calendar/  @Theroxat
+/apps/api/           @Theroxat
+/specs/              @Theroxat
+/e2e/                @Theroxat

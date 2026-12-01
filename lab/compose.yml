@@ -1,4 +1,5 @@
 # Plimail mail lab: Dovecot, Mailpit, Toxiproxy, Postgres. No TLS, throwaway data, never real mail.
+# Dovecot also takes XOAUTH2 / OAUTHBEARER: a token `good:<user>:<anything>` logs <user> in, any other is refused.
 #   pnpm lab:up            start and wait until healthy      pnpm lab:down   stop and delete everything
 #   pnpm lab:seed          APPEND the .eml corpus (+ 10000-message folder) to u1
 #   pnpm lab:other-client  second IMAP session helper (add, flag, move, expunge)
@@ -8,8 +9,23 @@
 name: plimail-lab
 
 services:
+  # Fake OAuth2 token introspection for Dovecot's XOAUTH2 / OAUTHBEARER (see introspect/server.mjs).
+  introspect:
+    image: node:22-alpine
+    command: ["node", "/app/server.mjs"]
+    volumes:
+      - ./introspect:/app:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   dovecot:
     image: dovecot/dovecot:latest
+    depends_on:
+      introspect:
+        condition: service_healthy
     ports:
       - "1143:143"
     volumes:

@@ -8,6 +8,7 @@ import { extractImapError, isConnectionRefusal, TimeoutError } from './errors.ts
 import { isOAuthAccount, oauthLogin, type TokenProvider } from './oauth.ts';
 import type { ProviderProfile } from './profiles.ts';
 import { KeyedSemaphore } from './semaphore.ts';
+import { TokenGate } from './tokenGate.ts';
 import type { ClientFactory, ConnKind, HostPolicy, ImapCredentials } from './types.ts';
 
 export type Address = { address: string; family: number };
@@ -74,7 +75,7 @@ export class Connector {
   private readonly policy: HostPolicy;
   private readonly lookup: Lookup;
   private readonly log: Logger | undefined;
-  private readonly tokens: TokenProvider | undefined;
+  private readonly tokens: TokenGate | undefined;
 
   constructor(deps: {
     factory: ClientFactory;
@@ -89,7 +90,7 @@ export class Connector {
     this.policy = deps.policy ?? {};
     this.lookup = deps.lookup ?? defaultLookup;
     this.log = deps.logger;
-    this.tokens = deps.tokens;
+    this.tokens = deps.tokens ? new TokenGate(deps.tokens) : undefined;
     this.admission = new KeyedSemaphore(deps.timings.connectConcurrencyPerHost);
   }
 

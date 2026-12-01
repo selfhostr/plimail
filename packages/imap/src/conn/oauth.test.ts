@@ -103,6 +103,22 @@ describe('XOAUTH2 login', () => {
     },
   );
 
+  it('sessions of one account rejected together share a single refresh', async () => {
+    server = await startXoauthServer({ style: 'microsoft', validTokens: () => new Set(['fresh']) });
+    const { tokens, calls } = fakeTokens('expired', ['fresh', 'stranded']);
+    const c = connector(tokens);
+    const port = server.port;
+    const clients = await Promise.all(
+      [1, 2, 3, 4].map(() =>
+        c.open(oauthCreds(port, 'microsoft'), 'pool', profiles.microsoft, { accountId: 'a1' }),
+      ),
+    );
+    for (const client of clients) forceClose(client);
+    expect(refreshes(calls)).toBe(1);
+    expect(server.tokens.filter((t) => t === 'fresh')).toHaveLength(4);
+    expect(server.tokens).not.toContain('stranded');
+  });
+
   it('never falls back to a password when the server offers no OAuth mechanism', async () => {
     server = await startXoauthServer({
       style: 'google',

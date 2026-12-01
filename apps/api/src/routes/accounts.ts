@@ -123,10 +123,13 @@ export const registerAccountRoutes: RouteModule = (api) => {
   const ownerId = (c: Context<AppEnv>) => c.get('userId');
   const notFound = (c: Context<AppEnv>) => c.json({ error: 'Account not found' }, 404);
 
-  /** Starts the account's connection; what happens is recorded on the account, never lost. */
-  async function connect(row: AccountRow): Promise<void> {
+  /**
+   * Starts the account's connection (`reconnect`: forgets the engine's error and backoff first); what
+   * happens is recorded on the account, never lost.
+   */
+  async function connect(row: AccountRow, how: 'start' | 'reconnect' = 'start'): Promise<void> {
     try {
-      await engine.start(row.id);
+      await (how === 'reconnect' ? engine.reconnect(row.id) : engine.start(row.id));
       if (engine.health(row.id).connected) await store.setSyncError(row.id, null, null);
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
@@ -475,9 +478,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
       let stopped = false;
       let failure: unknown = null;
       const attempt = serialized(id, async () => {
-        await engine.stop(id);
         stopped = true;
-        await connect(account);
+        await connect(account, 'reconnect');
       }).then(
         () => true,
         (err) => {
@@ -619,8 +621,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
           reindexing.add(account.id);
           void (async () => {
             try {
-              for (const folder of await store.selectableFolders(account.id))
-                await engine.syncFolder(account.id, folder);
+              await engine.reindex(account.id);
             } catch (err) {
               log.warn({ err, accountId: account.id }, 'reindex failed');
             } finally {

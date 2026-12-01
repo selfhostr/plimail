@@ -1,33 +1,51 @@
-import { type EngineEvent, WsServerEvent } from '@plimail/contract';
+import { ENGINE_EVENT_TYPES, type EngineEvent, WsServerEvent } from '@plimail/contract';
 import { expect, it } from 'vitest';
 import { engineEventToWs } from './mapEvent.ts';
 
+const preview = {
+  id: 'm1',
+  accountId: 'a',
+  folder: 'INBOX',
+  subject: 'Hi',
+  fromName: 'Ann',
+  fromEmail: 'ann@x',
+};
+
 const events: EngineEvent[] = [
-  { type: 'sync_complete', accountId: 'a', folder: 'INBOX' },
-  { type: 'flags_synced', accountId: 'a', folder: 'INBOX' },
+  {
+    type: 'new_messages',
+    accountId: 'a',
+    folder: 'INBOX',
+    messages: [preview],
+    count: 1,
+    alertMessages: [preview],
+    alertCount: 1,
+  },
+  { type: 'sync_complete', accountId: 'a' },
+  { type: 'flags_synced', accountId: 'a' },
   { type: 'folders_synced', accountId: 'a' },
-  { type: 'new_messages', accountId: 'a', folder: 'INBOX', count: 3 },
-  { type: 'folder_counts', accountId: 'a', folder: 'INBOX', total: 10, unread: 2 },
-  { type: 'account_error', accountId: 'a', error: 'Connection refused' },
+  { type: 'folder_counts', accountId: 'a' },
+  { type: 'account_connected', accountId: 'a' },
+  { type: 'account_error', accountId: 'a', error: 'Connection refused', code: 'connection' },
+  { type: 'backfill_all_start', accountId: 'a' },
+  { type: 'backfill_progress', accountId: 'a', synced: 10, total: 20 },
+  { type: 'backfill_complete', accountId: 'a' },
+  { type: 'backfill_all_complete', accountId: 'a' },
+  { type: 'drafts_changed', accountId: 'a' },
 ];
 
-it.each(events)('maps $type to a frame the frontend accepts', (event) => {
+it('covers every engine event type but exists_hint', () => {
+  expect(new Set(events.map((e) => e.type))).toEqual(
+    new Set(ENGINE_EVENT_TYPES.filter((t) => t !== 'exists_hint')),
+  );
+});
+
+it.each(events)('forwards $type as is, as a frame the frontend accepts', (event) => {
   const frame = engineEventToWs(event);
-  expect(frame?.type).toBe(event.type);
+  expect(frame).toBe(event);
   expect(WsServerEvent.safeParse(frame).success).toBe(true);
 });
 
-it('drops the folder the frontend does not expect', () => {
-  expect(engineEventToWs({ type: 'sync_complete', accountId: 'a', folder: 'INBOX' })).toEqual({
-    type: 'sync_complete',
-    accountId: 'a',
-  });
-});
-
-it('raises no alert for new mail it cannot preview', () => {
-  expect(engineEventToWs({ type: 'new_messages', accountId: 'a', folder: 'INBOX', count: 3 })).toMatchObject({
-    count: 3,
-    messages: [],
-    alertCount: 0,
-  });
+it('drops exists_hint, which the frontend ignores', () => {
+  expect(engineEventToWs({ type: 'exists_hint', accountId: 'a', delta: 2 })).toBeNull();
 });

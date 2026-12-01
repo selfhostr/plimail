@@ -555,6 +555,13 @@ Comparison with `EngineEvent` and `MailEngine` in `packages/contract/src/mailEng
 frozen with laupernoe, issue #3). This section only lists the gaps; `mailEngine.ts` is not changed
 here.
 
+**Status (issue #41).** `mailEngine.ts` now types `EngineEvent` as the engine subset of
+`WsServerEvent` (`ENGINE_EVENT_TYPES`): G1 to G7 are closed by the engine emitting the wire format with
+the semantics written on `EngineEvent`. G8 stays with `apps/api` (it owns the snooze scheduler). Of the
+other gaps below, `start()` idempotence, `AccountHealth.mode`, `emptyFolder`, `syncFolders` and the
+typing of `on()` are in the interface; the count refresh after a mutation and `forgetAccountError` are
+still open. The table below is kept as the record of the old draft.
+
 **Event mapping.**
 
 | WS event                                                                                         | EngineEvent                                          | Gap                                                           |

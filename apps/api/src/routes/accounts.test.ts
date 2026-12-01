@@ -387,7 +387,7 @@ describe('accounts', () => {
       const r = await call('POST', `/api/accounts/${a.id}/reconnect`);
       expect(r.json).toEqual({ ok: true });
       await tick();
-      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'start']);
+      expect(deps.engine.calls.map((c) => c.method)).toEqual(['reconnect']);
     });
 
     it('with wait reports connected', async () => {
@@ -402,7 +402,8 @@ describe('accounts', () => {
       const a = await add();
       await tick();
       await deps.mailAccounts.store.setSyncError(a.id, 'old failure', 'connection');
-      deps.engine.start = async () => {
+      deps.engine.reconnect = async (id) => {
+        await deps.engine.stop(id); // a failed reconnect leaves the account disconnected
         throw new Error('Command failed: AUTHENTICATIONFAILED');
       };
       const r = await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`);
@@ -418,13 +419,19 @@ describe('accounts', () => {
       const { deps, call, add, tick } = await setup();
       const a = await add();
       await tick();
-      deps.engine.start = async () => {}; // returns, never connects, records nothing
-      deps.engine.health = () => ({ connected: false, idling: false, lastSyncAt: null, lastError: null });
+      deps.engine.reconnect = async () => {}; // returns, never connects, records nothing
+      deps.engine.health = () => ({
+        connected: false,
+        idling: false,
+        mode: null,
+        lastSyncAt: null,
+        lastError: null,
+      });
       expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
         ok: true,
         connection: 'connecting',
       });
-      deps.engine.start = () => new Promise(() => {}); // hangs: the wait runs out
+      deps.engine.reconnect = () => new Promise(() => {}); // hangs: the wait runs out
       deps.mailAccounts.reconnect = { waitMs: 30, pollMs: 5 };
       expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
         ok: true,
@@ -499,12 +506,15 @@ describe('accounts', () => {
   });
 
   describe('reindex', () => {
-    it('syncs every selectable folder once and reports alreadyRunning', async () => {
+    it('starts one engine reindex and reports alreadyRunning while it runs', async () => {
       const { deps, call, add } = await setup();
       const a = await add();
-      deps.mailAccounts.store.folders.set(a.id, ['INBOX', 'Sent']);
       let release: () => void = () => {};
-      deps.engine.syncFolder = (_id, _f) => new Promise<void>((r) => (release = r));
+      let runs = 0;
+      deps.engine.reindex = () => {
+        runs++;
+        return new Promise<void>((r) => (release = r));
+      };
       expect((await call('POST', `/api/accounts/${a.id}/reindex`)).json).toEqual({
         ok: true,
         alreadyRunning: false,
@@ -514,6 +524,7 @@ describe('accounts', () => {
         ok: true,
         alreadyRunning: true,
       });
+      expect(runs).toBe(1);
       release();
     });
 

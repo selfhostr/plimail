@@ -4,7 +4,7 @@ import { aggregateHealth, STALE_SYNC_MS } from './health.ts';
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const START = NOW - 60 * 60 * 1000;
 const iso = (agoMs: number) => new Date(NOW - agoMs).toISOString();
-const good = { connected: true, idling: true, lastSyncAt: iso(1000), lastError: null };
+const good = { connected: true, idling: true, mode: 'idle' as const, lastSyncAt: iso(1000), lastError: null };
 const run = (health: Parameters<typeof aggregateHealth>[0][number]['health']) =>
   aggregateHealth([{ accountId: 'a', health }], NOW, START);
 

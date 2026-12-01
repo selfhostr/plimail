@@ -1,0 +1,70 @@
+import type { Database } from '@plimail/core';
+
+export type Subscription = { id: number; endpoint: string; p256dh: string; auth: string };
+export type AccountAlertState = { userId: string; muted: boolean; enabled: boolean };
+
+/** The database side of push, on the existing `push_subscriptions` table (same rows as the old backend). */
+export class PushStore {
+  private readonly db: Database;
+
+  constructor(db: Database) {
+    this.db = db;
+  }
+
+  /** Refreshes the keys when the browser subscribes again with the same endpoint. */
+  async upsert(userId: string, endpoint: string, p256dh: string, auth: string): Promise<void> {
+    await this.db
+      .insertInto('push_subscriptions')
+      .values({ user_id: userId, endpoint, p256dh, auth })
+      .onConflict((oc) => oc.columns(['user_id', 'endpoint']).doUpdateSet({ p256dh, auth }))
+      .execute();
+  }
+
+  async remove(userId: string, endpoint: string): Promise<void> {
+    await this.db
+      .deleteFrom('push_subscriptions')
+      .where('user_id', '=', userId)
+      .where('endpoint', '=', endpoint)
+      .execute();
+  }
+
+  async removeIds(ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.deleteFrom('push_subscriptions').where('id', 'in', ids).execute();
+  }
+
+  async list(userId: string): Promise<Subscription[]> {
+    return this.db
+      .selectFrom('push_subscriptions')
+      .select(['id', 'endpoint', 'p256dh', 'auth'])
+      .where('user_id', '=', userId)
+      .orderBy('id')
+      .execute();
+  }
+
+  /** Read fresh on every push: a mute applies without a reconnect (#762). Null when the account is gone. */
+  async accountState(accountId: string): Promise<AccountAlertState | null> {
+    const row = await this.db
+      .selectFrom('email_accounts')
+      .select(['user_id', 'notifications_muted', 'enabled'])
+      .where('id', '=', accountId)
+      .executeTakeFirst();
+    if (!row) return null;
+    return { userId: row.user_id, muted: row.notifications_muted, enabled: row.enabled !== false };
+  }
+
+  /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */
+  async unreadCount(userId: string): Promise<number> {
+    const row = await this.db
+      .selectFrom('messages as m')
+      .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
+      .select((eb) => eb.fn.countAll<string>().as('total'))
+      .where('a.user_id', '=', userId)
+      .where('a.enabled', '=', true)
+      .where('m.folder', '=', 'INBOX')
+      .where('m.is_read', '=', false)
+      .where('m.is_deleted', '=', false)
+      .executeTakeFirstOrThrow();
+    return Number(row.total);
+  }
+}

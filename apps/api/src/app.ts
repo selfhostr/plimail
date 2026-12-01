@@ -1,7 +1,59 @@
 import { Hono } from 'hono';
+import type { AppDeps, AppEnv } from './env.ts';
+import {
+  bodyLimits,
+  corsMiddleware,
+  csrfGuard,
+  errorHandler,
+  notFound,
+  requestIsSecure,
+  screenLockGate,
+  securityHeaders,
+} from './middleware.ts';
+import { type CreateApiOptions, createApi, type RouteModule } from './route.ts';
+import { routeModules } from './routes/index.ts';
+import { sessionMiddleware } from './session.ts';
 import { mountStatic } from './static.ts';
 
-export const app = new Hono();
+export type CreateAppOptions = CreateApiOptions & {
+  /** Domains to mount; default: every module of routes/index.ts. */
+  routes?: RouteModule[];
+  /** Directory of the built frontend; `false` serves none (tests). */
+  staticDir?: string | false;
+  now?: () => number;
+};
 
-app.get('/api/health', (c) => c.json({ status: 'ok' }));
-mountStatic(app);
+/** The HTTP app: `/api` behind the request chain of specs/api/auth.md, then the frontend. */
+export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppEnv> {
+  const { config } = deps;
+  const app = new Hono<AppEnv>();
+
+  app.use('*', async (c, next) => {
+    c.set('deps', deps);
+    await next();
+  });
+  app.use('*', corsMiddleware(config.corsOrigin));
+  app.use('*', securityHeaders(config.trustProxy));
+  app.use(
+    '/api/*',
+    sessionMiddleware({
+      store: deps.sessions,
+      secret: config.sessionSecret,
+      isSecure: (c) => requestIsSecure(c, config.trustProxy),
+      now: opts.now,
+    }),
+  );
+  app.use('/api/*', bodyLimits());
+  app.use('/api/*', csrfGuard);
+  app.use('/api/*', screenLockGate);
+
+  app.get('/api/health', (c) => c.json({ status: 'ok' }));
+
+  const api = createApi(app, deps, opts);
+  for (const register of opts.routes ?? routeModules) register(api);
+
+  if (opts.staticDir !== false) mountStatic(app, opts.staticDir);
+  app.notFound(notFound);
+  app.onError(errorHandler(deps.log));
+  return app;
+}

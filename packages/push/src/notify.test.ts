@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import { attachPushToEngine } from './attach.ts';
+import { createNewMailNotifier } from './notify.ts';
+import type { PushTarget } from './sender.ts';
+import { loadVapid } from './vapid.ts';
+
+const msg = (id: string, subject = 'Hello', fromName: string | null = 'Ann') => ({
+  id,
+  subject,
+  fromName,
+  fromEmail: 'ann@example.org',
+});
+
+function setup(
+  over: { muted?: boolean; enabled?: boolean; owner?: string; subs?: number; unread?: number | Error } = {},
+) {
+  const sent: Array<{ target: PushTarget; body: Record<string, unknown> }> = [];
+  const failures = new Map<string, unknown>();
+  const removed: number[][] = [];
+  const logs: string[] = [];
+  const subs = Array.from({ length: over.subs ?? 2 }, (_, i) => ({
+    id: i + 1,
+    endpoint: `https://push.test/${i + 1}`,
+    p256dh: 'k',
+    auth: 'a',
+  }));
+  const store = {
+    list: async () => subs,
+    removeIds: async (ids: number[]) => void removed.push(ids),
+    accountState: async (id: string) =>
+      id === 'acc'
+        ? { userId: over.owner ?? 'u1', muted: over.muted ?? false, enabled: over.enabled ?? true }
+        : null,
+    unreadCount: async () => {
+      if (over.unread instanceof Error) throw over.unread;
+      return over.unread ?? 7;
+    },
+  };
+  let t = 1_000;
+  const notifier = createNewMailNotifier({
+    store,
+    send: async (target, body) => {
+      const f = failures.get(target.endpoint);
+      if (f) throw f;
+      sent.push({ target, body: JSON.parse(body) });
+    },
+    log: {
+      warn: (o: unknown) => void logs.push(`warn ${(o as { err?: Error }).err?.message ?? ''}`),
+      error: () => void logs.push('error'),
+    },
+    now: () => t,
+  });
+  return {
+    notifier,
+    sent,
+    failures,
+    removed,
+    logs,
+    tick: (ms: number) => {
+      t += ms;
+    },
+    store,
+  };
+}
+
+describe('notifyNewMail', () => {
+  it('sends the payload the service worker reads to every device, with the badge count', async () => {
+    const { notifier, sent } = setup();
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1', 'Lunch?')]);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.body).toEqual({
+      title: 'Ann',
+      body: 'Lunch?',
+      icon: '/icon-512.png',
+      badge: '/badge-96.png',
+      url: '/?m=m1',
+      messageId: 'm1',
+      unreadCount: 7,
+    });
+  });
+
+  it('summarises several messages, with no action buttons', async () => {
+    const { notifier, sent } = setup();
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1'), msg('m2', 'Two', null)], 9);
+    expect(sent[0]?.body).toMatchObject({ title: 'ann@example.org', body: '9 new messages', url: '/?m=m2' });
+    expect(sent[0]?.body).not.toHaveProperty('messageId');
+  });
+
+  it('sends nothing for a muted or disabled account, an unknown one, or another user', async () => {
+    for (const o of [{ muted: true }, { enabled: false }, { owner: 'someone-else' }]) {
+      const { notifier, sent } = setup(o);
+      await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+      expect(sent).toEqual([]);
+    }
+    const { notifier, sent } = setup();
+    await notifier.notifyNewMail('u1', 'ghost', [msg('m1')]);
+    expect(sent).toEqual([]);
+  });
+
+  it('does not alert twice for the same message, but forgets it after the window', async () => {
+    const { notifier, sent, tick } = setup({ subs: 1 });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(1);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1'), msg('m2')], 2);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.body).toMatchObject({ messageId: 'm2' });
+    tick(11 * 60_000);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('prunes subscriptions the push service reports gone (404, 410) and keeps the others', async () => {
+    const { notifier, sent, failures, removed, logs } = setup({ subs: 4 });
+    failures.set('https://push.test/1', { statusCode: 410 });
+    failures.set('https://push.test/2', { statusCode: 404 });
+    failures.set('https://push.test/3', Object.assign(new Error('boom'), { statusCode: 500 }));
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent.map((s) => s.target.endpoint)).toEqual(['https://push.test/4']);
+    expect(removed).toEqual([[1, 2]]);
+    expect(logs).toEqual(['warn boom']);
+  });
+
+  it('still sends, without the badge, when the unread count fails', async () => {
+    const { notifier, sent } = setup({ unread: new Error('db down'), subs: 1 });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).not.toHaveProperty('unreadCount');
+  });
+
+  it('never throws when the database fails', async () => {
+    const { notifier, store, logs } = setup();
+    store.accountState = async () => {
+      throw new Error('down');
+    };
+    await expect(notifier.notifyNewMail('u1', 'acc', [msg('m1')])).resolves.toBeUndefined();
+    expect(logs).toEqual(['error']);
+  });
+});
+
+describe('attachPushToEngine', () => {
+  function fakeEngine() {
+    let handler: ((e: never) => void) | undefined;
+    return {
+      on: (_t: string, fn: (e: never) => void) => {
+        handler = fn;
+        return () => {
+          handler = undefined;
+        };
+      },
+      emit: (e: unknown) => handler?.(e as never),
+      subscribed: () => handler !== undefined,
+    };
+  }
+  const event = (folder: string, alerts: ReturnType<typeof msg>[], alertCount = alerts.length) => ({
+    type: 'new_messages',
+    accountId: 'acc',
+    folder,
+    messages: alerts,
+    count: alerts.length,
+    alertMessages: alerts,
+    alertCount,
+  });
+
+  it('pushes INBOX alerts only, and nothing when there is nothing to alert', async () => {
+    const { notifier, store, sent } = setup({ subs: 1 });
+    const engine = fakeEngine();
+    const off = attachPushToEngine(engine as never, { notifier, store, log: { error: () => {} } });
+    engine.emit(event('Archive', [msg('a1')]));
+    engine.emit(event('INBOX', []));
+    engine.emit(event('INBOX', [msg('i1', 'Real')], 3));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ body: '3 new messages' });
+    off();
+    expect(engine.subscribed()).toBe(false);
+  });
+});
+
+describe('loadVapid', () => {
+  it('reads the old backend variables and is null without both keys', () => {
+    expect(loadVapid({ VAPID_PUBLIC_KEY: 'pub' })).toBeNull();
+    expect(loadVapid({ VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' })).toEqual({
+      publicKey: 'pub',
+      privateKey: 'priv',
+      subject: 'mailto:admin@mailflow.local',
+    });
+    expect(
+      loadVapid({ VAPID_PUBLIC_KEY: 'p', VAPID_PRIVATE_KEY: 'k', APP_URL: 'https://mail.example' })?.subject,
+    ).toBe('https://mail.example');
+    expect(
+      loadVapid({
+        VAPID_PUBLIC_KEY: 'p',
+        VAPID_PRIVATE_KEY: 'k',
+        APP_URL: 'https://x',
+        VAPID_SUBJECT: 'mailto:a@b.c',
+      })?.subject,
+    ).toBe('mailto:a@b.c');
+  });
+});

@@ -2,6 +2,7 @@
 /packages/core/      @laupernoe
 /packages/mime/      @laupernoe
 /packages/imap/      @laupernoe
+/packages/push/      @laupernoe
 /lab/                @laupernoe
 
 # Theroxat: the surface

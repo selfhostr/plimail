@@ -2,6 +2,7 @@
 import type { MailEngine } from '@plimail/contract';
 import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
+import type { AuthServices } from './auth/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { SendServices } from './send/sending.ts';
 import type { Session, SessionStore } from './session.ts';
@@ -18,7 +19,15 @@ export type ApiConfig = {
   corsOrigin: string;
   /** `TRUST_PROXY_HOPS` > 0: believe `X-Forwarded-Proto`. */
   trustProxy: boolean;
+  /** `TRUST_PROXY_HOPS`: how many `X-Forwarded-For` entries, from the right, are proxies we run. */
+  trustProxyHops: number;
   production: boolean;
+  /** `FRONTEND_URL` as given (the Vite dev server); passkeys also accept its origin on the same host. */
+  frontendUrl: string | null;
+  /** `ENCRYPTION_KEY` (64 hex): TOTP secrets and the system email password are stored encrypted with it. */
+  encryptionKey: string;
+  /** `VAPID_PUBLIC_KEY`, when both VAPID keys are set: web push is configured. */
+  vapidPublicKey: string | null;
 };
 
 /** One row of `users` as the guards need it. */
@@ -40,6 +49,8 @@ export interface AccountDirectory {
 export type AppDeps = {
   config: ApiConfig;
   log: Logger;
+  /** Rate limits, one-time guards, system email and the user's mail connections (routes/auth.ts and co). */
+  auth: AuthServices;
   sessions: SessionStore;
   users: UserDirectory;
   bus: EventBus;

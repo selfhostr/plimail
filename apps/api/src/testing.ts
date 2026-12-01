@@ -1,10 +1,17 @@
 // Test wiring shared by every domain's route tests: an app on in-memory stores and the fake engine.
-import { createLogger, type DB, EventBus } from '@plimail/core';
+import { createLogger, type Database, type DB, EventBus } from '@plimail/core';
 import type { Hono } from 'hono';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { type AccountsDeps, createAccountsDeps } from './accounts/deps.ts';
 import { MemoryAccountStore } from './accounts/memoryStore.ts';
 import { type CreateAppOptions, createApp } from './app.ts';
+import { isPublicHost } from './auth/hosts.ts';
+import {
+  type AuthServices,
+  createAuthServices,
+  RecordingMailConnections,
+  RecordingMailer,
+} from './auth/services.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
@@ -20,6 +27,20 @@ import { WsHub } from './ws/hub.ts';
 
 export const TEST_SECRET = 'test-secret-that-is-at-least-32-characters';
 export const TEST_ENCRYPTION_KEY = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
+
+export type TestAuthServices = AuthServices & { mailer: RecordingMailer; mail: RecordingMailConnections };
+
+export function createTestAuthServices(now: () => number = Date.now): TestAuthServices {
+  const mailer = new RecordingMailer();
+  const mail = new RecordingMailConnections();
+  return {
+    ...createAuthServices(mailer, mail, now),
+    mailer,
+    mail,
+    // No DNS in unit tests: literals and local names only.
+    isPublicHost: (host) => isPublicHost(host, async () => []),
+  };
+}
 
 export class MemoryUserDirectory implements UserDirectory {
   readonly users = new Map<string, UserRecord>();
@@ -60,9 +81,10 @@ export type TestDeps = AppDeps & {
   /** The send side's tables behind `send.store`. */
   sendTables: MemorySendStore;
   smtp: FakeSmtp;
+  auth: TestAuthServices;
 };
 
-export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
+export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = emptyDb()): TestDeps {
   const log = createLogger({ logLevel: 'silent' });
   const sessions = new MemorySessionStore();
   const full: ApiConfig = {
@@ -70,7 +92,11 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
     appUrl: 'http://localhost:3000',
     corsOrigin: 'http://localhost:5173',
     trustProxy: true,
+    trustProxyHops: 1,
     production: false,
+    frontendUrl: null,
+    encryptionKey: TEST_ENCRYPTION_KEY,
+    vapidPublicKey: null,
     ...config,
   };
   const hub = new WsHub({
@@ -98,6 +124,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
   return {
     config: full,
     log,
+    auth: createTestAuthServices(),
     sessions,
     users: new MemoryUserDirectory(),
     bus: new EventBus(),
@@ -117,7 +144,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
       },
     },
     system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),
-    db: emptyDb(),
+    db,
   };
 }
 

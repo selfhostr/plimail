@@ -6,15 +6,20 @@ import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender } from 
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createApp } from './app.ts';
+import { pruneAuthEvents } from './auth/events.ts';
+import { SettingsMailer } from './auth/mailer.ts';
+import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
+import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { apiConfigFromEnv } from './config.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
-import { NoPasswordVerifier, PgPgpDirectory } from './pgpDirectory.ts';
+import { applyMigrations } from './migrations.ts';
+import { PgPgpDirectory } from './pgpDirectory.ts';
+import { PgSessionStore } from './pgSessionStore.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
-import { MemorySessionStore } from './session.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { systemInfoFromEnv } from './systemInfo.ts';
@@ -23,18 +28,29 @@ import { WsHub } from './ws/hub.ts';
 
 const config = loadConfig();
 const log = createLogger(config);
-const api = apiConfigFromEnv(process.env, config.sessionSecret);
+const api = apiConfigFromEnv(process.env, config.sessionSecret, config.encryptionKey);
 if (api.production && !api.appUrl) {
   log.fatal('APP_URL must be set in production: the WebSocket refuses browsers without it');
   process.exit(1);
 }
 const { db, pool } = createDb(config, log);
+try {
+  await applyMigrations(db);
+} catch (err) {
+  log.fatal({ err }, 'database migrations failed');
+  process.exit(1);
+}
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
-// Until #15 and the IMAP engine land: sessions live in memory and mail comes from the fake engine.
-log.warn('phase 1 wiring: in-memory sessions and fake mail engine');
-const sessions = new MemorySessionStore();
+// Until the IMAP engine lands (#21), mail comes from the fake engine.
+log.warn('phase 1 wiring: fake mail engine');
+const engine = new FakeMailEngine();
+const sessions = new PgSessionStore(db);
+const auth = createAuthServices(
+  new SettingsMailer(db, config.encryptionKey, log),
+  new EngineMailConnections(db, engine, log),
+);
 const hub = new WsHub({
   sessions,
   sessionSecret: api.sessionSecret,
@@ -43,7 +59,6 @@ const hub = new WsHub({
   log,
 });
 hub.relay(bus);
-const engine = new FakeMailEngine();
 const mailAccounts = createAccountsDeps({
   store: new PgAccountStore(db),
   encryptionKey: config.encryptionKey,
@@ -74,6 +89,7 @@ send.scheduler.start();
 const app = createApp({
   config: api,
   log,
+  auth,
   sessions,
   users: new PgUserDirectory(db, log),
   bus,
@@ -83,8 +99,7 @@ const app = createApp({
   mailAccounts,
   signatures: new PgSignatureStore(db, sanitizeSignatureHtml),
   pgp: new PgPgpDirectory(db),
-  // Until the auth domain (#15) provides the bcrypt check and the login limiter.
-  passwords: new NoPasswordVerifier(),
+  passwords: new AuthPasswordVerifier(db, auth.limiter, log),
   accounts: {
     async listEnabledIds() {
       const rows = await db
@@ -98,6 +113,19 @@ const app = createApp({
   system: systemInfoFromEnv(process.env),
   db,
 });
+
+const housekeeping = [
+  setInterval(() => auth.prune(), 5 * 60 * 1000),
+  setInterval(
+    () => sessions.prune().catch((err) => log.error({ err }, 'expired sessions not pruned')),
+    15 * 60 * 1000,
+  ),
+  setInterval(
+    () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
+    60 * 60 * 1000,
+  ),
+];
+for (const t of housekeeping) t.unref();
 
 const server = serve({ fetch: app.fetch, port: config.port }, () =>
   log.info({ port: config.port }, 'plimail api listening'),
@@ -113,6 +141,7 @@ function shutdown(): void {
   stopping = true;
   const started = Date.now();
   setTimeout(() => process.exit(0), FORCE_EXIT_MS).unref();
+  for (const t of housekeeping) clearInterval(t);
   hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown);
   void (async () => {
     await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);

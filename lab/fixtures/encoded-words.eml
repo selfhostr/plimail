@@ -1,0 +1,10 @@
+From: =?ISO-8859-1?Q?Fran=E7ois_M=FCller?= <francois@example.test>
+To: =?UTF-8?B?Sm9zw6kgR2FyY8OtYQ==?= <jose@example.test>
+Subject: =?UTF-8?B?w4l0w6kgMjAyNSDinJMg5pel5pys6Kqe?= =?ISO-8859-1?Q?_et_caf=E9?=
+Date: Mon, 01 Dec 2025 10:03:00 +0000
+Message-ID: <encoded-words@lab.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Sujet encod=C3=A9 en RFC 2047, UTF-8 en base64 puis ISO-8859-1 en Q.

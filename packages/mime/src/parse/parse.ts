@@ -10,6 +10,7 @@
  *   calendars[]                     -> text/calendar parts, raw iCal + METHOD
  */
 import PostalMime from 'postal-mime';
+import { keepChosenAlternatives } from './alternatives.ts';
 import { type Addr, decodeHeaderText, parseAddresses, readHeaders } from './headers.ts';
 import { type Leaf, walkLeaves } from './parts.ts';
 
@@ -104,7 +105,10 @@ function cleanFilename(name: string | null | undefined): string | null {
 }
 
 export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
-  const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', rfc822Attachments: true });
+  const email = await PostalMime.parse(keepChosenAlternatives(raw), {
+    attachmentEncoding: 'arraybuffer',
+    rfc822Attachments: true,
+  });
   const leaves = walkLeaves(raw);
   let cursor = 0;
   const attachments: ParsedAttachment[] = [];

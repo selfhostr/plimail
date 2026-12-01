@@ -11,12 +11,12 @@ export interface Leaf {
 
 const dec = new TextDecoder('latin1');
 
-function paramBoundary(contentType: string): string | null {
+export function paramBoundary(contentType: string): string | null {
   const m = /boundary\s*=\s*(?:"([^"]*)"|([^;\s]+))/i.exec(contentType);
   return m ? (m[1] ?? m[2] ?? null) : null;
 }
 
-function bodyOf(raw: Uint8Array): Uint8Array {
+export function bodyOf(raw: Uint8Array): Uint8Array {
   const head = headerBlock(raw);
   let i = head.length;
   // skip the blank line that ends the header block
@@ -47,7 +47,7 @@ function delimiterAt(
   return close ? 'close' : 'open';
 }
 
-function splitMultipart(body: Uint8Array, boundary: string): Uint8Array[] {
+export function splitMultipart(body: Uint8Array, boundary: string): Uint8Array[] {
   const text = dec.decode(body); // latin1 keeps byte offsets
   const delim = `--${boundary}`;
   const parts: Uint8Array[] = [];

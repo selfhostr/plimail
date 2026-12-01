@@ -24,7 +24,7 @@ describe('request chain', () => {
     const { app } = build();
     const res = await app.request('/api/health');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok', accounts: [] });
+    expect(await res.json()).toEqual({ status: 'ok' });
   });
 
   it('answers an unknown /api path with a JSON 404', async () => {

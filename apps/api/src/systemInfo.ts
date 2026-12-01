@@ -1,5 +1,6 @@
 // Version and update check of specs/api/system.md. The browser never talks to the release feed: the
 // server asks it at most once per window and keeps the last good answer when a check fails.
+import { readBounded } from './boundedBody.ts';
 
 export type UpdateStatus = {
   current: string;
@@ -13,6 +14,8 @@ export interface SystemInfo {
   version: string;
   /** The build commit, `dev` when the build did not set it. */
   sha: string;
+  /** `HEALTH_TOKEN`: a bearer token that unlocks the per-account health detail for a monitor. Unset: off. */
+  healthToken?: string;
   /** Never rejects. */
   updateStatus(): Promise<UpdateStatus>;
 }
@@ -44,6 +47,7 @@ export type SystemInfoOptions = {
   /** `owner/name` of the GitHub repository whose latest release is checked. */
   repo?: string;
   disabled?: boolean;
+  healthToken?: string;
   fetch?: typeof fetch;
   now?: () => number;
 };
@@ -63,7 +67,10 @@ export function createSystemInfo(opts: SystemInfoOptions): SystemInfo {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw new Error(`release feed answered ${res.status}`);
-    const data = (await res.json()) as { tag_name?: unknown; html_url?: unknown };
+    const data = JSON.parse((await readBounded(res, 1024 * 1024)).toString('utf8')) as {
+      tag_name?: unknown;
+      html_url?: unknown;
+    };
     const tag = String(data.tag_name ?? '')
       .trim()
       .replace(/^v/i, '');
@@ -73,6 +80,7 @@ export function createSystemInfo(opts: SystemInfoOptions): SystemInfo {
   return {
     version: opts.version,
     sha: opts.sha || 'dev',
+    healthToken: opts.healthToken || undefined,
     async updateStatus() {
       if (opts.disabled) {
         return { current: opts.version, latest: null, updateAvailable: false, disabled: true };
@@ -108,5 +116,6 @@ export function systemInfoFromEnv(env: Record<string, string | undefined>): Syst
     sha: env.BUILD_SHA,
     repo: env.UPDATE_CHECK_REPO,
     disabled: /^(1|true|yes|on)$/i.test(env.UPDATE_CHECK_DISABLED ?? ''),
+    healthToken: env.HEALTH_TOKEN?.trim() || undefined,
   });
 }

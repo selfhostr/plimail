@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody, OkBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';
@@ -153,6 +153,7 @@ export const authRoutes = defineRoutes([
       400: ErrorBody,
       429: ErrorBody,
       500: ErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#authsendemailotp`,
   },
@@ -354,7 +355,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/forgot-password',
     auth: 'none',
     body: z.object({ email: z.string() }),
-    responses: { 200: OkBody, 400: ErrorBody, 403: ErrorBody, 429: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 403: ErrorBody, 429: ErrorBody, 503: SmtpDisabledBody },
     spec: `${SPEC}#authforgotpassword`,
   },
   {

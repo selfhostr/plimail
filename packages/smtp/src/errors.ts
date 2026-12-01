@@ -1,5 +1,6 @@
 // Errors of the outgoing side and the words the user sees for an SMTP failure.
 // Behaviour: specs/api/mail-send.md, "SMTP transport" (error wording) and "The send input".
+import { isSmtpDisabledError, SMTP_DISABLED_CODE, SMTP_DISABLED_TEXT } from './guard.ts';
 
 /** A problem with the message itself, answered with `status` and `message` as they are. */
 export class SendError extends Error {
@@ -21,7 +22,11 @@ export class DeliveryError extends Error {
     super(errorText(cause), { cause });
     this.name = 'DeliveryError';
     this.publicMessage = userSmtpMessage(cause);
-    this.publicCode = isSmtpAuthDisabled(cause) ? SMTP_AUTH_DISABLED : undefined;
+    this.publicCode = isSmtpDisabledError(cause)
+      ? SMTP_DISABLED_CODE
+      : isSmtpAuthDisabled(cause)
+        ? SMTP_AUTH_DISABLED
+        : undefined;
   }
 }
 
@@ -82,6 +87,7 @@ export const SMTP_AUTH_DISABLED_TEXT =
 
 /** The user-facing sentence for an SMTP failure. The server's own text never reaches the browser. */
 export function userSmtpMessage(err: unknown): string {
+  if (isSmtpDisabledError(err)) return SMTP_DISABLED_TEXT;
   if (isSmtpAuthDisabled(err)) return SMTP_AUTH_DISABLED_TEXT;
   const msg = errorText(asSmtp(err).cause ?? err);
   for (const [re, text] of WORDING) if (re.test(msg)) return text;

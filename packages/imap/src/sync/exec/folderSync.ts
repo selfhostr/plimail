@@ -64,8 +64,10 @@ async function inFolder<T>(client: ImapFlow, path: string, fn: () => Promise<T>)
   const wasSelected = client.mailbox !== false && client.mailbox.path === path;
   const lock = await client.getMailboxLock(path);
   try {
-    // An already-selected mailbox is not re-read by SELECT: NOOP brings its view up to date.
-    if (wasSelected) await client.noop();
+    // imapflow does not SELECT an already-selected mailbox again, and NOOP updates EXISTS but never
+    // UIDNEXT: a pooled session would plan against a stale UIDNEXT and refuse every new UID. SELECT again.
+    if (wasSelected)
+      await client.mailboxOpen(path, { readOnly: client.mailbox !== false && client.mailbox.readOnly });
     return await fn();
   } finally {
     lock.release();

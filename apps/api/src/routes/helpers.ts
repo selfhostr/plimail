@@ -1,5 +1,7 @@
 // Small helpers the auth-side route modules share.
+import { CALDAV_READ_ONLY_CODE, CALDAV_READ_ONLY_TEXT, caldavReadOnly } from '@plimail/calendar';
 import type { RouteContract } from '@plimail/contract';
+import { SMTP_DISABLED_CODE, SMTP_DISABLED_TEXT, smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env.ts';
@@ -38,3 +40,23 @@ export function str(v: unknown): string {
 }
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `503 { error, code: "smtp_disabled" }` while sending is switched off (SMTP_DISABLED, the shadow run);
+ * null otherwise. Routes that would send call it before anything else (specs/api/mail-send.md,
+ * "Sending switched off").
+ */
+export function sendingOff(c: Context): Response | null {
+  if (!smtpDisabled()) return null;
+  return c.json({ error: SMTP_DISABLED_TEXT, code: SMTP_DISABLED_CODE }, 503);
+}
+
+/**
+ * `503 { error, code: "caldav_read_only" }` while calendar writes are switched off (CALDAV_READ_ONLY, the
+ * shadow run); null otherwise. Routes that would write to a calendar server call it before anything else,
+ * so no local copy diverges from the server (specs/api/calendar.md, "Calendar writes switched off").
+ */
+export function calendarWritesOff(c: Context): Response | null {
+  if (!caldavReadOnly()) return null;
+  return c.json({ error: CALDAV_READ_ONLY_TEXT, code: CALDAV_READ_ONLY_CODE }, 503);
+}

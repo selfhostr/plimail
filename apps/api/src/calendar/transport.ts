@@ -1,0 +1,103 @@
+// The real network side of CalDAV: a fetch that resolves the host itself, refuses private addresses
+// (unless the admin allowed them) and pins the socket to the address it checked, so DNS cannot answer
+// differently between the check and the connection. Redirects are left to the CalDAV client, which
+// re-enters here for every hop. Written here because @plimail/core offers no safe fetch yet.
+import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import { isIP } from 'node:net';
+import { assertCaldavMethodAllowed, type CaldavTransport } from '@plimail/calendar';
+import { type HostResolver, isPrivateAddress, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
+
+type Lookup = (
+  hostname: string,
+  options: dns.LookupOptions,
+  cb: (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void,
+) => void;
+
+function guardedLookup(allowPrivate: boolean): Lookup {
+  return (hostname, options, cb) => {
+    dns.lookup(hostname, { all: true }, (err, addresses) => {
+      if (err) return cb(err);
+      if (!allowPrivate && addresses.some((a) => isPrivateAddress(a.address))) {
+        return cb(new Error('Host resolves to a private or reserved IP address'));
+      }
+      const first = addresses[0];
+      if (!first) return cb(new Error('No address'));
+      if (options?.all) return cb(null, addresses);
+      cb(null, first.address, first.family);
+    });
+  };
+}
+
+/** One request, body fully buffered, as a Response (the CalDAV client reads and caps it). */
+export function pinnedFetch(
+  url: string,
+  init: RequestInit,
+  policy: { allowPrivate: boolean; plaintextPrivateOnly: boolean },
+): Promise<Response> {
+  // The network end of the point of control (CALDAV_READ_ONLY), whoever calls: before any lookup or socket.
+  try {
+    assertCaldavMethodAllowed(init.method ?? 'GET');
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  const target = new URL(url);
+  const host = target.hostname.replace(/^\[|\]$/g, '');
+  if (isIP(host) && !policy.allowPrivate && validateHostLiteral(host)) {
+    return Promise.reject(new Error('Host is a private or reserved IP address'));
+  }
+  const plain = target.protocol === 'http:';
+  if (plain && policy.plaintextPrivateOnly && isIP(host) && validateHostLiteral(host)) {
+    return Promise.reject(new Error('Plaintext HTTP is only allowed for a private address'));
+  }
+  return new Promise((resolve, reject) => {
+    const mod = plain ? http : https;
+    const headers: Record<string, string> = {};
+    new Headers(init.headers).forEach((v, k) => {
+      headers[k] = v;
+    });
+    const body = typeof init.body === 'string' ? init.body : undefined;
+    if (body !== undefined) headers['content-length'] = String(Buffer.byteLength(body));
+    const req = mod.request(
+      target,
+      { method: init.method, headers, lookup: guardedLookup(policy.allowPrivate) as never },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('error', reject);
+        res.on('end', () => {
+          const status = res.statusCode ?? 502;
+          const h = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (Array.isArray(v)) for (const x of v) h.append(k, x);
+            else if (v !== undefined) h.set(k, v);
+          }
+          const noBody =
+            status === 204 || status === 205 || status === 304 || (status >= 100 && status < 200);
+          resolve(
+            new Response(noBody ? null : Buffer.concat(chunks), {
+              status,
+              statusText: res.statusMessage,
+              headers: h,
+            }),
+          );
+        });
+      },
+    );
+    req.on('error', reject);
+    init.signal?.addEventListener('abort', () => req.destroy(new Error('The CalDAV request timed out')));
+    req.end(body);
+  });
+}
+
+export function caldavTransport(
+  resolveHost: HostResolver,
+  dnsSrv?: Pick<CaldavTransport, 'resolveSrv' | 'resolveTxt'>,
+): CaldavTransport {
+  return {
+    fetch: pinnedFetch,
+    validateHost: (hostname, opts) => validateHost(hostname, resolveHost, opts),
+    ...dnsSrv,
+  };
+}

@@ -22,7 +22,14 @@ export type Flag = '\\Seen' | '\\Flagged' | '\\Answered' | '\\Draft' | (string &
 
 export type StoredBody = { html: string | null; text: string | null; attachments: AttachmentMeta[] };
 
-export type AttachmentMeta = { partId: string; filename: string | null; contentType: string; size: number };
+export type AttachmentMeta = {
+  partId: string;
+  filename: string | null;
+  contentType: string;
+  size: number;
+  /** The part's Content-ID without angle brackets, so `cid:` images resolve without reading the raw message. */
+  contentId?: string | null;
+};
 
 /** One MIME part read from the server, transfer encoding removed. */
 export type FetchedPart = {
@@ -64,6 +71,8 @@ export type AccountHealth = {
   mode: 'idle' | 'poll' | null;
   lastSyncAt: string | null;
   lastError: string | null;
+  /** ISO time the reconnect backoff ends, when the account is waiting after a failure; else null. */
+  cooldownUntil?: string | null;
 };
 
 /**
@@ -118,6 +127,17 @@ export interface MailEngine {
    */
   start(accountId: string): Promise<void>;
   stop(accountId: string): Promise<void>;
+  /**
+   * Explicit retry (`POST /api/accounts/:id/reconnect`): forgets the recorded error and the backoff, then
+   * connects again now. Emits `account_connected` or `account_error`.
+   */
+  reconnect(accountId: string): Promise<void>;
+  /**
+   * Full backfill of every folder (`POST /api/accounts/:id/reindex`). Resolves when it is done; a call
+   * while one runs joins it. Progress comes as `backfill_all_start`, `backfill_progress`,
+   * `backfill_complete`, `backfill_all_complete`.
+   */
+  reindex(accountId: string): Promise<void>;
   /** Refreshes the folder list (LIST); emits `folders_synced` when it changed. */
   syncFolders(accountId: string): Promise<void>;
   /** Pulls one folder now; emits `sync_complete` only when its content changed. */

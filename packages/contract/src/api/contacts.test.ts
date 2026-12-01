@@ -71,4 +71,11 @@ describe('contacts contract', () => {
       create?.responses[409]?.safeParse({ error: 'A contact with that email already exists' }).success,
     ).toBe(true);
   });
+
+  it('answers a missing photo with 404 and no body at all', () => {
+    const photo = contactsRoutes.find((r) => r.id === 'contacts.photo');
+    expect(photo?.responses[404]?.safeParse(undefined).success).toBe(true);
+    expect(photo?.responses[404]?.safeParse(null).success).toBe(false);
+    expect(photo?.responses[200]?.safeParse(new Uint8Array([255, 216])).success).toBe(true);
+  });
 });

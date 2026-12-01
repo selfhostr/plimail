@@ -12,6 +12,10 @@ export type RequestOptions = {
   query?: Record<string, QueryValue>;
   json?: unknown;
   form?: FormData;
+  /** A raw body (an image upload), sent with its own content type. */
+  raw?: RawBody;
+  /** Read the answer as text, empty string when there is none (the WebDAV routes). */
+  asText?: boolean;
   headers?: Record<string, string>;
 };
 
@@ -22,6 +26,8 @@ export type QueryValue =
   | null
   | undefined
   | readonly (string | number | boolean)[];
+
+export type RawBody = { bytes: Uint8Array; type: string };
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -114,7 +120,10 @@ export class HttpClient {
     if (cookie) headers.cookie = cookie;
     let body: RequestInit['body'];
     if (options.form) body = options.form;
-    else if (options.json !== undefined) {
+    else if (options.raw) {
+      headers['content-type'] = options.raw.type;
+      body = options.raw.bytes;
+    } else if (options.json !== undefined) {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(options.json);
     }
@@ -125,6 +134,10 @@ export class HttpClient {
       redirect: 'manual',
     });
     this.jar.store(response.headers.getSetCookie());
+    if (options.asText) {
+      const contentType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim() ?? '';
+      return { status: response.status, headers: response.headers, body: await response.text(), contentType };
+    }
     const { body: parsed, contentType } = await readBody(response);
     return { status: response.status, headers: response.headers, body: parsed, contentType };
   }

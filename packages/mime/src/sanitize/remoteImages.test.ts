@@ -12,7 +12,7 @@ import {
 
 function fastestMs(fn: () => void): number {
   let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 2; i += 1) {
+  for (let i = 0; i < 3; i += 1) {
     const start = performance.now();
     fn();
     best = Math.min(best, performance.now() - start);

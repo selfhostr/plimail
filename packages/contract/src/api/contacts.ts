@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody } from '../common.ts';
+import { BinaryBody, ErrorBody, NoBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/contacts.md';
@@ -79,7 +79,7 @@ export const contactsRoutes = defineRoutes([
     auth: 'session',
     query: z.object({ email: z.string() }),
     // Image bytes on 200, empty body on 400, 404, 500.
-    responses: { 200: z.instanceof(Uint8Array), 401: ErrorBody },
+    responses: { 200: BinaryBody, 400: NoBody, 401: ErrorBody, 404: NoBody, 500: NoBody },
     spec: `${SPEC}#contactsphoto`,
   },
   {

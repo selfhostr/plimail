@@ -1,51 +1,191 @@
-import { defineFixtures } from './types.ts';
+import { invitationUid } from '../seed.ts';
+import { plantCalendar } from './caldav.ts';
+import { stored } from './helpers.ts';
+import { type Ctx, defineFixtures } from './types.ts';
 
-// The lab has no CalDAV server, so the success path of the calendar writes cannot run yet: these
-// cases check the documented errors on ids that do not exist. Success cases need a CalDAV server
-// in lab/ (see e2e/README.md).
+// The CalDAV server is the Radicale of e2e/legacy. calendar.addAccount plants a calendar there
+// (with an event that invites the lab user) and adds it; the other cases work on what it imported.
+// Cases that need that account run in the write phase, after syncAccount in the contract order.
 const NO_ID = '00000000-0000-4000-8000-000000000000';
-const notFound = { name: 'not found', expectStatus: 404 } as const;
-const now = Date.now();
+const DAY = 86400_000;
+const TZ = 'Europe/Zurich';
+const range = () => ({
+  from: new Date(Date.now() - 30 * DAY).toISOString(),
+  to: new Date(Date.now() + 30 * DAY).toISOString(),
+  tz: TZ,
+});
+const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccount') });
+const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
+
+type Occurrence = { eventId: string; summary: string };
+
+/** The run's calendar, as the backend lists it. */
+async function calendarId(ctx: Ctx): Promise<string> {
+  const cached = ctx.store.get('calendar') as string | undefined;
+  if (cached) return cached;
+  const list = await ctx.http.get('/api/calendar/calendars');
+  const calendars = (list.body as { accountId: string; id: string }[] | undefined) ?? [];
+  const found = calendars.find((c) => c.accountId === stored<string>(ctx, 'calendarAccount'));
+  if (!found) throw new Error(`the added CalDAV account has no calendar (${list.status})`);
+  ctx.store.set('calendar', found.id);
+  return found.id;
+}
+
+/** The planted event, once the backend has imported it. */
+async function plantedEvent(ctx: Ctx): Promise<string> {
+  const search = await ctx.http.get('/api/calendar/events/search', {
+    query: { q: `planted ${ctx.runId}`, tz: TZ },
+  });
+  const found = ((search.body as { events?: Occurrence[] } | undefined)?.events ?? [])[0];
+  if (!found) throw new Error(`the planted event was not imported (${search.status})`);
+  return found.eventId;
+}
+
+const newEvent = async (ctx: Ctx, what: string) => {
+  const start = new Date(Date.now() + 2 * DAY);
+  return {
+    calendarId: await calendarId(ctx),
+    summary: `Contract ${what} ${ctx.runId}`,
+    location: 'Lab',
+    description: 'made by the contract tests',
+    start: start.toISOString(),
+    end: new Date(start.getTime() + 3600_000).toISOString(),
+    timezone: TZ,
+    reminderMinutes: 15,
+  };
+};
 
 /** Fixtures of the calendar routes, by route id. See e2e/README.md. */
 export default defineFixtures({
-  'calendar.listEvents': {
-    query: {
-      from: new Date(now - 30 * 86400_000).toISOString(),
-      to: new Date(now + 30 * 86400_000).toISOString(),
-      tz: 'Europe/Zurich',
+  'calendar.addAccount': [
+    {
+      name: 'not CalDAV',
+      // Mailpit's web UI: an HTTP server that is not CalDAV.
+      body: (ctx) => ({
+        serverUrl: 'http://host.docker.internal:8025/',
+        username: ctx.env.caldav.user,
+        password: ctx.env.caldav.password,
+        name: 'Lab',
+      }),
+      expectStatus: 400,
     },
-  },
-  'calendar.searchEvents': { query: { q: 'contract', tz: 'Europe/Zurich' } },
-  'calendar.addAccount': {
-    name: 'unreachable server',
-    // Mailpit's web UI: an HTTP server that is not CalDAV.
-    body: { serverUrl: 'http://host.docker.internal:8025/', username: 'u5', password: 'test', name: 'Lab' },
-    expectStatus: 400,
-  },
+    {
+      name: 'ok',
+      before: plantCalendar,
+      body: (ctx) => ({
+        serverUrl: ctx.env.caldav.url,
+        username: ctx.env.caldav.user,
+        password: ctx.env.caldav.password,
+        name: `Radicale ${ctx.runId}`,
+        intervalMin: 60,
+      }),
+      after: (ctx, body) => {
+        ctx.store.set('calendarAccount', (body as { id: string }).id);
+      },
+    },
+  ],
+  // The lab mail account's servers serve no CalDAV over HTTPS.
   'calendar.addAccountFromMail': {
     name: 'no CalDAV next to the lab IMAP',
     body: (ctx) => ({ accountId: ctx.account.id }),
     expectStatus: 400,
   },
-  'calendar.updateAccount': { ...notFound, params: { id: NO_ID }, body: { name: 'x' } },
-  'calendar.syncAccount': { ...notFound, params: { id: NO_ID } },
-  'calendar.removeAccount': { ...notFound, params: { id: NO_ID } },
-  'calendar.updateCalendar': { ...notFound, params: { id: NO_ID }, body: {} },
-  'calendar.createEvent': {
-    ...notFound,
-    body: {
-      calendarId: NO_ID,
-      summary: 'x',
-      start: new Date(now).toISOString(),
-      end: new Date(now + 3600_000).toISOString(),
+  'calendar.updateAccount': [
+    { name: 'not found', params: { id: NO_ID }, body: { name: 'x' }, expectStatus: 404 },
+    { name: 'ok', params: calendarAccount, body: { name: 'Radicale, renamed', intervalMin: 30 } },
+  ],
+  'calendar.syncAccount': [
+    { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
+    { name: 'ok', params: calendarAccount },
+  ],
+  'calendar.removeAccount': [
+    { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
+    { name: 'ok', params: calendarAccount },
+  ],
+  'calendar.listCalendars': [
+    { name: 'before any account' },
+    // After addAccount: runs in the write phase, behind it in the contract order.
+    { name: 'with the CalDAV account', phase: 'write', query: { all: '1' } },
+  ],
+  'calendar.updateCalendar': [
+    { name: 'not found', params: { id: NO_ID }, body: {}, expectStatus: 404 },
+    {
+      name: 'ok',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { color: '#10b981', displayName: 'Contract calendar', visible: true },
     },
-  },
-  'calendar.updateEvent': { ...notFound, params: { eventId: NO_ID }, body: { summary: 'x' } },
-  'calendar.deleteEvent': { ...notFound, params: { eventId: NO_ID } },
-  'calendar.replyEvent': { ...notFound, params: { eventId: NO_ID }, body: { status: 'ACCEPTED' } },
-  'calendar.replyInvitation': {
-    ...notFound,
-    body: { uid: `missing-${now}@contract.plimail.test`, status: 'ACCEPTED' },
-  },
+  ],
+  'calendar.listEvents': [
+    { name: 'before any account', query: range },
+    { name: 'with events', phase: 'write', query: range },
+  ],
+  'calendar.searchEvents': [
+    { name: 'before any account', query: { q: 'contract', tz: TZ } },
+    { name: 'with events', phase: 'write', query: (ctx) => ({ q: ctx.runId, tz: TZ }) },
+  ],
+  'calendar.createEvent': [
+    {
+      name: 'not found',
+      body: {
+        calendarId: NO_ID,
+        summary: 'x',
+        start: new Date().toISOString(),
+        end: new Date().toISOString(),
+      },
+      expectStatus: 404,
+    },
+    {
+      name: 'ok',
+      body: (ctx) => newEvent(ctx, 'event'),
+      after: (ctx, body) => {
+        ctx.store.set('event', (body as { eventId: string }).eventId);
+      },
+    },
+    {
+      name: 'weekly, with an attendee',
+      body: async (ctx) => ({
+        ...(await newEvent(ctx, 'weekly')),
+        recurrence: { freq: 'WEEKLY', interval: 1, count: 4 },
+        // The invitation goes out through the lab account's SMTP, the lab's Mailpit.
+        attendees: [{ email: `guest.${ctx.runId}@contract.plimail.test`, name: 'Guest' }],
+      }),
+    },
+  ],
+  'calendar.updateEvent': [
+    { name: 'not found', params: { eventId: NO_ID }, body: { summary: 'x' }, expectStatus: 404 },
+    {
+      name: 'ok',
+      params: event,
+      body: (ctx) => ({ summary: `Contract event ${ctx.runId}, moved`, timezone: TZ }),
+    },
+  ],
+  'calendar.deleteEvent': [
+    { name: 'not found', params: { eventId: NO_ID }, expectStatus: 404 },
+    // In the write phase: removeAccount comes first in the destroy phase and takes the events with it.
+    { name: 'ok', phase: 'write', params: event },
+  ],
+  'calendar.replyEvent': [
+    { name: 'not found', params: { eventId: NO_ID }, body: { status: 'ACCEPTED' }, expectStatus: 404 },
+    {
+      name: 'planted invitation',
+      params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
+      body: { status: 'TENTATIVE', timezone: TZ },
+    },
+  ],
+  'calendar.replyInvitation': [
+    {
+      name: 'gone',
+      body: { uid: 'missing@contract.plimail.test', status: 'ACCEPTED' },
+      expectStatus: 404,
+    },
+    {
+      name: 'mail invitation',
+      body: async (ctx) => ({
+        uid: invitationUid(ctx.runId),
+        status: 'ACCEPTED',
+        calendarId: await calendarId(ctx),
+        timezone: TZ,
+      }),
+    },
+  ],
 });

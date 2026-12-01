@@ -66,7 +66,7 @@ describe('FakeMailEngine', () => {
     const uid = engine.seed('acc', 'INBOX', {
       messageId: '<a@x>',
       raw: new Uint8Array([1, 2]),
-      parts: [ics],
+      parts: { '2': { content: ics.data, contentType: ics.contentType, filename: ics.filename } },
     });
     const ref = engine.ref('acc', 'INBOX', uid);
     expect(await engine.fetchParts(ref, ['2', '9'])).toEqual([ics]);
@@ -118,6 +118,58 @@ describe('FakeMailEngine', () => {
     engine.emit({ type: 'backfill_complete', accountId: 'acc' });
     engine.emit({ type: 'backfill_progress', accountId: 'acc', synced: 1, total: 2 });
     expect(seen).toEqual(['1/2']);
+  });
+});
+
+describe('FakeMailEngine accounts', () => {
+  it('reconnect forgets the error and the backoff, and says connected', async () => {
+    const engine = new FakeMailEngine();
+    const seen: EngineEvent[] = [];
+    engine.on('account_connected', (e) => seen.push(e));
+    await engine.start('acc');
+    engine.fail('acc', 'Connection refused', new Date('2026-12-01T10:00:00Z'));
+    expect(engine.health('acc')).toMatchObject({
+      connected: false,
+      cooldownUntil: '2026-12-01T10:00:00.000Z',
+    });
+    await engine.reconnect('acc');
+    expect(engine.health('acc')).toMatchObject({ connected: true, lastError: null, cooldownUntil: null });
+    expect(seen).toEqual([{ type: 'account_connected', accountId: 'acc' }]);
+  });
+
+  it('reindex reports its progress with the backfill events', async () => {
+    const engine = new FakeMailEngine();
+    engine.seed('acc', 'INBOX', { messageId: '<a@x>' });
+    engine.seed('acc', 'Sent', { messageId: '<b@x>' });
+    const seen: string[] = [];
+    for (const t of [
+      'backfill_all_start',
+      'backfill_progress',
+      'backfill_complete',
+      'backfill_all_complete',
+    ] as const)
+      engine.on(t, (e) => seen.push('synced' in e ? `${e.type} ${e.synced}/${e.total}` : e.type));
+    await engine.reindex('acc');
+    expect(seen).toEqual([
+      'backfill_all_start',
+      'backfill_progress 1/2',
+      'backfill_progress 2/2',
+      'backfill_complete',
+      'backfill_all_complete',
+    ]);
+  });
+
+  it('keeps the Content-ID of attachments and brackets a Message-ID once', async () => {
+    const engine = new FakeMailEngine();
+    const att = { partId: '2', filename: 'logo.png', contentType: 'image/png', size: 3, contentId: 'logo@x' };
+    const a = engine.seed('acc', 'INBOX', { messageId: '<a@x>', body: { attachments: [att] } });
+    const b = engine.seed('acc', 'INBOX', { messageId: 'b@x' });
+    expect((await engine.fetchBody(engine.ref('acc', 'INBOX', a))).attachments).toEqual([att]);
+    expect(engine.messages('acc', 'INBOX').map((m) => m.headers)).toEqual([
+      'Message-ID: <a@x>',
+      'Message-ID: <b@x>',
+    ]);
+    expect(b).toBe(2);
   });
 });
 

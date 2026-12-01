@@ -24,8 +24,9 @@ export type FakeMessage = {
   flags: Set<string>;
   raw: Uint8Array;
   body: StoredBody;
-  /** Parts readable with fetchParts, by part id. */
+  /** Decoded bytes of each MIME part, by part id. */
   parts: Map<string, FetchedPart>;
+  headers: string;
   inReplyTo: string | null;
   references: string[];
 };
@@ -42,7 +43,10 @@ export class NotFoundError extends Error {
   override name = 'NotFoundError';
 }
 
-export type FakeCall = { method: keyof MailEngine; args: unknown[] };
+export type FakeCall = { method: string; args: unknown[] };
+
+/** `<id>` once, whether the caller gave the angle brackets or not. */
+const bracketed = (messageId: string) => (messageId.startsWith('<') ? messageId : `<${messageId}>`);
 
 export class FakeMailEngine implements MailEngine {
   /** Every call, in order, for assertions. */
@@ -50,7 +54,9 @@ export class FakeMailEngine implements MailEngine {
   private readonly accounts = new Map<string, Map<string, FakeFolder>>();
   private readonly running = new Set<string>();
   private readonly errors = new Map<string, string>();
+  private readonly cooldowns = new Map<string, string>();
   private readonly listeners = new Map<EngineEventType, Set<(e: EngineEvent) => void>>();
+  private readonly failures = new Map<string, Error>();
   private nextUidValidity = 1;
 
   // ── Test helpers ──
@@ -64,7 +70,8 @@ export class FakeMailEngine implements MailEngine {
       flags?: string[];
       body?: Partial<StoredBody>;
       raw?: Uint8Array;
-      parts?: FetchedPart[];
+      parts?: Record<string, { content: Uint8Array; contentType: string; filename?: string | null }>;
+      headers?: string;
       inReplyTo?: string | null;
       references?: string[];
     },
@@ -77,7 +84,13 @@ export class FakeMailEngine implements MailEngine {
       flags: new Set(msg.flags ?? []),
       raw: msg.raw ?? new Uint8Array(),
       body: { html: null, text: null, attachments: [], ...msg.body },
-      parts: new Map((msg.parts ?? []).map((p) => [p.partId, p])),
+      parts: new Map(
+        Object.entries(msg.parts ?? {}).map(([partId, p]) => [
+          partId,
+          { partId, contentType: p.contentType, filename: p.filename ?? null, data: p.content },
+        ]),
+      ),
+      headers: msg.headers ?? (msg.messageId ? `Message-ID: ${bracketed(msg.messageId)}` : ''),
       inReplyTo: msg.inReplyTo ?? null,
       references: msg.references ?? [],
     });
@@ -97,6 +110,21 @@ export class FakeMailEngine implements MailEngine {
     this.folder(accountId, folder, false).uidValidity = this.nextUidValidity++;
   }
 
+  /** Makes the next call of `method` throw `error` (once). */
+  failNext(method: string, error: Error = new Error(`${method} failed`)): void {
+    this.failures.set(method, error);
+  }
+
+  /** Creates an empty folder (an existing one is kept). */
+  addFolder(accountId: string, folder: string): void {
+    this.folder(accountId, folder, true);
+  }
+
+  /** Folder paths of an account. */
+  folders(accountId: string): string[] {
+    return [...(this.accounts.get(accountId)?.keys() ?? [])];
+  }
+
   /** The messages of a folder, by UID. */
   messages(accountId: string, folder: string): FakeMessage[] {
     return [...(this.accounts.get(accountId)?.get(folder)?.messages.values() ?? [])];
@@ -107,9 +135,13 @@ export class FakeMailEngine implements MailEngine {
     for (const fn of this.listeners.get(event.type) ?? []) fn(event);
   }
 
-  /** Makes the account fail: `account_error` now, and `health().lastError` until it is started again. */
-  fail(accountId: string, error: string): void {
+  /**
+   * Makes the account fail: `account_error` now, and `health().lastError` until it is started again.
+   * With `cooldownUntil`, `health()` reports that backoff until a reconnect clears it.
+   */
+  fail(accountId: string, error: string, cooldownUntil?: Date): void {
     this.errors.set(accountId, error);
+    if (cooldownUntil) this.cooldowns.set(accountId, cooldownUntil.toISOString());
     this.running.delete(accountId);
     this.emit({ type: 'account_error', accountId, error, code: 'connection' });
   }
@@ -117,7 +149,7 @@ export class FakeMailEngine implements MailEngine {
   // ── MailEngine ──
 
   async start(accountId: string): Promise<void> {
-    this.calls.push({ method: 'start', args: [accountId] });
+    this.record('start', [accountId]);
     if (this.running.has(accountId)) return;
     this.running.add(accountId);
     this.errors.delete(accountId);
@@ -125,27 +157,50 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async stop(accountId: string): Promise<void> {
-    this.calls.push({ method: 'stop', args: [accountId] });
+    this.record('stop', [accountId]);
     this.running.delete(accountId);
   }
 
+  async reconnect(accountId: string): Promise<void> {
+    this.record('reconnect', [accountId]);
+    this.errors.delete(accountId);
+    this.cooldowns.delete(accountId);
+    this.running.add(accountId);
+    if (!this.accounts.has(accountId)) this.accounts.set(accountId, new Map());
+    this.emit({ type: 'account_connected', accountId });
+  }
+
+  async reindex(accountId: string): Promise<void> {
+    this.record('reindex', [accountId]);
+    const folders = [...(this.accounts.get(accountId)?.values() ?? [])];
+    const total = folders.reduce((n, f) => n + f.messages.size, 0);
+    this.emit({ type: 'backfill_all_start', accountId });
+    let synced = 0;
+    for (const f of folders) {
+      synced += f.messages.size;
+      this.emit({ type: 'backfill_progress', accountId, synced, total });
+    }
+    this.emit({ type: 'backfill_complete', accountId });
+    this.emit({ type: 'backfill_all_complete', accountId });
+  }
+
   async syncFolder(accountId: string, folder: string): Promise<void> {
-    this.calls.push({ method: 'syncFolder', args: [accountId, folder] });
+    this.record('syncFolder', [accountId, folder]);
     this.folder(accountId, folder, false);
   }
 
   async syncFolders(accountId: string): Promise<void> {
-    this.calls.push({ method: 'syncFolders', args: [accountId] });
-    if (!this.accounts.has(accountId)) throw new NotFoundError(`unknown account ${accountId}`);
+    this.record('syncFolders', [accountId]);
+    this.emit({ type: 'folders_synced', accountId });
   }
 
   async fetchBody(ref: MessageRef): Promise<StoredBody> {
-    this.calls.push({ method: 'fetchBody', args: [ref] });
+    this.record('fetchBody', [ref]);
     return structuredClone(this.message(ref).body);
   }
 
   async fetchParts(ref: MessageRef, partIds: string[]): Promise<FetchedPart[]> {
-    this.calls.push({ method: 'fetchParts', args: [ref, partIds] });
+    this.record('fetchParts', [ref, partIds]);
     const msg = this.readable(ref);
     return partIds.flatMap((id) => {
       const part = msg.parts.get(id);
@@ -154,12 +209,12 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async fetchRaw(ref: MessageRef): Promise<Uint8Array> {
-    this.calls.push({ method: 'fetchRaw', args: [ref] });
+    this.record('fetchRaw', [ref]);
     return this.readable(ref).raw.slice();
   }
 
   async findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null> {
-    this.calls.push({ method: 'findUidByMessageId', args: [accountId, folder, messageId] });
+    this.record('findUidByMessageId', [accountId, folder, messageId]);
     for (const msg of this.folder(accountId, folder, false).messages.values()) {
       if (msg.messageId === messageId) return msg.uid;
     }
@@ -167,7 +222,7 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async findDrafts(accountId: string, folder: string, query: DraftQuery): Promise<MessageRef[]> {
-    this.calls.push({ method: 'findDrafts', args: [accountId, folder, query] });
+    this.record('findDrafts', [accountId, folder, query]);
     const wanted = new Set([...(query.inReplyTo ?? []), ...(query.references ?? [])]);
     const f = this.folder(accountId, folder, false);
     return [...f.messages.values()]
@@ -178,7 +233,7 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async setFlags(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<void> {
-    this.calls.push({ method: 'setFlags', args: [refs, flags, mode] });
+    this.record('setFlags', [refs, flags, mode]);
     for (const ref of refs) {
       const msg = this.message(ref);
       for (const flag of flags) {
@@ -189,7 +244,7 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async move(refs: MessageRef[], target: string): Promise<MoveResult> {
-    this.calls.push({ method: 'move', args: [refs, target] });
+    this.record('move', [refs, target]);
     const result: MoveResult = { moved: [], failed: [] };
     for (const ref of refs) {
       if (ref.folder === target) {
@@ -215,7 +270,7 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async remove(refs: MessageRef[]): Promise<RemoveResult> {
-    this.calls.push({ method: 'remove', args: [refs] });
+    this.record('remove', [refs]);
     return refs.map((ref) => {
       const check = this.check(ref);
       if (typeof check === 'string') return { ref, outcome: check };
@@ -225,7 +280,7 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async removeDraft(accountId: string, folder: string, uid: number): Promise<RemoveDraftOutcome> {
-    this.calls.push({ method: 'removeDraft', args: [accountId, folder, uid] });
+    this.record('removeDraft', [accountId, folder, uid]);
     const f = this.folder(accountId, folder, false);
     const msg = f.messages.get(uid);
     if (!msg) return 'gone';
@@ -235,7 +290,7 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async emptyFolder(accountId: string, folder: string): Promise<number> {
-    this.calls.push({ method: 'emptyFolder', args: [accountId, folder] });
+    this.record('emptyFolder', [accountId, folder]);
     const f = this.folder(accountId, folder, false);
     const n = f.messages.size;
     f.messages.clear();
@@ -243,7 +298,7 @@ export class FakeMailEngine implements MailEngine {
   }
 
   async append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null> {
-    this.calls.push({ method: 'append', args: [accountId, folder, raw, flags] });
+    this.record('append', [accountId, folder, raw, flags]);
     return this.seed(accountId, folder, { messageId: null, flags, raw });
   }
 
@@ -255,6 +310,7 @@ export class FakeMailEngine implements MailEngine {
       mode: connected ? 'idle' : null,
       lastSyncAt: null,
       lastError: this.errors.get(accountId) ?? null,
+      cooldownUntil: this.cooldowns.get(accountId) ?? null,
     };
   }
 
@@ -270,7 +326,61 @@ export class FakeMailEngine implements MailEngine {
     return () => set.delete(listener);
   }
 
+  // ── Not in MailEngine (yet): headers, copy and folder management (see apps/api/src/mail/engine.ts) ──
+
+  async fetchHeaders(ref: MessageRef): Promise<string> {
+    this.record('fetchHeaders', [ref]);
+    return this.message(ref).headers;
+  }
+
+  async copy(
+    refs: MessageRef[],
+    target: string,
+  ): Promise<Array<{ from: MessageRef; newUid: number | null }>> {
+    this.record('copy', [refs, target]);
+    const dest = this.folder(refs[0]?.accountId ?? '', target, false);
+    return refs.map((from) => {
+      const msg = this.message(from);
+      const newUid = dest.uidNext++;
+      dest.messages.set(newUid, { ...msg, uid: newUid, flags: new Set(msg.flags) });
+      return { from, newUid };
+    });
+  }
+
+  async createFolder(accountId: string, path: string): Promise<string> {
+    this.record('createFolder', [accountId, path]);
+    this.folder(accountId, path, true);
+    return path;
+  }
+
+  async renameFolder(accountId: string, oldPath: string, newPath: string): Promise<void> {
+    this.record('renameFolder', [accountId, oldPath, newPath]);
+    this.folder(accountId, oldPath, false);
+    const account = this.accounts.get(accountId) as Map<string, FakeFolder>;
+    for (const [path, f] of [...account]) {
+      if (path !== oldPath && !path.startsWith(`${oldPath}/`)) continue;
+      account.delete(path);
+      account.set(newPath + path.slice(oldPath.length), f);
+    }
+  }
+
+  async deleteFolder(accountId: string, path: string): Promise<void> {
+    this.record('deleteFolder', [accountId, path]);
+    this.folder(accountId, path, false);
+    this.accounts.get(accountId)?.delete(path);
+  }
+
   // ── Internals ──
+
+  /** Records a call, then throws the failure `failNext` armed for it, if any. */
+  private record(method: string, args: unknown[]): void {
+    this.calls.push({ method, args });
+    const err = this.failures.get(method);
+    if (err) {
+      this.failures.delete(method);
+      throw err;
+    }
+  }
 
   private folder(accountId: string, folder: string, create: boolean): FakeFolder {
     let account = this.accounts.get(accountId);

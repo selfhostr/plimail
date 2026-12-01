@@ -1,0 +1,466 @@
+import { randomUUID } from 'node:crypto';
+import type { MessageRef } from '@plimail/contract';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
+
+// Every route answer is checked against the contract (createTestApp turns validateResponses on).
+
+const XRW = { 'X-Requested-With': 'Plimail' };
+const USER = 'user-1';
+const PNG_1x1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+// biome-ignore lint/suspicious/noExplicitAny: test bodies are read loosely
+type J = Record<string, any>;
+const json = async (r: Response | Promise<Response>): Promise<J> => (await (await r).json()) as J;
+
+const messageIdOf = (raw: Uint8Array) =>
+  /^Message-ID:\s*(<[^>]+>)/im.exec(Buffer.from(raw).toString('latin1'))?.[1] ?? null;
+
+/** Makes the fake engine behave like a server on what the send side reads back. */
+function withPlannedCalls(deps: TestDeps) {
+  const e = deps.engine;
+  const find = (ref: MessageRef) => e.messages(ref.accountId, ref.folder).find((m) => m.uid === ref.uid);
+  const originalAppend = e.append.bind(e);
+  Object.assign(e, {
+    // Like a server: the stored copy keeps its own Message-ID.
+    append: async (accountId: string, folder: string, raw: Uint8Array, flags: string[]) => {
+      const uid = await originalAppend(accountId, folder, raw, flags);
+      const m = uid === null ? undefined : find({ accountId, folder, uid, messageId: null });
+      if (m) m.messageId = messageIdOf(raw);
+      return uid;
+    },
+    fetchRaw: async (ref: MessageRef) => {
+      const m = find(ref);
+      if (!m) throw new Error('gone');
+      return m.raw;
+    },
+    fetchHeaders: async (ref: MessageRef) => {
+      const m = find(ref);
+      if (!m) throw new Error('gone');
+      return (
+        Buffer.from(m.raw)
+          .toString('latin1')
+          .split(/\r?\n\r?\n/)[0] ?? ''
+      );
+    },
+    fetchParts: async (_ref: MessageRef, ids: string[]) =>
+      ids.map((partId) => ({
+        partId,
+        contentType: 'text/plain',
+        filename: 'a.txt',
+        data: Buffer.from('part'),
+      })),
+    findUidByMessageId: async (accountId: string, folder: string, messageId: string) =>
+      e.messages(accountId, folder).find((m) => m.messageId === messageId)?.uid ?? null,
+    removeDraft: async (accountId: string, folder: string, uid: number) => {
+      const m = find({ accountId, folder, uid, messageId: null });
+      if (m) await e.remove([{ accountId, folder, uid, messageId: m.messageId }]);
+      return 'removed';
+    },
+  });
+}
+
+/** An account as the accounts domain stores it, with the folders sync would find. */
+async function addAccount(d: TestDeps, userId: string) {
+  const a = await d.mailAccounts.store.insert(userId, {
+    name: 'Ana',
+    sender_name: null,
+    email_address: 'ana@example.test',
+    color: '#000000',
+    icon: null,
+    protocol: 'imap',
+    imap_host: 'imap.example.test',
+    imap_port: 993,
+    imap_tls: true,
+    imap_skip_tls_verify: false,
+    smtp_host: 'smtp.example.test',
+    smtp_port: 587,
+    smtp_tls: 'STARTTLS',
+    auth_user: 'ana',
+    auth_pass: 'secret',
+    smtp_auth_user: null,
+    smtp_auth_pass: null,
+    signature: null,
+    signature_enabled: false,
+  });
+  d.sendTables.addFolders(a.id);
+  return a;
+}
+
+/** The mail server cannot be read: every read of a message fails. */
+function withFailingReads(d: TestDeps) {
+  const down = async () => {
+    throw new Error('connection lost');
+  };
+  Object.assign(d.engine, { fetchRaw: down, fetchHeaders: down, fetchParts: down });
+}
+
+let deps: TestDeps;
+let app: ReturnType<typeof createTestApp>['app'];
+let cookie: string;
+let accountId: string;
+
+beforeEach(async () => {
+  deps = createTestDeps();
+  ({ app } = createTestApp(deps));
+  deps.users.add(USER);
+  cookie = await loginCookie(deps, { userId: USER });
+  accountId = (await addAccount(deps, USER)).id;
+  for (const folder of ['INBOX', 'Sent', 'Drafts'])
+    await deps.engine
+      .start(accountId)
+      .then(() => deps.engine.seed(accountId, folder, { messageId: '<seed@x>' }));
+});
+
+const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+  app.request(path, {
+    method,
+    headers: {
+      cookie,
+      ...XRW,
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...headers,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+
+describe('mailSend.send', () => {
+  it('needs a session', async () => {
+    const res = await app.request('/api/mail/send', { method: 'POST', headers: XRW });
+    expect(res.status).toBe(401);
+  });
+
+  it('checks accountId and to first, then the input, and refuses PGP', async () => {
+    expect(await (await call('POST', '/api/mail/send', { to: ['a@b.c'] })).json()).toEqual({
+      error: 'accountId and to required',
+    });
+    const bad = await call('POST', '/api/mail/send', { accountId, to: ['nope'] });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'to[0] is not a valid email address' });
+    const pgp = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], pgp: { encrypted: 'x' } });
+    expect(pgp.status).toBe(400);
+    expect(await pgp.json()).toEqual({ error: 'Encrypted messages are not supported yet' });
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('answers 404 for an account that is not the user’s, even a non-UUID one', async () => {
+    const other = (await addAccount(deps, 'someone-else')).id;
+    for (const id of [other, 'not-a-uuid']) {
+      const res = await call('POST', '/api/mail/send', { accountId: id, to: ['a@b.c'] });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Account not found' });
+    }
+  });
+
+  it('sends at once, copies to Sent exactly once, writes the Sent row and learns the recipients', async () => {
+    const res = await call('POST', '/api/mail/send', {
+      accountId,
+      to: ['Bob <bob@example.org>'],
+      bcc: ['hidden@example.org'],
+      subject: 'Hi',
+      body: 'Hello',
+    });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body).toMatchObject({ ok: true, sentFolder: 'Sent' });
+    expect(deps.smtp.sent).toHaveLength(1);
+    expect((deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.subject).toBe('Hi');
+    const sent = deps.engine.messages(accountId, 'Sent');
+    expect(sent).toHaveLength(2); // the seed and our copy
+    expect(Buffer.from(sent[1]?.raw ?? []).toString()).toMatch(/^Bcc: hidden@example.org/m);
+    expect(
+      [...deps.sendTables.messages.values()].some(
+        (m) => m.folder === 'Sent' && m.message_id === body.messageId,
+      ),
+    ).toBe(true);
+    expect(deps.sendTables.contacts.get(`${USER}:bob@example.org`)?.sendCount).toBe(1);
+  });
+
+  it('replays the answer for the same idempotency key without sending again', async () => {
+    const send = () =>
+      call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] }, { 'X-Idempotency-Key': 'k1' });
+    const first = await (await send()).json();
+    const second = await (await send()).json();
+    expect(second).toEqual(first);
+    expect(deps.smtp.sent).toHaveLength(1);
+  });
+
+  it('answers an SMTP failure with the user wording and code', async () => {
+    deps.smtp.failWith = Object.assign(
+      new Error('535 5.7.139 SmtpClientAuthentication is disabled for the Tenant'),
+      {
+        responseCode: 535,
+      },
+    );
+    const res = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ code: 'smtp_auth_disabled' });
+    deps.smtp.failWith = new Error('connect ECONNREFUSED 10.0.0.1:587');
+    const again = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] });
+    expect(await again.json()).toEqual({
+      error: 'Could not connect to the mail server. Check your SMTP settings.',
+    });
+  });
+
+  it('holds a send for the undo window: status, send now, cancel', async () => {
+    const held = await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], undoSeconds: 10 });
+    expect(held.status).toBe(202);
+    const { pendingId } = await json(held);
+    expect(await (await call('GET', `/api/mail/send/${pendingId}`)).json()).toEqual({ status: 'pending' });
+    expect(deps.smtp.sent).toHaveLength(0);
+
+    const now = await (await call('POST', `/api/mail/send/${pendingId}/now`)).json();
+    expect(now).toEqual({ started: true, status: 'sending' });
+    await deps.send.outbox.held.flush(1000);
+    expect(deps.smtp.sent).toHaveLength(1);
+    expect(await (await call('GET', `/api/mail/send/${pendingId}`)).json()).toMatchObject({ status: 'sent' });
+    // Too late to cancel: the answer says what happened.
+    expect(await (await call('POST', `/api/mail/send/${pendingId}/cancel`)).json()).toMatchObject({
+      cancelled: false,
+      status: 'sent',
+    });
+
+    const other = await json(call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], undoSeconds: 10 }));
+    expect(await (await call('POST', `/api/mail/send/${other.pendingId}/cancel`)).json()).toEqual({
+      cancelled: true,
+    });
+    expect(await (await call('GET', `/api/mail/send/${other.pendingId}`)).json()).toEqual({
+      status: 'cancelled',
+    });
+    expect((await call('GET', '/api/mail/send/not-a-uuid')).status).toBe(400);
+    expect(await (await call('GET', `/api/mail/send/${randomUUID()}`)).json()).toEqual({ status: 'unknown' });
+  });
+
+  it('inlines the user’s signature images and drops one they do not have', async () => {
+    const up = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { cookie, ...XRW, 'content-type': 'image/png' },
+      body: PNG_1x1,
+    });
+    const { url } = await json(up);
+    const sig = `<p>Ana</p><img src="${url}"><img src="/api/signature-images/${randomUUID()}">`;
+    await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], body: 'x', editedSignature: sig });
+    const html = String((deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.html);
+    expect(html).toMatch(/src="cid:/);
+    expect(html).not.toMatch(/signature-images/);
+    expect(
+      ((deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.attachments as unknown[]).length,
+    ).toBe(1);
+  });
+
+  it('forwards a whole message from the mail server, or 502 when the server cannot be read', async () => {
+    const raw = Buffer.from('Message-ID: <fw@x>\r\nSubject: Old news\r\n\r\nbody\r\n');
+    const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<fw@x>', raw });
+    const row = deps.sendTables.addMessage(accountId, { uid, message_id: '<fw@x>', subject: 'Old news' });
+    const body = { accountId, to: ['a@b.c'], forwardedMessages: [row.id] };
+    withFailingReads(deps);
+    const without = await call('POST', '/api/mail/send', body);
+    expect(without.status).toBe(502);
+    expect(await without.json()).toEqual({ error: 'Could not fetch the forwarded message' });
+
+    withPlannedCalls(deps);
+    expect((await call('POST', '/api/mail/send', body)).status).toBe(200);
+    const att = (
+      (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.attachments as Array<{
+        filename: string;
+        contentType: string;
+      }>
+    )[0];
+    expect(att).toMatchObject({ filename: 'Old news.eml', contentType: 'message/rfc822' });
+    const missing = await call('POST', '/api/mail/send', { ...body, forwardedMessages: [randomUUID()] });
+    expect(await missing.json()).toEqual({ error: 'Forwarded message not found' });
+  });
+});
+
+describe('drafts', () => {
+  beforeEach(() => withPlannedCalls(deps));
+
+  it('saves a draft, then replaces it, removing the old copy only after the new one is stored', async () => {
+    const first = await json(
+      call('POST', '/api/mail/draft', { accountId, subject: 'D1', includeIdentity: true }),
+    );
+    expect(first).toMatchObject({ folder: 'Drafts', messageId: expect.stringMatching(/^</) });
+    const second = await json(
+      call('POST', '/api/mail/draft', {
+        accountId,
+        subject: 'D2',
+        existingUid: first.uid,
+        existingFolder: 'Drafts',
+        existingAccountId: accountId,
+      }),
+    );
+    const uids = deps.engine.messages(accountId, 'Drafts').map((m) => m.uid);
+    expect(uids).toContain(second.uid);
+    expect(uids).not.toContain(first.uid);
+  });
+
+  it('deletes a draft, refuses a range, and keeps a copy that changed on the server', async () => {
+    expect((await call('DELETE', `/api/mail/draft/1:*?accountId=${accountId}&folder=Drafts`)).status).toBe(
+      400,
+    );
+    expect(await (await call('DELETE', `/api/mail/draft/5?folder=Drafts`)).json()).toEqual({
+      error: 'accountId and folder required',
+    });
+    const saved = await json(call('POST', '/api/mail/draft', { accountId, subject: 'D' }));
+    // Another client put a different message at that uid.
+    const m = deps.engine.messages(accountId, 'Drafts').find((x) => x.uid === saved.uid);
+    if (m) m.messageId = '<other@x>';
+    const changed = await call('DELETE', `/api/mail/draft/${saved.uid}?accountId=${accountId}&folder=Drafts`);
+    expect(changed.status).toBe(409);
+    expect(deps.engine.messages(accountId, 'Drafts').some((x) => x.uid === saved.uid)).toBe(true);
+
+    const fresh = await json(call('POST', '/api/mail/draft', { accountId, subject: 'D' }));
+    const ok = await call('DELETE', `/api/mail/draft/${fresh.uid}?accountId=${accountId}&folder=Drafts`);
+    expect(await ok.json()).toEqual({ ok: true });
+    expect(deps.engine.messages(accountId, 'Drafts').some((x) => x.uid === fresh.uid)).toBe(false);
+  });
+
+  it('finds the reply draft of an Inbox message from the cache, and opens it', async () => {
+    const inbox = deps.sendTables.addMessage(accountId, { message_id: '<orig@x>' });
+    const uid = deps.engine.seed(accountId, 'Drafts', {
+      messageId: '<re@x>',
+      body: { html: '<p>Draft</p>', text: 'Draft' },
+    });
+    deps.sendTables.addMessage(accountId, {
+      folder: 'Drafts',
+      uid,
+      message_id: '<re@x>',
+      in_reply_to: '<orig@x>',
+    });
+    const ind = await (
+      await call('POST', '/api/mail/reply-drafts/indicators', { ids: [inbox.id, randomUUID()] })
+    ).json();
+    expect(ind).toEqual({ indicators: { [inbox.id]: { exists: true, accountId } } });
+    const open = await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft?open=true`));
+    expect(open.draft).toMatchObject({ folder: 'Drafts', uid, message_id: '<re@x>' });
+    expect(open.body.html).toContain('Draft');
+    expect((await call('POST', '/api/mail/reply-drafts/indicators', { ids: [] })).status).toBe(400);
+  });
+});
+
+describe('mailSend.sendReaction', () => {
+  beforeEach(() => withPlannedCalls(deps));
+
+  it('sends an RFC 9078 reaction to the author once, and refuses the same emoji again', async () => {
+    const target = deps.sendTables.addMessage(accountId, { thread_references: '<a@x>' });
+    const res = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, emoji: '👍' });
+    const raw = Buffer.from(
+      (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.raw as Buffer,
+    ).toString('latin1');
+    expect(raw).toMatch(/Content-Disposition: reaction/);
+    expect(raw).toMatch(/text\/vnd\.google\.email-reaction\+json/);
+    expect(raw).toMatch(new RegExp(`In-Reply-To: ${target.message_id}`));
+    expect(
+      ((deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.envelope as { to: string[] }).to,
+    ).toEqual(['bob@example.org']);
+    const again = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
+    expect(again.status).toBe(409);
+  });
+
+  it('checks the emoji and who may react', async () => {
+    const target = deps.sendTables.addMessage(accountId, { to_addresses: [{ email: 'someone@else.org' }] });
+    expect(
+      await (await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: 'hi' })).json(),
+    ).toEqual({
+      error: 'emoji must be a single emoji',
+      code: 'invalid_emoji',
+    });
+    const res = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '🎉' });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'not_a_recipient' });
+  });
+});
+
+describe('read receipts', () => {
+  const asking = (extra = '') =>
+    Buffer.from(
+      `Message-ID: <rr@x>\r\nFrom: Bob <bob@example.org>\r\nReturn-Path: <bob@example.org>\r\nDisposition-Notification-To: bob@example.org\r\nSubject: Hi\r\n${extra}\r\nbody\r\n`,
+    );
+  function seed(raw: Buffer) {
+    const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<rr@x>', raw });
+    return deps.sendTables.addMessage(accountId, { uid, message_id: '<rr@x>' });
+  }
+
+  it('says none without asking the server when the user never answers', async () => {
+    deps.sendTables.prefs.set(USER, { readReceiptReply: 'never' });
+    const row = seed(asking());
+    expect(await (await call('GET', `/api/mail/messages/${row.id}/receipt`)).json()).toEqual({
+      status: 'none',
+      mode: 'never',
+    });
+  });
+
+  it('answers 502 when the headers cannot be read', async () => {
+    withFailingReads(deps);
+    const row = seed(asking());
+    expect((await call('GET', `/api/mail/messages/${row.id}/receipt`)).status).toBe(502);
+  });
+
+  it('assesses the request and sends the MDN after storing $MDNSent', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    expect(await (await call('GET', `/api/mail/messages/${row.id}/receipt`)).json()).toEqual({
+      status: 'ok',
+      mode: 'ask',
+      address: 'bob@example.org',
+    });
+    const sent = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(await sent.json()).toEqual({ status: 'sent' });
+    const flags = deps.engine.messages(accountId, 'INBOX').find((m) => m.uid === row.uid)?.flags;
+    expect(flags?.has('$MDNSent')).toBe(true);
+    const raw = Buffer.from(
+      (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail.raw as Buffer,
+    ).toString('latin1');
+    expect(raw).toMatch(/multipart\/report; report-type=disposition-notification/);
+    expect(raw).toMatch(/Disposition: manual-action\/MDN-sent-manually; displayed/);
+  });
+
+  it('asks for a confirmation when Return-Path differs, and blocks list mail', async () => {
+    withPlannedCalls(deps);
+    const row = seed(
+      Buffer.from(asking().toString().replace('Return-Path: <bob@example.org>', 'Return-Path: <x@y.z>')),
+    );
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ status: 'confirm', reason: 'return_path_mismatch' });
+    const list = seed(asking('List-Id: <l.example.org>\r\n'));
+    expect(await (await call('GET', `/api/mail/messages/${list.id}/receipt`)).json()).toMatchObject({
+      status: 'blocked',
+    });
+    expect((await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'nope' })).status).toBe(400);
+  });
+});
+
+describe('signature images', () => {
+  it('stores a PNG and serves it to its owner only', async () => {
+    const res = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { cookie, ...XRW, 'content-type': 'image/png' },
+      body: PNG_1x1,
+    });
+    expect(res.status).toBe(201);
+    const img = await json(res);
+    expect(img).toMatchObject({ width: 1, height: 1, url: `/api/signature-images/${img.id}` });
+    const get = await app.request(img.url, { headers: { cookie } });
+    expect(get.status).toBe(200);
+    expect(get.headers.get('content-type')).toBe('image/png');
+    expect(get.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+    deps.users.add('u2');
+    const other = await loginCookie(deps, { userId: 'u2' });
+    expect((await app.request(img.url, { headers: { cookie: other } })).status).toBe(404);
+  });
+
+  it('refuses what is not a PNG, JPEG, GIF or WebP', async () => {
+    const res = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { cookie, ...XRW, 'content-type': 'image/svg+xml' },
+      body: '<svg/>',
+    });
+    expect(res.status).toBe(415);
+  });
+});

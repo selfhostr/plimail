@@ -224,6 +224,13 @@ OAuth or no password 400 "This mail account has no password to connect with". Th
 server URL is the mail account's own IMAP or SMTP host, or the CalDAV host that the address's autodiscovery
 names (looked up server-side); else 400 with `code: "mail_password_host"`.
 
+The lookup is the accounts autodiscovery (`accounts.autodiscover`): the address's autoconfig documents
+(`autoconfig.<domain>`, `/.well-known/autoconfig`, Thunderbird ISPDB) and the `_caldavs._tcp` SRV record with its
+`path=` TXT, in that order. Only an HTTPS URL whose host passes the same host check as a server URL
+(private addresses refused unless the admin allowed them) counts; a mail account on a provider sign-in has none.
+It is a read: `CALDAV_READ_ONLY` does not stop it, and nothing is sent to the CalDAV server. Host names are
+compared case-insensitively and without a trailing dot.
+
 Response 200: the account object of `calendar.listAccounts` (same shape; counts are 0).
 Errors 400 `Server URL, username, and password are required`, `Invalid name`, `Invalid server URL`,
 `Server URL must be http(s).`, `Server URL must use HTTPS.`, host validation message, or the server's own

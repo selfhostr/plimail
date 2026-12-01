@@ -1,0 +1,27 @@
+{
+  "name": "@plimail/push",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:db": "vitest run --config vitest.db.config.ts"
+  },
+  "dependencies": {
+    "@plimail/contract": "workspace:*",
+    "@plimail/core": "workspace:*",
+    "kysely": "^0.29.9",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "@types/web-push": "^3.6.4",
+    "pg": "^8.23.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

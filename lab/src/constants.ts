@@ -4,6 +4,8 @@ export const lab = {
   imap: { port: 1143 },
   /** Same Dovecot, but through Toxiproxy so a test can cut, slow or freeze the connection. */
   imapProxied: { port: 1144 },
+  /** ManageSieve (Pigeonhole), plain text: no STARTTLS in the lab. */
+  managesieve: { port: 4190 },
   toxiproxyApi: 'http://127.0.0.1:8474',
   smtp: { port: 1025 },
   mailpitApi: 'http://127.0.0.1:8025',

@@ -50,18 +50,21 @@ export function unknownFixtureIds(
   return [...fixtures.keys()].filter((id) => !ids.has(id)).sort();
 }
 
+/**
+ * `legacy` or `new`: one backend. `both`: the differential, which sends each case to both backends
+ * and keeps `legacySkip` / `newSkip` cases (their answers differ on purpose: the allowlist says why).
+ */
+export type Target = 'legacy' | 'new' | 'both';
+
 /** Turns `legacySkip` (old backend) or `newSkip` (new backend) into `skip` for the target. */
-export function forTarget(fixture: FixtureCase, target: 'legacy' | 'new'): FixtureCase {
-  if (fixture.skip) return fixture;
+export function forTarget(fixture: FixtureCase, target: Target): FixtureCase {
+  if (fixture.skip || target === 'both') return fixture;
   const reason = target === 'legacy' ? fixture.legacySkip : fixture.newSkip;
   return reason ? { ...fixture, skip: reason } : fixture;
 }
 
 /** Routes whose every case is skipped against the target: no unauthenticated probe either. */
-export function skippedRoutes(
-  fixtures: Map<string, readonly FixtureCase[]>,
-  target: 'legacy' | 'new',
-): Set<string> {
+export function skippedRoutes(fixtures: Map<string, readonly FixtureCase[]>, target: Target): Set<string> {
   const skipped = new Set<string>();
   for (const [id, cases] of fixtures) {
     if (cases.length > 0 && cases.every((c) => forTarget(c, target).skip)) skipped.add(id);
@@ -73,7 +76,7 @@ export function skippedRoutes(
 export function plan(
   domains: readonly DomainRoutes[],
   fixtures: Map<string, readonly FixtureCase[]>,
-  target: 'legacy' | 'new' = 'legacy',
+  target: Target = 'legacy',
 ): PlannedCase[] {
   const cases: PlannedCase[] = [];
   for (const { domain, routes } of domains) {

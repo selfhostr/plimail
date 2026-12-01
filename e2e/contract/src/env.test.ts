@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readEnv } from './env.ts';
+import { readDiffEnv, readEnv } from './env.ts';
 
 describe('readEnv', () => {
   it('defaults to the legacy stack and the lab', () => {
@@ -35,5 +35,22 @@ describe('readEnv', () => {
     expect(() => readEnv({ CONTRACT_IMAP_PORT: 'abc' })).toThrow(/whole number/);
     expect(readEnv({ CONTRACT_TARGET: 'new' }).target).toBe('new');
     expect(() => readEnv({ CONTRACT_TARGET: 'old' })).toThrow(/legacy or new/);
+  });
+});
+
+describe('readDiffEnv', () => {
+  it('reads the old backend as usual and the new one from CONTRACT_NEW_*', () => {
+    const env = readDiffEnv({
+      CONTRACT_NEW_BASE_URL: 'http://localhost:13100/',
+      CONTRACT_NEW_MAIL_HOST: '127.0.0.1',
+      CONTRACT_NEW_SEED: '0',
+      CONTRACT_DOMAINS: 'auth, admin',
+    });
+    expect(env.legacy).toMatchObject({ baseUrl: 'http://localhost:13000', target: 'legacy', seed: true });
+    expect(env.new).toMatchObject({ baseUrl: 'http://localhost:13100', target: 'new', seed: false });
+    expect(env.new.mail.host).toBe('127.0.0.1');
+    expect(env.legacy.mail.host).toBe('host.docker.internal');
+    expect(env.new.domains).toEqual(['auth', 'admin']);
+    expect(() => readDiffEnv({})).toThrow(/CONTRACT_NEW_BASE_URL/);
   });
 });

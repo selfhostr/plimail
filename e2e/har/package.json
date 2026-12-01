@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./normalize": "./src/normalize.ts"
+  },
   "scripts": {
     "record": "playwright test && node src/normalize-cli.ts",
     "normalize": "node src/normalize-cli.ts",

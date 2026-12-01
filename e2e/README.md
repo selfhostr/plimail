@@ -8,6 +8,7 @@ run at the validation gates (`docs/PLAN.md`).
 | `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                            |
 | `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                      |
 | `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`) |
+| `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`      |
 
 ## The old backend (`legacy/`)
 
@@ -167,7 +168,9 @@ Chromium also needs a few system libraries on a bare VM (`playwright install-dep
 `libatk`, `libgbm`, `libasound2`... packages).
 
 Replay against another backend: `BASE_URL=http://localhost:3000 RECORDING_NAME=new pnpm --filter
-@plimail/e2e-har record` writes `har/recordings/new.har.json`; then diff the two files.
+@plimail/e2e-har record` writes `har/recordings/new.har.json`; then compare the two files with
+`pnpm --filter @plimail/e2e-diff compare` (next section). A failing step still writes what was
+recorded up to that point.
 
 - **Fresh backend needed.** The journey registers its own user (the first one, so the admin) and opens
   the lab to it; on a backend that already has a user it stops at the first step.
@@ -187,3 +190,71 @@ Replay against another backend: `BASE_URL=http://localhost:3000 RECORDING_NAME=n
   `LAB_IMAP_PORT` (host side), `LAB_BACKEND_IMAP_HOST`, `LAB_BACKEND_IMAP_PORT`, `LAB_BACKEND_SMTP_HOST`,
   `LAB_BACKEND_SMTP_PORT` (backend side), `LAB_MAILPIT_URL`, `LAB_CALDAV_URL`, `LAB_CALDAV_HOST_URL`
   (see `har/src/config.ts`).
+
+## Old/new differential (`diff/`, G2)
+
+G2 (`docs/PLAN.md`) asks for an old/new differential with no unexplained difference and a green
+journey. `pnpm diff:g2` runs the three steps and writes its reports to `e2e/diff/out/` (`har.md`,
+`contract.md`, and `g2.md` with both): exit 0 only when the journey is green and every difference is
+explained.
+
+1. **Replay** the journey against `NEW_BASE_URL` (a fresh new backend) into `har/recordings/new.har.json`.
+2. **Compare** it with `har/recordings/legacy.har.json`.
+3. **Contract differential**: every case of the contract run sent to the old backend (`LEGACY_BASE_URL`)
+   and to the new one (`NEW_CONTRACT_BASE_URL`), one after the other, answers compared the same way.
+
+```bash
+pnpm lab:up
+COMPOSE_PROJECT_NAME=g2 LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+# two new backends on fresh databases at the current schema: the journey registers its own first user,
+# the contract run registers contract-admin, and each needs to be the first one
+NEW_BASE_URL=http://localhost:13101 NEW_CONTRACT_BASE_URL=http://localhost:13102 \
+  LAB_USER=u5 G2_ALIASES=u5=u3 CONTRACT_NEW_MAIL_HOST=127.0.0.1 pnpm diff:g2
+```
+
+How two answers are compared (`diff/src`):
+
+- **Pairing.** A HAR is paired by route, not by line: the key is the method, the contract path
+  (`GET /api/mail/messages/:id/body`, from `@plimail/contract`) and the names of the query parameters;
+  the n-th call of a key on one side meets the n-th on the other. Calls left over are `missing-call`
+  (old only) or `extra-call` (new only). The contract differential pairs by case.
+- **Answers.** A different status is reported alone. Otherwise: content type, then the response body,
+  the request body and the query values, structurally: `missing-key`, `extra-key`, `null-vs-absent`,
+  `type`, `length` (array elements are still compared by index, under `path[]`) and `value`. Volatile
+  values are already placeholders (the normalizer); `<uuid:3>` and `<uuid:7>` compare equal, as the two
+  sides number them separately.
+- **WebSocket frames** by direction and type (`WS receive sync_complete`), never one by one: a type
+  only one side received is a missing or extra call; for the others, the keys and JSON types seen over
+  all frames of that type. Counts and values are not compared (they follow timing).
+- **Aliases** rewrite whole words of the new side that differ on purpose: the lab mailbox of the
+  replay (`G2_ALIASES=u5=u3`, set by default from `LAB_USER`), a host seen from Docker or from the host.
+  The contract differential aliases its run ids and `CONTRACT_NEW_MAIL_HOST` / `CONTRACT_NEW_CALDAV_URL`.
+
+**Explained differences** (`diff/explained.ts`): one commented rule per known and wanted difference
+(V1.1-empty routes, `category`/`pgp` null in V1, a 400 where the old backend answered 500...), matched
+on the route (key, contract id or case title), the path (`*` one segment, `**` any), the kind and the
+values. The report lists unexplained differences first, then the explained ones by reason, then the
+rules that matched nothing (remove them once the gate is green).
+
+| Variable                | Default                  |                                                                  |
+| ----------------------- | ------------------------ | ---------------------------------------------------------------- |
+| `NEW_BASE_URL`          |                          | new backend for the replay; must be fresh                        |
+| `NEW_CONTRACT_BASE_URL` | `NEW_BASE_URL`           | new backend for the contract differential                        |
+| `LEGACY_BASE_URL`       | `http://localhost:13000` | old backend for the contract differential                        |
+| `G2_STEPS`              | `replay,har,contract`    | a subset, e.g. `har` to compare an existing `new.har.json` again |
+| `G2_ALIASES`            | `<LAB_USER>=u3`          | `from=to,...`, rewritten in the new recording before comparing   |
+| `G2_OUT`                | `e2e/diff/out`           | reports                                                          |
+
+The journey's `LAB_*` settings and the contract run's `CONTRACT_*` settings apply. For the contract
+step alone: `CONTRACT_NEW_BASE_URL=... pnpm --filter @plimail/e2e-contract test:diff`, with
+`CONTRACT_DIFF_REPORT` for the Markdown report, `CONTRACT_NEW_SEED`, `CONTRACT_NEW_MAIL_HOST`,
+`CONTRACT_NEW_CALDAV_URL` when the new backend differs from the old one there, and `CONTRACT_DOMAINS`
+(`auth,admin,...`, also honoured by `pnpm test:contract`) to run some domains only. `legacySkip` and
+`newSkip` cases go to both backends; the V1.1-empty routes the old backend would serve by reaching the
+internet (`LEGACY_OUTBOUND` in `contract/src/differential.ts`) go to the new one only and are listed as
+not compared. Two recordings at hand: `pnpm --filter @plimail/e2e-diff compare <old.har.json>
+<new.har.json> [--out report.md] [--alias u5=u3]`.
+
+`scripts/shadow-compare.ts` (G3) is the database side of the same question on real accounts: it
+compares UID sets and flags of two databases that share account ids, which the throwaway G2 stacks do
+not (each backend creates its own accounts), so G2 does not run it.

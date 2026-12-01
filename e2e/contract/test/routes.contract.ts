@@ -15,7 +15,7 @@ import { findWsValidator, validateFrames, WsCapture } from '../src/ws.ts';
 
 const env = readEnv();
 const exports = contract as Record<string, unknown>;
-const domains = collectRoutes(exports);
+const domains = collectRoutes(exports).filter((d) => !env.domains || env.domains.includes(d.domain));
 const fixtures = mergeFixtures(fixtureFiles);
 const cases = plan(domains, fixtures, env.target);
 const skipped = skippedRoutes(fixtures, env.target);
@@ -51,7 +51,7 @@ function requireCtx(): Ctx {
 }
 
 it('every fixture names a route of the contract', () => {
-  expect(unknownFixtureIds(domains, fixtures)).toEqual([]);
+  expect(unknownFixtureIds(collectRoutes(exports), fixtures)).toEqual([]);
 });
 
 const sessionRoutes = domains.flatMap((d) =>

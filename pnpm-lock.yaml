@@ -300,12 +300,34 @@ importers:
       '@plimail/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@plimail/e2e-diff':
+        specifier: workspace:*
+        version: link:../diff
+      '@plimail/e2e-har':
+        specifier: workspace:*
+        version: link:../har
       '@plimail/lab':
         specifier: workspace:*
         version: link:../../lab
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+
+  e2e/diff:
+    dependencies:
+      '@plimail/contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
     devDependencies:
       '@types/node':
         specifier: ^22.20.7

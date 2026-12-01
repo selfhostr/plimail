@@ -1,6 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
-  "files": { "includes": ["**", "!**/node_modules", "!**/dist", "!**/.turbo"] },
+  "files": { "includes": ["**", "!**/node_modules", "!**/dist", "!**/.turbo", "!e2e/diff/out"] },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
   "javascript": { "formatter": { "quoteStyle": "single" } },
   "linter": { "rules": { "preset": "recommended" } }

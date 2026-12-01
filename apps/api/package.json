@@ -1,0 +1,25 @@
+{
+  "name": "@plimail/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@plimail/calendar": "workspace:*",
+    "@plimail/contract": "workspace:*",
+    "@plimail/core": "workspace:*",
+    "@plimail/imap": "workspace:*",
+    "@plimail/smtp": "workspace:*",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

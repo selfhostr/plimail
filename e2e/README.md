@@ -49,7 +49,8 @@ What a run does:
    wrong attempts on purpose). Adds the lab mailbox **u5** as a mail account (once; later runs reuse
    it), appends this run's messages to its INBOX (`src/seed.ts`, through `@plimail/lab`) and waits
    until the API lists them. Opens the WebSocket `/ws` with the session cookie.
-2. **Without a session.** Every `auth: 'session'` route must answer 401 with `{ error }`.
+2. **Without a session.** Every `auth: 'session'` route must answer 401 with `{ error }`, every
+   CardDAV (`auth: 'basic'`) route 401 with its `WWW-Authenticate` challenge.
 3. **Routes.** Every route of every `*Routes` export of `@plimail/contract`, in this order: all reads,
    then writes, then deletes, then `last` (logout). The request is checked against the route's
    `params`/`query`/`body` schemas, sent, and the answer must have a documented status (below 400
@@ -57,7 +58,8 @@ What a run does:
 4. **WebSocket.** Every frame received during the run must match `WsServerEvent`.
 
 Bodies as the schemas see them: JSON is parsed, any other body is a `Uint8Array`, an empty body is
-`undefined`.
+`undefined`. The CardDAV routes (`davRoutes`) are the exception, as their contract says: text both
+ways (`''` when empty), Basic auth with the admin's password, and their `responseHeaders` checked too.
 
 Results: `pass`, `fail`, `skip` (the fixture says why) or `todo` (no fixture). A summary table per
 domain is printed at the end, and written with every result to `CONTRACT_REPORT` when set.
@@ -120,4 +122,6 @@ key there for each case that moves or deletes a message. A new domain gets a fil
 
 Things to know about the old backend: the totp routes allow 5 calls per user per 15 minutes (the
 fixtures use a fresh invited user), and lock/unlock run on a second session so the main one stays
-usable.
+usable. Each run's second mail account (`accounts.create`) opens the lab mailbox u4, read only: the
+old backend backs off per mailbox when connections drop, and reconnecting or deleting that account
+must not slow the main one down.

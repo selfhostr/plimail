@@ -14,6 +14,8 @@ export type RequestOptions = {
   form?: FormData;
   /** A raw body (an image upload), sent with its own content type. */
   raw?: RawBody;
+  /** Read the answer as text, empty string when there is none (the WebDAV routes). */
+  asText?: boolean;
   headers?: Record<string, string>;
 };
 
@@ -132,6 +134,10 @@ export class HttpClient {
       redirect: 'manual',
     });
     this.jar.store(response.headers.getSetCookie());
+    if (options.asText) {
+      const contentType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim() ?? '';
+      return { status: response.status, headers: response.headers, body: await response.text(), contentType };
+    }
     const { body: parsed, contentType } = await readBody(response);
     return { status: response.status, headers: response.headers, body: parsed, contentType };
   }

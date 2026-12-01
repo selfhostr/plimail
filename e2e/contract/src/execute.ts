@@ -1,9 +1,14 @@
-import type { RouteContract } from '@plimail/contract';
 import type { Ctx, FixtureCase, Resolvable } from './fixtures/types.ts';
 import type { HttpResponse } from './http.ts';
 import type { PlannedCase } from './plan.ts';
-import { fillPath, pathParams } from './routes.ts';
-import { type Check, checkInput, checkResponse, checkUnauthenticated } from './validate.ts';
+import { type AnyRoute, fillPath, isDav, pathParams } from './routes.ts';
+import {
+  type Check,
+  checkInput,
+  checkResponse,
+  checkResponseHeaders,
+  checkUnauthenticated,
+} from './validate.ts';
 
 export type Outcome = 'pass' | 'fail' | 'todo' | 'skip';
 
@@ -17,6 +22,10 @@ export type CaseResult = {
   status?: number;
   problems: string[];
 };
+
+export function basicAuth(username: string, password: string): string {
+  return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+}
 
 async function resolve<T>(value: Resolvable<T> | undefined, ctx: Ctx): Promise<T | undefined> {
   return typeof value === 'function' ? await (value as (ctx: Ctx) => T | Promise<T>)(ctx) : value;
@@ -42,7 +51,7 @@ function result(
 
 export async function send(
   ctx: Ctx,
-  route: RouteContract,
+  route: AnyRoute,
   fixture: FixtureCase,
 ): Promise<{ input: Check; response?: HttpResponse }> {
   const params = await resolve(fixture.params, ctx);
@@ -50,17 +59,27 @@ export async function send(
   const body = await resolve(fixture.body, ctx);
   const form = await resolve(fixture.form, ctx);
   const raw = await resolve(fixture.raw, ctx);
+  const headers = await resolve(fixture.headers, ctx);
   const input = fixture.invalidInput
     ? ({ ok: true } as const)
-    : checkInput(route, { params, query, body: raw ? raw.bytes : body });
+    : checkInput(route, { params, query, headers, body: raw ? raw.bytes : body });
   if (!input.ok) return { input };
   const client = fixture.client ? await fixture.client(ctx) : fixture.anonymous ? ctx.anonymous() : ctx.http;
-  const response = await client.request(route.method, fillPath(route.path, params), {
-    query,
-    json: body,
-    form,
-    raw,
-  });
+  const path = fillPath(route.path, params);
+  if (isDav(route)) {
+    // WebDAV: text bodies both ways, Basic auth with the admin's password (unless anonymous).
+    const davHeaders: Record<string, string> = { ...headers };
+    if (!fixture.anonymous) davHeaders.authorization = basicAuth(ctx.admin.username, ctx.admin.password);
+    const text = typeof body === 'string' ? body : undefined;
+    const type = route.method === 'PUT' ? 'text/vcard; charset=utf-8' : 'application/xml; charset=utf-8';
+    const response = await client.request(route.method, path, {
+      headers: davHeaders,
+      raw: text === undefined ? undefined : { bytes: new TextEncoder().encode(text), type },
+      asText: true,
+    });
+    return { input, response };
+  }
+  const response = await client.request(route.method, path, { query, json: body, form, raw, headers });
   return { input, response };
 }
 
@@ -77,6 +96,8 @@ export async function runCase(ctx: Ctx, planned: PlannedCase): Promise<CaseResul
     if (!response) throw new Error('no response');
     const check = checkResponse(route, response, fixture.expectStatus);
     if (!check.ok) return result(planned, 'fail', check.problems, response.status);
+    const headerCheck = checkResponseHeaders(route, response);
+    if (!headerCheck.ok) return result(planned, 'fail', headerCheck.problems, response.status);
     await fixture.after?.(ctx, response.body);
     return result(planned, 'pass', [], response.status);
   } catch (error) {
@@ -87,10 +108,12 @@ export async function runCase(ctx: Ctx, planned: PlannedCase): Promise<CaseResul
 }
 
 /** Calls a session route without a cookie, with placeholder params and no body. */
-export async function probeUnauthenticated(ctx: Ctx, route: RouteContract): Promise<Check> {
+export async function probeUnauthenticated(ctx: Ctx, route: AnyRoute): Promise<Check> {
   const params = Object.fromEntries(pathParams(route.path).map((name) => [name, '1']));
   try {
-    const response = await ctx.anonymous().request(route.method, fillPath(route.path, params));
+    const response = await ctx
+      .anonymous()
+      .request(route.method, fillPath(route.path, params), { asText: isDav(route) });
     return checkUnauthenticated(route, response);
   } catch (error) {
     return {

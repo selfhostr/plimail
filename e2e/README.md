@@ -9,6 +9,7 @@ run at the validation gates (`docs/PLAN.md`).
 | `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                      |
 | `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`) |
 | `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`      |
+| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                               |
 
 ## The old backend (`legacy/`)
 
@@ -258,3 +259,52 @@ not compared. Two recordings at hand: `pnpm --filter @plimail/e2e-diff compare <
 `scripts/shadow-compare.ts` (G3) is the database side of the same question on real accounts: it
 compares UID sets and flags of two databases that share account ids, which the throwaway G2 stacks do
 not (each backend creates its own accounts), so G2 does not run it.
+
+## Render differential (`diff/src/render.ts`, #25)
+
+`pnpm diff:render` checks what the reader sees: the same corpus goes to two lab mailboxes, the old
+backend reads one and the new backend the other, and both are read through the API, then compared
+message by message (paired by Message-ID) and field by field. Exit 0 when every difference is
+explained, 1 when one is not or a message was not listed, 2 when it could not run.
+
+```bash
+pnpm lab:up
+COMPOSE_PROJECT_NAME=render LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+# the new backend on the host, on a fresh database at the current schema, with ALLOW_PRIVATE_IMAP_HOSTS=true
+RENDER_NEW_URL=http://localhost:13101 pnpm diff:render
+```
+
+- **Corpus** (`src/render/corpus.ts`): every `.eml` of `lab/fixtures`, a 5 MB attachment, and the hard
+  cases, built in code with fixed bytes: ISO-2022-JP, KOI8-R, GBK labelled gb2312, Shift_JIS, Big5,
+  EUC-KR, ISO-8859-2 in QP, raw 8-bit without a charset or a Content-Type, a mislabelled us-ascii part,
+  an unknown charset, a charset only in `<meta>`, raw UTF-8 headers, BOM and NUL, broken encoded
+  words, hostile HTML, a newsletter with tracking pixels, dark mode and light-only CSS, cid images
+  (case, percent-encoding, missing, SVG, Content-Location, unreferenced, 300 KiB), attachment names
+  (RFC 2231, none), message/rfc822, Sender, S/MIME and PGP (signed, encrypted, inline), 2 MB of HTML,
+  and odd dates.
+- **Run.** Empties INBOX of both mailboxes and appends the corpus (`RENDER_SEED=0` skips that), signs
+  in (or registers the first user), opens the lab in the admin settings, adds the mailbox, waits until
+  every Message-ID is listed, then reads, for each message: its list row, `mail.getBody` (images
+  blocked, then `remoteImages=1`), `mail.getMessage`, and the list row again (opening may rewrite the
+  snippet). Use fresh backends: rows of an earlier run share the Message-IDs.
+- **Comparison.** The HTML is compared by what the reader gets (`src/render/html.ts`): visible text,
+  element counts, attribute names, links, images (proxy URLs decoded, `data:` URIs as type, size and
+  hash), CSS `url()`s and anything that could run. Texts are compared without line-end or trailing
+  blank noise; UUIDs become `<uuid>`, ISO dates one form, the account fields (`id`, `account_*`) are
+  dropped, and the new side's mailbox name is aliased to the old one's.
+- **Allowlist.** `renderExplained` in `diff/explained.ts`, plus the G2 rules (V1.1 `pgp`, `category`).
+- **Output** in `RENDER_OUT` (`e2e/diff/out/render`): `render.md`, and `legacy.json` / `new.json` with
+  every raw answer, to look at the HTML itself.
+
+| Variable                                              | Default                                  |                                                               |
+| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
+| `RENDER_LEGACY_URL`                                   | `http://localhost:13000`                 | old backend                                                   |
+| `RENDER_NEW_URL`                                      |                                          | new backend (required)                                        |
+| `RENDER_LEGACY_MAILBOX` / `RENDER_NEW_MAILBOX`        | `u6` / `u7`                              | lab mailboxes (#81), password `RENDER_MAIL_PASSWORD` (`test`) |
+| `RENDER_IMAP_HOST` / `RENDER_IMAP_PORT`               | `127.0.0.1` / `1143`                     | Dovecot as this script reaches it (seeding)                   |
+| `RENDER_LEGACY_MAIL_HOST` / `RENDER_LEGACY_IMAP_PORT` | `host.docker.internal` / `1143`          | Dovecot as the old backend reaches it                         |
+| `RENDER_NEW_MAIL_HOST` / `RENDER_NEW_IMAP_PORT`       | `127.0.0.1` / `1143`                     | Dovecot as the new backend reaches it                         |
+| `RENDER_ADMIN_USER` / `RENDER_ADMIN_PASSWORD`         | `render-admin` / `render-admin-password` |                                                               |
+| `RENDER_SEED`                                         | `1`                                      | `0`: do not touch the mailboxes                               |
+| `RENDER_SYNC_TIMEOUT_MS`                              | `180000`                                 | wait for every Message-ID to be listed                        |
+| `RENDER_OUT`                                          | `e2e/diff/out/render`                    | reports                                                       |

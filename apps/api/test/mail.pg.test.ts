@@ -378,6 +378,74 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(shown.data.remoteImagesProxied).toBe(true);
     });
 
+    it('serves the body the engine stored during the fetch, so the first open matches the next ones', async () => {
+      const m = await msg('INBOX');
+      fakeAt('INBOX', m.uid, acc).body = {
+        html: '<p>Signed</p>',
+        text: 'Signed',
+        attachments: [
+          { partId: '2', filename: 'smime.p7s', contentType: 'application/pkcs7-signature', size: 9 },
+        ],
+      };
+      // The real engine stores the body it fetches, with the attachment list as the old backend wrote it.
+      const engineStored = [
+        {
+          part: '2',
+          filename: 'smime.p7s',
+          type: 'application/pkcs7-signature',
+          encoding: 'base64',
+          size: 9,
+          disposition: 'attachment',
+        },
+      ];
+      const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+      deps.engine.fetchBody = async (ref) => {
+        const body = await fetchBody(ref);
+        await q('UPDATE messages SET body_html = $2, body_text = $3, attachments = $4 WHERE id = $1', [
+          m.id,
+          '<p>Signed</p>',
+          'Signed',
+          JSON.stringify(engineStored),
+        ]);
+        return body;
+      };
+      const first = await get(`/api/mail/messages/${m.id}/body`);
+      const second = await get(`/api/mail/messages/${m.id}/body`);
+      expect(first.data.attachments).toEqual(engineStored);
+      expect(first.data).toEqual(second.data);
+    });
+
+    it('also when the stored body is only attachments (an S/MIME encrypted message)', async () => {
+      const m = await msg('INBOX');
+      fakeAt('INBOX', m.uid, acc).body = {
+        html: null,
+        text: null,
+        attachments: [{ partId: '1', filename: 'smime.p7m', contentType: 'application/pkcs7-mime', size: 9 }],
+      };
+      const engineStored = [
+        {
+          part: '1',
+          filename: 'smime.p7m',
+          type: 'application/pkcs7-mime',
+          encoding: 'base64',
+          size: 9,
+          disposition: 'attachment',
+        },
+      ];
+      const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+      deps.engine.fetchBody = async (ref) => {
+        const body = await fetchBody(ref);
+        await q('UPDATE messages SET attachments = $2 WHERE id = $1', [m.id, JSON.stringify(engineStored)]);
+        return body;
+      };
+      const first = await get(`/api/mail/messages/${m.id}/body`);
+      expect(first.data.attachments).toEqual(engineStored);
+      // A stored body of attachments only is a stored body: served as is, never fetched (and stored) again.
+      const second = await get(`/api/mail/messages/${m.id}/body`);
+      expect(second.data).toEqual(first.data);
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchBody').length).toBe(1);
+    });
+
     it('answers 504 when the body fetch fails with a timeout and 500 with the raw error otherwise', async () => {
       const m = await msg('INBOX');
       deps.engine.failNext('fetchBody', new Error('Connection reset'));

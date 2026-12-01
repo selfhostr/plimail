@@ -11,10 +11,13 @@
   },
   "dependencies": {
     "@plimail/core": "workspace:*",
+    "kysely": "^0.29.9",
     "postal-mime": "^4.2.1"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
     "@types/node": "^22.20.7",
+    "pg": "^8.23.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

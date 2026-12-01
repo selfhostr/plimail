@@ -1,10 +1,121 @@
 import { describe, expect, it } from 'vitest';
-import { app } from './app.ts';
+import { DEFAULT_BODY_BYTES, LARGE_BODY_BYTES } from './middleware.ts';
+import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
-describe('GET /api/health', () => {
-  it('answers ok', async () => {
+const XRW = { 'X-Requested-With': 'Plimail' };
+
+// A few raw routes to exercise the chain without any domain.
+function build() {
+  const deps = createTestDeps();
+  const { app } = createTestApp(deps, { routes: [] });
+  app.post('/api/echo', async (c) => c.json({ size: (await c.req.text()).length }));
+  app.post('/api/mail/send', async (c) => c.json({ size: (await c.req.text()).length }));
+  app.get('/api/boom', () => {
+    throw new Error('secret detail');
+  });
+  app.get('/api/auth/me', (c) => c.json({ ok: true }));
+  app.post('/api/auth/unlock', (c) => c.json({ ok: true }));
+  return { app, deps };
+}
+
+describe('request chain', () => {
+  it('answers /api/health', async () => {
+    const { app } = build();
     const res = await app.request('/api/health');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'ok' });
+  });
+
+  it('answers an unknown /api path with a JSON 404', async () => {
+    const { app } = build();
+    const res = await app.request('/api/nope');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+  });
+
+  it('hides unhandled errors behind a JSON 500', async () => {
+    const { app } = build();
+    const res = await app.request('/api/boom');
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Internal server error' });
+  });
+
+  it('sets the security headers, and HSTS only behind an HTTPS proxy', async () => {
+    const { app } = build();
+    const plain = await app.request('/api/health');
+    expect(plain.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(plain.headers.get('x-frame-options')).toBe('DENY');
+    expect(plain.headers.get('referrer-policy')).toBe('same-origin');
+    expect(plain.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
+    expect(plain.headers.get('content-security-policy')).toContain("connect-src 'self' wss: ws:;");
+    expect(plain.headers.get('strict-transport-security')).toBeNull();
+    const tls = await app.request('/api/health', { headers: { 'X-Forwarded-Proto': 'https' } });
+    expect(tls.headers.get('strict-transport-security')).toBe('max-age=63072000');
+    expect(tls.headers.get('content-security-policy')).toContain("connect-src 'self' wss:;");
+  });
+
+  it('allows the frontend origin with credentials', async () => {
+    const { app } = build();
+    const res = await app.request('/api/health', { headers: { Origin: 'http://localhost:5173' } });
+    expect(res.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+    expect(res.headers.get('access-control-allow-credentials')).toBe('true');
+  });
+
+  it('refuses a mutating request without X-Requested-With', async () => {
+    const { app } = build();
+    const res = await app.request('/api/echo', { method: 'POST', body: '{}' });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Missing required X-Requested-With header' });
+    expect((await app.request('/api/echo', { method: 'POST', body: '{}', headers: XRW })).status).toBe(200);
+  });
+
+  it('holds a locked session at 423 except on the lock screen paths', async () => {
+    const { app, deps } = build();
+    deps.users.add('u1');
+    const cookie = await loginCookie(deps, { userId: 'u1', locked: true });
+    const res = await app.request('/api/echo', { method: 'POST', headers: { ...XRW, cookie } });
+    expect(res.status).toBe(423);
+    expect(await res.json()).toEqual({ error: 'Locked', locked: true });
+    expect((await app.request('/api/auth/me?x=1', { headers: { cookie } })).status).toBe(200);
+    expect(
+      (await app.request('/api/auth/unlock', { method: 'POST', headers: { ...XRW, cookie } })).status,
+    ).toBe(200);
+    expect((await app.request('/api/health', { headers: { cookie } })).status).toBe(200);
+  });
+
+  it('limits bodies to 1 MB', async () => {
+    const { app } = build();
+    const ok = await app.request('/api/echo', {
+      method: 'POST',
+      headers: XRW,
+      body: 'x'.repeat(DEFAULT_BODY_BYTES),
+    });
+    expect(ok.status).toBe(200);
+    const res = await app.request('/api/echo', {
+      method: 'POST',
+      headers: XRW,
+      body: 'x'.repeat(DEFAULT_BODY_BYTES + 1),
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      error: 'Request too large. Total attachment size must not exceed 25 MB.',
+    });
+  });
+
+  it('allows 35 MB on send, but only once signed in', async () => {
+    const { app, deps } = build();
+    const body = 'x'.repeat(2 * DEFAULT_BODY_BYTES);
+    const anon = await app.request('/api/mail/send', { method: 'POST', headers: XRW, body });
+    expect(anon.status).toBe(401);
+    expect(await anon.json()).toEqual({ error: 'Not authenticated' });
+    const cookie = await loginCookie(deps, { userId: 'u1' });
+    const res = await app.request('/api/mail/send', { method: 'POST', headers: { ...XRW, cookie }, body });
+    expect(res.status).toBe(200);
+    const tooBig = await app.request('/api/mail/send', {
+      method: 'POST',
+      headers: { ...XRW, cookie, 'content-length': String(LARGE_BODY_BYTES + 1) },
+      body: 'x',
+    });
+    expect(tooBig.status).toBe(413);
   });
 });

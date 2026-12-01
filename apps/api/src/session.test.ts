@@ -1,0 +1,132 @@
+import { createHmac } from 'node:crypto';
+import { Hono } from 'hono';
+import { describe, expect, it } from 'vitest';
+import {
+  MemorySessionStore,
+  SESSION_IDLE_MS,
+  type Session,
+  sessionIdFromCookieHeader,
+  sessionMiddleware,
+  signSessionId,
+  unsignSessionId,
+} from './session.ts';
+
+const SECRET = 'a-session-secret-of-at-least-32-chars!';
+
+describe('cookie value', () => {
+  it('is s:<id>.<base64 HMAC-SHA256 without padding>, as express-session signs it', () => {
+    const mac = createHmac('sha256', SECRET).update('abc').digest('base64').replace(/=+$/, '');
+    expect(signSessionId('abc', SECRET)).toBe(`s:abc.${mac}`);
+    expect(unsignSessionId(`s:abc.${mac}`, SECRET)).toBe('abc');
+  });
+
+  it('refuses a forged, unsigned or foreign-secret value', () => {
+    expect(unsignSessionId('s:abc.forged', SECRET)).toBeNull();
+    expect(unsignSessionId('abc', SECRET)).toBeNull();
+    expect(unsignSessionId(signSessionId('abc', 'another-secret-another-secret-xx'), SECRET)).toBeNull();
+  });
+
+  it('is read URL-encoded from the Cookie header', () => {
+    const header = `a=1; connect.sid=${encodeURIComponent(signSessionId('id.with.dots', SECRET))}; b=2`;
+    expect(sessionIdFromCookieHeader(header, SECRET)).toBe('id.with.dots');
+    expect(sessionIdFromCookieHeader('a=1', SECRET)).toBeNull();
+  });
+});
+
+function build(store = new MemorySessionStore(), now = () => 1_000_000) {
+  const app = new Hono<{ Variables: { session: Session } }>();
+  app.use('*', sessionMiddleware({ store, secret: SECRET, isSecure: () => false, now }));
+  app.get('/read', (c) => c.json(c.get('session').data));
+  app.post('/login', (c) => {
+    const s = c.get('session');
+    s.regenerate();
+    s.data.userId = 'u1';
+    return c.json({ ok: true });
+  });
+  app.post('/logout', (c) => {
+    c.get('session').destroy();
+    return c.json({ ok: true });
+  });
+  return { app, store };
+}
+
+function cookieOf(res: Response): string {
+  const set = res.headers.get('set-cookie') ?? '';
+  return set.split(';')[0] as string;
+}
+
+describe('session middleware', () => {
+  it('sets no cookie for a visitor whose session stays empty', async () => {
+    const { app, store } = build();
+    const res = await app.request('/read');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(store.sessions.size).toBe(0);
+  });
+
+  it('creates the session on first write, with the cookie attributes of the old backend', async () => {
+    const { app, store } = build();
+    const res = await app.request('/login', { method: 'POST' });
+    const set = res.headers.get('set-cookie') ?? '';
+    expect(set).toMatch(/^connect\.sid=s%3A[^;]+; Path=\/; Expires=[^;]+; HttpOnly; SameSite=Lax$/);
+    expect(new Date(/Expires=([^;]+)/.exec(set)?.[1] ?? '').getTime()).toBe(
+      Math.floor((1_000_000 + SESSION_IDLE_MS) / 1000) * 1000,
+    );
+    expect([...store.sessions.values()][0]?.data).toEqual({ userId: 'u1' });
+  });
+
+  it('reads the session back and rolls the cookie and expiry on every request', async () => {
+    let t = 1_000_000;
+    const { app, store } = build(new MemorySessionStore(() => t), () => t);
+    const cookie = cookieOf(await app.request('/login', { method: 'POST' }));
+    t += 60_000;
+    const res = await app.request('/read', { headers: { cookie } });
+    expect(await res.json()).toEqual({ userId: 'u1' });
+    expect(res.headers.get('set-cookie')).toContain('connect.sid=');
+    expect([...store.sessions.values()][0]?.expiresAt.getTime()).toBe(t + SESSION_IDLE_MS);
+  });
+
+  it('regenerates the id at sign-in, dropping the old session', async () => {
+    const { app, store } = build();
+    const first = cookieOf(await app.request('/login', { method: 'POST' }));
+    const second = cookieOf(await app.request('/login', { method: 'POST', headers: { cookie: first } }));
+    expect(second).not.toBe(first);
+    expect(store.sessions.size).toBe(1);
+  });
+
+  it('destroys the session on logout and sends no cookie for it', async () => {
+    const { app, store } = build();
+    const cookie = cookieOf(await app.request('/login', { method: 'POST' }));
+    const res = await app.request('/logout', { method: 'POST', headers: { cookie } });
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(store.sessions.size).toBe(0);
+    expect(await (await app.request('/read', { headers: { cookie } })).json()).toEqual({});
+  });
+
+  it('ignores a cookie whose signature is wrong', async () => {
+    const { app, store } = build();
+    await store.set('known', { userId: 'u1' }, new Date(2_000_000_000_000));
+    const res = await app.request('/read', { headers: { cookie: 'connect.sid=s%3Aknown.bad' } });
+    expect(await res.json()).toEqual({});
+  });
+});
+
+describe('MemorySessionStore', () => {
+  it('forgets expired sessions', async () => {
+    let t = 0;
+    const store = new MemorySessionStore(() => t);
+    await store.set('a', { userId: 'u' }, new Date(100));
+    expect(await store.get('a')).not.toBeNull();
+    t = 100;
+    expect(await store.get('a')).toBeNull();
+  });
+
+  it('ends every session of a user except the kept one', async () => {
+    const store = new MemorySessionStore();
+    const later = new Date(Date.now() + 1000);
+    await store.set('a', { userId: 'u' }, later);
+    await store.set('b', { userId: 'u' }, later);
+    await store.set('c', { userId: 'v' }, later);
+    expect(await store.destroyUser('u', 'b')).toEqual(['a']);
+    expect([...store.sessions.keys()].sort()).toEqual(['b', 'c']);
+  });
+});

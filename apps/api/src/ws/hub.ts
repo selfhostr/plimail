@@ -1,0 +1,209 @@
+// The `/ws` hub (specs/ws.md, INV-22): authenticates the upgrade with the session cookie, pushes
+// per-user events, answers pings, and closes the sockets of a session that ends or locks.
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+import {
+  type EngineEvent,
+  WS_MAX_CLIENT_FRAME_BYTES,
+  WsCloseCode,
+  WsCloseReason,
+  type WsServerEvent,
+} from '@plimail/contract';
+import type { EventBus, Logger } from '@plimail/core';
+import { type WebSocket, WebSocketServer } from 'ws';
+import { type SessionStore, sessionIdFromCookieHeader } from '../session.ts';
+import { engineEventToWs, type FolderCountsCoalescer } from './mapEvent.ts';
+
+export type EventMapper = (
+  userId: string,
+  event: EngineEvent,
+) => WsServerEvent | null | Promise<WsServerEvent | null>;
+
+export type WsHubOptions = {
+  sessions: SessionStore;
+  sessionSecret: string;
+  /** `APP_URL`; browser upgrades from another origin are refused. */
+  appUrl: string | null;
+  production: boolean;
+  log: Logger;
+  /** Turns an engine event into the frame the frontend expects. Default: engineEventToWs. */
+  mapEvent?: EventMapper;
+  /** Called once a socket is authenticated: (re)start the user's accounts. Errors are logged only. */
+  onConnect?: (userId: string) => Promise<void>;
+  /** Delay that coalesces `folder_counts` per user and account (specs/ws.md G3). */
+  folderCountsDelayMs?: number;
+};
+
+type Client = { ws: WebSocket; userId: string; sessionId: string };
+
+export class WsHub {
+  readonly wss: WebSocketServer;
+  private readonly clients = new Set<Client>();
+  private readonly opts: WsHubOptions;
+  private readonly allowedOrigin: string | null;
+  private readonly coalescer: FolderCountsCoalescer;
+  private unsubscribe: (() => void) | null = null;
+
+  constructor(opts: WsHubOptions) {
+    this.opts = opts;
+    this.allowedOrigin = parseOrigin(opts.appUrl);
+    // The client only ever sends a ping, in one frame; anything bigger or fragmented closes the socket.
+    this.wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: WS_MAX_CLIENT_FRAME_BYTES,
+      maxFragments: 1,
+    });
+    this.coalescer = new Map();
+  }
+
+  /** Sockets open for a user (tests, health). */
+  count(userId?: string): number {
+    let n = 0;
+    for (const c of this.clients) if (userId === undefined || c.userId === userId) n++;
+    return n;
+  }
+
+  /** Handles upgrades on `path` of the HTTP server; any other upgrade path is refused. */
+  attach(server: Server, path = '/ws'): void {
+    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const url = new URL(req.url ?? '/', 'http://x');
+      if (url.pathname !== path) {
+        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return;
+      }
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        void this.accept(ws, req);
+      });
+    });
+  }
+
+  /** Relays the bus to the sockets of each event's user. */
+  relay(bus: EventBus): void {
+    this.unsubscribe?.();
+    const map = this.opts.mapEvent ?? ((_u: string, e: EngineEvent) => engineEventToWs(e));
+    const delay = this.opts.folderCountsDelayMs ?? 1000;
+    this.unsubscribe = bus.subscribe((userId, event) => {
+      if (event.type === 'folder_counts') {
+        const key = `${userId}\u0000${event.accountId}`;
+        if (this.coalescer.has(key)) return;
+        const timer = setTimeout(() => {
+          this.coalescer.delete(key);
+          this.send(userId, { type: 'folder_counts', accountId: event.accountId });
+        }, delay);
+        timer.unref?.();
+        this.coalescer.set(key, timer);
+        return;
+      }
+      Promise.resolve()
+        .then(() => map(userId, event))
+        .then((frame) => {
+          if (frame) this.send(userId, frame);
+        })
+        .catch((err: unknown) => this.opts.log.error({ err, type: event.type }, 'ws event mapping failed'));
+    });
+  }
+
+  /** Sends one event to every open socket of the user (every tab, every device). */
+  send(userId: string, event: WsServerEvent): void {
+    const frame = JSON.stringify(event);
+    for (const c of this.clients) {
+      if (c.userId === userId && c.ws.readyState === c.ws.OPEN) c.ws.send(frame);
+    }
+  }
+
+  /** Logout (`Unauthorized`) or lock (`Locked`): the sockets of one session, on the next tick. */
+  closeSession(sessionId: string, reason: 'Unauthorized' | 'Locked'): void {
+    setImmediate(() => {
+      for (const c of this.clients) if (c.sessionId === sessionId) c.ws.close(WsCloseCode.policy, reason);
+    });
+  }
+
+  /** All sessions of a user ended (password change, reset): their sockets, except `exceptSessionId`'s. */
+  closeUser(userId: string, exceptSessionId?: string): void {
+    setImmediate(() => {
+      for (const c of this.clients) {
+        if (c.userId === userId && c.sessionId !== exceptSessionId) {
+          c.ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
+        }
+      }
+    });
+  }
+
+  /** Shutdown (1001) or restart (1012). A client that does not answer in time is cut off. */
+  closeAll(code: number, reason: string, terminateAfterMs = 2000): void {
+    this.unsubscribe?.();
+    for (const t of this.coalescer.values()) clearTimeout(t);
+    this.coalescer.clear();
+    for (const ws of this.wss.clients) ws.close(code, reason);
+    const timer = setTimeout(() => {
+      for (const ws of this.wss.clients) ws.terminate();
+    }, terminateAfterMs);
+    timer.unref?.();
+  }
+
+  private async accept(ws: WebSocket, req: IncomingMessage): Promise<void> {
+    const { log } = this.opts;
+    // Transport errors can come while the session is looked up; never let one crash the process.
+    ws.on('error', (err) => {
+      log.warn({ err: err.message }, 'websocket transport error');
+      ws.terminate();
+    });
+
+    const origin = req.headers.origin;
+    if (origin && !this.originAllowed(origin)) {
+      ws.close(WsCloseCode.policy, WsCloseReason.forbidden);
+      return;
+    }
+
+    const sessionId = sessionIdFromCookieHeader(req.headers.cookie, this.opts.sessionSecret);
+    let data: { userId?: string; locked?: boolean } | null;
+    try {
+      data = sessionId ? ((await this.opts.sessions.get(sessionId))?.data ?? null) : null;
+    } catch (err) {
+      log.error({ err }, 'websocket session lookup failed');
+      if (ws.readyState === ws.OPEN) ws.close(WsCloseCode.internalError, WsCloseReason.sessionUnavailable);
+      return;
+    }
+    if (ws.readyState !== ws.OPEN) return;
+    const userId = data?.userId;
+    if (!sessionId || !userId) {
+      ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
+      return;
+    }
+    if (data?.locked) {
+      ws.close(WsCloseCode.policy, WsCloseReason.locked);
+      return;
+    }
+
+    const client: Client = { ws, userId, sessionId };
+    this.clients.add(client);
+    ws.on('close', () => this.clients.delete(client));
+    ws.send(JSON.stringify({ type: 'connected' }));
+    // Attached only now, so frames sent during the lookup or to a refused socket are never parsed.
+    ws.on('message', (raw, isBinary) => {
+      if (isBinary) return;
+      try {
+        const msg = JSON.parse(raw.toString()) as { type?: unknown } | null;
+        if (msg?.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+      } catch {
+        // anything that is not JSON is ignored
+      }
+    });
+    this.opts.onConnect?.(userId).catch((err: unknown) => log.error({ err }, 'account reconnect failed'));
+  }
+
+  private originAllowed(origin: string): boolean {
+    if (this.allowedOrigin) return origin === this.allowedOrigin;
+    // Without APP_URL only development accepts browser connections.
+    return !this.opts.production;
+  }
+}
+
+function parseOrigin(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}

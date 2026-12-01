@@ -1,0 +1,153 @@
+import { defineRoutes, ErrorBody } from '@plimail/contract';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { RouteModule } from './route.ts';
+import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
+
+const XRW = { 'X-Requested-With': 'Plimail' };
+
+const demoRoutes = defineRoutes([
+  {
+    id: 'demo.get',
+    method: 'GET',
+    path: '/api/demo/items/:id',
+    auth: 'session',
+    params: z.object({ id: z.uuid() }),
+    query: z.object({ tag: z.union([z.string(), z.array(z.string())]).optional() }),
+    responses: {
+      200: z.object({ id: z.string(), tag: z.unknown().optional() }),
+      400: ErrorBody,
+      401: ErrorBody,
+    },
+    spec: 'specs/api/demo.md#demoget',
+  },
+  {
+    id: 'demo.create',
+    method: 'POST',
+    path: '/api/demo/items',
+    auth: 'session',
+    body: z.object({ name: z.string().min(1) }),
+    responses: { 200: z.object({ name: z.string() }), 400: ErrorBody },
+    spec: 'specs/api/demo.md#democreate',
+  },
+  {
+    id: 'demo.public',
+    method: 'GET',
+    path: '/api/demo/public',
+    auth: 'none',
+    responses: { 200: z.object({ ok: z.literal(true) }) },
+    spec: 'specs/api/demo.md#demopublic',
+  },
+  {
+    id: 'demo.admin',
+    method: 'GET',
+    path: '/api/demo/admin',
+    auth: 'session',
+    responses: { 200: z.object({ ok: z.literal(true) }) },
+    spec: 'specs/api/demo.md#demoadmin',
+  },
+  {
+    id: 'demo.wrong',
+    method: 'GET',
+    path: '/api/demo/wrong',
+    auth: 'none',
+    responses: { 200: z.object({ ok: z.literal(true) }) },
+    spec: 'specs/api/demo.md#demowrong',
+  },
+] as const);
+
+const [get, create, pub, admin, wrong] = demoRoutes;
+
+const demo: RouteModule = (api) => {
+  api.route(get, (c, { params, query }) => c.json({ id: params.id, tag: query.tag }));
+  api.route(create, (c, { body }) => c.json({ name: body.name }), {
+    onInvalid: (cc, part) => cc.json({ error: part === 'body' ? 'Name required' : 'Bad' }, 400),
+  });
+  api.route(pub, (c) => c.json({ ok: true as const }));
+  api.route(admin, (c) => c.json({ ok: true as const }), { guard: 'admin' });
+  api.route(wrong, (c) => c.json({ ok: 'nope' }));
+};
+
+const ID = '6f1c1a54-8c7e-4c55-9d43-1b1f0b6a7f10';
+
+async function setup() {
+  const deps = createTestDeps();
+  const { app } = createTestApp(deps, { routes: [demo] });
+  deps.users.add('u1');
+  deps.users.add('boss', true);
+  return { app, deps, cookie: await loginCookie(deps, { userId: 'u1' }) };
+}
+
+describe('api.route', () => {
+  it('validates params and query and hands the parsed values to the handler', async () => {
+    const { app, cookie } = await setup();
+    const res = await app.request(`/api/demo/items/${ID}?tag=a&tag=b`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: ID, tag: ['a', 'b'] });
+    const bad = await app.request('/api/demo/items/not-a-uuid', { headers: { cookie } });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toMatch(/^Invalid params: id: /);
+  });
+
+  it('validates the JSON body, with the route message when it gives one', async () => {
+    const { app, cookie } = await setup();
+    const post = (body: string, type = 'application/json') =>
+      app.request('/api/demo/items', {
+        method: 'POST',
+        headers: { ...XRW, cookie, 'content-type': type },
+        body,
+      });
+    expect(await (await post('{"name":"x"}')).json()).toEqual({ name: 'x' });
+    const missing = await post('{}');
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toEqual({ error: 'Name required' });
+    const notJson = await post('{oops');
+    expect(notJson.status).toBe(400);
+    expect(await notJson.json()).toEqual({ error: 'Invalid JSON body' });
+    // Not JSON at all reads as {}, like express.json().
+    expect(await (await post('name=x', 'text/plain')).json()).toEqual({ error: 'Name required' });
+  });
+
+  it('guards session routes with 401 and lets public ones through', async () => {
+    const { app } = await setup();
+    const res = await app.request(`/api/demo/items/${ID}`);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Not authenticated' });
+    expect((await app.request('/api/demo/public')).status).toBe(200);
+  });
+
+  it('signs out a session whose user was deleted, and records activity otherwise', async () => {
+    const { app, deps } = await setup();
+    const cookie = await loginCookie(deps, { userId: 'ghost' }, 'ghost-session');
+    const res = await app.request(`/api/demo/items/${ID}`, { headers: { cookie } });
+    expect(res.status).toBe(401);
+    expect(deps.sessions.sessions.has('ghost-session')).toBe(false);
+    const ok = await app.request(`/api/demo/items/${ID}`, {
+      headers: { cookie: await loginCookie(deps, { userId: 'u1' }) },
+    });
+    expect(ok.status).toBe(200);
+    expect(deps.users.seen).toContain('u1');
+  });
+
+  it('re-reads admin rights for admin routes', async () => {
+    const { app, deps, cookie } = await setup();
+    const res = await app.request('/api/demo/admin', { headers: { cookie } });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Admin access required' });
+    const boss = await loginCookie(deps, { userId: 'boss', isAdmin: false });
+    expect((await app.request('/api/demo/admin', { headers: { cookie: boss } })).status).toBe(200);
+  });
+
+  it('fails a response that does not match its contract when validation is on', async () => {
+    const { app } = await setup();
+    expect((await app.request('/api/demo/wrong')).status).toBe(500);
+  });
+
+  it('refuses to register the same route twice', () => {
+    const twice: RouteModule = (api) => {
+      api.route(pub, (c) => c.json({ ok: true as const }));
+      api.route(pub, (c) => c.json({ ok: true as const }));
+    };
+    expect(() => createTestApp(createTestDeps(), { routes: [twice] })).toThrow(/registered twice/);
+  });
+});

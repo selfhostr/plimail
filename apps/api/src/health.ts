@@ -1,13 +1,10 @@
 // Health per account (INV-12, specs/invariants.md): the check asserts the sync, not just the process.
-import type { MailEngine } from '@plimail/contract';
-
-type AccountHealth = ReturnType<MailEngine['health']>;
+import type { AccountHealth } from '@plimail/contract';
 
 /** An account unsynced for longer than this is degraded. */
 export const STALE_SYNC_MS = 10 * 60 * 1000;
 
-/** `mode` is what the engine reports once it distinguishes IDLE from poll-only accounts. */
-export type ReportedHealth = AccountHealth & { mode?: 'idle' | 'poll' };
+export type ReportedHealth = AccountHealth;
 
 export type AccountReport = {
   accountId: string;
@@ -41,7 +38,7 @@ export function aggregateHealth(
       accountId,
       connected: h.connected,
       idling: h.idling,
-      mode: h.mode ?? null,
+      mode: h.mode,
       lastSyncAt: h.lastSyncAt,
       lastError: h.lastError,
     };

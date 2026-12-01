@@ -19,7 +19,7 @@ const json = async (r: Response | Promise<Response>): Promise<J> => (await (awai
 const messageIdOf = (raw: Uint8Array) =>
   /^Message-ID:\s*(<[^>]+>)/im.exec(Buffer.from(raw).toString('latin1'))?.[1] ?? null;
 
-/** Gives the fake engine the calls of issue #41 that the send side uses when they exist. */
+/** Makes the fake engine behave like a server on what the send side reads back. */
 function withPlannedCalls(deps: TestDeps) {
   const e = deps.engine;
   const find = (ref: MessageRef) => e.messages(ref.accountId, ref.folder).find((m) => m.uid === ref.uid);
@@ -28,7 +28,7 @@ function withPlannedCalls(deps: TestDeps) {
     // Like a server: the stored copy keeps its own Message-ID.
     append: async (accountId: string, folder: string, raw: Uint8Array, flags: string[]) => {
       const uid = await originalAppend(accountId, folder, raw, flags);
-      const m = find({ accountId, folder, uid, messageId: null });
+      const m = uid === null ? undefined : find({ accountId, folder, uid, messageId: null });
       if (m) m.messageId = messageIdOf(raw);
       return uid;
     },
@@ -90,14 +90,12 @@ async function addAccount(d: TestDeps, userId: string) {
   return a;
 }
 
-/** The engine as MailEngine declares it today, without the #41 calls the fake has. */
-function withoutPlannedCalls(d: TestDeps) {
-  Object.assign(d.engine, {
-    fetchRaw: undefined,
-    fetchHeaders: undefined,
-    fetchPart: undefined,
-    fetchParts: undefined,
-  });
+/** The mail server cannot be read: every read of a message fails. */
+function withFailingReads(d: TestDeps) {
+  const down = async () => {
+    throw new Error('connection lost');
+  };
+  Object.assign(d.engine, { fetchRaw: down, fetchHeaders: down, fetchParts: down });
 }
 
 let deps: TestDeps;
@@ -253,12 +251,12 @@ describe('mailSend.send', () => {
     ).toBe(1);
   });
 
-  it('forwards a whole message from the mail server, or 502 when the engine cannot read it yet', async () => {
+  it('forwards a whole message from the mail server, or 502 when the server cannot be read', async () => {
     const raw = Buffer.from('Message-ID: <fw@x>\r\nSubject: Old news\r\n\r\nbody\r\n');
     const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<fw@x>', raw });
     const row = deps.sendTables.addMessage(accountId, { uid, message_id: '<fw@x>', subject: 'Old news' });
     const body = { accountId, to: ['a@b.c'], forwardedMessages: [row.id] };
-    withoutPlannedCalls(deps);
+    withFailingReads(deps);
     const without = await call('POST', '/api/mail/send', body);
     expect(without.status).toBe(502);
     expect(await without.json()).toEqual({ error: 'Could not fetch the forwarded message' });
@@ -397,8 +395,8 @@ describe('read receipts', () => {
     });
   });
 
-  it('answers 502 while the engine cannot read headers', async () => {
-    withoutPlannedCalls(deps);
+  it('answers 502 when the headers cannot be read', async () => {
+    withFailingReads(deps);
     const row = seed(asking());
     expect((await call('GET', `/api/mail/messages/${row.id}/receipt`)).status).toBe(502);
   });

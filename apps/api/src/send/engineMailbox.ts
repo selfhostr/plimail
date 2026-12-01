@@ -1,33 +1,13 @@
-// The IMAP calls of the send side (`@plimail/smtp` ports), on the MailEngine. The interface is being
-// reworked (issue #41): the calls it does not have yet are used when the engine has them, and degrade
-// as noted otherwise, so this file shrinks to plain forwarding once #41 lands.
-import type { MailEngine, MessageRef } from '@plimail/contract';
+// The IMAP calls of the send side (`@plimail/smtp` ports), on the MailEngine. Plain forwarding, except
+// the header block, which MailEngine does not read on its own (the whole message is the fallback).
+import type { MailEngine, MessageRef, RemoveOutcome } from '@plimail/contract';
 import type { DraftMailbox, GuardedRemoval, MailboxRef } from '@plimail/smtp';
 
-/** The #41 additions, optional until they are in the interface. */
-type Planned = {
-  fetchRaw?(ref: MessageRef): Promise<Uint8Array>;
-  fetchHeaders?(ref: MessageRef): Promise<string>;
-  /** The shape of the fake engine and of apps/api/src/mail/engine.ts (#62). */
-  fetchPart?(
-    ref: MessageRef,
-    partId: string,
-  ): Promise<{ content: Uint8Array; contentType: string | null } | null>;
-  /** The shape proposed in #54. */
-  fetchParts?(
-    ref: MessageRef,
-    partIds: string[],
-  ): Promise<Array<{ contentType?: string | null; data?: Uint8Array; content?: Uint8Array }>>;
-  findUidByMessageId?(accountId: string, folder: string, messageId: string): Promise<number | null>;
-  removeDraft?(accountId: string, folder: string, uid: number): Promise<string>;
-};
+/** Not in MailEngine: used when the engine has it. */
+type Extras = { fetchHeaders?(ref: MessageRef): Promise<string> };
 
-/** A message as the engine names it; `uidValidity` rides along for the #41 MessageRef. */
-export type EngineRef = MessageRef & { uidValidity?: number | null };
-
-export class EngineUnavailable extends Error {
-  override name = 'EngineUnavailable';
-}
+/** A message as the engine names it. */
+export type EngineRef = MessageRef;
 
 /** What the routes need beyond the smtp ports. */
 export interface SendMailbox extends DraftMailbox {
@@ -39,64 +19,41 @@ export interface SendMailbox extends DraftMailbox {
   removeFlag(ref: EngineRef, flag: string): Promise<void>;
 }
 
-const isNamed = (err: unknown, re: RegExp) =>
-  err instanceof Error && (re.test(err.name) || re.test((err as { code?: string }).code ?? ''));
-
-/** Reads what an expunge refused as the smtp port wants it (INV-01). */
-function removal(outcome: unknown): GuardedRemoval {
+/** The engine's outcome as the smtp port wants it (INV-01). An unconfirmed expunge is an error. */
+function removal(outcome: RemoveOutcome | undefined): GuardedRemoval {
   if (outcome === 'removed' || outcome === 'gone') return outcome;
+  if (outcome === 'failed' || outcome === undefined) throw new Error('expunge not confirmed');
   return 'mismatch';
 }
 
 export function engineMailbox(engine: MailEngine): SendMailbox {
-  const e = engine as MailEngine & Planned;
+  const e = engine as MailEngine & Extras;
   return {
-    append: async (accountId, folder, raw, flags) => engine.append(accountId, folder, raw, flags),
-    // Without the search the uid stays unknown: the next sync of the folder writes the row.
-    findUidByMessageId: async (accountId, folder, messageId) =>
-      e.findUidByMessageId ? e.findUidByMessageId(accountId, folder, messageId) : null,
+    append: (accountId, folder, raw, flags) => engine.append(accountId, folder, raw, flags),
+    findUidByMessageId: (accountId, folder, messageId) =>
+      engine.findUidByMessageId(accountId, folder, messageId),
     syncFolder: (accountId, folder) => engine.syncFolder(accountId, folder),
 
     async removeIfMessageId(ref: MailboxRef): Promise<GuardedRemoval> {
-      try {
-        const result: unknown = await engine.remove([ref]);
-        // #41: one outcome per ref. Today: resolves when removed, throws when refused.
-        return Array.isArray(result) ? removal((result[0] as { outcome?: unknown })?.outcome) : 'removed';
-      } catch (err) {
-        if (isNamed(err, /mismatch/i)) return 'mismatch';
-        if (isNamed(err, /notfound|gone/i)) return 'gone';
-        throw err;
-      }
+      const [result] = await engine.remove([ref]);
+      return removal(result?.outcome);
     },
 
+    /** A UID the composer saved itself: the engine expunges it only when it carries `\Draft`. */
     async removeUnchecked(accountId, folder, uid) {
-      if (e.removeDraft) {
-        await e.removeDraft(accountId, folder, uid);
-        return;
-      }
-      await engine.remove([{ accountId, folder, uid, messageId: null }]);
+      await engine.removeDraft(accountId, folder, uid);
     },
 
-    async fetchRaw(ref) {
-      if (!e.fetchRaw) throw new EngineUnavailable('the engine cannot read raw messages yet');
-      return e.fetchRaw(ref);
-    },
+    fetchRaw: (ref) => engine.fetchRaw(ref),
 
     async fetchHeaderBlock(ref) {
       if (e.fetchHeaders) return Buffer.from(`${await e.fetchHeaders(ref)}\r\n\r\n`, 'latin1');
-      if (!e.fetchRaw) throw new EngineUnavailable('the engine cannot read headers yet');
-      return e.fetchRaw(ref);
+      return engine.fetchRaw(ref);
     },
 
     async fetchPart(ref, partId) {
-      if (e.fetchPart) {
-        const part = await e.fetchPart(ref, partId);
-        return part ? { data: part.content, contentType: part.contentType ?? '' } : null;
-      }
-      if (!e.fetchParts) throw new EngineUnavailable('the engine cannot read message parts yet');
-      const [part] = await e.fetchParts(ref, [partId]);
-      const data = part?.data ?? part?.content;
-      return part && data ? { data, contentType: part.contentType ?? '' } : null;
+      const [part] = await engine.fetchParts(ref, [partId]);
+      return part ? { data: part.data, contentType: part.contentType } : null;
     },
 
     addFlag: (ref, flag) => engine.setFlags([ref], [flag], 'add'),

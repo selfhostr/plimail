@@ -34,6 +34,7 @@ import {
   recordCheckpoint,
   recordUnfetchable,
   repairReadState,
+  stampFirstSync,
   upsertMessages,
   writtenOffUids,
 } from './store.ts';
@@ -55,6 +56,8 @@ const ENVELOPE_QUERY: FetchQueryObject = { uid: true, flags: true, envelope: tru
 const MEMBERSHIP_ATTEMPTS = 2;
 /** `backfill_progress` every this many batches (rule 52). */
 const PROGRESS_EVERY = 10;
+/** A first INBOX sync treats the unread among this many newest messages as new, as a connect did before. */
+const FIRST_SYNC_ANNOUNCED = 20;
 
 class Incomplete extends Error {}
 
@@ -253,6 +256,7 @@ async function fetchRound(
       state.ladder.succeeded();
       state.queue.splice(0, batch.length);
       state.batchesDone++;
+      if (state.batchesDone === 1) await stampFirstSync(deps.db, accountId);
       if (state.totalBatches > 1 && state.batchesDone % PROGRESS_EVERY === 0) {
         const synced = state.progressBase + state.inserted.length;
         deps.emit(accountId, ws.backfillProgress(accountId, synced, state.progressTotal));
@@ -505,6 +509,21 @@ async function repairReadStateIfNeeded(
   );
 }
 
+/**
+ * A first sync fills the cache, so most of it is not news; but the unread among the newest messages
+ * of a new account's INBOX are, as they were when the old engine's connect synced the newest 20.
+ * A resumed or reset first sync adds nothing: its newest rows were cached before.
+ */
+function firstInboxNews(path: string, p: Planned, st: FetchState): FetchState['inserted'] {
+  if (path !== 'INBOX' || p.plan.mode !== 'initial' || p.plan.resetCache || p.cached.messages.size > 0)
+    return [];
+  return [...st.inserted]
+    .sort((a, b) => b.row.uid - a.row.uid)
+    .slice(0, FIRST_SYNC_ANNOUNCED)
+    .filter((m) => !m.row.isRead)
+    .reverse();
+}
+
 async function announce(
   deps: SyncDeps,
   accountId: string,
@@ -540,13 +559,14 @@ async function announce(
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));
-  if (path === 'INBOX' && fresh.length > 0) {
+  const writers = fresh.length > 0 ? fresh : firstInboxNews(path, p, st);
+  if (path === 'INBOX' && writers.length > 0) {
     // Remembering who wrote is a convenience: it must never fail the sync.
     try {
       await collectAutoContacts(
         deps.db,
         accountId,
-        fresh.map((m) => m.row),
+        writers.map((m) => m.row),
       );
     } catch (err) {
       deps.log.warn({ accountId, err }, 'sync: auto-contacts not collected');

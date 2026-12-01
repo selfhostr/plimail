@@ -90,6 +90,7 @@ export type ConnLike = Pick<
   | 'health'
   | 'on'
   | 'forgetAccountError'
+  | 'connectRunning'
   | 'probeState'
   | 'recycleStale'
 >;
@@ -271,6 +272,11 @@ export class ImapMailEngine implements MailEngine {
 
   /** Clears the connection backoff and the shown error, then connects again (the account settings' "reconnect"). */
   async reconnect(accountId: string): Promise<void> {
+    // A connect under way is joined, as the old engine did: restarting it would throw its first sync away.
+    if (this.conn.connectRunning(accountId)) {
+      this.conn.forgetAccountError(accountId);
+      return;
+    }
     await this.conn.stop(accountId);
     this.conn.forgetAccountError(accountId);
     await this.start(accountId);

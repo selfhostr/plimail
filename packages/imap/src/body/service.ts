@@ -1,0 +1,199 @@
+import { PassThrough, type Readable } from 'node:stream';
+import type { Database, Logger } from '@plimail/core';
+import {
+  type BodyGuard,
+  getStoredBody,
+  keepBodySettled,
+  needsCidRefetch,
+  needsImageRefetch,
+  type StoredAttachment,
+  type StoredBody,
+  sanitizeEmail,
+  storeBody,
+  withoutCidMarker,
+} from '@plimail/mime';
+import type { WithClient } from '../status/index.ts';
+import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
+import { snippetFromBody } from './snippet.ts';
+import type { AttachmentEntry } from './structure.ts';
+
+/** The route's deadline for one body fetch. */
+export const BODY_FETCH_TIMEOUT_MS = 40_000;
+
+export interface BodyRef {
+  /** Row id in `messages`. */
+  id: string;
+  accountId: string;
+  folder: string;
+  uid: number | string;
+}
+
+export interface BodyServiceDeps {
+  db: Database;
+  /** Pooled client for the account. */
+  withClient: WithClient;
+  /** A client from a brand-new login, for the one retry. Defaults to `withClient`. */
+  withFreshClient?: WithClient;
+  log: Pick<Logger, 'warn'>;
+}
+
+const TRANSIENT = /^(command failed|command canceled)$|ECONNRESET|socket hang up|ETIMEDOUT|timed out|EPIPE/i;
+
+/** The failures worth one more try over a fresh login. */
+export function isTransientImapError(err: unknown): boolean {
+  const e = err as { message?: string; code?: string } | null;
+  return TRANSIENT.test(e?.message ?? '') || TRANSIENT.test(e?.code ?? '');
+}
+
+const isCommandFailed = (err: unknown): boolean => /^command failed$/i.test((err as Error)?.message ?? '');
+
+export interface AttachmentStream {
+  stream: Readable;
+  contentType: string;
+  filename: string;
+  /** Bytes, 0 when the server did not say. */
+  size: number;
+}
+
+export function createBodyService(deps: BodyServiceDeps) {
+  const { db, withClient, log } = deps;
+  const withFresh = deps.withFreshClient ?? withClient;
+  let lastUserActivity = 0;
+
+  const download = (ref: BodyRef, using: WithClient): Promise<ServerBody | null> =>
+    using(ref.accountId, async (client) => {
+      const lock = await client.getMailboxLock(ref.folder);
+      try {
+        return await downloadBody(client, ref.uid);
+      } finally {
+        lock.release();
+      }
+    });
+
+  /** One attempt, then at most one more over a fresh login when the failure looks like a dropped connection. */
+  async function downloadWithRetry(ref: BodyRef): Promise<ServerBody | null> {
+    try {
+      return await download(ref, withClient);
+    } catch (err) {
+      if (!isTransientImapError(err)) throw err;
+      log.warn(
+        { accountId: ref.accountId, uid: ref.uid, err },
+        'body fetch failed, retrying on a fresh login',
+      );
+      try {
+        return await download(ref, withFresh);
+      } catch (retryErr) {
+        // The message may simply be gone: nothing to show, and nothing to store over a good body.
+        if (isCommandFailed(retryErr)) return EMPTY_BODY;
+        throw retryErr;
+      }
+    }
+  }
+
+  function present(stored: StoredBody): StoredBody {
+    return { ...stored, html: withoutCidMarker(stored.html) };
+  }
+
+  /**
+   * The body of one message: the stored one when it is there and settled, else downloaded, sanitized once,
+   * stored and returned. `background` fetches (prefetch) do not count as user activity.
+   */
+  async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<StoredBody> {
+    if (!opts.background) lastUserActivity = Date.now();
+    const stored = await getStoredBody(db, ref.id);
+    const hasBody =
+      !!stored && (stored.html !== null || stored.text !== null || stored.attachments.length > 0);
+    if (
+      stored &&
+      hasBody &&
+      !needsCidRefetch(stored.html) &&
+      !needsImageRefetch(stored.html, stored.attachments)
+    ) {
+      return present(stored);
+    }
+
+    const fetched = await downloadWithRetry(ref);
+    const guard: BodyGuard | undefined = stored
+      ? { html: stored.html, text: stored.text, uid: ref.uid, folder: ref.folder }
+      : undefined;
+
+    if (!fetched || (!fetched.html && !fetched.text && fetched.attachments.length === 0)) {
+      // Gone, or an empty answer: a good cached body stays, and a stale HTML one stops being refetched.
+      if (stored?.html && guard) {
+        const kept = await keepBodySettled(db, ref.id, guard);
+        if (kept !== null) return present({ ...stored, html: kept });
+      }
+      return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null };
+    }
+
+    const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => log.warn(m) }) : null;
+    const snippet = snippetFromBody(fetched.text, fetched.html);
+    const attachments: StoredAttachment[] = fetched.attachments.map((a) => ({ ...a }));
+    const written = await storeBody(
+      db,
+      ref.id,
+      { html, text: fetched.text, attachments, snippet, cidsComplete: fetched.cidsComplete },
+      guard ? { over: guard } : {},
+    );
+    if (!written) log.warn({ id: ref.id }, 'body not stored: the row changed during the fetch');
+    return { html, text: fetched.text, attachments, snippet: snippet || stored?.snippet || null };
+  }
+
+  /**
+   * One attachment as a stream, by its IMAP part id, decoded. The connection is held until the stream ends
+   * or is destroyed. `meta` comes from the stored attachment list when given.
+   */
+  async function streamAttachment(
+    ref: BodyRef,
+    part: string,
+    known?: AttachmentEntry,
+  ): Promise<AttachmentStream> {
+    const out = new PassThrough();
+    return new Promise<AttachmentStream>((resolve, reject) => {
+      let started = false;
+      withClient(ref.accountId, async (client) => {
+        const lock = await client.getMailboxLock(ref.folder);
+        try {
+          const { meta, content } = await client.download(String(ref.uid), part, { uid: true });
+          if (!content) throw new Error('Attachment not found');
+          started = true;
+          resolve({
+            stream: out,
+            contentType: known?.type || meta?.contentType || 'application/octet-stream',
+            filename: known?.filename || meta?.filename || '',
+            size: known?.size || meta?.expectedSize || 0,
+          });
+          await new Promise<void>((done) => {
+            content.on('error', (e) => {
+              out.destroy(e);
+              done();
+            });
+            out.on('close', () => {
+              content.destroy();
+              done();
+            });
+            content.on('end', done);
+            content.pipe(out);
+          });
+        } finally {
+          lock.release();
+        }
+      }).catch((err) => {
+        if (started) out.destroy(err as Error);
+        else reject(err as Error);
+      });
+    });
+  }
+
+  return {
+    fetchBody,
+    streamAttachment,
+    /** The user did something: background prefetching waits until they are quiet again. */
+    noteUserActivity: () => {
+      lastUserActivity = Date.now();
+    },
+    lastUserActivity: () => lastUserActivity,
+  };
+}
+
+export type BodyService = ReturnType<typeof createBodyService>;

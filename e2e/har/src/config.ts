@@ -1,5 +1,14 @@
 /** Everything the journey needs from the environment. Defaults match `pnpm lab:up` and the legacy stack. */
-const caldavUser = process.env.LAB_CALDAV_USER ?? process.env.LAB_USER ?? 'u3';
+
+/**
+ * Lab mailboxes of the journey (lab #81): `u6` records the old backend (`legacy.har.json`), `u7` is the
+ * replay's against the new one (`pnpm diff:g2`), so the two never share a mailbox. Nothing else uses them.
+ */
+export const LEGACY_LAB_USER = 'u6';
+export const NEW_LAB_USER = 'u7';
+
+const labUser = process.env.LAB_USER ?? LEGACY_LAB_USER;
+const caldavUser = process.env.LAB_CALDAV_USER ?? labUser;
 
 export const config = {
   /** The Plimail instance under test. Replay against the new backend by changing only this. */
@@ -11,13 +20,15 @@ export const config = {
   imapSeed: {
     host: process.env.LAB_IMAP_HOST ?? '127.0.0.1',
     port: Number(process.env.LAB_IMAP_PORT ?? 1143),
-    user: process.env.LAB_USER ?? 'u3',
+    user: labUser,
     password: process.env.LAB_PASSWORD ?? 'test',
   },
+  /** Empty the mailbox's folders before seeding (`LAB_RESET=0` keeps them). */
+  resetMailbox: process.env.LAB_RESET !== '0',
   mailpitURL: (process.env.LAB_MAILPIT_URL ?? 'http://localhost:8025').replace(/\/$/, ''),
   /** Servers as seen from the Plimail backend (usually the lab compose service names). */
   mail: {
-    address: process.env.LAB_ADDRESS ?? `${process.env.LAB_USER ?? 'u3'}@lab.test`,
+    address: process.env.LAB_ADDRESS ?? `${labUser}@lab.test`,
     imapHost: process.env.LAB_BACKEND_IMAP_HOST ?? 'host.docker.internal',
     imapPort: process.env.LAB_BACKEND_IMAP_PORT ?? '1143',
     smtpHost: process.env.LAB_BACKEND_SMTP_HOST ?? 'host.docker.internal',

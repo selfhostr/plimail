@@ -10,11 +10,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { explained } from '../explained.ts';
 import { parseAliases } from './compare.ts';
-import { diffRecordings, readRecording } from './har.ts';
+import { defaultAliases, diffRecordings, readRecording, recordedLabUser } from './har.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const har = join(root, 'e2e/har');
 type Step = 'replay' | 'har' | 'contract';
+/** The replay's lab mailbox (lab #81): `legacy.har.json` is recorded on another one (u6, or u3 before). */
+const NEW_LAB_USER = 'u7';
 type Result = { step: Step; ok: boolean; summary: string };
 
 function run(args: string[], env: Record<string, string>): number {
@@ -38,6 +40,7 @@ function main(): number {
   const sections: string[] = [];
   const legacyHar = join(har, 'recordings/legacy.har.json');
   const newHar = join(har, 'recordings/new.har.json');
+  const labUser = e.LAB_USER || NEW_LAB_USER;
 
   if (steps.includes('replay')) {
     const raw = join(har, e.HAR_RAW_DIR || 'recordings/raw', 'journey.har');
@@ -45,6 +48,7 @@ function main(): number {
     rmSync(newHar, { force: true });
     const code = run(['--filter', '@plimail/e2e-har', 'exec', 'playwright', 'test'], {
       BASE_URL: newUrl ?? '',
+      LAB_USER: labUser,
     });
     let summary = code === 0 ? 'journey green' : `journey failed (exit ${code})`;
     if (existsSync(raw)) {
@@ -58,9 +62,9 @@ function main(): number {
     if (!existsSync(newHar)) {
       results.push({ step: 'har', ok: false, summary: `no ${newHar}: run the replay first` });
     } else {
-      const labUser = e.LAB_USER;
-      const aliases = parseAliases(e.G2_ALIASES ?? (labUser && labUser !== 'u3' ? `${labUser}=u3` : ''));
-      const result = diffRecordings(readRecording(legacyHar), readRecording(newHar), {
+      const legacy = readRecording(legacyHar);
+      const aliases = parseAliases(e.G2_ALIASES ?? defaultAliases(labUser, recordedLabUser(legacy)));
+      const result = diffRecordings(legacy, readRecording(newHar), {
         rules: explained,
         aliases,
         labels: {

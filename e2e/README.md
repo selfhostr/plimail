@@ -175,9 +175,12 @@ recorded up to that point.
 
 - **Fresh backend needed.** The journey registers its own user (the first one, so the admin) and opens
   the lab to it; on a backend that already has a user it stops at the first step.
-- **The lab mailbox** is `u3` by default (`LAB_USER`): `u1` and `u2` belong to `lab:seed` and the lab's
-  tests, `u4` and `u5` to the contract tests. The journey appends its four messages to its INBOX and
-  replies to boss@lab.test through Mailpit, so use a lab you can throw away.
+- **The lab mailbox** (`LAB_USER`, lab #81) is `u6` when recording the old backend and `u7` for the
+  replay of `pnpm diff:g2`: `u1` to `u3` belong to `lab:seed` and the engine's tests, `u4` and `u5` to
+  the contract tests. The journey first empties the folders it uses (INBOX, Archive, Sent, Drafts, Trash,
+  Junk; `LAB_RESET=0` keeps them), so both backends start from the same mailbox; UIDs still go on from
+  the mailbox's history. It then appends its four messages to INBOX and replies to boss@lab.test through
+  Mailpit, so use a lab you can throw away. `legacy.har.json` was recorded on `u3`.
 - **TOTP quirks of the old backend**, handled by the journey: a code is refused if the same one was
   accepted already (it waits for the next 30 s step between enabling 2FA and signing in), and the
   pending sign-in must be saved before the code is sent (it pauses 1.5 s).
@@ -207,10 +210,17 @@ explained.
 ```bash
 pnpm lab:up
 COMPOSE_PROJECT_NAME=g2 LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
-# two new backends on fresh databases at the current schema: the journey registers its own first user,
-# the contract run registers contract-admin, and each needs to be the first one
+# two new backends on fresh databases: the journey registers its own first user, the contract run
+# registers contract-admin, and each needs to be the first one. Take the database a fresh old backend
+# leaves (below): `packages/core/test/schema.sql` alone lacks the settings rows the old migrations insert
+# (`registration_open` and co), so the frontend shows no Register button and admin settings lose keys.
+docker compose -p g2 -f e2e/legacy/docker-compose.yml exec -T postgres \
+  pg_dump -U mailflow -d mailflow --no-owner --no-privileges > /tmp/g2-fresh.sql   # before anyone registers
 NEW_BASE_URL=http://localhost:13101 NEW_CONTRACT_BASE_URL=http://localhost:13102 \
-  LAB_USER=u5 G2_ALIASES=u5=u3 CONTRACT_NEW_MAIL_HOST=127.0.0.1 pnpm diff:g2
+  LAB_BACKEND_IMAP_HOST=127.0.0.1 LAB_BACKEND_SMTP_HOST=127.0.0.1 \
+  LAB_CALDAV_URL=http://localhost:15232/u7/lab/ LAB_CALDAV_HOST_URL=http://localhost:15232/u7/lab/ \
+  G2_ALIASES=u7=u3,127.0.0.1=host.docker.internal,localhost:15232=radicale:5232 \
+  CONTRACT_NEW_SEED=1 CONTRACT_NEW_MAIL_HOST=127.0.0.1 CONTRACT_NEW_CALDAV_URL=http://localhost:15232/ pnpm diff:g2
 ```
 
 How two answers are compared (`diff/src`):
@@ -228,8 +238,10 @@ How two answers are compared (`diff/src`):
   only one side received is a missing or extra call; for the others, the keys and JSON types seen over
   all frames of that type. Counts and values are not compared (they follow timing).
 - **Aliases** rewrite whole words of the new side that differ on purpose: the lab mailbox of the
-  replay (`G2_ALIASES=u5=u3`, set by default from `LAB_USER`), a host seen from Docker or from the host.
-  The contract differential aliases its run ids and `CONTRACT_NEW_MAIL_HOST` / `CONTRACT_NEW_CALDAV_URL`.
+  replay (by default `<LAB_USER>=<the recording's mailbox>`, read from `legacy.har.json`), a host seen
+  from Docker or from the host. They apply to strings only. The contract differential aliases both run
+  ids on both sides (the two runs share u5 and Radicale) and `CONTRACT_NEW_MAIL_HOST` /
+  `CONTRACT_NEW_CALDAV_URL`.
 
 **Explained differences** (`diff/explained.ts`): one commented rule per known and wanted difference
 (V1.1-empty routes, `category`/`pgp` null in V1, a 400 where the old backend answered 500...), matched
@@ -243,7 +255,8 @@ rules that matched nothing (remove them once the gate is green).
 | `NEW_CONTRACT_BASE_URL` | `NEW_BASE_URL`           | new backend for the contract differential                        |
 | `LEGACY_BASE_URL`       | `http://localhost:13000` | old backend for the contract differential                        |
 | `G2_STEPS`              | `replay,har,contract`    | a subset, e.g. `har` to compare an existing `new.har.json` again |
-| `G2_ALIASES`            | `<LAB_USER>=u3`          | `from=to,...`, rewritten in the new recording before comparing   |
+| `LAB_USER`              | `u7`                     | lab mailbox of the replay                                        |
+| `G2_ALIASES`            | `<LAB_USER>=<recorded>`  | `from=to,...`, rewritten in the new recording before comparing   |
 | `G2_OUT`                | `e2e/diff/out`           | reports                                                          |
 
 The journey's `LAB_*` settings and the contract run's `CONTRACT_*` settings apply. For the contract

@@ -133,7 +133,8 @@ const FLAG_COLUMN = { seen: 'is_read', flagged: 'is_starred' } as const;
 /**
  * Sets read or star on the user's live messages among `ids`. The database first (with the change
  * stamp the flag sync honours), counts and `message_flags`, then the IMAP STORE in the background.
- * Returns the ids whose value changed.
+ * Returns the ids whose value changed. `withAccountId`: the event names the message's account, as the
+ * single-message routes do (specs/api/mail-actions.md); the bulk routes leave it out.
  */
 export async function setFlags(
   ctx: MailContext,
@@ -141,7 +142,7 @@ export async function setFlags(
   ids: string[],
   flag: FlagName,
   value: boolean,
-  opts: { eventAccountId?: string | null } = {},
+  opts: { withAccountId?: boolean } = {},
 ): Promise<{ found: OwnedMessage[]; changed: OwnedMessage[] }> {
   const found = (await ownedMessages(ctx.db, userId, ids)).filter((r) => !r.is_deleted);
   const col = FLAG_COLUMN[flag];
@@ -164,7 +165,7 @@ export async function setFlags(
   }
   if (changed.length > 0) {
     const changes = changed.map((r) => ({ id: r.id, [col]: value }));
-    const accountId = opts.eventAccountId;
+    const accountId = opts.withAccountId ? changed[0]?.account_id : undefined;
     ctx.notify(userId, {
       type: 'message_flags',
       ...(accountId ? { accountId } : {}),

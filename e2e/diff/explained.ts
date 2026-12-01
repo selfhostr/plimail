@@ -97,6 +97,69 @@ export const explained: readonly Rule[] = [
       'the new health check also lists each account (connected, IDLE running, mode): AGENTS.md asks that IDLE be asserted; extra keys do not bother the frontend',
   },
   {
+    route: 'mail.categoryCounts*',
+    path: ['response.counts.*', 'response.totals.*'],
+    kind: 'missing-key',
+    reason:
+      'V1.1-empty: no categories in V1, the category tabs get `{ counts: {}, totals: {} }` (specs/api/mail-read.md)',
+  },
+  {
+    route: 'rules.test*',
+    reason:
+      'a new route (the dry run of an inbox rule, #93): the old backend has none and answers its HTML 404 page',
+  },
+
+  {
+    route: 'mail.listFolders*',
+    path: [
+      'response[].uid_validity',
+      'response[].highest_modseq',
+      'response[].updated_at',
+      'response[].server_*',
+      'response[].status_*',
+    ],
+    kind: ['missing-key', 'null-vs-absent'],
+    reason:
+      "the folder row's other columns: the frontend does not read them and the new backend leaves them out (specs/api/mail-read.md#maillistfolders); `server_counts_at` and `status_attempt_revision` are still compared",
+  },
+
+  // ---- What the engine stores ------------------------------------------------------------------
+  {
+    route: '*',
+    path: ['response.reply_to', 'response.messages[].reply_to'],
+    kind: 'length',
+    new: 0,
+    reason:
+      'no Reply-To header: the old backend copied IMAP ENVELOPE, where the server repeats From; the new engine stores []. The frontend replies to From when reply_to is empty (composeFromMessage.js), so the recipients are the same',
+  },
+  {
+    route: ['mailSend.send', 'mailSend.send *'],
+    path: 'request.to[]',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && /^[^<>\s]+@[^<>\s]+$/.test(v),
+    new: (v) => typeof v === 'string' && /^.+ <[^<>\s]+@[^<>\s]+>$/.test(v),
+    reason:
+      'follows from `reply_to: []` (above): the frontend replies to From, with its display name, where the old backend handed it the bare Reply-To address of ENVELOPE; same recipient',
+  },
+  {
+    route: '*',
+    path: ['response.messages[].snippet', 'response.snippet'],
+    legacy: (v) => v === null || v === '',
+    new: (v) => v === null || (typeof v === 'string' && v !== ''),
+    reason:
+      'the new engine prefetches the bodies of recent INBOX mail after a sync and fills their snippet, the others stay null; the old backend listed "" until a body was opened (the frontend shows nothing for null or "")',
+  },
+  {
+    route: 'mail.getBody*',
+    path: 'response.text',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('\r\n'),
+    new: (v) => typeof v === 'string' && !v.includes('\r'),
+    reason:
+      'line ends: the new engine decodes text/plain with LF, the old backend kept the CRLF of the wire; the frontend renders both the same, and the render differential ignores them too',
+  },
+
+  {
     route: 'passkeys.registrationOptions*',
     path: 'response.options.user.id',
     kind: 'value',
@@ -111,6 +174,70 @@ export const explained: readonly Rule[] = [
   },
 
   // ---- Test environment -------------------------------------------------------------------------
+  {
+    route: '*',
+    path: ['response.uid', 'response.newUid', 'response.**.uid'],
+    kind: 'value',
+    reason:
+      "UIDs are the IMAP server's: they follow the history of the lab mailbox (the journey empties its mailbox but cannot reset UIDNEXT, and the contract runs share u5 with every earlier run)",
+  },
+  {
+    route: 'calendar.*',
+    path: ['response.name', 'response[].name', 'response[].accountName'],
+    kind: 'value',
+    legacy: 'radicale',
+    new: 'localhost',
+    reason:
+      "a CalDAV account is named after its server's host: the old backend reaches Radicale in Docker as `radicale`, the new one runs on the host and reaches it as `localhost`",
+  },
+  {
+    route: 'calendar.addAccountFromMail*',
+    path: 'response.error',
+    kind: 'value',
+    legacy: (v) =>
+      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
+    new: (v) =>
+      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
+    reason:
+      'the same refusal; the message ends with the address tried, which is the Docker gateway for the old backend and the host for the new one',
+  },
+  {
+    route: ['mailSend.send', 'mailSend.send *'],
+    path: 'response.remainingMs',
+    kind: 'value',
+    legacy: (v) => typeof v === 'number' && v > 9000 && v <= 10000,
+    new: (v) => typeof v === 'number' && v > 9000 && v <= 10000,
+    reason: 'the undo window left when the answer was written: a millisecond more or less',
+  },
+  {
+    route: ['mailSend.send', 'mailSend.send *'],
+    path: 'request.quotedBody',
+    kind: 'value',
+    reason:
+      "the frontend quotes the message's date, which is when the run appended it: the old recording and the replay ran at different times",
+  },
+  {
+    route: 'mail.getHeaders*',
+    path: 'response.headers',
+    kind: 'value',
+    reason:
+      'each side reads its own copy of the seeded message, appended a few seconds apart: their Date headers differ',
+  },
+  {
+    route: ['mail.listMessages*', 'mail.getThread*', 'search.messages*'],
+    source: 'contract',
+    path: ['response.messages', 'response.messages[].*', 'response.total'],
+    kind: ['value', 'type', 'length'],
+    reason:
+      'the contract runs share u5 with each other and with every earlier run, and all seeded messages carry the same Date: the two lists hold other messages in another order. The fields are compared message by message by the HAR journey (its own mailbox) and the render differential (paired by Message-ID)',
+  },
+  {
+    route: 'rules.setSenderCategory*',
+    path: 'response.updated',
+    kind: 'value',
+    reason:
+      'how many messages of that sender each backend has listed in the shared mailbox u5 at that moment',
+  },
   {
     route: 'admin.getAuthEvents*',
     path: 'response.events[].ip',
@@ -199,13 +326,5 @@ export const renderExplained: readonly Rule[] = [
     new: 'cid:vector@render.test',
     reason:
       'specs/api/mail-read.md#mailgetbody: non-raster inline parts (SVG included) are not embedded in the new backend and keep their cid: reference',
-  },
-  {
-    route: '*',
-    path: 'response.reply_to',
-    kind: 'length',
-    new: 0,
-    reason:
-      'no Reply-To header: the old backend copied IMAP ENVELOPE, where the server repeats From; the new engine stores []. The frontend replies to From when reply_to is empty (composeFromMessage.js), so the recipients are the same',
   },
 ];

@@ -231,7 +231,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/:id',
     auth: 'session',
     params: AccountIdParams,
-    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountsdelete`,
   },
   {
@@ -241,7 +241,12 @@ export const accountsRoutes = defineRoutes([
     auth: 'session',
     params: AccountIdParams,
     query: ReconnectQuery,
-    responses: { 200: z.union([ReconnectReport, ReconnectAccepted]), 401: ErrorBody, 404: ErrorBody },
+    responses: {
+      200: z.union([ReconnectReport, ReconnectAccepted]),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+    },
     spec: `${SPEC}#accountsreconnect`,
   },
   {
@@ -250,7 +255,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/:id/aliases',
     auth: 'session',
     params: AccountIdParams,
-    responses: { 200: z.array(AccountAlias), 401: ErrorBody, 404: ErrorBody },
+    responses: { 200: z.array(AccountAlias), 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#accountslistaliases`,
   },
   {
@@ -285,7 +290,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/:id/aliases/:aliasId',
     auth: 'session',
     params: AccountAliasParams,
-    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#accountsdeletealias`,
   },
   {
@@ -294,7 +299,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/:id/reindex',
     auth: 'session',
     params: AccountIdParams,
-    responses: { 200: ReindexResult, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    responses: { 200: ReindexResult, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountsreindex`,
   },
 ]);

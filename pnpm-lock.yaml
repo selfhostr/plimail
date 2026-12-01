@@ -224,6 +224,9 @@ importers:
       '@plimail/smtp':
         specifier: workspace:*
         version: link:../../packages/smtp
+      fast-xml-parser:
+        specifier: ^5.12.1
+        version: 5.12.1
       hono:
         specifier: ^4.13.23
         version: 4.13.23

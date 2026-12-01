@@ -17,6 +17,7 @@
     "@plimail/imap": "workspace:*",
     "@plimail/mime": "workspace:*",
     "@plimail/smtp": "workspace:*",
+    "fast-xml-parser": "^5.12.1",
     "hono": "^4.13.23",
     "kysely": "^0.29.9",
     "ws": "^8.23.1",

@@ -1,5 +1,5 @@
 // Engine events carry an account, the bus wants a user: this joins the two.
-import type { EngineEvent, MailEngine } from '@plimail/contract';
+import { ENGINE_EVENT_TYPES, type EngineEvent, type MailEngine } from '@plimail/contract';
 
 /**
  * Publishes engine events on the bus for the account's owner. Events of an account with no known
@@ -11,15 +11,7 @@ export function bridgeEngineToBus(
   ownerOf: (accountId: string) => string | undefined,
   onOrphan: (event: EngineEvent) => void = () => {},
 ): () => void {
-  const types: EngineEvent['type'][] = [
-    'sync_complete',
-    'flags_synced',
-    'folders_synced',
-    'new_messages',
-    'folder_counts',
-    'account_error',
-  ];
-  const offs = types.map((t) =>
+  const offs = ENGINE_EVENT_TYPES.map((t) =>
     engine.on(t, (event) => {
       const owner = ownerOf(event.accountId);
       if (owner) publish(owner, event);

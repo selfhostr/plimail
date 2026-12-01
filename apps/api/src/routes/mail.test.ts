@@ -21,10 +21,26 @@ describe('mail routes without data', () => {
   it('answers 401 on every route without a session', async () => {
     const { app } = await setup();
     for (const r of [...mailReadRoutes, ...mailActionsRoutes]) {
-      if (r.id === 'mail.getImage') continue;
       const res = await app.request(concrete(r.path), { method: r.method, headers: XRW });
       expect([r.id, res.status]).toEqual([r.id, 401]);
     }
+  });
+
+  it("image proxy: 400 without a body for a bad id or reference, 404 for a message that is not the user's", async () => {
+    const { app, cookie } = await setup();
+    const get = (path: string) => app.request(path, { headers: { cookie } });
+    for (const path of [
+      `/api/mail/messages/${ID}/image`,
+      `/api/mail/messages/${ID}/image?u=`,
+      `/api/mail/messages/${ID}/image?u=${'a'.repeat(8193)}`,
+      '/api/mail/messages/not-a-uuid/image?u=https%3A%2F%2Fx.example%2Fa.png',
+    ]) {
+      const res = await get(path);
+      expect([path.slice(0, 60), res.status, await res.text()]).toEqual([path.slice(0, 60), 400, '']);
+    }
+    const res = await get(`/api/mail/messages/${ID}/image?u=https%3A%2F%2Fx.example%2Fa.png`);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe('');
   });
 
   it('answers a user with no account with empty lists and counts', async () => {

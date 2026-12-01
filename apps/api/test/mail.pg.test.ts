@@ -6,6 +6,7 @@ import type { WsServerEvent } from '@plimail/contract';
 import { createDb, createLogger } from '@plimail/core';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { MailRuntime } from '../src/mail/context.ts';
+import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
 
@@ -19,6 +20,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, createLogger({ logLevel: 'silent' }));
   let deps: TestDeps;
   let runtime: MailRuntime;
+  let net: FakeNet;
   let app: ReturnType<typeof createTestApp>['app'];
   let cookie = '';
   let userId = '';
@@ -110,7 +112,8 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
     deps = createTestDeps();
     deps.db = db;
     runtime = new MailRuntime();
-    ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime)] }));
+    net = fakeOutbound();
+    ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
     const [u] = await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [
       `mail-test-${Date.now()}-${++n}`,
     ]);
@@ -814,6 +817,196 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ).toEqual({ ok: true });
       expect((await call('POST', '/api/mail/sync-folders', { accountId: acc })).data).toEqual({ ok: true });
       expect(deps.engine.calls.map((c) => c.method)).toEqual(['syncFolder', 'syncFolder', 'syncFolders']);
+    });
+  });
+  // ── Image proxy, one-click unsubscribe, body repair (no real network: fake DNS and transport) ──
+
+  describe('extras', () => {
+    const imageUrl = (id: string, u: string, w?: number) =>
+      `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}`;
+
+    it('proxies a remote image the message holds, with cache headers, ETag and 304', async () => {
+      const m = await msg('INBOX', {
+        body_html:
+          '<p><img src="https://cdn.example/a.png" width="300"><img src="https://inside.example/b.png"></p>',
+      });
+      net.dns.set('cdn.example', ['93.184.216.34']);
+      net.dns.set('inside.example', ['10.0.0.9']);
+      net.replies.set('https://cdn.example/a.png', { status: 200, body: PNG });
+
+      const res = await call('GET', imageUrl(m.id, 'https://cdn.example/a.png', 300));
+      expect(res.status).toBe(200);
+      expect(res.data).toEqual(PNG);
+      expect(res.headers.get('content-type')).toBe('image/png');
+      expect(res.headers.get('cache-control')).toBe('private, max-age=2592000, immutable');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+      expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+      expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+      const etag = res.headers.get('etag') as string;
+      expect(etag).toMatch(/^"[0-9a-f]{40}"$/);
+
+      const again = await app.request(imageUrl(m.id, 'https://cdn.example/a.png', 300), {
+        headers: { cookie, 'If-None-Match': etag },
+      });
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe('');
+      await call('GET', imageUrl(m.id, 'https://cdn.example/a.png', 300));
+      expect(net.requests).toHaveLength(1);
+
+      // Not in the message: never fetched.
+      expect((await call('GET', imageUrl(m.id, 'https://cdn.example/other.png'))).status).toBe(404);
+      // In the message but on a private address: 502, remembered with a short cache.
+      const blocked = await call('GET', imageUrl(m.id, 'https://inside.example/b.png'));
+      expect(blocked.status).toBe(502);
+      expect(blocked.headers.get('cache-control')).toBe('private, max-age=600');
+      expect(net.requests.map((r) => r.url.hostname)).toEqual(['cdn.example']);
+
+      // Another user's message is not found.
+      const other = await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [
+        `mail-test-other-${Date.now()}-${++n}`,
+      ]);
+      deps.users.add(other[0]?.id as string);
+      const otherCookie = await loginCookie(deps, { userId: other[0]?.id as string });
+      const foreign = await app.request(imageUrl(m.id, 'https://cdn.example/a.png'), {
+        headers: { cookie: otherCookie },
+      });
+      expect(foreign.status).toBe(404);
+    });
+
+    it('serves proxied image URLs in the body when images are shown', async () => {
+      const m = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a(1).png"></p>' });
+      const body = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
+      const src = /src="([^"]+)"/.exec(body.data.html as string)?.[1] as string;
+      expect(src).toBe(`/api/mail/messages/${m.id}/image?u=https%3A%2F%2Fcdn.example%2Fa%281%29.png`);
+      net.dns.set('cdn.example', ['93.184.216.34']);
+      net.replies.set('https://cdn.example/a(1).png', { status: 200, body: PNG });
+      expect((await call('GET', src.replace(/&amp;/g, '&'))).status).toBe(200);
+    });
+
+    it('unsubscribes in one click (RFC 8058) and records it', async () => {
+      net.dns.set('list.example', ['93.184.216.34']);
+      net.replies.set('https://list.example/u', { status: 200 });
+      const a = await msg('INBOX', {
+        list_unsubscribe: '<mailto:u@list.example>, <https://list.example/u>',
+        list_unsubscribe_post: 'List-Unsubscribe=One-Click',
+      });
+      expect((await call('POST', `/api/mail/messages/${a.id}/unsubscribe`)).data).toEqual({
+        ok: true,
+        type: 'one-click',
+      });
+      expect((await rowById(a.id))?.unsubscribed_at).not.toBeNull();
+      expect(net.requests[0]?.method).toBe('POST');
+
+      const b = await msg('INBOX', {
+        list_unsubscribe: '<https://10.1.1.1/u>',
+        list_unsubscribe_post: 'List-Unsubscribe=One-Click',
+      });
+      expect((await call('POST', `/api/mail/messages/${b.id}/unsubscribe`)).data).toEqual({
+        error: 'Unsubscribe URL not allowed',
+      });
+      expect((await rowById(b.id))?.unsubscribed_at).toBeNull();
+
+      net.replies.set('https://list.example/v', { status: 500 });
+      const c = await msg('INBOX', {
+        list_unsubscribe: '<https://list.example/v>',
+        list_unsubscribe_post: 'List-Unsubscribe=One-Click',
+      });
+      expect((await call('POST', `/api/mail/messages/${c.id}/unsubscribe`)).data).toEqual({
+        ok: true,
+        type: 'url',
+        url: 'https://list.example/v',
+        mailto: null,
+      });
+      expect((await rowById(c.id))?.unsubscribed_at).not.toBeNull();
+    });
+
+    it('repairs a stored body with unresolved cid images (data: URIs), and a prefetch declines it', async () => {
+      const m = await msg('INBOX', {
+        body_html: '<p><img src="cid:logo@x"></p>',
+        attachments: [{ part: '2', filename: 'logo.png', type: 'image/png', size: 12 }],
+      });
+      const fake = fakeAt('INBOX', m.uid);
+      fake.body = {
+        html: '<p><img src="cid:logo@x"></p>',
+        text: null,
+        attachments: [
+          { partId: '2', filename: 'logo.png', contentType: 'image/png', size: 12 },
+          { partId: '3', filename: 'a.pdf', contentType: 'application/pdf', size: 5 },
+        ],
+      };
+      fake.raw = enc(
+        [
+          'Content-Type: multipart/related; boundary="b"',
+          '',
+          '--b',
+          'Content-Type: text/html',
+          '',
+          '<p><img src="cid:logo@x"></p>',
+          '--b',
+          'Content-Type: image/png',
+          'Content-ID: <logo@x>',
+          '',
+          'x',
+          '--b',
+          'Content-Type: application/pdf',
+          'Content-Disposition: attachment; filename="a.pdf"',
+          '',
+          'x',
+          '--b--',
+          '',
+        ].join('\r\n'),
+      );
+      fake.parts.set('2', { partId: '2', data: PNG, contentType: 'image/png', filename: null });
+
+      const pre = await app.request(`/api/mail/messages/${m.id}/body?prefetch=1`, { headers: { cookie } });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get('x-prefetch')).toBe('repair');
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchBody')).toHaveLength(0);
+
+      const body = await get(`/api/mail/messages/${m.id}/body`);
+      expect(body.status).toBe(200);
+      expect(body.data.html).toContain('src="data:image/png;base64,');
+      expect(body.data.html).not.toContain('mf-cids-settled');
+      expect((body.data.attachments as Row[]).map((a) => a.part)).toEqual(['3']);
+      expect(body.data.inlineImagesFitted).toBe(false);
+      const stored = await rowById(m.id);
+      expect(stored?.body_html).toContain('<!--mf-cids-settled:3-->');
+
+      // Settled: served from the database, no new fetch, and a prefetch gets it too.
+      const before = deps.engine.calls.length;
+      expect((await get(`/api/mail/messages/${m.id}/body?prefetch=1`)).status).toBe(200);
+      expect(deps.engine.calls.length).toBe(before);
+    });
+
+    it('serves the stored body when a repair fails, and does not retry it for 10 minutes', async () => {
+      const m = await msg('INBOX', { body_html: '<p><img src="cid:a@x"></p>' });
+      deps.engine.failNext('fetchBody');
+      const first = await get(`/api/mail/messages/${m.id}/body`);
+      expect(first.status).toBe(200);
+      expect(first.data.html).toContain('cid:a@x');
+      await get(`/api/mail/messages/${m.id}/body`);
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchBody')).toHaveLength(1);
+    });
+
+    it('never repairs a draft', async () => {
+      const m = await msg('Drafts', { body_html: '<p><img src="cid:a@x"></p>' });
+      expect((await get(`/api/mail/messages/${m.id}/body`)).status).toBe(200);
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchBody')).toHaveLength(0);
+    });
+
+    it('a prefetch of a body not stored yet waits while the engine backs the account off', async () => {
+      const m = await msg('INBOX');
+      const health = deps.engine.health.bind(deps.engine);
+      deps.engine.health = (id) =>
+        ({ ...health(id), cooldownUntil: new Date(Date.now() + 60_000).toISOString() }) as never;
+      const pre = await app.request(`/api/mail/messages/${m.id}/body?prefetch=1`, { headers: { cookie } });
+      expect(pre.status).toBe(204);
+      expect(pre.headers.get('x-prefetch')).toBe('later');
+      deps.engine.health = health;
+      const ok = await get(`/api/mail/messages/${m.id}/body?prefetch=1`);
+      expect(ok.status).toBe(200);
+      expect(ok.data.html).toContain('<p>');
     });
   });
 });

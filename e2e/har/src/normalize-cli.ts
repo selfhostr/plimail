@@ -11,6 +11,7 @@ const output = process.argv[3] ?? path.join('recordings', `${name}.har.json`);
 const raw = JSON.parse(fs.readFileSync(input, 'utf8'));
 const normalized = normalizeHar(raw, {
   secrets: [config.password, process.env.E2E_TOTP_SECRET ?? ''],
+  dropAborted: true,
 });
 const text = `${JSON.stringify(normalized, null, 2)}\n`;
 

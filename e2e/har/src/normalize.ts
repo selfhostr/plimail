@@ -13,13 +13,17 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\b/g;
 const HTTP_DATE = /\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} \w{3} \d{4} \d{2}:\d{2}:\d{2} GMT\b/g;
-const LONG_TOKEN = /\b[A-Za-z0-9_-]{32,}\b/g;
+// Not `\b`: a base64url token can start or end with `-`, which is not a word character.
+const LONG_TOKEN = /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g;
 const PGP_BLOCK = /-----BEGIN PGP [A-Z ]+-----[\s\S]*?-----END PGP [A-Z ]+-----/g;
 const DATA_URL = /data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+/g;
 const SECRET_KEY =
   /pass(word)?|secret|token|cookie|csrf|authorization|apikey|api_key|code$|qrcode|hash|salt|nonce|vapid/i;
 const TIME_KEY = /(^|[a-z])(at|date|time|timestamp|expires|expiry|since|until|ts)$|^(date|time|timestamp)/i;
+// IMAP UIDVALIDITY: the server picks it when it creates the mailbox (Dovecot: the creation time).
+const UIDVALIDITY_KEY = /uid_?validity$/i;
 const ID_KEY = /(^|[a-z_])id$/i;
+const HEARTBEAT = /^\{"type":"(ping|pong)"\}$/;
 const KEPT_HEADERS = new Set(['content-type']);
 
 export type NormalizeOptions = {
@@ -27,6 +31,8 @@ export type NormalizeOptions = {
   origin?: string;
   /** Literal strings to blank out wherever they appear (the test password, the TOTP secret...). */
   secrets?: string[];
+  /** Leave out the requests that got no answer (status -1 or 0), as a recording of a journey should. */
+  dropAborted?: boolean;
 };
 
 class Normalizer {
@@ -60,6 +66,7 @@ class Normalizer {
   value(v: Json, key = ''): Json {
     if (v === null || typeof v === 'boolean') return v;
     if (SECRET_KEY.test(key) && v !== '' && typeof v !== 'boolean') return '<redacted>';
+    if (UIDVALIDITY_KEY.test(key) && v !== '') return '<uidvalidity>';
     if (typeof v === 'number') {
       if (TIME_KEY.test(key) && v > 1e9) return '<time>';
       if (ID_KEY.test(key) && key.toLowerCase() !== 'uid' && v > 99)
@@ -69,7 +76,8 @@ class Normalizer {
     if (typeof v === 'string') return this.string(v);
     if (Array.isArray(v)) return v.map((x) => this.value(x, key));
     const out: { [k: string]: Json } = {};
-    for (const [k, x] of Object.entries(v)) out[k] = this.value(x, k);
+    // Keys too: some answers are maps keyed by id (`byAccount`, `indicators`).
+    for (const [k, x] of Object.entries(v)) out[this.string(k)] = this.value(x, k);
     return out;
   }
 
@@ -124,7 +132,10 @@ export function normalizeHar(har: { log: { entries: HarEntry[] } }, options: Nor
   const origin = options.origin ?? (first ? new URL(first.request.url).origin : '');
   const n = new Normalizer({ origin, secrets: options.secrets ?? [] });
 
-  const out = entries.map((e): Json => {
+  // A request cut short (status -1 or 0: the page navigated or the context closed under it) has no answer
+  // to compare, and whether one is cut depends on timing.
+  const answered = options.dropAborted ? entries.filter((e) => e.response.status > 0) : entries;
+  const out = answered.map((e): Json => {
     const reqType = e.request.postData?.mimeType?.split(';')[0] ?? contentType(e.request.headers);
     const resType = e.response.content?.mimeType?.split(';')[0] ?? contentType(e.response.headers);
     const entry: { [k: string]: Json } = {
@@ -138,9 +149,12 @@ export function normalizeHar(har: { log: { entries: HarEntry[] } }, options: Nor
     if (resBody !== undefined) entry.responseBody = resBody;
     if (resType) entry.responseType = resType;
     if (e._webSocketMessages) {
-      entry.frames = e._webSocketMessages.map(
-        (f): Json => ({ dir: f.type, data: f.opcode === 2 ? '<binary>' : (n.body(f.data, 'json') ?? '') }),
-      );
+      // Keep-alive pings and pongs follow the clock, not the journey.
+      entry.frames = e._webSocketMessages
+        .map(
+          (f): Json => ({ dir: f.type, data: f.opcode === 2 ? '<binary>' : (n.body(f.data, 'json') ?? '') }),
+        )
+        .filter((f) => !HEARTBEAT.test(JSON.stringify((f as { data: Json }).data)));
     }
     return entry;
   });

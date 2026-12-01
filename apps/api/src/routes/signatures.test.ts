@@ -135,6 +135,12 @@ describe('signatures.update', () => {
       expect(res.status).toBe(404);
       expect(await jsonOf(res)).toEqual({ error: 'Signature not found' });
     }
+    // A non-UUID id is 404 before any body check.
+    for (const body of [{}, { html: 3 }, { name: ' ' }]) {
+      const res = await call('PUT', '/api/signatures/not-a-uuid', body);
+      expect(res.status).toBe(404);
+      expect(await jsonOf(res)).toEqual({ error: 'Signature not found' });
+    }
   });
 
   it('does not let another user edit it', async () => {

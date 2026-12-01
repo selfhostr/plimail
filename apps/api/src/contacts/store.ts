@@ -202,14 +202,16 @@ export async function updateContact(db: Database, userId: string, id: string, f:
   const org = f.organization !== undefined ? f.organization : c.organization;
   const notes = f.notes !== undefined ? f.notes : c.notes;
   const primary = f.emails === undefined ? c.primary_email : primaryOf(emails);
-  // CATEGORIES came from the address book's own client: keep the groups' names on the rewritten card.
+  // CATEGORIES came from the address book's own client: keep the names of the groups made from them
+  // (source 'category'; a 'local' group is a KIND:group card, not a category), case-insensitive order.
   const groups = await db
     .selectFrom('contact_group_members as m')
     .innerJoin('contact_groups as g', 'g.id', 'm.group_id')
     .select('g.name')
     .where('m.contact_id', '=', id)
     .where('g.user_id', '=', userId)
-    .orderBy('g.name')
+    .where('g.source', '=', 'category')
+    .orderBy(sql`lower(g.name)`)
     .execute();
   const vcard = generateVCard({
     uid: c.uid,

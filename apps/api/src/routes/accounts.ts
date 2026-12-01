@@ -3,7 +3,6 @@
 // itself belongs to the MailEngine, which this module starts, stops and asks about.
 import { accountsRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
-import { sanitizeSignature } from '@plimail/mime';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import { discoverAccountSettings } from '../accounts/autodiscover.ts';
@@ -20,6 +19,7 @@ import {
 } from '../accounts/validation.ts';
 import type { AppEnv } from '../env.ts';
 import type { InputPart, RouteModule } from '../route.ts';
+import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
 const [
   list,
@@ -42,10 +42,11 @@ const SIGNATURE_MOVED = {
   code: 'signature_moved' as const,
 };
 const BAD_ADDRESS = 'A valid email address is required';
+const SIGNATURE_NAME_MAX = 200;
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 const clean = (html: string | null | undefined): string | null =>
-  html ? sanitizeSignature(html) || null : null;
+  html ? sanitizeSignatureHtml(html) || null : null;
 const nameOf = (name: string, email: string): string => {
   const n = name.trim();
   return !n || n.toLowerCase() === email.toLowerCase() ? email : `${n} (${email})`;
@@ -238,7 +239,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
           signature_enabled: body.signature_enabled ?? true,
         };
         account = await store.insert(userId, values);
-        if (account.signature) {
+        // A library name is at most 200 characters: past that the old library refused the entry and the
+        // account kept its own copy, unadopted.
+        if (account.signature && nameOf(account.name, account.email_address).length <= SIGNATURE_NAME_MAX) {
           try {
             const entry = await store.adoptSignature(
               userId,
@@ -459,7 +462,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         serialized(updated.id, async () => {
           await engine.stop(updated.id);
           const fresh = await store.find(userId, updated.id);
-          if (fresh?.enabled && fresh.protocol === 'imap') await connect(fresh);
+          // `reconnect` also clears the connect backoff: a corrected password is tried now, not when an
+          // auth failure's backoff ends.
+          if (fresh?.enabled && fresh.protocol === 'imap') await connect(fresh, 'reconnect');
         }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
       }
       return c.json(publicAccount(updated), 200);
@@ -577,7 +582,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         reply_to: body.reply_to || null,
         signature: clean(body.signature),
       });
-      if (alias.signature) {
+      if (alias.signature && nameOf(body.name, body.email).length <= SIGNATURE_NAME_MAX) {
         try {
           const entry = await store.adoptSignature(
             userId,
@@ -659,6 +664,18 @@ export const registerAccountRoutes: RouteModule = (api) => {
   );
 
   function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+    // The automatic Cc/Bcc lists keep their labelled messages (accounts.md, automatic Cc and Bcc).
+    for (const issue of error.issues) {
+      const [key, index] = issue.path;
+      const label =
+        key === 'auto_cc_addresses' ? 'Automatic Cc' : key === 'auto_bcc_addresses' ? 'Automatic Bcc' : null;
+      if (!label) continue;
+      const message =
+        typeof index === 'number'
+          ? `${label}: entry ${index + 1} is not a string`
+          : `${label} must be a list of email addresses`;
+      return c.json({ error: message }, 400);
+    }
     const message = bodyMessage(
       { signature_enabled: 'signature_enabled must be a boolean', icon: 'icon must be a string' },
       error,

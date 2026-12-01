@@ -70,6 +70,15 @@ describe('buildMessage', () => {
     expect(String(mail.html).endsWith('<blockquote>old</blockquote>')).toBe(true);
   });
 
+  it('falls back to the plain quote when quotedBodyHtml is empty', () => {
+    const { mail } = buildMessage(
+      validateSendInput({ ...base, body: 'Hi', quotedBody: 'old words', quotedBodyHtml: '' }),
+      me,
+      html,
+    );
+    expect(String(mail.html)).toContain('old words');
+  });
+
   it('marks the draft signature block, empty when the signature is off', () => {
     const { mail } = buildMessage(validateSendInput(base), { ...me, signature: null }, html, [], {
       draft: true,

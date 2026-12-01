@@ -73,17 +73,6 @@ export function actionProblem(actions: readonly Action[]): string | null {
   return null;
 }
 
-/** Without the engine: refuse what cannot compile or is too long. The engine's guard is stricter. */
-export function basicUnsafePattern(pattern: string): boolean {
-  if (pattern.length === 0 || pattern.length > 200) return true;
-  try {
-    new RegExp(pattern);
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 export type CheckedRule = { actions: Action[] } | { error: string };
 
 /** Validation then normalization of a rule's conditions and actions. `move` goes for an every-account rule. */

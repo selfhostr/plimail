@@ -17,7 +17,7 @@ const identity = {
 
 function setup(over: Partial<Delivery> = {}, mailbox: Partial<OutgoingMailbox> = {}) {
   const built = buildMessage(
-    validateSendInput({ accountId: 'a', to: ['b@example.test'], bcc: ['h@example.test'] }),
+    validateSendInput({ accountId: 'a', to: ['Bob <B@example.test>'], bcc: ['h@example.test'] }),
     identity,
     html,
   );
@@ -66,7 +66,8 @@ describe('deliverAndRecord', () => {
       'smtp',
       'accepted',
       'draft',
-      'learn:b@example.test,h@example.test',
+      // The names as the user wrote them, for the contacts learned (old outgoingMail.js l. 842-844).
+      'learn:Bob <B@example.test>,h@example.test',
       'append:bcc',
       'row:42',
     ]);

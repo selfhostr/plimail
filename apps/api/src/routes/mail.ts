@@ -2,6 +2,7 @@
 // mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy and the
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
 import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
+import { isConnectionRefusal } from '@plimail/imap';
 import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
@@ -35,8 +36,11 @@ import {
   messageIdFromHeaders,
   needsRepair,
   REPAIR_RETRY_MS,
+  safeFilename,
   sameMessageId,
   serveBody,
+  subjectFromHeaders,
+  truncateName,
   uniqueNames,
   withTimeout,
 } from '../mail/body.ts';
@@ -64,7 +68,7 @@ import {
 } from '../mail/reads.ts';
 import { searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
-import { enabledAccounts, ownedAccount, ownedMessage } from '../mail/store.ts';
+import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages } from '../mail/store.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
 
@@ -116,6 +120,49 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
   });
 
 /** The mail routes on a runtime of their own; tests pass one to wait for the background work. */
+
+/**
+ * The 503 and 504 answers of a failed body fetch, with the old backend's fixed sentences (the front shows
+ * them as is, and retries on "timed out", so the timeout text must not contain it). Null: a plain 500.
+ */
+export function bodyFetchRefusal(
+  err: unknown,
+): { status: 503 | 504; error: string; flag: Record<string, true> } | null {
+  if (err instanceof FetchTimeoutError) {
+    return {
+      status: 504,
+      error:
+        'This message is taking too long to load, the mail server may be temporarily unreachable. Please try again.',
+      flag: { timeout: true },
+    };
+  }
+  const e = (err ?? {}) as { message?: unknown; providerRefusing?: unknown; poolExhausted?: unknown };
+  const text = typeof e.message === 'string' ? e.message : '';
+  if (/THROTTL/i.test(text)) {
+    return {
+      status: 503,
+      error: 'The mail server is temporarily throttling access. Please wait a few minutes and try again.',
+      flag: { throttled: true },
+    };
+  }
+  if (e.providerRefusing === true || isConnectionRefusal(text)) {
+    return {
+      status: 503,
+      error:
+        'The mail server is limiting connections for this account. Plimail is backing off and will retry automatically; please try again shortly.',
+      flag: { providerLimited: true },
+    };
+  }
+  if (e.poolExhausted === true) {
+    return {
+      status: 503,
+      error: 'This account is busy with other mail operations. Please try again in a moment.',
+      flag: { busy: true },
+    };
+  }
+  return null;
+}
+
 export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = systemOutbound()): RouteModule {
   return (api: Api) => {
     const ctx: MailContext = {
@@ -268,15 +315,9 @@ function registerReads(api: Api, ctx: MailContext) {
       try {
         loaded = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
       } catch (err) {
-        if (err instanceof FetchTimeoutError) {
-          return fail(c, 504, 'Timed out fetching the message from the mail server', { timeout: true });
-        }
-        const code = (err as { code?: unknown }).code;
-        if (code === 'throttled') return fail(c, 503, (err as Error).message, { throttled: true });
-        if (code === 'provider_limited')
-          return fail(c, 503, (err as Error).message, { providerLimited: true });
-        if (code === 'busy') return fail(c, 503, (err as Error).message, { busy: true });
-        return fail(c, 500, err instanceof Error ? err.message : 'Failed to fetch message body');
+        const refused = bodyFetchRefusal(err);
+        if (refused) return fail(c, refused.status, refused.error, refused.flag);
+        return fail(c, 500, err instanceof Error ? err.message || 'Unknown error' : 'Unknown error');
       }
       return serve(loaded);
     },
@@ -294,7 +335,21 @@ function registerReads(api: Api, ctx: MailContext) {
       } catch {
         headers = '';
       }
-      return c.json({ headers: headers.trim() ? headers : headersFromRow(row), subject: row.subject });
+      // Repairs a subject that was never stored, and only then: a subject already shown is never replaced.
+      let subject = row.subject;
+      try {
+        if ((!subject || subject === '(no subject)') && headers.trim()) {
+          const fromServer = subjectFromHeaders(headers);
+          if (fromServer && fromServer !== '(no subject)') {
+            await db.updateTable('messages').set({ subject: fromServer }).where('id', '=', row.id).execute();
+            subject = fromServer;
+          }
+        }
+      } catch (err) {
+        ctx.log.warn({ err, messageId: row.id }, 'headers: subject repair failed');
+        return fail(c, 500, 'Failed to fetch message headers');
+      }
+      return c.json({ headers: headers.trim() ? headers : headersFromRow(row), subject });
     },
     { onInvalid: fixed('Invalid message id') },
   );
@@ -317,7 +372,8 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       if (!headers.trim())
         return fail(c, 502, "Could not read this draft's Bcc recipients from the mail server.");
-      if (!sameMessageId(messageIdFromHeaders(headers), row.message_id)) {
+      // Only a row that knows its Message-ID can tell the server copy changed.
+      if (row.message_id && !sameMessageId(messageIdFromHeaders(headers), row.message_id)) {
         return fail(c, 409, 'This draft changed on the mail server. Refresh the folder and try again.');
       }
       return c.json({ bcc: bccFromHeaders(headers) });
@@ -329,7 +385,8 @@ function registerReads(api: Api, ctx: MailContext) {
     readRoute('mail.getReactions'),
     async (c, { params }) => {
       try {
-        const row = await ownedMessage(db, c.get('userId'), params.id);
+        // A deleted target is still answered (the old lookup did not filter on is_deleted).
+        const [row] = await ownedMessages(db, c.get('userId'), [params.id]);
         if (!row) return fail(c, 404, 'Message not found');
         if (!row.message_id) return c.json({ reactions: [] });
         return c.json({ reactions: await getReactions(db, row.account_id, row.message_id) });
@@ -433,11 +490,12 @@ function registerReads(api: Api, ctx: MailContext) {
       const all = attachmentsOf(row.attachments);
       if (all.length === 0) return fail(c, 404, 'No attachments');
       if (all.length > MAX_ZIP_FILES) return fail(c, 400, 'Too many attachments (max 100)');
-      const fitting = all.filter((a) => a.size <= MAX_ATTACHMENT_BYTES);
-      if (fitting.length === 0) return fail(c, 413, 'All attachments exceed the 50 MB per-file limit.');
-      if (fitting.reduce((n, a) => n + a.size, 0) > MAX_ZIP_BYTES) {
+      // The total counts every known size, before the per-file filter (as the old route did).
+      if (all.reduce((n, a) => n + a.size, 0) > MAX_ZIP_BYTES) {
         return fail(c, 413, 'Total attachment size exceeds the 150 MB ZIP limit.');
       }
+      const fitting = all.filter((a) => a.size <= MAX_ATTACHMENT_BYTES);
+      if (fitting.length === 0) return fail(c, 413, 'All attachments exceed the 50 MB per-file limit.');
       try {
         const files: Array<{ filename: string; content: Uint8Array }> = [];
         for (const att of fitting) {
@@ -453,9 +511,9 @@ function registerReads(api: Api, ctx: MailContext) {
           }
         }
         if (files.length === 0) return fail(c, 404, 'Could not fetch attachments');
-        const names = uniqueNames(files.map((f) => f.filename));
+        const names = uniqueNames(files.map((f) => safeFilename(f.filename)));
         const zip = buildZip(files.map((f, i) => ({ name: names[i] as string, content: f.content })));
-        const base = (row.subject ?? '').slice(0, 100).trim() || 'attachments';
+        const base = truncateName(row.subject ?? '', 100).trim() || 'attachments';
         return download(zip, 'application/zip', `${base}-attachments.zip`);
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
@@ -475,7 +533,7 @@ function registerReads(api: Api, ctx: MailContext) {
       try {
         const raw = await withTimeout(ctx.ops.fetchRaw(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
         if (raw.byteLength === 0) return fail(c, 404, 'Could not fetch message source');
-        const base = (row.subject ?? '').slice(0, 80).trim() || 'message';
+        const base = truncateName(row.subject ?? '', 80).trim() || 'message';
         return download(raw, 'message/rfc822', `${base}.eml`);
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
@@ -829,19 +887,28 @@ function registerActions(api: Api, ctx: MailContext) {
     { onInvalid: badId },
   );
 
+  /** The enabled accounts to sync; a disabled account of the user is found (200) but not synced. */
   const accountsFor = async (userId: string, accountId: string | undefined) => {
     const accounts = await enabledAccounts(db, userId);
     if (!accountId) return accounts.map((a) => a.id);
-    return accounts.some((a) => a.id === accountId) ? [accountId] : null;
+    if (accounts.some((a) => a.id === accountId)) return [accountId];
+    return (await ownedAccount(db, userId, accountId)) ? [] : null;
   };
 
   api.route(
     actionRoute('mail.syncNow'),
     async (c, { body }) => {
-      const ids = await accountsFor(c.get('userId'), body.accountId);
+      const userId = c.get('userId');
+      const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
-      for (const id of ids)
-        ctx.runtime.background(ctx.log, 'manual sync', () => ctx.ops.syncFolder(id, 'INBOX'));
+      // `sync_complete` once every INBOX sync is over, whatever happened: the Sync button waits for it.
+      ctx.runtime.background(ctx.log, 'manual sync', async () => {
+        const results = await Promise.allSettled(ids.map((id) => ctx.ops.syncFolder(id, 'INBOX')));
+        for (const r of results) {
+          if (r.status === 'rejected') ctx.log.warn({ err: r.reason }, 'manual sync failed');
+        }
+        ctx.notify(userId, { type: 'sync_complete', accountId: body.accountId ?? null });
+      });
       return c.json({ ok: true as const });
     },
     { onInvalid: fixed('Invalid account id') },
@@ -850,10 +917,15 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolders'),
     async (c, { body }) => {
-      const ids = await accountsFor(c.get('userId'), body.accountId);
+      const userId = c.get('userId');
+      const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
+      // `folders_synced` per account whose folder list was read: the front refetches the list on it.
       for (const id of ids)
-        ctx.runtime.background(ctx.log, 'folder list sync', () => ctx.ops.syncFolders(id));
+        ctx.runtime.background(ctx.log, 'folder list sync', async () => {
+          await ctx.ops.syncFolders(id);
+          ctx.notify(userId, { type: 'folders_synced', accountId: id });
+        });
       return c.json({ ok: true as const });
     },
     { onInvalid: fixed('Invalid account id') },
@@ -862,9 +934,14 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.syncFolder'),
     async (c, { body }) => {
-      const ids = await accountsFor(c.get('userId'), body.accountId);
+      const userId = c.get('userId');
+      const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
-      ctx.runtime.background(ctx.log, 'folder sync', () => ctx.ops.syncFolder(body.accountId, body.folder));
+      // `sync_complete` after a successful on-demand sync: the list reloads on it.
+      ctx.runtime.background(ctx.log, 'folder sync', async () => {
+        await ctx.ops.syncFolder(body.accountId, body.folder);
+        ctx.notify(userId, { type: 'sync_complete', accountId: body.accountId });
+      });
       return c.json({ ok: true as const });
     },
     {

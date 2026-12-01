@@ -151,7 +151,8 @@ describe('calendar contract', () => {
     expect(
       UpdateEventBody.safeParse({ scope: 'this', recurrenceId: '2026-03-04', start: 'x', end: 'y' }).success,
     ).toBe(true);
-    expect(UpdateEventBody.safeParse({ scope: 'some' }).success).toBe(false);
+    // Any scope but `this` means the whole series (old calendar.js 655): not refused.
+    expect(UpdateEventBody.safeParse({ scope: 'some' }).success).toBe(true);
     expect(CreateEventBody.safeParse({ calendarId: 'c', recurrence: { freq: 'HOURLY' } }).success).toBe(
       false,
     );

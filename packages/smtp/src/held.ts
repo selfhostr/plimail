@@ -49,8 +49,9 @@ export class HeldSends {
   }
 
   /**
-   * Holds `run` for `delayMs`. `run` gets a callback to call as soon as SMTP accepted, so the status
-   * reads `sent` before the slower bookkeeping. During a shutdown the send starts at once.
+   * Holds `run` for `delayMs`. `run` gets a callback to call as soon as SMTP accepted: that records
+   * `sent` for when the job is gone, while a status request on the live job still reads `sending`
+   * until the full result is known. During a shutdown the send starts at once.
    */
   hold(args: { userId: string; delayMs: number; run: Job['run']; onCancel?: Job['onCancel'] }): {
     id: string;
@@ -145,12 +146,9 @@ export class HeldSends {
   /** Another user's id, an unknown one or one expired (1 h) is `unknown`, never an error. */
   status(userId: string, id: string): HeldStatus {
     const job = this.jobs.get(id);
-    if (job && job.userId === userId) {
-      // Once accepted, a job still doing its bookkeeping already reads `sent`.
-      const early = this.finished.get(id);
-      if (early && early.userId === userId) return early.status;
-      return { status: job.state };
-    }
+    // A live job reads `pending` or `sending` until its bookkeeping is over: the front takes the first
+    // `sent` as final and reads the full result from it (Sent folder, refused recipients, Sent copy).
+    if (job && job.userId === userId) return { status: job.state };
     const r = this.finished.get(id);
     if (!r || r.userId !== userId || r.until <= this.now()) return { status: 'unknown' };
     return r.status;

@@ -12,6 +12,7 @@ import {
   type DraftPointer,
   LIMITS,
   lockUser,
+  missingSendFields,
   open,
   readAttachments,
   replaceContent,
@@ -746,6 +747,9 @@ export async function updateScheduled(
   if (!keep.every((i) => Number.isInteger(i) && (i as number) >= 0)) {
     return fail(400, 'keepAttachments must be attachment indexes');
   }
+  // Missing fields answer before any lookup, as the old route did.
+  const missing = missingSendFields(body);
+  if (missing) return fail(400, missing);
   const sendNow = body.sendNow === true;
 
   const current = await owned(db, userId, id);

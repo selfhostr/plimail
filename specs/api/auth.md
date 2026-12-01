@@ -28,7 +28,8 @@ Every `/api` request goes through these steps, in this order
 6. Screen lock gate: a session with `locked = true` gets
    `423 { "error": "Locked", "locked": true }` on every `/api` path except `/api/auth/unlock`,
    `/api/auth/logout`, `/api/auth/me`, `/api/health` and `/api/version` (path compared without the
-   query string). (Source: `backend/src/middleware/screenLock.js:8-20`)
+   query string), and the session-less recipient routes of a secure message
+   (`/api/s/:token/meta`, `/open`, `/reply`, V1.1-empty). (Source: `backend/src/middleware/screenLock.js:8-20`)
 
 API tokens (`Authorization: Bearer`) are V1.1 and are not described here.
 
@@ -390,7 +391,10 @@ factor per pending user.
 Body: `{ code: string, rememberDevice?: boolean }`.
 
 - `code` missing: `400 "Code required"`.
-- No `pendingUserId`: `400 "No pending authentication"`.
+- No `pendingUserId`, or a pending forced enrollment (`pendingMFAEnrollment`):
+  `400 "No pending authentication"`. The old backend took the enrollment case as a sign-in with no
+  secret (one attempt spent, `401 "Authentication failed"`); the frontend never calls this route
+  during an enrollment.
 - Pending window over: clear pending fields, `400 "Authentication timed out. Please log in again."`.
 - Limit reached: `429 "Too many attempts. Please log in again."`.
 - User gone or no secret: `totp_fail`, `401 "Authentication failed"`.
@@ -650,6 +654,8 @@ Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `s
 
 Side effects: `syncInterval` of 15-120 s changes the user's IMAP poll interval;
 `folderSyncInterval` changes the folder list sync interval (engine calls).
+**V1 difference (decision):** `MailEngine` has no per-user interval yet, so the new backend only
+stores both values; the engine keeps its own intervals until the contract gains a per-user setting.
 
 `200 { "ok": true }`.
 

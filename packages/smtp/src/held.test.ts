@@ -29,7 +29,7 @@ describe('HeldSends', () => {
     expect(held.status('u', id)).toEqual({ status: 'sent', result: ok });
   });
 
-  it('reads sent as soon as SMTP accepted, before the bookkeeping', async () => {
+  it('reads sending until the bookkeeping is over, then sent with the full result', async () => {
     const held = new HeldSends();
     let finish: () => void = () => {};
     const { id } = held.hold({
@@ -42,7 +42,7 @@ describe('HeldSends', () => {
         }),
     });
     await vi.advanceTimersByTimeAsync(1);
-    expect(held.status('u', id)).toEqual({ status: 'sent', result: { ok: true } });
+    expect(held.status('u', id)).toEqual({ status: 'sending' });
     finish();
     await vi.advanceTimersByTimeAsync(0);
     expect(held.status('u', id)).toEqual({ status: 'sent', result: ok });

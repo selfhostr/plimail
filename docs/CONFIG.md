@@ -20,12 +20,13 @@ Conventions used below:
 5. [Shadow run safeguards](#shadow-run-safeguards)
 6. [Outbound network](#outbound-network)
 7. [IMAP engine](#imap-engine)
-8. [Web Push](#web-push)
-9. [Logs](#logs)
-10. [System information and update check](#system-information-and-update-check)
-11. [Tests, lab and tooling](#tests-lab-and-tooling)
-12. [Boolean switches](#boolean-switches)
-13. [Differences from the old backend](#differences-from-the-old-backend)
+8. [OAuth accounts](#oauth-accounts)
+9. [Web Push](#web-push)
+10. [Logs](#logs)
+11. [System information and update check](#system-information-and-update-check)
+12. [Tests, lab and tooling](#tests-lab-and-tooling)
+13. [Boolean switches](#boolean-switches)
+14. [Differences from the old backend](#differences-from-the-old-backend)
 
 ## Quick start
 
@@ -156,6 +157,39 @@ Notes:
 The per-user `syncInterval` preference (15 to 120 seconds, default 60) is a user setting, not an environment
 variable. Provider profiles may add their own tighter cap; the engine uses the lower of the two.
 
+## OAuth accounts
+
+Gmail and Microsoft 365 accounts linked by the old backend log in with OAuth access tokens that last about
+an hour. The backend refreshes them with the stored refresh token and the instance's OAuth client
+(`apps/api/src/oauth/tokens.ts`, behaviour in `specs/api/accounts.md`, "OAuth access tokens"). Keep the
+values the old backend had, under the same names, or these accounts stop syncing and sending after an hour
+with `oauth_app_config`. Linking a new OAuth account is not available yet (V1.1).
+
+| Variable               | Role                                                                                                | Default  | Accepted values and handling of invalid values                                       | Reader                         | Sensitive |
+| ---------------------- | --------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------ | ------------------------------ | --------- |
+| `GOOGLE_CLIENT_ID`     | OAuth client of the Google Cloud project the Gmail accounts were linked with.                       | none     | string, trimmed. Empty, blank or a URL on the host `your-domain` is treated as unset | `apps/api` (`oauth/tokens.ts`) | no        |
+| `GOOGLE_CLIENT_SECRET` | Its secret. Both are needed to refresh a Google token.                                              | none     | same                                                                                 | `apps/api` (`oauth/tokens.ts`) | yes       |
+| `MS_CLIENT_ID`         | The instance's Microsoft Entra app, for Microsoft accounts that did not record their own client.    | none     | same                                                                                 | `apps/api` (`oauth/tokens.ts`) | no        |
+| `MS_CLIENT_SECRET`     | Its secret, sent only for that app and only for accounts that are not public (device-code) clients. | none     | same                                                                                 | `apps/api` (`oauth/tokens.ts`) | yes       |
+| `MS_TENANT_ID`         | Tenant for Microsoft accounts that did not record their own.                                        | `common` | same; a value that is not a plain name refuses the refresh (`oauth_app_config`)      | `apps/api` (`oauth/tokens.ts`) | no        |
+
+Notes:
+
+- Read once at start. Values an administrator saved on the old Settings page (table `integration_config`,
+  secret encrypted with `ENCRYPTION_KEY`) win field by field over the environment, as in the old backend.
+- Microsoft accounts linked through the old built-in app for personal accounts, or through another app,
+  refresh through the client recorded on the account (`oauth_client_id`, `oauth_tenant_id`), with no
+  secret; `MS_BUILTIN_APP` is not needed for that.
+- `GOOGLE_REDIRECT_URI`, `MS_REDIRECT_URI` and `MS_BUILTIN_APP` only matter for linking a new account and are
+  not read yet.
+- The token endpoints are `oauth2.googleapis.com` and `login.microsoftonline.com` over HTTPS: allow them in
+  an egress filter. A request times out after 10 s.
+- Shadow run: a refresh is not blocked by `IMAP_READ_ONLY` (it changes no mailbox); it writes the new tokens
+  to the copied database. Production's tokens stay valid. With `SMTP_DISABLED` the send side asks for no
+  token.
+- Wiring status: `main.ts` passes the provider to the engine and the send side once the real engine is
+  wired (#80); until then the factory `createOAuthTokens` is exported but unused.
+
 ## Web Push
 
 | Variable            | Role                                             | Default                                       | Accepted values and handling of invalid values        | Reader                                                                 | Sensitive |
@@ -277,9 +311,10 @@ Removed:
 - `REDIS_URL`: no Redis. Sessions live in PostgreSQL; rate limits and the event bus are in memory;
   drop the `redis` service from compose.
 - `TLS_PORT`, `TLS_CERT_DIR` and the compose variables `HTTP_PORT`, `HTTPS_PORT`: no built-in HTTPS server.
-- `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID`, `MS_REDIRECT_URI`, `MS_BUILTIN_APP`, `GOOGLE_CLIENT_ID`,
-  `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`: OAuth is V1.1 and not read yet (the OAuth routes answer
-  empty).
+- `MS_REDIRECT_URI`, `MS_BUILTIN_APP`, `GOOGLE_REDIRECT_URI`: linking a new OAuth account is V1.1 and they
+  are not read yet (the OAuth routes answer empty). `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `MS_CLIENT_ID`, `MS_CLIENT_SECRET` and `MS_TENANT_ID` are read again, same names and meaning, to refresh
+  the tokens of existing OAuth accounts (see [OAuth accounts](#oauth-accounts)).
 - `MAIL_IMPORT_MAX_MB`, `IMAGE_CACHE_DIR`, `IMAGE_CACHE_MAX_MB`: mail import/export and the image cache are not
   part of V1.
 - `MAILFLOW_TEST_DATABASE_URL`: replaced by `PLIMAIL_TEST_DATABASE_URL`.

@@ -224,6 +224,20 @@ describe('ImapMailEngine wiring', () => {
     await t.engine.shutdown();
   });
 
+  it('asks the counts of every folder once a persistent connection is up, never in poll-only mode', async () => {
+    const t = setup();
+    const fullPass = vi.fn();
+    (t.engine as unknown as { scheduler: { fullPass: typeof fullPass } }).scheduler.fullPass = fullPass;
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    expect(fullPass).toHaveBeenCalledWith('a');
+    await t.tick('a', 'interval');
+    await t.tick('a', 'initial', 'poll-only');
+    await t.tick('a', 'poll', 'poll-only');
+    expect(fullPass).toHaveBeenCalledTimes(1);
+    await t.engine.shutdown();
+  });
+
   it('a poll-only tick syncs on the tick client, never on the pool', async () => {
     const pooled = fakeClient({ folders: {} }).client;
     const tickClient = fakeClient({ folders: {} }).client;

@@ -692,6 +692,8 @@ export class ImapMailEngine implements MailEngine {
         ? this.syncDeps(async (_id, fn) => fn(this.readOnly ? readOnlyClient(client) : client))
         : this.deps;
     if (reason === 'initial' || mode === 'poll-only') await this.sync.syncFolderList(deps, accountId);
+    // Counts of every folder right after a connect, on a pooled client, alongside the INBOX sync.
+    if (reason === 'initial' && mode === 'persistent') this.scheduler.fullPass(accountId);
     await this.runFolderSync(deps, accountId, 'INBOX');
     // Poll-only: the scheduler never opens a client for this account, so its STATUS rides this tick,
     // and the folders it finds changed are synced right below, on the same connection.

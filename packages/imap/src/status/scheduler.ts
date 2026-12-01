@@ -48,6 +48,8 @@ type AccountState = {
   running: boolean;
   lastStart: number;
   forceAgain: boolean;
+  /** The next cycle asks every selectable folder, not one batch. */
+  full: boolean;
   changed: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
 };
@@ -99,8 +101,9 @@ export class StatusScheduler {
   }
 
   /**
-   * Rule 70: after a mutation, refresh soon (debounced 5 s), with the touched folders queued first.
-   * It never overrides the backoff of a failing account.
+   * Rule 70: after a mutation, refresh within 5 s, with the touched folders queued first. Throttled, not
+   * debounced: a request while the timer is armed only adds its folders, so steady activity cannot push
+   * the refresh back forever. It never overrides the backoff of a failing account.
    */
   scheduleCountRefresh(accountId: string, folders: string[] = []): void {
     const s = this.state(accountId);
@@ -109,11 +112,29 @@ export class StatusScheduler {
       s.forceAgain = true;
       return;
     }
-    if (s.timer) clearTimeout(s.timer);
+    if (s.timer) return;
     s.timer = setTimeout(() => {
       s.timer = null;
       this.fireForced(accountId);
     }, FORCED_REFRESH_DELAY_MS);
+  }
+
+  /**
+   * A cycle over every selectable folder, started now: when an account connects, its counts are known
+   * after one round of STATUS instead of after the first tick and a whole rotation.
+   */
+  fullPass(accountId: string): void {
+    const s = this.state(accountId);
+    s.full = true;
+    if (s.running) {
+      s.forceAgain = true;
+      return;
+    }
+    if (s.timer) {
+      clearTimeout(s.timer);
+      s.timer = null;
+    }
+    void this.runTracked(accountId);
   }
 
   /**
@@ -159,6 +180,7 @@ export class StatusScheduler {
         running: false,
         lastStart: -Infinity,
         forceAgain: false,
+        full: false,
         changed: new Set(),
         timer: null,
       };
@@ -179,15 +201,18 @@ export class StatusScheduler {
     s.lastStart = this.now();
     const changed = new Set(s.changed);
     s.changed.clear();
+    const full = s.full;
+    s.full = false;
     let result: CycleResult = { observed: 0, failed: 1 };
     try {
       result = client
-        ? await this.cycle(accountId, client, changed)
-        : await this.deps.withClient(accountId, (c) => this.cycle(accountId, c, changed));
+        ? await this.cycle(accountId, client, changed, full)
+        : await this.deps.withClient(accountId, (c) => this.cycle(accountId, c, changed, full));
     } catch (err) {
       // The client could not be had (cooldown, auth, closed): the whole cycle failed.
       this.deps.log.warn({ err, accountId }, 'folder status: cycle failed');
       for (const f of changed) s.changed.add(f);
+      if (full) s.full = true;
     } finally {
       s.running = false;
     }
@@ -205,10 +230,19 @@ export class StatusScheduler {
     }
   }
 
-  private async cycle(accountId: string, client: ImapFlow, changed: Set<string>): Promise<CycleResult> {
+  private async cycle(
+    accountId: string,
+    client: ImapFlow,
+    changed: Set<string>,
+    full: boolean,
+  ): Promise<CycleResult> {
     const { store, log } = this.deps;
+    const s = this.state(accountId);
     const folders = await store.listSelectable(accountId);
-    const batch = pickCycleFolders(folders, changed);
+    const batch = pickCycleFolders(folders, changed, full ? Number.POSITIVE_INFINITY : undefined);
+    const inBatch = new Set(batch.map((f) => f.path));
+    // Touched folders beyond this cycle's share wait for the next one; a folder gone from the list is dropped.
+    for (const f of folders) if (changed.has(f.path) && !inBatch.has(f.path)) s.changed.add(f.path);
     const result: CycleResult = { observed: 0, failed: 0 };
     const candidates: { folder: FolderState; sample: StatusSample }[] = [];
     const reached = new Set<string>();
@@ -240,7 +274,9 @@ export class StatusScheduler {
     }
 
     // Folders the cycle never reached are noted again for the next one.
-    for (const f of batch) if (!reached.has(f.path)) this.state(accountId).changed.add(f.path);
+    // An interrupted full pass is run again in full.
+    for (const f of batch) if (!reached.has(f.path)) s.changed.add(f.path);
+    if (full && reached.size < batch.length) s.full = true;
 
     let queued = 0;
     for (const { folder } of orderSyncCandidates(candidates)) {

@@ -204,7 +204,8 @@ Source: `backend/src/routes/admin.js:451-467`, `frontend/src/components/AdminPan
 `200 { "ok": true, "inviteUrl": string, "emailSent": boolean, "emailError": string | null }`.
 `emailError` is `"Mail server error. Check your SMTP account settings."` for connection and
 authentication errors, else `"Failed to send invite email."`, and `null` when sent or when no transport
-exists (then `emailSent: false`).
+exists (then `emailSent: false`). With sending switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)) the invite
+is created and `emailError` is `"Sending mail is turned off on this server (SMTP_DISABLED)."`.
 
 Source: `backend/src/routes/admin.js:469-600`
 
@@ -247,6 +248,8 @@ Source: `backend/src/routes/admin.js:623-665`
 - Unset: `400 "No system email configured"`. Unreadable JSON: `500 "Corrupted system email config"`.
 - No password: `400 "No password stored, save the configuration first"` (the old text used a long dash).
 - Connection or authentication failure: `400` with the SMTP error message.
+- Sending switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)):
+  `503 { error, code: "smtp_disabled" }` before any other check; no connection is opened.
 
 TLS: implicit on port 465, else STARTTLS when offered; certificates verified. `200 { "ok": true }`.
 

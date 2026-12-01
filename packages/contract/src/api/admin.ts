@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody } from '../common.ts';
+import { CodedErrorBody, ErrorBody, OkBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/admin.md';
@@ -268,7 +268,14 @@ export const adminRoutes = defineRoutes([
     method: 'POST',
     path: '/api/admin/system-email/test',
     auth: 'session',
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody },
+    responses: {
+      200: OkBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      500: ErrorBody,
+      503: SmtpDisabledBody,
+    },
     spec: `${SPEC}#admintestsystememail`,
   },
   {

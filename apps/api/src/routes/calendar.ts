@@ -15,6 +15,7 @@ import {
 } from '@plimail/calendar';
 import { calendarRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
+import { isSmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
 import { InvitationService } from '../calendar/invitations.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
@@ -46,6 +47,7 @@ import {
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api, RouteModule } from '../route.ts';
+import { sendingOff } from './helpers.ts';
 
 const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
   [K in (typeof calendarRoutes)[number] as K['id']]: K;
@@ -757,6 +759,9 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
             return fail(c, await writeFailure(deps, err, event.account_id));
           }
         }
+        // Known only from mail: the answer is the REPLY itself, so nothing happens while sending is off.
+        const off = sendingOff(c);
+        if (off) return off;
         try {
           const done = await invitations.answerMail(userId, inv, status, mailOptions(body), calendarId);
           return c.json({ ok: true as const, ...done }, 200);
@@ -764,6 +769,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
           if (err instanceof Error && err.name === 'NoSenderError') {
             return c.json({ error: err.message, code: 'no_sender' }, 400);
           }
+          if (isSmtpDisabledError(err)) return c.json({ error: err.message, code: err.code }, 503);
           return c.json({ error: (err as Error).message }, 502);
         }
       } catch (err) {

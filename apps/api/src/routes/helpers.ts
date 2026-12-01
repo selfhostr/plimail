@@ -1,5 +1,6 @@
 // Small helpers the auth-side route modules share.
 import type { RouteContract } from '@plimail/contract';
+import { SMTP_DISABLED_CODE, SMTP_DISABLED_TEXT, smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../env.ts';
@@ -38,3 +39,13 @@ export function str(v: unknown): string {
 }
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `503 { error, code: "smtp_disabled" }` while sending is switched off (SMTP_DISABLED, the shadow run);
+ * null otherwise. Routes that would send call it before anything else (specs/api/mail-send.md,
+ * "Sending switched off").
+ */
+export function sendingOff(c: Context): Response | null {
+  if (!smtpDisabled()) return null;
+  return c.json({ error: SMTP_DISABLED_TEXT, code: SMTP_DISABLED_CODE }, 503);
+}

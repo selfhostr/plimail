@@ -3,7 +3,7 @@
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
 import type { WsServerEvent } from '@plimail/contract';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
@@ -905,6 +905,41 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   // ── Image proxy, one-click unsubscribe, body repair (no real network: fake DNS and transport) ──
 
   describe('extras', () => {
+    it('unsubscribe: one POST when sending is on, none and the fallback under SMTP_DISABLED', async () => {
+      const link = 'https://list.example/u?x=1';
+      const header = {
+        list_unsubscribe: `<${link}>, <mailto:u@list.example>`,
+        list_unsubscribe_post: 'List-Unsubscribe=One-Click',
+      };
+      net.dns.set('list.example', ['93.184.216.34']);
+      net.replies.set(link, { status: 200 });
+      const on = await msg('INBOX', header);
+      expect(await call('POST', `/api/mail/messages/${on.id}/unsubscribe`)).toMatchObject({
+        status: 200,
+        data: { ok: true, type: 'one-click' },
+      });
+      expect(net.requests).toHaveLength(1);
+
+      net.requests.length = 0;
+      let transportCalls = 0;
+      net.outbound.transport = async () => {
+        transportCalls++;
+        throw new Error('the outbound transport must not be called under SMTP_DISABLED');
+      };
+      vi.stubEnv('SMTP_DISABLED', '1');
+      try {
+        const off = await msg('INBOX', header);
+        const res = await call('POST', `/api/mail/messages/${off.id}/unsubscribe`);
+        expect(res).toMatchObject({
+          status: 200,
+          data: { ok: true, type: 'url', url: link, mailto: 'mailto:u@list.example' },
+        });
+        expect(transportCalls).toBe(0);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     const imageUrl = (id: string, u: string, w?: number) =>
       `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}`;
 

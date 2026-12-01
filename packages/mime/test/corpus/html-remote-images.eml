@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-remote-images@corpus.example.test>
+Subject: Remote images in many places
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<table background="http://img.example.test/bg.jpg"><tr><td style="background-image:url('http://img.example.test/td.png')"><img srcset="http://img.example.test/a1.png 1x, https://img.example.test/a2.png 2x" src="https://img.example.test/a.png"><div style="background: image-set('https://img.example.test/s.png' 1x)">set</div></td></tr></table><img src="data:image/png;base64,iVBORw0KGgo=" alt="inline data">

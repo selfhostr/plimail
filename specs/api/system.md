@@ -16,13 +16,24 @@ generic `500 { "error": string }`.
 Front: `BackupSettings.jsx` polls `/api/health?_=<timestamp>` after a restore and reads only `response.ok`
 (a refused connection or a non-2xx answer means "down"); the body is ignored. Any query string is ignored.
 
-Rewrite (INV-12): the body also carries `accounts`, one entry per enabled account
-`{ accountId, connected, idling, mode, lastSyncAt, lastError, problem? }` read from `MailEngine.health`, and
-`status` is `"degraded"` instead of `"ok"` when any account has a `problem`: it is not connected, it has a
-`lastError`, it is IDLE-capable and persistent (`mode: "idle"`) but not idling, or it has had no successful
-sync for 10 minutes (an account that never synced counts from the start of the process). `mode` is `null`
-until the engine reports it. The answer stays `200` and the route stays session-free: the restore screen
-polls `response.ok`, so a monitor must read `status`. Every degraded answer is also logged as a warning.
+Rewrite (INV-12): `status` is `"degraded"` instead of `"ok"` when any enabled account has a `problem`: it is
+not connected, it has a `lastError`, it is IDLE-capable and persistent (`mode: "idle"`) but not idling, or it
+has had no successful sync for 10 minutes (an account that never synced counts from the start of the
+process). The answer stays `200` and the route stays session-free: the restore screen and the Docker health
+checks poll the HTTP code, and a monitor reads `status`. Every degraded answer is also logged as a warning.
+
+Without a session (or with a locked one) the body is only `{ "status": "ok" | "degraded" }`. The per-account
+detail is raw engine state (`lastError` can name internal hosts and quote server replies), so it is withheld
+from anonymous callers and from non-admin users alike. It is added as `accounts`, one entry per enabled
+account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem? }` read from
+`MailEngine.health` (`mode` is `null` until the engine reports it), only when:
+
+- the session is unlocked and its user is an admin (re-read from the database), or
+- the request carries `Authorization: Bearer <token>` equal to the `HEALTH_TOKEN` environment variable
+  (compared in constant time; the token is off when the variable is unset or empty). This lets a monitor
+  read the detail without a session.
+
+Neither the front nor `deploy/` reads anything but the HTTP code.
 
 Source: `backend/src/index.js` l. 219.
 

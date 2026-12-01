@@ -14,6 +14,8 @@ export interface SystemInfo {
   version: string;
   /** The build commit, `dev` when the build did not set it. */
   sha: string;
+  /** `HEALTH_TOKEN`: a bearer token that unlocks the per-account health detail for a monitor. Unset: off. */
+  healthToken?: string;
   /** Never rejects. */
   updateStatus(): Promise<UpdateStatus>;
 }
@@ -45,6 +47,7 @@ export type SystemInfoOptions = {
   /** `owner/name` of the GitHub repository whose latest release is checked. */
   repo?: string;
   disabled?: boolean;
+  healthToken?: string;
   fetch?: typeof fetch;
   now?: () => number;
 };
@@ -77,6 +80,7 @@ export function createSystemInfo(opts: SystemInfoOptions): SystemInfo {
   return {
     version: opts.version,
     sha: opts.sha || 'dev',
+    healthToken: opts.healthToken || undefined,
     async updateStatus() {
       if (opts.disabled) {
         return { current: opts.version, latest: null, updateAvailable: false, disabled: true };
@@ -112,5 +116,6 @@ export function systemInfoFromEnv(env: Record<string, string | undefined>): Syst
     sha: env.BUILD_SHA,
     repo: env.UPDATE_CHECK_REPO,
     disabled: /^(1|true|yes|on)$/i.test(env.UPDATE_CHECK_DISABLED ?? ''),
+    healthToken: env.HEALTH_TOKEN?.trim() || undefined,
   });
 }

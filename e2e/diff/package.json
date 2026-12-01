@@ -1,0 +1,26 @@
+{
+  "name": "@plimail/e2e-diff",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./explained": "./explained.ts"
+  },
+  "scripts": {
+    "compare": "node src/cli.ts",
+    "g2": "node src/g2.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src",
+    "render": "node src/render.ts"
+  },
+  "dependencies": {
+    "@plimail/contract": "workspace:*",
+    "imapflow": "^2.12.2",
+    "parse5": "^8.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,322 @@
+// Differences between the old and the new backend that are known and wanted. The G2 gate
+// (docs/PLAN.md) passes when every difference of `pnpm diff:g2` matches one of these rules.
+//
+// Each rule says why, and stays as narrow as it can: a route (key `GET /api/accounts`, contract id
+// `accounts.list`, or case title), and when possible the path, the kind and the values. A rule that
+// explains nothing any more is listed at the end of the report: remove it.
+//
+// Kinds: status, content-type, missing-call, extra-call, missing-key, extra-key, null-vs-absent, type,
+// value, length (src/types.ts). Paths: `response.accounts[].category`, `request.query.limit`,
+// `frame.folders[].path`; `*` is one segment, `**` any number.
+import { v11EmptyRoutes } from '@plimail/contract';
+import type { Rule } from './src/allowlist.ts';
+
+const v11 = v11EmptyRoutes.map((r) => r.id);
+
+export const explained: readonly Rule[] = [
+  // ---- Scope of V1 (docs/PLAN.md) ------------------------------------------------------------
+  {
+    route: v11,
+    reason:
+      'V1.1-empty: sieve, categories, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
+  },
+  {
+    route: 'rules.run',
+    kind: 'status',
+    new: 503,
+    reason: 'rules run needs the rules engine of #87, not wired into main.ts yet (503 rules_unavailable)',
+  },
+  {
+    route: 'WS receive rules_run_complete',
+    kind: 'missing-call',
+    reason: 'no rules run until the rules engine of #87 is wired (see rules.run)',
+  },
+  {
+    route: '*',
+    path: ['response.**.category', 'response.**.category_*'],
+    new: (v) => v === null || v === undefined,
+    reason: 'V1.1-empty: no categories in V1, a message has `category: null`',
+  },
+  {
+    route: '*',
+    path: ['response.**.pgp', 'response.**.pgp_*', 'response.**.pgpStatus', 'response.**.encrypted'],
+    new: (v) => v === null || v === undefined || v === false,
+    reason: 'V1.1-empty: no PGP in V1, `pgp` is null and nothing is encrypted',
+  },
+
+  {
+    route: ['admin.backup*'],
+    kind: 'status',
+    new: 404,
+    reason: 'V1.1-empty: no backup or restore in V1, the four backup routes answer 404 (#71)',
+  },
+  {
+    route: 'admin.*OidcProvider*',
+    reason: 'V1.1-empty: no SSO provider in V1, the admin OIDC routes answer `[]`, 400 or 404 (#71)',
+  },
+  {
+    route: 'oidc.linkConfirm*',
+    kind: 'status',
+    new: 400,
+    reason: 'V1 has no SSO: there is never a pending identity to link (specs/api/auth.md)',
+  },
+  {
+    route: 'oidc.identities',
+    path: ['response.reauth', 'response.oidc'],
+    kind: 'missing-key',
+    reason:
+      'V1 has no SSO: `{ identities: [] }` without `reauth`/`oidc`, which the frontend reads with `?? null` (specs/api/auth.md)',
+  },
+
+  // ---- What the backend is --------------------------------------------------------------------
+  {
+    route: 'system.update',
+    path: ['response.current', 'response.url'],
+    kind: 'value',
+    reason: 'another program: its own version and release page (specs/api/system.md#systemupdate)',
+  },
+  {
+    route: 'system.update',
+    path: ['response.latest', 'response.updateAvailable'],
+    new: (v) => v === null || v === false,
+    reason:
+      'no release check has run on a throwaway stack: `latest` stays null (specs/api/system.md#systemupdate)',
+  },
+
+  {
+    route: 'system.version*',
+    path: ['response.version', 'response.sha'],
+    kind: 'value',
+    reason: 'another program: its own version and commit',
+  },
+  {
+    route: 'system.health*',
+    path: 'response.accounts',
+    kind: 'extra-key',
+    reason:
+      'the new health check also lists each account (connected, IDLE running, mode): AGENTS.md asks that IDLE be asserted; extra keys do not bother the frontend',
+  },
+  {
+    route: 'mail.categoryCounts*',
+    path: ['response.counts.*', 'response.totals.*'],
+    kind: 'missing-key',
+    reason:
+      'V1.1-empty: no categories in V1, the category tabs get `{ counts: {}, totals: {} }` (specs/api/mail-read.md)',
+  },
+  {
+    route: 'rules.test*',
+    reason:
+      'a new route (the dry run of an inbox rule, #93): the old backend has none and answers its HTML 404 page',
+  },
+
+  {
+    route: 'mail.listFolders*',
+    path: [
+      'response[].uid_validity',
+      'response[].highest_modseq',
+      'response[].updated_at',
+      'response[].server_*',
+      'response[].status_*',
+    ],
+    kind: ['missing-key', 'null-vs-absent'],
+    reason:
+      "the folder row's other columns: the frontend does not read them and the new backend leaves them out (specs/api/mail-read.md#maillistfolders); `server_counts_at` and `status_attempt_revision` are still compared",
+  },
+
+  // ---- What the engine stores ------------------------------------------------------------------
+  {
+    route: '*',
+    path: ['response.reply_to', 'response.messages[].reply_to'],
+    kind: 'length',
+    new: 0,
+    reason:
+      'no Reply-To header: the old backend copied IMAP ENVELOPE, where the server repeats From; the new engine stores []. The frontend replies to From when reply_to is empty (composeFromMessage.js), so the recipients are the same',
+  },
+  {
+    route: ['mailSend.send', 'mailSend.send *'],
+    path: 'request.to[]',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && /^[^<>\s]+@[^<>\s]+$/.test(v),
+    new: (v) => typeof v === 'string' && /^.+ <[^<>\s]+@[^<>\s]+>$/.test(v),
+    reason:
+      'follows from `reply_to: []` (above): the frontend replies to From, with its display name, where the old backend handed it the bare Reply-To address of ENVELOPE; same recipient',
+  },
+  {
+    route: '*',
+    path: ['response.messages[].snippet', 'response.snippet'],
+    legacy: (v) => v === null || v === '',
+    new: (v) => v === null || (typeof v === 'string' && v !== ''),
+    reason:
+      'the new engine prefetches the bodies of recent INBOX mail after a sync and fills their snippet, the others stay null; the old backend listed "" until a body was opened (the frontend shows nothing for null or "")',
+  },
+  {
+    route: 'mail.getBody*',
+    path: 'response.text',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('\r\n'),
+    new: (v) => typeof v === 'string' && !v.includes('\r'),
+    reason:
+      'line ends: the new engine decodes text/plain with LF, the old backend kept the CRLF of the wire; the frontend renders both the same, and the render differential ignores them too',
+  },
+
+  {
+    route: 'passkeys.registrationOptions*',
+    path: 'response.options.user.id',
+    kind: 'value',
+    reason: 'a random WebAuthn user handle, different on every call',
+  },
+  {
+    route: 'passkeys.registrationOptions*',
+    path: ['response.options.pubKeyCredParams', 'response.options.pubKeyCredParams[].alg'],
+    kind: ['length', 'value'],
+    reason:
+      'the WebAuthn library of the new backend offers one more algorithm (ML-DSA, -48) in its own order; the browser picks one it supports either way',
+  },
+
+  // ---- Test environment -------------------------------------------------------------------------
+  {
+    route: '*',
+    path: ['response.uid', 'response.newUid', 'response.**.uid'],
+    kind: 'value',
+    reason:
+      "UIDs are the IMAP server's: they follow the history of the lab mailbox (the journey empties its mailbox but cannot reset UIDNEXT, and the contract runs share u5 with every earlier run)",
+  },
+  {
+    route: 'calendar.*',
+    path: ['response.name', 'response[].name', 'response[].accountName'],
+    kind: 'value',
+    legacy: 'radicale',
+    new: 'localhost',
+    reason:
+      "a CalDAV account is named after its server's host: the old backend reaches Radicale in Docker as `radicale`, the new one runs on the host and reaches it as `localhost`",
+  },
+  {
+    route: 'calendar.addAccountFromMail*',
+    path: 'response.error',
+    kind: 'value',
+    legacy: (v) =>
+      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
+    new: (v) =>
+      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
+    reason:
+      'the same refusal; the message ends with the address tried, which is the Docker gateway for the old backend and the host for the new one',
+  },
+  {
+    route: ['mailSend.send', 'mailSend.send *'],
+    path: 'response.remainingMs',
+    kind: 'value',
+    legacy: (v) => typeof v === 'number' && v > 9000 && v <= 10000,
+    new: (v) => typeof v === 'number' && v > 9000 && v <= 10000,
+    reason: 'the undo window left when the answer was written: a millisecond more or less',
+  },
+  {
+    route: ['mailSend.send', 'mailSend.send *'],
+    path: 'request.quotedBody',
+    kind: 'value',
+    reason:
+      "the frontend quotes the message's date, which is when the run appended it: the old recording and the replay ran at different times",
+  },
+  {
+    route: 'mail.getHeaders*',
+    path: 'response.headers',
+    kind: 'value',
+    reason:
+      'each side reads its own copy of the seeded message, appended a few seconds apart: their Date headers differ',
+  },
+  {
+    route: 'rules.setSenderCategory*',
+    path: 'response.updated',
+    kind: 'value',
+    reason:
+      'how many messages of that sender each backend has listed in the shared mailbox u5 at that moment',
+  },
+  {
+    route: 'admin.getAuthEvents*',
+    path: 'response.events[].ip',
+    kind: 'value',
+    reason:
+      'the old backend runs in Docker and sees the bridge gateway, the new one runs on the host and sees ::1',
+  },
+
+  // ---- Errors ---------------------------------------------------------------------------------
+  {
+    route: '*',
+    kind: 'status',
+    legacy: 500,
+    new: 400,
+    reason: 'bad input is a 400 in the new backend; the old one let it reach the database and answered 500',
+  },
+];
+
+// ---- Render differential (`pnpm diff:render`, src/render.ts) -------------------------------------
+// Matched on the cases `<message> <part>` (`lab/latin1-body body:default`) and on paths under
+// `response.`; the HTML is compared by its features (`response.html.text`, `.images`, `.unsafe`...).
+// The G2 rules above apply too (V1.1 `pgp` and `category` are null in the new backend).
+export const renderExplained: readonly Rule[] = [
+  // ---- Better on purpose ----------------------------------------------------------------------
+  {
+    route: '* listBefore',
+    path: 'response.snippet',
+    legacy: (v) => v === null || v === '',
+    new: (v) => v === null || (typeof v === 'string' && v !== ''),
+    reason:
+      'list before any open: the new engine prefetches the bodies of recent INBOX mail after a sync and fills their snippet, the others stay null; the old backend listed "" (the frontend shows nothing for null or "")',
+  },
+  {
+    route: ['lab/latin1-body *', 'lab/raw-8bit-header *'],
+    path: ['response.subject', 'response.from_name'],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('�'),
+    new: (v) => typeof v === 'string' && !v.includes('�'),
+    reason:
+      'INV-13: raw 8-bit header bytes are decoded (Latin-1 fallback) instead of becoming U+FFFD as in the old backend',
+  },
+  {
+    route: 'html-trap body:*',
+    path: ['response.html.cssUrls[]', 'response.html.unsafe'],
+    reason:
+      'INV-20: the new sanitizer neutralizes `url(javascript:...)` inside <style> (rewritten to `invalid:`); the old one kept it',
+  },
+  {
+    route: 'html-trap *',
+    path: 'response.snippet',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('noscript'),
+    reason:
+      'the old snippet leaked the raw text of a <noscript> attribute (`">noscript`); the new one keeps visible text only',
+  },
+  {
+    route: 'smime-encrypted *',
+    path: 'response.snippet',
+    new: null,
+    reason:
+      'an S/MIME encrypted message has no readable text: no snippet, where the old backend showed its base64',
+  },
+
+  // ---- V1.1 (PGP) -----------------------------------------------------------------------------
+  {
+    route: ['pgp-mime-encrypted *', 'pgp-inline *'],
+    path: 'response.snippet',
+    reason:
+      'V1.1-empty: the old backend cut the snippet of PGP mail at the armor line (`-----BEGIN PGP MESSAGE-----`); PGP is V1.1',
+  },
+
+  // ---- Same reader, different bytes ------------------------------------------------------------
+  {
+    route: '* body:default',
+    path: 'response.html.images[]',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.startsWith('data:image/svg+xml'),
+    new: (v) => typeof v === 'string' && v.startsWith('data:image/svg+xml'),
+    reason:
+      'blocked remote image: both put a grey SVG placeholder; the new one sizes it from the <img> width/height, the old one is always 600x200 (the attributes size it on screen either way)',
+  },
+  {
+    route: 'cid-related body:*',
+    path: 'response.html.images[]',
+    legacy: (v) => typeof v === 'string' && v.startsWith('data:image/svg+xml'),
+    new: 'cid:vector@render.test',
+    reason:
+      'specs/api/mail-read.md#mailgetbody: non-raster inline parts (SVG included) are not embedded in the new backend and keep their cid: reference',
+  },
+];

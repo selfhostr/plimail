@@ -1,19 +1,28 @@
 # apps/api/test
 
-Tests that need more than the unit tests next to the code in `src/`.
+Tests that need more than the unit tests next to the code in `src/`: the ones that run on a real PostgreSQL.
 
-`accounts.pg.test.ts` runs the accounts store and routes on a real PostgreSQL holding the production schema.
-It is skipped unless `PLIMAIL_TEST_DATABASE_URL` is set, so `pnpm test` and CI stay database free.
+## One way to get a schema
+
+Every test database, in `src/` and here, comes from `createTestDb()` in `src/testing/db.ts`. It loads the
+production schema dump (`packages/core/test/schema.sql`), then `applyMigrations` (our additive migrations,
+including `sessions`), and returns `{ db, pool, close }`.
+
+- Without `PLIMAIL_TEST_DATABASE_URL`, it is an in-process PGlite (with `pg_trgm`). This is what `pnpm test` and CI use.
+- With it, it creates a throwaway database (`plimail_test_<random>`) on that server and drops it in `close()`.
+  Each call gets its own empty database, so tests do not see each other's rows and never touch existing databases.
+
+Do not write DDL by hand in a test: if the schema is missing something, fix the dump or add a migration.
+
+## Running the database tests
 
 ```bash
-pnpm lab:up                                           # Postgres on localhost:5433 (lab/compose.yml)
-docker exec plimail-lab-postgres-1 psql -U plimail -c 'create database plimail_api_test'
-# load the production schema (the old backend's migrations, in order) into that database, then:
-PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_api_test pnpm --filter @plimail/api test
+pnpm lab:up && pnpm --filter @plimail/api test:db
 ```
 
-`mail-send.pg.test.ts` (same variable) also needs the lab's Mailpit (SMTP 1025, API 8025): it sends through
-it, finds its messages by a unique subject and never clears Mailpit. It turns the connection policy's
-`allow_private_hosts`, `allow_insecure_tls` and `allow_nonstandard_ports` on in that database.
+`test:db` defaults to the lab Postgres (`postgres://plimail:plimail@localhost:5433/plimail`); set
+`PLIMAIL_TEST_DATABASE_URL` to use another server (the user needs `CREATEDB`). The Lab workflow runs it in CI.
+With the variable set in your shell, the unit tests in `src/` also run on the server instead of PGlite.
 
-The tests create their own users and remove them afterwards.
+`mail-send.pg.test.ts` also needs the lab's Mailpit (SMTP 1025, API 8025): it sends through it, finds its
+messages by a unique subject and never clears Mailpit.

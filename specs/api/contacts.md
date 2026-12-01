@@ -178,10 +178,16 @@ HTTP Basic against the `users` table (bcrypt), realm `Plimail CardDAV` (l. 63-15
 username, `password` the account password.
 
 - Missing or malformed header: 401 with `WWW-Authenticate: Basic realm="Plimail CardDAV"`.
-- Per-IP ceiling of 500 requests per window (`CARDDAV_MAX_REQUESTS`, window from the login limiter), 429 with
-  `Retry-After`. A wrong password also consumes a slot of the **login** limiter (`auth:<ip>`); a right one hands
-  the slot back, so a syncing client does not use up the login budget. Limited: 429 with `Retry-After`.
-- Constant time for unknown users (a dummy bcrypt compare); failures logged as `carddav_auth_fail`.
+- Per-address ceiling of 500 requests per window (`CARDDAV_MAX_REQUESTS`, window = `auth_window_minutes`), 429 with
+  `Retry-After`. The login check is the web sign-in's, not a copy: same limiter instance, same keys, so CardDAV and
+  the web form share one budget. The username is lowercased and trimmed like the web does. Before the password,
+  one hit is taken on the address budget (`auth:<address>`, `auth_max_attempts` per `auth_window_minutes`) and one
+  on the account budget (`login:<user>:<address>`, `login:<user>`); a right password hands them back, so a syncing
+  client does not use up the budget, a wrong one keeps them. Limited: 429 with `Retry-After` (empty body).
+  The address is the one every route uses (`TRUST_PROXY_HOPS`, `X-Forwarded-For` read from the right), so a
+  forged header changes nothing.
+- Constant time for unknown users (a dummy bcrypt compare); a wrong credential writes an `auth_events` row of type
+  `carddav_auth_fail` (`success` false, username, user id when known, address). The old backend wrote the same type.
 - 403 (plain text reason, so clients do not retry) when: password login is disabled (`internal_auth_disabled`
   = `true`, checked before the password), the account has TOTP enabled, or `mfa_enforcement` = `required`. There
   are no app-specific passwords in V1.

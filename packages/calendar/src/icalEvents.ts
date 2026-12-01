@@ -509,7 +509,9 @@ export type ExpandOptions = {
   floatingTz?: string | null;
   /** Stop once this many occurrences are found. */
   limit?: number;
-  /** Told when a series stops expanding at MAX_ITERATIONS. */
+  /** Occurrences a series may produce before it is cut off. Defaults to MAX_ITERATIONS. */
+  maxIterations?: number;
+  /** Told when a series stops expanding at `maxIterations`. */
   onWarning?: (message: string) => void;
 };
 
@@ -557,7 +559,12 @@ function* expansion(
   ics: string,
   fromMs: number,
   toMs: number,
-  { floatingTz, limit = Number.POSITIVE_INFINITY, onWarning }: ExpandOptions = {},
+  {
+    floatingTz,
+    limit = Number.POSITIVE_INFINITY,
+    maxIterations = MAX_ITERATIONS,
+    onWarning,
+  }: ExpandOptions = {},
 ): Generator<void, Occurrence[], void> {
   const root = parseRoot(ics);
   const zones = zonesOf(root, floatingTz);
@@ -629,8 +636,8 @@ function* expansion(
   const it = new ICAL.Event(master).iterator();
   let n = 0;
   for (let next = it.next(); next; next = it.next()) {
-    if (++n > MAX_ITERATIONS) {
-      onWarning?.(`series ${text(master, 'uid')} stopped expanding after ${MAX_ITERATIONS} occurrences`);
+    if (++n > maxIterations) {
+      onWarning?.(`series ${text(master, 'uid')} stopped expanding after ${maxIterations} occurrences`);
       break;
     }
     yield;

@@ -11,4 +11,5 @@ export * from './errors.ts';
 export * from './icalEvents.ts';
 export * from './inviteParts.ts';
 export * from './mailInvites.ts';
+export * from './readOnly.ts';
 export * from './vcard.ts';

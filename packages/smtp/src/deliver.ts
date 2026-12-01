@@ -3,6 +3,7 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import type { BuiltMessage } from './compose.ts';
 import { renderRaw } from './compose.ts';
 import { DeliveryError } from './errors.ts';
+import { assertSmtpEnabled } from './guard.ts';
 import type { DraftPointer, Later, Log, OutgoingMailbox, SendBookkeeping, SentRowMeta } from './ports.ts';
 import { defaultLater, silentLog } from './ports.ts';
 
@@ -107,6 +108,8 @@ export async function deliverAndRecord(
   const later = deps.later ?? defaultLater;
   let info: SMTPTransport.SentMessageInfo;
   try {
+    // Whatever `send` is (a test double included): nothing goes out while sending is off.
+    assertSmtpEnabled();
     info = await d.send(d.built.mail);
   } catch (err) {
     throw new DeliveryError(err);

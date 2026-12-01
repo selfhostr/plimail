@@ -1,5 +1,6 @@
 import { type DeliverDeps, type Delivery, deliverAndRecord, type SendResult } from './deliver.ts';
 import { DeliveryError, SendError } from './errors.ts';
+import { SMTP_DISABLED_CODE } from './guard.ts';
 import { type HeldAnswer, HeldSends, holdMs, IdempotencyCache } from './held.ts';
 import { missingSendFields, type SendInput, validateSendInput } from './input.ts';
 import type { DraftPointer } from './ports.ts';
@@ -125,7 +126,8 @@ export class Outbox {
       free();
       if (err instanceof DeliveryError) {
         return {
-          status: 500,
+          // Sending switched off (SMTP_DISABLED) is the server's state, not a failed delivery.
+          status: err.publicCode === SMTP_DISABLED_CODE ? 503 : 500,
           body: { error: err.publicMessage, ...(err.publicCode ? { code: err.publicCode } : {}) },
         };
       }

@@ -14,3 +14,9 @@ export const NoBody = z.undefined();
 
 /** A binary response (attachment, ZIP, .eml, image). */
 export const BinaryBody = z.instanceof(Uint8Array);
+
+/**
+ * `503` of every route that would send mail while sending is switched off on the server
+ * (`SMTP_DISABLED`, the shadow run): nothing was sent, no SMTP server was contacted.
+ */
+export const SmtpDisabledBody = ErrorBody.extend({ code: z.literal('smtp_disabled') });

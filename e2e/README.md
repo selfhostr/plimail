@@ -3,10 +3,11 @@
 Tests that need a running backend and the mail lab. They are not part of `pnpm test` nor of CI: they
 run at the validation gates (`docs/PLAN.md`).
 
-| Path        | What                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------- |
-| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab       |
-| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`) |
+| Path        | What                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                            |
+| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                      |
+| `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`) |
 
 ## The old backend (`legacy/`)
 
@@ -125,3 +126,50 @@ fixtures use a fresh invited user), and lock/unlock run on a second session so t
 usable. Each run's second mail account (`accounts.create`) opens the lab mailbox u4, read only: the
 old backend backs off per mailbox when connections drop, and reconnecting or deleting that account
 must not slow the main one down.
+
+## HAR journey (`har/`)
+
+One browser journey on the real frontend, recorded as a HAR so that the old and the new backend can be
+compared request by request. Chromium only (Playwright 1.65.1). Not run by CI: it needs the lab and a
+backend. Its unit tests (the normalizer) do run in CI.
+
+The journey: register the first user, turn on the authenticator app (TOTP), allow the lab in the admin
+settings, sign out, sign in with a TOTP code generated from the secret (`otplib`), add the lab mail
+account, read a message, reply, undo the send, send for real (checked in Mailpit), move to Archive,
+delete, search, connect a CalDAV calendar and create an event. The recording keeps every `/api`
+request and the frames of every `/ws` socket (added to the HAR as `_webSocketMessages`, which Playwright
+does not record by itself).
+
+```bash
+pnpm lab:up                                              # Dovecot, Mailpit
+cp e2e/legacy/.env.example e2e/legacy/.env
+docker compose -f e2e/legacy/docker-compose.yml up -d --wait   # backend :13000 and Radicale :15232
+pnpm --filter @plimail/e2e-har exec playwright install chromium   # once, ~/.cache/ms-playwright
+pnpm --filter @plimail/e2e-har record                    # run + normalize -> har/recordings/legacy.har.json
+docker compose -f e2e/legacy/docker-compose.yml down -v
+```
+
+Chromium also needs a few system libraries on a bare VM (`playwright install-deps chromium`, or the
+`libatk`, `libgbm`, `libasound2`... packages).
+
+Replay against another backend: `BASE_URL=http://localhost:3000 RECORDING_NAME=new pnpm --filter
+@plimail/e2e-har record` writes `har/recordings/new.har.json`; then diff the two files.
+
+- **Fresh backend needed.** The journey registers its own user (the first one, so the admin) and opens
+  the lab to it; on a backend that already has a user it stops at the first step.
+- **The lab mailbox** is `u3` by default (`LAB_USER`): `u1` and `u2` belong to `lab:seed` and the lab's
+  tests, `u4` and `u5` to the contract tests. The journey appends its four messages to its INBOX and
+  replies to boss@lab.test through Mailpit, so use a lab you can throw away.
+- **TOTP quirks of the old backend**, handled by the journey: a code is refused if the same one was
+  accepted already (it waits for the next 30 s step between enabling 2FA and signing in), and the
+  pending sign-in must be saved before the code is sent (it pauses 1.5 s).
+- **Normalizing** (`src/normalize.ts`, `pnpm --filter @plimail/e2e-har normalize [raw] [out]`) drops
+  cookies and all headers but the content type, timings, dates, tokens and secrets (the password, the
+  TOTP secret, PGP key blocks), keeps JSON bodies and frames, and numbers ids by first appearance
+  (`<uuid:3>`). It refuses to write a file that still matches a cookie or the password. The raw HAR
+  (`har/recordings/raw/`, git-ignored) holds real session cookies: never commit it. Request order can
+  differ a little between runs (parallel polling), so diff by route rather than by line.
+- Settings: `BASE_URL`, `E2E_USERNAME`, `E2E_PASSWORD`, `LAB_USER`, `LAB_ADDRESS`, `LAB_IMAP_HOST`,
+  `LAB_IMAP_PORT` (host side), `LAB_BACKEND_IMAP_HOST`, `LAB_BACKEND_IMAP_PORT`, `LAB_BACKEND_SMTP_HOST`,
+  `LAB_BACKEND_SMTP_PORT` (backend side), `LAB_MAILPIT_URL`, `LAB_CALDAV_URL`, `LAB_CALDAV_HOST_URL`
+  (see `har/src/config.ts`).

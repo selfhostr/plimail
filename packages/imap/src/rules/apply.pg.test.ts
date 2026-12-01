@@ -215,6 +215,20 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect((await row(id)).folder).toBe('Trash');
   });
 
+  it('skipBlockList applies the rules only: a blocked sender is not trashed, its rule still runs', async () => {
+    await pool.query(`INSERT INTO block_list (user_id, email_address) VALUES ($1, 'spam@bad.example')`, [
+      userId,
+    ]);
+    await addRule([{ type: 'move', value: 'Receipts' }], {
+      conditions: [{ field: 'subject', operator: 'contains', value: 'win' }],
+    });
+    const id = await message({ from: 'spam@bad.example', subject: 'You win' });
+    const out = await applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }], { skipBlockList: true });
+    expect(moves().map((c) => c.args[1])).toEqual(['Receipts']);
+    expect(out.plans.get(id)?.blocked).toBe(false);
+    expect((await row(id)).folder).toBe('Receipts');
+  });
+
   it('a later destination runs when the first one cannot, and notify alerts for the filed mail', async () => {
     await pool.query(
       `UPDATE folders SET special_use = NULL, name = 'Old' WHERE account_id = $1 AND path = 'Archive'`,

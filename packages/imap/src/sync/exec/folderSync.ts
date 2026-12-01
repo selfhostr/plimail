@@ -7,6 +7,7 @@
 // the next sync picks up, and no checkpoint.
 
 import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
+import { sql } from 'kysely';
 import { type NewMessagePayload, ws } from '../../events/index.ts';
 import { collectAutoContacts } from '../../readmodel/contacts.ts';
 import {
@@ -202,6 +203,8 @@ type FetchState = {
   progressBase: number;
   progressTotal: number;
   inserted: Array<{ id: string; row: MessageRow }>;
+  /** INBOX only: invitations held back until the inbox rules ran, so their refs name where the mail ended up. */
+  invites: NewMessagesEvent['messages'];
   omitted: number;
   /** Set when a UID was skipped: the plan is then not fully applied. */
   skipped: number;
@@ -261,7 +264,8 @@ async function fetchRound(
           invites.push({ rowId: w.id, ref, calendarParts });
         }
       }
-      if (invites.length > 0) notifyNewMessages(deps, { accountId, folder: path, messages: invites });
+      if (path === 'INBOX') state.invites.push(...invites);
+      else if (invites.length > 0) notifyNewMessages(deps, { accountId, folder: path, messages: invites });
       // Usually expunged since the plan; a message the server cannot serve also lands here and
       // gets a strike, so it stops being asked for after three (rule 54).
       if (missing.length > 0) {
@@ -294,6 +298,44 @@ async function fetchRound(
       }
       await sleep(verdict.delayMs);
     }
+  }
+}
+
+/**
+ * INBOX invitations, after the rules: a rule may have filed a message away, so each ref is read again from its
+ * row (folder, UID and UIDVALIDITY now). A row the rules moved without a known UID is gone: the destination's
+ * own sync inserts it and reports it then.
+ */
+async function releaseInvites(
+  deps: SyncDeps,
+  accountId: string,
+  invites: NewMessagesEvent['messages'],
+): Promise<void> {
+  if (!deps.onNewMessages) return;
+  try {
+    const rows = await deps.db
+      .selectFrom('messages as m')
+      .leftJoin('folders as f', (j) =>
+        j.onRef('f.account_id', '=', 'm.account_id').onRef('f.path', '=', 'm.folder'),
+      )
+      .select(['m.id', 'm.folder', 'm.uid', 'm.message_id', 'f.uid_validity'])
+      .where('m.account_id', '=', accountId)
+      .where('m.id', '=', sql<string>`ANY(${invites.map((i) => i.rowId)}::uuid[])`)
+      .execute();
+    const now = new Map(rows.map((r) => [r.id, r]));
+    const byFolder = new Map<string, NewMessagesEvent['messages']>();
+    for (const inv of invites) {
+      const r = now.get(inv.rowId);
+      if (!r) continue;
+      const ref = { ...inv.ref, folder: r.folder, uid: Number(r.uid) };
+      if (r.uid_validity !== null) ref.uidValidity = Number(r.uid_validity);
+      const list = byFolder.get(r.folder) ?? [];
+      list.push({ ...inv, ref });
+      byFolder.set(r.folder, list);
+    }
+    for (const [folder, messages] of byFolder) notifyNewMessages(deps, { accountId, folder, messages });
+  } catch (err) {
+    deps.log.warn({ err, accountId }, 'sync: invitations not handed to the hook');
   }
 }
 
@@ -412,6 +454,7 @@ async function runFolderSync(
           progressBase: plan.resetCache ? 0 : made.cached.messages.size - plan.deleteUids.length,
           progressTotal: server.exists,
           inserted: [],
+          invites: [],
           omitted: 0,
           skipped: 0,
         };
@@ -489,6 +532,7 @@ async function runFolderSync(
       ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
       : [];
   await announce(deps, accountId, path, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
+  if (st.invites.length > 0) await releaseInvites(deps, accountId, st.invites);
 
   return {
     folder: path,

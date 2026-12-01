@@ -1,0 +1,62 @@
+import type { Config, Database, EventBus, Logger } from '@plimail/core';
+import type { Timings } from '../conn/constants.ts';
+import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
+import type { BackfillTuning } from '../sync/exec/types.ts';
+import { ImapMailEngine } from './engine.ts';
+import { createEngineStore } from './store.ts';
+
+export { type ConnLike, ImapMailEngine, type ImapMailEngineDeps, type SyncOps } from './engine.ts';
+export { MessageMismatchError, NotFoundError } from './errors.ts';
+export { EngineEmitter, toEngineEvent } from './events.ts';
+export {
+  type AccountRow,
+  createEngineStore,
+  credentialsFromRow,
+  type EngineStore,
+  type LoadedAccount,
+  type MessageAt,
+} from './store.ts';
+
+export type CreateMailEngineOptions = {
+  db: Database;
+  config: Pick<Config, 'encryptionKey'>;
+  log: Logger;
+  /** When given, the engine publishes every event for the account's owner (then do not bridge it again). */
+  bus?: EventBus;
+  /**
+   * Read for `ALLOW_PRIVATE_IMAP_HOSTS`, `IMAP_MAX_PERSISTENT_PER_HOST` and `IMAP_READ_ONLY`.
+   * Defaults to `process.env`.
+   */
+  env?: Record<string, string | undefined>;
+  /** Connection timings; tests shrink them. */
+  timings?: Partial<Timings>;
+  /** Backfill pacing for every account instead of the provider profile's. */
+  backfill?: BackfillTuning;
+};
+
+const truthy = (v: string | undefined) => v === '1' || v === 'true';
+
+/** The production engine: Postgres for accounts and cache, imapflow for the servers. */
+export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
+  const env = opts.env ?? process.env;
+  const readOnly = truthy(env.IMAP_READ_ONLY);
+  if (readOnly) opts.log.warn('IMAP_READ_ONLY: the mail engine will not change any mailbox');
+  return new ImapMailEngine({
+    db: opts.db,
+    log: opts.log,
+    store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
+    readOnly,
+    ...(opts.bus ? { bus: opts.bus } : {}),
+    ...(opts.backfill ? { backfill: opts.backfill } : {}),
+    connect: ({ credentials, tick }) =>
+      new ConnectionManager({
+        credentials,
+        tick,
+        // As the old backend: the account's own TLS settings decide; private hosts only when allowed.
+        policy: { allowInsecureTls: true, allowPrivateHosts: truthy(env.ALLOW_PRIVATE_IMAP_HOSTS) },
+        maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
+        ...(opts.timings ? { timings: opts.timings } : {}),
+        logger: opts.log,
+      }),
+  });
+}

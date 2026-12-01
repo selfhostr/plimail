@@ -1,0 +1,800 @@
+// The real MailEngine (packages/contract/src/mailEngine.ts), assembled from the layers of this package:
+// the connection manager owns the connections and the ticks, the sync layer fills Postgres, the status
+// scheduler watches the other folders, the actions change mail with their identity checks, the body
+// service reads and stores bodies. This file only wires them and keeps the contract's promises.
+import type {
+  AccountHealth,
+  DraftQuery,
+  EngineEvent,
+  EngineEventOf,
+  EngineEventType,
+  FetchedPart,
+  Flag,
+  MailEngine,
+  MessageRef,
+  MoveResult,
+  RemoveDraftOutcome,
+  RemoveOutcome,
+  RemoveResult,
+  StoredBody,
+} from '@plimail/contract';
+import type { Database, EventBus, Logger } from '@plimail/core';
+import type { FetchMessageObject, ImapFlow, MessageStructureObject, SearchObject } from 'imapflow';
+import { compareMessageIds, uidValidityChanged, verifyIdentity } from '../actions/identity.ts';
+import {
+  appendMessage,
+  copyMessages,
+  deleteFolder,
+  emptyFolder,
+  ensureFolder,
+  FlagPushQueue,
+  guardedExpunge,
+  type MarkAllReadOptions,
+  markAllRead,
+  moveMessages,
+  removeMessages,
+  renameFolder,
+  setFlags,
+} from '../actions/index.ts';
+import { type ActionLogger, fetchIdentities, groupBy, KeyedMutex } from '../actions/types.ts';
+import { type BodyService, createBodyService, prefetchRecentBodies } from '../body/index.ts';
+import type { ConnectionManager } from '../conn/manager.ts';
+import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
+import type { ConnEvent, CredentialsProvider, TickHandler } from '../conn/types.ts';
+import { COUNT_REFRESH_EVENTS, type WsEvent, ws } from '../events/index.ts';
+import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.ts';
+import { createStatusStore, StatusScheduler, type StatusStore, type WithClient } from '../status/index.ts';
+import type { BackfillTuning } from '../sync/exec/types.ts';
+import {
+  type FolderSyncOptions,
+  type FolderSyncResult,
+  type SyncDeps,
+  syncFolder,
+  syncFolderList,
+} from '../sync/index.ts';
+import { MessageMismatchError, NotFoundError } from './errors.ts';
+import { EngineEmitter, toEngineEvent } from './events.ts';
+import type { EngineStore } from './store.ts';
+
+/** The part of the connection manager the engine uses; tests hand in a fake. */
+export type ConnLike = Pick<
+  ConnectionManager,
+  'start' | 'stop' | 'shutdown' | 'withClient' | 'withFreshLogin' | 'health' | 'on' | 'forgetAccountError'
+>;
+
+/** The sync entry points; tests hand in fakes. */
+export type SyncOps = { syncFolder: typeof syncFolder; syncFolderList: typeof syncFolderList };
+
+export type ImapMailEngineDeps = {
+  db: Database;
+  log: Logger;
+  store: EngineStore;
+  /** Builds the connection manager around the engine's credentials provider and sync tick. */
+  connect: (opts: { credentials: CredentialsProvider; tick: TickHandler }) => ConnLike;
+  /** When given, every event is also published on the bus for the account's owner. */
+  bus?: EventBus;
+  /** IMAP_READ_ONLY: nothing that would change a mailbox reaches the server. */
+  readOnly?: boolean;
+  sync?: SyncOps;
+  statusStore?: StatusStore;
+  /** Overrides the provider profile's backfill pacing (the lab runs it without pauses). */
+  backfill?: BackfillTuning;
+  /** Warm the body cache of new unread INBOX mail after a sync that inserted rows. Default true. */
+  prefetchBodies?: boolean;
+};
+
+/** Contract methods that change a mailbox, refused in read-only mode. */
+type Mutation =
+  | 'setFlags'
+  | 'move'
+  | 'remove'
+  | 'removeDraft'
+  | 'emptyFolder'
+  | 'append'
+  | 'copy'
+  | 'createFolder'
+  | 'renameFolder'
+  | 'deleteFolder'
+  | 'markAllRead';
+
+const FLAG_MARKERS: Record<string, 'read' | 'star'> = { '\\Seen': 'read', '\\Flagged': 'star' };
+
+/** imapflow answers `false` for a message the server did not return. */
+const found = (m: FetchMessageObject | false): FetchMessageObject | undefined =>
+  m === false ? undefined : m;
+
+type Verdict<T> = { ok: true; value: T } | { ok: false; error: Error };
+
+export class ImapMailEngine implements MailEngine {
+  private readonly db: Database;
+  private readonly log: Logger;
+  private readonly store: EngineStore;
+  private readonly conn: ConnLike;
+  private readonly bus: EventBus | undefined;
+  private readonly sync: SyncOps;
+  private readonly readOnly: boolean;
+  private readonly backfill: BackfillTuning | undefined;
+  private readonly prefetchBodies: boolean;
+  private readonly emitter: EngineEmitter;
+  private readonly withClient: WithClient;
+  private readonly deps: SyncDeps;
+  private readonly bodies: BodyService;
+  private readonly scheduler: StatusScheduler;
+  private readonly flagQueue: FlagPushQueue;
+  private readonly actionLog: ActionLogger;
+  /** Account error writes and their events, in order per account. */
+  private readonly errorOrder = new KeyedMutex();
+
+  private readonly started = new Set<string>();
+  private readonly owners = new Map<string, string>();
+  private readonly profiles = new Map<string, ProviderProfile>();
+  /** Folders the status scheduler asked for, synced by the next drain of the account. */
+  private readonly pending = new Map<string, Set<string>>();
+  private readonly drains = new Map<string, Promise<void>>();
+  private readonly prefetching = new Set<string>();
+  private readonly reindexes = new Map<string, Promise<void>>();
+  private backgroundStarted = false;
+
+  constructor(deps: ImapMailEngineDeps) {
+    this.db = deps.db;
+    this.log = deps.log;
+    this.store = deps.store;
+    this.bus = deps.bus;
+    this.sync = deps.sync ?? { syncFolder, syncFolderList };
+    this.readOnly = deps.readOnly ?? false;
+    this.backfill = deps.backfill;
+    this.prefetchBodies = deps.prefetchBodies ?? true;
+    this.actionLog = { warn: (message, fields) => this.log.warn(fields ?? {}, message) };
+    this.emitter = new EngineEmitter((err, event) =>
+      this.log.error({ err, type: event.type }, 'mail engine listener threw'),
+    );
+    this.conn = deps.connect({ credentials: this.credentials, tick: this.tick });
+    this.conn.on((e) => this.onConnEvent(e));
+
+    const guard = (w: WithClient): WithClient => (this.readOnly ? readOnlyWithClient(w) : w);
+    this.withClient = guard(this.conn.withClient);
+    this.deps = this.syncDeps(this.withClient);
+    this.bodies = createBodyService({
+      db: this.db,
+      withClient: this.withClient,
+      withFreshClient: guard(this.conn.withFreshLogin),
+      log: this.log,
+    });
+    this.scheduler = new StatusScheduler({
+      store: deps.statusStore ?? createStatusStore(this.db),
+      withClient: this.withClient,
+      log: this.log,
+      accounts: async () =>
+        [...this.started].filter((id) => {
+          const h = this.conn.health(id);
+          return h.mode === 'persistent' && h.connected;
+        }),
+      emit: (accountId, e) => this.onSyncEvent(accountId, e),
+      requestSync: (accountId, folder) => this.requestSync(accountId, folder),
+    });
+    this.flagQueue = new FlagPushQueue(
+      {
+        isConnected: (accountId) => this.conn.health(accountId).connected,
+        push: async (op) => {
+          const ref = await this.store.refOf(op.messageId);
+          if (!ref) return false;
+          const flag = op.flag === 'read' ? '\\Seen' : '\\Flagged';
+          await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove');
+          return true;
+        },
+        bumpMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, new Date()),
+        clearMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, null),
+      },
+      this.actionLog,
+    );
+  }
+
+  // ---- lifecycle
+
+  async start(accountId: string): Promise<void> {
+    this.startBackground();
+    this.started.add(accountId);
+    // false: the connect failed or is backing off; the error is already shown and the health check retries
+    await this.conn.start(accountId);
+  }
+
+  async stop(accountId: string): Promise<void> {
+    this.started.delete(accountId);
+    this.pending.delete(accountId);
+    await this.conn.stop(accountId);
+  }
+
+  /** Stops every account and background job; the engine can be dropped afterwards. */
+  async shutdown(): Promise<void> {
+    this.flagQueue.stop();
+    await this.scheduler.stop();
+    await this.conn.shutdown();
+    this.started.clear();
+  }
+
+  /** Clears the connection backoff and the shown error, then connects again (the account settings' "reconnect"). */
+  async reconnect(accountId: string): Promise<void> {
+    await this.conn.stop(accountId);
+    this.conn.forgetAccountError(accountId);
+    await this.start(accountId);
+  }
+
+  /**
+   * Syncs every folder of the account, INBOX first, skipping the provider's duplicate views. Emits
+   * `backfill_all_start` now and `backfill_all_complete` when done, whatever happened in between. A call
+   * while one runs joins it.
+   */
+  reindex(accountId: string): Promise<void> {
+    const running = this.reindexes.get(accountId);
+    if (running) return running;
+    const done = this.runReindex(accountId).finally(() => this.reindexes.delete(accountId));
+    this.reindexes.set(accountId, done);
+    return done;
+  }
+
+  /** A reindex of the account is running (the reindex route answers `alreadyRunning` with it). */
+  reindexRunning(accountId: string): boolean {
+    return this.reindexes.has(accountId);
+  }
+
+  health(accountId: string): AccountHealth {
+    const h = this.conn.health(accountId);
+    return {
+      connected: h.connected,
+      idling: h.idling,
+      mode: !h.connected ? null : h.mode === 'poll-only' ? 'poll' : h.mode === 'persistent' ? 'idle' : null,
+      lastSyncAt: h.lastSyncAt,
+      lastError: h.lastError,
+      cooldownUntil: h.cooldownUntil,
+    };
+  }
+
+  on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void {
+    return this.emitter.on(type, fn);
+  }
+
+  // ---- sync
+
+  async syncFolders(accountId: string): Promise<void> {
+    const result = await this.sync.syncFolderList(this.deps, accountId);
+    if (!result) throw new Error(`folder list sync of account ${accountId} failed`);
+  }
+
+  async syncFolder(accountId: string, folder: string): Promise<void> {
+    await this.runFolderSync(this.deps, accountId, folder);
+  }
+
+  // ---- reads
+
+  async fetchBody(ref: MessageRef): Promise<StoredBody> {
+    const row = await this.store.messageAt(ref.accountId, ref.folder, ref.uid);
+    if (!row) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
+    if (ref.uidValidity !== undefined && row.uidValidity !== null && row.uidValidity !== ref.uidValidity)
+      throw new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`);
+    if (compareMessageIds(ref.messageId, row.messageId) === false)
+      throw new MessageMismatchError('mismatch', `UID ${ref.uid} in ${ref.folder} holds another message`);
+    const body = await this.bodies.fetchBody({
+      id: row.id,
+      accountId: ref.accountId,
+      folder: ref.folder,
+      uid: ref.uid,
+    });
+    return {
+      html: body.html,
+      text: body.text,
+      attachments: body.attachments.map((a) => ({
+        partId: String(a.part ?? ''),
+        filename: typeof a.filename === 'string' && a.filename !== '' ? a.filename : null,
+        contentType: typeof a.type === 'string' && a.type !== '' ? a.type : 'application/octet-stream',
+        size: typeof a.size === 'number' ? a.size : 0,
+        contentId:
+          typeof a.contentId === 'string' && a.contentId !== '' ? a.contentId.replace(/^<|>$/g, '') : null,
+      })),
+    };
+  }
+
+  async fetchRaw(ref: MessageRef): Promise<Uint8Array> {
+    return this.onServerMessage(ref, async (client) => {
+      const msg = found(await client.fetchOne(String(ref.uid), { source: true }, { uid: true }));
+      if (!msg?.source) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
+      return new Uint8Array(msg.source);
+    });
+  }
+
+  async fetchParts(ref: MessageRef, partIds: string[]): Promise<FetchedPart[]> {
+    return this.onServerMessage(ref, async (client) => {
+      const msg = found(await client.fetchOne(String(ref.uid), { bodyStructure: true }, { uid: true }));
+      const parts = new Map<string, MessageStructureObject>();
+      const walk = (node: MessageStructureObject | undefined) => {
+        if (!node) return;
+        if (node.part) parts.set(node.part, node);
+        for (const child of node.childNodes ?? []) walk(child);
+      };
+      walk(msg?.bodyStructure);
+      // a single-part message has no part number in its structure, but part 1 is its body
+      if (msg?.bodyStructure && !msg.bodyStructure.part && !msg.bodyStructure.childNodes)
+        parts.set('1', msg.bodyStructure);
+      const out: FetchedPart[] = [];
+      for (const partId of partIds) {
+        const node = parts.get(partId);
+        if (!node) continue;
+        const { content } = await client.download(String(ref.uid), partId, { uid: true });
+        if (!content) continue;
+        const chunks: Buffer[] = [];
+        for await (const chunk of content) chunks.push(Buffer.from(chunk as Buffer));
+        out.push({
+          partId,
+          contentType: node.type,
+          filename: node.dispositionParameters?.filename ?? node.parameters?.name ?? null,
+          data: new Uint8Array(Buffer.concat(chunks)),
+        });
+      }
+      return out;
+    });
+  }
+
+  /** The raw header block of one message. Same checks as fetchRaw. */
+  async fetchHeaders(ref: MessageRef): Promise<string> {
+    return this.onServerMessage(ref, async (client) => {
+      const msg = found(await client.fetchOne(String(ref.uid), { headers: true }, { uid: true }));
+      if (!msg?.headers) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
+      return msg.headers.toString('utf8');
+    });
+  }
+
+  async findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null> {
+    return this.withClient(accountId, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const hits = await client.search({ header: { 'message-id': messageId } }, { uid: true });
+        if (!Array.isArray(hits) || hits.length === 0) return null;
+        // SEARCH HEADER matches substrings: keep only an exact Message-ID
+        const found = await fetchIdentities(client, hits);
+        for (const uid of hits.sort((a, b) => a - b)) {
+          if (compareMessageIds(messageId, found.get(uid)?.envelope?.messageId) === true) return uid;
+        }
+        return null;
+      } finally {
+        lock.release();
+      }
+    });
+  }
+
+  async findDrafts(accountId: string, folder: string, query: DraftQuery): Promise<MessageRef[]> {
+    const ids = [...new Set([...(query.inReplyTo ?? []), ...(query.references ?? [])])].filter(Boolean);
+    if (ids.length === 0) return [];
+    return this.withClient(accountId, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const terms = ids.flatMap((id): SearchObject[] => [
+          { header: { 'in-reply-to': id } },
+          { header: { references: id } },
+        ]);
+        const hits = await client.search({ or: terms }, { uid: true });
+        if (!Array.isArray(hits) || hits.length === 0) return [];
+        const found = await fetchIdentities(client, hits);
+        const uidValidity = client.mailbox ? Number(client.mailbox.uidValidity) : undefined;
+        return [...found.values()]
+          .sort((a, b) => a.uid - b.uid)
+          .map((m) => ({
+            accountId,
+            folder,
+            uid: m.uid,
+            ...(uidValidity === undefined ? {} : { uidValidity }),
+            messageId: m.envelope?.messageId ?? null,
+          }));
+      } finally {
+        lock.release();
+      }
+    });
+  }
+
+  // ---- changes
+
+  async setFlags(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<void> {
+    this.refuseIfReadOnly('setFlags');
+    if (refs.length === 0) return;
+    try {
+      await setFlags(this.withClient, refs, flags, mode);
+    } catch (err) {
+      // The API has already applied the change locally: keep pushing it until it sticks.
+      await this.queueFlagPush(refs, flags, mode === 'add');
+      throw err;
+    } finally {
+      this.refreshCounts(refs);
+    }
+  }
+
+  async move(refs: MessageRef[], target: string): Promise<MoveResult> {
+    const result: MoveResult = { moved: [], failed: [] };
+    if (this.readOnly) {
+      for (const ref of refs) result.failed.push({ ref, reason: 'not_moved' });
+      this.refusedReadOnly('move', refs.length);
+      return result;
+    }
+    for (const group of groupBy(refs, (r) => `${r.accountId}\u0000${r.folder}`).values()) {
+      const [first] = group;
+      if (!first) continue;
+      try {
+        const out = await moveMessages(this.withClient, group, target, this.actionLog);
+        result.moved.push(...out.moved);
+        result.failed.push(...out.failed);
+        if (out.staleUids.length > 0) this.syncInBackground(first.accountId, first.folder);
+        if (out.warnings.length > 0) this.syncInBackground(first.accountId, target);
+      } catch (err) {
+        // The outcome is unknown: report the group as not moved and let a sync of both folders settle it.
+        this.log.warn({ err, accountId: first.accountId, folder: first.folder, target }, 'move failed');
+        for (const ref of group) result.failed.push({ ref, reason: 'not_moved' });
+        this.syncInBackground(first.accountId, first.folder);
+        this.syncInBackground(first.accountId, target);
+      }
+      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target]);
+    }
+    return result;
+  }
+
+  async remove(refs: MessageRef[]): Promise<RemoveResult> {
+    const outcome = new Map<MessageRef, RemoveOutcome>();
+    if (this.readOnly) {
+      this.refusedReadOnly('remove', refs.length);
+      return refs.map((ref) => ({ ref, outcome: 'failed' as const }));
+    }
+    for (const group of groupBy(refs, (r) => `${r.accountId}\u0000${r.folder}`).values()) {
+      const [first] = group;
+      if (!first) continue;
+      try {
+        const report = await removeMessages(this.withClient, group, this.actionLog);
+        const gone = new Set<MessageRef>(report.gone);
+        for (const ref of report.deleted) outcome.set(ref, gone.has(ref) ? 'gone' : 'removed');
+        for (const { ref, reason } of report.refused) outcome.set(ref, reason);
+        for (const ref of report.failed) outcome.set(ref, 'failed');
+      } catch (err) {
+        this.log.warn({ err, accountId: first.accountId, folder: first.folder }, 'remove failed');
+        this.syncInBackground(first.accountId, first.folder);
+      }
+      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder]);
+    }
+    return refs.map((ref) => ({ ref, outcome: outcome.get(ref) ?? 'failed' }));
+  }
+
+  async removeDraft(accountId: string, folder: string, uid: number): Promise<RemoveDraftOutcome> {
+    this.refuseIfReadOnly('removeDraft');
+    const outcome = await this.withClient(accountId, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const msg: FetchMessageObject | false = await client.fetchOne(
+          String(uid),
+          { flags: true },
+          { uid: true },
+        );
+        if (!msg) return 'gone' as const;
+        if (!msg.flags?.has('\\Draft')) return 'not_a_draft' as const;
+        await guardedExpunge(client, [uid]);
+        const still = await client.search({ uid: String(uid) }, { uid: true });
+        if (!Array.isArray(still) || still.length > 0)
+          throw new Error(`expunge of draft ${uid} not confirmed`);
+        return 'removed' as const;
+      } finally {
+        lock.release();
+      }
+    });
+    if (outcome === 'removed') this.scheduler.scheduleCountRefresh(accountId, [folder]);
+    return outcome;
+  }
+
+  async emptyFolder(accountId: string, folder: string): Promise<number> {
+    this.refuseIfReadOnly('emptyFolder');
+    try {
+      return await emptyFolder(this.withClient, accountId, folder);
+    } finally {
+      this.syncInBackground(accountId, folder);
+      this.scheduler.scheduleCountRefresh(accountId, [folder]);
+    }
+  }
+
+  async append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null> {
+    this.refuseIfReadOnly('append');
+    // APPEND once, never retried: a retry could store the message twice
+    const { uid } = await appendMessage(this.withClient, accountId, folder, raw, flags);
+    this.syncInBackground(accountId, folder);
+    this.scheduler.scheduleCountRefresh(accountId, [folder]);
+    return uid;
+  }
+
+  async copy(
+    refs: MessageRef[],
+    target: string,
+  ): Promise<Array<{ from: MessageRef; newUid: number | null }>> {
+    this.refuseIfReadOnly('copy');
+    const copied = await copyMessages(this.withClient, refs, target);
+    for (const accountId of new Set(refs.map((r) => r.accountId))) {
+      this.syncInBackground(accountId, target);
+      this.scheduler.scheduleCountRefresh(accountId, [target]);
+    }
+    return copied;
+  }
+
+  /** Creates the folder (an existing one is not an error) and returns the path the server uses. */
+  async createFolder(accountId: string, path: string): Promise<string> {
+    this.refuseIfReadOnly('createFolder');
+    const { path: real } = await ensureFolder(this.withClient, accountId, path);
+    this.foldersInBackground(accountId);
+    return real;
+  }
+
+  async renameFolder(accountId: string, oldPath: string, newPath: string): Promise<void> {
+    this.refuseIfReadOnly('renameFolder');
+    await renameFolder(this.withClient, accountId, oldPath, newPath);
+    this.foldersInBackground(accountId);
+  }
+
+  async deleteFolder(accountId: string, path: string): Promise<void> {
+    this.refuseIfReadOnly('deleteFolder');
+    await deleteFolder(this.withClient, accountId, path);
+    this.foldersInBackground(accountId);
+  }
+
+  async markAllRead(accountId: string, folder: string, options: MarkAllReadOptions = {}): Promise<number> {
+    this.refuseIfReadOnly('markAllRead');
+    try {
+      return await markAllRead(this.withClient, accountId, folder, { log: this.actionLog, ...options });
+    } finally {
+      this.scheduler.scheduleCountRefresh(accountId, [folder]);
+    }
+  }
+
+  // ---- wiring
+
+  private readonly credentials: CredentialsProvider = async (accountId) => {
+    const account = await this.store.account(accountId);
+    if (!account) return null;
+    this.owners.set(accountId, account.userId);
+    this.profiles.set(accountId, providerProfile(account.creds.host, account.creds.oauthProvider));
+    return account.creds;
+  };
+
+  /**
+   * One tick of the connection manager: the folder list on connect (every tick in poll-only mode, where
+   * nothing else runs), INBOX, then the folders the status scheduler asked for.
+   */
+  private readonly tick: TickHandler = async ({ accountId, client, reason, mode }) => {
+    const deps =
+      mode === 'poll-only'
+        ? this.syncDeps(async (_id, fn) => fn(this.readOnly ? readOnlyClient(client) : client))
+        : this.deps;
+    if (reason === 'initial' || mode === 'poll-only') await this.sync.syncFolderList(deps, accountId);
+    await this.runFolderSync(deps, accountId, 'INBOX');
+    await this.drain(accountId, deps);
+  };
+
+  private syncDeps(withClient: WithClient): SyncDeps {
+    return { db: this.db, withClient, log: this.log, emit: (accountId, e) => this.onSyncEvent(accountId, e) };
+  }
+
+  private folderOptions(accountId: string): FolderSyncOptions {
+    const profile = this.profiles.get(accountId);
+    const options: FolderSyncOptions = {};
+    const backfill = this.backfill ?? profile?.backfill;
+    if (backfill) options.backfill = backfill;
+    if (profile?.labelStore) options.labelStore = true;
+    if (profile?.ignoresChangedSince) options.trustChangedSince = false;
+    return options;
+  }
+
+  private async runFolderSync(deps: SyncDeps, accountId: string, folder: string): Promise<FolderSyncResult> {
+    const result = await this.sync.syncFolder(deps, accountId, folder, this.folderOptions(accountId));
+    if (folder === 'INBOX' && result.inserted > 0) this.prefetch(accountId);
+    return result;
+  }
+
+  /** StatusScheduler: a folder's STATUS disagrees with the cache. */
+  private requestSync(accountId: string, folder: string): boolean {
+    if (this.reindexes.has(accountId) || !this.started.has(accountId)) return false;
+    let queue = this.pending.get(accountId);
+    if (!queue) {
+      queue = new Set();
+      this.pending.set(accountId, queue);
+    }
+    queue.add(folder);
+    // poll-only accounts keep their connection budget: their next tick drains the queue
+    if (this.conn.health(accountId).mode === 'persistent') void this.drain(accountId, this.deps);
+    return true;
+  }
+
+  /** Syncs the queued folders one after the other; one drain per account at a time. */
+  private drain(accountId: string, deps: SyncDeps): Promise<void> {
+    const running = this.drains.get(accountId);
+    if (running) return running;
+    const run = (async () => {
+      for (;;) {
+        const queue = this.pending.get(accountId);
+        const [folder] = queue ?? [];
+        if (!queue || folder === undefined) return;
+        queue.delete(folder);
+        try {
+          await this.runFolderSync(deps, accountId, folder);
+        } catch (err) {
+          this.log.warn({ err, accountId, folder }, 'requested folder sync failed');
+        }
+      }
+    })().finally(() => this.drains.delete(accountId));
+    this.drains.set(accountId, run);
+    return run;
+  }
+
+  private syncInBackground(accountId: string, folder: string): void {
+    if (!this.started.has(accountId)) return;
+    this.runFolderSync(this.deps, accountId, folder).catch((err) =>
+      this.log.warn({ err, accountId, folder }, 'background folder sync failed'),
+    );
+  }
+
+  private foldersInBackground(accountId: string): void {
+    void this.sync.syncFolderList(this.deps, accountId);
+  }
+
+  private prefetch(accountId: string): void {
+    if (!this.prefetchBodies || this.prefetching.has(accountId)) return;
+    this.prefetching.add(accountId);
+    prefetchRecentBodies({ db: this.db, bodies: this.bodies, log: this.log }, accountId)
+      .catch((err) => this.log.warn({ err, accountId }, 'body prefetch failed'))
+      .finally(() => this.prefetching.delete(accountId));
+  }
+
+  private async runReindex(accountId: string): Promise<void> {
+    this.publish(accountId, ws.backfillAllStart(accountId));
+    try {
+      const list = await this.sync.syncFolderList(this.deps, accountId);
+      const profile = this.profiles.get(accountId);
+      const skipped = (path: string) => {
+        const lower = path.toLowerCase();
+        return (
+          (profile?.skipFolderPatterns ?? []).some((p) => lower.includes(p)) ||
+          (profile?.skipFolderNames ?? []).includes(lower)
+        );
+      };
+      const others = (list?.folders ?? [])
+        .filter((f) => !f.noSelect && f.path !== 'INBOX' && !skipped(f.path))
+        .map((f) => f.path)
+        .sort();
+      for (const folder of ['INBOX', ...others]) {
+        try {
+          await this.runFolderSync(this.deps, accountId, folder);
+        } catch (err) {
+          this.log.warn({ err, accountId, folder }, 'reindex: folder skipped');
+        }
+      }
+    } catch (err) {
+      this.log.warn({ err, accountId }, 'reindex failed');
+    } finally {
+      this.publish(accountId, ws.backfillAllComplete(accountId));
+    }
+  }
+
+  private async queueFlagPush(refs: MessageRef[], flags: Flag[], value: boolean): Promise<void> {
+    const markers = flags.map((f) => FLAG_MARKERS[f]).filter((m): m is 'read' | 'star' => m !== undefined);
+    if (markers.length === 0) return;
+    for (const ref of refs) {
+      const row = await this.store.messageAt(ref.accountId, ref.folder, ref.uid).catch(() => null);
+      if (!row) continue;
+      for (const flag of markers)
+        this.flagQueue.enqueue({ accountId: ref.accountId, messageId: row.id, flag, value });
+    }
+  }
+
+  private refreshCounts(refs: MessageRef[]): void {
+    for (const [accountId, group] of groupBy(refs, (r) => r.accountId))
+      this.scheduler.scheduleCountRefresh(accountId, [...new Set(group.map((r) => r.folder))]);
+  }
+
+  /**
+   * Checks the ref against the server under the folder's lock (UIDVALIDITY, then Message-ID), then runs
+   * `fn` on the same selection. A refusal is thrown after the client went back to the pool: a healthy
+   * session is not discarded because the message moved.
+   */
+  private async onServerMessage<T>(ref: MessageRef, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
+    const verdict = await this.withClient(ref.accountId, async (client): Promise<Verdict<T>> => {
+      const lock = await client.getMailboxLock(ref.folder);
+      try {
+        if (uidValidityChanged(client, ref))
+          return {
+            ok: false,
+            error: new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`),
+          };
+        const ids = await fetchIdentities(client, [ref.uid]);
+        const identity = await verifyIdentity(client, ref.uid, ids.get(ref.uid), ref.messageId);
+        if (identity === 'absent')
+          return { ok: false, error: new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`) };
+        if (identity !== 'match')
+          return {
+            ok: false,
+            error: new MessageMismatchError(
+              identity,
+              `UID ${ref.uid} in ${ref.folder} is not the expected message`,
+            ),
+          };
+        return { ok: true, value: await fn(client) };
+      } finally {
+        lock.release();
+      }
+    });
+    if (!verdict.ok) throw verdict.error;
+    return verdict.value;
+  }
+
+  private onConnEvent(e: ConnEvent): void {
+    switch (e.type) {
+      case 'account_error':
+        void this.errorOrder.run(e.accountId, async () => {
+          try {
+            await this.store.setAccountError(e.accountId, e.error, e.code);
+          } catch (err) {
+            this.log.error({ err, accountId: e.accountId }, 'could not store the account error');
+          }
+          this.publish(e.accountId, ws.accountError(e.accountId, e.error, e.code));
+        });
+        return;
+      case 'account_connected':
+        void this.errorOrder.run(e.accountId, async () => {
+          try {
+            await this.store.clearAccountError(e.accountId);
+          } catch (err) {
+            this.log.error({ err, accountId: e.accountId }, 'could not clear the account error');
+          }
+          this.publish(e.accountId, ws.accountConnected(e.accountId));
+        });
+        return;
+      case 'exists_hint':
+        // the connection manager already runs a tick for it
+        this.publish(e.accountId, { type: 'exists_hint', accountId: e.accountId, delta: e.delta });
+        return;
+      case 'flags_changed':
+      case 'expunged':
+        this.syncInBackground(e.accountId, 'INBOX');
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Every event of the sync and status layers: counts first, then the listeners. */
+  private onSyncEvent(accountId: string, e: WsEvent): void {
+    if ((COUNT_REFRESH_EVENTS as readonly string[]).includes(e.type)) {
+      const folder = 'folder' in e && typeof e.folder === 'string' ? [e.folder] : [];
+      this.scheduler.scheduleCountRefresh(accountId, folder);
+    }
+    this.publish(accountId, e);
+  }
+
+  private publish(accountId: string, e: WsEvent): void {
+    const event: EngineEvent | null = toEngineEvent(e);
+    if (!event) return;
+    this.emitter.emit(event);
+    if (!this.bus) return;
+    const owner = this.owners.get(accountId);
+    if (owner) this.bus.publish(owner, event);
+    else
+      this.log.warn(
+        { accountId, type: event.type },
+        'engine event for an account with no known owner dropped',
+      );
+  }
+
+  private startBackground(): void {
+    if (this.backgroundStarted) return;
+    this.backgroundStarted = true;
+    this.scheduler.start();
+    if (!this.readOnly) this.flagQueue.start();
+  }
+
+  private refuseIfReadOnly(method: Mutation): void {
+    if (this.readOnly) {
+      this.refusedReadOnly(method, 1);
+      throw new ReadOnlyError(method);
+    }
+  }
+
+  private refusedReadOnly(method: Mutation, count: number): void {
+    this.log.warn({ method, count }, 'IMAP read-only mode: change refused');
+  }
+}

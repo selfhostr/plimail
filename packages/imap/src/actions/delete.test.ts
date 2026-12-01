@@ -54,7 +54,44 @@ describe('removeMessages', () => {
     const { client, calls } = fakeClient({ capabilities: ['UIDPLUS'], folders: { INBOX: [] } });
     const report = await removeMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>')]);
     expect(report.deleted).toHaveLength(1);
+    expect(report.gone).toHaveLength(1);
     expect(calls.some((c) => c.name === 'messageDelete')).toBe(false);
+  });
+
+  it('reports only the UIDs that were already gone as gone', async () => {
+    const { client } = fakeClient({
+      capabilities: ['UIDPLUS'],
+      folders: { INBOX: [{ uid: 5, messageId: '<a@x>' }] },
+    });
+    const report = await removeMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>'), ref(6, '<b@x>')]);
+    expect(report.deleted.map((r) => r.uid)).toEqual([6, 5]);
+    expect(report.gone.map((r) => r.uid)).toEqual([6]);
+  });
+
+  it('refuses a ref read under another UIDVALIDITY even when the Message-ID matches', async () => {
+    const { client, calls, folders } = fakeClient({
+      capabilities: ['UIDPLUS'],
+      folders: {
+        INBOX: [
+          { uid: 5, messageId: '<a@x>' },
+          { uid: 6, messageId: '<b@x>' },
+        ],
+      },
+      uidValidity: { INBOX: 9 },
+    });
+    const report = await removeMessages(
+      async (_a, fn) => fn(client),
+      [
+        { ...ref(5, '<a@x>'), uidValidity: 8 },
+        { ...ref(6, '<b@x>'), uidValidity: 9 },
+      ],
+    );
+    expect(report.refused).toEqual([
+      { ref: { ...ref(5, '<a@x>'), uidValidity: 8 }, reason: 'uidvalidity_changed' },
+    ]);
+    expect(report.deleted.map((r) => r.uid)).toEqual([6]);
+    expect(folders.INBOX?.map((m) => m.uid)).toEqual([5]);
+    expect(calls.find((c) => c.name === 'messageDelete')?.args[0]).toBe('6');
   });
 
   it("without UIDPLUS, spares other clients' \\Deleted messages", async () => {

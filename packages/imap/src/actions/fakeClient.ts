@@ -19,6 +19,8 @@ export type FakeOptions = {
   onMove?: (uids: number[], dest: string) => unknown;
   onCopy?: (uids: number[], dest: string) => unknown;
   arrivals?: Record<string, FakeMessage[]>;
+  /** UIDVALIDITY per folder, exposed as `client.mailbox.uidValidity` once the folder is locked. */
+  uidValidity?: Record<string, number>;
 };
 
 export function fakeClient(options: FakeOptions) {
@@ -40,8 +42,11 @@ export function fakeClient(options: FakeOptions) {
   });
   const client = {
     capabilities: new Map((options.capabilities ?? []).map((c) => [c, true])),
+    mailbox: false as false | { path: string; uidValidity: bigint },
     async getMailboxLock(path: string) {
       selected = path;
+      const uv = options.uidValidity?.[path];
+      client.mailbox = uv === undefined ? false : { path, uidValidity: BigInt(uv) };
       record('lock', path);
       return { release: () => record('release', path) };
     },

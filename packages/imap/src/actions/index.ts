@@ -20,4 +20,4 @@ export {
   moveMessages,
   pairByContent,
 } from './move.ts';
-export { ActionError, type ActionLogger, type WithClient } from './types.ts';
+export { ActionError, type ActionLogger } from './types.ts';

@@ -1,0 +1,302 @@
+import { z } from 'zod';
+import { defineRoutes, ErrorBody } from '../route.ts';
+
+const SPEC = 'specs/api/accounts.md';
+
+/** An error body that can also carry a machine-readable `code`. */
+export const AccountErrorBody = ErrorBody.extend({ code: z.string().optional() });
+
+// `AccountErrorCode` (the sync error codes the front maps to copy and actions) lives in `../ws.ts`.
+
+export const SignatureMovedError = ErrorBody.extend({ code: z.literal('signature_moved') });
+export const PasswordRequiredForHostError = ErrorBody.extend({
+  code: z.literal('password_required_for_host'),
+});
+
+/** `{ ok: true }`, the answer of most mutations. */
+export const AccountsOkBody = z.object({ ok: z.literal(true) });
+
+export const AccountIdParams = z.object({ id: z.uuid() });
+export const AccountAliasParams = z.object({ id: z.uuid(), aliasId: z.uuid() });
+
+/** An alias row as listed, created and updated. */
+export const AccountAlias = z.object({
+  id: z.uuid(),
+  account_id: z.uuid(),
+  name: z.string(),
+  email: z.string(),
+  reply_to: z.string().nullable(),
+  signature: z.string().nullable(),
+  signature_id: z.uuid().nullable(),
+  created_at: z.string(),
+});
+
+/** What the API returns of an account: never a password nor an OAuth token. */
+export const Account = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  sender_name: z.string().nullable(),
+  email_address: z.string(),
+  color: z.string(),
+  icon: z.string().nullable(),
+  protocol: z.string(),
+  imap_host: z.string().nullable(),
+  imap_port: z.number().int().nullable(),
+  imap_tls: z.boolean().nullable(),
+  imap_skip_tls_verify: z.boolean(),
+  smtp_host: z.string().nullable(),
+  smtp_port: z.number().int().nullable(),
+  smtp_tls: z.string().nullable(),
+  auth_user: z.string().nullable(),
+  smtp_auth_user: z.string().nullable(),
+  oauth_provider: z.enum(['microsoft', 'google']).nullable(),
+  oauth_public_client: z.boolean(),
+  enabled: z.boolean().nullable(),
+  include_in_unified_inbox: z.boolean(),
+  notifications_muted: z.boolean(),
+  last_sync: z.string().nullable(),
+  sync_error: z.string().nullable(),
+  /** Null when there is no error. An unknown code reads as `connection` in the front. */
+  sync_error_code: z.string().nullable(),
+  sort_order: z.number().int().nullable(),
+  folder_mappings: z.record(z.string(), z.unknown()),
+  signature: z.string().nullable(),
+  signature_id: z.uuid().nullable(),
+  signature_enabled: z.boolean(),
+  created_at: z.string().nullable(),
+  categorization_enabled: z.boolean(),
+  auto_cc_addresses: z.array(z.string()),
+  auto_bcc_addresses: z.array(z.string()),
+});
+
+export const AccountWithAliases = Account.extend({ aliases: z.array(AccountAlias) });
+
+export const CreateAccountBody = z.object({
+  name: z.string().min(1),
+  email_address: z.string().min(1),
+  sender_name: z.string().nullish(),
+  color: z.string().optional(),
+  icon: z.string().nullish(),
+  protocol: z.string().optional(),
+  imap_host: z.string().optional(),
+  imap_port: z.number().int().optional(),
+  imap_skip_tls_verify: z.boolean().optional(),
+  smtp_host: z.string().optional(),
+  smtp_port: z.number().int().optional(),
+  smtp_tls: z.string().optional(),
+  auth_user: z.string().optional(),
+  auth_pass: z.string().optional(),
+  smtp_auth_user: z.string().nullish(),
+  smtp_auth_pass: z.string().nullish(),
+  signature: z.string().nullish(),
+  signature_enabled: z.boolean().optional(),
+});
+
+/** Partial: only the keys present are written. Other keys are ignored. */
+export const UpdateAccountBody = z
+  .object({
+    name: z.string(),
+    sender_name: z.string().nullable(),
+    color: z.string(),
+    icon: z.string().nullable(),
+    enabled: z.boolean(),
+    include_in_unified_inbox: z.boolean(),
+    notifications_muted: z.boolean(),
+    auth_user: z.string().nullable(),
+    /** Write-only. Required again when `imap_host` changes. */
+    auth_pass: z.string(),
+    sort_order: z.number().int(),
+    imap_host: z.string().nullable(),
+    imap_port: z.number().int(),
+    imap_tls: z.boolean(),
+    imap_skip_tls_verify: z.boolean(),
+    smtp_host: z.string().nullable(),
+    smtp_port: z.number().int(),
+    smtp_tls: z.string(),
+    smtp_auth_user: z.string().nullable(),
+    /** Write-only. Required again when `smtp_host` changes and the account has its own SMTP password. */
+    smtp_auth_pass: z.string().nullable(),
+    folder_mappings: z.record(z.string(), z.unknown()),
+    signature_enabled: z.boolean(),
+    categorization_enabled: z.boolean(),
+    /** At most 10 bare addresses, no overlap with the Bcc list. */
+    auto_cc_addresses: z.array(z.string()).nullable(),
+    auto_bcc_addresses: z.array(z.string()).nullable(),
+    /** Ignored when unchanged, refused with 409 `signature_moved` when changed. */
+    signature: z.string().nullable(),
+  })
+  .partial();
+
+export const ReorderBody = z.object({ ids: z.array(z.uuid()).min(1).max(500) });
+
+export const AutodiscoverBody = z.object({ email: z.string().min(1).max(254) });
+
+export const DiscoveredServer = z.object({
+  host: z.string(),
+  port: z.number().int(),
+  tls: z.enum(['SSL', 'STARTTLS']),
+});
+
+export const AutodiscoverResult = z.object({
+  source: z.enum(['ispdb', 'autoconfig', 'wellknown', 'srv', 'mx', 'mx-ispdb', 'guess']),
+  domain: z.string(),
+  imap: DiscoveredServer,
+  smtp: DiscoveredServer.nullable(),
+  username: z.string(),
+  smtpUsername: z.string().nullable(),
+  oauth: z.enum(['google', 'microsoft']).nullable(),
+  caldavUrl: z.string().nullable(),
+});
+
+export const AliasBody = z.object({
+  name: z.string().min(1),
+  email: z.string().min(1),
+  reply_to: z.string().nullish(),
+  /** Create only: adopted into the signature library. On update: 409 `signature_moved` if changed. */
+  signature: z.string().nullish(),
+});
+
+export const ReconnectQuery = z.object({ wait: z.string().optional() });
+
+/** Answer of `reconnect` without `wait`. */
+export const ReconnectAccepted = AccountsOkBody;
+
+/** Answer of `reconnect?wait=1`. `code` falls back to `connection`. */
+export const ReconnectReport = z.discriminatedUnion('connection', [
+  z.object({ ok: z.literal(true), connection: z.literal('connected') }),
+  z.object({ ok: z.literal(true), connection: z.literal('connecting') }),
+  z.object({
+    ok: z.literal(true),
+    connection: z.literal('failed'),
+    code: z.string(),
+    error: z.string(),
+  }),
+]);
+
+export const ReindexResult = z.object({ ok: z.literal(true), alreadyRunning: z.boolean() });
+
+export const accountsRoutes = defineRoutes([
+  {
+    id: 'accounts.list',
+    method: 'GET',
+    path: '/api/accounts',
+    auth: 'session',
+    responses: { 200: z.array(AccountWithAliases), 401: ErrorBody },
+    spec: `${SPEC}#accountslist`,
+  },
+  {
+    id: 'accounts.create',
+    method: 'POST',
+    path: '/api/accounts',
+    auth: 'session',
+    body: CreateAccountBody,
+    responses: { 200: Account, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#accountscreate`,
+  },
+  {
+    id: 'accounts.reorder',
+    method: 'PATCH',
+    path: '/api/accounts/order',
+    auth: 'session',
+    body: ReorderBody,
+    responses: { 200: AccountsOkBody, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#accountsreorder`,
+  },
+  {
+    id: 'accounts.autodiscover',
+    method: 'POST',
+    path: '/api/accounts/autodiscover',
+    auth: 'session',
+    body: AutodiscoverBody,
+    responses: { 200: AutodiscoverResult, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody, 502: ErrorBody },
+    spec: `${SPEC}#accountsautodiscover`,
+  },
+  {
+    id: 'accounts.update',
+    method: 'PUT',
+    path: '/api/accounts/:id',
+    auth: 'session',
+    params: AccountIdParams,
+    body: UpdateAccountBody,
+    responses: {
+      200: Account,
+      400: z.union([PasswordRequiredForHostError, AccountErrorBody]),
+      401: ErrorBody,
+      404: ErrorBody,
+      409: SignatureMovedError,
+    },
+    spec: `${SPEC}#accountsupdate`,
+  },
+  {
+    id: 'accounts.delete',
+    method: 'DELETE',
+    path: '/api/accounts/:id',
+    auth: 'session',
+    params: AccountIdParams,
+    responses: { 200: AccountsOkBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#accountsdelete`,
+  },
+  {
+    id: 'accounts.reconnect',
+    method: 'POST',
+    path: '/api/accounts/:id/reconnect',
+    auth: 'session',
+    params: AccountIdParams,
+    query: ReconnectQuery,
+    responses: { 200: z.union([ReconnectReport, ReconnectAccepted]), 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountsreconnect`,
+  },
+  {
+    id: 'accounts.listAliases',
+    method: 'GET',
+    path: '/api/accounts/:id/aliases',
+    auth: 'session',
+    params: AccountIdParams,
+    responses: { 200: z.array(AccountAlias), 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountslistaliases`,
+  },
+  {
+    id: 'accounts.createAlias',
+    method: 'POST',
+    path: '/api/accounts/:id/aliases',
+    auth: 'session',
+    params: AccountIdParams,
+    body: AliasBody,
+    responses: { 200: AccountAlias, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountscreatealias`,
+  },
+  {
+    id: 'accounts.updateAlias',
+    method: 'PUT',
+    path: '/api/accounts/:id/aliases/:aliasId',
+    auth: 'session',
+    params: AccountAliasParams,
+    body: AliasBody,
+    responses: {
+      200: AccountAlias,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      409: SignatureMovedError,
+    },
+    spec: `${SPEC}#accountsupdatealias`,
+  },
+  {
+    id: 'accounts.deleteAlias',
+    method: 'DELETE',
+    path: '/api/accounts/:id/aliases/:aliasId',
+    auth: 'session',
+    params: AccountAliasParams,
+    responses: { 200: AccountsOkBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountsdeletealias`,
+  },
+  {
+    id: 'accounts.reindex',
+    method: 'POST',
+    path: '/api/accounts/:id/reindex',
+    auth: 'session',
+    params: AccountIdParams,
+    responses: { 200: ReindexResult, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#accountsreindex`,
+  },
+]);

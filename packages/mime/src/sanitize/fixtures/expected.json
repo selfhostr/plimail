@@ -1,0 +1,639 @@
+{
+  "script-tag": {
+    "sanitized": "<p>hi</p><p>bye</p>",
+    "blocked": "<p>hi</p><p>bye</p>",
+    "hasRemoteImages": false,
+    "proxied": "<p>hi</p><p>bye</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>hi</p><p>bye</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "event-handlers": {
+    "sanitized": "<div><img src=\"https://ex.example/a.png\" loading=\"lazy\" decoding=\"async\" /><p>t</p></div>",
+    "blocked": "<div><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" loading=\"lazy\" decoding=\"async\" /><p>t</p></div>",
+    "hasRemoteImages": true,
+    "proxied": "<div><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fa.png\" loading=\"lazy\" decoding=\"async\" /><p>t</p></div>",
+    "trackers": 0,
+    "refs": [["https://ex.example/a.png", "https://ex.example/a.png"]],
+    "split": {
+      "html": "<div><img src=\"https://ex.example/a.png\" loading=\"lazy\" decoding=\"async\" /><p>t</p></div>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "javascript-hrefs": {
+    "sanitized": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a><a rel=\"noopener noreferrer\">d</a><a rel=\"noopener noreferrer\">e</a><a rel=\"noopener noreferrer\">f</a>",
+    "blocked": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a><a rel=\"noopener noreferrer\">d</a><a rel=\"noopener noreferrer\">e</a><a rel=\"noopener noreferrer\">f</a>",
+    "hasRemoteImages": false,
+    "proxied": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a><a rel=\"noopener noreferrer\">d</a><a rel=\"noopener noreferrer\">e</a><a rel=\"noopener noreferrer\">f</a>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a><a rel=\"noopener noreferrer\">d</a><a rel=\"noopener noreferrer\">e</a><a rel=\"noopener noreferrer\">f</a>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "data-vbscript-hrefs": {
+    "sanitized": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a>",
+    "blocked": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a>",
+    "hasRemoteImages": false,
+    "proxied": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<a rel=\"noopener noreferrer\">a</a><a rel=\"noopener noreferrer\">b</a><a rel=\"noopener noreferrer\">c</a>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "embedding-tags": {
+    "sanitized": "<p>after</p>",
+    "blocked": "<p>after</p>",
+    "hasRemoteImages": false,
+    "proxied": "<p>after</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>after</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "svg-vectors": {
+    "sanitized": "<a rel=\"noopener noreferrer\">click</a><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+    "blocked": "<a rel=\"noopener noreferrer\">click</a><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+    "hasRemoteImages": false,
+    "proxied": "<a rel=\"noopener noreferrer\">click</a><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<a rel=\"noopener noreferrer\">click</a><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "math-mxss": {
+    "sanitized": "<style><img src=x onerror=alert(1)></style><table></table>x",
+    "blocked": "<style><img src=x onerror=alert(1)></style><table></table>x",
+    "hasRemoteImages": false,
+    "proxied": "<style><img src=x onerror=alert(1)></style><table></table>x",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<style><img src=x onerror=alert(1)></style><table></table>x",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "svg-style-mxss": {
+    "sanitized": "<style></style><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+    "blocked": "<style></style><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+    "hasRemoteImages": false,
+    "proxied": "<style></style><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<style></style><img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>after</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "noscript-mxss": {
+    "sanitized": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" />\"&gt;<p></p><p>after</p>",
+    "blocked": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" />\"&gt;<p></p><p>after</p>",
+    "hasRemoteImages": false,
+    "proxied": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" />\"&gt;<p></p><p>after</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" />\"&gt;<p></p><p>after</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "raw-text-tags": {
+    "sanitized": "&lt;img src=x onerror=alert(2)&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" />&lt;img src=x onerror=alert(5)&gt;&lt;img src=x onerror=alert(6)&gt;&lt;/plaintext&gt;&lt;/body&gt;&lt;/html&gt;",
+    "blocked": "&lt;img src=x onerror=alert(2)&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" />&lt;img src=x onerror=alert(5)&gt;&lt;img src=x onerror=alert(6)&gt;&lt;/plaintext&gt;&lt;/body&gt;&lt;/html&gt;",
+    "hasRemoteImages": false,
+    "proxied": "&lt;img src=x onerror=alert(2)&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" />&lt;img src=x onerror=alert(5)&gt;&lt;img src=x onerror=alert(6)&gt;&lt;/plaintext&gt;&lt;/body&gt;&lt;/html&gt;",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "&lt;img src=x onerror=alert(2)&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" />&lt;img src=x onerror=alert(5)&gt;&lt;img src=x onerror=alert(6)&gt;&lt;/plaintext&gt;&lt;/body&gt;&lt;/html&gt;",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "nested-comments": {
+    "sanitized": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" /> --&gt;<p>a</p><img src=\"x\" loading=\"lazy\" decoding=\"async\" />--&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>b</p>",
+    "blocked": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" /> --&gt;<p>a</p><img src=\"x\" loading=\"lazy\" decoding=\"async\" />--&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>b</p>",
+    "hasRemoteImages": false,
+    "proxied": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" /> --&gt;<p>a</p><img src=\"x\" loading=\"lazy\" decoding=\"async\" />--&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>b</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<img src=\"x\" loading=\"lazy\" decoding=\"async\" /> --&gt;<p>a</p><img src=\"x\" loading=\"lazy\" decoding=\"async\" />--&gt;<img src=\"x\" loading=\"lazy\" decoding=\"async\" /><p>b</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "conditional-comment-tricks": {
+    "sanitized": "<p>for browsers</p>]]&gt;<p>c</p>",
+    "blocked": "<p>for browsers</p>]]&gt;<p>c</p>",
+    "hasRemoteImages": false,
+    "proxied": "<p>for browsers</p>]]&gt;<p>c</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>for browsers</p>]]&gt;<p>c</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "css-expression": {
+    "sanitized": "<div style=\"width:expression(alert(1));color:red\">a</div><p style=\"background:url(javascript:alert(2))\">b</p><span style=\"behavior:url(x.htc);-moz-binding:url(https://evil.example/x.xml#x)\">c</span>",
+    "blocked": "<div style=\"width:expression(alert(1));color:red\">a</div><p style=\"background:url(javascript:alert(2))\">b</p><span style=\"behavior:url(x.htc);-moz-binding:url(data:,)\">c</span>",
+    "hasRemoteImages": true,
+    "proxied": "<div style=\"width:expression(alert(1));color:red\">a</div><p style=\"background:url(javascript:alert(2))\">b</p><span style=\"behavior:url(x.htc);-moz-binding:url(/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fevil.example%2Fx.xml%23x)\">c</span>",
+    "trackers": 0,
+    "refs": [["https://evil.example/x.xml#x", "https://evil.example/x.xml#x"]],
+    "split": {
+      "html": "<div style=\"width:expression(alert(1));color:red\">a</div><p style=\"background:url(javascript:alert(2))\">b</p><span style=\"behavior:url(x.htc);-moz-binding:url(https://evil.example/x.xml#x)\">c</span>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "style-block-attacks": {
+    "sanitized": "<style>@import url(); @import \"http://evil.example/b.css\"; body{background:url(javascript:alert(1))} .x{width:expression(alert(2))} .y{background:url()} .z{background-image:url(cid:bg123)}</style><p class=\"y\">x</p>",
+    "blocked": "<style>@import url();  body{background:url(javascript:alert(1))} .x{width:expression(alert(2))} .y{background:url()} .z{background-image:url(cid:bg123)}</style><p class=\"y\">x</p>",
+    "hasRemoteImages": true,
+    "proxied": "<style>@import url(); @import \"http://evil.example/b.css\"; body{background:url(javascript:alert(1))} .x{width:expression(alert(2))} .y{background:url()} .z{background-image:url(cid:bg123)}</style><p class=\"y\">x</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<style>@import url(); @import \"http://evil.example/b.css\"; body{background:url(javascript:alert(1))} .x{width:expression(alert(2))} .y{background:url()} .z{background-image:url(cid:bg123)}</style><p class=\"y\">x</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "meta-refresh-base-link": {
+    "sanitized": "<a rel=\"noopener noreferrer\">rel</a><p>body</p>",
+    "blocked": "<a rel=\"noopener noreferrer\">rel</a><p>body</p>",
+    "hasRemoteImages": false,
+    "proxied": "<a rel=\"noopener noreferrer\">rel</a><p>body</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<a rel=\"noopener noreferrer\">rel</a><p>body</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "forms": {
+    "sanitized": "Go<p>after</p>",
+    "blocked": "Go<p>after</p>",
+    "hasRemoteImages": false,
+    "proxied": "Go<p>after</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "Go<p>after</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "srcset-vectors": {
+    "sanitized": "<img src=\"https://ex.example/a.png\" srcset=\"https://ex.example/b.png 2x\" loading=\"lazy\" decoding=\"async\" /><img srcset=\"https://ex.example/c.png 1x, https://ex.example/d.png 2x\" src=\"cid:abc\" decoding=\"async\" /><img src=\"x.png\" srcset=\"https://res.cloudinary.com/demo/image/upload/w_100,h_50/s.jpg 100w, https://res.cloudinary.com/demo/image/upload/w_200,h_100/s.jpg 200w\" loading=\"lazy\" decoding=\"async\" />",
+    "blocked": "<img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" loading=\"lazy\" decoding=\"async\" /><img src=\"cid:abc\" decoding=\"async\" /><img src=\"x.png\" loading=\"lazy\" decoding=\"async\" />",
+    "hasRemoteImages": true,
+    "proxied": "<img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fa.png\" srcset=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fb.png 2x\" loading=\"lazy\" decoding=\"async\" /><img srcset=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fc.png 1x, /api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fd.png 2x\" src=\"cid:abc\" decoding=\"async\" /><img src=\"x.png\" srcset=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fres.cloudinary.com%2Fdemo%2Fimage%2Fupload%2Fw_100%2Ch_50%2Fs.jpg 100w, /api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fres.cloudinary.com%2Fdemo%2Fimage%2Fupload%2Fw_200%2Ch_100%2Fs.jpg 200w\" loading=\"lazy\" decoding=\"async\" />",
+    "trackers": 0,
+    "refs": [
+      ["https://ex.example/a.png", "https://ex.example/a.png"],
+      ["https://ex.example/b.png", "https://ex.example/b.png"],
+      ["https://ex.example/c.png", "https://ex.example/c.png"],
+      ["https://ex.example/d.png", "https://ex.example/d.png"],
+      [
+        "https://res.cloudinary.com/demo/image/upload/w_100,h_50/s.jpg",
+        "https://res.cloudinary.com/demo/image/upload/w_100,h_50/s.jpg"
+      ],
+      [
+        "https://res.cloudinary.com/demo/image/upload/w_200,h_100/s.jpg",
+        "https://res.cloudinary.com/demo/image/upload/w_200,h_100/s.jpg"
+      ]
+    ],
+    "split": {
+      "html": "<img src=\"https://ex.example/a.png\" srcset=\"https://ex.example/b.png 2x\" loading=\"lazy\" decoding=\"async\" /><img srcset=\"https://ex.example/c.png 1x, https://ex.example/d.png 2x\" src=\"cid:abc\" decoding=\"async\" /><img src=\"x.png\" srcset=\"https://res.cloudinary.com/demo/image/upload/w_100,h_50/s.jpg 100w, https://res.cloudinary.com/demo/image/upload/w_200,h_100/s.jpg 200w\" loading=\"lazy\" decoding=\"async\" />",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "img-src-vectors": {
+    "sanitized": "<img loading=\"lazy\" decoding=\"async\" /><img loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=\" decoding=\"async\" /><img src=\"data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;\" decoding=\"async\" /><img src=\"https://evil.example/a.gif\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://evil.example/b.gif\" loading=\"lazy\" decoding=\"async\" />",
+    "blocked": "<img loading=\"lazy\" decoding=\"async\" /><img loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=\" decoding=\"async\" /><img src=\"data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" loading=\"lazy\" decoding=\"async\" />",
+    "hasRemoteImages": true,
+    "proxied": "<img loading=\"lazy\" decoding=\"async\" /><img loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=\" decoding=\"async\" /><img src=\"data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;\" decoding=\"async\" /><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fevil.example%2Fa.gif\" loading=\"lazy\" decoding=\"async\" /><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fevil.example%2Fb.gif\" loading=\"lazy\" decoding=\"async\" />",
+    "trackers": 0,
+    "refs": [
+      ["https://evil.example/a.gif", "https://evil.example/a.gif"],
+      ["https://evil.example/b.gif", "https://evil.example/b.gif"]
+    ],
+    "split": {
+      "html": "<img loading=\"lazy\" decoding=\"async\" /><img loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=\" decoding=\"async\" /><img src=\"data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;\" decoding=\"async\" /><img src=\"https://evil.example/a.gif\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://evil.example/b.gif\" loading=\"lazy\" decoding=\"async\" />",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "unterminated-tags": {
+    "sanitized": "<p>a<img src=\"x\" loading=\"lazy\" decoding=\"async\" />bold</p><div class=\"x&gt;never closed&lt;a href=\">link</div>",
+    "blocked": "<p>a<img src=\"x\" loading=\"lazy\" decoding=\"async\" />bold</p><div class=\"x&gt;never closed&lt;a href=\">link</div>",
+    "hasRemoteImages": false,
+    "proxied": "<p>a<img src=\"x\" loading=\"lazy\" decoding=\"async\" />bold</p><div class=\"x&gt;never closed&lt;a href=\">link</div>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>a<img src=\"x\" loading=\"lazy\" decoding=\"async\" />bold</p><div class=\"x&gt;never closed&lt;a href=\">link</div>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "style-close-early": {
+    "sanitized": "<style>p{color:red}<\\/style><a href=\"javascript:alert(1)\">x</a><form action=https://evil.example><input name=p></form><base href=\"https://evil.example/\"></style><p>after</p><style>p{color:red}</url()style><img src=x onerror=alert(2)></style><p>end</p>",
+    "blocked": "<style>p{color:red}<\\/style><a href=\"javascript:alert(1)\">x</a><form action=https://evil.example><input name=p></form><base href=\"https://evil.example/\"></style><p>after</p><style>p{color:red}</url()style><img src=x onerror=alert(2)></style><p>end</p>",
+    "hasRemoteImages": false,
+    "proxied": "<style>p{color:red}<\\/style><a href=\"javascript:alert(1)\">x</a><form action=https://evil.example><input name=p></form><base href=\"https://evil.example/\"></style><p>after</p><style>p{color:red}</url()style><img src=x onerror=alert(2)></style><p>end</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<style>p{color:red}<\\/style><a href=\"javascript:alert(1)\">x</a><form action=https://evil.example><input name=p></form><base href=\"https://evil.example/\"></style><p>after</p><style>p{color:red}</url()style><img src=x onerror=alert(2)></style><p>end</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "fake-dark-block": {
+    "sanitized": "<p>secret text</p><style>/* <\\style data-mf-dark-scheme media=\"not all\"> */ p{color:red}</style>",
+    "blocked": "<p>secret text</p><style>/* <\\style data-mf-dark-scheme media=\"not all\"> */ p{color:red}</style>",
+    "hasRemoteImages": false,
+    "proxied": "<p>secret text</p><style>/* <\\style data-mf-dark-scheme media=\"not all\"> */ p{color:red}</style>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>secret text</p><style>/* <\\style data-mf-dark-scheme media=\"not all\"> */ p{color:red}</style>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "template-and-unknown": {
+    "sanitized": "custommsd",
+    "blocked": "custommsd",
+    "hasRemoteImages": false,
+    "proxied": "custommsd",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "custommsd",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "table-backgrounds": {
+    "sanitized": "<table background=\"data:image/png;base64,iVBORw0KGgo=\"><tbody><tr><td>a</td><td background=\"https://ex.example/bg.jpg\">b</td><th>c</th></tr></tbody></table><div>d</div>",
+    "blocked": "<table background=\"data:image/png;base64,iVBORw0KGgo=\"><tbody><tr><td>a</td><td background=\"\">b</td><th>c</th></tr></tbody></table><div>d</div>",
+    "hasRemoteImages": true,
+    "proxied": "<table background=\"data:image/png;base64,iVBORw0KGgo=\"><tbody><tr><td>a</td><td background=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fbg.jpg\">b</td><th>c</th></tr></tbody></table><div>d</div>",
+    "trackers": 0,
+    "refs": [["https://ex.example/bg.jpg", "https://ex.example/bg.jpg"]],
+    "split": {
+      "html": "<table background=\"data:image/png;base64,iVBORw0KGgo=\"><tbody><tr><td>a</td><td background=\"https://ex.example/bg.jpg\">b</td><th>c</th></tr></tbody></table><div>d</div>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "entity-and-unicode": {
+    "sanitized": "<p>&lt;script&gt;alert(1)&lt;/script&gt; café İstanbul İİİ &amp;amp;  ‌</p><style>.İ{color:red} .t{background:url()}</style>",
+    "blocked": "<p>&lt;script&gt;alert(1)&lt;/script&gt; café İstanbul İİİ &amp;amp;  ‌</p><style>.İ{color:red} .t{background:url()}</style>",
+    "hasRemoteImages": false,
+    "proxied": "<p>&lt;script&gt;alert(1)&lt;/script&gt; café İstanbul İİİ &amp;amp;  ‌</p><style>.İ{color:red} .t{background:url()}</style>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>&lt;script&gt;alert(1)&lt;/script&gt; café İstanbul İİİ &amp;amp;  ‌</p><style>.İ{color:red} .t{background:url()}</style>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "dom-clobbering-attrs": {
+    "sanitized": "<img id=\"cookie\" loading=\"lazy\" decoding=\"async\" /><a id=\"location\" name=\"href\" href=\"https://ex.example/\" rel=\"noopener noreferrer\">a</a>",
+    "blocked": "<img id=\"cookie\" loading=\"lazy\" decoding=\"async\" /><a id=\"location\" name=\"href\" href=\"https://ex.example/\" rel=\"noopener noreferrer\">a</a>",
+    "hasRemoteImages": false,
+    "proxied": "<img id=\"cookie\" loading=\"lazy\" decoding=\"async\" /><a id=\"location\" name=\"href\" href=\"https://ex.example/\" rel=\"noopener noreferrer\">a</a>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<img id=\"cookie\" loading=\"lazy\" decoding=\"async\" /><a id=\"location\" name=\"href\" href=\"https://ex.example/\" rel=\"noopener noreferrer\">a</a>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "anchor-targets": {
+    "sanitized": "<a href=\"https://ex.example/\" target=\"_top\" rel=\"noopener noreferrer\">top</a><a href=\"https://ex.example/\" target=\"_blank\" rel=\"noopener noreferrer\">blank</a><a href=\"https://ex.example/\" rel=\"noopener noreferrer\">rel</a><a name=\"anchor\" rel=\"noopener noreferrer\">named</a>",
+    "blocked": "<a href=\"https://ex.example/\" target=\"_top\" rel=\"noopener noreferrer\">top</a><a href=\"https://ex.example/\" target=\"_blank\" rel=\"noopener noreferrer\">blank</a><a href=\"https://ex.example/\" rel=\"noopener noreferrer\">rel</a><a name=\"anchor\" rel=\"noopener noreferrer\">named</a>",
+    "hasRemoteImages": false,
+    "proxied": "<a href=\"https://ex.example/\" target=\"_top\" rel=\"noopener noreferrer\">top</a><a href=\"https://ex.example/\" target=\"_blank\" rel=\"noopener noreferrer\">blank</a><a href=\"https://ex.example/\" rel=\"noopener noreferrer\">rel</a><a name=\"anchor\" rel=\"noopener noreferrer\">named</a>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<a href=\"https://ex.example/\" target=\"_top\" rel=\"noopener noreferrer\">top</a><a href=\"https://ex.example/\" target=\"_blank\" rel=\"noopener noreferrer\">blank</a><a href=\"https://ex.example/\" rel=\"noopener noreferrer\">rel</a><a name=\"anchor\" rel=\"noopener noreferrer\">named</a>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "newsletter-full": {
+    "sanitized": "<style>body{margin:0;padding:0}.wrapper{width:100%;background:#f4f4f4}@media screen and (max-width:600px){.col{width:100%!important}}.hero{background-image:url()}</style>\n<table class=\"wrapper\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#f4f4f4\"><tbody><tr><td align=\"center\" valign=\"top\">\n<table width=\"600\" cellpadding=\"0\" cellspacing=\"0\"><tbody><tr><td class=\"hero\" background=\"https://cdn.example.com/hero-bg.jpg\" style=\"background:url(https://cdn.example.com/hero-bg.jpg) no-repeat;padding:40px\">\n<h1 style=\"font-family:Arial,sans-serif;color:#333\">Spring Sale</h1><p class=\"txt\">Up to 50% off — this week only.</p>\n<a href=\"https://shop.example.com/sale?utm_source=newsletter&amp;utm_medium=email\" target=\"_blank\" style=\"background:#e00;color:#fff;padding:10px 20px;text-decoration:none\" rel=\"noopener noreferrer\">Shop now</a></td></tr>\n<tr><td><img src=\"https://cdn.example.com/products/shoe.jpg\" width=\"300\" height=\"200\" alt=\"Shoe\" style=\"display:block;border:0\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://cdn.example.com/products/bag.jpg\" alt=\"Bag\" width=\"300\" loading=\"lazy\" decoding=\"async\" /></td></tr>\n<tr><td style=\"font-size:12px;color:#999\"><a href=\"https://shop.example.com/unsubscribe\" rel=\"noopener noreferrer\">Unsubscribe</a> | <a href=\"https://www.example.com/prefs\" rel=\"noopener noreferrer\">Preferences</a> | <a rel=\"noopener noreferrer\">Top</a></td></tr></tbody></table>\n<img src=\"https://click.example.com/wf/open?upn=abcdef1234567890\" width=\"1\" height=\"1\" alt=\"\" style=\"height:1px !important;width:1px !important;border-width:0 !important\" loading=\"lazy\" decoding=\"async\" /></td></tr></tbody></table><style data-mf-dark-scheme media=\"not all\">@media (min-width: 0px){.wrapper{background:#111!important}.txt{color:#eee!important}}</style>",
+    "blocked": "<style>body{margin:0;padding:0}.wrapper{width:100%;background:#f4f4f4}@media screen and (max-width:600px){.col{width:100%!important}}.hero{background-image:url()}</style>\n<table class=\"wrapper\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#f4f4f4\"><tbody><tr><td align=\"center\" valign=\"top\">\n<table width=\"600\" cellpadding=\"0\" cellspacing=\"0\"><tbody><tr><td class=\"hero\" background=\"\" style=\"background:url(data:,) no-repeat;padding:40px\">\n<h1 style=\"font-family:Arial,sans-serif;color:#333\">Spring Sale</h1><p class=\"txt\">Up to 50% off — this week only.</p>\n<a href=\"https://shop.example.com/sale?utm_source=newsletter&amp;utm_medium=email\" target=\"_blank\" style=\"background:#e00;color:#fff;padding:10px 20px;text-decoration:none\" rel=\"noopener noreferrer\">Shop now</a></td></tr>\n<tr><td><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" width=\"300\" height=\"200\" alt=\"Shoe\" style=\"display:block;border:0\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" alt=\"Bag\" width=\"300\" loading=\"lazy\" decoding=\"async\" /></td></tr>\n<tr><td style=\"font-size:12px;color:#999\"><a href=\"https://shop.example.com/unsubscribe\" rel=\"noopener noreferrer\">Unsubscribe</a> | <a href=\"https://www.example.com/prefs\" rel=\"noopener noreferrer\">Preferences</a> | <a rel=\"noopener noreferrer\">Top</a></td></tr></tbody></table>\n<img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" width=\"1\" height=\"1\" alt=\"\" style=\"height:1px !important;width:1px !important;border-width:0 !important\" loading=\"lazy\" decoding=\"async\" /></td></tr></tbody></table><style data-mf-dark-scheme media=\"not all\">@media (min-width: 0px){.wrapper{background:#111!important}.txt{color:#eee!important}}</style>",
+    "hasRemoteImages": true,
+    "proxied": "<style>body{margin:0;padding:0}.wrapper{width:100%;background:#f4f4f4}@media screen and (max-width:600px){.col{width:100%!important}}.hero{background-image:url()}</style>\n<table class=\"wrapper\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#f4f4f4\"><tbody><tr><td align=\"center\" valign=\"top\">\n<table width=\"600\" cellpadding=\"0\" cellspacing=\"0\"><tbody><tr><td class=\"hero\" background=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fcdn.example.com%2Fhero-bg.jpg\" style=\"background:url(/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fcdn.example.com%2Fhero-bg.jpg) no-repeat;padding:40px\">\n<h1 style=\"font-family:Arial,sans-serif;color:#333\">Spring Sale</h1><p class=\"txt\">Up to 50% off — this week only.</p>\n<a href=\"https://shop.example.com/sale?utm_source=newsletter&amp;utm_medium=email\" target=\"_blank\" style=\"background:#e00;color:#fff;padding:10px 20px;text-decoration:none\" rel=\"noopener noreferrer\">Shop now</a></td></tr>\n<tr><td><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fcdn.example.com%2Fproducts%2Fshoe.jpg&w=300\" width=\"300\" height=\"200\" alt=\"Shoe\" style=\"display:block;border:0\" loading=\"lazy\" decoding=\"async\" /><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fcdn.example.com%2Fproducts%2Fbag.jpg&w=300\" alt=\"Bag\" width=\"300\" loading=\"lazy\" decoding=\"async\" /></td></tr>\n<tr><td style=\"font-size:12px;color:#999\"><a href=\"https://shop.example.com/unsubscribe\" rel=\"noopener noreferrer\">Unsubscribe</a> | <a href=\"https://www.example.com/prefs\" rel=\"noopener noreferrer\">Preferences</a> | <a rel=\"noopener noreferrer\">Top</a></td></tr></tbody></table>\n<img src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" width=\"1\" height=\"1\" alt=\"\" style=\"height:1px !important;width:1px !important;border-width:0 !important\" loading=\"lazy\" decoding=\"async\" /></td></tr></tbody></table><style data-mf-dark-scheme media=\"not all\">@media (min-width: 0px){.wrapper{background:#111!important}.txt{color:#eee!important}}</style>",
+    "trackers": 1,
+    "refs": [
+      ["https://cdn.example.com/products/shoe.jpg", "https://cdn.example.com/products/shoe.jpg"],
+      ["https://cdn.example.com/products/bag.jpg", "https://cdn.example.com/products/bag.jpg"],
+      ["https://cdn.example.com/hero-bg.jpg", "https://cdn.example.com/hero-bg.jpg"]
+    ],
+    "split": {
+      "html": "<style>body{margin:0;padding:0}.wrapper{width:100%;background:#f4f4f4}@media screen and (max-width:600px){.col{width:100%!important}}.hero{background-image:url()}</style>\n<table class=\"wrapper\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#f4f4f4\"><tbody><tr><td align=\"center\" valign=\"top\">\n<table width=\"600\" cellpadding=\"0\" cellspacing=\"0\"><tbody><tr><td class=\"hero\" background=\"https://cdn.example.com/hero-bg.jpg\" style=\"background:url(https://cdn.example.com/hero-bg.jpg) no-repeat;padding:40px\">\n<h1 style=\"font-family:Arial,sans-serif;color:#333\">Spring Sale</h1><p class=\"txt\">Up to 50% off — this week only.</p>\n<a href=\"https://shop.example.com/sale?utm_source=newsletter&amp;utm_medium=email\" target=\"_blank\" style=\"background:#e00;color:#fff;padding:10px 20px;text-decoration:none\" rel=\"noopener noreferrer\">Shop now</a></td></tr>\n<tr><td><img src=\"https://cdn.example.com/products/shoe.jpg\" width=\"300\" height=\"200\" alt=\"Shoe\" style=\"display:block;border:0\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://cdn.example.com/products/bag.jpg\" alt=\"Bag\" width=\"300\" loading=\"lazy\" decoding=\"async\" /></td></tr>\n<tr><td style=\"font-size:12px;color:#999\"><a href=\"https://shop.example.com/unsubscribe\" rel=\"noopener noreferrer\">Unsubscribe</a> | <a href=\"https://www.example.com/prefs\" rel=\"noopener noreferrer\">Preferences</a> | <a rel=\"noopener noreferrer\">Top</a></td></tr></tbody></table>\n<img src=\"https://click.example.com/wf/open?upn=abcdef1234567890\" width=\"1\" height=\"1\" alt=\"\" style=\"height:1px !important;width:1px !important;border-width:0 !important\" loading=\"lazy\" decoding=\"async\" /></td></tr></tbody></table>",
+      "darkCss": "@media (min-width: 0px){.wrapper{background:#111!important}.txt{color:#eee!important}}",
+      "lightOnly": false
+    }
+  },
+  "tracking-pixels": {
+    "sanitized": "<p>Hi</p><img src=\"https://mailgun.example.com/o/eyJhbGciOiJIUzI1NiJ9abcdef\" alt=\"\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://track.example.com/pixel.gif\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://list.example.com/track/open.php?u=1\" width=\"0\" height=\"0\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://img.example.com/1x1.png\" style=\"width:1px;height:1px\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://img.example.com/logo.png\" width=\"1\" style=\"max-width:600px\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://firebasestorage.googleapis.com/v0/b/app/o/newsletterHeroImage2024abc\" width=\"600\" loading=\"lazy\" decoding=\"async\" />",
+    "blocked": "<p>Hi</p><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" alt=\"\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" width=\"0\" height=\"0\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" style=\"width:1px;height:1px\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" width=\"1\" style=\"max-width:600px\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" width=\"600\" loading=\"lazy\" decoding=\"async\" />",
+    "hasRemoteImages": true,
+    "proxied": "<p>Hi</p><img src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" alt=\"\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" width=\"0\" height=\"0\" loading=\"lazy\" decoding=\"async\" /><img src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" style=\"width:1px;height:1px\" loading=\"lazy\" decoding=\"async\" /><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fimg.example.com%2Flogo.png&w=1\" width=\"1\" style=\"max-width:600px\" loading=\"lazy\" decoding=\"async\" /><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Ffirebasestorage.googleapis.com%2Fv0%2Fb%2Fapp%2Fo%2FnewsletterHeroImage2024abc&w=600\" width=\"600\" loading=\"lazy\" decoding=\"async\" />",
+    "trackers": 4,
+    "refs": [
+      ["https://img.example.com/logo.png", "https://img.example.com/logo.png"],
+      [
+        "https://firebasestorage.googleapis.com/v0/b/app/o/newsletterHeroImage2024abc",
+        "https://firebasestorage.googleapis.com/v0/b/app/o/newsletterHeroImage2024abc"
+      ]
+    ],
+    "split": {
+      "html": "<p>Hi</p><img src=\"https://mailgun.example.com/o/eyJhbGciOiJIUzI1NiJ9abcdef\" alt=\"\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://track.example.com/pixel.gif\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://list.example.com/track/open.php?u=1\" width=\"0\" height=\"0\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://img.example.com/1x1.png\" style=\"width:1px;height:1px\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://img.example.com/logo.png\" width=\"1\" style=\"max-width:600px\" loading=\"lazy\" decoding=\"async\" /><img src=\"https://firebasestorage.googleapis.com/v0/b/app/o/newsletterHeroImage2024abc\" width=\"600\" loading=\"lazy\" decoding=\"async\" />",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "protocol-relative": {
+    "sanitized": "<img src=\"//cdn.example.com/a.png\" width=\"120\" height=\"40\" loading=\"lazy\" decoding=\"async\" /><div style=\"background-image:url(//cdn.example.com/b.png)\">x</div><table><tbody><tr><td background=\"//cdn.example.com/c.png\">y</td></tr></tbody></table><a href=\"https://example.com/page\" rel=\"noopener noreferrer\">link</a>",
+    "blocked": "<img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" width=\"120\" height=\"40\" loading=\"lazy\" decoding=\"async\" /><div style=\"background-image:url(data:,)\">x</div><table><tbody><tr><td background=\"\">y</td></tr></tbody></table><a href=\"https://example.com/page\" rel=\"noopener noreferrer\">link</a>",
+    "hasRemoteImages": true,
+    "proxied": "<img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=%2F%2Fcdn.example.com%2Fa.png&w=120\" width=\"120\" height=\"40\" loading=\"lazy\" decoding=\"async\" /><div style=\"background-image:url(/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=%2F%2Fcdn.example.com%2Fb.png)\">x</div><table><tbody><tr><td background=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=%2F%2Fcdn.example.com%2Fc.png\">y</td></tr></tbody></table><a href=\"https://example.com/page\" rel=\"noopener noreferrer\">link</a>",
+    "trackers": 0,
+    "refs": [
+      ["//cdn.example.com/a.png", "https://cdn.example.com/a.png"],
+      ["//cdn.example.com/c.png", "https://cdn.example.com/c.png"],
+      ["//cdn.example.com/b.png", "https://cdn.example.com/b.png"]
+    ],
+    "split": {
+      "html": "<img src=\"//cdn.example.com/a.png\" width=\"120\" height=\"40\" loading=\"lazy\" decoding=\"async\" /><div style=\"background-image:url(//cdn.example.com/b.png)\">x</div><table><tbody><tr><td background=\"//cdn.example.com/c.png\">y</td></tr></tbody></table><a href=\"https://example.com/page\" rel=\"noopener noreferrer\">link</a>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "image-set-css": {
+    "sanitized": "<div style=\"background-image:image-set(&quot;https://ex.example/a.png&quot; 1x, url(https://ex.example/b.png) 2x)\">x</div><style>.h{background-image:-webkit-image-set(\"https://ex.example/c.png\" 1x,\"https://ex.example/d.png\" 2x)}</style><p class=\"h\">y</p>",
+    "blocked": "<div style=\"background-image:image-set(&quot;data:,&quot; 1x, url(data:,) 2x)\">x</div><style>.h{background-image:-webkit-image-set(\"data:,\" 1x,\"data:,\" 2x)}</style><p class=\"h\">y</p>",
+    "hasRemoteImages": true,
+    "proxied": "<div style=\"background-image:image-set(&quot;/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fa.png&quot; 1x, url(/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fb.png) 2x)\">x</div><style>.h{background-image:-webkit-image-set(\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fc.png\" 1x,\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fd.png\" 2x)}</style><p class=\"h\">y</p>",
+    "trackers": 0,
+    "refs": [
+      ["https://ex.example/a.png", "https://ex.example/a.png"],
+      ["https://ex.example/b.png", "https://ex.example/b.png"],
+      ["https://ex.example/c.png", "https://ex.example/c.png"],
+      ["https://ex.example/d.png", "https://ex.example/d.png"]
+    ],
+    "split": {
+      "html": "<div style=\"background-image:image-set(&quot;https://ex.example/a.png&quot; 1x, url(https://ex.example/b.png) 2x)\">x</div><style>.h{background-image:-webkit-image-set(\"https://ex.example/c.png\" 1x,\"https://ex.example/d.png\" 2x)}</style><p class=\"h\">y</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "ebay-imageser": {
+    "sanitized": "<img src=\"https://i.ebayimg.com/images/g/abc/s-l300.jpg\" width=\"300\" loading=\"lazy\" decoding=\"async\" />",
+    "blocked": "<img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" width=\"300\" loading=\"lazy\" decoding=\"async\" />",
+    "hasRemoteImages": true,
+    "proxied": "<img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fi.ebayimg.com%2Fimages%2Fg%2Fabc%2Fs-l300.jpg&w=300\" width=\"300\" loading=\"lazy\" decoding=\"async\" />",
+    "trackers": 0,
+    "refs": [
+      ["https://i.ebayimg.com/images/g/abc/s-l300.jpg", "https://i.ebayimg.com/images/g/abc/s-l300.jpg"]
+    ],
+    "split": {
+      "html": "<img src=\"https://i.ebayimg.com/images/g/abc/s-l300.jpg\" width=\"300\" loading=\"lazy\" decoding=\"async\" />",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "links-normalized": {
+    "sanitized": "<a href=\"https://benchmade.com\" rel=\"noopener noreferrer\">bare</a><a href=\"https://www.example.com/path?q=1\" rel=\"noopener noreferrer\">bare path</a><a rel=\"noopener noreferrer\">root</a><a href=\"https://page.html\" rel=\"noopener noreferrer\">relative</a><a rel=\"noopener noreferrer\">query</a><a rel=\"noopener noreferrer\">empty</a><a href=\"mailto:someone@example.com\" rel=\"noopener noreferrer\">mail</a><a rel=\"noopener noreferrer\">tel</a><a rel=\"noopener noreferrer\">sms</a><a href=\"cid:part1\" rel=\"noopener noreferrer\">cid</a><a href=\"https://ftp://files.example.com/x\" rel=\"noopener noreferrer\">ftp</a>",
+    "blocked": "<a href=\"https://benchmade.com\" rel=\"noopener noreferrer\">bare</a><a href=\"https://www.example.com/path?q=1\" rel=\"noopener noreferrer\">bare path</a><a rel=\"noopener noreferrer\">root</a><a href=\"https://page.html\" rel=\"noopener noreferrer\">relative</a><a rel=\"noopener noreferrer\">query</a><a rel=\"noopener noreferrer\">empty</a><a href=\"mailto:someone@example.com\" rel=\"noopener noreferrer\">mail</a><a rel=\"noopener noreferrer\">tel</a><a rel=\"noopener noreferrer\">sms</a><a href=\"cid:part1\" rel=\"noopener noreferrer\">cid</a><a href=\"https://ftp://files.example.com/x\" rel=\"noopener noreferrer\">ftp</a>",
+    "hasRemoteImages": false,
+    "proxied": "<a href=\"https://benchmade.com\" rel=\"noopener noreferrer\">bare</a><a href=\"https://www.example.com/path?q=1\" rel=\"noopener noreferrer\">bare path</a><a rel=\"noopener noreferrer\">root</a><a href=\"https://page.html\" rel=\"noopener noreferrer\">relative</a><a rel=\"noopener noreferrer\">query</a><a rel=\"noopener noreferrer\">empty</a><a href=\"mailto:someone@example.com\" rel=\"noopener noreferrer\">mail</a><a rel=\"noopener noreferrer\">tel</a><a rel=\"noopener noreferrer\">sms</a><a href=\"cid:part1\" rel=\"noopener noreferrer\">cid</a><a href=\"https://ftp://files.example.com/x\" rel=\"noopener noreferrer\">ftp</a>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<a href=\"https://benchmade.com\" rel=\"noopener noreferrer\">bare</a><a href=\"https://www.example.com/path?q=1\" rel=\"noopener noreferrer\">bare path</a><a rel=\"noopener noreferrer\">root</a><a href=\"https://page.html\" rel=\"noopener noreferrer\">relative</a><a rel=\"noopener noreferrer\">query</a><a rel=\"noopener noreferrer\">empty</a><a href=\"mailto:someone@example.com\" rel=\"noopener noreferrer\">mail</a><a rel=\"noopener noreferrer\">tel</a><a rel=\"noopener noreferrer\">sms</a><a href=\"cid:part1\" rel=\"noopener noreferrer\">cid</a><a href=\"https://ftp://files.example.com/x\" rel=\"noopener noreferrer\">ftp</a>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "inline-images": {
+    "sanitized": "<p>Logo:</p><img src=\"cid:logo@example.com\" alt=\"logo\" decoding=\"async\" /><img src=\"cid:&lt;banner@example.com&gt;\" decoding=\"async\" /><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==\" width=\"16\" height=\"16\" decoding=\"async\" />",
+    "blocked": "<p>Logo:</p><img src=\"cid:logo@example.com\" alt=\"logo\" decoding=\"async\" /><img src=\"cid:&lt;banner@example.com&gt;\" decoding=\"async\" /><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==\" width=\"16\" height=\"16\" decoding=\"async\" />",
+    "hasRemoteImages": false,
+    "proxied": "<p>Logo:</p><img src=\"cid:logo@example.com\" alt=\"logo\" decoding=\"async\" /><img src=\"cid:&lt;banner@example.com&gt;\" decoding=\"async\" /><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==\" width=\"16\" height=\"16\" decoding=\"async\" />",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>Logo:</p><img src=\"cid:logo@example.com\" alt=\"logo\" decoding=\"async\" /><img src=\"cid:&lt;banner@example.com&gt;\" decoding=\"async\" /><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==\" width=\"16\" height=\"16\" decoding=\"async\" />",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "malformed-tables": {
+    "sanitized": "<table><tbody><tr><td>outer<table><tbody><tr><td>inner</td></tr></tbody></table></td><td>second cell</td></tr></tbody></table><p>tail</p>",
+    "blocked": "<table><tbody><tr><td>outer<table><tbody><tr><td>inner</td></tr></tbody></table></td><td>second cell</td></tr></tbody></table><p>tail</p>",
+    "hasRemoteImages": false,
+    "proxied": "<table><tbody><tr><td>outer<table><tbody><tr><td>inner</td></tr></tbody></table></td><td>second cell</td></tr></tbody></table><p>tail</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<table><tbody><tr><td>outer<table><tbody><tr><td>inner</td></tr></tbody></table></td><td>second cell</td></tr></tbody></table><p>tail</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "outlook-html": {
+    "sanitized": "<style><!-- p.MsoNormal{margin:0cm;font-size:11.0pt;font-family:\"Calibri\",sans-serif} --></style><div class=\"WordSection1\"><p class=\"MsoNormal\">Hallo</p><p class=\"MsoNormal\"> </p></div>",
+    "blocked": "<style><!-- p.MsoNormal{margin:0cm;font-size:11.0pt;font-family:\"Calibri\",sans-serif} --></style><div class=\"WordSection1\"><p class=\"MsoNormal\">Hallo</p><p class=\"MsoNormal\"> </p></div>",
+    "hasRemoteImages": false,
+    "proxied": "<style><!-- p.MsoNormal{margin:0cm;font-size:11.0pt;font-family:\"Calibri\",sans-serif} --></style><div class=\"WordSection1\"><p class=\"MsoNormal\">Hallo</p><p class=\"MsoNormal\"> </p></div>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<style><!-- p.MsoNormal{margin:0cm;font-size:11.0pt;font-family:\"Calibri\",sans-serif} --></style><div class=\"WordSection1\"><p class=\"MsoNormal\">Hallo</p><p class=\"MsoNormal\"> </p></div>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "light-only-meta": {
+    "sanitized": "<!--mf-light-only--><style>:root{}</style><p class=\"a\">z</p>",
+    "blocked": "<!--mf-light-only--><style>:root{}</style><p class=\"a\">z</p>",
+    "hasRemoteImages": false,
+    "proxied": "<!--mf-light-only--><style>:root{}</style><p class=\"a\">z</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<style>:root{}</style><p class=\"a\">z</p>",
+      "darkCss": null,
+      "lightOnly": true
+    }
+  },
+  "dark-css-variants": {
+    "sanitized": "<style>img{}.keep{color:red}.r{s:t}:root{}</style><p>y</p><style></style><style data-mf-dark-scheme media=\"not all\">@media (min-width: 0px) and (max-width: 600px){.a{color:#fff}}\n@media screen and (min-width: 0px){.b{color:#eee;}}</style>",
+    "blocked": "<style>img{}.keep{color:red}.r{s:t}:root{}</style><p>y</p><style></style><style data-mf-dark-scheme media=\"not all\">@media (min-width: 0px) and (max-width: 600px){.a{color:#fff}}\n@media screen and (min-width: 0px){.b{color:#eee;}}</style>",
+    "hasRemoteImages": false,
+    "proxied": "<style>img{}.keep{color:red}.r{s:t}:root{}</style><p>y</p><style></style><style data-mf-dark-scheme media=\"not all\">@media (min-width: 0px) and (max-width: 600px){.a{color:#fff}}\n@media screen and (min-width: 0px){.b{color:#eee;}}</style>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<style>img{}.keep{color:red}.r{s:t}:root{}</style><p>y</p><style></style>",
+      "darkCss": "@media (min-width: 0px) and (max-width: 600px){.a{color:#fff}}\n@media screen and (min-width: 0px){.b{color:#eee;}}",
+      "lightOnly": false
+    }
+  },
+  "remote-in-styles-quoted": {
+    "sanitized": "<div style=\"background:url(&quot;https://ex.example/q.png&quot;)\">q</div><div>r</div><p style=\"color:red;background:url(https://ex.example/(paren).png)\">s</p><span style=\"font-family:'a&lt;b'\">t</span>",
+    "blocked": "<div style=\"background:url(data:,)\">q</div><div>r</div><p style=\"color:red;background:url(https://ex.example/(paren).png)\">s</p><span style=\"font-family:'a&lt;b'\">t</span>",
+    "hasRemoteImages": true,
+    "proxied": "<div style=\"background:url(&quot;/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Fex.example%2Fq.png&quot;)\">q</div><div>r</div><p style=\"color:red;background:url(https://ex.example/(paren).png)\">s</p><span style=\"font-family:'a&lt;b'\">t</span>",
+    "trackers": 0,
+    "refs": [["https://ex.example/q.png", "https://ex.example/q.png"]],
+    "split": {
+      "html": "<div style=\"background:url(&quot;https://ex.example/q.png&quot;)\">q</div><div>r</div><p style=\"color:red;background:url(https://ex.example/(paren).png)\">s</p><span style=\"font-family:'a&lt;b'\">t</span>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "plain-text-like": {
+    "sanitized": "Hello,<br /><br />Just checking in about the meeting on Tuesday.<br />&gt; quoted line<br />&gt; another<br /><br />-- <br />Alice<br />Example Corp",
+    "blocked": "Hello,<br /><br />Just checking in about the meeting on Tuesday.<br />&gt; quoted line<br />&gt; another<br /><br />-- <br />Alice<br />Example Corp",
+    "hasRemoteImages": false,
+    "proxied": "Hello,<br /><br />Just checking in about the meeting on Tuesday.<br />&gt; quoted line<br />&gt; another<br /><br />-- <br />Alice<br />Example Corp",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "Hello,<br /><br />Just checking in about the meeting on Tuesday.<br />&gt; quoted line<br />&gt; another<br /><br />-- <br />Alice<br />Example Corp",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "blockquote-reply": {
+    "sanitized": "<div dir=\"ltr\">Thanks!</div><br /><div class=\"gmail_quote\"><div dir=\"ltr\" class=\"gmail_attr\">On Mon, Bob &lt;<a href=\"mailto:bob@example.com\" rel=\"noopener noreferrer\">bob@example.com</a>&gt; wrote:<br /></div><blockquote class=\"gmail_quote\" style=\"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex\"><div>Original <b>text</b> <font color=\"#ff0000\">red</font></div></blockquote></div>",
+    "blocked": "<div dir=\"ltr\">Thanks!</div><br /><div class=\"gmail_quote\"><div dir=\"ltr\" class=\"gmail_attr\">On Mon, Bob &lt;<a href=\"mailto:bob@example.com\" rel=\"noopener noreferrer\">bob@example.com</a>&gt; wrote:<br /></div><blockquote class=\"gmail_quote\" style=\"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex\"><div>Original <b>text</b> <font color=\"#ff0000\">red</font></div></blockquote></div>",
+    "hasRemoteImages": false,
+    "proxied": "<div dir=\"ltr\">Thanks!</div><br /><div class=\"gmail_quote\"><div dir=\"ltr\" class=\"gmail_attr\">On Mon, Bob &lt;<a href=\"mailto:bob@example.com\" rel=\"noopener noreferrer\">bob@example.com</a>&gt; wrote:<br /></div><blockquote class=\"gmail_quote\" style=\"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex\"><div>Original <b>text</b> <font color=\"#ff0000\">red</font></div></blockquote></div>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<div dir=\"ltr\">Thanks!</div><br /><div class=\"gmail_quote\"><div dir=\"ltr\" class=\"gmail_attr\">On Mon, Bob &lt;<a href=\"mailto:bob@example.com\" rel=\"noopener noreferrer\">bob@example.com</a>&gt; wrote:<br /></div><blockquote class=\"gmail_quote\" style=\"margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex\"><div>Original <b>text</b> <font color=\"#ff0000\">red</font></div></blockquote></div>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "forwarded-document": {
+    "sanitized": "<p>FYI</p><p>forwarded body</p>",
+    "blocked": "<p>FYI</p><p>forwarded body</p>",
+    "hasRemoteImages": false,
+    "proxied": "<p>FYI</p><p>forwarded body</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>FYI</p><p>forwarded body</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "style-attr-unparseable": {
+    "sanitized": "<p>a</p><p>b</p><p style=\"font:12px/1.5 &quot;Helvetica Neue&quot;, Arial\">c</p>",
+    "blocked": "<p>a</p><p>b</p><p style=\"font:12px/1.5 &quot;Helvetica Neue&quot;, Arial\">c</p>",
+    "hasRemoteImages": false,
+    "proxied": "<p>a</p><p>b</p><p style=\"font:12px/1.5 &quot;Helvetica Neue&quot;, Arial\">c</p>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>a</p><p>b</p><p style=\"font:12px/1.5 &quot;Helvetica Neue&quot;, Arial\">c</p>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "deep-nesting": {
+    "sanitized": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>deep</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+    "blocked": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>deep</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+    "hasRemoteImages": false,
+    "proxied": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>deep</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>deep</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "misc-formatting": {
+    "sanitized": "<h2 align=\"center\">Title</h2><ul><li>One</li><li>Two<ol><li>sub</li></ol></li></ul><dl><dt>T</dt><dd>D</dd></dl><pre><code>x &lt; y</code></pre><figure><img src=\"cid:f1\" alt=\"fig\" decoding=\"async\" /><figcaption>Cap</figcaption></figure><center><font color=\"red\">small</font></center><strike>old</strike><kbd>Ctrl</kbd><hr />",
+    "blocked": "<h2 align=\"center\">Title</h2><ul><li>One</li><li>Two<ol><li>sub</li></ol></li></ul><dl><dt>T</dt><dd>D</dd></dl><pre><code>x &lt; y</code></pre><figure><img src=\"cid:f1\" alt=\"fig\" decoding=\"async\" /><figcaption>Cap</figcaption></figure><center><font color=\"red\">small</font></center><strike>old</strike><kbd>Ctrl</kbd><hr />",
+    "hasRemoteImages": false,
+    "proxied": "<h2 align=\"center\">Title</h2><ul><li>One</li><li>Two<ol><li>sub</li></ol></li></ul><dl><dt>T</dt><dd>D</dd></dl><pre><code>x &lt; y</code></pre><figure><img src=\"cid:f1\" alt=\"fig\" decoding=\"async\" /><figcaption>Cap</figcaption></figure><center><font color=\"red\">small</font></center><strike>old</strike><kbd>Ctrl</kbd><hr />",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<h2 align=\"center\">Title</h2><ul><li>One</li><li>Two<ol><li>sub</li></ol></li></ul><dl><dt>T</dt><dd>D</dd></dl><pre><code>x &lt; y</code></pre><figure><img src=\"cid:f1\" alt=\"fig\" decoding=\"async\" /><figcaption>Cap</figcaption></figure><center><font color=\"red\">small</font></center><strike>old</strike><kbd>Ctrl</kbd><hr />",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "draft-signature": {
+    "sanitized": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+    "blocked": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+    "hasRemoteImages": false,
+    "proxied": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+    "trackers": 0,
+    "refs": [],
+    "split": {
+      "html": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+      "darkCss": null,
+      "lightOnly": false
+    }
+  },
+  "compose-body": {
+    "sanitized": "<p>Hello <a href=\"https://example.com\" rel=\"noopener noreferrer\">site</a> <a href=\"https://x.example/\" rel=\"noopener noreferrer\">http</a> <a rel=\"noopener noreferrer\">bad</a></p><img src=\"data:image/png;base64,iVBORw0KGgo=\" decoding=\"async\" /><img src=\"https://insecure.example/i.png\" loading=\"lazy\" decoding=\"async\" /><pre><code class=\"language-js\">x</code></pre><style>p{}</style>",
+    "blocked": "<p>Hello <a href=\"https://example.com\" rel=\"noopener noreferrer\">site</a> <a href=\"https://x.example/\" rel=\"noopener noreferrer\">http</a> <a rel=\"noopener noreferrer\">bad</a></p><img src=\"data:image/png;base64,iVBORw0KGgo=\" decoding=\"async\" /><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22600%22%20height%3D%22200%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23e8e8e8%22%2F%3E%3C%2Fsvg%3E\" loading=\"lazy\" decoding=\"async\" /><pre><code class=\"language-js\">x</code></pre><style>p{}</style>",
+    "hasRemoteImages": true,
+    "proxied": "<p>Hello <a href=\"https://example.com\" rel=\"noopener noreferrer\">site</a> <a href=\"https://x.example/\" rel=\"noopener noreferrer\">http</a> <a rel=\"noopener noreferrer\">bad</a></p><img src=\"data:image/png;base64,iVBORw0KGgo=\" decoding=\"async\" /><img src=\"/api/mail/messages/00000000-0000-0000-0000-000000000000/image?u=https%3A%2F%2Finsecure.example%2Fi.png\" loading=\"lazy\" decoding=\"async\" /><pre><code class=\"language-js\">x</code></pre><style>p{}</style>",
+    "trackers": 0,
+    "refs": [["https://insecure.example/i.png", "https://insecure.example/i.png"]],
+    "split": {
+      "html": "<p>Hello <a href=\"https://example.com\" rel=\"noopener noreferrer\">site</a> <a href=\"https://x.example/\" rel=\"noopener noreferrer\">http</a> <a rel=\"noopener noreferrer\">bad</a></p><img src=\"data:image/png;base64,iVBORw0KGgo=\" decoding=\"async\" /><img src=\"https://insecure.example/i.png\" loading=\"lazy\" decoding=\"async\" /><pre><code class=\"language-js\">x</code></pre><style>p{}</style>",
+      "darkCss": null,
+      "lightOnly": false
+    },
+    "composeBody": "<p>Hello <a href=\"https://example.com\" rel=\"noopener noreferrer\" target=\"_blank\">site</a> <a href=\"https://x.example/\" rel=\"noopener noreferrer\" target=\"_blank\">http</a> <a rel=\"noopener noreferrer\" target=\"_blank\">bad</a></p><img src=\"data:image/png;base64,iVBORw0KGgo=\" /><img /><pre><code class=\"language-js\">x</code></pre>",
+    "signature": "<p>Hello <a href=\"https://example.com\" rel=\"noopener noreferrer\" target=\"_blank\">site</a> <a href=\"https://x.example/\" rel=\"noopener noreferrer\" target=\"_blank\">http</a> <a rel=\"noopener noreferrer\" target=\"_blank\">bad</a></p><img src=\"data:image/png;base64,iVBORw0KGgo=\" /><img />x"
+  }
+}

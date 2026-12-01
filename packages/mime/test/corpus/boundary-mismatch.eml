@@ -1,0 +1,19 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <boundary-mismatch@corpus.example.test>
+Subject: Declared boundary never appears
+Content-Type: multipart/alternative; boundary="declared"
+
+--other
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+plain text
+--other
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>html</p>
+--other--

@@ -1,0 +1,20 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <boundary-no-close@corpus.example.test>
+Subject: Boundary never closed
+Content-Type: multipart/mixed; boundary="open"
+
+--open
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+first part
+--open
+Content-Type: application/pdf; name="doc.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="doc.pdf"
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=

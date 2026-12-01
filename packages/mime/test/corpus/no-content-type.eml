@@ -1,0 +1,4 @@
+Message-ID: <no-content-type@corpus.example.test>
+Subject: No Content-Type at all
+
+Plain ASCII body without any MIME headers.

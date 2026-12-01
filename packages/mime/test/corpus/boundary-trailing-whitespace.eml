@@ -1,0 +1,19 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <boundary-trailing-whitespace@corpus.example.test>
+Subject: Boundary lines with trailing whitespace
+Content-Type: multipart/alternative; boundary=ws
+
+--ws  
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+plain ws
+--ws	
+Content-Type: text/html
+Content-Transfer-Encoding: 8bit
+
+<b>html ws</b>
+--ws--  

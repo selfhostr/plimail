@@ -1,0 +1,9 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+MIME-Version: 1.0
+Message-ID: <date-garbage@corpus.example.test>
+Subject: Garbage date
+Date: sometime next week
+Content-Type: text/plain
+
+Bad date.

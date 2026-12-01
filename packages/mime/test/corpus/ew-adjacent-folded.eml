@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-adjacent-folded@corpus.example.test>
+Subject: =?utf-8?Q?Caf=C3=A9?=
+ =?utf-8?Q?_cr=C3=A8me?=   =?iso-8859-1?Q?_br=FBl=E9e?= and plain tail
+Content-Type: text/plain; charset=utf-8
+
+Folded encoded words.

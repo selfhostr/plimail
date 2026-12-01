@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-tracking-pixels@corpus.example.test>
+Subject: Tracking pixels
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>Newsletter</p><img src="http://track.example.test/open?id=1" width="1" height="1"><img src="https://pixel.example.test/p.gif" style="width:1px;height:1px;display:none"><img src="https://ir.ebaystatic.com/x.gif" width="0" height="0"><img src="https://cdn.example.test/hero.jpg" width="600" height="300">

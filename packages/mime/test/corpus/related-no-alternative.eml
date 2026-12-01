@@ -1,0 +1,21 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <related-no-alternative@corpus.example.test>
+Subject: Related without alternative
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<div><img src="cid:a1" width="1" height="1"><img src="cid:missing@x"></div>
+--rel
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: a1
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9
+awAAAABJRU5ErkJggg==
+--rel--

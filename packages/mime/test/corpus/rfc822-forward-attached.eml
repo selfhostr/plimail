@@ -1,0 +1,39 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <rfc822-forward-attached@corpus.example.test>
+Subject: Fwd: Inner été
+Content-Type: multipart/mixed; boundary="fw"
+
+--fw
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+forwarding the message below
+--fw
+Content-Type: message/rfc822
+Content-Disposition: attachment
+
+From: Carol <carol@example.test>
+To: Alice <alice@example.test>
+Subject: =?utf-8?Q?Inner_=C3=A9t=C3=A9?=
+Date: Mon, 30 Nov 2026 08:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="inner"
+
+--inner
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+inner body <script>x</script>
+--inner
+Content-Type: application/pdf; name="inner.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="inner.pdf"
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=
+--inner--
+
+--fw--

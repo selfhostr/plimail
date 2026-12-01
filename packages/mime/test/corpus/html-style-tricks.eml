@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-style-tricks@corpus.example.test>
+Subject: Style element tricks
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><head><style>@import url("https://evil.example.test/a.css"); body{color:red}.x{background:url(https://track.example.test/p.gif)} .y{width:expression(alert(1))}</style><style>/* </style><script>alert(2)</script> */ p{color:blue}</style><!--[if mso]><style>.mso{color:green}</style><![endif]--></head><body><style>@media (prefers-color-scheme: dark){body{background:#000}}</style><p class="x">text</p></body></html>

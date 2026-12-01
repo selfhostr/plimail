@@ -1,0 +1,13 @@
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <headers-folded-long@corpus.example.test>
+Subject: A long subject that is folded
+	over several lines
+  with tabs and spaces
+From: "Very Long Display Name That Wraps"
+ <wrap@example.test>
+Content-Type: text/plain;
+ charset="utf-8"
+
+Folded headers.

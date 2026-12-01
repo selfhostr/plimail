@@ -1,0 +1,24 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <rfc2231-continuation@corpus.example.test>
+Subject: RFC 2231 continuation
+Content-Type: multipart/mixed; boundary="att"
+
+--att
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+see attachment
+--att
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename*0*=UTF-8''tr%C3%A8s%20long%20nom%20;
+ filename*1*=de%20fichier%20;
+ filename*2="final.pdf"
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=
+--att--

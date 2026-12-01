@@ -1,0 +1,10 @@
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <raw8bit-utf8-subject@corpus.example.test>
+Subject: Überweisung bestätigt – 25 €
+From: Jörg Bäcker <joerg@example.test>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Raw UTF-8 in headers.

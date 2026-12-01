@@ -1,0 +1,10 @@
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-windows-1252@corpus.example.test>
+Subject: =?windows-1252?Q?=93Smart=94_quotes_=97_and_=80_sign=85?=
+From: =?windows-1252?Q?Ren=E9e_O=92Brien?= <sender@example.test>
+To: "Bob" <bob@example.test>, plain@example.test
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Body for windows-1252: “Smart” quotes — and € sign…

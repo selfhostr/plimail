@@ -1,0 +1,8 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <empty-body@corpus.example.test>
+Subject: Empty body
+Content-Type: text/plain; charset=utf-8
+

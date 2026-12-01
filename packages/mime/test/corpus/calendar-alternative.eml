@@ -1,0 +1,38 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <calendar-alternative@corpus.example.test>
+Subject: Invitation: Planning
+Content-Type: multipart/alternative; boundary="cal"
+
+--cal
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+You are invited
+--cal
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>You are <b>invited</b></p>
+--cal
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+Content-Transfer-Encoding: 7bit
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Corpus//EN
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:corpus-1@example.test
+DTSTART:20261210T090000Z
+DTEND:20261210T100000Z
+SUMMARY:Planning <b>meeting</b>
+LOCATION:Room 4
+ORGANIZER;CN=Alice:mailto:alice@example.test
+DESCRIPTION:Agenda:\n1. <script>alert(1)</script>\n2. budget
+END:VEVENT
+END:VCALENDAR
+
+--cal--

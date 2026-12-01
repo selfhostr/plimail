@@ -1,0 +1,21 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-filename@corpus.example.test>
+Subject: Encoded-word filename
+Content-Type: multipart/mixed; boundary="ef"
+
+--ef
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+see attachment
+--ef
+Content-Type: application/pdf; name="=?utf-8?B?0JTQvtC60YPQvNC10L3Rgi5wZGY=?="
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="=?utf-8?B?0JTQvtC60YPQvNC10L3Rgi5wZGY=?="
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=
+--ef--

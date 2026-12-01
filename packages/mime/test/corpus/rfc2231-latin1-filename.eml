@@ -1,0 +1,20 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <rfc2231-latin1-filename@corpus.example.test>
+Subject: RFC 2231 Latin-1 filename
+Content-Type: multipart/mixed; boundary="att"
+
+--att
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+see attachment
+--att
+Content-Type: text/plain
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename*=iso-8859-1'fr'caf%E9%20cr%E8me.txt
+
+cGxhaW4gdGV4dCBmaWxlDQo=
+--att--

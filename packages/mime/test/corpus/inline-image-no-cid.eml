@@ -1,0 +1,21 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <inline-image-no-cid@corpus.example.test>
+Subject: Inline image without Content-ID
+Content-Type: multipart/mixed; boundary="ii"
+
+--ii
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+see the picture
+--ii
+Content-Type: image/png; name="pic.png"
+Content-Transfer-Encoding: base64
+Content-Disposition: inline; filename="pic.png"
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9
+awAAAABJRU5ErkJggg==
+--ii--

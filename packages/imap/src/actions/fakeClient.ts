@@ -1,0 +1,103 @@
+import type { ImapFlow } from 'imapflow';
+
+/** A scriptable imapflow stand-in for the decision-logic tests: it records calls and answers from a mailbox model. */
+export type FakeMessage = {
+  uid: number;
+  messageId?: string;
+  from?: string;
+  subject?: string;
+  date?: string;
+  size?: number;
+  deleted?: boolean;
+};
+
+export type FakeOptions = {
+  capabilities?: string[];
+  folders: Record<string, FakeMessage[]>;
+  uidNext?: Record<string, number>;
+  /** Called for messageMove / messageCopy: return what the server answers. */
+  onMove?: (uids: number[], dest: string) => unknown;
+  onCopy?: (uids: number[], dest: string) => unknown;
+  arrivals?: Record<string, FakeMessage[]>;
+};
+
+export function fakeClient(options: FakeOptions) {
+  const calls: Array<{ name: string; args: unknown[] }> = [];
+  const folders = options.folders;
+  let selected = '';
+  const parse = (set: string) => set.split(',').map(Number);
+  const record = (name: string, ...args: unknown[]) => calls.push({ name, args });
+  const toFetch = (m: FakeMessage) => ({
+    uid: m.uid,
+    size: m.size ?? 100,
+    internalDate: new Date(m.date ?? '2026-01-01T00:00:00Z'),
+    envelope: {
+      messageId: m.messageId,
+      subject: m.subject ?? 's',
+      date: new Date(m.date ?? '2026-01-01T00:00:00Z'),
+      from: [{ address: m.from ?? 'a@example.com' }],
+    },
+  });
+  const client = {
+    capabilities: new Map((options.capabilities ?? []).map((c) => [c, true])),
+    async getMailboxLock(path: string) {
+      selected = path;
+      record('lock', path);
+      return { release: () => record('release', path) };
+    },
+    async *fetch(set: string) {
+      for (const uid of parse(set)) {
+        const m = (folders[selected] ?? []).find((x) => x.uid === uid);
+        if (m) yield toFetch(m);
+      }
+    },
+    async search(query: Record<string, unknown>) {
+      record('search', query);
+      const list = folders[selected] ?? [];
+      if (typeof query.uid === 'string') {
+        if (query.uid.includes(':')) {
+          return (options.arrivals?.[selected] ?? []).map((m) => m.uid);
+        }
+        const want = new Set(parse(query.uid));
+        return list.filter((m) => want.has(m.uid)).map((m) => m.uid);
+      }
+      if (query.deleted) return list.filter((m) => m.deleted).map((m) => m.uid);
+      if (query.since) return [];
+      return list.map((m) => m.uid);
+    },
+    async status(path: string) {
+      return { path, uidNext: options.uidNext?.[path] };
+    },
+    async messageMove(set: string, dest: string) {
+      record('messageMove', set, dest);
+      return options.onMove ? options.onMove(parse(set), dest) : { path: selected, destination: dest };
+    },
+    async messageCopy(set: string, dest: string) {
+      record('messageCopy', set, dest);
+      return options.onCopy ? options.onCopy(parse(set), dest) : { path: selected, destination: dest };
+    },
+    async messageDelete(set: string) {
+      record('messageDelete', set);
+      const gone = new Set(parse(set));
+      const list = folders[selected] ?? [];
+      // plain EXPUNGE semantics without UIDPLUS: every \Deleted goes
+      folders[selected] = list.filter(
+        (m) => !(gone.has(m.uid) || (!client.capabilities.get('UIDPLUS') && m.deleted)),
+      );
+      return true;
+    },
+    async messageFlagsAdd(set: string, flags: string[]) {
+      record('flagsAdd', set, flags);
+      for (const m of folders[selected] ?? [])
+        if (parse(set).includes(m.uid) && flags.includes('\\Deleted')) m.deleted = true;
+      return true;
+    },
+    async messageFlagsRemove(set: string, flags: string[]) {
+      record('flagsRemove', set, flags);
+      for (const m of folders[selected] ?? [])
+        if (parse(set).includes(m.uid) && flags.includes('\\Deleted')) m.deleted = false;
+      return true;
+    },
+  };
+  return { client: client as unknown as ImapFlow, calls, folders };
+}

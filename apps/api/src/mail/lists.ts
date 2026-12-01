@@ -74,10 +74,18 @@ function orderBy(o: ListOptions, threaded: boolean): RawBuilder<unknown> {
   return sql.join(keys);
 }
 
-/** Snoozed mail outside the folder named Snoozed: its own live snooze record names the folder it is in. */
-const snoozedElsewhere = (ids: string[]) => sql`EXISTS (SELECT 1 FROM snoozed_messages own
-  WHERE own.account_id = m.account_id AND own.account_id = ANY(${ids}::uuid[])
-    AND own.message_id_header = m.message_id AND own.snoozed_folder = m.folder)`;
+/**
+ * Rows of the Snoozed view across accounts: the ones in the folder named Snoozed, plus snoozed mail left in
+ * the folder its own live snooze record names. Written as an id set built from index lookups (the Snoozed
+ * folder, then each record's Message-ID) so the planner never has to test every message of every account.
+ */
+const snoozedRows = (ids: string[]) => sql`m.id IN (
+  SELECT s.id FROM messages s WHERE s.account_id = ANY(${ids}::uuid[]) AND s.folder = ${SNOOZED_FOLDER}
+  UNION
+  SELECT e.id FROM snoozed_messages own
+  JOIN messages e ON e.account_id = own.account_id AND e.message_id = own.message_id_header
+                 AND e.folder = own.snoozed_folder
+  WHERE own.account_id = ANY(${ids}::uuid[]))`;
 
 export async function listMessages(db: Database, o: ListOptions): Promise<ListResult> {
   const accounts = await enabledAccounts(db, o.userId);
@@ -91,9 +99,7 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
     conds.push(sql`m.account_id = ${scope.accountId}`, sql`m.folder = ${o.folder}`);
   } else {
     conds.push(sql`m.account_id = ANY(${ids}::uuid[])`);
-    conds.push(
-      snoozedView ? sql`(m.folder = ${SNOOZED_FOLDER} OR ${snoozedElsewhere(ids)})` : sql`m.folder = 'INBOX'`,
-    );
+    conds.push(snoozedView ? snoozedRows(ids) : sql`m.folder = 'INBOX'`);
   }
   if (o.unreadOnly) conds.push(sql`coalesce(m.is_read, false) = false`);
   conds.push(NOT_PLACEHOLDER);
@@ -102,7 +108,9 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   const total = await countTotal(db, o, scope.accountId, ids, snoozedView, where).catch(() => 0);
 
   if (o.threaded && !snoozedView) {
-    const messages = await threadedPage(db, o, ids, where);
+    const { messages, total } = await threadedPage(db, o, ids, where);
+    if (messages.length > 0 || o.offset === 0) return { messages, total: total ?? 0, threaded: true };
+    // Past the last page there is no row to carry the count: ask for it.
     const counted = await sql<{ n: number }>`
       SELECT count(DISTINCT m.thread_key)::int AS n FROM messages m WHERE ${where}`
       .execute(db)
@@ -162,13 +170,19 @@ async function countTotal(
  * one (the INBOX copy, else the oldest). `message_count` counts the thread across every folder, drafts
  * and rows without Message-ID left out, so it matches what the thread route shows.
  */
-async function threadedPage(db: Database, o: ListOptions, ids: string[], where: RawBuilder<unknown>) {
+async function threadedPage(
+  db: Database,
+  o: ListOptions,
+  ids: string[],
+  where: RawBuilder<unknown>,
+): Promise<{ messages: Record<string, unknown>[]; total: number | null }> {
   const order = orderBy(o, true);
   const { rows } = await sql<Record<string, unknown>>`
     WITH page AS (
       SELECT m.thread_key AS tk,
              count(*) FILTER (WHERE m.is_starred)::int AS starred,
-             row_number() OVER (ORDER BY ${order}) AS pos
+             row_number() OVER (ORDER BY ${order}) AS pos,
+             count(*) OVER ()::int AS total
       FROM messages m WHERE ${where}
       GROUP BY m.thread_key
       ORDER BY ${order}
@@ -181,11 +195,18 @@ async function threadedPage(db: Database, o: ListOptions, ids: string[], where: 
       WHERE ${where} AND m.thread_key IN (SELECT tk FROM page)
       ORDER BY m.account_id, m.thread_key, coalesce(m.message_id, m.id::text), (m.folder <> 'INBOX'), m.date ASC
     ),
-    totals AS (
-      SELECT m.thread_key AS tk, count(DISTINCT (m.account_id, m.message_id))::int AS n
+    -- The cheap conditions and the page's threads first: the draft test is a sub-select per row and must
+    -- only run on the few rows of the page's threads, not on every message of the account.
+    in_threads AS MATERIALIZED (
+      SELECT m.account_id, m.message_id, m.thread_key, m.folder, m.flags
       FROM messages m
       WHERE m.account_id = ANY(${ids}::uuid[]) AND coalesce(m.is_deleted, false) = false
-        AND m.message_id IS NOT NULL AND NOT ${IS_DRAFT} AND m.thread_key IN (SELECT tk FROM page)
+        AND m.message_id IS NOT NULL AND m.thread_key IN (SELECT tk FROM page)
+    ),
+    totals AS (
+      SELECT m.thread_key AS tk, count(DISTINCT (m.account_id, m.message_id))::int AS n
+      FROM in_threads m
+      WHERE NOT ${IS_DRAFT}
       GROUP BY m.thread_key
     ),
     ranked AS (
@@ -207,11 +228,12 @@ async function threadedPage(db: Database, o: ListOptions, ids: string[], where: 
            r.account_color, r.delivery_addresses, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
            r.is_bulk, r.reaction_emoji, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,
-           (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred
+           (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred, p.total AS list_total
     FROM ranked r
     JOIN page p ON p.tk = r.thread_key
     LEFT JOIN totals t ON t.tk = r.thread_key
     WHERE r.rn = 1
     ORDER BY p.pos`.execute(db);
-  return rows;
+  const total = rows.length > 0 ? Number(rows[0]?.list_total) : null;
+  return { messages: rows.map(({ list_total: _t, ...row }) => row), total };
 }

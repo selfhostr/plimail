@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto';
+import type { SendResult } from './deliver.ts';
+import type { Log } from './ports.ts';
+import { silentLog } from './ports.ts';
+
+// Undo send (specs/api/mail-send.md, "Undo send" and "Idempotency of a send"). Both live in process
+// memory: the new backend has no Redis and the current schema has no table for them (see the PR, a
+// decision for Theroxat). After a crash a status request therefore answers `unknown` ("check Sent")
+// where the old backend could say `lost`; a graceful stop delivers every held send first (flush).
+
+export const MAX_UNDO_SECONDS = 30;
+const STATUS_TTL_MS = 60 * 60 * 1000;
+
+export type HeldStatus =
+  | { status: 'pending' | 'sending' | 'cancelled' | 'lost' | 'unknown' }
+  | { status: 'sent'; result: SendResult }
+  | { status: 'failed'; error: string; code?: string };
+
+/** The undo window asked for, in ms: `min(undoSeconds, 30)` s for a positive integer, else 0 (no hold). */
+export function holdMs(undoSeconds: unknown): number {
+  return Number.isInteger(undoSeconds) && (undoSeconds as number) > 0
+    ? Math.min(undoSeconds as number, MAX_UNDO_SECONDS) * 1000
+    : 0;
+}
+
+type Job = {
+  userId: string;
+  state: 'pending' | 'sending';
+  timer: NodeJS.Timeout | null;
+  run: (onAccepted: (early: SendResult) => void) => Promise<SendResult>;
+  onCancel?: () => Promise<void> | void;
+  promise: Promise<void> | null;
+};
+
+type Recorded = { userId: string; status: HeldStatus; until: number };
+
+export type HeldSendsOptions = { now?: () => number; log?: Log };
+
+export class HeldSends {
+  private readonly jobs = new Map<string, Job>();
+  private readonly finished = new Map<string, Recorded>();
+  private shuttingDown = false;
+  private readonly now: () => number;
+  private readonly log: Log;
+
+  constructor(options: HeldSendsOptions = {}) {
+    this.now = options.now ?? Date.now;
+    this.log = options.log ?? silentLog;
+  }
+
+  /**
+   * Holds `run` for `delayMs`. `run` gets a callback to call as soon as SMTP accepted, so the status
+   * reads `sent` before the slower bookkeeping. During a shutdown the send starts at once.
+   */
+  hold(args: { userId: string; delayMs: number; run: Job['run']; onCancel?: Job['onCancel'] }): {
+    id: string;
+    sendAt: string;
+  } {
+    const id = randomUUID();
+    const sendAt = new Date(this.now() + args.delayMs).toISOString();
+    const job: Job = {
+      userId: args.userId,
+      state: 'pending',
+      timer: null,
+      run: args.run,
+      onCancel: args.onCancel,
+      promise: null,
+    };
+    this.jobs.set(id, job);
+    if (this.shuttingDown) this.start(id);
+    else {
+      job.timer = setTimeout(() => this.start(id), args.delayMs);
+      job.timer.unref?.();
+    }
+    return { id, sendAt };
+  }
+
+  private record(userId: string, id: string, status: HeldStatus): void {
+    this.finished.set(id, { userId, status, until: this.now() + STATUS_TTL_MS });
+    for (const [key, r] of this.finished) {
+      if (r.until > this.now()) break;
+      this.finished.delete(key);
+    }
+  }
+
+  private start(id: string): Promise<void> | null {
+    const job = this.jobs.get(id);
+    if (!job) return null;
+    if (job.state !== 'pending') return job.promise;
+    job.state = 'sending';
+    if (job.timer) clearTimeout(job.timer);
+    job.promise = (async () => {
+      try {
+        const result = await job.run((early) =>
+          this.record(job.userId, id, { status: 'sent', result: early }),
+        );
+        this.record(job.userId, id, { status: 'sent', result });
+      } catch (err) {
+        const e = err as { publicMessage?: string; publicCode?: string };
+        this.record(job.userId, id, {
+          status: 'failed',
+          error: e?.publicMessage ?? 'Failed to send message. Please try again.',
+          ...(e?.publicCode ? { code: e.publicCode } : {}),
+        });
+      } finally {
+        this.jobs.delete(id);
+      }
+    })();
+    return job.promise;
+  }
+
+  /** Undo. Cancel and send-now test the same synchronous state: whichever comes first wins. */
+  async cancel(
+    userId: string,
+    id: string,
+  ): Promise<{ cancelled: true } | ({ cancelled: false } & HeldStatus)> {
+    const job = this.jobs.get(id);
+    if (job && job.userId === userId && job.state === 'pending') {
+      if (job.timer) clearTimeout(job.timer);
+      this.jobs.delete(id);
+      this.record(userId, id, { status: 'cancelled' });
+      try {
+        await job.onCancel?.();
+      } catch (err) {
+        this.log.warn({ err }, 'held send cancel cleanup failed');
+      }
+      return { cancelled: true };
+    }
+    return { cancelled: false, ...this.status(userId, id) };
+  }
+
+  /** Skips what is left of the window. */
+  sendNow(
+    userId: string,
+    id: string,
+  ): { started: true; status: 'sending' } | ({ started: false } & HeldStatus) {
+    const job = this.jobs.get(id);
+    if (job && job.userId === userId && job.state === 'pending') {
+      this.start(id);
+      return { started: true, status: 'sending' };
+    }
+    return { started: false, ...this.status(userId, id) };
+  }
+
+  /** Another user's id, an unknown one or one expired (1 h) is `unknown`, never an error. */
+  status(userId: string, id: string): HeldStatus {
+    const job = this.jobs.get(id);
+    if (job && job.userId === userId) {
+      // Once accepted, a job still doing its bookkeeping already reads `sent`.
+      const early = this.finished.get(id);
+      if (early && early.userId === userId) return early.status;
+      return { status: job.state };
+    }
+    const r = this.finished.get(id);
+    if (!r || r.userId !== userId || r.until <= this.now()) return { status: 'unknown' };
+    return r.status;
+  }
+
+  /** From now on a new held send starts at once. */
+  beginShutdown(): void {
+    this.shuttingDown = true;
+  }
+
+  /** Delivers every held send now and waits for them, at most `timeoutMs`. Resolves how many. */
+  async flush(timeoutMs: number): Promise<number> {
+    const running = [...this.jobs.keys()]
+      .map((id) => this.start(id))
+      .filter((p): p is Promise<void> => p !== null);
+    if (!running.length) return 0;
+    this.log.info({ count: running.length }, 'delivering held sends before shutdown');
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled(running),
+      new Promise<void>((r) => {
+        timer = setTimeout(r, timeoutMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    return running.length;
+  }
+
+  get size(): number {
+    return this.jobs.size;
+  }
+}
+
+/** The answer of a held send, as sent and as replayed with a fresh `remainingMs`. */
+export type HeldAnswer = { ok: true; pending: true; pendingId: string; sendAt: string; remainingMs: number };
+
+type IdemEntry = { value: 'inflight' | SendResult | HeldAnswer; until: number };
+
+const INFLIGHT_TTL_MS = 5 * 60 * 1000;
+const RESULT_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_KEYS = 50_000;
+
+/**
+ * The `X-Idempotency-Key` of a send, per user, in memory. A reservation is taken just before delivery
+ * (5 min), replaced by the answer (24 h), freed by a failure before delivery or by Undo.
+ */
+export class IdempotencyCache {
+  private readonly entries = new Map<string, IdemEntry>();
+  private readonly now: () => number;
+
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  /** The header value as the spec reads it: a string cut to 128 characters, else none. */
+  static key(header: unknown): string | null {
+    return typeof header === 'string' && header ? header.slice(0, 128) : null;
+  }
+
+  private k(userId: string, key: string) {
+    return `${userId}\u0000${key}`;
+  }
+
+  get(userId: string, key: string): IdemEntry['value'] | null {
+    const e = this.entries.get(this.k(userId, key));
+    if (!e) return null;
+    if (e.until <= this.now()) {
+      this.entries.delete(this.k(userId, key));
+      return null;
+    }
+    return e.value;
+  }
+
+  /** Takes the in-flight marker; false when the key is already taken (answer 409). */
+  reserve(userId: string, key: string): boolean {
+    if (this.get(userId, key) !== null) return false;
+    this.set(userId, key, 'inflight', INFLIGHT_TTL_MS);
+    return true;
+  }
+
+  store(userId: string, key: string, value: SendResult | HeldAnswer): void {
+    this.set(userId, key, value, RESULT_TTL_MS);
+  }
+
+  release(userId: string, key: string): void {
+    this.entries.delete(this.k(userId, key));
+  }
+
+  private set(userId: string, key: string, value: IdemEntry['value'], ttl: number): void {
+    const k = this.k(userId, key);
+    this.entries.delete(k);
+    this.entries.set(k, { value, until: this.now() + ttl });
+    // Oldest first: drop expired entries, and the oldest ones past the cap.
+    for (const [old, e] of this.entries) {
+      if (e.until > this.now() && this.entries.size <= MAX_KEYS) break;
+      this.entries.delete(old);
+    }
+  }
+}

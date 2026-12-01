@@ -45,9 +45,9 @@ describe('read-only IMAP on Dovecot', () => {
     await ro('a', async (c) => {
       const lock = await c.getMailboxLock('INBOX');
       try {
-        expect(c.mailbox?.readOnly).toBe(true);
+        expect(c.mailbox !== false && c.mailbox.readOnly).toBe(true);
         const m = await c.fetchOne(String(uid), { uid: true, flags: true, source: true }, { uid: true });
-        expect(m?.uid).toBe(uid);
+        expect(m !== false && m.uid).toBe(uid);
         await expect(c.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true })).rejects.toBeInstanceOf(
           ReadOnlyError,
         );

@@ -25,8 +25,13 @@ const RESERVED_V4: Array<[string, number]> = [
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
   ['192.168.0.0', 16],
   ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
   ['240.0.0.0', 4],
 ];
 
@@ -57,14 +62,28 @@ function isPrivateIPv6(ip: string): boolean {
   const embedded = (i: number) => `${at(i) >> 8}.${at(i) & 0xff}.${at(i + 1) >> 8}.${at(i + 1) & 0xff}`;
   // ::/96: unspecified, loopback and the IPv4-compatible forms.
   if (zero(0, 6)) return true;
+  // fc00::/7 unique local, fe80::/10 link-local, fec0::/10 site-local (deprecated), ff00::/8 multicast.
   if ((at(0) & 0xfe00) === 0xfc00 || (at(0) & 0xffc0) === 0xfe80) return true;
-  // IPv4-mapped and NAT64 carry an IPv4 address: it must be public too.
+  if ((at(0) & 0xffc0) === 0xfec0 || (at(0) & 0xff00) === 0xff00) return true;
+  // IPv4-mapped (::ffff:0:0/96) and IPv4-translated (::ffff:0:0:0/96) carry an IPv4 address: it must be public.
   if (zero(0, 5) && at(5) === 0xffff) return isPrivateIPv4(embedded(6));
+  if (zero(0, 4) && at(4) === 0xffff && at(5) === 0) return isPrivateIPv4(embedded(6));
+  // NAT64 well-known prefix 64:ff9b::/96 (RFC 6052).
   if (at(0) === 0x64 && at(1) === 0xff9b && zero(2, 6)) return isPrivateIPv4(embedded(6));
+  // NAT64 local-use prefix 64:ff9b:1::/48 (RFC 8215). With a /48 prefix the IPv4 address sits in bits 48 to 63
+  // and 72 to 87 (bits 64 to 71 are zero, RFC 6052 section 2.2). Anything else in the range is refused.
+  if (at(0) === 0x64 && at(1) === 0xff9b && at(2) === 1) {
+    if (at(4) >> 8 !== 0) return true;
+    return isPrivateIPv4(`${at(3) >> 8}.${at(3) & 0xff}.${at(4) & 0xff}.${at(5) >> 8}`);
+  }
   // 6to4 wraps an IPv4 address in bits 16 to 47.
   if (at(0) === 0x2002 && isPrivateIPv4(embedded(1))) return true;
-  // Teredo tunnels to arbitrary addresses: the whole prefix is refused.
-  if (at(0) === 0x2001 && at(1) === 0) return true;
+  // 2001::/32 Teredo tunnels to arbitrary addresses, 2001:2::/48 benchmarking, 2001:db8::/32 and 3fff::/20 documentation.
+  if (at(0) === 0x2001 && (at(1) === 0 || (at(1) === 2 && at(2) === 0) || at(1) === 0xdb8)) return true;
+  if (at(0) === 0x3fff && (at(1) & 0xf000) === 0) return true;
+  // 100::/64 discard-only, 5f00::/16 SRv6 SIDs.
+  if (at(0) === 0x100 && zero(1, 4)) return true;
+  if (at(0) === 0x5f00) return true;
   return false;
 }
 

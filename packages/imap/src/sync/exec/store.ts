@@ -214,22 +214,30 @@ export async function prepareFolder(
       group.uids.push(String(u.uid));
       bySet.set(key, group);
     }
+    // Counted: rows whose read or starred state changed. A flag the user does not see (\Recent, the
+    // \Seen of a local change the queue just pushed) is stored but is no reason to reload the list.
     let flagsChanged = 0;
     for (const { flags, uids } of bySet.values()) {
       const res = await tx
-        .updateTable('messages')
+        .updateTable('messages as m')
+        .from('messages as prev')
         .set({
           flags: JSON.stringify(flags),
-          is_read: sql`CASE WHEN read_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
-                            THEN is_read ELSE ${flags.includes(SEEN)}::boolean END`,
-          is_starred: sql`CASE WHEN star_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
-                               THEN is_starred ELSE ${flags.includes('\\Flagged')}::boolean END`,
+          is_read: sql`CASE WHEN m.read_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
+                            THEN m.is_read ELSE ${flags.includes(SEEN)}::boolean END`,
+          is_starred: sql`CASE WHEN m.star_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
+                               THEN m.is_starred ELSE ${flags.includes('\\Flagged')}::boolean END`,
         })
-        .where('account_id', '=', accountId)
-        .where('folder', '=', path)
-        .where('uid', '=', sql<string>`ANY(${uids}::bigint[])`)
-        .executeTakeFirst();
-      flagsChanged += Number(res.numUpdatedRows);
+        .whereRef('prev.id', '=', 'm.id')
+        .where('m.account_id', '=', accountId)
+        .where('m.folder', '=', path)
+        .where('m.uid', '=', sql<string>`ANY(${uids}::bigint[])`)
+        .returning(
+          sql<boolean>`m.is_read IS DISTINCT FROM prev.is_read
+                       OR m.is_starred IS DISTINCT FROM prev.is_starred`.as('visible'),
+        )
+        .execute();
+      flagsChanged += res.filter((r) => r.visible).length;
     }
     return { deleted, flagsChanged };
   });

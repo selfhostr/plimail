@@ -133,6 +133,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly drains = new Map<string, Promise<void>>();
   private readonly prefetching = new Set<string>();
   private readonly reindexes = new Map<string, Promise<void>>();
+  /** Accounts whose first INBOX fill already started the walk of the other folders. */
+  private readonly walked = new Set<string>();
   private backgroundStarted = false;
 
   constructor(deps: ImapMailEngineDeps) {
@@ -201,6 +203,7 @@ export class ImapMailEngine implements MailEngine {
   async stop(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    this.walked.delete(accountId);
     await this.conn.stop(accountId);
   }
 
@@ -563,7 +566,12 @@ export class ImapMailEngine implements MailEngine {
         ? this.syncDeps(async (_id, fn) => fn(this.readOnly ? readOnlyClient(client) : client))
         : this.deps;
     if (reason === 'initial' || mode === 'poll-only') await this.sync.syncFolderList(deps, accountId);
-    await this.runFolderSync(deps, accountId, 'INBOX');
+    const inbox = await this.runFolderSync(deps, accountId, 'INBOX');
+    // A new account: fill every other folder now, as a reindex, instead of waiting for STATUS to ask.
+    if (inbox.mode === 'initial' && inbox.resetReason === null && !this.walked.has(accountId)) {
+      this.walked.add(accountId);
+      void this.reindex(accountId);
+    }
     await this.drain(accountId, deps);
   };
 
@@ -581,8 +589,14 @@ export class ImapMailEngine implements MailEngine {
     return options;
   }
 
-  private async runFolderSync(deps: SyncDeps, accountId: string, folder: string): Promise<FolderSyncResult> {
-    const result = await this.sync.syncFolder(deps, accountId, folder, this.folderOptions(accountId));
+  private async runFolderSync(
+    deps: SyncDeps,
+    accountId: string,
+    folder: string,
+    extra: FolderSyncOptions = {},
+  ): Promise<FolderSyncResult> {
+    const options = { ...this.folderOptions(accountId), ...extra };
+    const result = await this.sync.syncFolder(deps, accountId, folder, options);
     if (folder === 'INBOX' && result.inserted > 0) this.prefetch(accountId);
     return result;
   }
@@ -659,7 +673,7 @@ export class ImapMailEngine implements MailEngine {
         .sort();
       for (const folder of ['INBOX', ...others]) {
         try {
-          await this.runFolderSync(this.deps, accountId, folder);
+          await this.runFolderSync(this.deps, accountId, folder, { reportBackfill: true });
         } catch (err) {
           this.log.warn({ err, accountId, folder }, 'reindex: folder skipped');
         }

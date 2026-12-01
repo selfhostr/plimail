@@ -7,7 +7,7 @@ import type { ConnEvent, ConnHealth, CredentialsProvider, TickHandler } from '..
 import type { WsEvent } from '../events/index.ts';
 import { ReadOnlyError } from '../readonly.ts';
 import type { StatusStore } from '../status/index.ts';
-import type { FolderSyncResult, SyncDeps } from '../sync/index.ts';
+import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/index.ts';
 import { type ConnLike, ImapMailEngine, type SyncOps } from './engine.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import type { EngineStore, MessageAt } from './store.ts';
@@ -57,7 +57,14 @@ function setup(
     client?: ImapFlow;
     readOnly?: boolean;
     folders?: Array<{ path: string; noSelect?: boolean }>;
-    onSync?: (deps: SyncDeps, accountId: string, folder: string) => Promise<void> | void;
+    onSync?: (
+      deps: SyncDeps,
+      accountId: string,
+      folder: string,
+      options?: FolderSyncOptions,
+    ) => Promise<void> | void;
+    /** What each folder sync answers; incremental when left out. */
+    syncResult?: (folder: string) => Partial<FolderSyncResult>;
   } = {},
 ) {
   const log: string[] = [];
@@ -117,10 +124,10 @@ function setup(
   };
   const syncs: string[] = [];
   const sync: SyncOps = {
-    syncFolder: async (deps, accountId, folder) => {
+    syncFolder: async (deps, accountId, folder, options) => {
       syncs.push(`${accountId}:${folder}`);
-      await opts.onSync?.(deps, accountId, folder);
-      return result(folder);
+      await opts.onSync?.(deps, accountId, folder, options);
+      return { ...result(folder), ...opts.syncResult?.(folder) };
     },
     syncFolderList: async (_deps, accountId) => {
       syncs.push(`${accountId}:LIST`);
@@ -133,6 +140,7 @@ function setup(
           noSelect: f.noSelect ?? false,
         })),
         pruned: [],
+        changed: false,
         roles: {} as never,
       };
     },
@@ -179,6 +187,9 @@ function setup(
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 100 && !done(); i++) await flush();
+};
 
 describe('ImapMailEngine wiring', () => {
   it('syncs the folder list and INBOX on connect, INBOX alone on later ticks, everything in poll-only mode', async () => {
@@ -193,6 +204,50 @@ describe('ImapMailEngine wiring', () => {
     await t.tick('a', 'poll', 'poll-only');
     expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:LIST', 'a:INBOX']);
     await t.engine.shutdown();
+  });
+
+  it('walks every folder once when a first INBOX fill shows a new account, reporting it as a backfill', async () => {
+    let inboxMode: 'initial' | 'incremental' = 'initial';
+    const options: string[] = [];
+    const t = setup({
+      folders: [{ path: 'INBOX' }, { path: 'Archive' }],
+      syncResult: (folder) => (folder === 'INBOX' ? { mode: inboxMode } : {}),
+      onSync: (_deps, _id, folder, o) => {
+        options.push(`${folder}:${o?.reportBackfill === true}`);
+      },
+    });
+    t.listen('backfill_all_start', 'backfill_all_complete');
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    await until(() => t.events.length === 2);
+    expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start', 'backfill_all_complete']);
+    expect(options).toEqual(['INBOX:false', 'INBOX:true', 'Archive:true']);
+
+    // an INBOX still filling on the next tick does not start another walk
+    await t.tick('a', 'interval');
+    inboxMode = 'incremental';
+    await t.tick('a', 'interval');
+    await flush();
+    expect(t.events).toHaveLength(2);
+    await t.engine.shutdown();
+  });
+
+  it('starts no walk for an account whose INBOX was already filled, nor after a reset', async () => {
+    const t = setup({
+      syncResult: (folder) =>
+        folder === 'INBOX' ? { mode: 'initial', resetReason: 'uidvalidity-changed' } : {},
+    });
+    t.listen('backfill_all_start');
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    const u = setup();
+    u.listen('backfill_all_start');
+    await u.engine.start('a');
+    await u.tick('a', 'initial');
+    await flush();
+    expect([...t.events, ...u.events]).toEqual([]);
+    await t.engine.shutdown();
+    await u.engine.shutdown();
   });
 
   it('a poll-only tick syncs on the tick client, never on the pool', async () => {

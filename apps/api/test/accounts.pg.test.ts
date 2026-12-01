@@ -1,12 +1,13 @@
 // The accounts store and routes against a real PostgreSQL holding the production schema (the lab's, port 5433).
 // Skipped unless PLIMAIL_TEST_DATABASE_URL is set; the Lab workflow sets it. See test/README.md.
 import { randomUUID } from 'node:crypto';
-import { createDb, createLogger, decrypt } from '@plimail/core';
+import { createLogger, decrypt } from '@plimail/core';
 import { afterAll, describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from '../src/accounts/memoryStore.ts';
 import { PgAccountStore } from '../src/accounts/pgStore.ts';
 import type { AccountStore, NewAccount } from '../src/accounts/store.ts';
 import { ConnectionPolicy } from '../src/accounts/support.ts';
+import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import {
   createTestApp,
   createTestDeps,
@@ -16,7 +17,9 @@ import {
 } from '../src/testing.ts';
 import { PgUserDirectory } from '../src/users.ts';
 
-const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const url = testDatabaseUrl();
+// Top-level await: the database is needed while the suites are being declared. Skipped without a server.
+const testDb: TestDb = url ? await createTestDb() : ({} as TestDb);
 
 const newAccount = (over: Partial<NewAccount> = {}): NewAccount => ({
   name: 'Work',
@@ -181,7 +184,7 @@ storeSuite('memory', async () => ({ store: new MemoryAccountStore(), a: randomUU
 
 describe.skipIf(!url)('postgres', () => {
   const log = createLogger({ logLevel: 'silent' });
-  const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, log);
+  const { db, pool, close } = testDb;
   const pg = new PgAccountStore(db);
   const created: string[] = [];
 
@@ -196,7 +199,7 @@ describe.skipIf(!url)('postgres', () => {
   afterAll(async () => {
     // Accounts, aliases and signatures go with their user.
     if (created.length) await pool.query('DELETE FROM users WHERE id = ANY($1)', [created]);
-    await db.destroy();
+    await close();
   });
 
   storeSuite('postgres', async () => ({ store: pg, a: await makeUser(), b: await makeUser() }));

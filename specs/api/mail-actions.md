@@ -1,0 +1,530 @@
+# Mail actions
+
+Routes under `/api/mail` that change mail: flags, move, delete, archive, copy, spam, snooze, folders,
+unsubscribe, and the manual sync triggers. Reading (lists, bodies, attachments, search) and sending
+(send, drafts, scheduled, reactions) are specified elsewhere.
+
+Old backend references are to `backend/src/routes/mail.js` (written `mail.js`) and
+`backend/src/services/imapManager.js` (written `imapManager.js`) unless a path is given.
+Contract: `packages/contract/src/api/mail-actions.ts`.
+
+## Common rules
+
+- **Auth.** Every route needs a session. Without one: `401 { "error": "Not authenticated" }`
+  (`backend/src/middleware/auth.js` l. 7-29, mounted for the whole router at `mail.js` l. 30).
+- **Errors.** Every 4xx and 5xx body is `{ "error": string }`. Error strings are quoted as the old
+  backend sends them; `\u2014` stands for the em dash some of them contain, which the new backend sends
+  unchanged. The front shows `error` as is in some
+  toasts (spam and ham, `frontend/src/components/MessagePane.jsx` l. 221-233).
+- **Ids.** Message and account ids are checked against a loose UUID pattern (8-4-4-4-12 hex, any
+  version nibble, case-insensitive) before any query (`mail.js` l. 42-45). A bad id is a 400, never a 500.
+- **Folder names and paths.** A non-empty string of at most 255 characters with no control character
+  (`\x00-\x1f`, `\x7f`) (`mail.js` l. 36-40). Paths are the server's real paths (`INBOX.Foo`, `[Gmail]/Trash`).
+- **Ownership.** A message or account that is not the session user's is answered exactly like a
+  missing one (404, or left out of a bulk result). It is never a 403 (`backend/src/services/ownership.js`
+  l. 49-66).
+- **Bulk limit.** Bulk routes take 1 to 500 ids. The front sends at most 500 per request
+  (`frontend/src/utils/bulkDelete.js` l. 4).
+- **Count refresh.** After most mutations the server schedules a recount of the touched folders on the
+  IMAP server 5 s later, which ends in a `folder_counts` event (`mail.js` l. 141-146, `imapManager.js`
+  l. 4255-4265, `backend/src/services/folderStatus.js` l. 199). Below, "count refresh" means this.
+- **Cached counts.** `folders.total_count` and `folders.unread_count` are adjusted by deltas, clamped
+  at 0 (`backend/src/utils/mailUtils.js` l. 238-260). Below, "counts adjusted" means this.
+- **WebSocket events** are sent to the session user's sockets only. Their shapes are in `specs/ws.md`.
+  Events used here: `message_flags`, `folder_updated`, `folder_emptied`, `sync_complete`,
+  `snooze_wakeup`, `folder_counts`. A `folder_updated`, `folder_emptied` or `snooze_wakeup` with an
+  `accountId` also schedules a count refresh (`imapManager.js` l. 8234-8237).
+
+## Data safety invariants
+
+These are the "no data loss" rules the old backend holds. The new backend must hold every one of them.
+Where the old backend falls short of `AGENTS.md`, the gap is named and the stronger rule applies.
+
+### I1. A permanent delete checks the server copy first
+
+Before expunging a uid, the server copy at that uid is FETCHed (envelope + INTERNALDATE) under the same
+mailbox lock, and compared with the database row (`imapManager.js` l. 7596-7620, bulk: l. 7835-7865):
+
+- If the row or the copy has a Message-ID, both must carry the same one, brackets and outer whitespace
+  ignored. A stored ID cut at the header length limit matches a live ID that starts with it
+  (`imapManager.js` l. 2478-2490).
+- If neither has one: same INTERNALDATE as the row's `date`, same first From address as `from_email`
+  (case-insensitive), same subject when the envelope has one (`imapManager.js` l. 2510-2518). And no
+  other message in the folder (searched within 2 days of the date) may match the row too; if one does,
+  or the search fails, nothing is deleted (`imapManager.js` l. 2527-2541).
+- No copy at that uid any more: reported as deleted (nothing to do).
+- Copy is another message: nothing is deleted, the result is "mismatched" (single: `false`).
+
+This applies to: `DELETE /messages/:id` on Drafts and Trash, and `bulk-delete` on Drafts and Trash.
+It does **not** apply to `folders/empty` (whole folder by design) or to moves.
+
+### I2. Expunge never takes another client's `\Deleted` messages
+
+Without UIDPLUS, a plain EXPUNGE removes every `\Deleted` message in the mailbox. So the other `\Deleted`
+uids are unflagged first and flagged again after; if the searches fail or the unflag is refused,
+nothing is expunged. A refused `\Deleted` STORE on our own uids also stops the delete
+(`imapManager.js` l. 2655-2696, `expungeUids`).
+
+### I3. MOVE fallback never deletes before the copy is confirmed
+
+When the server has no MOVE (RFC 6851) and is not IMAP4rev2, the move is done as COPY, then expunge
+(with I2) only if the COPY returned success. imapflow's own fallback expunges even when COPY failed
+(full quota, missing folder) and loses the message. A failed expunge after a good copy leaves the message
+in both folders and is still reported as moved, so a retry does not copy it again
+(`imapManager.js` l. 2698-2715, `moveUids`). The MOVE capability test must never be looser than the
+library's, or the library's unchecked fallback runs.
+
+### I4. A move learns the new uid, or drops the row and resyncs
+
+- With UIDPLUS, the new uid comes from COPYUID.
+- Without UIDPLUS, the moved message is FETCHed (envelope + size) before the move, the destination's
+  arrivals since its UIDNEXT are FETCHed after, and they are paired by content (Message-ID, sender,
+  subject, Date header, size). A message whose content key is not unique on either side is left unpaired
+  (`imapManager.js` l. 2543-2575, 2624-2657).
+- The source uid is **never** reused as the destination uid: it can name another message there (#665).
+- New uid known: the row is repointed to (destination folder, new uid). Unknown: the row is deleted, its
+  MailFlow-only state (category, unsubscribe, and the other carried columns) is kept in memory for the
+  destination's next sync to give back (`backend/src/services/movedRowCarry.js` l. 15-60, `rememberDroppedRows` l. 42), and a sync
+  of the destination folder starts at once.
+
+### I5. A bulk move reports only what the server really moved
+
+- With UIDPLUS, a requested uid missing from the server's uid map is reported failed (stale uid), and
+  its row is left for the next sync (`imapManager.js` l. 7705-7718, #407).
+- With no map, or when the command threw, the outcome is rebuilt by searching which uids are still in
+  the source (`imapManager.js` l. 7720-7830, `classifyMoveBySearch` l. 2449-2476):
+  - source search fails or returns a non-array: everything failed, nothing touched;
+  - with the pre-move FETCH: a uid that was there and left moved, one that was not there is stale and failed;
+  - without it: if fewer messages arrived in the destination than left the source, the **whole batch**
+    is reported failed.
+- Only `succeeded` rows are touched in the database. A failed uid keeps its row where it was.
+
+### I6. Sync cannot delete a row while it is being moved
+
+Every source `(account, folder, uid)` is guarded before the IMAP move and released after the database
+update, in a `finally`. The guard is reference-counted so overlapping operations compose. The deletion
+reconciler skips guarded uids (`imapManager.js` l. 8266-8286, l. 8382). Without it, a reconcile tick
+between the IMAP move and the row update deletes the message from both folders.
+
+### I7. Database relocation is one statement
+
+Bulk move, archive and trash relocate rows with one CTE: delete the source rows, re-insert at the
+destination those with a known new uid (new row id, every data column carried), and if a sync already
+inserted that uid keep the synced row and fill in only what MailFlow alone knew (category, unsubscribe)
+(`mail.js` l. 58-120, `relocateRows`). Rows with no new uid are dropped and remembered for the sync (I4).
+A new `messages` column must be added to the carried list, or every move resets it (guarded by a test
+in the old backend that reads the migrations).
+
+### I8. Flags: local change wins for 30 s and failed pushes are retried
+
+- Read/star writes stamp `read_changed_at` / `star_changed_at`. The flag sync does not overwrite a value
+  changed less than 30 s ago (`mail.js` l. 1075-1080).
+- The IMAP STORE is tried on the IDLE session for INBOX (bounded 5 s), then up to 2 times on a pool
+  connection. ImapFlow answering `false` (server applied nothing) counts as a failure
+  (`imapManager.js` l. 7300-7417). Flag operations of one account are serialized, so an old STORE cannot
+  land after a newer one.
+- On failure the change is queued (keyed by message + flag, latest value wins); a reconciler re-pushes it
+  every 15 s and re-stamps the 30 s marker meanwhile, and a later successful push of the same message +
+  flag drops the queued one (`imapManager.js` l. 564, 3140-3215). The old queue is in memory: lost on
+  restart. The HTTP answer is a success either way (the database is the user's truth).
+
+### I9. Move and Message-ID: gap in the old backend
+
+`AGENTS.md` requires move and delete to check the UID **and** the Message-ID before acting, and
+`MailEngine.move` documents it. The old backend does this for permanent deletes (I1) but **not for
+moves**: `moveOneUid` and `bulkMoveMessages` move whatever the uid holds. It only detects stale uids after
+the fact (I5) or, without UIDPLUS, uses the pre-move FETCH for pairing, not for refusal. The new backend
+must FETCH the envelope of each uid before MOVE, under the same lock, and refuse (report failed, touch
+nothing) a uid whose copy is not the row's message by the I1 rule. This changes no route shape: a
+refused uid is a failed id (`bulk-move`, `bulk-archive`, `bulk-delete` with reason `changed`) or, for
+single-message routes, the same error as a failed move.
+
+### I10. Failure semantics: no optimistic rollback on the server
+
+The server never writes the database ahead of IMAP for moves and deletes: rows change only after IMAP
+confirms. Flags are the exception (database first, I8). The front applies changes optimistically and
+puts back what the server reports as not done (`frontend/src/components/MessageList.jsx` l. 1640-1660,
+`frontend/src/utils/bulkDelete.js` l. 10-27). So per-id results in bulk answers are load-bearing: an id
+missing from `moved`, `deleted` or `archived` is shown again.
+
+## mail.setRead
+
+`PATCH /api/mail/messages/:id/read`, session.
+
+- Params: `id` UUID. Body: `{ "read": boolean }`.
+- 200 `{ "ok": true, "is_read": <read> }` (echoes the body value).
+- 400 `Invalid message id`. 404 `Message not found`.
+- Effects: DB `is_read`, `read_changed_at = NOW()` first (I8). If the value changed: counts adjusted
+  (unread -1 or +1) and `message_flags { accountId, changes: [{ id, is_read }] }` broadcast. Then IMAP
+  `\Seen` STORE; on failure queued for retry (I8), still 200. Count refresh.
+- Sharp edges: the old route does not validate `read`; a non-boolean is written as is. The contract
+  requires a boolean. The current front does not call this route (it uses `bulk-read` with one id) but
+  other clients may.
+- Source: `mail.js` l. 1065-1103; `imapManager.js` l. 7300-7417, 3148-3170.
+
+## mail.setStar
+
+`PATCH /api/mail/messages/:id/star`, session.
+
+- Params: `id` UUID. Body: `{ "starred": boolean }`.
+- 200 `{ "ok": true, "is_starred": <starred> }`.
+- 400 `Invalid message id`. 404 `Message not found`.
+- Effects: DB `is_starred`, `star_changed_at = NOW()` first, then IMAP `\Flagged` STORE, queued for retry
+  on failure (I8). Count refresh. If the value changed: `message_flags { accountId, changes: [{ id, is_starred }] }`.
+  Stars never change unread counts.
+- Sharp edges: `starred` is not validated in the old route. The front calls it per message, also for
+  multi-selection (`MessageList.jsx` l. 1046).
+- Source: `mail.js` l. 1105-1137.
+
+## mail.bulkRead
+
+`POST /api/mail/messages/bulk-read`, session.
+
+- Body: `{ "ids": UUID[1..500], "read": boolean }`.
+- 200 `{ "ok": true, "updated": string[] }`: ids whose state actually changed. Ids not owned or already
+  in that state are left out, without error. Nothing owned: `updated: []`.
+- 400 `ids array required`, `Too many ids \u2014 maximum 500 per request`, `Invalid message IDs`,
+  `read must be a boolean`. 500 `Failed to update messages`.
+- Effects: one DB update for the changed rows (I8 stamp), counts adjusted per folder,
+  `message_flags { changes: [{ id, is_read }] }` (no `accountId` here) broadcast, then IMAP STORE per
+  message, 3 at a time per account; each failure queued for retry, each success clears the queue. Count refresh.
+- Sharp edges: the front's main read path (opening a message marks it read through here,
+  `frontend/src/utils/markRead.js` l. 65). The answer does not depend on IMAP.
+- Source: `mail.js` l. 1394-1466.
+
+## mail.bulkStar
+
+`POST /api/mail/messages/bulk-star`, session.
+
+- Body: `{ "ids": UUID[1..500], "starred": boolean }`.
+- 200 `{ "ok": true, "updated": string[] }` as `bulk-read`.
+- 400 as `bulk-read` with `starred must be a boolean`. 500 `Failed to update messages`.
+- Effects: as `bulk-read` with `\Flagged`, `is_starred`, `star_changed_at`; no count change;
+  `message_flags { changes: [{ id, is_starred }] }`.
+- Source: `mail.js` l. 1468-1529.
+
+## mail.markAllRead
+
+`POST /api/mail/mark-all-read`, session.
+
+- Body: `{ "accountId": UUID, "folder"?: string }` (`folder` defaults to `INBOX`).
+- 200 `{ "ok": true }`, before IMAP is done.
+- 400 `Invalid account id`, `Invalid folder name`. 404 `Account not found`.
+- Effects: every row of the folder gets `is_read = true` and a fresh `read_changed_at` (read ones too, so
+  a racing flag pull cannot take them back); folder `unread_count = 0`; `sync_complete { accountId }`
+  broadcast. In the background: IMAP `+FLAGS \Seen` on UNSEEN uids up to the highest uid the database
+  update covered (mail arriving later stays unread), in chunks of 500 with one retry per chunk, skipping
+  uids that are unread in the database again by then; the whole write is retried after 5 s and 30 s;
+  count refresh once it ends (`imapManager.js` l. 7486-7575).
+- Sharp edges: an empty folder in the database still answers 200 and still runs the IMAP pass without
+  a ceiling (marks everything unseen on the server).
+- Source: `mail.js` l. 1187-1213.
+
+## mail.deleteMessage
+
+`DELETE /api/mail/messages/:id`, session.
+
+- Params: `id` UUID.
+- 200 `{ "ok": true }`.
+- 400 `Invalid message id`. 404 `Message not found`. 409 `This message is already being deleted` (same
+  user and id in flight). 409 `This message changed on the server and was not deleted. Refresh and try
+  again.` (I1 refusal). 422 `No Trash folder configured for this account`. 500 `Failed to delete draft`,
+  `Failed to delete message`.
+- Effects, by where the message is:
+  - **Drafts** (any Drafts path of the account): permanent delete with I1 check. Done: row deleted, counts
+    adjusted, `folder_updated { folder, accountId }`. The draft path does not take the move guard.
+  - **Trash** (any Trash path): permanent delete with I1 check, row deleted, counts adjusted.
+  - **Elsewhere**: guard (I6), IMAP move to the resolved Trash folder (I3, I4). New uid known: any other
+    row already at (Trash, new uid) is deleted, then the row moves there **and takes a new id**, so a
+    replayed DELETE of the old id is a 404 instead of a permanent delete in Trash. Unknown: row dropped
+    and Trash synced (I4). Counts adjusted (Trash +1 only when the new uid is known).
+  - Then `folder_updated` for the **source** folder and a count refresh.
+- I1 refusal: the row is deleted anyway (sync never fixes a row whose uid holds another message), counts
+  adjusted, the folder is synced, `folder_updated`, and 409.
+- Sharp edges: the front calls this for a single selected message and for "unsubscribe then trash"
+  (`MessagePane.jsx` l. 1010, 1252). Trash and Drafts are resolved from `folder_mappings`, then special-use
+  and names (`backend/src/utils/mailUtils.js` l. 71-115, 270-275).
+- Source: `mail.js` l. 2325-2426 (`refuseStaleExpunge`, `deleteMessage`), l. 2428-2446; `imapManager.js`
+  l. 7580-7620.
+
+## mail.bulkDelete
+
+`POST /api/mail/messages/bulk-delete`, session.
+
+- Body: `{ "ids": UUID[1..500] }`.
+- 200 `{ "ok": true, "deleted": string[], "failed": [{ "id": string, "reason": "not_found" | "no_trash" | "changed" | "imap" }] }`.
+  Every requested id (deduplicated) is in exactly one of the two lists. Nothing owned: `deleted: []`
+  and every id `not_found`.
+- 400 `ids array required`, `Too many ids \u2014 maximum 500 per request`, `Invalid message id format`.
+  500 `Failed to delete messages`.
+- Effects: every owned row is guarded (I6) until the end. Per account: no Trash folder, all its ids fail
+  `no_trash`. Rows in a Trash or Drafts path are permanently deleted per folder with I1
+  (`bulkPermanentDelete`); the others are moved to Trash per source folder (`bulkMoveMessages`, I3-I5).
+  An account that throws keeps what it already did; the rest of its ids fail `imap`. Then: expunged rows
+  deleted; I1-refused rows deleted too, their folders synced, `folder_updated` for each, reason
+  `changed`; trashed rows relocated (I7), Trash synced for those without a new uid; counts adjusted;
+  `folder_updated` for each Trash folder that gained mail; count refresh.
+- Sharp edges: this is the conversation delete ("trash the thread"): the front sends every message id of
+  the conversation (`frontend/src/utils/threadActions.js` l. 219). The front reads `deleted` and
+  `failed[].reason`, and words the error from `no_trash` and its own `request` reason
+  (`frontend/src/utils/bulkDelete.js` l. 10-35).
+- Source: `mail.js` l. 1531-1747; `imapManager.js` l. 7681-7865.
+
+## mail.bulkMove
+
+`POST /api/mail/messages/bulk-move`, session.
+
+- Body: `{ "ids": UUID[1..500], "folder": string }` (destination path).
+- 200 `{ "ok": true, "moved": string[] }`: ids the server confirmed moved. Nothing owned: `moved: []`.
+- 400 `ids array and folder required`, `Too many ids \u2014 maximum 500 per request`,
+  `Invalid destination folder`, `Invalid message id format`. 500 `Failed to move messages`.
+- Effects: guard (I6); per account, the destination must exist in `folders` for that account or the
+  account's ids are skipped (left out of `moved`); per source folder `bulkMoveMessages` (I3-I5);
+  relocation (I7); destination synced for accounts where a new uid was missing; counts adjusted (source
+  down, destination up); `folder_updated { folder: <destination>, accountId }`; count refresh.
+- Sharp edges: a message already in the destination folder is "moved" onto itself (no check). The front
+  reads only `moved` and restores the rest (`MessageList.jsx` l. 1646-1660, `Sidebar.jsx` l. 406).
+  Drag and drop and "move conversation" both use this route.
+- Source: `mail.js` l. 1749-1868.
+
+## mail.bulkArchive
+
+`POST /api/mail/messages/bulk-archive`, session.
+
+- Body: `{ "ids": UUID[1..500] }`.
+- 200 `{ "ok": true, "archived": string[], "noArchiveFolder": string[] }`: `noArchiveFolder` lists
+  **account ids** with no archive folder (their messages are not archived).
+- 400 `ids array required`, `Too many ids \u2014 maximum 500 per request`, `Invalid message IDs`.
+  500 `Failed to archive messages`.
+- Effects: as `bulk-move`, to the archive folder resolved per account (`backend/src/utils/mailUtils.js`
+  l. 115-148). When that folder is Gmail's All Mail (`\All`), the rows are deleted instead of relocated
+  (All Mail is not synced) and its counts are not touched. `folder_updated` for each other destination.
+- Sharp edges: the front shows a notice when `noArchiveFolder` is non-empty
+  (`threadActions.js` l. 186-190, `frontend/src/utils/threadedArchive.js` l. 88-98).
+- Source: `mail.js` l. 1906-2058.
+
+## mail.copyMessage
+
+`POST /api/mail/messages/:id/copy`, session. Applies a "label": the message stays where it is and a copy
+goes into a user folder.
+
+- Params: `id` UUID. Body: `{ "folder": string }`.
+- 200 `{ "ok": true, "uid": number | null }` (destination uid, `null` without UIDPLUS).
+- 400 `Invalid message or folder`; `Folder is not a copy target` (unknown, `\Noselect`, or the message's
+  own folder); `System folder is not a label target` (special-use inbox, sent, drafts, trash, junk,
+  spam, archive, all, flagged; names Inbox, Sent, Drafts, Trash, Spam, Junk, Archive, All Mail, Starred,
+  Important; or any folder in `folder_mappings`). 404 `Message not found` (also a deleted row or a
+  disabled account). 502 `Could not copy message`.
+- Effects: IMAP COPY (no guard needed). `false` from the server is a failure. Uid known: a sibling row is
+  inserted at once; if that insert fails, it is **not** reported as a failure (a retry would make a
+  second copy), the destination is synced instead. `folder_updated { folder, accountId }`.
+- Sharp edges: for a conversation the front calls it once per message of the thread, one after another
+  (`frontend/src/utils/labelPicker.js` l. 35-55).
+- Source: `mail.js` l. 1870-1904; `imapManager.js` l. 1551, 7628-7679.
+
+## mail.markSpam
+
+`POST /api/mail/messages/:id/spam`, session.
+
+- Params: `id` UUID. No body.
+- 200 `{ "ok": true, "folder": string, "newUid": number | null }`, or when already there
+  `{ "ok": true, "alreadyInFolder": true, "folder": string }`.
+- 400 `Invalid message id`. 404 `Message not found`. 422 `No spam folder configured for this account`.
+  502 `IMAP move failed: <detail>`.
+- Effects: guard (I6), single move (I3, I4). New uid known: any other row at (spam, new uid) deleted,
+  the row repointed (keeps its id, unlike delete). Unknown: row dropped, spam folder synced. Counts
+  adjusted. If the account had no `folder_mappings.spam`, the folder used is saved there.
+  `folder_updated { folder: <spam>, accountId }`, count refresh.
+- Sharp edges: the 502 body carries the raw IMAP error, and the front shows it.
+- Source: `mail.js` l. 2446-2532 (`moveForSpamLabel`).
+
+## mail.markHam
+
+`POST /api/mail/messages/:id/ham`, session.
+
+- Params: `id` UUID. No body.
+- 200 as `mail.markSpam`, destination `folder_mappings.inbox` or `INBOX`.
+- 400 `Invalid message id`, `Message is not in the spam folder`. 404 `Message not found`. 502 as spam.
+- Effects: as `mail.markSpam`, without the mapping write.
+- Source: `mail.js` l. 2666-2688, 2450-2513.
+
+## mail.snooze
+
+`POST /api/mail/messages/:id/snooze`, session.
+
+- Params: `id` UUID. Body: `{ "until": string }` (ISO date, future, at most 30 days ahead).
+- 200 `{ "ok": true }`.
+- 400 `Invalid message id`; `until is required`, `until must be a valid ISO date`,
+  `until must be in the future`, `until must be within 30 days`; `Message has no Message-ID header \u2014 cannot snooze`;
+  `Message is already snoozed`; `Message is already in Snoozed folder`. 404 `Message not found`.
+  500 `Failed to move message to Snoozed folder`.
+- Effects: the whole reply chain is snoozed, not only this message: messages of the same thread linked
+  by Message-ID / In-Reply-To / References to this one, in **this message's folder**, not already
+  snoozed, deduplicated by Message-ID, this message first (`mail.js` l. 2075-2145). Stale snooze records
+  of those messages are deleted. The `Snoozed` folder is created if missing and its real server path is
+  used. Per message: guard (I6); the `snoozed_messages` record is inserted **before** the move (a crash
+  after the move must not leave a message in Snoozed with nothing to wake it); move (I3, I4); move
+  failed: record deleted, and if it is the acted-on message, 500 and stop, else skip it. New uid: row
+  repointed. Unknown: row dropped and Snoozed synced (the wake-up finds the message by Message-ID).
+  Counts adjusted. Count refresh. No direct event.
+- Sharp edges: a snooze record counts only while its message is in the snoozed folder
+  (`LIVE_SNOOZE_SQL`, `mail.js` l. 2057-2061).
+- Source: `mail.js` l. 2057-2158 (`LIVE_SNOOZE_SQL`, `gatherSnoozeConversation`, `parseSnoozeUntil`), l. 2185-2281.
+
+## mail.changeSnooze
+
+`PATCH /api/mail/messages/:id/snooze`, session.
+
+- Params: `id` UUID. Body: `{ "until": string }` (same rules as `mail.snooze`).
+- 200 `{ "ok": true, "until": string }` (ISO, normalised).
+- 400 `Invalid message id` and the `until` errors. 404 `Message not found`, `Message is not snoozed`.
+- Effects: updates `snooze_until` of the live records snoozed together with this message (same reply
+  chain, same Snoozed folder, same current wake time). `folder_updated { folder: <message folder>, accountId }`.
+- Source: `mail.js` l. 2160-2180 (`snoozedTogether`), l. 2283-2298.
+
+## mail.unsnooze
+
+`POST /api/mail/messages/:id/unsnooze`, session.
+
+- Params: `id` UUID. No body.
+- 200 `{ "ok": true, "restored": number }`: how many of the group are back (or being brought back by the
+  sweep at that moment).
+- 400 `Invalid message id`. 404 `Message not found`, `Message is not snoozed`.
+  500 `Failed to bring the message back`.
+- Effects: each record of the group is woken as the sweep does it, but keeping the read state: re-read
+  the live record; original folder gone or `\Noselect`: back to INBOX; guard (I6); move back (I3, I4);
+  repoint the row unless the destination's sync already filed it (then the Snoozed row goes); unknown
+  uid: row dropped, folder synced; record deleted; counts adjusted; `snooze_wakeup { accountId }`. A wake
+  already running for a record is not repeated (`imapManager.js` l. 8012-8205). Count refresh.
+- Source: `mail.js` l. 2300-2321; `imapManager.js` l. 8018-8205.
+
+## mail.createFolder
+
+`POST /api/mail/folders`, session.
+
+- Body: `{ "accountId": string, "name": string, "parentPath"?: string | null }`.
+- 200 `{ "ok": true, "path": string }`: the real server path (namespace prefix and delimiter applied,
+  existing folder's casing on a case-insensitive server).
+- 400 `accountId and name required`, `Invalid folder name`, `Invalid parent path`.
+  404 `Account not found`. 500 `Failed to create folder`.
+- Effects: IMAP CREATE of `parentPath/name` (split on `/`, joined with the server's delimiter and
+  namespace); an existing folder is not an error. Then a `folders` row with the account's delimiter
+  (`ON CONFLICT DO NOTHING`). No event.
+- Sharp edges: `accountId` is not UUID-checked in the old route; a malformed one fails in Postgres and is
+  a 500. The contract requires a UUID. `name` is trimmed.
+- Source: `mail.js` l. 1215-1254; `imapManager.js` l. 7424-7426.
+
+## mail.deleteFolder
+
+`POST /api/mail/folders/delete`, session.
+
+- Body: `{ "accountId": string, "path": string }`.
+- 200 `{ "ok": true }`.
+- 400 `accountId and path required`, `Invalid folder path`. 404 `Account not found`.
+  500 `Failed to delete folder on server`.
+- Effects: IMAP DELETE first (if the pooled session has that folder selected, INBOX is selected first).
+  Only after success: the `folders` row and every `messages` row of that path are deleted. Child folders
+  are not touched. No event.
+- Sharp edges: no UUID check on `accountId` (500 on a malformed one in the old backend).
+- Source: `mail.js` l. 1256-1273; `imapManager.js` l. 7437-7446.
+
+## mail.renameFolder
+
+`POST /api/mail/folders/rename`, session.
+
+- Body: `{ "accountId": string, "oldPath": string, "newName": string }` (`newName` is the last segment
+  only).
+- 200 `{ "ok": true, "newPath": string }`. The front reads `newPath` (`Sidebar.jsx` l. 633).
+- 400 `Missing required fields`, `Invalid folder name`, `Invalid folder path`. 404 `Account not found`.
+  500 `Failed to rename folder`.
+- Effects: new path = old path with its last segment (split on the folder's stored delimiter, else `/`)
+  replaced. IMAP RENAME; INBOX is refused; if the pooled session has the folder selected, INBOX is
+  selected first, because CLOSE would expunge messages another client only flagged `\Deleted`. Then, for
+  the folder **and its whole subtree**: rows a racing sync already created at the new paths win (old
+  ones deleted), folders and messages repathed, `snoozed_messages.snoozed_folder` and `original_folder`
+  repathed (else a wake-up strands the message), folder name updated. No event.
+- Sharp edges: the database work is not in a transaction; a failure halfway after a good IMAP RENAME
+  answers 500 with the server already renamed (the next folder sync converges).
+- Source: `mail.js` l. 1275-1355; `imapManager.js` l. 7448-7461.
+
+## mail.emptyFolder
+
+`POST /api/mail/folders/empty`, session.
+
+- Body: `{ "accountId": string, "path": string }`.
+- 202 `{ "ok": true, "started": true }`, before the work.
+- 400 `accountId and path required`, `Invalid folder path`. 404 `Account not found`.
+  409 `This folder is already being emptied` (same account and path in flight).
+- Effects, in the background: IMAP delete of every uid in the folder, in chunks of 500 by uid with one
+  retry per chunk (I2 applies to each chunk); then every row of the folder deleted and its counts set to
+  0; `folder_emptied { accountId, folder, ok: true }` and `sync_complete { accountId }`. On failure the
+  rows are left (the next sync reconciles) and `folder_emptied { ..., ok: false }`. The front reloads the
+  list, counts and folders on `folder_emptied` (`frontend/src/hooks/useWebSocket.js` l. 288-300).
+- Sharp edges: no Message-ID check (whole folder by design). Not limited to Trash or Spam on the server
+  side; the front only offers it there.
+- Source: `mail.js` l. 1357-1392; `imapManager.js` l. 7463-7520.
+
+## mail.setCategory
+
+`PATCH /api/mail/messages/:id/category`, session. **V1.1-empty** (categories are V1.1).
+
+- Params: `id` UUID. Body: `{ "category": "primary" | "newsletter" | "promotion" | "automated" | "social" }`.
+- 200 `{ "ok": true, "category": string }`.
+- 400 `Invalid message id`, `Invalid category`. 404 `Message not found`.
+- Old effect: `messages.category` set (a chosen `primary` is stored as `primary`, not NULL).
+- V1: validate as above and answer `{ "ok": true, "category": <category> }`. Writing the column is
+  harmless and may be kept; it must never be a 500.
+- Source: `mail.js` l. 2570-2599.
+
+## mail.unsubscribe
+
+`POST /api/mail/messages/:id/unsubscribe`, session.
+
+- Params: `id` UUID. No body.
+- 200 `{ "ok": true, "type": "one-click" }`, or `{ "ok": true, "type": "url" | "mailto", "url": string | null, "mailto": string | null }`.
+- 400 `Invalid message id`, `No unsubscribe header`, `Invalid unsubscribe URL`,
+  `Unsubscribe URL not allowed`. 404 `Message not found` (also a deleted row).
+- Effects: reads `List-Unsubscribe` (MIME words decoded) and `List-Unsubscribe-Post`. With
+  `List-Unsubscribe=One-Click` and an `https` link: the server POSTs `List-Unsubscribe=One-Click` to it
+  (10 s timeout, every hop's resolved IP checked against private ranges, SSRF guard). 2xx: sets
+  `unsubscribed_at` and answers `one-click`. Otherwise falls through. Fallback: sets `unsubscribed_at`
+  anyway and returns the `https` link (`url`) or the `mailto`, for the front to open
+  (`MessagePane.jsx` l. 1236-1245).
+- Sharp edges: `type` is `mailto` even when neither a link nor a mailto was found (both null). The
+  outbound POST is the only network call to a third party in this file; the lab must stub it.
+- Source: `mail.js` l. 2601-2664.
+
+## mail.syncNow
+
+`POST /api/mail/sync`, session.
+
+- Body: `{ "accountId"?: UUID }` (all the user's accounts when absent).
+- 200 `{ "ok": true }` at once; the sync runs in the background and reports over WebSocket.
+- 400 `Invalid account id`. 404 `Account not found`.
+- Source: `mail.js` l. 1139-1152.
+
+## mail.syncFolders
+
+`POST /api/mail/sync-folders`, session. Re-reads the folder list (LIST).
+
+- Body: `{ "accountId"?: UUID }`.
+- 200 `{ "ok": true }` at once; `folders_synced` follows.
+- 400 `Invalid account id`. 404 `Account not found`.
+- Source: `mail.js` l. 1154-1168.
+
+## mail.syncFolder
+
+`POST /api/mail/sync-folder`, session. Syncs one folder on demand (opened with no local mail).
+
+- Body: `{ "accountId": UUID, "folder": string }`.
+- 200 `{ "ok": true }` at once; `sync_complete` follows.
+- 400 `accountId and folder required`, `Invalid account id`, `Invalid folder name`. 404 `Account not found`.
+- Source: `mail.js` l. 1170-1185.
+
+## Not in this file
+
+- `POST /api/mail/send/reaction` (sending a reaction is a send) and `GET /api/mail/messages/:id/reactions`
+  (read): see the send and read specs. Reactions are stored on the message row (`reaction_parts`,
+  `reaction_emoji`) and carried by relocation (I7).
+- `POST /api/mail/messages/:id/receipt` (read receipts, `backend/src/routes/readReceipt.js`): send spec.
+- `GET /api/mail/category-counts`: read spec.

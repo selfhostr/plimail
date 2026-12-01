@@ -1,0 +1,499 @@
+// Mail reading and search: folders and counts, message lists, threads, one message, its body,
+// headers, Bcc, reactions, attachments, raw source, the image proxy, and search.
+// Behaviour: specs/api/mail-read.md. Objects are not strict: they hold what the frontend reads.
+import { z } from 'zod';
+import { defineRoutes, ErrorBody } from '../route.ts';
+
+const SPEC = 'specs/api/mail-read.md';
+
+// ── Primitives ──────────────────────────────────────────────────────────────
+
+/** A Postgres BIGINT as node-postgres serializes it: a decimal string (`"4211"`). */
+export const BigintString = z.string().regex(/^\d+$/);
+
+/** A TIMESTAMPTZ serialized to JSON: ISO 8601 in UTC (`"2026-11-30T09:12:00.000Z"`). */
+export const IsoDateTime = z.iso.datetime();
+
+export const MailAddress = z.object({ name: z.string(), email: z.string() });
+
+/** `to_addresses`, `cc_addresses`, `reply_to`: an array, `null` on old rows. */
+export const MailAddressList = z.array(MailAddress).nullable();
+
+/** V1.1 (categories): the new backend always sends `null`; the old one sent the stored category. */
+export const V11Category = z.string().nullable();
+
+/** A response with no body (204, 304, image proxy errors). */
+export const NoBody = z.undefined();
+
+/** A binary response (attachment, ZIP, .eml, image). */
+export const BinaryBody = z.instanceof(Uint8Array);
+
+const MessageIdParams = z.object({ id: z.uuid() });
+
+// ── Message rows ────────────────────────────────────────────────────────────
+
+/** Fields every message row carries, whatever the route. */
+export const MessageRowBase = z.object({
+  id: z.uuid(),
+  uid: BigintString,
+  folder: z.string(),
+  message_id: z.string().nullable(),
+  subject: z.string().nullable(),
+  from_name: z.string().nullable(),
+  from_email: z.string().nullable(),
+  to_addresses: MailAddressList,
+  cc_addresses: MailAddressList,
+  reply_to: MailAddressList,
+  in_reply_to: z.string().nullable(),
+  thread_references: z.string().nullable(),
+  date: IsoDateTime.nullable(),
+  snippet: z.string().nullable(),
+  is_read: z.boolean(),
+  is_starred: z.boolean(),
+  has_attachments: z.boolean(),
+  account_id: z.uuid(),
+  account_name: z.string(),
+  account_email: z.string(),
+  account_color: z.string(),
+  delivery_addresses: z.array(z.string()).nullable(),
+});
+
+const Unsubscribe = {
+  list_unsubscribe: z.string().nullable(),
+  list_unsubscribe_post: z.string().nullable(),
+};
+
+/** A row of the flat list (`threaded` not set), including the Snoozed view. No `thread_id`. */
+export const MessageListItem = MessageRowBase.extend({
+  category: V11Category,
+  ...Unsubscribe,
+  is_bulk: z.boolean().nullable(),
+  reaction_emoji: z.string().nullable(),
+  has_contact_photo: z.boolean(),
+  /** Snoozed view only. */
+  snooze_until: IsoDateTime.nullable().optional(),
+  /** Snoozed view only. */
+  snoozed_folder: z.string().nullable().optional(),
+});
+
+/** A row of the threaded list: the thread's newest message, with the opener's subject and sender. */
+export const ThreadListItem = MessageRowBase.extend({
+  /** The thread key: never null. */
+  thread_id: z.string(),
+  reply_from_name: z.string().nullable(),
+  reply_from_email: z.string().nullable(),
+  reply_subject: z.string().nullable(),
+  category: V11Category,
+  ...Unsubscribe,
+  is_bulk: z.boolean().nullable(),
+  reaction_emoji: z.string().nullable(),
+  has_contact_photo: z.boolean(),
+  message_count: z.int().min(1),
+  unread_count: z.int().min(0),
+  others_starred: z.boolean(),
+});
+
+/** A message of `GET /api/mail/thread`. */
+export const ThreadMessage = MessageRowBase.extend({
+  thread_id: z.string().nullable(),
+  category: V11Category,
+  ...Unsubscribe,
+  unsubscribed_at: IsoDateTime.nullable(),
+  is_bulk: z.boolean().nullable(),
+  reaction_emoji: z.string().nullable(),
+  is_draft: z.boolean(),
+  in_trash: z.boolean(),
+});
+
+/** `GET /api/mail/messages/:id`. No `thread_id`. */
+export const MessageDetail = MessageRowBase.extend({
+  category: V11Category,
+  ...Unsubscribe,
+  unsubscribed_at: IsoDateTime.nullable(),
+});
+
+/** `GET /api/mail/resolve-message`. */
+export const ResolvedMessage = MessageDetail.extend({ thread_id: z.string().nullable() });
+
+/** A row of `GET /api/search`. */
+export const SearchResult = MessageRowBase.extend({ thread_id: z.string().nullable() });
+
+// ── Folders and counts ──────────────────────────────────────────────────────
+
+export const MailFolder = z.object({
+  id: z.uuid(),
+  account_id: z.uuid(),
+  path: z.string(),
+  name: z.string(),
+  delimiter: z.string().nullable(),
+  special_use: z.string().nullable(),
+  no_select: z.boolean(),
+  /** Observed on the server; null when not known. */
+  total_count: z.int().nullable(),
+  unread_count: z.int().nullable(),
+  cached_total_count: z.int().nullable(),
+  cached_unread_count: z.int().nullable(),
+  counts_known: z.boolean(),
+  counts_stale: z.boolean(),
+  server_counts_at: IsoDateTime.nullable().optional(),
+  status_attempt_revision: BigintString.nullable().optional(),
+});
+
+export const InboxCountSnapshot = z.object({
+  totalCount: z.int().nullable(),
+  revision: BigintString,
+  attemptRevision: BigintString,
+  observedAt: IsoDateTime.nullable(),
+  stale: z.boolean(),
+  known: z.boolean(),
+});
+
+export const UnreadCounts = z.object({
+  total: z.int().min(0),
+  byAccount: z.record(z.uuid(), z.int().nullable()),
+  snapshots: z.record(z.uuid(), InboxCountSnapshot),
+  complete: z.boolean(),
+  snoozed: z.int().min(0),
+  scheduled: z.object({ pending: z.int().min(0), attention: z.int().min(0) }),
+});
+
+/** V1.1-empty: the new backend answers `{ counts: {}, totals: {} }`. */
+export const CategoryCounts = z.object({
+  counts: z.record(z.string(), z.int()),
+  totals: z.record(z.string(), z.int()).optional(),
+});
+
+// ── Lists ───────────────────────────────────────────────────────────────────
+
+const QueryFlag = z.string();
+
+export const ListMessagesQuery = z.object({
+  accountId: z.string().optional(),
+  folder: z.string().min(1).max(255).optional(),
+  limit: z.string().optional(),
+  offset: z.string().optional(),
+  unreadOnly: QueryFlag.optional(),
+  threaded: QueryFlag.optional(),
+  sort: z.enum(['date', 'from', 'subject']).optional(),
+  dir: z.enum(['asc', 'desc']).optional(),
+  starredFirst: QueryFlag.optional(),
+  /** V1.1: ignored by the new backend. */
+  category: z.string().optional(),
+});
+
+export const FlatMessageList = z.object({
+  messages: z.array(MessageListItem),
+  total: z.int().min(0),
+  threaded: z.undefined().optional(),
+});
+
+export const ThreadedMessageList = z.object({
+  messages: z.array(ThreadListItem),
+  total: z.int().min(0),
+  threaded: z.literal(true),
+});
+
+export const MessageListResponse = z.union([ThreadedMessageList, FlatMessageList]);
+
+export const ThreadQuery = z.object({
+  id: z.string().min(1),
+  unified: z.string().optional(),
+  folder: z.string().optional(),
+});
+
+export const ThreadResponse = z.object({ messages: z.array(ThreadMessage) });
+
+// ── Body and parts ──────────────────────────────────────────────────────────
+
+export const AttachmentInfo = z.object({
+  /** IMAP part id: the key of `GET /api/mail/messages/:id/attachments/:part`. */
+  part: z.string(),
+  filename: z.string(),
+  type: z.string(),
+  /** Bytes; 0 when unknown. */
+  size: z.number().min(0),
+  encoding: z.string().optional(),
+  disposition: z.string().optional(),
+});
+
+export const BodyQuery = z.object({
+  remoteImages: z.literal('1').optional(),
+  original: z.literal('1').optional(),
+  prefetch: z.literal('1').optional(),
+});
+
+export const MessageBody = z.object({
+  html: z.string().nullable(),
+  darkCss: z.string().nullable(),
+  lightOnly: z.boolean(),
+  inlineImagesFitted: z.boolean(),
+  text: z.string().nullable(),
+  attachments: z.array(AttachmentInfo),
+  /** V1.1: the new backend always sends `null`. */
+  pgp: z.enum(['encrypted', 'signed']).nullable(),
+  hasBlockedRemoteImages: z.boolean(),
+  remoteImagesBlocked: z.boolean(),
+  remoteImagesProxied: z.boolean(),
+  trackersBlocked: z.int().min(0),
+  senderEmail: z.string().nullable(),
+  senderName: z.string().nullable(),
+  forwardedFromEmail: z.string().nullable(),
+  forwardedFromName: z.string().nullable(),
+  forwardedVia: z.string().nullable(),
+  bccAddresses: z.array(MailAddress),
+});
+
+/** The body route's 503 and 504 carry one flag saying why. */
+export const BodyFetchError = ErrorBody.extend({
+  throttled: z.literal(true).optional(),
+  providerLimited: z.literal(true).optional(),
+  busy: z.literal(true).optional(),
+  timeout: z.literal(true).optional(),
+});
+
+export const HeadersResponse = z.object({ headers: z.string(), subject: z.string().nullable() });
+
+export const BccResponse = z.object({ bcc: z.array(MailAddress) });
+
+export const Reaction = z.object({
+  id: z.uuid(),
+  uid: BigintString,
+  folder: z.string(),
+  account_id: z.uuid(),
+  message_id: z.string().nullable(),
+  in_reply_to: z.string().nullable(),
+  from_name: z.string().nullable(),
+  from_email: z.string().nullable(),
+  date: IsoDateTime.nullable(),
+  is_read: z.boolean(),
+  reaction_emoji: z.string(),
+});
+
+export const ReactionsResponse = z.object({ reactions: z.array(Reaction) });
+
+export const ImageQuery = z.object({
+  u: z.string().min(1).max(8192),
+  w: z.string().optional(),
+});
+
+// ── Search ──────────────────────────────────────────────────────────────────
+
+export const SearchQuery = z.object({
+  q: z.string().optional(),
+  accountId: z.string().optional(),
+  folder: z.string().optional(),
+  limit: z.string().optional(),
+  offset: z.string().optional(),
+});
+
+/** `query` is the `q` sent, untrimmed; absent when `q` was blank or the user has no account. */
+export const SearchResponse = z.object({
+  messages: z.array(SearchResult),
+  query: z.string().optional(),
+});
+
+export const ContactSuggestion = z.object({ email: z.string(), name: z.string().nullable() });
+
+export const ContactSuggestionsResponse = z.object({ contacts: z.array(ContactSuggestion).max(10) });
+
+// ── Routes ──────────────────────────────────────────────────────────────────
+
+const binary = { 200: BinaryBody };
+
+export const mailReadRoutes = defineRoutes([
+  {
+    id: 'mail.listFolders',
+    method: 'GET',
+    path: '/api/accounts/:id/folders',
+    auth: 'session',
+    params: z.object({ id: z.string() }),
+    responses: { 200: z.array(MailFolder), 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#maillistfolders`,
+  },
+  {
+    id: 'mail.unreadCounts',
+    method: 'GET',
+    path: '/api/mail/unread-counts',
+    auth: 'session',
+    responses: { 200: UnreadCounts, 401: ErrorBody },
+    spec: `${SPEC}#mailunreadcounts`,
+  },
+  {
+    id: 'mail.categoryCounts',
+    method: 'GET',
+    path: '/api/mail/category-counts',
+    auth: 'session',
+    query: z.object({ accountId: z.uuid().optional() }),
+    responses: { 200: CategoryCounts, 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#mailcategorycounts`,
+  },
+  {
+    id: 'mail.listMessages',
+    method: 'GET',
+    path: '/api/mail/messages',
+    auth: 'session',
+    query: ListMessagesQuery,
+    responses: { 200: MessageListResponse, 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#maillistmessages`,
+  },
+  {
+    id: 'mail.getThread',
+    method: 'GET',
+    path: '/api/mail/thread',
+    auth: 'session',
+    query: ThreadQuery,
+    responses: { 200: ThreadResponse, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetthread`,
+  },
+  {
+    id: 'mail.getThreadByPath',
+    method: 'GET',
+    path: '/api/mail/thread/:threadId',
+    auth: 'session',
+    params: z.object({ threadId: z.string().min(1) }),
+    query: z.object({ unified: z.string().optional() }),
+    responses: { 200: ThreadResponse, 401: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetthreadbypath`,
+  },
+  {
+    id: 'mail.getMessage',
+    method: 'GET',
+    path: '/api/mail/messages/:id',
+    auth: 'session',
+    params: MessageIdParams,
+    responses: { 200: MessageDetail, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetmessage`,
+  },
+  {
+    id: 'mail.resolveMessage',
+    method: 'GET',
+    path: '/api/mail/resolve-message',
+    auth: 'session',
+    query: z.object({ ref: z.string().min(1), accountId: z.uuid().optional() }),
+    responses: { 200: ResolvedMessage, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailresolvemessage`,
+  },
+  {
+    id: 'mail.getBody',
+    method: 'GET',
+    path: '/api/mail/messages/:id/body',
+    auth: 'session',
+    params: MessageIdParams,
+    query: BodyQuery,
+    responses: {
+      200: MessageBody,
+      204: NoBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      500: ErrorBody,
+      503: BodyFetchError,
+      504: BodyFetchError,
+    },
+    spec: `${SPEC}#mailgetbody`,
+  },
+  {
+    id: 'mail.getHeaders',
+    method: 'GET',
+    path: '/api/mail/messages/:id/headers',
+    auth: 'session',
+    params: MessageIdParams,
+    responses: { 200: HeadersResponse, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetheaders`,
+  },
+  {
+    id: 'mail.getBcc',
+    method: 'GET',
+    path: '/api/mail/messages/:id/bcc',
+    auth: 'session',
+    params: MessageIdParams,
+    responses: {
+      200: BccResponse,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      409: ErrorBody,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#mailgetbcc`,
+  },
+  {
+    id: 'mail.getReactions',
+    method: 'GET',
+    path: '/api/mail/messages/:id/reactions',
+    auth: 'session',
+    params: MessageIdParams,
+    responses: { 200: ReactionsResponse, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetreactions`,
+  },
+  {
+    id: 'mail.getAttachment',
+    method: 'GET',
+    path: '/api/mail/messages/:id/attachments/:part',
+    auth: 'session',
+    params: z.object({ id: z.uuid(), part: z.string().min(1) }),
+    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 413: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetattachment`,
+  },
+  {
+    id: 'mail.getAttachmentsZip',
+    method: 'GET',
+    path: '/api/mail/messages/:id/attachments.zip',
+    auth: 'session',
+    params: MessageIdParams,
+    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 413: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetattachmentszip`,
+  },
+  {
+    id: 'mail.getImage',
+    method: 'GET',
+    path: '/api/mail/messages/:id/image',
+    auth: 'session',
+    params: MessageIdParams,
+    query: ImageQuery,
+    responses: {
+      ...binary,
+      304: NoBody,
+      400: NoBody,
+      401: ErrorBody,
+      404: NoBody,
+      413: NoBody,
+      415: NoBody,
+      502: NoBody,
+    },
+    spec: `${SPEC}#mailgetimage`,
+  },
+  {
+    id: 'mail.getRawMessage',
+    method: 'GET',
+    path: '/api/mail/messages/:id/raw.eml',
+    auth: 'session',
+    params: MessageIdParams,
+    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailgetrawmessage`,
+  },
+  {
+    id: 'search.messages',
+    method: 'GET',
+    path: '/api/search',
+    auth: 'session',
+    query: SearchQuery,
+    responses: { 200: SearchResponse, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#searchmessages`,
+  },
+  {
+    id: 'search.contacts',
+    method: 'GET',
+    path: '/api/search/contacts',
+    auth: 'session',
+    query: z.object({ q: z.string().optional() }),
+    responses: {
+      200: ContactSuggestionsResponse,
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#searchcontacts`,
+  },
+]);

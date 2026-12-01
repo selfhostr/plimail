@@ -1,0 +1,569 @@
+# Mail: reading and search
+
+The routes that read mail: folders and their counts, message lists (flat, threaded, unified,
+Snoozed), a thread, one message, its body, headers, Bcc, reactions, attachments, the raw `.eml`, the
+remote image proxy, and search. The routes that change mail (flags, move, delete, copy, empty,
+folder create/rename/delete, mark all read, snooze, spam, sync) are in `specs/api/mail-actions.md`;
+sending, drafts and scheduled sending have their own files.
+
+Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
+
+## Common rules
+
+- **Auth.** Every route needs a session. Without one, or when the session's user no longer exists:
+  `401 { "error": "Not authenticated" }`.
+- **Errors.** Every JSON error is `{ "error": string }`, sometimes with extra flags (listed per route).
+  An exception a route does not catch answers `500 { "error": "Internal server error" }`.
+- **Ownership.** A message or account that exists but belongs to another user is answered exactly
+  like a missing one (404). Message ids are UUIDs; a malformed one is a 400 before any lookup.
+- **Scope.** "The user's accounts" means the user's accounts with `enabled = true`. "The unified
+  scope" is those of them whose `include_in_unified_inbox` is not `false`. An `accountId` that is not
+  one of the user's enabled accounts is not an error on the list routes: it silently falls back to the
+  unified scope (see `mail.listMessages`).
+- **Serialization of Postgres values.** The old backend sends rows as node-postgres returns them:
+  - `BIGINT` columns arrive as **decimal strings**: `uid` is `"4211"`, not `4211`. The same holds for
+    the folder status revisions. Counts computed with `::int` are numbers.
+  - `TIMESTAMPTZ` columns are ISO 8601 strings in UTC with milliseconds (`"2026-11-30T09:12:00.000Z"`),
+    or `null`.
+  - `JSONB` columns arrive parsed.
+- **Addresses.** `to_addresses`, `cc_addresses`, `reply_to` are arrays of `{ "name": string, "email":
+  string }` (`name` is `""` when the header had none). The columns are nullable, so `null` is possible
+  on old rows; the default is `[]`. `delivery_addresses` is an array of lowercase address strings, or
+  `null` for rows synced before it existed.
+- **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
+  `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.
+- **V1.1 fields kept empty.** Categories and PGP are V1.1. The response fields the frontend reads for
+  them stay in the responses with their empty value: `category` is always `null`, `pgp` is always
+  `null`. The differential (G2) must ignore these two fields, since the old backend fills them.
+
+### Message row fields
+
+The list, thread, single-message, resolve and search routes return message rows built from the same
+columns. Each route returns a different subset; the table says which. `L` = flat list,
+`T` = threaded list, `Th` = thread, `M` = single message, `R` = resolve, `S` = search.
+
+| Field                                                  | Type                           | L                 | T          | Th  | M   | R   | S   |
+| ------------------------------------------------------ | ------------------------------ | ----------------- | ---------- | --- | --- | --- | --- |
+| `id`                                                   | uuid                           | x                 | x          | x   | x   | x   | x   |
+| `uid`                                                  | decimal string                 | x                 | x          | x   | x   | x   | x   |
+| `folder`                                               | string                         | x                 | x          | x   | x   | x   | x   |
+| `message_id`                                           | string or null                 | x                 | x          | x   | x   | x   | x   |
+| `thread_id`                                            | string (T: never null) or null |                   | x          | x   |     | x   | x   |
+| `subject`                                              | string or null                 | x                 | x (opener) | x   | x   | x   | x   |
+| `from_name`                                            | string or null                 | x                 | x (opener) | x   | x   | x   | x   |
+| `from_email`                                           | string or null                 | x                 | x (opener) | x   | x   | x   | x   |
+| `reply_from_name`, `reply_from_email`, `reply_subject` | string or null                 |                   | x          |     |     |     |     |
+| `to_addresses`, `cc_addresses`, `reply_to`             | address[] or null              | x                 | x          | x   | x   | x   | x   |
+| `in_reply_to`, `thread_references`                     | string or null                 | x                 | x          | x   | x   | x   | x   |
+| `date`                                                 | ISO string or null             | x                 | x          | x   | x   | x   | x   |
+| `snippet`                                              | string or null                 | x                 | x          | x   | x   | x   | x   |
+| `is_read`, `is_starred`, `has_attachments`             | boolean                        | x                 | x          | x   | x   | x   | x   |
+| `account_id`                                           | uuid                           | x                 | x          | x   | x   | x   | x   |
+| `account_name`, `account_email`, `account_color`       | string                         | x                 | x          | x   | x   | x   | x   |
+| `category`                                             | null (V1.1)                    | x                 | x          | x   | x   | x   |     |
+| `list_unsubscribe`, `list_unsubscribe_post`            | string or null                 | x                 | x          | x   | x   | x   |     |
+| `unsubscribed_at`                                      | ISO string or null             |                   |            | x   | x   | x   |     |
+| `delivery_addresses`                                   | string[] or null               | x                 | x          | x   | x   | x   | x   |
+| `is_bulk`                                              | boolean or null                | x                 | x          | x   |     |     |     |
+| `reaction_emoji`                                       | string or null                 | x                 | x          | x   |     |     |     |
+| `has_contact_photo`                                    | boolean                        | x                 | x          |     |     |     |     |
+| `message_count`, `unread_count`                        | number                         |                   | x          |     |     |     |     |
+| `others_starred`                                       | boolean                        |                   | x          |     |     |     |     |
+| `is_draft`, `in_trash`                                 | boolean                        |                   |            | x   |     |     |     |
+| `snooze_until`                                         | ISO string or null             | Snoozed view only |            |     |     |     |     |
+| `snoozed_folder`                                       | string or null                 | Snoozed view only |            |     |     |     |     |
+
+Sharp edges on these fields:
+
+- The flat list has **no `thread_id`**. The threaded list's `thread_id` is the thread key
+  (`thread_id` column, or the row's own `id` when that column is null), never null. The thread route,
+  resolve and search return the raw `thread_id` column, which can be null.
+- `has_contact_photo` is true when one of the user's contacts has `primary_email` equal to the
+  lowercased `from_email` and a stored photo.
+- `account_color` is the account's color (`#rrggbb`, never null).
+
+## mail.listFolders
+
+`GET /api/accounts/:id/folders`
+
+The folders of one account with their server counts. Mounted under `/api/accounts`, but it belongs to
+mail reading.
+
+- **Params.** `id`: account id. Not validated as a UUID before the lookup.
+- **200.** An array, one object per folder of the account ordered by `path`. Each object is the whole
+  `folders` row plus computed fields. Fields the frontend reads:
+  - `id` (uuid), `account_id` (uuid), `path` (string), `name` (string), `delimiter` (string or null),
+    `special_use` (string or null, e.g. `"\\Sent"`), `no_select` (boolean).
+  - `total_count`, `unread_count`: the last counts **observed on the IMAP server** (STATUS), as numbers,
+    or `null` when no complete observation exists.
+  - `cached_total_count`, `cached_unread_count`: the counts of the local cache (numbers).
+  - `counts_known` (boolean): an observation exists.
+  - `counts_stale` (boolean): not known, or the last observation failed (`status_error` set), or it is
+    older than the allowance. INBOX allows 180 s. Other folders allow
+    `max(180 s, ceil((selectableFolders - 1) / 5) * 60 s * 1.5)`, where `selectableFolders` is the
+    number of the account's folders with `no_select = false`.
+  - `server_counts_at` (ISO or null), `status_attempt_revision` (decimal string or null).
+    The other columns (`uid_validity`, `server_*`, `status_*`, `updated_at`, `highest_modseq`) are also
+    present; the frontend does not read them and the new backend may omit them.
+- **404.** `{ "error": "Account not found" }` when the account is not the user's.
+- **Side effects.** None.
+
+Source: `backend/src/routes/accounts.js:562-573`, `backend/src/services/folderStatus.js:10-22,204-213`,
+`backend/migrations/0001_baseline.sql` (folders), `backend/migrations/0047_folder_no_select.sql`,
+`backend/migrations/0051_folder_server_status.sql`.
+
+## mail.unreadCounts
+
+`GET /api/mail/unread-counts`
+
+INBOX unread counts per account, as observed on the server, plus the sidebar's Snoozed and Scheduled
+badges.
+
+- **200.** Header `Cache-Control: no-store`. Body:
+
+  ```json
+  {
+    "total": 12,
+    "byAccount": { "<accountId>": 12 },
+    "snapshots": {
+      "<accountId>": {
+        "totalCount": 340, "revision": "8812", "attemptRevision": "8812",
+        "observedAt": "2026-11-30T09:12:00.000Z", "stale": false, "known": true
+      }
+    },
+    "complete": true,
+    "snoozed": 0,
+    "scheduled": { "pending": 0, "attention": 0 }
+  }
+  ```
+
+  - One entry in `byAccount` and `snapshots` per enabled account of the user (unified or not).
+  - `known`: the account's INBOX has an observed unread count and observation time.
+  - `byAccount[id]`: the observed INBOX unread count, or `null` when not known.
+  - `snapshots[id].totalCount`: observed INBOX total, or `null` when not known.
+  - `revision`: the observation's revision as a decimal string, `"0"` when none.
+    `attemptRevision`: the last attempt's revision, falling back to `revision`, then `"0"`.
+  - `observedAt`: ISO time of the observation, or `null`.
+  - `stale`: not known, or the last attempt failed, or observed more than 180 s ago.
+  - `total`: sum of the known counts of the accounts in the unified scope.
+  - `complete`: false when any account in the unified scope is stale.
+  - `snoozed`: number of the user's live snoozes on enabled accounts (a snooze whose message still
+    exists, not deleted, in the snoozed folder). 0 when that count fails.
+  - `scheduled.pending`: scheduled messages in status `scheduled`, `editing` or `sending`;
+    `scheduled.attention`: in status `failed`, `paused` or `uncertain`. Both 0 when that count fails.
+- **Edge.** An account without an INBOX row still appears, with `null` and `known: false`.
+- **Side effects.** None.
+
+Source: `backend/src/routes/mail.js:391-441`, `backend/src/routes/mail.js:2057-2060` (live snooze),
+`backend/src/services/folderStatus.js:10`.
+
+## mail.categoryCounts
+
+`GET /api/mail/category-counts`
+
+**V1.1-empty.** The inbox category tabs (categories are V1.1).
+
+- **Query.** `accountId` (optional uuid).
+- **400.** `{ "error": "Invalid account id" }` when `accountId` is present and not a UUID.
+- **200.** Header `Cache-Control: no-store`. The new backend answers `{ "counts": {}, "totals": {} }`.
+  The old backend returned, per category of the INBOX (`primary` for uncategorized), the unread count
+  in `counts` and the total in `totals`; when the user had no account in scope it returned
+  `{ "counts": {} }` without `totals`. The frontend reads `d.counts || {}` and `d.totals`.
+
+Source: `backend/src/routes/mail.js:2535-2568`.
+
+## mail.listMessages
+
+`GET /api/mail/messages`
+
+One page of a folder of one account, of the unified INBOX, or of the Snoozed view; flat or grouped by
+thread.
+
+- **Query** (all strings, all optional):
+  - `accountId`: an account id. When it is one of the user's enabled accounts, the list is that
+    account's `folder`. Otherwise (absent, unknown, not the user's) the list is the **unified INBOX**:
+    folder `INBOX` of every account in the unified scope, and `folder` is ignored unless it is
+    `Snoozed`.
+  - `folder`: default `INBOX`. 1 to 255 characters, no control characters, else 400.
+  - `limit`: integer, default 50, clamped to 1..500 (a non-number means 50).
+  - `offset`: integer, default 0, negative or non-number means 0.
+  - `unreadOnly`: `"true"` keeps unread messages only.
+  - `threaded`: `"true"` groups by thread (ignored in the Snoozed view).
+  - `sort`: `date` (default), `from` or `subject`; anything else is 400.
+  - `dir`: `desc` (default) or `asc`; anything else is 400.
+  - `starredFirst`: `"true"` puts starred rows (threaded: threads with any starred row) first.
+  - `category`: V1.1. The old backend filtered INBOX by category (`primary` meaning null or primary).
+    The new backend ignores it. The frontend sends it only when categorization is enabled.
+- **Order.** `date` sorts by date, ties broken by `id` (threaded: newest date in the thread, ties by
+  thread key). `from` sorts on the lowercased sender name, or address when the name is empty;
+  `subject` on the subject without its reply/forward prefixes (`normalized_subject`); both with empty
+  values last and then newest first. Threaded `from`/`subject` sort on the thread's first message
+  (opener) among the listed rows. Every order is total, so pages never repeat or skip a row.
+- **200 flat.** `{ "messages": MessageListItem[], "total": number }`.
+- **200 threaded.** `{ "messages": ThreadListItem[], "total": number, "threaded": true }`. The key
+  `threaded` is absent from a flat answer.
+- **400.** `{ "error": "Invalid folder name" }`, `{ "error": "Invalid sort" }`,
+  `{ "error": "Invalid sort direction" }`.
+- **`total`** (the frontend pages with `messages.length < total`):
+  - Flat, one account: the folder's **cached** `total_count` (or `unread_count` with `unreadOnly`) from
+    the `folders` table, 0 when the folder row is missing. It is the cache counter, not a row count,
+    so it can differ from the rows actually listable.
+  - Flat, unified: the sum of the cached INBOX `total_count` (or `unread_count`) of the accounts in
+    scope.
+  - Threaded: the number of distinct thread keys among the matching rows.
+  - Any failure of the count query gives 0, not an error.
+  - The user has no account in scope: `{ "messages": [], "total": 0 }`.
+- **Threaded rows.** One row per thread among the matching rows (same folder, filters). Within a
+  thread, copies of one email in the same account collapse to one (the INBOX copy, else the oldest).
+  The row is the thread's **newest** listed message (on equal dates the unread one), with:
+  - `subject`, `from_name`, `from_email`, `has_contact_photo` taken from the thread's **oldest**
+    listed message (the opener); the newest message's own values go in `reply_subject`,
+    `reply_from_name`, `reply_from_email`.
+  - `message_count`: distinct (account, Message-ID) pairs of the thread **across all folders**, drafts
+    excluded, rows without Message-ID excluded; 1 when none qualifies. It matches what the thread
+    route shows, so a received message plus its reply in Sent counts 2.
+  - `unread_count`: unread rows among the listed, deduplicated rows of the thread.
+  - `others_starred`: some listed row of the thread other than this one is starred.
+- **Snoozed view** (`folder=Snoozed`). With an account: that account's `Snoozed` folder. Without one:
+  every enabled account (not only the unified scope), folder `Snoozed`, plus messages in any other
+  folder that a snooze record of theirs names. Always flat, ordered by `snooze_until` (soonest first,
+  missing last), then date; `sort`, `dir`, `starredFirst` are ignored. Each row adds `snooze_until`
+  and `snoozed_folder` from its live snooze record (null when none). `total` without an account is the
+  cached count of the `Snoozed` folders plus the row count of snoozed mail elsewhere.
+- **Side effects.** For a one-account list with rows, the old backend asks the engine to prefetch the
+  page's bodies in the background (no effect on the answer). No DB writes, no WS event.
+
+Source: `backend/src/routes/mail.js:150-191`, `backend/src/services/messageService.js:1-315`,
+`backend/src/services/unifiedInbox.js:1-13`, `backend/migrations/0009_thread_key_column.sql`.
+
+## mail.getThread
+
+`GET /api/mail/thread?id=<threadId>`
+
+Every message of one thread, from all folders, for the conversation view and the expansion of a
+threaded row.
+
+- **Query.** `id` (required, the thread key from the threaded list; often a Message-ID, which can hold
+  slashes, hence the query string). `unified`: `"true"` limits to the unified scope; otherwise all the
+  user's enabled accounts. `folder` is sent by the frontend and ignored.
+- **200.** `{ "messages": ThreadMessage[] }`, oldest first (ties by account, then id). Includes every
+  folder (Sent replies, Trash copies, drafts), deleted rows excluded. Copies of one email in the same
+  account (same Message-ID) collapse to one, the INBOX copy first, else the oldest; copies in two
+  different accounts both stay. Each row adds `is_draft` (Draft flag or a drafts folder) and
+  `in_trash` (in the account's trash folder).
+- **200 empty.** `{ "messages": [] }` when the user has no account in scope or nothing matches.
+- **400.** `{ "error": "threadId required" }` when `id` is missing or empty.
+- **500.** `{ "error": "Failed to load thread" }`.
+- **Side effects.** Reactions whose emoji is not read yet are read from the server (best effort).
+
+Source: `backend/src/routes/mail.js:288-358,388`, `backend/src/utils/mailUtils.js:43-64`.
+
+## mail.getThreadByPath
+
+`GET /api/mail/thread/:threadId`
+
+Same as `mail.getThread` with the id in the path. Kept for old clients; the current frontend uses the
+query form. Same answers.
+
+Source: `backend/src/routes/mail.js:389`.
+
+## mail.getMessage
+
+`GET /api/mail/messages/:id`
+
+One message row (no body), for opening a message by id.
+
+- **200.** A `MessageDetail` (see the field table, column `M`). Deleted rows are not found.
+- **400.** `{ "error": "Invalid message ID" }` (note the capital `ID`).
+- **404.** `{ "error": "Message not found" }`.
+- **500.** `{ "error": "Failed to load message" }`.
+
+Source: `backend/src/routes/mail.js:193-214`, `backend/src/services/ownership.js:48-55`.
+
+## mail.resolveMessage
+
+`GET /api/mail/resolve-message?ref=<ref>&accountId=<uuid>`
+
+Finds a message by a durable reference, for deep links: message row UUIDs change when a message moves.
+
+- **Query.** `ref` (required): a Message-ID header value, or a legacy row UUID. `accountId` (optional
+  uuid) restricts the search to that account.
+- **Resolution.** First by `message_id = ref` among the user's non-deleted messages (any account,
+  enabled or not), preferring the INBOX copy, then the newest. If none and `ref` is a UUID, by row id.
+- **200.** A `MessageDetail` plus `thread_id` (column `R`).
+- **400.** `{ "error": "Missing ref" }`, `{ "error": "Invalid accountId" }`.
+- **404.** `{ "error": "Message not found" }`.
+- **500.** `{ "error": "Failed to resolve message" }`.
+
+Source: `backend/src/routes/mail.js:216-271`.
+
+## mail.getBody
+
+`GET /api/mail/messages/:id/body`
+
+The message's sanitized HTML, text and attachment list, ready for the reading pane.
+
+- **Query.**
+  - `remoteImages=1`: show remote images for this view whatever the user's preference.
+  - `original=1`: do not shrink large inline images (for forwarding).
+  - `prefetch=1`: a hover prefetch (see below).
+- **Remote images.** Blocked by default. Not blocked when the user's preference
+  `blockRemoteImages` is `false`, when the sender address is in `imageWhitelist.addresses`, or when
+  the sender domain (or a parent domain) is in `imageWhitelist.domains` (preferences of `users`,
+  compared lowercase), or with `remoteImages=1`. When blocked, remote image references are removed
+  from the served HTML. When not blocked, every remote image reference is rewritten to the image proxy
+  (`/api/mail/messages/<id>/image?u=<encoded reference>[&w=<width>]`, see `mail.getImage`), and known
+  tracking pixels are dropped and counted. The stored HTML always keeps the original references; the
+  blocking and rewriting happen per response.
+- **Inline (cid) images.** There is no cid route: when the body is fetched, `cid:` references are
+  replaced in the HTML by `data:` URIs of the parts. Unless `original=1`, data images over 256 KiB are
+  shrunk for reading (`inlineImagesFitted: true` when any was).
+- **Dark mode.** Dark-scheme CSS found in the email is split out of the HTML into `darkCss`;
+  `lightOnly` is true when the email declares itself light only (then `darkCss` is null).
+- **Where the body comes from.**
+  1. A stored body (HTML or text present) that needs no repair is served from the database.
+  2. A stored body whose images may now resolve (unresolved `cid:` references, `http://` images from
+     before an upgrade, images the email carries itself) is fetched again from IMAP, waiting at most
+     8 s, then the stored one is served anyway; a failed repair is not retried for 10 minutes. Drafts
+     are never repaired this way.
+  3. No stored body: fetched from IMAP (at most 40 s), sanitized, stored with its attachment list and
+     snippet, then served.
+     Serving a stored body may also rewrite it in the database (head stripped, eBay image links
+     unwrapped, bare-domain links fixed, a missing or garbled snippet regenerated).
+- **200.** `MessageBody`:
+
+  ```json
+  {
+    "html": "<div>...</div>", "darkCss": null, "lightOnly": false,
+    "inlineImagesFitted": false,
+    "text": "...",
+    "attachments": [{ "part": "2", "filename": "invoice.pdf", "type": "application/pdf",
+                      "encoding": "base64", "size": 48213, "disposition": "attachment" }],
+    "pgp": null,
+    "hasBlockedRemoteImages": true, "remoteImagesBlocked": true, "remoteImagesProxied": false,
+    "trackersBlocked": 0,
+    "senderEmail": null, "senderName": null,
+    "forwardedFromEmail": null, "forwardedFromName": null, "forwardedVia": null,
+    "bccAddresses": []
+  }
+  ```
+
+  - `html`: string or null (text-only message). `text`: string or null.
+  - `attachments`: always an array (`[]` when none). Each entry has `part` (IMAP part id, the key for
+    `mail.getAttachment`), `filename`, `type` (MIME type), `size` (bytes, 0 when unknown), and usually
+    `encoding` and `disposition` (lowercase, `""` when absent). Inline images referenced by the HTML
+    are not listed; unreferenced ones are.
+  - `hasBlockedRemoteImages`: blocking removed something from this HTML.
+    `remoteImagesBlocked`: blocking applies to this message (the frame then forbids remote loads).
+    `remoteImagesProxied`: the opposite of `remoteImagesBlocked`.
+    `trackersBlocked`: tracking images dropped while proxying (0 when blocked).
+  - `senderEmail`, `senderName`: the `Sender` header when it differs from `From` (null otherwise).
+    `forwardedFromEmail`, `forwardedFromName`, `forwardedVia`: the original sender of a message
+    forwarded by a service, and which service. All null when unknown.
+  - `bccAddresses`: the Bcc Plimail recorded for a message it sent or a draft it saved (address[]),
+    `[]` otherwise.
+  - `pgp`: V1.1, always `null` in the new backend (the old one gave `"encrypted"`, `"signed"` or null).
+- **204 (prefetch only).** With `prefetch=1`, a stored body is served as usual (200); otherwise the
+  server may decline with `204`, no body, and header `X-Prefetch` set to `later` (the provider is
+  being backed off), `never` (prefetches are off for this account) or `repair` (the stored body is
+  due a repair, which the real click does). A prefetch never counts as user activity.
+- **400.** `{ "error": "Invalid message id" }`.
+- **404.** `{ "error": "Message not found" }`. Deleted rows are still served if they belong to the user.
+- **503.** `{ "error": string, "throttled": true }` (the server says THROTTLED),
+  `{ "error": string, "providerLimited": true }` (the provider refuses more connections),
+  `{ "error": string, "busy": true }` (our own connection pool is exhausted).
+- **504.** `{ "error": string, "timeout": true }` when the IMAP fetch exceeds 40 s.
+- **500.** `{ "error": <raw error message> }` for any other fetch failure.
+- **Side effects.** IMAP FETCH of the body (marks user activity so background sync backs off), DB
+  write of `body_html`, `body_text`, `attachments`, `snippet`. Does not set `\Seen` (marking read is a
+  separate PATCH in mail-actions). No WS event.
+
+Source: `backend/src/routes/mail.js:273-286,443-747`, `backend/src/services/messageBodyStore.js:22-49`,
+`backend/src/services/emailSanitizer.js:390-418` (`splitDarkScheme`),
+`backend/src/services/imageProxy.js:29-39`, `backend/src/services/inlineImageFit.js:12-16`,
+`backend/src/services/imapManager.js:6775-7096` (`fetchMessageBody`, cid to data URI),
+`backend/src/services/imapManager.js:1195-1300` (attachment entries).
+
+## mail.getHeaders
+
+`GET /api/mail/messages/:id/headers`
+
+The raw header block, for the "show original headers" dialog.
+
+- **200.** `{ "headers": string, "subject": string | null }`. `headers` is the raw header section
+  fetched from IMAP; when the fetch fails or is empty, headers rebuilt from the stored row (From, To,
+  Cc, Reply-To, Subject, Date, Message-ID...). `subject` is the stored subject; only when the stored
+  one is missing or `"(no subject)"` is it decoded from the fetched headers, and then also saved.
+- **400.** `{ "error": "Invalid message id" }`. **404.** `{ "error": "Message not found" }`.
+- **500.** `{ "error": "Failed to fetch message headers" }`.
+- **Side effects.** IMAP FETCH of the headers; DB write of `subject` in the repair case only.
+
+Source: `backend/src/routes/mail.js:749-794`, `backend/src/services/messageParser.js:451-490`.
+
+## mail.getBcc
+
+`GET /api/mail/messages/:id/bcc`
+
+The Bcc of a draft, for reopening it in the composer. Failing must be an error, never `[]`: saving the
+reopened draft would erase its Bcc.
+
+- **200.** `{ "bcc": [{ "name": string, "email": string }] }`. From the stored `bcc_addresses` when
+  the row has them (drafts Plimail saved); otherwise parsed from the `Bcc` header fetched from IMAP
+  (40 s limit).
+- **400.** `{ "error": "Invalid message id" }`. **404.** `{ "error": "Message not found" }`.
+- **409.** `{ "error": "This draft changed on the mail server. Refresh the folder and try again." }`
+  when the UID now holds a message with another Message-ID (compared without angle brackets,
+  whitespace, case).
+- **502.** `{ "error": "Could not read this draft's Bcc recipients from the mail server." }` when the
+  headers are empty or the fetch fails.
+
+Source: `backend/src/routes/mail.js:796-834`.
+
+## mail.getReactions
+
+`GET /api/mail/messages/:id/reactions`
+
+The emoji reactions (RFC 9078) to one message, for the single-message view.
+
+- **200.** `{ "reactions": Reaction[] }`: the non-deleted messages of the same account whose
+  `in_reply_to` is this message's Message-ID and that are reactions, one per reaction Message-ID
+  (INBOX copy preferred), at most 200. Each: `id`, `uid`, `folder`, `account_id`, `message_id`,
+  `in_reply_to`, `from_name`, `from_email`, `date`, `is_read`, `reaction_emoji` (string). Reactions
+  whose emoji is still unknown after a best-effort read are left out. `{ "reactions": [] }` when the
+  message has no Message-ID.
+- **400.** `{ "error": "Invalid message ID" }`. **404.** `{ "error": "Message not found" }`.
+- **500.** `{ "error": "Failed to load reactions" }`.
+
+Source: `backend/src/routes/mail.js:359-386`.
+
+## mail.getAttachment
+
+`GET /api/mail/messages/:id/attachments/:part`
+
+One attachment's bytes.
+
+- **Params.** `part`: the attachment's `part` from the body's list, URL-encoded.
+- **200.** The decoded bytes. `Content-Type`: the attachment's type, or `application/octet-stream`.
+  `Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<encoded>` where the name has
+  slashes replaced by `_`, control and bidi characters removed, at most 255 characters, `attachment`
+  when empty; the ASCII form replaces non-ASCII, `"` and `\` by `_`. `Content-Length` set.
+- **400.** `{ "error": "Invalid message id" }`, `{ "error": "Invalid attachment part identifier" }`
+  (undecodable `part`).
+- **404.** `{ "error": "Message not found" }`, `{ "error": "Attachment not found" }` (no such part in
+  the stored list), `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachment" }`.
+- **413.** `{ "error": "Attachment exceeds the 50 MB download limit." }` when its known size is over
+  50 MiB (checked before any IMAP connection; size 0 means unknown and passes).
+- **500.** `{ "error": "Failed to fetch attachment" }`.
+
+Source: `backend/src/routes/mail.js:912-956`, `backend/src/utils/contentDisposition.js`.
+
+## mail.getAttachmentsZip
+
+`GET /api/mail/messages/:id/attachments.zip`
+
+All attachments in one ZIP.
+
+- **200.** `Content-Type: application/zip`, `Content-Disposition` as above with the name
+  `<subject, at most 100 chars, or "attachments">-attachments.zip`. Streamed, deflate level 6.
+  Attachments over 50 MiB are skipped. Duplicate names get ` (2)`, ` (3)`... before the extension.
+  Parts the server did not return are skipped.
+- **400.** `{ "error": "Invalid message id" }`, `{ "error": "Too many attachments (max 100)" }`.
+- **404.** `{ "error": "Message not found" }`, `{ "error": "No attachments" }`,
+  `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachments" }`.
+- **413.** `{ "error": "Total attachment size exceeds the 150 MB ZIP limit." }`,
+  `{ "error": "All attachments exceed the 50 MB per-file limit." }`.
+- **500.** `{ "error": "Failed to create ZIP" }` (only if nothing was sent yet).
+
+Source: `backend/src/routes/mail.js:836-910`.
+
+## mail.getImage
+
+`GET /api/mail/messages/:id/image?u=<reference>&w=<width>`
+
+The remote image proxy. The body route rewrites allowed remote images to this URL so the sender's
+server never sees the reader.
+
+- **Query.** `u` (required, at most 8192 chars): the image reference exactly as the message's HTML
+  writes it. `w` (optional): shown width, used only when an integer 1..4000.
+- **Rules.** Only a reference present in that message's stored HTML (or in the HTML as served) is
+  fetched; it is not an open proxy. The fetch refuses private and reserved addresses on every redirect
+  and plain HTTP, sends no cookie and no referrer, must start answering within 8 s and finish within
+  15 s, at most 10 MiB, at most 6 fetches at once per user. Only raster images recognized by their
+  bytes are served (never SVG), resized to `w` when given.
+- **200.** Image bytes, `Content-Type` from the sniffed type, `Cache-Control: private, max-age=2592000,
+  immutable`, an `ETag`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src
+  'none'; sandbox`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`.
+- **304.** Same headers, no body, when `If-None-Match` equals the ETag.
+- **Errors have no body.** `400` (bad id, missing or too long `u`), `404` (message or reference not
+  found, or upstream 404/410), `413` (too large), `415` (not a raster image), `502` (upstream failed).
+  Fetch failures carry `Cache-Control: private, max-age=600` and are remembered for that time.
+
+Source: `backend/src/routes/mail.js:958-1034`, `backend/src/services/imageProxy.js:1-120`.
+
+## mail.getRawMessage
+
+`GET /api/mail/messages/:id/raw.eml`
+
+The message source exactly as the server stores it ("Download .eml").
+
+- **200.** `Content-Type: message/rfc822`, `Content-Disposition` as above with
+  `<subject, at most 80 chars, or "message">.eml`, `Content-Length`.
+- **400.** `{ "error": "Invalid message id" }`.
+- **404.** `{ "error": "Message not found" }`, `{ "error": "Account not found" }`,
+  `{ "error": "Could not fetch message source" }`.
+- **500.** `{ "error": "Failed to fetch message source" }`.
+
+Source: `backend/src/routes/mail.js:1036-1063`.
+
+## search.messages
+
+`GET /api/search?q=<query>&accountId=<uuid>&folder=<path>&limit=<n>&offset=<n>`
+
+Message search with operators.
+
+- **Rate limit.** 60 requests per minute per user, shared with `search.contacts`. Over it:
+  `429 { "error": "Too many search requests. Try again shortly." }` with `Retry-After` in seconds.
+- **Query.**
+  - `q`: the search text. Empty or blank: `200 { "messages": [] }` (no `query` key). Over 500
+    characters after trimming: `400 { "error": "Search query too long" }`.
+  - `accountId`: one account (same fallback to the unified scope as the list).
+  - `folder`: exact folder path to search in, used when `q` has no `in:`.
+  - `limit`: default 50, clamped to 1..200. `offset`: default 0.
+- **Operators** (case-insensitive name, value lowercased, quotes allowed `from:"John Smith"`, a leading
+  `-` negates; a negated condition also matches rows where the column is null):
+  - `from:` sender name or address contains. `to:` To or Cc (name or address) contains.
+    `subject:` subject contains.
+  - `has:attachment` / `has:attachments`. `is:unread`, `is:read`, `is:starred` (other values ignored).
+  - `after:<date>` (date at or after), `before:<date>` (strictly before); unparsable dates ignored.
+  - `in:<name>`: folder whose path equals `<name>` or ends with `/<name>`, case-insensitive; `in:all`
+    searches every folder. `in:` wins over the `folder` parameter; negation ignored.
+- **Free text.** Up to 10 words; words of 1 character are ignored. Every word must match the sender
+  name or address, the subject (contains, case-insensitive), or the body text (full-text, English
+  stemming, `simple` config for stop words; body capped at 600 000 characters). `-word` must match none.
+- **No condition.** When neither an operator nor a word gives a condition (for example `q=in:inbox`):
+  `200 { "messages": [], "query": "<q>" }`.
+- **Scope.** Deleted rows excluded. Without a folder scope (no `in:` and no `folder`), messages in trash
+  folders (special use `\Trash`, or a name containing `trash` or `deleted`) are excluded.
+- **200.** `{ "messages": SearchResult[], "query": "<q as sent, untrimmed>" }`, newest first. Fields:
+  column `S` of the field table.
+- **200 empty.** `{ "messages": [] }` when the user has no account in scope.
+- **500.** `{ "error": "Search failed" }`.
+
+Source: `backend/src/routes/search.js:1-268`.
+
+## search.contacts
+
+`GET /api/search/contacts?q=<text>`
+
+Recipient autocomplete in the composer.
+
+- **Query.** `q`: fewer than 2 characters after trimming gives `{ "contacts": [] }`; over 100:
+  `400 { "error": "Query too long" }`. Same rate limit as `search.messages`.
+- **200.** `{ "contacts": [{ "email": string, "name": string | null }] }`, at most 10, matching `q`
+  in name or address (contains, case-insensitive), in this order: contacts the user wrote to or created
+  (by send count, then last sent), then auto-collected contacts, then senders of the user's messages
+  that are not contacts, skipping bulk mail and `noreply`, `no-reply`, `donotreply`, `mailer-daemon`,
+  `notification(s)`, `bounce*` addresses. `{ "contacts": [] }` when the user has no enabled account.
+- **500.** `{ "error": "Failed to fetch contacts" }`.
+
+Source: `backend/src/routes/search.js:270-350`.

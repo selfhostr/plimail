@@ -1,0 +1,25 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <named-text-inline@corpus.example.test>
+Subject: Named text part next to the body
+Content-Type: multipart/mixed; boundary="nt"
+
+--nt
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+the body
+--nt
+Content-Type: text/plain; name="server.log"
+Content-Disposition: inline; filename="server.log"
+
+line 1
+line 2
+
+--nt
+Content-Type: text/html; name="report.html"
+
+<p>attached report</p>
+--nt--

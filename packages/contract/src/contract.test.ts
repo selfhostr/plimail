@@ -12,6 +12,7 @@ import * as signatures from './api/signatures.ts';
 import * as system from './api/system.ts';
 import * as v11Empty from './api/v1-1-empty.ts';
 import * as common from './common.ts';
+import * as dav from './dav.ts';
 import * as route from './route.ts';
 import * as ws from './ws.ts';
 
@@ -28,13 +29,18 @@ const apiModules = {
   system,
   v11Empty,
 };
-const allModules: Record<string, Record<string, unknown>> = { ...apiModules, common, route, ws };
+const allModules: Record<string, Record<string, unknown>> = { ...apiModules, common, dav, route, ws };
 
-const routes = Object.values(apiModules).flatMap((mod) =>
+type Described = { id: string; method: string; path: string; spec: string };
+
+const routes: Described[] = Object.values(apiModules).flatMap((mod) =>
   Object.entries(mod)
     .filter(([name, list]) => name.endsWith('Routes') && Array.isArray(list))
     .flatMap(([, list]) => list as readonly route.RouteContract[]),
 );
+
+const davRoutes: readonly dav.DavRouteContract[] = dav.davRoutes;
+const everyRoute: Described[] = [...routes, ...davRoutes];
 
 const repoRoot = new URL('../../../', import.meta.url);
 
@@ -59,17 +65,18 @@ describe('contract as a whole', () => {
   it('collects routes from every domain', () => {
     expect(Object.keys(apiModules).length).toBeGreaterThan(0);
     expect(routes.length).toBeGreaterThan(0);
+    expect(davRoutes.length).toBeGreaterThan(0);
   });
 
   it('has no two routes with the same id', () => {
     const seen = new Map<string, number>();
-    for (const r of routes) seen.set(r.id, (seen.get(r.id) ?? 0) + 1);
+    for (const r of everyRoute) seen.set(r.id, (seen.get(r.id) ?? 0) + 1);
     expect([...seen].filter(([, n]) => n > 1).map(([id]) => id)).toEqual([]);
   });
 
   it('has no two routes with the same method and path', () => {
     const seen = new Map<string, string[]>();
-    for (const r of routes) {
+    for (const r of everyRoute) {
       const key = `${r.method} ${r.path}`;
       seen.set(key, [...(seen.get(key) ?? []), r.id]);
     }
@@ -79,7 +86,7 @@ describe('contract as a whole', () => {
   it('points every route at an existing spec file and anchor', () => {
     const cache = new Map<string, Set<string>>();
     const problems: string[] = [];
-    for (const r of routes) {
+    for (const r of everyRoute) {
       const [file = '', anchor = ''] = r.spec.split('#');
       if (!existsSync(new URL(file, repoRoot))) {
         problems.push(`${r.id}: missing file ${file}`);

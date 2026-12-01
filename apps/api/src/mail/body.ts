@@ -18,7 +18,7 @@ import {
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
 import { sniffImageType } from './imageProxy.ts';
-import { IS_DRAFT, refOf } from './store.ts';
+import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -61,6 +61,8 @@ export type BodyRow = {
   date: Date | null;
   in_reply_to: string | null;
   thread_references: string | null;
+  /** The folder's UIDVALIDITY, null when unknown (see `refOf`). */
+  uid_validity: string | null;
   /** Drafts are never repaired. */
   is_draft: boolean;
 };
@@ -96,6 +98,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.thread_references',
     ])
     .select(sql<boolean>`${IS_DRAFT}`.as('is_draft'))
+    .select(FOLDER_UID_VALIDITY.as('uid_validity'))
     .where('m.id', '=', id)
     .where('a.user_id', '=', userId)
     .executeTakeFirst();

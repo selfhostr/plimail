@@ -1,10 +1,10 @@
 // A stand-in for the rules engine in tests: records what it is asked, and evaluates only `subject contains`
 // and `from equals` conditions (AND), which is enough to check the routes' plumbing. The real evaluation is
 // tested in packages/imap/src/rules.
-import type { RulesRunner, RunnerMessage, RunnerPlan, RunnerRule } from './runner.ts';
+import type { RulesRunner, RunnerApplyOptions, RunnerMessage, RunnerPlan, RunnerRule } from './runner.ts';
 
 export class FakeRulesRunner implements RulesRunner {
-  readonly applied: Array<{ accountId: string; rowIds: string[] }> = [];
+  readonly applied: Array<{ accountId: string; rowIds: string[]; options: RunnerApplyOptions }> = [];
   /** Rows `applyToInbox` reports as moved out of INBOX. */
   readonly moves = new Set<string>();
   /** Makes `applyToInbox` fail for this account. */
@@ -12,10 +12,10 @@ export class FakeRulesRunner implements RulesRunner {
   /** Resolves each `applyToInbox` only when released (to hold a run open). */
   gate: Promise<void> | null = null;
 
-  async applyToInbox(accountId: string, rowIds: readonly string[]) {
+  async applyToInbox(accountId: string, rowIds: readonly string[], options: RunnerApplyOptions = {}) {
     if (this.gate) await this.gate;
     if (accountId === this.failFor) throw new Error('engine down');
-    this.applied.push({ accountId, rowIds: [...rowIds] });
+    this.applied.push({ accountId, rowIds: [...rowIds], options: { ...options } });
     return { remaining: rowIds.filter((id) => !this.moves.has(id)) };
   }
 

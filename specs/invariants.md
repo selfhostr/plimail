@@ -499,6 +499,11 @@ and unread; a message re-filed by a move, a read message, flag-only changes and 
 Toasts and sounds are for INBOX only (or mail a "Notify me" rule filed elsewhere, V1.1), and nothing
 alerts for a muted account (mute read fresh from the database, so it applies without reconnect).
 
+The one exception is the **first sync of a new account's INBOX** (#122): the unread among its 20
+newest messages are announced, as the old connect sync of the newest 20 did; the backfill that follows
+announces nothing. Whether those rows pass through the block list and the inbox rules first, as new mail
+does, is **to be confirmed by laupernoe** (same in `specs/ws.md`, `new_messages`).
+
 **Why.** Alerts for old mail on backfill or on another device's moves were noise; #762 (mute not
 applied until reconnect). Tests: `backend/src/services/inboxRules.test.js:970-1017`. Code:
 `imapManager.js:4911-4920,5132-5175`, `inboxRules.js:342-349`.

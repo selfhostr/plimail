@@ -92,10 +92,33 @@ export async function writeNew(
   await tryStep(
     'recovery email',
     async () => {
+      const query = `to:${recoveryEmail} subject:"Confirm your Plimail recovery email"`;
+      const before = new Set((await mailpitSearch(cfg.mailpitApi, query)).map((m) => m.ID));
       expectOk(
         'recovery',
         await u2.request('PATCH', '/api/auth/profile/recovery-email', { json: { email: recoveryEmail } }),
       );
+      // Since #153 a new address only becomes active through the link mailed to it: open it as the user
+      // would. A backend without the confirmation step has already saved it.
+      const saved = expectOk('recovery read', await u2.get('/api/auth/profile/recovery-email'));
+      if ((saved.body as { email?: string }).email === recoveryEmail) return;
+      const deadline = Date.now() + 30_000;
+      while (Date.now() < deadline) {
+        const fresh = (await mailpitSearch(cfg.mailpitApi, query)).find((m) => !before.has(m.ID));
+        if (fresh) {
+          const message = await mailpitMessage(cfg.mailpitApi, fresh.ID);
+          const token = /recovery-email\/confirm\?token=([0-9a-f]{64})/.exec(message.Text)?.[1];
+          if (!token) throw new Error('no confirmation link in the mail');
+          const confirm = await new HttpClient(baseUrl).request(
+            'POST',
+            `/recovery-email/confirm?token=${token}`,
+          );
+          expectOk('confirm', confirm);
+          return;
+        }
+        await sleep(1_000);
+      }
+      throw new Error('no confirmation mail in Mailpit after 30 s');
     },
     undefined,
   );

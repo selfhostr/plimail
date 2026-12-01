@@ -48,10 +48,39 @@ export function ensureLegacyEnv(): string | null {
   return envFile;
 }
 
-/** Starts the whole private stack from scratch. */
+/** The address of a service's container on the stack's network (reachable from the host on Linux). */
+function serviceAddress(cfg: CutoverConfig, service: string): string {
+  const id = execFileSync(
+    'docker',
+    [
+      'compose',
+      '-f',
+      path.join(LEGACY_DIR, 'docker-compose.yml'),
+      '-f',
+      path.join(REPO_ROOT, 'e2e/cutover/compose.yml'),
+      'ps',
+      '-q',
+      service,
+    ],
+    { env: composeEnv(cfg), encoding: 'utf8' },
+  ).trim();
+  const ip = execFileSync(
+    'docker',
+    ['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}', id],
+    { encoding: 'utf8' },
+  )
+    .trim()
+    .split(/\s+/)[0];
+  if (!ip) throw new Error(`no address for the ${service} container`);
+  return ip;
+}
+
+/** Starts the whole private stack from scratch, then records where both backends reach Dovecot and Radicale. */
 export function stackUp(cfg: CutoverConfig): void {
   compose(cfg, 'down', '-v');
   compose(cfg, 'up', '-d', '--wait');
+  cfg.imapServer = { host: serviceAddress(cfg, 'dovecot'), port: 143 };
+  cfg.caldavServer = { host: serviceAddress(cfg, 'radicale'), port: 5232 };
 }
 
 export function stackDown(cfg: CutoverConfig): void {
@@ -71,6 +100,9 @@ export async function startLegacy(cfg: CutoverConfig): Promise<void> {
   await waitForHealth(legacyUrl(cfg));
 }
 
+/** `HEALTH_TOKEN` of the new backend: it refuses to start with one shorter than 32 characters (#154). */
+export const NEW_BACKEND_HEALTH_TOKEN = 'cutover-health-token-at-least-32-characters';
+
 export type NewBackend = { process: ChildProcess; stop: () => Promise<void> };
 
 /** Runs `node src/main.ts` of the new backend on the same database, with the same ENCRYPTION_KEY. */
@@ -89,7 +121,7 @@ export async function startNew(cfg: CutoverConfig, logFile: string): Promise<New
       APP_URL: newUrl(cfg),
       TRUST_PROXY_HOPS: '0',
       ALLOW_PRIVATE_IMAP_HOSTS: 'true',
-      HEALTH_TOKEN: 'cutover-health-token',
+      HEALTH_TOKEN: NEW_BACKEND_HEALTH_TOKEN,
       LOG_LEVEL: 'info',
     },
     stdio: ['ignore', 'pipe', 'pipe'],

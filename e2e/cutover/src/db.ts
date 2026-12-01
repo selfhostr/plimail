@@ -53,3 +53,52 @@ export function diffList(before: string[], after: string[]): { added: string[]; 
   const a = new Set(after);
   return { added: after.filter((x) => !b.has(x)), removed: before.filter((x) => !a.has(x)) };
 }
+
+/**
+ * Column changes the new backend's startup may make on purpose, by `table.column` with the column as
+ * it must end up (`type nullable default`): #110 makes `messages.is_deleted` NOT NULL DEFAULT false
+ * (migration 0003; the old backend never writes the column, so it keeps working after a rollback).
+ */
+export const ALLOWED_COLUMN_CHANGES: Record<string, string> = {
+  'messages.is_deleted': 'boolean NO false',
+};
+
+export type ColumnChanges = {
+  /** Tables that only exist after (their columns are not listed again). */
+  tablesAdded: string[];
+  /** `table.column` of columns added to a table that already existed. */
+  added: string[];
+  /** `table.column` of columns that are gone. */
+  removed: string[];
+  /** `table.column: before -> after` of columns whose type, nullability or default changed. */
+  altered: string[];
+  /** The subset of `altered` that `ALLOWED_COLUMN_CHANGES` does not cover. */
+  unexpected: string[];
+};
+
+/** Compares two `SchemaSnapshot.columns` lists column by column. */
+export function columnChanges(before: string[], after: string[]): ColumnChanges {
+  const split = (rows: string[]) =>
+    new Map(
+      rows.map((row) => {
+        const space = row.indexOf(' ');
+        return [row.slice(0, space), row.slice(space + 1).trim()] as const;
+      }),
+    );
+  const b = split(before);
+  const a = split(after);
+  const tableOf = (key: string) => key.split('.')[0] ?? key;
+  const oldTables = new Set([...b.keys()].map(tableOf));
+  const tablesAdded = [...new Set([...a.keys()].map(tableOf).filter((t) => !oldTables.has(t)))];
+  const added = [...a.keys()].filter((k) => !b.has(k) && oldTables.has(tableOf(k)));
+  const removed = [...b.keys()].filter((k) => !a.has(k));
+  const changed = [...a.keys()].filter((k) => b.has(k) && b.get(k) !== a.get(k));
+  const describe = (k: string) => `${k}: ${b.get(k)} -> ${a.get(k)}`;
+  return {
+    tablesAdded,
+    added,
+    removed,
+    altered: changed.map(describe),
+    unexpected: changed.filter((k) => ALLOWED_COLUMN_CHANGES[k] !== a.get(k)).map(describe),
+  };
+}

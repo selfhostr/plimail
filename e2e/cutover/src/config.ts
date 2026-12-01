@@ -17,10 +17,17 @@ export type CutoverConfig = {
   smtpPort: number;
   mailpitApi: string;
   /**
-   * The address both backends use for every mail and CalDAV server (stored in the database as is):
-   * the Docker bridge gateway, which the old backend's container and the new backend on the host both reach.
+   * The SMTP host both backends store (the lab's Mailpit, published on every address of the host): the
+   * Docker bridge gateway, which the old backend's container and the new backend on the host both reach.
    */
   mailHost: string;
+  /**
+   * The private Dovecot and Radicale as both backends store them: the containers' own address on the
+   * stack's network and their internal ports. The old backend's container and the host both reach it,
+   * while the published ports stay on 127.0.0.1 (a container cannot reach those). Set by `stackUp`.
+   */
+  imapServer: { host: string; port: number };
+  caldavServer: { host: string; port: number };
   /** The lab mailbox of the stack's private Dovecot. */
   mailUser: string;
   mailPassword: string;
@@ -72,6 +79,8 @@ export function loadCutoverConfig(env: Record<string, string | undefined> = proc
     smtpPort: int(env.CUTOVER_SMTP_PORT, 1025),
     mailpitApi: env.CUTOVER_MAILPIT_API || 'http://127.0.0.1:8025',
     mailHost: env.CUTOVER_MAIL_HOST || dockerGateway(),
+    imapServer: { host: '127.0.0.1', port: int(env.CUTOVER_IMAP_PORT, 31143) },
+    caldavServer: { host: '127.0.0.1', port: int(env.LEGACY_CALDAV_PORT, 35232) },
     mailUser: env.CUTOVER_MAIL_USER || 'u7',
     mailPassword: env.CUTOVER_MAIL_PASSWORD || 'test',
     newApiDir: path.resolve(env.CUTOVER_NEW_API_DIR || path.join(REPO_ROOT, 'apps/api')),

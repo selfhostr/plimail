@@ -1,0 +1,10 @@
+Shadow run (G3, #23): the new backend syncs the real accounts read-only on a copy of prod's database, next to prod.
+Set: docker build -t plimail-ts:shadow . (repo root, the real engine); cp env.example .env with SOURCE_CONTAINER=mailflow-postgres-1, KEYS_FROM_CONTAINER=mailflow-plimail-1.
+Start: ./start.sh. Prod is only read (pg_dump, read-only sessions); it refuses and removes everything unless IMAP_READ_ONLY, SMTP_DISABLED, CALDAV_READ_ONLY are 1 in the running api.
+How long: one night, 8 h or more, so new mail, flag changes made in prod or on a phone, and the 15-minute membership re-checks all happen.
+Watch: tail -f compare.log (a comparison every 15 min) or ./compare.sh for a report now (exit 0 same, 1 differences, 2 failure).
+"OK: no difference" = every account and folder has the same live UIDs, \Seen, \Flagged and counts in prod's database and in the copy.
+A folder in one run only is usually mail one side saw seconds earlier; PERSISTENT (two runs in a row) is a real finding for #23.
+Pass: the night's last runs all say OK, nothing PERSISTENT, 'health check: degraded' at 0 after the first minutes (IDLE runs), memory flat.
+Stop: ./stop.sh (deletes the copy, which holds real mail headers; compare.log stays). Prod is never restarted or written to.
+./test.sh (PLIMAIL_TAG=<tag>) re-checks every refusal on a throwaway database, without any mail server.

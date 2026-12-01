@@ -1,17 +1,10 @@
 # Shadow run (G3): the new backend runs a night on a COPY of the prod database and the real IMAP accounts,
-# read-only; `compare` runs scripts/shadow-compare.ts every 15 min into compare.log. Never touches prod.
-#  1. docker build -t plimail-ts:shadow .       (repo root; PLIMAIL_TAG selects another tag)
-#  2. cp env.example .env: ENCRYPTION_KEY, SESSION_SECRET = the prod values (account passwords are
-#     encrypted with that key); OLD_DATABASE_URL = a read-only URL on the old backend's database.
-#  3. docker compose up -d db
-#     pg_dump -Fc -h <prod-db> -U <user> mailflow | docker compose exec -T db pg_restore -U plimail -d plimail --no-owner
-#     docker compose exec -T db psql -U plimail -d plimail -c "UPDATE email_accounts SET smtp_host = NULL"
-#     (the UPDATE removes every SMTP server from the copy, so nothing can be sent even by mistake)
-#  4. docker compose up -d api compare          (api on :8098; the old backend keeps running and syncing)
-#  5. tail -f compare.log: "OK: no difference" is good, DIFF lines list UIDs per folder. One run with an
-#     exit code (0 same, 1 diff, 2 failure): docker compose run --rm compare-once
-#  6. docker compose down -v when done: the copy holds real mail headers. Short diffs right after new mail
-#     are normal, the two backends sync a few seconds apart.
+# read-only, next to the old backend, which keeps running. Never touches prod. See USAGE.txt.
+#   ./start.sh    fresh read-only pg_dump of the old database -> db, then api and the compare loop,
+#                 refusing unless IMAP_READ_ONLY, SMTP_DISABLED and CALDAV_READ_ONLY are 1 in the api
+#   ./compare.sh  one comparison now, with a readable report (exit 0 same, 1 diff, 2 failure)
+#   ./stop.sh     stops everything and deletes the copy (it holds real mail headers)
+# The compare loop runs scripts/shadow-compare.ts every 15 min into compare.log.
 name: plimail-shadow
 
 services:
@@ -22,7 +15,7 @@ services:
       POSTGRES_PASSWORD: plimail
       POSTGRES_DB: plimail
     ports:
-      - "127.0.0.1:5498:5432"
+      - "127.0.0.1:${SHADOW_DB_PORT:-5498}:5432"
     volumes:
       - shadow-db:/var/lib/postgresql/data
 
@@ -31,33 +24,42 @@ services:
     depends_on:
       - db
     ports:
-      - "127.0.0.1:8098:3000"
+      - "127.0.0.1:${SHADOW_PORT:-8098}:3000"
     environment:
       NODE_ENV: production
+      APP_URL: http://127.0.0.1:${SHADOW_PORT:-8098}
       DATABASE_URL: postgres://plimail:plimail@db:5432/plimail
+      # Account passwords in the copy are encrypted with prod's key.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?copy it from prod}
       SESSION_SECRET: ${SESSION_SECRET:?copy it from prod}
       # Every mutating IMAP command is refused (readOnlyWithClient, packages/imap/src/readonly.ts).
       IMAP_READ_ONLY: "1"
-      # Sending off, on top of the NULL smtp_host above.
+      # Sending off, on top of the NULL smtp_host start.sh writes into the copy.
       SMTP_DISABLED: "1"
+      # No calendar write leaves (packages/calendar/src/readOnly.ts).
+      CALDAV_READ_ONLY: "1"
     restart: unless-stopped
 
   compare: &compare
     image: node:22-alpine
     network_mode: host
+    user: "${SHADOW_UID:-1000}:${SHADOW_GID:-1000}"
     environment:
+      HOME: /tmp
       OLD_DATABASE_URL: ${OLD_DATABASE_URL:?read-only URL of the old backend database}
-      NEW_DATABASE_URL: postgres://plimail:plimail@127.0.0.1:5498/plimail
+      NEW_DATABASE_URL: postgres://plimail:plimail@127.0.0.1:${SHADOW_DB_PORT:-5498}/plimail
     volumes:
       - ../../scripts:/scripts:ro
-      - ./:/out
-    working_dir: /tmp/cmp
+      - ${SHADOW_LOG_DIR:-.}:/out
+    working_dir: /tmp
+    # The script and its one dependency go to a fresh directory of the container at each start.
     command:
       - sh
       - -c
       - |
-        mkdir -p /tmp/cmp && cp /scripts/shadow-compare.ts . && npm i --silent pg >/dev/null 2>&1
+        cd "$$(mktemp -d)" && cp /scripts/shadow-compare.ts . && echo '{"type":"module"}' > package.json &&
+          npm i --silent pg >/dev/null 2>&1 ||
+          { echo "$$(date -u +%FT%TZ) shadow-compare setup failed (npm i pg)" >> /out/compare.log; exit 2; }
         while true; do node shadow-compare.ts >> /out/compare.log 2>&1; sleep 900; done
     restart: unless-stopped
 
@@ -66,11 +68,12 @@ services:
     profiles: ["once"]
     restart: "no"
     command:
-      [
-        "sh",
-        "-c",
-        "mkdir -p /tmp/cmp && cp /scripts/shadow-compare.ts . && npm i --silent pg >/dev/null 2>&1 && node shadow-compare.ts",
-      ]
+      - sh
+      - -c
+      - |
+        cd "$$(mktemp -d)" && cp /scripts/shadow-compare.ts . && echo '{"type":"module"}' > package.json &&
+          npm i --silent pg >/dev/null 2>&1 || { echo "shadow-compare setup failed (npm i pg)"; exit 2; }
+        exec node shadow-compare.ts
 
 volumes:
   shadow-db:

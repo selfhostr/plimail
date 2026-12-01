@@ -171,22 +171,31 @@ describe('forgot-password', () => {
 
   it('mails no account when several share the recovery email', async () => {
     const { app, deps } = build();
-    // Written directly: the routes now refuse a shared address, but rows from before may have one.
-    await addUser('alice', { recovery_email: 'shared@example.com' });
-    await addUser('bob', { recovery_email: 'Shared@example.com' });
-    await addUser('carol', { recovery_email: 'carol@example.com' });
-    const anon = new Browser(app);
-    expect((await anon.post('/api/auth/forgot-password', { email: 'shared@example.com' })).body).toEqual({
-      ok: true,
-    });
-    expect((await anon.post('/api/auth/forgot-password', { email: 'carol@example.com' })).body).toEqual({
-      ok: true,
-    });
-    await vi.waitFor(() => expect(deps.auth.mailer.sent).toHaveLength(1));
-    // Give the shared lookup the same time to (not) send.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['carol@example.com']);
-    expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toHaveLength(1);
+    // Written directly: the routes refuse a shared address and the unique index (migration 0004) forbids
+    // one, so the index is lifted for this test; the handler still has to cope with a database that lacks it.
+    await sql`DROP INDEX users_recovery_email_lower_key`.execute(db);
+    try {
+      await addUser('alice', { recovery_email: 'shared@example.com' });
+      await addUser('bob', { recovery_email: 'Shared@example.com' });
+      await addUser('carol', { recovery_email: 'carol@example.com' });
+      const anon = new Browser(app);
+      expect((await anon.post('/api/auth/forgot-password', { email: 'shared@example.com' })).body).toEqual({
+        ok: true,
+      });
+      expect((await anon.post('/api/auth/forgot-password', { email: 'carol@example.com' })).body).toEqual({
+        ok: true,
+      });
+      await vi.waitFor(() => expect(deps.auth.mailer.sent).toHaveLength(1));
+      // Give the shared lookup the same time to (not) send.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['carol@example.com']);
+      expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toHaveLength(1);
+    } finally {
+      await sql`DELETE FROM users WHERE username IN ('alice', 'bob', 'carol')`.execute(db);
+      await sql`CREATE UNIQUE INDEX users_recovery_email_lower_key ON users (lower(recovery_email)) WHERE recovery_email IS NOT NULL`.execute(
+        db,
+      );
+    }
   });
 });
 

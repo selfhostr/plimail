@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FetchLadder, imapErrorText, isServerLimitFailure } from './fetchLadder.ts';
+import { FetchLadder, imapErrorText, isFetchLimitFailure } from './fetchLadder.ts';
 
 const plain = new Error('Command failed');
 const limit = Object.assign(new Error('Command failed'), {
@@ -44,8 +44,8 @@ describe('FetchLadder', () => {
 describe('imapErrorText', () => {
   it('prefers the server text and its response code', () => {
     expect(imapErrorText(limit)).toBe('[LIMIT] slow down');
-    expect(isServerLimitFailure(limit)).toBe(true);
-    expect(isServerLimitFailure(plain)).toBe(false);
+    expect(isFetchLimitFailure(limit)).toBe(true);
+    expect(isFetchLimitFailure(plain)).toBe(false);
     expect(imapErrorText(new AggregateError([plain, limit]))).toBe('Command failed; [LIMIT] slow down');
   });
 });

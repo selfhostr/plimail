@@ -1,0 +1,228 @@
+import type { ImapFlow } from 'imapflow';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PoolExhaustedError, ProviderRefusingError, StallError } from './errors.ts';
+import { asFake, type ConnectBehaviour, type FakeImap, fakeFactory } from './fakeImap.ts';
+import { AccountPool, type PoolDeps } from './pool.ts';
+
+function pool(over: Partial<PoolDeps> = {}, plan: ConnectBehaviour[] = []) {
+  const f = fakeFactory(plan);
+  let blockedUntil = 0;
+  const growErrors: unknown[] = [];
+  const p = new AccountPool({
+    open: async () => {
+      const c = f.factory({});
+      await c.connect();
+      return c;
+    },
+    cap: () => 2,
+    blockedUntil: () => blockedUntil,
+    onGrowError: (e) => growErrors.push(e),
+    onGrowOk: () => {},
+    acquireTimeoutMs: 35_000,
+    refreshTimeoutMs: 10_000,
+    stallTimeoutMs: 45_000,
+    ...over,
+  });
+  return { p, created: f.created, growErrors, block: (until: number) => (blockedUntil = until) };
+}
+
+/** A lease that holds its client until released. */
+function hold(p: AccountPool, opts = {}) {
+  let done!: () => void;
+  let client!: ImapFlow;
+  const gate = new Promise<void>((r) => (done = r));
+  const lease = p.lease(async (c) => {
+    client = c;
+    await gate;
+    return c;
+  }, opts);
+  return { lease, release: () => done(), client: () => client };
+}
+
+describe('AccountPool', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('grows up to the cap and reuses idle sessions', async () => {
+    const { p, created } = pool();
+    await p.lease(async () => {});
+    await p.lease(async () => {});
+    expect(created).toHaveLength(1);
+    const a = hold(p);
+    const b = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created).toHaveLength(2);
+    a.release();
+    b.release();
+    await Promise.all([a.lease, b.lease]);
+    expect(p.stats()).toEqual({ size: 2, idle: 2, waiting: 0 });
+  });
+
+  it('queues at the ceiling instead of opening an extra connection, FIFO', async () => {
+    const { p, created } = pool();
+    const a = hold(p);
+    const b = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    const order: string[] = [];
+    const c = p.lease(async () => order.push('c'));
+    const d = p.lease(async () => order.push('d'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.stats().waiting).toBe(2);
+    expect(created).toHaveLength(2);
+    a.release();
+    await Promise.all([a.lease, c, d]);
+    expect(order).toEqual(['c', 'd']);
+    expect(created).toHaveLength(2);
+    b.release();
+    await b.lease;
+  });
+
+  it('fails a waiter with poolExhausted after the acquire timeout', async () => {
+    const { p } = pool({ cap: () => 1 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    const waiting = p.lease(async () => 'never');
+    const check = expect(waiting).rejects.toBeInstanceOf(PoolExhaustedError);
+    await vi.advanceTimersByTimeAsync(34_999);
+    expect(p.stats().waiting).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await check;
+    expect(p.stats().waiting).toBe(0);
+    a.release();
+    await a.lease;
+  });
+
+  it('a session whose command failed is closed, not reused, and a waiter is served', async () => {
+    const { p, created } = pool({ cap: () => 1 });
+    const failing = p.lease(async () => {
+      await Promise.resolve();
+      throw new Error('NO bad');
+    });
+    const next = p.lease(async (c) => c);
+    await expect(failing).rejects.toThrow('NO bad');
+    const c = await next;
+    expect(created[0]?.closed).toBe(true);
+    expect(asFake(c)).toBe(created[1]);
+  });
+
+  it('refreshes a selected session with NOOP before handing it out, and drops one that does not answer', async () => {
+    const { p, created } = pool();
+    await p.lease(async (c) => asFake(c).mailboxOpen('INBOX'));
+    const first = created[0] as FakeImap;
+    await p.lease(async () => {});
+    expect(first.noopCalls).toBe(1);
+    first.noopBehaviour = 'hang';
+    const lease = p.lease(async (c) => c);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const c = await lease;
+    expect(first.closed).toBe(true);
+    expect(asFake(c)).toBe(created[1]);
+  });
+
+  it('cuts a lease after 45 s of silence and force-closes the session', async () => {
+    const { p, created } = pool();
+    const lease = p.lease((c) => asFake(c).hang());
+    const check = expect(lease).rejects.toBeInstanceOf(StallError);
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(created[0]?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await check;
+    await expect(lease).rejects.toThrow('nothing received for 45s');
+    expect(created[0]?.closeCalls).toBeGreaterThan(0);
+    expect(created[0]?.logoutCalls).toBe(0);
+    expect(p.stats().size).toBe(0);
+  });
+
+  it('never cuts a long command that keeps receiving data', async () => {
+    const { p } = pool();
+    const lease = p.lease(async (c) => {
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 20_000));
+        asFake(c).received += 100;
+      }
+      return 'done';
+    });
+    await vi.advanceTimersByTimeAsync(200_000);
+    await expect(lease).resolves.toBe('done');
+  });
+
+  it('APPEND opts out of the stall timer', async () => {
+    const { p } = pool();
+    const lease = p.lease(() => new Promise((r) => setTimeout(() => r('ok'), 120_000)), {
+      stallTimeout: false,
+    });
+    await vi.advanceTimersByTimeAsync(120_000);
+    await expect(lease).resolves.toBe('ok');
+  });
+
+  it('background work leaves the last idle session to the user', async () => {
+    const { p, created } = pool();
+    await p.lease(async () => {});
+    expect(created).toHaveLength(1);
+    // one idle session, room to grow: background opens a second one
+    await p.lease(async () => {}, { background: true });
+    expect(created).toHaveLength(2);
+    // two idle: background takes one
+    await p.lease(async () => {}, { background: true });
+    expect(created).toHaveLength(2);
+  });
+
+  it('while the provider refuses: reuse an idle session, fail fast instead of a new login', async () => {
+    const { p, created, block } = pool();
+    await p.lease(async () => {});
+    block(Date.now() + 60_000);
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asFake(a.client())).toBe(created[0]);
+    await expect(p.lease(async () => {})).rejects.toBeInstanceOf(ProviderRefusingError);
+    expect(created).toHaveLength(1);
+    a.release();
+    await a.lease;
+  });
+
+  it('a failed grow is reported and frees its slot', async () => {
+    const { p, growErrors, created } = pool({ cap: () => 1 }, [new Error('Too many connections')]);
+    await expect(p.lease(async () => {})).rejects.toThrow('Too many connections');
+    expect(growErrors).toHaveLength(1);
+    await p.lease(async () => {});
+    expect(created).toHaveLength(2);
+  });
+
+  it('a pooled session closed by the server leaves the pool and wakes a waiter', async () => {
+    const { p, created } = pool({ cap: () => 1 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    const waiting = p.lease(async (c) => c);
+    await vi.advanceTimersByTimeAsync(0);
+    created[0]?.drop();
+    a.release();
+    await expect(a.lease).resolves.toBeDefined();
+    expect(asFake(await waiting)).toBe(created[1]);
+  });
+
+  it('prewarm opens one idle session into an empty pool only, and never queues', async () => {
+    const { p, created } = pool({ cap: () => 1 });
+    await p.prewarm();
+    expect(p.stats()).toEqual({ size: 1, idle: 1, waiting: 0 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    await p.prewarm();
+    expect(p.stats()).toEqual({ size: 1, idle: 0, waiting: 0 });
+    expect(created).toHaveLength(1);
+    a.release();
+    await a.lease;
+  });
+
+  it('evict closes everything and rejects waiters', async () => {
+    const { p, created } = pool({ cap: () => 1 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    const waiting = p.lease(async () => {});
+    p.evict();
+    await expect(waiting).rejects.toThrow('IMAP pool evicted');
+    expect(created[0]?.closed).toBe(true);
+    a.release();
+    await a.lease.catch(() => {});
+    expect(p.stats()).toEqual({ size: 0, idle: 0, waiting: 0 });
+  });
+});

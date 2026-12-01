@@ -1,7 +1,9 @@
 // Test wiring shared by every domain's route tests: an app on in-memory stores and the fake engine.
-import { createLogger, EventBus } from '@plimail/core';
+import { createLogger, type DB, EventBus } from '@plimail/core';
 import type { Hono } from 'hono';
+import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { type CreateAppOptions, createApp } from './app.ts';
+import { type FakeCalendarServices, fakeCalendarServices } from './calendar/fakes.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { MemorySessionStore, SESSION_IDLE_MS, type SessionData, signSessionId } from './session.ts';
@@ -27,6 +29,7 @@ export type TestDeps = AppDeps & {
   sessions: MemorySessionStore;
   users: MemoryUserDirectory;
   engine: FakeMailEngine;
+  calendar: FakeCalendarServices;
 };
 
 export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
@@ -56,7 +59,21 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
     bus: new EventBus(),
     hub,
     engine: new FakeMailEngine(),
+    db: emptyDb(),
+    calendar: fakeCalendarServices(),
   };
+}
+
+/** A database that answers every query with no rows: routes behave as for a user with no data. */
+export function emptyDb(): Kysely<DB> {
+  return new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (db) => new PostgresIntrospector(db),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
 }
 
 export function createTestApp(

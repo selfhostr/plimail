@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody, defineRoutes } from '../route.ts';
+import { defineRoutes, ErrorBody } from '../route.ts';
 
 const SPEC = 'specs/api/accounts.md';
 
@@ -101,37 +101,39 @@ export const CreateAccountBody = z.object({
 });
 
 /** Partial: only the keys present are written. Other keys are ignored. */
-export const UpdateAccountBody = z.object({
-  name: z.string(),
-  sender_name: z.string().nullable(),
-  color: z.string(),
-  icon: z.string().nullable(),
-  enabled: z.boolean(),
-  include_in_unified_inbox: z.boolean(),
-  notifications_muted: z.boolean(),
-  auth_user: z.string().nullable(),
-  /** Write-only. Required again when `imap_host` changes. */
-  auth_pass: z.string(),
-  sort_order: z.number().int(),
-  imap_host: z.string().nullable(),
-  imap_port: z.number().int(),
-  imap_tls: z.boolean(),
-  imap_skip_tls_verify: z.boolean(),
-  smtp_host: z.string().nullable(),
-  smtp_port: z.number().int(),
-  smtp_tls: z.string(),
-  smtp_auth_user: z.string().nullable(),
-  /** Write-only. Required again when `smtp_host` changes and the account has its own SMTP password. */
-  smtp_auth_pass: z.string().nullable(),
-  folder_mappings: z.record(z.string(), z.unknown()),
-  signature_enabled: z.boolean(),
-  categorization_enabled: z.boolean(),
-  /** At most 10 bare addresses, no overlap with the Bcc list. */
-  auto_cc_addresses: z.array(z.string()).nullable(),
-  auto_bcc_addresses: z.array(z.string()).nullable(),
-  /** Ignored when unchanged, refused with 409 `signature_moved` when changed. */
-  signature: z.string().nullable(),
-}).partial();
+export const UpdateAccountBody = z
+  .object({
+    name: z.string(),
+    sender_name: z.string().nullable(),
+    color: z.string(),
+    icon: z.string().nullable(),
+    enabled: z.boolean(),
+    include_in_unified_inbox: z.boolean(),
+    notifications_muted: z.boolean(),
+    auth_user: z.string().nullable(),
+    /** Write-only. Required again when `imap_host` changes. */
+    auth_pass: z.string(),
+    sort_order: z.number().int(),
+    imap_host: z.string().nullable(),
+    imap_port: z.number().int(),
+    imap_tls: z.boolean(),
+    imap_skip_tls_verify: z.boolean(),
+    smtp_host: z.string().nullable(),
+    smtp_port: z.number().int(),
+    smtp_tls: z.string(),
+    smtp_auth_user: z.string().nullable(),
+    /** Write-only. Required again when `smtp_host` changes and the account has its own SMTP password. */
+    smtp_auth_pass: z.string().nullable(),
+    folder_mappings: z.record(z.string(), z.unknown()),
+    signature_enabled: z.boolean(),
+    categorization_enabled: z.boolean(),
+    /** At most 10 bare addresses, no overlap with the Bcc list. */
+    auto_cc_addresses: z.array(z.string()).nullable(),
+    auto_bcc_addresses: z.array(z.string()).nullable(),
+    /** Ignored when unchanged, refused with 409 `signature_moved` when changed. */
+    signature: z.string().nullable(),
+  })
+  .partial();
 
 export const ReorderBody = z.object({ ids: z.array(z.uuid()).min(1).max(500) });
 
@@ -178,25 +180,6 @@ export const ReconnectReport = z.discriminatedUnion('connection', [
     error: z.string(),
   }),
 ]);
-
-/** A folder row of an account with the sidebar's count fields. Other columns pass through. */
-export const AccountFolder = z.object({
-  id: z.uuid(),
-  account_id: z.uuid(),
-  path: z.string(),
-  name: z.string(),
-  delimiter: z.string().nullable(),
-  special_use: z.string().nullable(),
-  no_select: z.boolean().optional(),
-  /** Messages the engine has stored. */
-  cached_total_count: z.number().nullable(),
-  cached_unread_count: z.number().nullable(),
-  /** Counts the server reported, null when never known. */
-  total_count: z.number().nullable(),
-  unread_count: z.number().nullable(),
-  counts_known: z.boolean(),
-  counts_stale: z.boolean(),
-});
 
 export const ReindexResult = z.object({ ok: z.literal(true), alreadyRunning: z.boolean() });
 
@@ -314,15 +297,6 @@ export const accountsRoutes = defineRoutes([
     params: AccountAliasParams,
     responses: { 200: AccountsOkBody, 401: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#accountsdeletealias`,
-  },
-  {
-    id: 'accounts.listFolders',
-    method: 'GET',
-    path: '/api/accounts/:id/folders',
-    auth: 'session',
-    params: AccountIdParams,
-    responses: { 200: z.array(AccountFolder), 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#accountslistfolders`,
   },
   {
     id: 'accounts.reindex',

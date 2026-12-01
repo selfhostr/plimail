@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody, defineRoutes } from '../route.ts';
+import { defineRoutes, ErrorBody } from '../route.ts';
 
 const SPEC = 'specs/api/signatures.md';
 

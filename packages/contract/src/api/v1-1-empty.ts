@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody, defineRoutes } from '../route.ts';
+import { defineRoutes, ErrorBody } from '../route.ts';
 
 // Routes of V1.1 and removed features that the frontend still calls. Each answers the smallest thing the
 // frontend accepts: reads are empty, writes are refused with `V11NotAvailable`. See
@@ -23,12 +23,6 @@ export const CategorySources = z.object({
   builtinSets: V11EmptyList,
 });
 
-/** `GET /api/mail/category-counts` with categorization on and nothing categorized. */
-export const CategoryCounts = z.object({
-  counts: z.record(z.string(), z.number()),
-  totals: z.record(z.string(), z.number()).optional(),
-});
-
 /** Sieve status of an account with no filter support. `reason` falls back to "unreachable" text in the front. */
 export const SieveUnsupported = z.object({
   supported: z.literal(false),
@@ -40,7 +34,10 @@ export const PgpKeys = z.object({ keys: V11EmptyList });
 
 /** Stable per-user salt: base64 of at least 16 bytes. */
 export const PgpKdf = z.object({
-  salt: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(22),
+  salt: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+    .min(22),
 });
 
 export const PgpVerifyPasswordBody = z.object({ password: z.string().min(1).max(1024) });
@@ -232,22 +229,6 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#categoriesaiclassify',
-  },
-  {
-    id: 'categories.counts',
-    method: 'GET',
-    path: '/api/mail/category-counts',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: CategoryCounts },
-    spec: 'specs/api/v1-1-empty.md#categoriescounts',
-  },
-  {
-    id: 'categories.setMessageCategory',
-    method: 'PATCH',
-    path: '/api/mail/messages/:id/category',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriessetmessagecategory',
   },
   {
     id: 'sieve.status',
@@ -874,4 +855,5 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#backuprestore',
-  },]);
+  },
+]);

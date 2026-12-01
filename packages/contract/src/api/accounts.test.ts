@@ -3,15 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   Account,
   AccountAlias,
-  AccountFolder,
   AccountWithAliases,
   AutodiscoverResult,
+  accountsRoutes,
   CreateAccountBody,
   ReconnectReport,
   ReindexResult,
   ReorderBody,
   UpdateAccountBody,
-  accountsRoutes,
 } from './accounts.ts';
 
 const specFile = readFileSync(new URL('../../../../specs/api/accounts.md', import.meta.url), 'utf8');
@@ -163,24 +162,7 @@ describe('accounts contract', () => {
     ).toBeTruthy();
   });
 
-  it('accepts a folder row with the count fields', () => {
-    expect(
-      AccountFolder.parse({
-        id: '5b0d6a7e-2c14-4e59-a3f8-0e9d8c7b6a51',
-        account_id: ACCOUNT_ID,
-        path: 'INBOX',
-        name: 'INBOX',
-        delimiter: '/',
-        special_use: null,
-        no_select: false,
-        cached_total_count: 120,
-        cached_unread_count: 3,
-        total_count: 121,
-        unread_count: 3,
-        counts_known: true,
-        counts_stale: false,
-      }),
-    ).toBeTruthy();
+  it('accepts the reindex answer', () => {
     expect(ReindexResult.parse({ ok: true, alreadyRunning: false })).toBeTruthy();
   });
 });

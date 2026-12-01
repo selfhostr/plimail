@@ -10,45 +10,45 @@ Contract: `packages/contract/src/api/accounts.ts`. Sources are paths in the old 
 API-token callers (V1.1, not part of V1) get a reduced list from `GET /api/accounts`; that variant is not
 specified here.
 
-Related specs: signature assignment is in `signatures.md`; the `account_error` WebSocket event and the live
+Related specs: folders in `mail-read.md`; signature assignment is in `signatures.md`; the `account_error` WebSocket event and the live
 IMAP connection are in `ws.md` and the engine specs.
 
 ## The account object
 
 What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAuth tokens are never returned.
 
-| Field | Type | Notes |
-|---|---|---|
-| `id` | uuid | |
-| `name` | string | label shown in the sidebar, 255 chars at most in the DB |
-| `sender_name` | string or null | display name of the From header; null means use `name` |
-| `email_address` | string | |
-| `color` | string | `#rrggbb`, default `#6366f1` |
-| `icon` | string or null | one emoji or null, see Icon below |
-| `protocol` | string | `imap` for everything V1 creates |
-| `imap_host`, `smtp_host` | string or null | |
-| `imap_port`, `smtp_port` | integer or null | defaults 993 and 587 |
-| `imap_tls` | boolean | derived from the port, see Ports |
-| `imap_skip_tls_verify` | boolean | |
-| `smtp_tls` | string | `STARTTLS` by default; free text in the DB, front sends `STARTTLS` or `SSL` |
-| `auth_user` | string or null | IMAP login |
-| `smtp_auth_user` | string or null | null means SMTP logs in as `auth_user` |
-| `oauth_provider` | `microsoft`, `google` or null | |
-| `oauth_public_client` | boolean | |
-| `enabled` | boolean | |
-| `include_in_unified_inbox` | boolean | |
-| `notifications_muted` | boolean | |
-| `last_sync` | ISO timestamp or null | |
-| `sync_error` | string or null | raw error text of the last failed connection |
-| `sync_error_code` | string or null | stable code, see Error codes |
-| `sort_order` | integer | 0 for the first account in the sidebar |
-| `folder_mappings` | object | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines) |
-| `signature` | string or null | sanitized HTML copy of the assigned library signature, see `signatures.md` |
-| `signature_id` | uuid or null | library entry assigned to the account |
-| `signature_enabled` | boolean | false means the composer leaves the signature out |
-| `created_at` | ISO timestamp | |
-| `categorization_enabled` | boolean | V1.1 feature flag, see `v1-1-empty.md` |
-| `auto_cc_addresses`, `auto_bcc_addresses` | string[] | automatic recipients, see below |
+| Field                                     | Type                          | Notes                                                                                       |
+| ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `id`                                      | uuid                          |                                                                                             |
+| `name`                                    | string                        | label shown in the sidebar, 255 chars at most in the DB                                     |
+| `sender_name`                             | string or null                | display name of the From header; null means use `name`                                      |
+| `email_address`                           | string                        |                                                                                             |
+| `color`                                   | string                        | `#rrggbb`, default `#6366f1`                                                                |
+| `icon`                                    | string or null                | one emoji or null, see Icon below                                                           |
+| `protocol`                                | string                        | `imap` for everything V1 creates                                                            |
+| `imap_host`, `smtp_host`                  | string or null                |                                                                                             |
+| `imap_port`, `smtp_port`                  | integer or null               | defaults 993 and 587                                                                        |
+| `imap_tls`                                | boolean                       | derived from the port, see Ports                                                            |
+| `imap_skip_tls_verify`                    | boolean                       |                                                                                             |
+| `smtp_tls`                                | string                        | `STARTTLS` by default; free text in the DB, front sends `STARTTLS` or `SSL`                 |
+| `auth_user`                               | string or null                | IMAP login                                                                                  |
+| `smtp_auth_user`                          | string or null                | null means SMTP logs in as `auth_user`                                                      |
+| `oauth_provider`                          | `microsoft`, `google` or null |                                                                                             |
+| `oauth_public_client`                     | boolean                       |                                                                                             |
+| `enabled`                                 | boolean                       |                                                                                             |
+| `include_in_unified_inbox`                | boolean                       |                                                                                             |
+| `notifications_muted`                     | boolean                       |                                                                                             |
+| `last_sync`                               | ISO timestamp or null         |                                                                                             |
+| `sync_error`                              | string or null                | raw error text of the last failed connection                                                |
+| `sync_error_code`                         | string or null                | stable code, see Error codes                                                                |
+| `sort_order`                              | integer                       | 0 for the first account in the sidebar                                                      |
+| `folder_mappings`                         | object                        | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines) |
+| `signature`                               | string or null                | sanitized HTML copy of the assigned library signature, see `signatures.md`                  |
+| `signature_id`                            | uuid or null                  | library entry assigned to the account                                                       |
+| `signature_enabled`                       | boolean                       | false means the composer leaves the signature out                                           |
+| `created_at`                              | ISO timestamp                 |                                                                                             |
+| `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                      |
+| `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                             |
 
 `GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
 return the account without `aliases`.
@@ -82,14 +82,14 @@ value stored before the sanitizer tightened is still safe.
 text. The front (`utils/accountErrors.js`) maps the code, never the text, to copy and actions; the raw text is
 shown under "Details". An error with a missing or unknown code reads as `connection`.
 
-| Code | Meaning | Front action |
-|---|---|---|
-| `ms_imap_disabled_personal` | Microsoft accepted the sign-in but IMAP is off for an Outlook.com, Hotmail, Live or MSN mailbox | open Outlook, retry |
-| `ms_imap_disabled_work` | same for a work or school mailbox, the IT admin must turn it on | retry |
-| `oauth_reauth` | the OAuth sign-in no longer works (refresh token expired or revoked, password changed) | sign in again |
-| `oauth_app_config` | the provider rejected the app itself (unknown client, bad or expired secret, disabled app) | retry, admin fixes the app |
-| `auth_failed` | the server rejected a password account's login | edit the account, retry |
-| `connection` | anything else | retry |
+| Code                        | Meaning                                                                                         | Front action               |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------- |
+| `ms_imap_disabled_personal` | Microsoft accepted the sign-in but IMAP is off for an Outlook.com, Hotmail, Live or MSN mailbox | open Outlook, retry        |
+| `ms_imap_disabled_work`     | same for a work or school mailbox, the IT admin must turn it on                                 | retry                      |
+| `oauth_reauth`              | the OAuth sign-in no longer works (refresh token expired or revoked, password changed)          | sign in again              |
+| `oauth_app_config`          | the provider rejected the app itself (unknown client, bad or expired secret, disabled app)      | retry, admin fixes the app |
+| `auth_failed`               | the server rejected a password account's login                                                  | edit the account, retry    |
+| `connection`                | anything else                                                                                   | retry                      |
 
 How the code is chosen (`classifyAccountError(account, detail, { authFailure })`), first match wins:
 
@@ -183,22 +183,22 @@ Source: `backend/src/routes/accounts.js` l. 74-151.
 
 `POST /api/accounts`. Session. Body JSON:
 
-| Field | Type | Required | Default / limits |
-|---|---|---|---|
-| `name` | string | yes | non-empty, no control chars |
-| `email_address` | string | yes | no control chars |
-| `sender_name` | string or null | no | null |
-| `color` | string | no | `#6366f1` |
-| `icon` | string or null | no | null, see Icon |
-| `protocol` | string | no | `imap` |
-| `imap_host`, `smtp_host` | string | no | validated when present |
-| `imap_port`, `smtp_port` | integer | no | 993, 587 |
-| `imap_skip_tls_verify` | boolean | no | false |
-| `smtp_tls` | string | no | `STARTTLS` |
-| `auth_user`, `auth_pass` | string | no | password stored encrypted |
-| `smtp_auth_user`, `smtp_auth_pass` | string or null | no | null; empty string becomes null |
-| `signature` | string or null | no | sanitized, see below |
-| `signature_enabled` | boolean | no | true; a non-boolean is refused |
+| Field                              | Type           | Required | Default / limits                |
+| ---------------------------------- | -------------- | -------- | ------------------------------- |
+| `name`                             | string         | yes      | non-empty, no control chars     |
+| `email_address`                    | string         | yes      | no control chars                |
+| `sender_name`                      | string or null | no       | null                            |
+| `color`                            | string         | no       | `#6366f1`                       |
+| `icon`                             | string or null | no       | null, see Icon                  |
+| `protocol`                         | string         | no       | `imap`                          |
+| `imap_host`, `smtp_host`           | string         | no       | validated when present          |
+| `imap_port`, `smtp_port`           | integer        | no       | 993, 587                        |
+| `imap_skip_tls_verify`             | boolean        | no       | false                           |
+| `smtp_tls`                         | string         | no       | `STARTTLS`                      |
+| `auth_user`, `auth_pass`           | string         | no       | password stored encrypted       |
+| `smtp_auth_user`, `smtp_auth_pass` | string or null | no       | null; empty string becomes null |
+| `signature`                        | string or null | no       | sanitized, see below            |
+| `signature_enabled`                | boolean        | no       | true; a non-boolean is refused  |
 
 OAuth fields (`oauth_provider`, tokens, client) are ignored in this body: Microsoft and Google accounts are
 created only by the sign-in flows (V1.1), so a crafted request makes a plain password account.
@@ -429,22 +429,10 @@ Source: `backend/src/routes/accounts.js` l. 530-550.
 
 Source: `backend/src/routes/accounts.js` l. 552-560.
 
-## accounts.listFolders
+## Folders of an account
 
-`GET /api/accounts/:id/folders`. Session. `200` array of folder rows ordered by `path`, all columns of the
-folder table plus the computed count fields. The folder list is shared with the mail specs; only the
-count fields that the sidebar reads are pinned in the contract, other columns pass through.
-
-Per row: `cached_total_count` and `cached_unread_count` are the counts of messages the engine has stored
-(the old `total_count` and `unread_count` columns); `total_count` and `unread_count` are the counts the
-server reported by STATUS, or null when never known; `counts_known` is true when both server counts and
-their timestamp exist; `counts_stale` is true when they are unknown, the last STATUS errored, or older than
-the allowed age (shorter for INBOX, longer for other folders as the number of selectable folders of the
-account grows, since a rotation takes longer). `no_select` marks a folder that cannot be opened.
-
-`404 Account not found`.
-
-Source: `backend/src/routes/accounts.js` l. 562-573; `services/folderStatus.js` l. 204-213.
+`GET /api/accounts/:id/folders` is specified in `specs/api/mail-read.md#maillistfolders` (route id
+`mail.listFolders`) and is not part of the accounts contract.
 
 ## accounts.reindex
 

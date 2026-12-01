@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   AiStatusOff,
   ApiTokensDisabled,
-  CategoryCounts,
   CategorySources,
   ContactGroupsEmpty,
   IntegrationsStatusOff,
@@ -64,8 +63,6 @@ describe('v1-1-empty contract', () => {
     expect(V11EmptyList.parse([])).toEqual([]);
     expect(V11EmptyList.safeParse([{}]).success).toBe(false);
     expect(CategorySources.parse({ sources: [], builtinSets: [] })).toBeTruthy();
-    expect(CategoryCounts.parse({ counts: {}, totals: {} })).toBeTruthy();
-    expect(CategoryCounts.parse({ counts: {} })).toBeTruthy();
     expect(SieveUnsupported.parse({ supported: false, reason: 'unreachable' })).toBeTruthy();
     expect(SieveUnsupported.safeParse({ supported: true, reason: 'x' }).success).toBe(false);
     expect(PgpKeys.parse({ keys: [] })).toBeTruthy();
@@ -92,14 +89,22 @@ describe('v1-1-empty contract', () => {
 
   it('accepts the disabled states', () => {
     expect(
-      ApiTokensDisabled.parse({ enabled: false, reauth: 'password', expiryChoices: [], maxTokens: 20, tokens: [] }),
+      ApiTokensDisabled.parse({
+        enabled: false,
+        reauth: 'password',
+        expiryChoices: [],
+        maxTokens: 20,
+        tokens: [],
+      }),
     ).toBeTruthy();
-    expect(AiStatusOff.parse({
-      enabled: false,
-      provider: null,
-      features: { compose: false, summarize: false },
-      reconnectRequired: false,
-    })).toBeTruthy();
+    expect(
+      AiStatusOff.parse({
+        enabled: false,
+        provider: null,
+        features: { compose: false, summarize: false },
+        reconnectRequired: false,
+      }),
+    ).toBeTruthy();
     const off = {
       microsoft: {
         configured: false,
@@ -114,11 +119,15 @@ describe('v1-1-empty contract', () => {
       google: { configured: false, signIn: false, envRedirectUri: false },
     };
     expect(IntegrationsStatusOff.parse(off)).toBeTruthy();
-    expect(IntegrationsStatusOff.safeParse({ ...off, google: { ...off.google, signIn: true } }).success).toBe(false);
+    expect(IntegrationsStatusOff.safeParse({ ...off, google: { ...off.google, signIn: true } }).success).toBe(
+      false,
+    );
   });
 
   it('accepts the refusal of a write', () => {
-    expect(V11NotAvailable.parse({ error: 'Not available in this version', code: 'not_available' })).toBeTruthy();
+    expect(
+      V11NotAvailable.parse({ error: 'Not available in this version', code: 'not_available' }),
+    ).toBeTruthy();
     expect(V11NotAvailable.safeParse({ error: 'x' }).success).toBe(false);
   });
 });

@@ -6,8 +6,8 @@ import {
   SignatureAssignment,
   SignatureImage,
   SignatureImageQuotaError,
-  UpdateSignatureBody,
   signaturesRoutes,
+  UpdateSignatureBody,
 } from './signatures.ts';
 
 const specFile = readFileSync(new URL('../../../../specs/api/signatures.md', import.meta.url), 'utf8');
@@ -55,7 +55,9 @@ describe('signatures contract', () => {
   });
 
   it('validates the assignment body and answer', () => {
-    expect(AssignSignatureBody.parse({ accountId: ACCOUNT_ID, aliasId: null, signatureId: SIG_ID })).toBeTruthy();
+    expect(
+      AssignSignatureBody.parse({ accountId: ACCOUNT_ID, aliasId: null, signatureId: SIG_ID }),
+    ).toBeTruthy();
     expect(AssignSignatureBody.parse({ accountId: ACCOUNT_ID, signatureId: null })).toBeTruthy();
     expect(AssignSignatureBody.safeParse({ signatureId: SIG_ID }).success).toBe(false);
     expect(

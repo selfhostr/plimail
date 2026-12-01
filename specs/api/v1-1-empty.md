@@ -51,6 +51,14 @@ Sieve (needs `supported`). Settings tabs for rules, block list, categories, API 
 vacation, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
 server cannot hide them; they open on their empty or error state as described below.
 
+## Category routes owned elsewhere
+
+`GET /api/mail/category-counts` is `mail.categoryCounts` in `specs/api/mail-read.md` and `PATCH
+/api/mail/messages/:id/category` is in `specs/api/mail-actions.md`. They are called only when categorization
+is on (preference `categorizationEnabled` or account flag `categorization_enabled`). The empty form the
+front needs from the first is `{ "counts": {}, "totals": {} }` (`setCategoryCounts(d.counts || {}, d.totals
+|| {})`); the second may be refused with `404 not_available` (the optimistic change is rolled back and logged).
+
 ## Other calls found, not in this file
 
 `/api/health`, `/api/update` and `/api/version` (`BackupSettings.jsx` l. 59, `Sidebar.jsx` l. 563,
@@ -226,26 +234,6 @@ Source: `backend/src/routes/categories.js` l. 206.
 Front: Only offered when the AI status is enabled (`MessagePane.jsx` l. 1918), which it never is in V1: never called.
 
 Source: `backend/src/routes/categories.js` l. 235.
-
-## categories.counts
-
-`GET /api/mail/category-counts`. Session.
-
-**V1.1-empty.** `200` `{ "counts": {}, "totals": {} }`.
-
-Front: Inbox tab badges (`MessageList.jsx` l. 329, 2538; `MessagePane.jsx` l. 1187). Only called when categorization is active: the user preference `categorizationEnabled` or the account flag `categorization_enabled`, both false by default. The answer feeds `setCategoryCounts(d.counts || {}, d.totals || {})`, so both objects must exist. Query: optional `accountId`. The route belongs to the mail router; only its empty form is pinned here.
-
-Source: `backend/src/routes/mail.js` l. 2530-2570.
-
-## categories.setMessageCategory
-
-`PATCH /api/mail/messages/:id/category`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body `{ category }`. Message list and pane (`MessageList.jsx` l. 2529, `MessagePane.jsx` l. 1184): the optimistic change is rolled back and `console.error` logs it. Belongs to the mail router; only its refusal is pinned here.
-
-Source: `backend/src/routes/mail.js` l. 2572.
 
 ## sieve.status
 

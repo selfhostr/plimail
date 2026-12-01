@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import {
+  classifyAccountError,
+  classifyTokenRefreshError,
+  extractImapError,
+  failureClass,
+  isAuthFailure,
+  isConnectionRefusal,
+  isServerLimitFailure,
+} from './errors.ts';
+
+describe('extractImapError', () => {
+  it('prefers the TEXT attribute of the response, prefixed with the response code', () => {
+    const err = Object.assign(new Error('Command failed'), {
+      serverResponseCode: 'LIMIT',
+      response: {
+        attributes: [
+          { type: 'ATOM', value: 'x' },
+          { type: 'TEXT', value: 'Too many connections' },
+        ],
+      },
+    });
+    expect(extractImapError(err)).toBe('[LIMIT] Too many connections');
+  });
+
+  it('falls back to responseText, then serverResponse, then message', () => {
+    expect(extractImapError(Object.assign(new Error('Command failed'), { responseText: 'Try again' }))).toBe(
+      'Try again',
+    );
+    expect(extractImapError(Object.assign(new Error('Command failed'), { serverResponse: 'NO nope' }))).toBe(
+      'NO nope',
+    );
+    expect(extractImapError(new Error('Socket timeout'))).toBe('Socket timeout');
+  });
+
+  it('keeps a string response of an authentication failure', () => {
+    const err = Object.assign(new Error('Command failed'), {
+      authenticationFailed: true,
+      serverResponseCode: 'AUTHENTICATIONFAILED',
+      response: 'NO [AUTHENTICATIONFAILED] Invalid credentials',
+    });
+    expect(extractImapError(err)).toBe(
+      '[AUTHENTICATIONFAILED] NO [AUTHENTICATIONFAILED] Invalid credentials',
+    );
+  });
+
+  it('unwraps AggregateError', () => {
+    const agg = new AggregateError([
+      new Error('connect ECONNREFUSED ::1'),
+      new Error('connect ETIMEDOUT 1.2.3.4'),
+    ]);
+    expect(extractImapError(agg)).toBe('connect ECONNREFUSED ::1; connect ETIMEDOUT 1.2.3.4');
+    expect(extractImapError(Object.assign(new AggregateError([]), { code: 'ECONNREFUSED' }))).toBe(
+      'ECONNREFUSED',
+    );
+  });
+});
+
+describe('classifiers', () => {
+  it.each([
+    '[LIMIT] slow down',
+    'Connection not available',
+    'Too many simultaneous connections',
+    'Maximum number of connections from user+IP exceeded',
+    'rate limit',
+    'Service temporarily unavailable',
+    'please try again later',
+    'Account is over quota',
+    'THROTTLED',
+    'IMAP connect timeout after 30s',
+  ])('refusal: %s', (text) => expect(isConnectionRefusal(text)).toBe(true));
+
+  it('a mid-operation socket timeout is not a refusal', () => {
+    expect(isConnectionRefusal('Socket timeout')).toBe(false);
+    expect(failureClass('Socket timeout')).toBe('other');
+  });
+
+  it.each([
+    '[AUTHENTICATIONFAILED] Authentication failed.',
+    'Invalid credentials',
+    'invalid login or password',
+    'LOGIN failed.',
+    'Password incorrect',
+    '[AUTHORIZATIONFAILED] no',
+  ])('auth: %s', (text) => {
+    expect(isAuthFailure(text)).toBe(true);
+    expect(failureClass(text)).toBe('auth');
+  });
+
+  it('auth stays narrow', () => {
+    expect(isAuthFailure('Mailbox does not exist')).toBe(false);
+    expect(isAuthFailure('[UNAVAILABLE] Server busy')).toBe(false);
+  });
+
+  it('server-limit covers auth, [UNAVAILABLE] and bandwidth but not a dropped connection', () => {
+    expect(isServerLimitFailure('[UNAVAILABLE] busy')).toBe(true);
+    expect(isServerLimitFailure('Bandwidth exceeded')).toBe(true);
+    expect(isServerLimitFailure('Invalid credentials')).toBe(true);
+    expect(isServerLimitFailure('Connection closed')).toBe(false);
+  });
+});
+
+describe('classifyAccountError', () => {
+  it('password account', () => {
+    expect(classifyAccountError('Invalid credentials').code).toBe('auth_failed');
+    expect(classifyAccountError('Too many connections').code).toBe('connection');
+  });
+
+  it('Microsoft with IMAP turned off, personal or work', () => {
+    const text = 'User is authenticated but not connected.';
+    expect(classifyAccountError(text, { oauthProvider: 'microsoft', email: 'a@outlook.fr' }).code).toBe(
+      'ms_imap_disabled_personal',
+    );
+    expect(classifyAccountError(text, { oauthProvider: 'microsoft', oauthTenant: 'consumers' }).code).toBe(
+      'ms_imap_disabled_personal',
+    );
+    expect(classifyAccountError(text, { oauthProvider: 'microsoft', email: 'a@corp.ch' }).code).toBe(
+      'ms_imap_disabled_work',
+    );
+  });
+
+  it('OAuth auth failure: remembered terminal refresh, fresh token, else reauth', () => {
+    const text = 'AUTHENTICATE failed.';
+    expect(classifyAccountError(text, { oauthProvider: 'google' }).code).toBe('oauth_reauth');
+    expect(classifyAccountError(text, { oauthProvider: 'google', freshToken: true }).code).toBe('connection');
+    const terminal = { code: 'oauth_app_config' as const, text: 'AADSTS700016' };
+    expect(classifyAccountError(text, { oauthProvider: 'microsoft', terminalRefresh: terminal })).toEqual(
+      terminal,
+    );
+  });
+
+  it('token refresh failures', () => {
+    expect(classifyTokenRefreshError('AADSTS70008: The refresh token has expired')).toBe('oauth_reauth');
+    expect(classifyTokenRefreshError('AADSTS700016: Application not found')).toBe('oauth_app_config');
+    expect(classifyTokenRefreshError('invalid_grant')).toBe('oauth_reauth');
+    expect(classifyTokenRefreshError('unauthorized_client')).toBe('oauth_app_config');
+    expect(classifyTokenRefreshError('503 Service Unavailable')).toBeNull();
+  });
+});

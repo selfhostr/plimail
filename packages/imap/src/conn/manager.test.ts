@@ -1,0 +1,365 @@
+import type { ImapFlow } from 'imapflow';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WithClient } from '../status/index.ts';
+import { asFake, type ConnectBehaviour, fakeFactory, serverError } from './fakeImap.ts';
+import { ConnectionManager, type ConnectionManagerOptions, parseMaxPersistentPerHost } from './manager.ts';
+import type { ConnEvent, ImapCredentials, TickHandler } from './types.ts';
+
+const MIN = 60_000;
+
+function creds(over: Partial<ImapCredentials> = {}): ImapCredentials {
+  return { host: 'imap.example.org', port: 993, secure: true, user: 'u', pass: 'p', ...over };
+}
+
+function setup(
+  opts: {
+    plan?: ConnectBehaviour[];
+    accounts?: Record<string, ImapCredentials | null>;
+    tick?: TickHandler;
+  } & Partial<ConnectionManagerOptions> = {},
+) {
+  const f = fakeFactory(opts.plan ?? []);
+  const accounts: Record<string, ImapCredentials | null> = opts.accounts ?? { a1: creds() };
+  const events: ConnEvent[] = [];
+  const ticks: Array<{ accountId: string; reason: string; mode: string; client: ImapFlow }> = [];
+  const tick: TickHandler =
+    opts.tick ??
+    (async (ctx) => {
+      ticks.push(ctx);
+    });
+  const m = new ConnectionManager({
+    credentials: async (id) => accounts[id] ?? null,
+    createClient: f.factory,
+    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    tick,
+    ...(opts.maxPersistentPerHost !== undefined ? { maxPersistentPerHost: opts.maxPersistentPerHost } : {}),
+  });
+  m.on((e) => events.push(e));
+  const ofType = <K extends ConnEvent['type']>(type: K) =>
+    events.filter((e): e is Extract<ConnEvent, { type: K }> => e.type === type);
+  return { m, created: f.created, plan: f.plan, accounts, events, ofType, ticks };
+}
+
+const persistent = (created: ReturnType<typeof setup>['created']) =>
+  created.filter((c) => c.options.disableAutoIdle === false);
+
+describe('ConnectionManager', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 0 });
+    // tick jitter = half the window: 15 s for the 60 s default, 7.5 s for 15 s
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('hands out withClient as the WithClient the sync and action layers take', async () => {
+    const { m } = setup();
+    await m.start('a1');
+    const w: WithClient = m.withClient;
+    await expect(w('a1', async (c) => asFake(c).options.disableAutoIdle)).resolves.toBe(true);
+    await m.shutdown();
+  });
+
+  it('start: one persistent IDLE connection on INBOX, an initial tick, account_connected', async () => {
+    const { m, created, ticks, ofType } = setup();
+    await expect(m.start('a1')).resolves.toBe(true);
+    const [c] = persistent(created);
+    expect(c?.options.autoIdleDelay).toBe(3_000);
+    expect(c?.mailbox).toEqual({ path: 'INBOX' });
+    expect(ticks).toMatchObject([{ accountId: 'a1', reason: 'initial', mode: 'persistent' }]);
+    expect(ofType('account_connected')).toHaveLength(1);
+    expect(m.health('a1')).toMatchObject({
+      mode: 'persistent',
+      connected: true,
+      idling: true,
+      idleExpected: true,
+    });
+    await m.shutdown();
+  });
+
+  it('start is idempotent on a live account', async () => {
+    const { m, created } = setup();
+    await m.start('a1');
+    await m.start('a1');
+    expect(persistent(created)).toHaveLength(1);
+    expect(persistent(created)[0]?.closed).toBe(false);
+    await m.shutdown();
+  });
+
+  it('a tick runs on the interval after a jitter, and on new mail pushed through IDLE', async () => {
+    const { m, created, ticks, ofType } = setup();
+    await m.start('a1');
+    await vi.advanceTimersByTimeAsync(30_000 + 60_000);
+    expect(ticks.filter((t) => t.reason === 'interval').length).toBeGreaterThanOrEqual(1);
+    const c = persistent(created)[0];
+    c?.emit('exists', { path: 'INBOX', count: 3, prevCount: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ofType('exists_hint')).toEqual([{ type: 'exists_hint', accountId: 'a1', delta: 2 }]);
+    expect(ticks.at(-1)?.reason).toBe('new_mail');
+    await m.shutdown();
+  });
+
+  it('mail that arrives during a tick runs exactly one more tick afterwards', async () => {
+    let release!: () => void;
+    const reasons: string[] = [];
+    const { m, created } = setup({
+      tick: async ({ reason }) => {
+        reasons.push(reason);
+        if (reason === 'manual') await new Promise<void>((r) => (release = r));
+      },
+    });
+    await m.start('a1');
+    const sync = m.syncNow('a1');
+    await vi.advanceTimersByTimeAsync(0);
+    const c = persistent(created)[0];
+    c?.emit('exists', { path: 'INBOX', count: 2, prevCount: 1 });
+    c?.emit('exists', { path: 'INBOX', count: 3, prevCount: 2 });
+    release();
+    await sync;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reasons).toEqual(['initial', 'manual', 'new_mail']);
+    await m.shutdown();
+  });
+
+  it('debounces flag and expunge pushes', async () => {
+    const { m, created, ofType } = setup();
+    await m.start('a1');
+    const c = persistent(created)[0];
+    for (let i = 0; i < 5; i++) c?.emit('flags', {});
+    c?.emit('expunge', {});
+    await vi.advanceTimersByTimeAsync(499);
+    expect(ofType('flags_changed')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ofType('flags_changed')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ofType('expunged')).toHaveLength(1);
+    await m.shutdown();
+  });
+
+  it('a tick that hangs is cut at 55 s, its connection force-closed without LOGOUT, then reconnected', async () => {
+    let hang = false;
+    const { m, created, ofType } = setup({
+      tick: async ({ client }) => {
+        if (hang) await asFake(client).hang();
+      },
+    });
+    await m.start('a1');
+    hang = true;
+    const sync = m.syncNow('a1');
+    await vi.advanceTimersByTimeAsync(55_000);
+    await sync;
+    const first = persistent(created)[0];
+    expect(first?.closed).toBe(true);
+    expect(first?.logoutCalls).toBe(0);
+    expect(ofType('warning').map((w) => w.message)).toContain('Sync wall-clock timeout (55s)');
+    expect(m.health('a1').connected).toBe(false);
+    hang = false;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(persistent(created)).toHaveLength(2);
+    expect(m.health('a1').connected).toBe(true);
+    await m.shutdown();
+  });
+
+  it('a connection closed by the server is reconnected by the health check', async () => {
+    const { m, created, ofType } = setup();
+    await m.start('a1');
+    persistent(created)[0]?.drop();
+    expect(ofType('disconnected')).toHaveLength(1);
+    expect(m.health('a1').connected).toBe(false);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(m.health('a1')).toMatchObject({ connected: true, idling: true });
+    await m.shutdown();
+  });
+
+  it('a refused connect arms the 30 s ladder, and is shown only from the second refusal', async () => {
+    const refusal = serverError('Too many simultaneous connections', 'UNAVAILABLE');
+    const { m, created, ofType } = setup({ plan: [refusal, refusal, refusal] });
+    await expect(m.start('a1')).resolves.toBe(false);
+    expect(ofType('account_error')).toHaveLength(0);
+    expect(m.health('a1').cooldownUntil).toBe(new Date(30_000).toISOString());
+    // the ladder outlasts nothing here: the first health check at 90 s is past it
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(created).toHaveLength(2);
+    expect(ofType('account_error')).toMatchObject([{ code: 'connection' }]);
+    // second refusal: 60 s, armed until 150 s; the check at 180 s retries
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(created).toHaveLength(3);
+    // the fourth connect is accepted; the error is cleared with account_connected
+    await vi.advanceTimersByTimeAsync(4 * MIN);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(m.health('a1')).toMatchObject({ connected: true, lastError: null, cooldownUntil: null });
+    expect(ofType('account_connected').length).toBeGreaterThanOrEqual(1);
+    await m.shutdown();
+  });
+
+  it('the health check skips an account while its ladder is armed', async () => {
+    const auth = serverError('Authentication failed.', 'AUTHENTICATIONFAILED');
+    const { m, created, ofType } = setup({ plan: [auth] });
+    await m.start('a1');
+    expect(ofType('account_error')).toMatchObject([{ code: 'auth_failed' }]);
+    expect(m.health('a1').cooldownUntil).toBe(new Date(5 * MIN).toISOString());
+    await vi.advanceTimersByTimeAsync(3 * 90_000);
+    expect(created).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(created).toHaveLength(2);
+    expect(m.health('a1').connected).toBe(true);
+    await m.shutdown();
+  });
+
+  it('asserts the IDLE invariant: warns once after three checks find an IDLE-capable account not idling', async () => {
+    const { m, created, ofType } = setup();
+    await m.start('a1');
+    const c = persistent(created)[0];
+    if (c) c.idling = false;
+    await vi.advanceTimersByTimeAsync(2 * 90_000);
+    expect(ofType('warning').filter((w) => w.kind === 'idle_not_running')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(2 * 90_000);
+    expect(ofType('warning').filter((w) => w.kind === 'idle_not_running')).toHaveLength(1);
+    expect(m.health('a1')).toMatchObject({ idleExpected: true, idling: false, idleMissStreak: 4 });
+    if (c) c.idling = true;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(m.health('a1').idleMissStreak).toBe(0);
+    await m.shutdown();
+  });
+
+  it('a server without IDLE is not expected to idle', async () => {
+    const { m, created } = setup();
+    await m.start('a1');
+    persistent(created)[0]?.capabilities.delete('IDLE');
+    expect(m.health('a1').idleExpected).toBe(false);
+    await m.shutdown();
+  });
+
+  it('past IMAP_MAX_PERSISTENT_PER_HOST the newest accounts poll: open, sync, close', async () => {
+    const { m, created, ticks, ofType } = setup({
+      maxPersistentPerHost: 1,
+      accounts: {
+        old: creds({ createdAt: '2020-01-01' }),
+        new: creds({ createdAt: '2024-01-01' }),
+        other: creds({ host: 'imap.other.org' }),
+      },
+    });
+    await m.start('new');
+    await m.start('old');
+    await m.start('other');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.health('old').mode).toBe('persistent');
+    expect(m.health('new').mode).toBe('poll-only');
+    expect(m.health('other').mode).toBe('persistent');
+    // 'new' was persistent until 'old' arrived, then switched
+    const polls = ticks.filter((t) => t.accountId === 'new' && t.mode === 'poll-only');
+    expect(polls.length).toBeGreaterThanOrEqual(1);
+    const pollClient = asFake(polls[0]?.client as ImapFlow);
+    expect(pollClient.options.disableAutoIdle).toBe(true);
+    expect(pollClient.closed).toBe(true);
+    expect(ofType('account_connected').filter((e) => e.accountId === 'new').length).toBeGreaterThanOrEqual(1);
+    expect(persistent(created).filter((c) => !c.closed)).toHaveLength(2);
+    // stopping the persistent one promotes the poller
+    await m.stop('old');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.health('new').mode).toBe('persistent');
+    expect(m.health('old').mode).toBe('stopped');
+    await m.shutdown();
+  });
+
+  it('poll ticks of one host share the background budget of 2', async () => {
+    const gates: Array<() => void> = [];
+    let inFlight = 0;
+    let peak = 0;
+    const ids = ['p0', 'p1', 'p2', 'p3', 'p4'];
+    const { m } = setup({
+      maxPersistentPerHost: 1,
+      accounts: Object.fromEntries(ids.map((id, i) => [id, creds({ createdAt: new Date(i * 1000) })])),
+      tick: async ({ mode }) => {
+        if (mode !== 'poll-only') return;
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await new Promise<void>((r) => gates.push(r));
+        inFlight--;
+      },
+    });
+    for (const id of ids) await m.start(id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(peak).toBe(2);
+    while (gates.length) {
+      gates.shift()?.();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(peak).toBe(2);
+    await m.shutdown();
+  });
+
+  it('a throttled tick skips the next four interval ticks', async () => {
+    let throttle = false;
+    const reasons: string[] = [];
+    const { m } = setup({
+      accounts: { a1: creds({ syncIntervalMs: 15_000 }) },
+      tick: async ({ reason }) => {
+        reasons.push(reason);
+        if (throttle) throw serverError('Request is throttled. Suggested Backoff Time: 1000 milliseconds');
+      },
+    });
+    await m.start('a1');
+    throttle = true;
+    await m.syncNow('a1').catch(() => {});
+    throttle = false;
+    reasons.length = 0;
+    // interval ticks at 7.5 s, 22.5 s, ...: four skipped, the fifth (67.5 s) reconnects and syncs
+    await vi.advanceTimersByTimeAsync(75_000);
+    expect(reasons.filter((r) => r === 'interval').length).toBe(1);
+    await m.shutdown();
+  });
+
+  it('withFreshLogin always closes its client, never by LOGOUT, and never idles', async () => {
+    const { m, created } = setup();
+    await m.start('a1');
+    await expect(m.withFreshLogin('a1', async () => Promise.reject(new Error('boom')))).rejects.toThrow(
+      'boom',
+    );
+    const fresh = created.at(-1);
+    expect(fresh?.options.disableAutoIdle).toBe(true);
+    expect(fresh?.closed).toBe(true);
+    expect(fresh?.logoutCalls).toBe(0);
+    await m.shutdown();
+  });
+
+  it('a background fresh login fails fast while the provider refuses', async () => {
+    const refusal = serverError('[LIMIT] too many logins');
+    const { m, created } = setup({ plan: ['ok', refusal] });
+    await m.start('a1');
+    await expect(m.withFreshLogin('a1', async () => 1, { background: true })).rejects.toBe(refusal);
+    const before = created.length;
+    await expect(m.withFreshLogin('a1', async () => 1, { background: true })).rejects.toMatchObject({
+      providerRefusing: true,
+    });
+    expect(created).toHaveLength(before);
+    await m.shutdown();
+  });
+
+  it('a disabled account is stopped', async () => {
+    const { m, accounts, created } = setup();
+    await m.start('a1');
+    accounts.a1 = null;
+    await m.syncNow('a1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.health('a1').mode).toBe('stopped');
+    expect(created.every((c) => c.closed)).toBe(true);
+  });
+
+  it('refuses timings that would cancel IDLE forever', () => {
+    expect(
+      () => new ConnectionManager({ credentials: async () => null, timings: { autoIdleDelayMs: 15_000 } }),
+    ).toThrow(/IDLE never starts/);
+  });
+});
+
+describe('parseMaxPersistentPerHost', () => {
+  it('is unlimited unless a positive number', () => {
+    for (const raw of [undefined, '', ' ', '0', '-3', 'abc']) {
+      expect(parseMaxPersistentPerHost(raw)).toBe(Number.POSITIVE_INFINITY);
+    }
+    expect(parseMaxPersistentPerHost('2')).toBe(2);
+  });
+});

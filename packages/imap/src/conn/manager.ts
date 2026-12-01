@@ -1,0 +1,731 @@
+// Owns every IMAP connection of the process (SPEC.md sections 1-4): one persistent IDLE connection
+// per account (or a poll-only timer past the per-host budget), a bounded command pool, the ticks
+// that run the sync layer, the backoff ladders and the health checks.
+import type { Logger } from '@plimail/core';
+import { type ExistsEvent, ImapFlow } from 'imapflow';
+import { AccountErrors } from './accountErrors.ts';
+import { Cooldowns } from './backoff.ts';
+import { Connector, forceClose, type Lookup } from './connect.ts';
+import { defaultTimings, type Timings } from './constants.ts';
+import { extractImapError, failureClass, isThrottled, ProviderRefusingError } from './errors.ts';
+import { AccountPool, type LeaseOptions, withTimeout } from './pool.ts';
+import { effectivePoolSize, type ProviderProfile, providerProfile } from './profiles.ts';
+import { KeyedSemaphore } from './semaphore.ts';
+import type {
+  ClientFactory,
+  ConnEvent,
+  ConnHealth,
+  CredentialsProvider,
+  HostPolicy,
+  ImapCredentials,
+  TickHandler,
+  TickReason,
+} from './types.ts';
+
+export type ConnectionManagerOptions = {
+  credentials: CredentialsProvider;
+  /** The sync layer. Without it the manager still connects, idles and checks health. */
+  tick?: TickHandler;
+  createClient?: ClientFactory;
+  policy?: HostPolicy;
+  /** IMAP_MAX_PERSISTENT_PER_HOST, see parseMaxPersistentPerHost. Unlimited by default. */
+  maxPersistentPerHost?: number;
+  timings?: Partial<Timings>;
+  logger?: Logger;
+  lookup?: Lookup;
+};
+
+type Mode = 'persistent' | 'poll-only';
+type Timer = ReturnType<typeof setTimeout>;
+
+type Account = {
+  id: string;
+  creds: ImapCredentials;
+  profile: ProviderProfile;
+  host: string;
+  mode: Mode | null;
+  /** Bumped by every disconnect; work started under an older value drops its result. */
+  generation: number;
+  client: ImapFlow | null;
+  connecting: boolean;
+  syncing: boolean;
+  pendingNewMail: boolean;
+  throttleSkips: number;
+  connectedAt: number | null;
+  lastSyncOkAt: number | null;
+  staleWarned: boolean;
+  idleMissStreak: number;
+  tickTimer: Timer | null;
+  flagsTimer: Timer | null;
+  expungeTimer: Timer | null;
+  pool: AccountPool;
+};
+
+/** Non-positive, empty or non-numeric means unlimited (the default). */
+export function parseMaxPersistentPerHost(raw: string | undefined): number {
+  const n = Number(raw);
+  return raw && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.floor(n) : Number.POSITIVE_INFINITY;
+}
+
+/** The user's `syncInterval` preference in seconds: 15..120, else the 60 s default. */
+export function parseSyncIntervalSeconds(seconds: unknown): number {
+  const n = Number(seconds);
+  return Number.isFinite(n) && n >= 15 && n <= 120 ? n * 1000 : defaultTimings.defaultSyncIntervalMs;
+}
+
+const unref = <T extends Timer | ReturnType<typeof setInterval>>(t: T): T => {
+  (t as { unref?: () => void }).unref?.();
+  return t;
+};
+
+export class ConnectionManager {
+  private readonly t: Timings;
+  private readonly accounts = new Map<string, Account>();
+  private readonly listeners = new Set<(e: ConnEvent) => void>();
+  private readonly connector: Connector;
+  private readonly cooldowns: Cooldowns;
+  private readonly errors: AccountErrors;
+  private readonly background: KeyedSemaphore;
+  private readonly credentials: CredentialsProvider;
+  private readonly tick: TickHandler | undefined;
+  private readonly maxPersistent: number;
+  private readonly log: Logger | undefined;
+  private healthTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(opts: ConnectionManagerOptions) {
+    this.t = { ...defaultTimings, ...opts.timings };
+    if (this.t.autoIdleDelayMs >= this.t.minSyncIntervalMs) {
+      throw new Error('autoIdleDelayMs must be below minSyncIntervalMs, or IDLE never starts');
+    }
+    this.credentials = opts.credentials;
+    this.tick = opts.tick;
+    this.maxPersistent = opts.maxPersistentPerHost ?? Number.POSITIVE_INFINITY;
+    this.log = opts.logger;
+    this.cooldowns = new Cooldowns(this.t);
+    this.errors = new AccountErrors(this.t.accountErrorMinStreak);
+    this.background = new KeyedSemaphore(this.t.backgroundConnMaxPerHost);
+    this.connector = new Connector({
+      factory: opts.createClient ?? ((o) => new ImapFlow(o)),
+      timings: this.t,
+      ...(opts.policy ? { policy: opts.policy } : {}),
+      ...(opts.lookup ? { lookup: opts.lookup } : {}),
+      ...(opts.logger ? { logger: opts.logger } : {}),
+    });
+  }
+
+  /** Subscribes to connection events; returns the unsubscribe function. */
+  on(listener: (e: ConnEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /**
+   * Connects the account: a persistent IDLE connection, or poll-only past the per-host budget.
+   * Resolves false when the connect failed (the health check retries) or the account is disabled.
+   */
+  async start(accountId: string): Promise<boolean> {
+    this.ensureHealthTimer();
+    const creds = await this.credentials(accountId);
+    if (!creds) {
+      await this.stop(accountId);
+      return false;
+    }
+    let a = this.accounts.get(accountId);
+    if (a?.connecting) return false;
+    if (a) this.setCreds(a, creds);
+    else {
+      a = this.newAccount(accountId, creds);
+      this.accounts.set(accountId, a);
+    }
+    let result = true;
+    for (const [other, mode] of this.plan(a.host)) {
+      // idempotent: a live account in the right mode is left alone
+      if (other === a) result = a.mode === mode && this.live(a) ? true : await this.enter(a, mode);
+      else if (other.mode !== mode) void this.enter(other, mode);
+    }
+    return result;
+  }
+
+  /** Connects several accounts with the provider's stagger, so a restart does not storm a host. */
+  async startAll(accountIds: string[]): Promise<void> {
+    let delay = 0;
+    const runs: Promise<unknown>[] = [];
+    for (const id of accountIds) {
+      const a = this.accounts.get(id);
+      if (a && (a.client || a.connecting)) continue;
+      const creds = await this.credentials(id);
+      if (!creds) continue;
+      const base = providerProfile(creds.host, creds.oauthProvider).connectStaggerMs ?? 200;
+      runs.push(
+        new Promise((resolve) => setTimeout(resolve, delay)).then(() => this.start(id).catch(() => false)),
+      );
+      delay += Math.round(base * Math.min(1 + accountIds.length / 25, 2));
+    }
+    await Promise.all(runs);
+  }
+
+  async stop(accountId: string): Promise<void> {
+    const a = this.accounts.get(accountId);
+    if (!a) return;
+    this.disconnect(a, 'stopped');
+    this.accounts.delete(accountId);
+    // a poll-only account of the same host may now hold a persistent connection
+    for (const [other, mode] of this.plan(a.host)) if (other.mode !== mode) void this.enter(other, mode);
+  }
+
+  /** Stops everything; the manager can be dropped afterwards. */
+  async shutdown(): Promise<void> {
+    if (this.healthTimer) clearInterval(this.healthTimer);
+    this.healthTimer = null;
+    for (const a of [...this.accounts.values()]) this.disconnect(a, 'shutdown');
+    this.accounts.clear();
+  }
+
+  /**
+   * Runs `fn` on a pooled connection (SPEC rule 14). A failed `fn` never returns its session to the
+   * pool. An arrow property so it can be handed around as a `WithClient` without binding.
+   */
+  readonly withClient = <T>(
+    accountId: string,
+    fn: (client: ImapFlow) => Promise<T>,
+    opts?: LeaseOptions,
+  ): Promise<T> => this.account(accountId).pool.lease(fn, opts);
+
+  /** The spec's name for withClient. */
+  readonly withFreshClient = this.withClient;
+
+  /**
+   * A one-off login, always closed afterwards, for when a pooled session may hold a frozen view.
+   * `background` work takes a per-host background slot and honours the secondary ladder.
+   */
+  readonly withFreshLogin = async <T>(
+    accountId: string,
+    fn: (client: ImapFlow) => Promise<T>,
+    opts: { background?: boolean; timeoutMs?: number } = {},
+  ): Promise<T> => {
+    const a = this.account(accountId);
+    const run = async () => {
+      const client = await this.openSecondary(a, opts.background ?? false, opts.timeoutMs);
+      try {
+        return await fn(client);
+      } finally {
+        forceClose(client);
+      }
+    };
+    if (!opts.background) return run();
+    return this.background.run(
+      a.host,
+      run,
+      this.t.backgroundAdmissionTimeoutMs,
+      'Background connection admission timed out',
+    );
+  };
+
+  /** Runs one short command on the persistent connection (INBOX flag writes). A timeout drops the connection. */
+  async withPersistent<T>(
+    accountId: string,
+    fn: (client: ImapFlow) => Promise<T>,
+    timeoutMs = this.t.persistentCommandTimeoutMs,
+  ): Promise<T> {
+    const a = this.account(accountId);
+    const client = a.client;
+    if (!client) throw new Error('IMAP account is not connected');
+    try {
+      return await withTimeout(fn(client), timeoutMs, 'IMAP command on the persistent connection timed out');
+    } catch (err) {
+      if (!client.usable || (err instanceof Error && err.name === 'TimeoutError'))
+        this.dropPersistent(a, client, extractImapError(err));
+      throw err;
+    }
+  }
+
+  /** Triggers a tick now (manual sync). */
+  async syncNow(accountId: string): Promise<void> {
+    const a = this.account(accountId);
+    if (a.mode === 'poll-only') await this.pollTick(a);
+    else if (!a.client && !a.connecting) await this.connectPersistent(a);
+    else await this.runTick(a, 'manual');
+  }
+
+  /** The user edited credentials or signed in again: clear ladders and the shown error. */
+  forgetAccountError(accountId: string): void {
+    this.cooldowns.clear(accountId);
+    this.errors.forget(accountId);
+    this.emit({ type: 'account_connected', accountId });
+  }
+
+  /** Closes every pooled session of the account and fails its waiters. */
+  evictPool(accountId: string): void {
+    this.accounts.get(accountId)?.pool.evict();
+  }
+
+  health(accountId: string): ConnHealth {
+    const a = this.accounts.get(accountId);
+    const shown = this.errors.shown(accountId);
+    const until = this.cooldowns.blockedUntil(accountId);
+    return {
+      mode: a?.mode ?? 'stopped',
+      connected: a ? this.live(a) : false,
+      idling: Boolean(a?.client?.idling),
+      idleExpected: a ? this.idleExpected(a) : false,
+      idleMissStreak: a?.idleMissStreak ?? 0,
+      lastSyncAt: a?.lastSyncOkAt ? new Date(a.lastSyncOkAt).toISOString() : null,
+      lastError: shown?.text ?? null,
+      lastErrorCode: shown?.code ?? null,
+      cooldownUntil: until ? new Date(until).toISOString() : null,
+      pool: a?.pool.stats() ?? { size: 0, idle: 0, waiting: 0 },
+    };
+  }
+
+  /** One pass of the reconnect / IDLE / staleness checks; runs on a timer, exposed for tests. */
+  checkHealth(): void {
+    const now = Date.now();
+    for (const a of this.accounts.values()) {
+      if (a.mode === 'poll-only') {
+        if (!a.tickTimer) this.schedule(a, () => this.pollTick(a));
+        continue;
+      }
+      if (!a.client) {
+        if (!a.connecting && !this.cooldowns.liveUntil(a.id)) void this.reconnect(a);
+        continue;
+      }
+      const since = a.lastSyncOkAt ?? a.connectedAt ?? now;
+      if (now - since > this.t.staleSyncWarnMs && !a.staleWarned) {
+        a.staleWarned = true;
+        this.warn(a, 'sync_stale', `no successful sync for ${Math.round((now - since) / 60_000)} min`);
+      }
+      if (this.idleExpected(a) && !a.client.idling) {
+        a.idleMissStreak++;
+        if (a.idleMissStreak === this.t.idleMissWarnStreak) {
+          this.warn(a, 'idle_not_running', 'IDLE-capable account is not idling: push degraded to polling');
+        }
+      } else a.idleMissStreak = 0;
+    }
+  }
+
+  // ---- internals
+
+  private account(accountId: string): Account {
+    const a = this.accounts.get(accountId);
+    if (!a) throw new Error(`IMAP account ${accountId} is not started`);
+    return a;
+  }
+
+  private newAccount(id: string, creds: ImapCredentials): Account {
+    const a: Account = {
+      id,
+      creds,
+      profile: providerProfile(creds.host, creds.oauthProvider),
+      host: creds.host.toLowerCase(),
+      mode: null,
+      generation: 0,
+      client: null,
+      connecting: false,
+      syncing: false,
+      pendingNewMail: false,
+      throttleSkips: 0,
+      connectedAt: null,
+      lastSyncOkAt: null,
+      staleWarned: false,
+      idleMissStreak: 0,
+      tickTimer: null,
+      flagsTimer: null,
+      expungeTimer: null,
+      pool: undefined as unknown as AccountPool,
+    };
+    a.pool = new AccountPool({
+      open: () => this.connector.open(a.creds, 'pool', a.profile),
+      cap: () => effectivePoolSize(a.profile, this.t.poolSize),
+      blockedUntil: () => this.cooldowns.blockedUntil(a.id),
+      onGrowError: (err) => this.secondaryFailed(a, err),
+      onGrowOk: () => this.cooldowns.clearSecondary(a.id),
+      acquireTimeoutMs: this.t.acquireTimeoutMs,
+      refreshTimeoutMs: this.t.poolRefreshTimeoutMs,
+      stallTimeoutMs: this.t.poolStallTimeoutMs,
+    });
+    return a;
+  }
+
+  private setCreds(a: Account, creds: ImapCredentials): void {
+    a.creds = creds;
+    a.profile = providerProfile(creds.host, creds.oauthProvider);
+    a.host = creds.host.toLowerCase();
+  }
+
+  /**
+   * Per host, oldest account first (missing creation date first, then id): the first `cap` hold a
+   * persistent connection, the rest poll.
+   */
+  private plan(host: string): Array<[Account, Mode]> {
+    const same = [...this.accounts.values()].filter((a) => a.host === host);
+    same.sort((x, y) => {
+      const tx = x.creds.createdAt ? new Date(x.creds.createdAt).getTime() : Number.NEGATIVE_INFINITY;
+      const ty = y.creds.createdAt ? new Date(y.creds.createdAt).getTime() : Number.NEGATIVE_INFINITY;
+      return tx !== ty ? tx - ty : x.id < y.id ? -1 : x.id > y.id ? 1 : 0;
+    });
+    const cap = Math.min(
+      this.maxPersistent,
+      same[0]?.profile.maxPersistentPerHost ?? Number.POSITIVE_INFINITY,
+    );
+    return same.map((a, i) => [a, i < cap ? 'persistent' : 'poll-only']);
+  }
+
+  private async enter(a: Account, mode: Mode): Promise<boolean> {
+    this.disconnect(a, mode === a.mode ? 'reconnect' : `switching to ${mode}`);
+    a.mode = mode;
+    if (mode === 'persistent') return this.connectPersistent(a);
+    this.startPollOnly(a);
+    return true;
+  }
+
+  /** Clears every timer and connection of the account. In-flight work sees the new generation. */
+  private disconnect(a: Account, reason: string): void {
+    a.generation++;
+    for (const t of [a.tickTimer, a.flagsTimer, a.expungeTimer]) if (t) clearTimeout(t);
+    a.tickTimer = a.flagsTimer = a.expungeTimer = null;
+    a.throttleSkips = 0;
+    a.pendingNewMail = false;
+    a.idleMissStreak = 0;
+    a.lastSyncOkAt = null;
+    a.staleWarned = false;
+    const c = a.client;
+    a.client = null;
+    a.connectedAt = null;
+    if (c) {
+      forceClose(c);
+      this.emit({ type: 'disconnected', accountId: a.id, reason });
+    }
+    a.pool.evict();
+  }
+
+  private async connectPersistent(a: Account): Promise<boolean> {
+    if (this.cooldowns.liveUntil(a.id) || a.connecting) return false;
+    const gen = a.generation;
+    try {
+      const client = await this.openPersistent(a);
+      if (!client || gen !== a.generation) return false;
+      this.errors.clear(a.id);
+      await this.runTick(a, 'initial');
+      if (gen !== a.generation) return false;
+      if (a.profile.preferFreshBodyFetch !== true && a.profile.poolPrewarm !== false) {
+        setImmediate(() => {
+          if (gen !== a.generation) return;
+          a.pool
+            .prewarm()
+            .catch((err) =>
+              this.log?.debug({ accountId: a.id, err: extractImapError(err) }, 'pool prewarm failed'),
+            );
+        });
+      }
+      this.schedule(a, () => this.runTick(a, 'interval'));
+      this.emit({ type: 'account_connected', accountId: a.id });
+      return true;
+    } catch (err) {
+      this.connectFailed(a, err);
+      return false;
+    }
+  }
+
+  /** Opens, selects INBOX (IDLE needs a selected mailbox) and registers the persistent connection. */
+  private async openPersistent(a: Account): Promise<ImapFlow | null> {
+    const gen = a.generation;
+    a.connecting = true;
+    try {
+      const client = await this.connector.open(a.creds, 'persistent', a.profile);
+      try {
+        await withTimeout(client.mailboxOpen('INBOX'), this.t.connectTimeoutMs, 'SELECT INBOX timed out');
+      } catch (err) {
+        forceClose(client);
+        throw err;
+      }
+      if (gen !== a.generation) {
+        forceClose(client);
+        return null;
+      }
+      this.attachListeners(a, client);
+      a.client = client;
+      a.connectedAt = Date.now();
+      a.idleMissStreak = 0;
+      return client;
+    } finally {
+      a.connecting = false;
+    }
+  }
+
+  private attachListeners(a: Account, client: ImapFlow): void {
+    client.on('close', () => {
+      if (a.client !== client) return;
+      a.client = null;
+      a.connectedAt = null;
+      this.log?.warn({ accountId: a.id }, 'persistent IMAP connection closed');
+      this.emit({ type: 'disconnected', accountId: a.id, reason: 'closed by server or network' });
+    });
+    client.on('exists', (ev: ExistsEvent) => {
+      if (a.client !== client || ev.count <= ev.prevCount) return;
+      this.emit({ type: 'exists_hint', accountId: a.id, delta: ev.count - ev.prevCount });
+      if (a.syncing) a.pendingNewMail = true;
+      else void this.runTick(a, 'new_mail');
+    });
+    client.on('flags', () => {
+      if (a.client !== client) return;
+      if (a.flagsTimer) clearTimeout(a.flagsTimer);
+      a.flagsTimer = setTimeout(() => {
+        a.flagsTimer = null;
+        this.emit({ type: 'flags_changed', accountId: a.id });
+      }, this.t.flagsDebounceMs);
+    });
+    client.on('expunge', () => {
+      if (a.client !== client) return;
+      if (a.expungeTimer) clearTimeout(a.expungeTimer);
+      a.expungeTimer = setTimeout(() => {
+        a.expungeTimer = null;
+        this.emit({ type: 'expunged', accountId: a.id });
+      }, this.t.expungeDebounceMs);
+    });
+  }
+
+  /** The health check found no persistent connection: re-read the account and connect it again. */
+  private async reconnect(a: Account): Promise<void> {
+    const creds = await this.credentials(a.id).catch(() => a.creds);
+    if (!creds) return this.stop(a.id);
+    this.setCreds(a, creds);
+    await this.enter(a, 'persistent');
+  }
+
+  /** SPEC rule 32: one INBOX tick on the persistent connection, reconnecting it first if needed. */
+  private async runTick(a: Account, reason: TickReason): Promise<void> {
+    if (reason === 'interval' && a.throttleSkips > 0) {
+      a.throttleSkips--;
+      return;
+    }
+    if (a.syncing) {
+      if (reason === 'new_mail') a.pendingNewMail = true;
+      return;
+    }
+    const gen = a.generation;
+    a.syncing = true;
+    let stopAfter = false;
+    try {
+      let client = a.client;
+      if (!client) {
+        if (this.cooldowns.liveUntil(a.id) || a.connecting) return;
+        try {
+          const creds = await this.credentials(a.id);
+          if (!creds) {
+            stopAfter = true;
+            return;
+          }
+          this.setCreds(a, creds);
+          client = await this.openPersistent(a);
+        } catch (err) {
+          this.connectFailed(a, err);
+          return;
+        }
+        if (!client) return;
+        this.clearError(a);
+      } else if (reason !== 'initial') {
+        const creds = await this.credentials(a.id);
+        if (creds) this.setCreds(a, creds);
+        else stopAfter = true;
+      }
+      if (this.cooldowns.liveUntil(a.id)) return;
+      try {
+        if (this.tick) {
+          const ms = reason === 'initial' ? this.t.initialSyncTimeoutMs : this.t.tickTimeoutMs;
+          await withTimeout(
+            this.tick({ accountId: a.id, client, reason, mode: 'persistent' }),
+            ms,
+            `Sync wall-clock timeout (${Math.round(ms / 1000)}s)`,
+          );
+        }
+        if (gen !== a.generation) return;
+        a.lastSyncOkAt = Date.now();
+        a.staleWarned = false;
+        this.cooldowns.clearLive(a.id);
+        this.clearError(a);
+      } catch (err) {
+        if (gen !== a.generation) return;
+        const text = extractImapError(err);
+        if (reason === 'initial') {
+          // the connection stays; the next tick tries again
+          this.warn(a, 'initial_sync_failed', `Initial sync skipped: ${text}`);
+          return;
+        }
+        this.warn(a, 'tick_failed', text);
+        if (isThrottled(text)) a.throttleSkips = this.t.throttleSkipTicks;
+        const cls = failureClass(text);
+        if (cls === 'auth') this.cooldowns.auth(a.id);
+        if (cls === 'refusal') this.cooldowns.refusal(a.id);
+        if (cls !== 'other') this.recordError(a, text);
+        // a wedged or dead session: the next tick or the health check reconnects
+        this.dropPersistent(a, client, text);
+      }
+    } finally {
+      a.syncing = false;
+      if (stopAfter) void this.stop(a.id);
+      else if (a.pendingNewMail && gen === a.generation) {
+        a.pendingNewMail = false;
+        setImmediate(() => {
+          if (gen === a.generation) void this.runTick(a, 'new_mail');
+        });
+      }
+    }
+  }
+
+  private dropPersistent(a: Account, client: ImapFlow, reason: string): void {
+    if (a.client === client) {
+      a.client = null;
+      a.connectedAt = null;
+      this.emit({ type: 'disconnected', accountId: a.id, reason });
+    }
+    forceClose(client);
+  }
+
+  private startPollOnly(a: Account): void {
+    this.clearError(a);
+    this.emit({ type: 'account_connected', accountId: a.id });
+    void this.pollTick(a);
+    this.schedule(a, () => this.pollTick(a));
+  }
+
+  /** SPEC rule 20: open, sync, close, inside the host's background budget. */
+  private async pollTick(a: Account): Promise<void> {
+    if (a.syncing || this.cooldowns.liveUntil(a.id)) return;
+    const gen = a.generation;
+    a.syncing = true;
+    try {
+      const creds = await this.credentials(a.id);
+      if (!creds) {
+        void this.stop(a.id);
+        return;
+      }
+      this.setCreds(a, creds);
+      await this.background.run(
+        a.host,
+        async () => {
+          const client = await this.connector.open(a.creds, 'fresh', a.profile);
+          try {
+            if (gen !== a.generation || !this.tick) return;
+            await withTimeout(
+              this.tick({ accountId: a.id, client, reason: 'poll', mode: 'poll-only' }),
+              this.t.pollTickTimeoutMs,
+              'Poll-only sync timed out',
+            );
+          } finally {
+            forceClose(client);
+          }
+        },
+        this.t.backgroundAdmissionTimeoutMs,
+        'Background connection admission timed out',
+      );
+      if (gen !== a.generation) return;
+      a.lastSyncOkAt = Date.now();
+      this.cooldowns.clearLive(a.id);
+      this.clearError(a);
+    } catch (err) {
+      if (gen !== a.generation) return;
+      const text = extractImapError(err);
+      this.warn(a, 'tick_failed', text);
+      const cls = failureClass(text);
+      if (cls === 'auth') this.cooldowns.auth(a.id);
+      if (cls === 'refusal') this.cooldowns.refusal(a.id);
+      if (cls !== 'other') this.recordError(a, text);
+    } finally {
+      a.syncing = false;
+    }
+  }
+
+  /** First run after a random jitter, then at the account's interval. */
+  private schedule(a: Account, run: () => Promise<void>): void {
+    if (a.tickTimer) clearTimeout(a.tickTimer);
+    const interval = Math.min(
+      a.creds.syncIntervalMs ?? this.t.defaultSyncIntervalMs,
+      a.profile.maxSyncIntervalMs ?? Number.POSITIVE_INFINITY,
+    );
+    const gen = a.generation;
+    const loop = (delay: number) => {
+      a.tickTimer = unref(
+        setTimeout(() => {
+          if (gen !== a.generation) return;
+          loop(interval);
+          void run().catch((err) => this.log?.error({ accountId: a.id, err }, 'tick crashed'));
+        }, delay),
+      );
+    };
+    loop(Math.floor(Math.random() * Math.min(interval, this.t.maxTickJitterMs)));
+  }
+
+  private async openSecondary(a: Account, background: boolean, timeoutMs?: number): Promise<ImapFlow> {
+    if (background) {
+      const until = this.cooldowns.blockedUntil(a.id);
+      if (until) throw new ProviderRefusingError(until);
+    }
+    try {
+      const client = await this.connector.open(a.creds, 'fresh', a.profile, timeoutMs ? { timeoutMs } : {});
+      if (background) this.cooldowns.clearSecondary(a.id);
+      return client;
+    } catch (err) {
+      if (background) this.secondaryFailed(a, err);
+      throw err;
+    }
+  }
+
+  private secondaryFailed(a: Account, err: unknown): void {
+    if (failureClass(extractImapError(err)) !== 'other') this.cooldowns.secondaryFailure(a.id);
+  }
+
+  private connectFailed(a: Account, err: unknown): void {
+    const text = extractImapError(err);
+    const cls = failureClass(text);
+    if (cls === 'auth') this.cooldowns.auth(a.id);
+    if (cls === 'refusal') this.cooldowns.refusal(a.id);
+    this.log?.warn({ accountId: a.id, err: text }, 'IMAP connect failed');
+    this.recordError(a, text);
+  }
+
+  private recordError(a: Account, text: string): void {
+    const change = this.errors.record(a.id, text, {
+      oauthProvider: a.creds.oauthProvider ?? null,
+      oauthTenant: a.creds.oauthTenant ?? null,
+      email: a.creds.email ?? null,
+    });
+    if (change?.kind === 'error') {
+      this.emit({ type: 'account_error', accountId: a.id, error: change.text, code: change.code });
+    }
+  }
+
+  private clearError(a: Account): void {
+    if (this.errors.clear(a.id)?.kind === 'cleared')
+      this.emit({ type: 'account_connected', accountId: a.id });
+  }
+
+  private live(a: Account): boolean {
+    return a.mode === 'poll-only' ? a.tickTimer !== null : Boolean(a.client?.usable);
+  }
+
+  private idleExpected(a: Account): boolean {
+    return (
+      a.mode === 'persistent' && a.profile.usesIdle !== false && Boolean(a.client?.capabilities?.has('IDLE'))
+    );
+  }
+
+  private warn(a: Account, kind: Extract<ConnEvent, { type: 'warning' }>['kind'], message: string): void {
+    this.log?.warn({ accountId: a.id, kind }, message);
+    this.emit({ type: 'warning', accountId: a.id, kind, message });
+  }
+
+  private emit(e: ConnEvent): void {
+    for (const fn of this.listeners) {
+      try {
+        fn(e);
+      } catch (err) {
+        this.log?.error({ err, event: e.type }, 'connection event listener threw');
+      }
+    }
+  }
+
+  private ensureHealthTimer(): void {
+    if (this.healthTimer) return;
+    this.healthTimer = unref(setInterval(() => this.checkHealth(), this.t.healthCheckMs));
+  }
+}

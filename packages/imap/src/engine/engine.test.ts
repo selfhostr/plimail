@@ -732,7 +732,11 @@ describe('ImapMailEngine snippet indexer', () => {
         return run();
       }) as never,
     };
-    const backfill = setup({ snippets, syncResult: () => ({ mode: 'initial', inserted: 5 }) });
+    // a reset, not a new account: no folder walk, which kicks the indexer once more when it ends
+    const backfill = setup({
+      snippets,
+      syncResult: () => ({ mode: 'initial', inserted: 5, resetReason: 'uidvalidity-changed' }),
+    });
     await backfill.engine.start('a');
     await backfill.tick('a', 'initial');
     await flush();
@@ -979,6 +983,7 @@ describe('ImapMailEngine hardening', () => {
       // 12 arrived on the server after the cache's last row (10): the search must not reach it
       const { client, stored } = inbox(order, [3, 5, 8, 10, 12]);
       const t = setup({ client });
+      await t.engine.start('a');
       t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
       t.unread.set('a/INBOX', [5, 11]);
       const { folderCeiling, unreadUids } = t.store;
@@ -1002,6 +1007,7 @@ describe('ImapMailEngine hardening', () => {
       const order: string[] = [];
       const { client, stored } = inbox(order, [3]);
       const t = setup({ client });
+      await t.engine.start('a');
       expect(await t.engine.markAllRead('a', 'INBOX', { uidCeiling: 4, uidValidity: 7 })).toEqual({
         marked: 1,
         skipped: 0,
@@ -1020,6 +1026,7 @@ describe('ImapMailEngine hardening', () => {
       const order: string[] = [];
       const { client, stored } = inbox(order, [3], 8);
       const t = setup({ client });
+      await t.engine.start('a');
       t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
       await expect(t.engine.markAllRead('a', 'INBOX')).rejects.toMatchObject({
         name: 'MessageMismatchError',

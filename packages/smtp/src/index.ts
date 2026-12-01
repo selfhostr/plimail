@@ -5,6 +5,7 @@ export * from './errors.ts';
 export * from './guard.ts';
 export * from './held.ts';
 export * from './input.ts';
+export * from './oauth.ts';
 export * from './outbox.ts';
 export * from './ports.ts';
 export * from './scheduled/rules.ts';

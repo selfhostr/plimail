@@ -211,11 +211,8 @@ explained.
 pnpm lab:up
 COMPOSE_PROJECT_NAME=g2 LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
 # two new backends on fresh databases: the journey registers its own first user, the contract run
-# registers contract-admin, and each needs to be the first one. Take the database a fresh old backend
-# leaves (below): `packages/core/test/schema.sql` alone lacks the settings rows the old migrations insert
-# (`registration_open` and co), so the frontend shows no Register button and admin settings lose keys.
-docker compose -p g2 -f e2e/legacy/docker-compose.yml exec -T postgres \
-  pg_dump -U mailflow -d mailflow --no-owner --no-privileges > /tmp/g2-fresh.sql   # before anyone registers
+# registers contract-admin, and each needs to be the first one. Each backend creates the default
+# `system_settings` rows (`registration_open` and co) itself at startup, so no dump of an old backend is needed.
 NEW_BASE_URL=http://localhost:13101 NEW_CONTRACT_BASE_URL=http://localhost:13102 \
   LAB_BACKEND_IMAP_HOST=127.0.0.1 LAB_BACKEND_SMTP_HOST=127.0.0.1 \
   LAB_CALDAV_URL=http://localhost:15232/u7/lab/ LAB_CALDAV_HOST_URL=http://localhost:15232/u7/lab/ \

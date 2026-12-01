@@ -22,6 +22,28 @@ export const MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at)',
     ],
   },
+  {
+    // Defaults of the old backend's `system_settings` rows, which its migrations inserted and the schema
+    // dump (packages/core/test/schema.sql) does not carry. A fresh install, a staging or a test database
+    // starts without them: no Register button, `admin.getSettings` short of keys. DO NOTHING keeps any
+    // value an admin already set, on every restart. The old backend also had a `custom_css` and a
+    // `backup_include_mail` setting but never inserted them, so they stay absent until saved.
+    name: '0002_default_system_settings',
+    statements: [
+      `INSERT INTO system_settings (key, value, updated_at) VALUES
+        ('registration_open', 'true', NOW()),
+        ('internal_auth_disabled', 'false', NOW()),
+        ('auth_max_attempts', '10', NOW()),
+        ('auth_window_minutes', '15', NOW()),
+        ('mfa_enforcement', 'off', NOW()),
+        ('mfa_device_trust', '30d', NOW()),
+        ('allow_private_hosts', 'false', NOW()),
+        ('allow_insecure_tls', 'false', NOW()),
+        ('allow_nonstandard_ports', 'false', NOW()),
+        ('api_tokens_enabled', 'false', NOW())
+      ON CONFLICT (key) DO NOTHING`,
+    ],
+  },
 ];
 
 export async function applyMigrations(db: Database): Promise<void> {

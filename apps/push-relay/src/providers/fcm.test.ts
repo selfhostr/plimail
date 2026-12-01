@@ -70,6 +70,23 @@ describe('FcmProvider', () => {
   it('reports a server error as retryable, not gone', async () => {
     fake.state.reply = { status: 503, body: '{"error":{"status":"UNAVAILABLE"}}' };
     const r = await provider().send(reg, { ciphertext: fakeCiphertext(200), ttl: 60, urgency: 'normal' });
-    expect(r).toEqual({ ok: false, gone: false, retryable: true, reason: 'FCM HTTP 503' });
+    expect(r).toEqual({ ok: false, gone: false, retryable: true, reason: 'FCM HTTP 503', status: 503 });
+  });
+
+  it('passes on a throttling Retry-After and keeps only the error code of the body', async () => {
+    fake.state.queue.push({
+      status: 429,
+      body: `{"error":{"message":"quota for ${reg.deviceToken}","details":[{"errorCode":"QUOTA_EXCEEDED"}]}}`,
+      headers: { 'retry-after': '30' },
+    });
+    const r = await provider().send(reg, { ciphertext: fakeCiphertext(200), ttl: 60, urgency: 'normal' });
+    expect(r).toEqual({
+      ok: false,
+      gone: false,
+      retryable: true,
+      reason: 'FCM HTTP 429 QUOTA_EXCEEDED',
+      status: 429,
+      retryAfterMs: 30_000,
+    });
   });
 });

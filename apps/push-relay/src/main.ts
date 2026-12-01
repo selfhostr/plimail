@@ -27,6 +27,7 @@ const app = createRelay({
   store,
   providers,
   publicUrl: config.publicUrl,
+  instances: config.instances,
   log,
   clientAddress: (c) =>
     (config.trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() : undefined) ||
@@ -39,6 +40,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, () =>
     port: config.port,
     url: config.publicUrl,
     platforms: Object.keys(providers),
+    instances: config.instances.size,
   }),
 );
 

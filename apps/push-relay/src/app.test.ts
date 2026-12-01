@@ -1,29 +1,55 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeCiphertext, vapidHeader, vapidKeys } from '../test/helpers.ts';
-import { createRelay, DEFAULT_LIMITS, type Limits } from './app.ts';
+import { createRelay, DEFAULT_LIMITS, type Limits, type Log } from './app.ts';
+import { hashInstanceToken, InstanceAuth } from './instances.ts';
 import type { Delivery, DeliveryResult, Provider } from './providers/types.ts';
 import { type Registration, RegistrationStore } from './store.ts';
 
 const ORIGIN = 'https://push.example.org';
 const FCM_TOKEN = 'fcm-device-token-0123456789:abcdef';
 const APNS_TOKEN = 'a'.repeat(64);
+const INSTANCE_TOKEN = 'instance-one-token-0123456789abcdefghij';
+const OTHER_INSTANCE_TOKEN = 'instance-two-token-0123456789abcdefghij';
 
 class FakeProvider implements Provider {
   sent: { reg: Registration; delivery: Delivery }[] = [];
   next: DeliveryResult = { ok: true };
+  /** Answers used first, one per send, before falling back to `next`. */
+  queue: DeliveryResult[] = [];
   async send(reg: Registration, delivery: Delivery) {
     this.sent.push({ reg, delivery });
-    return this.next;
+    return this.queue.shift() ?? this.next;
   }
 }
 
 let now = 1_800_000_000_000;
 let store: RegistrationStore;
 let fcm: FakeProvider;
+let slept: number[];
+let logs: { level: string; msg: string; fields?: Record<string, unknown> }[];
 const keys = vapidKeys();
+const instances = new InstanceAuth([
+  { name: 'one', hash: hashInstanceToken(INSTANCE_TOKEN) },
+  { name: 'two', hash: hashInstanceToken(OTHER_INSTANCE_TOKEN) },
+]);
+const log: Log = (level, msg, fields) => void logs.push({ level, msg, ...(fields ? { fields } : {}) });
 
 function relay(limits: Limits = DEFAULT_LIMITS, providers: Record<string, Provider> = { fcm }) {
-  return createRelay({ store, providers, publicUrl: ORIGIN, limits, now: () => now });
+  return createRelay({
+    store,
+    providers,
+    instances,
+    publicUrl: ORIGIN,
+    limits,
+    now: () => now,
+    // Waits pass on the fake clock, so the budget is measured without sleeping.
+    sleep: async (ms) => {
+      slept.push(ms);
+      now += ms;
+    },
+    random: () => 1,
+    log,
+  });
 }
 
 const post = (app: ReturnType<typeof relay>, path: string, body: unknown) =>
@@ -55,13 +81,21 @@ function push(
   return app.request(`/push/${token}`, {
     method: 'POST',
     body,
-    headers: { authorization: auth(), ttl: '86400', 'content-encoding': 'aes128gcm', ...headers },
+    headers: {
+      authorization: auth(),
+      'x-relay-token': INSTANCE_TOKEN,
+      ttl: '86400',
+      'content-encoding': 'aes128gcm',
+      ...headers,
+    },
   });
 }
 
 beforeEach(() => {
   store = new RegistrationStore(':memory:');
   fcm = new FakeProvider();
+  slept = [];
+  logs = [];
 });
 afterEach(() => store.close());
 
@@ -190,23 +224,137 @@ describe('POST /push/:token', () => {
     expect((await push(app, json.token)).status).toBe(404);
   });
 
-  it('answers 502 on a provider failure and keeps the registration', async () => {
+  it('answers 502 on a provider failure, after the bounded retries, and keeps the registration', async () => {
     const app = relay();
     const { json } = await register(app);
-    fcm.next = { ok: false, gone: false, retryable: true, reason: 'FCM HTTP 503' };
+    fcm.next = { ok: false, gone: false, retryable: true, reason: 'FCM HTTP 503', status: 503 };
     expect((await push(app, json.token)).status).toBe(502);
+    expect(fcm.sent).toHaveLength(3);
+    expect(slept).toEqual([500, 1000]);
     expect(store.get(json.token)).not.toBeNull();
   });
 
-  it('rate limits per endpoint and per instance key', async () => {
-    const app = relay({ registerPerMinute: 10, pushPerKeyPerMinute: 3, pushPerTokenPerMinute: 2 });
+  it('retries a 5xx with exponential backoff and delivers once the provider recovers', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    const busy = { ok: false as const, gone: false, retryable: true, reason: 'APNs HTTP 503', status: 503 };
+    fcm.queue = [busy, busy];
+    expect((await push(app, json.token)).status).toBe(201);
+    expect(fcm.sent).toHaveLength(3);
+    expect(slept).toEqual([500, 1000]);
+  });
+
+  it('does not retry a refusal that will not change, such as a 400', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    fcm.next = { ok: false, gone: false, retryable: false, reason: 'FCM HTTP 400', status: 400 };
+    expect((await push(app, json.token)).status).toBe(502);
+    expect(fcm.sent).toHaveLength(1);
+    expect(slept).toEqual([]);
+  });
+
+  it('waits out a short Retry-After, and hands a long one back to the sender as 429', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    const throttled = (retryAfterMs: number) => ({
+      ok: false as const,
+      gone: false,
+      retryable: true,
+      reason: 'FCM HTTP 429',
+      status: 429,
+      retryAfterMs,
+    });
+    fcm.queue = [throttled(3000)];
+    expect((await push(app, json.token)).status).toBe(201);
+    expect(slept).toEqual([3000]);
+
+    fcm.queue = [throttled(120_000)];
+    const res = await push(app, json.token);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('120');
+    expect(slept).toEqual([3000]); // two minutes are not waited for while the instance holds the request
+  });
+
+  it('rate limits per endpoint, per device and per instance', async () => {
+    const app = relay({
+      registerPerMinute: 10,
+      pushPerInstancePerMinute: 3,
+      pushPerTokenPerMinute: 2,
+      pushPerDevicePerMinute: 3,
+    });
     const a = (await register(app)).json.token;
+    // The same device through another instance's VAPID key: another endpoint, the same device budget.
+    const other = vapidKeys();
+    const a2 = (await register(app, { applicationServerKey: other.publicKey })).json.token;
     const b = (await register(app, { deviceToken: `${FCM_TOKEN}-2` })).json.token;
     expect((await push(app, a)).status).toBe(201);
     expect((await push(app, a)).status).toBe(201);
-    expect((await push(app, a)).status).toBe(429);
+    expect((await push(app, a)).status).toBe(429); // the endpoint's 2 are spent
+    const viaOther = { authorization: auth(other), 'x-relay-token': OTHER_INSTANCE_TOKEN };
+    expect((await push(app, a2, viaOther)).status).toBe(201);
+    expect((await push(app, a2, viaOther)).status).toBe(429); // the device's 3 are spent
     expect((await push(app, b)).status).toBe(201);
-    expect((await push(app, b)).status).toBe(429); // the key's 3 are spent
-    expect(fcm.sent).toHaveLength(3);
+    expect((await push(app, b)).status).toBe(429); // instance one's 3 are spent
+    expect(fcm.sent).toHaveLength(4);
+    now += 60_000;
+    expect((await push(app, a)).status).toBe(201);
+  });
+});
+
+describe('instance authentication', () => {
+  it('refuses a push without a known instance token before looking at the endpoint', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    for (const token of ['', 'short', 'instance-zzz-token-0123456789abcdefghij']) {
+      expect((await push(app, json.token, { 'x-relay-token': token })).status).toBe(401);
+      // An unknown sender cannot probe which endpoints exist either.
+      expect((await push(app, 'nope', { 'x-relay-token': token })).status).toBe(401);
+    }
+    expect(fcm.sent).toHaveLength(0);
+    expect((await push(app, json.token, { 'x-relay-token': OTHER_INSTANCE_TOKEN })).status).toBe(201);
+  });
+
+  it('parses name:sha256hex entries and refuses a malformed or duplicate one', () => {
+    const hex = hashInstanceToken(INSTANCE_TOKEN).toString('hex');
+    const parsed = InstanceAuth.parse(`one:${hex},\n two:${'0'.repeat(64)}\n`);
+    expect(parsed.size).toBe(2);
+    expect(parsed.check(INSTANCE_TOKEN)).toBe('one');
+    expect(parsed.check(OTHER_INSTANCE_TOKEN)).toBeNull();
+    expect(() => InstanceAuth.parse('one:abc')).toThrow(/name:sha256hex/);
+    expect(() => InstanceAuth.parse(`one:${hex},one:${hex}`)).toThrow(/twice/);
+    expect(() => InstanceAuth.parse(' , ')).toThrow(/no instance/);
+  });
+});
+
+describe('logs', () => {
+  it('never carry the device token, the endpoint token, the instance token or the payload', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    const body = fakeCiphertext(300);
+    await push(app, json.token, { authorization: auth(vapidKeys()) }, body);
+    await push(app, json.token, { 'x-relay-token': 'x'.repeat(40) }, body);
+    fcm.next = { ok: false, gone: false, retryable: false, reason: 'FCM HTTP 400', status: 400 };
+    await push(app, json.token, {}, body);
+    fcm.next = { ok: false, gone: true, retryable: false, reason: 'FCM HTTP 404 UNREGISTERED', status: 404 };
+    await push(app, json.token, {}, body);
+    expect(logs.map((l) => l.msg)).toEqual([
+      'vapid refused',
+      'instance token refused',
+      'provider refused',
+      'device gone, registration deleted',
+    ]);
+    const text = JSON.stringify(logs);
+    for (const secret of [
+      FCM_TOKEN,
+      json.token,
+      INSTANCE_TOKEN,
+      body.toString('base64url'),
+      body.toString('base64'),
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+    // A short hash still lets an operator follow one device across lines.
+    expect(logs[0]?.fields?.device).toMatch(/^[0-9a-f]{12}$/);
+    expect(logs[3]?.fields?.device).toBe(logs[0]?.fields?.device);
   });
 });

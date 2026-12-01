@@ -70,6 +70,18 @@ describe('webPushSender', () => {
     expect(req?.body.includes('Hi')).toBe(false);
   });
 
+  it('sends the instance token to its relay only, never to another push service', async () => {
+    status = 201;
+    const relay = { origin: new URL(endpoint).origin, token: 'r'.repeat(43) };
+    await webPushSender(vapid, relay)({ ...target, endpoint }, '{}');
+    expect(received.at(-1)?.headers['x-relay-token']).toBe(relay.token);
+    await webPushSender(vapid, { ...relay, origin: 'https://push.example.org' })(
+      { ...target, endpoint },
+      '{}',
+    );
+    expect(received.at(-1)?.headers['x-relay-token']).toBeUndefined();
+  });
+
   it('rejects with the statusCode of the push service, which tells notify.ts to drop the subscription', async () => {
     status = 410;
     await expect(webPushSender(vapid)({ ...target, endpoint }, '{}')).rejects.toMatchObject({

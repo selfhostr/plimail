@@ -97,6 +97,8 @@ export function jwtClaims(jwt: string, key: KeyObject, ecdsa: boolean): Record<s
   };
 }
 
+export type FakeReply = { status: number; body: string; headers?: Record<string, string> };
+
 type FcmCall = { headers: IncomingHttpHeaders; body: { message: Record<string, unknown> } };
 
 /** Fake Google OAuth token endpoint + FCM HTTP v1, plain HTTP on 127.0.0.1. */
@@ -106,6 +108,8 @@ export async function fakeFcm() {
     tokenCalls: 0,
     sends: [] as FcmCall[],
     reply: { status: 200, body: '{"name":"projects/p/messages/1"}' },
+    /** Replies used first, one per send, before `reply`. */
+    queue: [] as FakeReply[],
   };
   const server: Server = createHttpServer((req, res) => {
     let raw = '';
@@ -131,7 +135,8 @@ export async function fakeFcm() {
           return;
         }
         state.sends.push({ headers: req.headers, body: JSON.parse(raw) });
-        res.writeHead(state.reply.status, { 'content-type': 'application/json' }).end(state.reply.body);
+        const reply: FakeReply = state.queue.shift() ?? state.reply;
+        res.writeHead(reply.status, { 'content-type': 'application/json', ...reply.headers }).end(reply.body);
         return;
       }
       res.writeHead(404).end();
@@ -154,7 +159,7 @@ type ApnsCall = { headers: H2Headers; body: Record<string, unknown>; server: 'pr
 /** Two fake APNs gateways (production and sandbox) over cleartext HTTP/2. */
 export async function fakeApns() {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const state = { calls: [] as ApnsCall[], reply: { status: 200, body: '' } };
+  const state = { calls: [] as ApnsCall[], reply: { status: 200, body: '' }, queue: [] as FakeReply[] };
   const start = async (name: 'production' | 'sandbox') => {
     const server: Http2Server = createH2Server();
     server.on('stream', (stream, headers) => {
@@ -165,8 +170,9 @@ export async function fakeApns() {
       });
       stream.on('end', () => {
         state.calls.push({ headers, body: JSON.parse(raw), server: name });
-        stream.respond({ ':status': state.reply.status, 'apns-id': 'x' });
-        stream.end(state.reply.body);
+        const reply: FakeReply = state.queue.shift() ?? state.reply;
+        stream.respond({ ':status': reply.status, 'apns-id': 'x', ...reply.headers });
+        stream.end(reply.body);
       });
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

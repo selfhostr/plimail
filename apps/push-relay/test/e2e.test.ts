@@ -1,11 +1,13 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { globalAgent, createServer as httpsServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { getRequestListener } from '@hono/node-server';
-import { newMailPayload, webPushSender } from '@plimail/push';
+import { newMailPayload, type PushSender, webPushSender } from '@plimail/push';
 import type { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRelay } from '../src/app.ts';
+import { hashInstanceToken, InstanceAuth } from '../src/instances.ts';
 import { ApnsProvider } from '../src/providers/apns.ts';
 import { FcmProvider, fcmConfigFromServiceAccount } from '../src/providers/fcm.ts';
 import { RegistrationStore } from '../src/store.ts';
@@ -25,11 +27,14 @@ let store: RegistrationStore;
 let previousCa: unknown;
 let app: Hono;
 const vapid = vapidKeys();
-const sender = webPushSender({
+const vapidConfig = {
   publicKey: vapid.publicKey,
   privateKey: vapid.privateKey,
   subject: 'mailto:admin@example.org',
-});
+};
+const INSTANCE_TOKEN = randomBytes(32).toString('base64url');
+let sender: PushSender;
+let senderWithoutToken: PushSender;
 
 beforeAll(async () => {
   fcm = await fakeFcm();
@@ -42,8 +47,12 @@ beforeAll(async () => {
   app = createRelay({
     store,
     publicUrl: origin,
+    instances: InstanceAuth.parse(`test:${hashInstanceToken(INSTANCE_TOKEN).toString('hex')}`),
     providers: { fcm: new FcmProvider(fcmConfigFromServiceAccount(fcm.serviceAccount, fcm.url)), apns },
+    backoff: { attempts: 3, baseMs: 10, maxMs: 100, budgetMs: 2000 },
   });
+  sender = webPushSender(vapidConfig, { origin, token: INSTANCE_TOKEN });
+  senderWithoutToken = webPushSender(vapidConfig);
   previousCa = globalAgent.options.ca;
   globalAgent.options.ca = cert;
 });
@@ -114,5 +123,40 @@ describe('end to end', () => {
     } finally {
       fcm.state.reply = { status: 200, body: '{}' };
     }
+  });
+
+  it('APNs 410 Unregistered also reaches the sender as 410', async () => {
+    const device = deviceKeys();
+    const { endpoint } = await registerDevice({ platform: 'apns', deviceToken: 'ef'.repeat(32) });
+    apnsFake.state.queue.push({ status: 410, body: '{"reason":"Unregistered"}' });
+    await expect(sender({ endpoint, p256dh: device.p256dh, auth: device.auth }, '{}')).rejects.toMatchObject({
+      statusCode: 410,
+    });
+  });
+
+  it('rides out FCM 503 and 429 with backoff, and the device still gets the message', async () => {
+    const device = deviceKeys();
+    const { endpoint } = await registerDevice({ platform: 'fcm', deviceToken: 'fcm-device-token-e2e-busy' });
+    const before = fcm.state.sends.length;
+    fcm.state.queue.push(
+      { status: 503, body: '{}' },
+      { status: 429, body: '{}', headers: { 'retry-after': '0' } },
+    );
+    await sender({ endpoint, p256dh: device.p256dh, auth: device.auth }, JSON.stringify(payload));
+    expect(fcm.state.sends.length - before).toBe(3);
+    const sent = fcm.state.sends.at(-1)?.body.message as { data: { p: string } };
+    expect(JSON.parse(decryptAes128gcm(Buffer.from(sent.data.p, 'base64url'), device).toString())).toEqual(
+      payload,
+    );
+  });
+
+  it('an instance without the relay token is refused 401 and nothing reaches FCM', async () => {
+    const device = deviceKeys();
+    const { endpoint } = await registerDevice({ platform: 'fcm', deviceToken: 'fcm-device-token-e2e-nokey' });
+    const before = fcm.state.sends.length;
+    await expect(
+      senderWithoutToken({ endpoint, p256dh: device.p256dh, auth: device.auth }, '{}'),
+    ).rejects.toMatchObject({ statusCode: 401 });
+    expect(fcm.state.sends.length).toBe(before);
   });
 });

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { InstanceAuth } from './instances.ts';
 import { APNS_PRODUCTION, APNS_SANDBOX, type ApnsConfig } from './providers/apns.ts';
 import { type FcmConfig, fcmConfigFromServiceAccount } from './providers/fcm.ts';
 
@@ -7,6 +8,7 @@ export type RelayConfig = {
   publicUrl: string;
   dbPath: string;
   trustProxy: boolean;
+  instances: InstanceAuth;
   apns: ApnsConfig | null;
   fcm: FcmConfig | null;
 };
@@ -21,6 +23,10 @@ export function relayConfigFromEnv(env: Env, read: Read = (p) => readFileSync(p,
   const url = new URL(publicUrl);
   if (url.pathname !== '/' || url.search)
     throw new Error('RELAY_PUBLIC_URL must be an origin, without a path');
+  // A relay without instances would either push for nobody or for anybody: it refuses to start instead.
+  const instancesSpec = env.RELAY_INSTANCES?.trim();
+  if (!instancesSpec) throw new Error('RELAY_INSTANCES is required (name:sha256hex of each instance token)');
+  const instances = InstanceAuth.parse(instancesSpec);
 
   const apnsVars = ['APNS_TEAM_ID', 'APNS_KEY_ID', 'APNS_KEY_FILE', 'APNS_BUNDLE_ID'] as const;
   const setApns = apnsVars.filter((k) => env[k]?.trim());
@@ -47,6 +53,7 @@ export function relayConfigFromEnv(env: Env, read: Read = (p) => readFileSync(p,
     publicUrl: url.origin,
     dbPath: env.RELAY_DB?.trim() || './relay.sqlite',
     trustProxy: env.TRUST_PROXY === 'true' || env.TRUST_PROXY === '1',
+    instances,
     apns,
     fcm,
   };

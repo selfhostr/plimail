@@ -6,9 +6,17 @@ import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
 import { createEngineStore } from './store.ts';
 
-export { type ConnLike, ImapMailEngine, type ImapMailEngineDeps, type SyncOps } from './engine.ts';
+export {
+  type ConnLike,
+  type EngineHealth,
+  FlagsRefusedError,
+  ImapMailEngine,
+  type ImapMailEngineDeps,
+  type SyncOps,
+} from './engine.ts';
 export { MessageMismatchError, NotFoundError } from './errors.ts';
 export { EngineEmitter, toEngineEvent } from './events.ts';
+export type { StalenessHealth } from './staleness.ts';
 export {
   type AccountRow,
   createEngineStore,

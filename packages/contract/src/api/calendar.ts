@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody, SmtpDisabledBody } from '../common.ts';
+import { CaldavReadOnlyBody, ErrorBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/calendar.md';
@@ -310,6 +310,7 @@ export const calendarRoutes = defineRoutes([
       404: NotFound,
       409: CodedError,
       502: ErrorBody,
+      503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendarcreateevent`,
   },
@@ -328,6 +329,7 @@ export const calendarRoutes = defineRoutes([
       404: NotFound,
       409: CodedError,
       502: ErrorBody,
+      503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendarupdateevent`,
   },
@@ -347,6 +349,7 @@ export const calendarRoutes = defineRoutes([
       404: NotFound,
       409: CodedError,
       502: ErrorBody,
+      503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendardeleteevent`,
   },
@@ -365,6 +368,7 @@ export const calendarRoutes = defineRoutes([
       404: NotFound,
       409: CodedError,
       502: ErrorBody,
+      503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendarreplyevent`,
   },
@@ -408,7 +412,7 @@ export const calendarRoutes = defineRoutes([
       409: CodedError,
       500: ErrorBody,
       502: ErrorBody,
-      503: SmtpDisabledBody,
+      503: z.union([SmtpDisabledBody, CaldavReadOnlyBody]),
     },
     spec: `${SPEC}#calendarreplyinvitation`,
   },

@@ -1,3 +1,4 @@
+export { renderCalendarInvite } from './calendarInvite.ts';
 export { INLINE_IMAGE_REPEAT_BUDGET, MAX_INLINE_IMAGE_BYTES } from './download.ts';
 export {
   isProviderRefusal,
@@ -19,3 +20,4 @@ export {
 } from './service.ts';
 export { snippetFromBody } from './snippet.ts';
 export type { AttachmentEntry } from './structure.ts';
+export { WARM_MAX_NEW_MESSAGES, type WarmDeps, warmNewBodies } from './warm.ts';

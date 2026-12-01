@@ -119,6 +119,10 @@ Notes:
 - `IMAP_READ_ONLY` fails open while the other two fail closed: write `1` and nothing else.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
+- The password reset link and the email sign-in code leave **only** through the system email (admin
+  settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
+  log says `system email not configured`): configure it, or password reset by email does not work. Only
+  admin invites still fall back to the admin's own account with SMTP.
 - Each of `SMTP_DISABLED` and `CALDAV_READ_ONLY` that is on logs one warn line at boot
   (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`), exported for `deploy/shadow` to match.
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the

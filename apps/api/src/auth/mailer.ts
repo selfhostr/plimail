@@ -10,7 +10,6 @@ import {
   SmtpDisabledError,
   smtpDisabled,
 } from '@plimail/smtp';
-import { sql } from 'kysely';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { isPublicHost } from './hosts.ts';
@@ -21,14 +20,10 @@ export type SystemMail = { to: string; subject: string; text: string; html?: str
 export type SendOptions = {
   /**
    * When the system email is not usable, send from this user's first enabled account with SMTP
-   * instead (invites: the admin's own account, as the old backend did).
+   * instead (invites only: the admin's own account, as the old backend did). Never for the reset link or
+   * a sign-in code: a personal account keeps a copy of each mail in its Sent folder.
    */
   fallbackUserId?: string;
-  /**
-   * With `fallbackUserId`: when that user has no account with SMTP, use any admin's first one
-   * (forgot-password, as the old backend did).
-   */
-  fallbackToAdmins?: boolean;
 };
 
 export interface SystemMailer {
@@ -133,20 +128,14 @@ export class SettingsMailer implements SystemMailer {
     };
   }
 
-  /** The user's first enabled account with SMTP, else (with `orAdmins`) an admin's, or null. */
-  private async accountTransport(userId: string, orAdmins = false): Promise<Prepared | null> {
+  /** The user's first enabled account with SMTP, or null. */
+  private async accountTransport(userId: string): Promise<Prepared | null> {
     const account = await this.db
       .selectFrom('email_accounts as ea')
-      .innerJoin('users as u', 'u.id', 'ea.user_id')
       .selectAll('ea')
       .where('ea.enabled', '=', true)
       .where('ea.smtp_host', 'is not', null)
-      .where((eb) =>
-        orAdmins
-          ? eb.or([eb('ea.user_id', '=', userId), eb('u.is_admin', '=', true)])
-          : eb('ea.user_id', '=', userId),
-      )
-      .orderBy(sql`(ea.user_id = ${userId})`, 'desc')
+      .where('ea.user_id', '=', userId)
       .orderBy('ea.created_at')
       .limit(1)
       .executeTakeFirst();
@@ -177,8 +166,7 @@ export class SettingsMailer implements SystemMailer {
         this.log.warn({ err }, 'system email unusable, trying the admin account');
       }
     }
-    if (!prepared && opts.fallbackUserId)
-      prepared = await this.accountTransport(opts.fallbackUserId, opts.fallbackToAdmins);
+    if (!prepared && opts.fallbackUserId) prepared = await this.accountTransport(opts.fallbackUserId);
     if (!prepared) throw new SystemEmailNotConfigured();
     const transport = this.createTransport(prepared.options);
     try {

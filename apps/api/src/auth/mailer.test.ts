@@ -95,21 +95,51 @@ describe('SettingsMailer fallback accounts (forgot-password)', () => {
   }
   const mail = { to: 'a@example.com', subject: 's', text: 't' };
 
-  it("uses an admin's account when the user has none, only when asked to", async () => {
+  it("never sends from a personal account unless an invite asks for the sender's own", async () => {
     const { t, user, account, froms, mailer } = await setup();
     try {
       const alice = await user('alice', false);
       const admin = await user('admin', true);
       await account(admin, 'admin@example.org');
-      await expect(mailer.send(mail, { fallbackUserId: alice })).rejects.toBeInstanceOf(
+      await account(alice, 'alice@example.org');
+      // Reset link and sign-in code: no option, system email only.
+      await expect(mailer.send(mail)).rejects.toBeInstanceOf(SystemEmailNotConfigured);
+      // Another user's account is never borrowed, admin or not.
+      const bob = await user('bob', false);
+      await expect(mailer.send(mail, { fallbackUserId: bob })).rejects.toBeInstanceOf(
         SystemEmailNotConfigured,
       );
-      await mailer.send(mail, { fallbackUserId: alice, fallbackToAdmins: true });
+      expect(froms).toEqual([]);
+      // Invites: the admin's own account.
+      await mailer.send(mail, { fallbackUserId: admin });
       expect(froms).toEqual(['admin@example.org <admin@example.org>']);
-      // The user's own account comes first.
-      await account(alice, 'alice@example.org');
-      await mailer.send(mail, { fallbackUserId: alice, fallbackToAdmins: true });
-      expect(froms[1]).toBe('alice@example.org <alice@example.org>');
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('does not fall back to a personal account when the system email is set but fails', async () => {
+    const { t, user, account, froms, mailer } = await setup();
+    try {
+      const admin = await user('admin', true);
+      await account(admin, 'admin@example.org');
+      await t.db
+        .insertInto('system_settings')
+        .values({
+          key: 'system_email_config',
+          value: JSON.stringify({ host: 'smtp.system.example', user: 'sys', pass: encrypt('pw', KEY) }),
+        })
+        .execute();
+      // The system transport is built by the same stub, so make it fail for this host only.
+      const failing = new SettingsMailer(t.db, KEY, log, {
+        isPublicHost: async (host) => host !== 'smtp.system.example',
+        createTransport: () => {
+          froms.push('personal transport made');
+          return { sendMail: async () => {}, close: () => {} } as never;
+        },
+      });
+      await expect(failing.send(mail)).rejects.toThrow('private or reserved');
+      expect(froms).toEqual([]);
     } finally {
       await t.close();
     }

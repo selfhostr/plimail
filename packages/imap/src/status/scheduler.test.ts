@@ -27,7 +27,11 @@ function mkFolder(path: string, o: Partial<FolderState> = {}): FolderState {
 
 const goodAnswer = { messages: 10, unseen: 2, uidNext: 11, uidValidity: 7 };
 
-function setup(folders: FolderState[], answer: (path: string) => unknown = () => goodAnswer) {
+function setup(
+  folders: FolderState[],
+  answer: (path: string) => unknown = () => goodAnswer,
+  opts: { tickDriven?: boolean } = {},
+) {
   const asked: string[] = [];
   const closed = vi.fn();
   const client = {
@@ -74,6 +78,7 @@ function setup(folders: FolderState[], answer: (path: string) => unknown = () =>
       withClientCalls(id);
       return fn(client);
     },
+    ...(opts.tickDriven ? { tickDriven: () => true } : {}),
   });
   return {
     sched,
@@ -84,6 +89,7 @@ function setup(folders: FolderState[], answer: (path: string) => unknown = () =>
     events,
     syncs,
     withClientCalls,
+    client,
     refuse: () => (accept = () => false),
   };
 }
@@ -293,5 +299,40 @@ describe('StatusScheduler full pass', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await t.sched.tick();
     expect(new Set(t.asked)).toEqual(new Set(paths));
+  });
+});
+
+describe('StatusScheduler on a sync tick (poll-only accounts)', () => {
+  it('runs the cycle on the tick client, never opening one, and queues the syncs it finds', async () => {
+    const none = { uidNext: null, uidValidity: null, modseq: null, at: null };
+    const t = setup([mkFolder('INBOX'), mkFolder('Archive', { checkpoint: none })], undefined, {
+      tickDriven: true,
+    });
+    await t.sched.runOn('acc', t.client);
+    expect(t.withClientCalls).not.toHaveBeenCalled();
+    expect(t.asked).toEqual(['INBOX', 'Archive']);
+    expect(t.syncs).toEqual(['Archive']);
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'acc' }]);
+  });
+
+  it('holds a forced refresh of a tick-driven account for its next tick, touched folders first', async () => {
+    const folders = ['INBOX', 'A', 'B', 'C', 'D', 'E', 'Touched'].map((p) => mkFolder(p));
+    const t = setup(folders, undefined, { tickDriven: true });
+    t.sched.scheduleCountRefresh('acc', ['Touched']);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.withClientCalls).not.toHaveBeenCalled();
+    expect(t.asked).toEqual([]);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked.slice(0, 2)).toEqual(['INBOX', 'Touched']);
+  });
+
+  it('a failing account keeps its backoff on the tick too', async () => {
+    const t = setup([mkFolder('INBOX')], () => ({ ...goodAnswer, unseen: 99 }), { tickDriven: true });
+    await t.sched.runOn('acc', t.client);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toEqual(['INBOX']);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toEqual(['INBOX', 'INBOX']);
   });
 });

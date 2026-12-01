@@ -32,6 +32,11 @@ export type StatusSchedulerDeps = {
    * against the per-cycle limit.
    */
   requestSync: (accountId: string, folder: string) => boolean;
+  /**
+   * Accounts whose cycles run on their own sync tick (poll-only: rule 20 keeps them inside the host's
+   * connection budget). The scheduler never opens a client for them; a forced refresh waits for `runOn`.
+   */
+  tickDriven?: (accountId: string) => boolean;
   /** Ticks of the driver, rule 70 says 10 s. */
   tickMs?: number;
   now?: () => number;
@@ -132,8 +137,22 @@ export class StatusScheduler {
     void this.runTracked(accountId);
   }
 
+  /**
+   * Runs the account's cycle now on `client`, the connection its sync tick already holds. Every tick of a
+   * tick-driven account gets one (its sync interval paces it), except while a failing account backs off.
+   */
+  async runOn(accountId: string, client: ImapFlow): Promise<void> {
+    const s = this.state(accountId);
+    if (s.running || (s.failures > 0 && this.now() < s.nextCheck)) return;
+    if (s.timer) clearTimeout(s.timer);
+    s.timer = null;
+    await this.runTracked(accountId, client);
+  }
+
   private fireForced(accountId: string): void {
     const s = this.state(accountId);
+    // the touched folders stay noted: the account's next tick checks them first
+    if (this.deps.tickDriven?.(accountId)) return;
     if (s.running) {
       s.forceAgain = true;
       return;
@@ -170,13 +189,13 @@ export class StatusScheduler {
     return s;
   }
 
-  private runTracked(accountId: string): Promise<void> {
-    const p = this.runCycle(accountId).finally(() => this.inflight.delete(p));
+  private runTracked(accountId: string, client?: ImapFlow): Promise<void> {
+    const p = this.runCycle(accountId, client).finally(() => this.inflight.delete(p));
     this.inflight.add(p);
     return p;
   }
 
-  private async runCycle(accountId: string): Promise<void> {
+  private async runCycle(accountId: string, client?: ImapFlow): Promise<void> {
     const s = this.state(accountId);
     s.running = true;
     s.lastStart = this.now();
@@ -186,9 +205,9 @@ export class StatusScheduler {
     s.full = false;
     let result: CycleResult = { observed: 0, failed: 1 };
     try {
-      result = await this.deps.withClient(accountId, (client) =>
-        this.cycle(accountId, client, changed, full),
-      );
+      result = client
+        ? await this.cycle(accountId, client, changed, full)
+        : await this.deps.withClient(accountId, (c) => this.cycle(accountId, c, changed, full));
     } catch (err) {
       // The client could not be had (cooldown, auth, closed): the whole cycle failed.
       this.deps.log.warn({ err, accountId }, 'folder status: cycle failed');
@@ -207,7 +226,7 @@ export class StatusScheduler {
     if (result.observed > 0 || result.failed > 0) this.deps.emit(accountId, ws.folderCounts(accountId));
     if (s.forceAgain) {
       s.forceAgain = false;
-      this.scheduleCountRefresh(accountId);
+      if (!this.deps.tickDriven?.(accountId)) this.scheduleCountRefresh(accountId);
     }
   }
 

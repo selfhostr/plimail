@@ -34,12 +34,21 @@ import {
   moveMessages,
   removeMessages,
   renameFolder,
+  type SetFlagsReport,
   setFlags,
 } from '../actions/index.ts';
 import { type ActionLogger, fetchIdentities, groupBy, KeyedMutex } from '../actions/types.ts';
-import { type BodyService, createBodyService, prefetchRecentBodies } from '../body/index.ts';
+import {
+  type BodyService,
+  BodyUidValidityError,
+  createBodyService,
+  prefetchRecentBodies,
+  WARM_MAX_NEW_MESSAGES,
+  warmNewBodies,
+} from '../body/index.ts';
 import type { ConnectionManager } from '../conn/manager.ts';
 import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
+import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
 import type { ConnEvent, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { COUNT_REFRESH_EVENTS, type WsEvent, ws } from '../events/index.ts';
 import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.ts';
@@ -54,12 +63,35 @@ import {
 } from '../sync/index.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import { EngineEmitter, toEngineEvent } from './events.ts';
+import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
+
+/** The contract's health, plus what the INBOX staleness probe (rule 37) last saw. */
+export type EngineHealth = AccountHealth & { staleness: StalenessHealth };
+
+/** A setFlags with refused refs: their UID may name another message, so they were never touched. */
+export class FlagsRefusedError extends MessageMismatchError {
+  readonly report: SetFlagsReport;
+  constructor(report: SetFlagsReport) {
+    const [first] = report.refused;
+    super(first?.reason ?? 'mismatch', `${report.refused.length} ref(s) refused: flags not stored on them`);
+    this.report = report;
+  }
+}
 
 /** The part of the connection manager the engine uses; tests hand in a fake. */
 export type ConnLike = Pick<
   ConnectionManager,
-  'start' | 'stop' | 'shutdown' | 'withClient' | 'withFreshLogin' | 'health' | 'on' | 'forgetAccountError'
+  | 'start'
+  | 'stop'
+  | 'shutdown'
+  | 'withClient'
+  | 'withFreshLogin'
+  | 'health'
+  | 'on'
+  | 'forgetAccountError'
+  | 'probeState'
+  | 'recycleStale'
 >;
 
 /** The sync entry points; tests hand in fakes. */
@@ -81,6 +113,11 @@ export type ImapMailEngineDeps = {
   backfill?: BackfillTuning;
   /** Warm the body cache of new unread INBOX mail after a sync that inserted rows. Default true. */
   prefetchBodies?: boolean;
+  /** Tests hand in their own. */
+  bodies?: BodyService;
+  inboxReader?: InboxReader;
+  /** The staleness probe's period, rule 37 says 180 s. */
+  stalenessCheckMs?: number;
 };
 
 /** Contract methods that change a mailbox, refused in read-only mode. */
@@ -121,6 +158,7 @@ export class ImapMailEngine implements MailEngine {
   private readonly bodies: BodyService;
   private readonly scheduler: StatusScheduler;
   private readonly flagQueue: FlagPushQueue;
+  private readonly staleness: StalenessWatch;
   private readonly actionLog: ActionLogger;
   /** Account error writes and their events, in order per account. */
   private readonly errorOrder = new KeyedMutex();
@@ -154,12 +192,14 @@ export class ImapMailEngine implements MailEngine {
     const guard = (w: WithClient): WithClient => (this.readOnly ? readOnlyWithClient(w) : w);
     this.withClient = guard(this.conn.withClient);
     this.deps = this.syncDeps(this.withClient);
-    this.bodies = createBodyService({
-      db: this.db,
-      withClient: this.withClient,
-      withFreshClient: guard(this.conn.withFreshLogin),
-      log: this.log,
-    });
+    this.bodies =
+      deps.bodies ??
+      createBodyService({
+        db: this.db,
+        withClient: this.withClient,
+        withFreshClient: guard(this.conn.withFreshLogin),
+        log: this.log,
+      });
     this.scheduler = new StatusScheduler({
       store: deps.statusStore ?? createStatusStore(this.db),
       withClient: this.withClient,
@@ -171,6 +211,20 @@ export class ImapMailEngine implements MailEngine {
         }),
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
       requestSync: (accountId, folder) => this.requestSync(accountId, folder),
+      // poll-only accounts get their STATUS on their own tick, inside the host's connection budget
+      tickDriven: (accountId) => this.pollOnly(accountId),
+    });
+    this.staleness = new StalenessWatch({
+      conn: this.conn,
+      reader: deps.inboxReader ?? createInboxReader(this.db),
+      log: this.log,
+      fresh: guard((accountId, fn) =>
+        this.conn.withFreshLogin(accountId, fn, { timeoutMs: STALENESS_PROBE_TIMEOUT_MS }),
+      ),
+      pooled: this.withClient,
+      accounts: () => this.started,
+      profile: (accountId) => this.profiles.get(accountId),
+      ...(deps.stalenessCheckMs ? { intervalMs: deps.stalenessCheckMs } : {}),
     });
     this.flagQueue = new FlagPushQueue(
       {
@@ -179,8 +233,9 @@ export class ImapMailEngine implements MailEngine {
           const ref = await this.store.refOf(op.messageId);
           if (!ref) return false;
           const flag = op.flag === 'read' ? '\\Seen' : '\\Flagged';
-          await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove');
-          return true;
+          // refused or gone: the row no longer names that message, the next sync settles it
+          const report = await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove');
+          return report.applied.length > 0;
         },
         bumpMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, new Date()),
         clearMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, null),
@@ -201,12 +256,14 @@ export class ImapMailEngine implements MailEngine {
   async stop(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    this.staleness.forget(accountId);
     await this.conn.stop(accountId);
   }
 
   /** Stops every account and background job; the engine can be dropped afterwards. */
   async shutdown(): Promise<void> {
     this.flagQueue.stop();
+    await this.staleness.stop();
     await this.scheduler.stop();
     await this.conn.shutdown();
     this.started.clear();
@@ -237,9 +294,10 @@ export class ImapMailEngine implements MailEngine {
     return this.reindexes.has(accountId);
   }
 
-  health(accountId: string): AccountHealth {
+  health(accountId: string): EngineHealth {
     const h = this.conn.health(accountId);
     return {
+      staleness: this.staleness.health(accountId),
       connected: h.connected,
       idling: h.idling,
       mode: !h.connected ? null : h.mode === 'poll-only' ? 'poll' : h.mode === 'persistent' ? 'idle' : null,
@@ -273,12 +331,24 @@ export class ImapMailEngine implements MailEngine {
       throw new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`);
     if (compareMessageIds(ref.messageId, row.messageId) === false)
       throw new MessageMismatchError('mismatch', `UID ${ref.uid} in ${ref.folder} holds another message`);
-    const body = await this.bodies.fetchBody({
-      id: row.id,
-      accountId: ref.accountId,
-      folder: ref.folder,
-      uid: ref.uid,
-    });
+    // A body not stored yet is read under a SELECT, where the folder must keep the ref's UIDVALIDITY.
+    const uidValidity = ref.uidValidity ?? row.uidValidity ?? undefined;
+    let body: Awaited<ReturnType<BodyService['fetchBody']>>;
+    try {
+      body = await this.bodies.fetchBody({
+        id: row.id,
+        accountId: ref.accountId,
+        folder: ref.folder,
+        uid: ref.uid,
+        ...(uidValidity === undefined ? {} : { uidValidity }),
+      });
+    } catch (err) {
+      if (err instanceof BodyUidValidityError) {
+        this.syncInBackground(ref.accountId, ref.folder);
+        throw new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`);
+      }
+      throw err;
+    }
     return {
       html: body.html,
       text: body.text,
@@ -391,18 +461,46 @@ export class ImapMailEngine implements MailEngine {
 
   // ---- changes
 
+  /**
+   * The refs that still name their message are stored. Throws FlagsRefusedError when one was refused (its
+   * UID may name another message; never touched). A gone one is not an error: there is nothing left to
+   * flag, and the folder is synced. `setFlagsReport` answers per ref.
+   */
   async setFlags(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<void> {
+    const report = await this.setFlagsReport(refs, flags, mode);
+    if (report.refused.length > 0) throw new FlagsRefusedError(report);
+  }
+
+  /** STORE on every ref that still names its message (UIDVALIDITY, then Message-ID); per-ref answer. */
+  async setFlagsReport(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<SetFlagsReport> {
     this.refuseIfReadOnly('setFlags');
-    if (refs.length === 0) return;
+    if (refs.length === 0) return { applied: [], gone: [], refused: [] };
+    let report: SetFlagsReport;
     try {
-      await setFlags(this.withClient, refs, flags, mode);
+      report = await setFlags(this.withClient, refs, flags, mode);
     } catch (err) {
-      // The API has already applied the change locally: keep pushing it until it sticks.
+      // The API has already applied the change locally: keep pushing it until it sticks. A queued push
+      // checks the message again, so a ref that would have been refused is dropped there.
       await this.queueFlagPush(refs, flags, mode === 'add');
       throw err;
     } finally {
       this.refreshCounts(refs);
     }
+    const untouched = [...report.refused.map((r) => r.ref), ...report.gone];
+    if (untouched.length > 0) {
+      this.log.warn(
+        {
+          refused: report.refused.map((r) => ({ folder: r.ref.folder, uid: r.ref.uid, reason: r.reason })),
+          gone: report.gone.length,
+        },
+        'setFlags: refs that no longer name their message were not touched',
+      );
+      for (const [, group] of groupBy(untouched, (r) => `${r.accountId}\u0000${r.folder}`)) {
+        const [first] = group;
+        if (first) this.syncInBackground(first.accountId, first.folder);
+      }
+    }
+    return report;
   }
 
   async move(refs: MessageRef[], target: string): Promise<MoveResult> {
@@ -566,8 +664,16 @@ export class ImapMailEngine implements MailEngine {
     // Counts of every folder right after a connect, on a pooled client, alongside the INBOX sync.
     if (reason === 'initial' && mode === 'persistent') this.scheduler.fullPass(accountId);
     await this.runFolderSync(deps, accountId, 'INBOX');
+    // Poll-only: the scheduler never opens a client for this account, so its STATUS rides this tick,
+    // and the folders it finds changed are synced right below, on the same connection.
+    if (mode === 'poll-only')
+      await this.scheduler.runOn(accountId, this.readOnly ? readOnlyClient(client) : client);
     await this.drain(accountId, deps);
   };
+
+  private pollOnly(accountId: string): boolean {
+    return this.conn.health(accountId).mode === 'poll-only';
+  }
 
   private syncDeps(withClient: WithClient): SyncDeps {
     return { db: this.db, withClient, log: this.log, emit: (accountId, e) => this.onSyncEvent(accountId, e) };
@@ -585,7 +691,8 @@ export class ImapMailEngine implements MailEngine {
 
   private async runFolderSync(deps: SyncDeps, accountId: string, folder: string): Promise<FolderSyncResult> {
     const result = await this.sync.syncFolder(deps, accountId, folder, this.folderOptions(accountId));
-    if (folder === 'INBOX' && result.inserted > 0) this.prefetch(accountId);
+    // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
+    if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
     return result;
   }
 
@@ -641,6 +748,20 @@ export class ImapMailEngine implements MailEngine {
     prefetchRecentBodies({ db: this.db, bodies: this.bodies, log: this.log }, accountId)
       .catch((err) => this.log.warn({ err, accountId }, 'body prefetch failed'))
       .finally(() => this.prefetching.delete(accountId));
+  }
+
+  /** Rule 44.10: right after new mail lands in INBOX, store the bodies of the newest few. */
+  private warm(accountId: string, e: Extract<WsEvent, { type: 'new_messages' }>): void {
+    if (!this.prefetchBodies || e.folder !== 'INBOX' || this.pollOnly(accountId)) return;
+    // the event carries the last five only: a bigger batch is an import, not new mail to warm
+    if (e.count > WARM_MAX_NEW_MESSAGES) return;
+    const refs = e.messages.flatMap((m) =>
+      typeof m.uid === 'number' ? [{ id: m.id, accountId, folder: e.folder, uid: m.uid }] : [],
+    );
+    const profile = this.profiles.get(accountId) ?? {};
+    warmNewBodies({ bodies: this.bodies, log: this.log, profile }, refs).catch((err) =>
+      this.log.warn({ err, accountId }, 'body warm failed'),
+    );
   }
 
   private async runReindex(accountId: string): Promise<void> {
@@ -765,6 +886,7 @@ export class ImapMailEngine implements MailEngine {
       const folder = 'folder' in e && typeof e.folder === 'string' ? [e.folder] : [];
       this.scheduler.scheduleCountRefresh(accountId, folder);
     }
+    if (e.type === 'new_messages') this.warm(accountId, e);
     this.publish(accountId, e);
   }
 
@@ -786,6 +908,7 @@ export class ImapMailEngine implements MailEngine {
     if (this.backgroundStarted) return;
     this.backgroundStarted = true;
     this.scheduler.start();
+    this.staleness.start();
     if (!this.readOnly) this.flagQueue.start();
   }
 

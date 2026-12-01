@@ -42,6 +42,8 @@ export const PgpKdf = z.object({
 });
 
 export const PgpVerifyPasswordBody = z.object({ password: z.string().min(1).max(1024) });
+/** The login limiter refused the attempt; `Retry-After` carries the seconds. */
+export const PgpRateLimited = ErrorBody.extend({ code: z.literal('rate_limited') });
 export const PgpVerifyPassword = z.object({ ok: z.boolean(), hasPassword: z.boolean() });
 
 export const PgpLookupBody = z.object({
@@ -341,7 +343,7 @@ export const v11EmptyRoutes = defineRoutes([
     path: '/api/pgp/verify-password',
     auth: 'session',
     body: PgpVerifyPasswordBody,
-    responses: { 401: ErrorBody, 200: PgpVerifyPassword },
+    responses: { 400: ErrorBody, 401: ErrorBody, 429: PgpRateLimited, 200: PgpVerifyPassword },
     spec: 'specs/api/v1-1-empty.md#pgpverifypassword',
   },
   {

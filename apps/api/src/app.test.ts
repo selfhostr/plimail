@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BODY_BYTES, LARGE_BODY_BYTES } from './middleware.ts';
+import { registerSystemRoutes } from './routes/system.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
@@ -7,7 +8,7 @@ const XRW = { 'X-Requested-With': 'Plimail' };
 // A few raw routes to exercise the chain without any domain.
 function build() {
   const deps = createTestDeps();
-  const { app } = createTestApp(deps, { routes: [] });
+  const { app } = createTestApp(deps, { routes: [registerSystemRoutes] });
   app.post('/api/echo', async (c) => c.json({ size: (await c.req.text()).length }));
   app.post('/api/mail/send', async (c) => c.json({ size: (await c.req.text()).length }));
   app.get('/api/boom', () => {
@@ -23,7 +24,7 @@ describe('request chain', () => {
     const { app } = build();
     const res = await app.request('/api/health');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok' });
+    expect(await res.json()).toEqual({ status: 'ok', accounts: [] });
   });
 
   it('answers an unknown /api path with a JSON 404', async () => {

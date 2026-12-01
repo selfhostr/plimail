@@ -23,6 +23,8 @@ docker compose -f e2e/legacy/docker-compose.yml up -d --wait
 docker compose -f e2e/legacy/docker-compose.yml down -v
 ```
 
+- Every compose file under `e2e/` publishes its ports on `127.0.0.1` only (a test checks it): these stacks have
+  throwaway credentials and must not be reachable from the network.
 - Image `ghcr.io/laupernoe/plimail:latest` (`PLIMAIL_TAG` picks another tag). Nothing is built here.
 - HTTP on host port 13000 (`LEGACY_HTTP_PORT`); the HTTPS port is not published. `APP_URL` follows the
   port, so the WebSocket accepts the origin `http://localhost:13000`.
@@ -271,6 +273,10 @@ COMPOSE_PROJECT_NAME=smoke docker compose -f e2e/har/smoke.compose.yml down -v
   a few plain ones; its folders are emptied first (`LAB_RESET=0` keeps them). A second mailbox
   (`SMOKE_SECOND_LAB_USER`, `u6`) is added only so that the unified inbox shows; it is only listed. Both
   are the tour's own on its private Dovecot; on the shared lab, pick mailboxes nothing else uses.
+- **One mailbox per backend.** Dovecot caps connections per user and IP (`mail_max_userip_connections=10`)
+  and the engine keeps about 8 connections per account, so two backends on the same mailbox make Dovecot
+  refuse connections. Give each backend its own mailbox (`LAB_USER`, `SMOKE_SECOND_LAB_USER`) for the tour
+  and for the old/new differential, and do not run them at the same time on one mailbox.
 - **Sending** goes to the lab Mailpit: the invitation mail (to `smoke-invitee@lab.test`). The scheduled
   message is due the next morning and is never sent while the tour runs.
 - **Re-runs.** On a backend that already has the tour's user, the tour signs in instead, and skips adding

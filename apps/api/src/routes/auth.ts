@@ -6,6 +6,7 @@ import { authRoutes } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
+import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
@@ -318,6 +319,7 @@ export function registerAuthRoutes(api: Api): void {
       }
       return c.json(completeSignIn(c, user, 'login_success'));
     } catch (err) {
+      if (err instanceof BcryptBusyError) throw err; // the error handler answers 429 + Retry-After
       deps.log.error({ err }, 'login failed');
       return c.json({ error: 'Login failed' }, 500);
     }

@@ -10,6 +10,7 @@ run at the validation gates (`docs/PLAN.md`).
 | `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`) |
 | `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`      |
 | `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                               |
+| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)   |
 
 ## The old backend (`legacy/`)
 
@@ -348,3 +349,68 @@ RENDER_NEW_URL=http://localhost:13101 pnpm diff:render
 | `RENDER_SEED`                                         | `1`                                      | `0`: do not touch the mailboxes                               |
 | `RENDER_SYNC_TIMEOUT_MS`                              | `180000`                                 | wait for every Message-ID to be listed                        |
 | `RENDER_OUT`                                          | `e2e/diff/out/render`                    | reports                                                       |
+
+## In-place cutover (`cutover/`, G4)
+
+`docs/PLAN.md` promises the new backend runs on the **current** PostgreSQL schema with no data migration, and
+opens what the old one encrypted with the current `ENCRYPTION_KEY`. `cutover-check` proves it end to end on one
+database: the old backend writes real data through its API, stops, the new backend starts on the same
+database with the same key and must read all of it; then the new one writes, stops, and the old one starts
+again and must read that (the rollback of G4).
+
+```bash
+pnpm lab:up                                     # only Mailpit is used (SMTP 1025, API 8025); never emptied
+pnpm --filter @plimail/e2e-cutover cutover-check
+# the new backend on the real engine: another checkout's apps/api
+CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutover cutover-check
+```
+
+- **Stack.** `e2e/legacy/docker-compose.yml` (published image, nothing built) with `cutover/compose.yml` on
+  top: PostgreSQL published on `127.0.0.1:35433`, a private Dovecot (the lab's image and config, mounting
+  this checkout's `lab/dovecot/users`, host port 31143) and Radicale. Project `rox-cutover` by default
+  (`COMPOSE_PROJECT_NAME`). The old backend is stopped and started with `docker compose stop|start plimail`:
+  PostgreSQL keeps its data meanwhile. The new backend runs on the host (`node src/main.ts` in
+  `CUTOVER_NEW_API_DIR`, port 33100, `ALLOW_PRIVATE_IMAP_HOSTS=true`), its log in `cutover/out/new-api.log`.
+  Both store the same server addresses: the Docker bridge gateway (`172.17.0.1`), which the old backend's
+  container and the host both reach. A fresh `ENCRYPTION_KEY` and `SESSION_SECRET` per run, given to both.
+  `down -v` at the end (`CUTOVER_KEEP=1` leaves the stack up); `e2e/legacy/.env` is created from the
+  example when missing and removed again.
+- **Step 1, the old backend writes** (`src/write.ts`): admin registration, admin settings (lab access, rate
+  limits, `mfa_device_trust`, `custom_css`), system email (encrypted password), a second user through an
+  invite (password changed, recovery email), a pending invite, preferences and the image whitelist, the
+  profile, the lab mail account u7 (encrypted password), an alias, two library signatures with an uploaded
+  image, an assignment, a rule and a block list entry, contacts through the API and through CardDAV, a
+  CalDAV account (encrypted password) and an event, messages read, starred and snoozed, a draft, a send
+  scheduled three days ahead (sealed payload), then TOTP for the admin and a trusted device (`mf_td`).
+- **Step 2.** Stops the old backend, snapshots the schema and `system_settings`, starts the new backend,
+  snapshots again: its startup may only add (the `sessions` table) and must not change a setting.
+- **Step 3, the new backend reads** (`src/read.ts`): sign-in with the same password and an otplib TOTP code,
+  the trusted device skips the second factor, the second user, preferences, settings, system email (SMTP
+  test, and a password reset mail that reaches Mailpit through it), the old invite link validates and
+  registers, the account (reconnect, then a message appended now must be listed: only a live IMAP login can
+  bring it), alias, signatures and the image bytes, rules, contacts (API, and CardDAV with the web
+  password; refused with 403 to a TOTP user, as before), the CalDAV account syncs, the draft, read, star
+  and snooze states, and the scheduled send: listed, opened, then "send now" and its content checked in
+  Mailpit. The old backend's sessions lived in Redis: they are not reused, which is expected.
+- **Step 4, rollback** (`src/reverse.ts`, `CUTOVER_REVERSE=0` skips it): the new backend changes the second
+  user's password, recovery email, adds TOTP and a trusted device, changes preferences, settings and the
+  system email, makes an invite, a signature, a contact, a CardDAV card, a rule, a block list entry, saves
+  the account and CalDAV passwords again and schedules a send; it leaves its `sessions` rows and the
+  invitation markers of #105 (`mail_invites` with `ical = ''`; one is written as the recorder does when
+  the engine did not make one). The old backend then reads all of it, sends the scheduled message now and
+  lists invitations.
+- **Report.** Every check is `pass`, `fail` or `expected`, written to `cutover/out/report.md` (`CUTOVER_REPORT`);
+  exit 1 on any failure. `cutover/out/world.json` holds what step 1 wrote (throwaway secrets).
+
+| Variable                                    | Default                     |                                                |
+| ------------------------------------------- | --------------------------- | ---------------------------------------------- |
+| `CUTOVER_NEW_API_DIR`                       | this checkout's `apps/api`  | the new backend to run (another worktree's)    |
+| `COMPOSE_PROJECT_NAME`                      | `rox-cutover`               | the private stack                              |
+| `LEGACY_HTTP_PORT` / `CUTOVER_NEW_PORT`     | `33000` / `33100`           | old and new backend                            |
+| `CUTOVER_PG_PORT` / `CUTOVER_IMAP_PORT`     | `35433` / `31143`           | PostgreSQL and Dovecot on the host             |
+| `LEGACY_CALDAV_PORT`                        | `35232`                     | Radicale                                       |
+| `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | mail and CalDAV host both backends store       |
+| `CUTOVER_SMTP_PORT` / `CUTOVER_MAILPIT_API` | `1025` / `127.0.0.1:8025`   | the lab's Mailpit                              |
+| `CUTOVER_MAIL_USER`                         | `u7`                        | lab mailbox (password `CUTOVER_MAIL_PASSWORD`) |
+| `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run step 4 / leave the stack up                |
+| `CUTOVER_REPORT`                            | `e2e/cutover/out/report.md` |                                                |

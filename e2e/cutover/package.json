@@ -1,0 +1,21 @@
+{
+  "name": "@plimail/e2e-cutover",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cutover-check": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src"
+  },
+  "dependencies": {
+    "@plimail/e2e-contract": "workspace:*",
+    "@plimail/e2e-har": "workspace:*",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

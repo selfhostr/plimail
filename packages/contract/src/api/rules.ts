@@ -26,6 +26,11 @@ export const InboxRuleRow = z.object({
   updated_at: z.string(),
 });
 
+/** Most conditions one rule may hold (a form rule has a handful; the old backend had no cap). */
+export const MAX_RULE_CONDITIONS = 20;
+/** Longest condition value that is a regex pattern. */
+export const MAX_RULE_PATTERN_LENGTH = 200;
+
 export const RuleIdParams = z.object({ id: z.string() });
 
 /**
@@ -36,7 +41,7 @@ export const RuleBody = z.object({
   name: z.string().max(255).nullish(),
   accountId: z.string().nullish(),
   conditionLogic: z.string().nullish(),
-  conditions: z.array(z.unknown()),
+  conditions: z.array(z.unknown()).max(MAX_RULE_CONDITIONS),
   actions: z.array(z.unknown()),
   enabled: z.boolean().nullish(),
   stopProcessing: z.boolean().nullish(),

@@ -7,7 +7,7 @@ import type { Timings } from './constants.ts';
 import { extractImapError, isConnectionRefusal, TimeoutError } from './errors.ts';
 import type { ProviderProfile } from './profiles.ts';
 import { KeyedSemaphore } from './semaphore.ts';
-import type { ClientFactory, ConnKind, HostPolicy, ImapCredentials } from './types.ts';
+import type { ClientFactory, ConnKind, HostPolicy, HostPolicySource, ImapCredentials } from './types.ts';
 
 export type Address = { address: string; family: number };
 export type Lookup = (host: string) => Promise<Address[]>;
@@ -66,14 +66,14 @@ export class Connector {
   readonly admission: KeyedSemaphore;
   private readonly factory: ClientFactory;
   private readonly t: Timings;
-  private readonly policy: HostPolicy;
+  private readonly policy: HostPolicySource;
   private readonly lookup: Lookup;
   private readonly log: Logger | undefined;
 
   constructor(deps: {
     factory: ClientFactory;
     timings: Timings;
-    policy?: HostPolicy;
+    policy?: HostPolicySource;
     lookup?: Lookup;
     logger?: Logger;
   }) {
@@ -92,13 +92,11 @@ export class Connector {
     profile: ProviderProfile,
     opts: OpenOptions = {},
   ): Promise<ImapFlow> {
-    if (!creds.secure && !this.policy.allowInsecureTls) {
-      throw new Error('Plain-text IMAP is disabled by the administrator');
-    }
-    const addresses = await this.resolve(creds.host);
+    const policy = typeof this.policy === 'function' ? await this.policy() : this.policy;
+    const addresses = await this.resolve(creds.host, policy);
     const first = addresses[0] as Address;
     try {
-      return await this.attempt(creds, kind, profile, first.address, opts);
+      return await this.attempt(creds, kind, profile, first.address, opts, policy);
     } catch (err) {
       const v4 = addresses.find((a) => a.family === 4);
       const bothFamilies = v4 && addresses.some((a) => a.family === 6);
@@ -106,17 +104,17 @@ export class Connector {
       // Broken IPv6 routes time out; a refusal, auth or certificate error would fail the same way on IPv4.
       if (bothFamilies && first.family === 6 && !refused && /timeout/i.test(extractImapError(err))) {
         this.log?.warn({ host: creds.host }, 'IMAP connect timed out over IPv6, retrying over IPv4');
-        return this.attempt(creds, kind, profile, v4.address, opts);
+        return this.attempt(creds, kind, profile, v4.address, opts, policy);
       }
       throw err;
     }
   }
 
-  private async resolve(host: string): Promise<Address[]> {
+  private async resolve(host: string, policy: HostPolicy): Promise<Address[]> {
     const literal = isIP(host);
     const addresses = literal ? [{ address: host, family: literal }] : await this.lookup(host);
     if (addresses.length === 0) throw new Error(`IMAP host ${host} did not resolve`);
-    if (!this.policy.allowPrivateHosts && addresses.some((a) => isPrivateAddress(a.address))) {
+    if (!policy.allowPrivateHosts && addresses.some((a) => isPrivateAddress(a.address))) {
       throw new Error(`IMAP host ${host} resolves to a private address`);
     }
     return addresses;
@@ -128,6 +126,7 @@ export class Connector {
     profile: ProviderProfile,
     address: string,
     opts: OpenOptions,
+    policy: HostPolicy,
   ): Promise<ImapFlow> {
     const hostKey = creds.host.toLowerCase();
     const release = await this.admission.acquire(hostKey);
@@ -136,6 +135,8 @@ export class Connector {
       host: address,
       port: creds.port,
       secure: creds.secure,
+      // Without the insecure-TLS policy a non-TLS port must upgrade; imapflow's default is opportunistic.
+      ...(!creds.secure && !policy.allowInsecureTls ? { doSTARTTLS: true } : {}),
       ...(servername ? { servername } : {}),
       auth: creds.accessToken
         ? { user: creds.user, accessToken: creds.accessToken }
@@ -143,7 +144,7 @@ export class Connector {
       logger: false,
       tls: {
         ...(servername ? { servername } : {}),
-        rejectUnauthorized: !(this.policy.allowInsecureTls && creds.skipTlsVerify),
+        rejectUnauthorized: !(policy.allowInsecureTls && creds.skipTlsVerify),
       },
       ...(profile.disableIMAP4rev2 ? { disableIMAP4rev2: true } : {}),
       ...(kind === 'persistent' ? idleOptions(profile, this.t) : { disableAutoIdle: true }),

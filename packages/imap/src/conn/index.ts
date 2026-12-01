@@ -21,4 +21,14 @@ export {
 } from './manager.ts';
 export type { LeaseOptions } from './pool.ts';
 export { type ProviderProfile, providerProfile } from './profiles.ts';
+export {
+  createInboxReader,
+  type InboxReader,
+  probeInboxStaleness,
+  STALENESS_CHECK_MS,
+  type StalenessAction,
+  type StalenessProbe,
+  SYNC_HUNG_MS,
+  stalenessAction,
+} from './staleness.ts';
 export type * from './types.ts';

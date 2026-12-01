@@ -23,4 +23,4 @@ jobs:
           restore-keys: turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm biome ci .
-      - run: pnpm turbo run typecheck test --cache-dir=.turbo
+      - run: pnpm turbo run typecheck typecheck:test test --cache-dir=.turbo

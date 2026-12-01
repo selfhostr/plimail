@@ -106,7 +106,7 @@ describe.skipIf(!url)('folder sync on Dovecot', () => {
     const probe = await connect({ user: USER });
     try {
       const bulk = await probe.status(lab.bulkFolder, { messages: true }).catch(() => null);
-      if (bulk?.messages !== lab.bulkCount) await seed({ user: USER });
+      if (!bulk || bulk.messages !== lab.bulkCount) await seed({ user: USER });
       else {
         // Reseeding 10 000 messages is slow: reuse them, with the flags an earlier run set cleared.
         await seed({ user: USER, bulk: 0 });

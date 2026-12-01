@@ -1,6 +1,8 @@
 // Reads an IMAP BODYSTRUCTURE into what a body fetch needs: which parts are the text and HTML body,
 // which are images the HTML may reference by Content-ID, and which are attachments.
 
+import { RISKY_EXTENSIONS } from './riskyExtensions.ts';
+
 /** The fields of imapflow's `MessageStructure` that the body fetch reads. */
 export interface StructNode {
   part?: string;
@@ -11,6 +13,7 @@ export interface StructNode {
   size?: number;
   disposition?: string;
   dispositionParameters?: Record<string, string>;
+  envelope?: { subject?: string };
   childNodes?: StructNode[];
 }
 
@@ -22,6 +25,8 @@ export interface AttachmentEntry {
   encoding: string;
   size: number;
   disposition: string;
+  /** For an attached message: the files inside it, risky ones first. */
+  contains?: { filename: string; type: string }[];
 }
 
 export interface BodyPart {
@@ -39,8 +44,15 @@ export interface InlineCandidate {
   entry: AttachmentEntry;
 }
 
+export interface CalendarPart {
+  part: string;
+  charset: string | null;
+}
+
 export interface Analysis {
   bodyParts: BodyPart[];
+  /** `text/calendar` parts that are not files: shown only when the message has no other body. */
+  calendarParts: CalendarPart[];
   inline: InlineCandidate[];
   attachments: AttachmentEntry[];
 }
@@ -51,6 +63,12 @@ const MAX_FILENAME = 255;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes
 const UNSAFE_NAME_CHARS = /[\u0000-\u001f\u007f‪-‮⁦-⁩‏؜]/g;
 const MAX_DEPTH = 50;
+export const MAX_CONTAINED_ATTACHMENTS = 50;
+
+const isRisky = (filename: string): boolean => {
+  const dot = filename.lastIndexOf('.');
+  return dot > 0 && RISKY_EXTENSIONS.has(filename.slice(dot + 1).toLowerCase());
+};
 
 export function cleanFilename(name: string): string {
   return name.replace(UNSAFE_NAME_CHARS, '').slice(0, MAX_FILENAME);
@@ -62,11 +80,56 @@ function isLikelyImage(type: string, filename: string): boolean {
   return type.startsWith('image/') || (type === 'application/octet-stream' && RASTER_NAME.test(filename));
 }
 
+/** Only a part marked as a file counts: a bounce report embeds the original without either mark, and showing it inline is the useful rendering. */
+function isAttachedMessage(node: StructNode, type: string): boolean {
+  if (type !== 'message/rfc822' || !node.childNodes?.length) return false;
+  return (
+    (node.disposition ?? '').toLowerCase() === 'attachment' ||
+    Boolean(node.dispositionParameters?.filename || node.parameters?.name)
+  );
+}
+
+function attachedMessageEntry(node: StructNode, depth: number): AttachmentEntry {
+  const rawName =
+    node.dispositionParameters?.filename ||
+    node.parameters?.name ||
+    `${(node.envelope?.subject || 'message').slice(0, 80)}.eml`;
+  const filename = cleanFilename(rawName.replace(/[\r\n\t]+/g, ' ')).trim() || 'message.eml';
+  // The inner files are listed on the .eml itself, so a program hidden in a forward is still seen.
+  const inner = analyze(node.childNodes ?? [], depth + 1);
+  const all = inner.attachments.flatMap((a) => [
+    { filename: a.filename, type: a.type },
+    ...(a.contains ?? []),
+  ]);
+  const contains = [
+    ...all.filter((f) => isRisky(f.filename)),
+    ...all.filter((f) => !isRisky(f.filename)),
+  ].slice(0, MAX_CONTAINED_ATTACHMENTS);
+  return {
+    part: node.part ?? '1',
+    filename,
+    type: 'message/rfc822',
+    encoding: (node.encoding ?? '7bit').toLowerCase(),
+    size: node.size ?? 0,
+    disposition: (node.disposition ?? '').toLowerCase(),
+    ...(contains.length ? { contains } : {}),
+  };
+}
+
 export function analyzeStructure(root: StructNode): Analysis {
-  const out: Analysis = { bodyParts: [], inline: [], attachments: [] };
+  return analyze([root], 0);
+}
+
+function analyze(roots: StructNode[], startDepth: number): Analysis {
+  const out: Analysis = { bodyParts: [], calendarParts: [], inline: [], attachments: [] };
   let attachedMessages = 0;
 
   const visit = (node: StructNode, depth: number) => {
+    if (isAttachedMessage(node, (node.type ?? '').toLowerCase()) && depth < MAX_DEPTH) {
+      if (++attachedMessages <= MAX_ATTACHED_MESSAGES)
+        out.attachments.push(attachedMessageEntry(node, depth));
+      return;
+    }
     if (node.childNodes?.length && depth < MAX_DEPTH) {
       for (const child of node.childNodes) visit(child, depth + 1);
       return;
@@ -91,7 +154,10 @@ export function analyzeStructure(root: StructNode): Analysis {
       return;
     }
     // An invitation that is not a named file is handled by the calendar code, not listed.
-    if (type === 'text/calendar' && !rawName && disposition !== 'attachment') return;
+    if (type === 'text/calendar' && !rawName && disposition !== 'attachment') {
+      out.calendarParts.push({ part, charset: node.parameters?.charset ?? null });
+      return;
+    }
 
     const cid = (node.id ?? '').trim().replace(/^<|>$/g, '');
     if (cid && disposition !== 'attachment' && isLikelyImage(type, rawName)) {
@@ -101,7 +167,7 @@ export function analyzeStructure(root: StructNode): Analysis {
     if (type === 'message/rfc822' && ++attachedMessages > MAX_ATTACHED_MESSAGES) return;
     out.attachments.push(entry);
   };
-  visit(root, 0);
+  for (const r of roots) visit(r, startDepth);
   return out;
 }
 

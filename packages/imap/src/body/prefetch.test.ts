@@ -79,3 +79,19 @@ describe('prefetchRecentBodies', () => {
     });
   });
 });
+
+describe('isProviderRefusal', () => {
+  it('uses the connection layer classification', async () => {
+    const { isProviderRefusal } = await import('./prefetch.ts');
+    const { ProviderRefusingError } = await import('../conn/errors.ts');
+    // Each of these is a refusal for the connection layer but did not match the old private regexp.
+    expect(
+      isProviderRefusal(Object.assign(new Error('Command failed'), { serverResponse: '[LIMIT] too busy' })),
+    ).toBe(true);
+    expect(isProviderRefusal(new Error('Connection not available'))).toBe(true);
+    expect(isProviderRefusal(new ProviderRefusingError(Date.now() + 1000))).toBe(true);
+    expect(isProviderRefusal(new Error('Too many connections'))).toBe(true);
+    expect(isProviderRefusal(new Error('Command failed'))).toBe(false);
+    expect(isProviderRefusal(new Error('socket hang up'))).toBe(false);
+  });
+});

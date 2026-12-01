@@ -99,9 +99,12 @@ export class MailOps {
   }
 
   /**
-   * One STORE for the whole batch. When it throws, every ref is reported failed: the engine has already
-   * queued the batch and keeps pushing it until it sticks, so a ref-by-ref retry here would only repeat
-   * that work. Never throws.
+   * One STORE for the whole batch. When it throws, every ref is reported failed, which can overcount:
+   * - on a transport error the engine has already queued the batch and keeps pushing it until it sticks,
+   *   so a ref-by-ref retry here would only duplicate the queue entries;
+   * - when only some refs were refused (after #85), the others were stored and the folder is resynced.
+   * The caller only logs the count; `setFlagsReport` in the contract (after #85) will give the exact split.
+   * Never throws.
    */
   async setFlag(refs: MessageRef[], flag: FlagName, on: boolean): Promise<FlagReport> {
     if (refs.length === 0) return { done: [], failed: [] };

@@ -1,6 +1,7 @@
 // What every route and middleware can reach: the request variables and the app's dependencies.
 import type { MailEngine } from '@plimail/contract';
 import type { EventBus, Logger } from '@plimail/core';
+import type { AccountsDeps } from './accounts/deps.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { Session, SessionStore } from './session.ts';
 import type { SignatureStore } from './signatureStore.ts';
@@ -43,6 +44,7 @@ export type AppDeps = {
   bus: EventBus;
   hub: WsHub;
   engine: MailEngine;
+  mailAccounts: AccountsDeps;
   signatures: SignatureStore;
   pgp: PgpDirectory;
   passwords: PasswordVerifier;

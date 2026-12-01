@@ -322,7 +322,8 @@ Source: `backend/src/routes/backup.js:53-59`
 ## admin.backupRestore
 
 `POST /api/admin/backup/restore`. **V1.1-empty**. Same answer as [admin.backupReauth](#adminbackupreauth).
-The download itself (`GET /api/admin/backup?scope=`) is a plain link: the same 404 JSON shows as a
+The download itself (`GET /api/admin/backup?scope=`) is a plain link answered as
+[backup.download](v1-1-empty.md#backupdownload) (admin only, `404 not_available`): the JSON shows as a
 failed download.
 
 Source: `backend/src/routes/backup.js:61-120`

@@ -117,6 +117,14 @@ describe('discovery', () => {
     expect(deep).toContain('text/vcard;charset=utf-8');
   });
 
+  test('collection paths answer without their trailing slash too (Express routing was not strict)', async () => {
+    expect((await dav('PROPFIND', '/carddav')).status).toBe(207);
+    expect((await dav('PROPFIND', `/carddav/${kit.userId}`)).status).toBe(207);
+    expect((await dav('PROPFIND', `/carddav/${kit.userId}/${bookId}`)).status).toBe(207);
+    expect((await dav('REPORT', `/carddav/${kit.userId}/${bookId}`, { body: '<x/>' })).status).toBe(207);
+    expect((await dav('PROPFIND', '/carddav', { auth: null })).status).toBe(401);
+  });
+
   test('another user id is 403, an unknown or malformed book is 404', async () => {
     expect((await dav('PROPFIND', '/carddav/other-user/')).status).toBe(403);
     expect((await dav('PROPFIND', `/carddav/other/${bookId}/`)).status).toBe(403);

@@ -159,7 +159,9 @@ export class MemorySendStore implements SendTables {
 
   async learnRecipients(userId: string, addresses: string[], at: Date) {
     for (const a of addresses) {
-      const k = `${userId}:${a.toLowerCase()}`;
+      // `Name <addr>` as the user wrote it, or a bare address.
+      const address = (/<([^>]+)>\s*$/.exec(a)?.[1] ?? a).trim();
+      const k = `${userId}:${address.toLowerCase()}`;
       const c = this.contacts.get(k);
       this.contacts.set(k, { sendCount: (c?.sendCount ?? 0) + 1, lastSent: at });
     }

@@ -520,6 +520,88 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(502);
     });
 
+    it('reads Bcc like the old parser, and without a Message-ID on the row never answers 409', async () => {
+      const draft = await msg('Drafts', { message_id: null, bcc_addresses: null });
+      const fake = fakeAt('Drafts', draft.uid, acc);
+      fake.headers =
+        'Message-ID: <a@x>\r\nBcc: =?UTF-8?Q?Jos=C3=A9?= <J@X.org>, undisclosed-recipients:;\r\nBcc: k@x.org';
+      expect(await get(`/api/mail/messages/${draft.id}/bcc`)).toMatchObject({
+        status: 200,
+        data: {
+          bcc: [
+            { name: 'José', email: 'j@x.org' },
+            { name: '', email: 'k@x.org' },
+          ],
+        },
+      });
+    });
+
+    it('repairs a missing subject from the server headers, and only a missing one', async () => {
+      const m = await msg('INBOX', { subject: null });
+      fakeAt('INBOX', m.uid, acc).headers = `Message-ID: <${m.messageId}>\r\nSubject: =?UTF-8?Q?Caf=C3=A9?=`;
+      expect((await get(`/api/mail/messages/${m.id}/headers`)).data.subject).toBe('Café');
+      expect((await rowById(m.id))?.subject).toBe('Café');
+      const kept = await msg('INBOX', { subject: 'Shown' });
+      fakeAt('INBOX', kept.uid, acc).headers = 'Subject: Other';
+      expect((await get(`/api/mail/messages/${kept.id}/headers`)).data.subject).toBe('Shown');
+    });
+
+    it('answers the old 503 and 504 sentences for a refused body fetch', async () => {
+      const cases: Array<[Error, Row]> = [
+        [
+          Object.assign(new Error('IMAP connections busy, please retry'), { poolExhausted: true }),
+          { busy: true },
+        ],
+        [
+          Object.assign(new Error('IMAP provider is refusing connections, retry later'), {
+            providerRefusing: true,
+          }),
+          { providerLimited: true },
+        ],
+        [new Error('[THROTTLED] Account exceeded command or bandwidth limits'), { throttled: true }],
+      ];
+      for (const [err, flag] of cases) {
+        const m = await msg('INBOX');
+        await q('UPDATE messages SET body_html = NULL, body_text = NULL WHERE id = $1', [m.id]);
+        deps.engine.failNext('fetchBody', err);
+        const res = await get(`/api/mail/messages/${m.id}/body`);
+        expect(res.status).toBe(503);
+        expect(res.data).toMatchObject(flag);
+        expect(res.data.error).not.toBe(err.message);
+      }
+    });
+
+    it('keeps ZIP entry names and download names safe, and checks the ZIP total first', async () => {
+      const m = await msg('INBOX', {
+        subject: `${'a'.repeat(79)}😀`,
+        attachments: [{ part: '2', filename: '../../etc/\u202epasswd', type: 'text/plain', size: 3 }],
+      });
+      fakeAt('INBOX', m.uid, acc).parts.set('2', {
+        partId: '2',
+        data: enc('abc'),
+        contentType: 'text/plain',
+        filename: 'x',
+      });
+      const zip = await get(`/api/mail/messages/${m.id}/attachments.zip`);
+      expect(zip.status).toBe(200);
+      const text = new TextDecoder('latin1').decode(zip.data as unknown as Uint8Array);
+      expect(text).toContain('.._.._etc_passwd');
+      expect(text).not.toContain('../');
+      // A subject cut in the middle of an emoji still downloads.
+      expect((await get(`/api/mail/messages/${m.id}/raw.eml`)).status).toBe(200);
+      const big = await msg('INBOX', {
+        attachments: [
+          { part: '2', filename: 'a', type: 'x/y', size: 60 * 1024 * 1024 },
+          { part: '3', filename: 'b', type: 'x/y', size: 60 * 1024 * 1024 },
+          { part: '4', filename: 'c', type: 'x/y', size: 60 * 1024 * 1024 },
+          { part: '5', filename: 'd', type: 'x/y', size: 1 },
+        ],
+      });
+      expect((await get(`/api/mail/messages/${big.id}/attachments.zip`)).data).toEqual({
+        error: 'Total attachment size exceeds the 150 MB ZIP limit.',
+      });
+    });
+
     it('lists the reactions to a message', async () => {
       const target = await msg('INBOX', { message_id: 'target@x' });
       await msg('INBOX', { in_reply_to: 'target@x', reaction_parts: '{}', reaction_emoji: '👍' });
@@ -527,6 +609,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       await msg('INBOX', { in_reply_to: 'target@x' });
       const { data } = await get(`/api/mail/messages/${target.id}/reactions`);
       expect((data.reactions as Row[]).map((r) => r.reaction_emoji)).toEqual(['👍']);
+      // A deleted target still lists its reactions, as the old route did.
+      await q('UPDATE messages SET is_deleted = true WHERE id = $1', [target.id]);
+      expect((await get(`/api/mail/messages/${target.id}/reactions`)).status).toBe(200);
     });
 
     it('searches with operators, words and the trash rule', async () => {
@@ -545,6 +630,8 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await s('quarterly in:trash')).data.messages).toHaveLength(1);
       expect((await s('acme')).data.messages).toHaveLength(2);
       expect((await s('in:inbox')).data).toEqual({ messages: [], query: 'in:inbox' });
+      // Ten words at most, counted before the 1-character ones are skipped: the 11th is never searched.
+      expect((await s('a b c d e f g h i j acme')).data.messages).toEqual([]);
     });
 
     it('suggests contacts first, then senders, skipping machines', async () => {
@@ -704,6 +791,40 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(deps.engine.messages(acc, 'INBOX').map((m) => m.messageId)).toEqual(['new@x']);
     });
 
+    it('bulk delete takes an owned id sent in uppercase', async () => {
+      const a = await msg('INBOX');
+      const { data } = await call('POST', '/api/mail/messages/bulk-delete', { ids: [a.id.toUpperCase()] });
+      expect(data).toMatchObject({ deleted: [a.id], failed: [] });
+    });
+
+    it('I7: a moved or copied row is stamped fresh, so a destination sync already running keeps it', async () => {
+      const a = await msg('INBOX', { synced_at: new Date('2020-01-01T00:00:00Z') });
+      const before = Date.now() - 1000;
+      await call('POST', '/api/mail/messages/bulk-move', { ids: [a.id], folder: 'Projects' });
+      const [moved] = await q('SELECT synced_at FROM messages WHERE account_id = $1 AND folder = $2', [
+        acc,
+        'Projects',
+      ]);
+      expect(new Date(moved?.synced_at as string).getTime()).toBeGreaterThan(before);
+      const b = await msg('INBOX', { synced_at: new Date('2020-01-01T00:00:00Z') });
+      expect((await call('POST', `/api/mail/messages/${b.id}/copy`, { folder: 'Projects' })).status).toBe(
+        200,
+      );
+      const copies = await q('SELECT synced_at FROM messages WHERE account_id = $1 AND folder = $2', [
+        acc,
+        'Projects',
+      ]);
+      for (const row of copies) expect(new Date(row.synced_at as string).getTime()).toBeGreaterThan(before);
+    });
+
+    it('bulk read writes and pushes only the rows whose value changes', async () => {
+      const read = await msg('INBOX', { is_read: true, read_changed_at: null });
+      const { data } = await call('POST', '/api/mail/messages/bulk-read', { ids: [read.id], read: true });
+      expect(data).toEqual({ ok: true, updated: [] });
+      expect((await rowById(read.id))?.read_changed_at).toBeNull();
+      expect(deps.engine.calls.filter((c) => c.method === 'setFlags')).toEqual([]);
+    });
+
     it('INV-02: bulk move moves what the server confirmed and leaves a stale row where it was', async () => {
       const a = await msg('INBOX');
       const b = await msg('INBOX');
@@ -768,6 +889,26 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
     });
 
+    it('moves a message in a secondary spam-like folder to the resolved spam folder', async () => {
+      await folder('Bulk Mail');
+      const b = await msg('Bulk Mail');
+      expect((await call('POST', `/api/mail/messages/${b.id}/spam`)).data).toMatchObject({
+        ok: true,
+        folder: 'Junk',
+      });
+    });
+
+    it('renames a subtree whose path has an emoji without eating characters', async () => {
+      await folder('📁');
+      await folder('📁/a');
+      const m = await msg('📁/a');
+      expect(
+        (await call('POST', '/api/mail/folders/rename', { accountId: acc, oldPath: '📁', newName: 'New' }))
+          .data,
+      ).toEqual({ ok: true, newPath: 'New' });
+      expect((await rowById(m.id))?.folder).toBe('New/a');
+    });
+
     it('copies to a user folder only', async () => {
       const a = await msg('INBOX');
       const ok = await call('POST', `/api/mail/messages/${a.id}/copy`, { folder: 'Projects' });
@@ -785,13 +926,23 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('snoozes the reply chain, changes the time, and brings it back', async () => {
       const t = 'thread-s';
-      const a = await msg('INBOX', { thread_id: t });
-      const b = await msg('INBOX', { thread_id: t });
+      const a = await msg('INBOX', { thread_id: t, message_id: '<a-s@x>' });
+      // Linked to `a` through a Sent copy that is not in the inbox: still the same conversation.
+      await msg('Sent', { thread_id: t, message_id: '<sent-s@x>', in_reply_to: '<a-s@x>' });
+      const b = await msg('INBOX', {
+        thread_id: t,
+        message_id: '<b-s@x>',
+        thread_references: '<a-s@x> <sent-s@x>',
+        in_reply_to: '<sent-s@x>',
+      });
+      // Same thread_id (same subject) but no header link: not part of the snooze.
+      const c = await msg('INBOX', { thread_id: t, message_id: '<c-s@x>' });
       const until = new Date(Date.now() + 86_400_000).toISOString();
       expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({ ok: true });
       expect(deps.engine.folders(acc)).toContain('Snoozed');
       expect((await rowById(a.id))?.folder).toBe('Snoozed');
       expect((await rowById(b.id))?.folder).toBe('Snoozed');
+      expect((await rowById(c.id))?.folder).toBe('INBOX');
       expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).data).toEqual({
         error: 'Message is already snoozed',
       });
@@ -939,6 +1090,15 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ).toEqual({ ok: true });
       expect((await call('POST', '/api/mail/sync-folders', { accountId: acc })).data).toEqual({ ok: true });
       expect(deps.engine.calls.map((c) => c.method)).toEqual(['syncFolder', 'syncFolder', 'syncFolders']);
+      // Each one tells the front it is over, even when nothing changed (the Sync button waits for it).
+      expect(events).toEqual([
+        { type: 'sync_complete', accountId: null },
+        { type: 'sync_complete', accountId: acc },
+        { type: 'folders_synced', accountId: acc },
+      ]);
+      // A disabled account of the user: found, not synced.
+      await q('UPDATE email_accounts SET enabled = false WHERE id = $1', [acc]);
+      expect((await call('POST', '/api/mail/sync-folders', { accountId: acc })).status).toBe(200);
     });
   });
   // ── Image proxy, one-click unsubscribe, body repair (no real network: fake DNS and transport) ──

@@ -27,7 +27,10 @@ function checkName(name: string): { name: string } | { error: string } {
 /** The body failed the schema: the old messages, by the field that is wrong. */
 function badWrite(c: Context<AppEnv>, part: InputPart, error: z.ZodError): Response {
   const key = error.issues[0]?.path[0];
-  if (part === 'params') return c.json({ error: 'Signature not found' }, 404);
+  const id = c.req.param('id');
+  if (part === 'params' || (id !== undefined && !UUID.test(id))) {
+    return c.json({ error: 'Signature not found' }, 404);
+  }
   return c.json({ error: key === 'html' ? HTML_STRING : NEEDS_NAME }, 400);
 }
 
@@ -110,6 +113,8 @@ export function registerSignatureRoutes(api: Api): void {
   api.route(
     update,
     async (c, { params, body }) => {
+      // A non-UUID id is 404 before any body check, as the old library did.
+      if (!UUID.test(params.id)) return c.json({ error: 'Signature not found' }, 404);
       if (body.name === undefined && body.html === undefined) {
         return c.json({ error: 'Nothing to update' }, 400);
       }
@@ -120,7 +125,6 @@ export function registerSignatureRoutes(api: Api): void {
         patch.name = name.name;
       }
       if (body.html !== undefined) patch.html = sanitizeSignatureHtml(body.html ?? '');
-      if (!UUID.test(params.id)) return c.json({ error: 'Signature not found' }, 404);
       try {
         const entry = await signatures.update(c.get('userId'), params.id, patch);
         if (!entry) return c.json({ error: 'Signature not found' }, 404);

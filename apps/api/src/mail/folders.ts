@@ -71,7 +71,8 @@ async function repath(
   const prefix = `${oldPath}${delimiter}`;
   const moved = (col: string) =>
     sql`(${sql.ref(col)} = ${oldPath} OR starts_with(${sql.ref(col)}, ${prefix}))`;
-  const renamed = (col: string) => sql`${newPath} || substr(${sql.ref(col)}, ${oldPath.length + 1})`;
+  // SQL character length, not the UTF-16 length of JS: an emoji in the path counts one, as in substr.
+  const renamed = (col: string) => sql`${newPath} || substr(${sql.ref(col)}, length(${oldPath}::text) + 1)`;
   await sql`DELETE FROM messages o WHERE o.account_id = ${accountId} AND ${moved('o.folder')}
     AND EXISTS (SELECT 1 FROM messages n WHERE n.account_id = o.account_id AND n.uid = o.uid
       AND n.folder = ${renamed('o.folder')})`.execute(ctx.db);

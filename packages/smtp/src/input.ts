@@ -43,7 +43,9 @@ export function headerSafe(value: unknown): string {
 /** The 400 for a send without an account or a recipient, or null. The send route checks it first. */
 export function missingSendFields(body: unknown): string | null {
   const b = (body ?? {}) as { accountId?: unknown; to?: unknown };
-  const toEmpty = !b.to || (Array.isArray(b.to) && b.to.length === 0);
+  // As the old `!to?.length`: only a non-empty string or array has a length that counts.
+  const length = (b.to as { length?: unknown } | null | undefined)?.length;
+  const toEmpty = typeof length !== 'number' || length === 0;
   return !b.accountId || toEmpty ? 'accountId and to required' : null;
 }
 

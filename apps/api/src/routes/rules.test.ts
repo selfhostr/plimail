@@ -263,6 +263,16 @@ describe('rules.run', () => {
       expect(await res.json()).toMatchObject({ code: 'rules_unavailable' });
       const listed = await bare.app.request('/api/rules', { headers: { cookie: bare.cookie } });
       expect(await listed.json()).toEqual([]);
+      // The catastrophic-backtracking guard holds without the engine too.
+      const saved = await bare.app.request('/api/rules', {
+        method: 'POST',
+        headers: { cookie: bare.cookie, 'content-type': 'application/json', 'x-requested-with': 'test' },
+        body: JSON.stringify(rule({ conditions: [{ field: 'subject', operator: 'regex', value: '(a+)+' }] })),
+      });
+      expect(saved.status).toBe(400);
+      expect(await saved.json()).toEqual({
+        error: 'Regex pattern is invalid or too complex (possible catastrophic backtracking)',
+      });
     } finally {
       await bare.pg.close();
     }
@@ -399,6 +409,22 @@ describe('rules.setSenderCategory', () => {
         status,
       );
     }
+    // A missing field answers its own message; a non-string name is ignored.
+    const msg = async (body: unknown) => (await send('POST', '/api/rules/sender-category', body)).json();
+    expect(await msg({ messageId: noAddress, category: 'social' })).toEqual({
+      error: 'scope must be sender or domain',
+    });
+    expect(await msg({ messageId: noAddress, scope: 'domain' })).toEqual({ error: 'Invalid category' });
+    expect(
+      (
+        await send('POST', '/api/rules/sender-category', {
+          messageId: noAddress,
+          scope: 'sender',
+          category: 'social',
+          name: 5,
+        })
+      ).status,
+    ).toBe(422);
   });
 });
 

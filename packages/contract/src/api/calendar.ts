@@ -160,7 +160,8 @@ const EventFields = {
 export const CreateEventBody = z.object({ calendarId: Uuid, ...EventFields });
 export const UpdateEventBody = z.object({
   ...EventFields,
-  scope: z.enum(['this', 'all']).optional(),
+  /** `this`, anything else means the whole series. */
+  scope: z.string().optional(),
   recurrenceId: z.string().nullish(),
   calendarId: Uuid.optional(),
 });
@@ -287,7 +288,8 @@ export const calendarRoutes = defineRoutes([
     method: 'GET',
     path: '/api/calendar/events/search',
     auth: 'session',
-    query: z.object({ q: z.string().min(2).max(200), tz: z.string().optional() }),
+    // Length (2..200) is checked after the trim, by the route.
+    query: z.object({ q: z.string(), tz: z.string().optional() }),
     responses: {
       200: z.object({ events: z.array(SearchOccurrence), truncated: z.boolean() }),
       400: ErrorBody,
@@ -339,7 +341,7 @@ export const calendarRoutes = defineRoutes([
     path: '/api/calendar/events/:eventId',
     auth: 'session',
     params: EventParams,
-    query: z.object({ scope: z.enum(['this', 'all']).optional(), recurrenceId: z.string().optional() }),
+    query: z.object({ scope: z.string().optional(), recurrenceId: z.string().optional() }),
     body: z.object(MailOptions).optional(),
     responses: {
       200: z.object({ ok: z.literal(true), ...MailResult }),

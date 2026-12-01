@@ -38,7 +38,8 @@ accept and ignore `KIND:group` cards without failing (see `carddav.putCard`).
 `GET /api/contacts?q=&limit=&offset=&is_auto=`. Auth: session.
 
 Query: `q` (optional; trimmed; case-insensitive substring over display name, primary email, organization, any
-email value, any phone value), `limit` (integer, default 50, max 500; non-numeric or 0 gives 50), `offset`
+email value, any phone value; `%` and `_` in `q` match themselves, where the old code let them act as LIKE
+wildcards), `limit` (integer, default 50, max 500; non-numeric or 0 gives 50), `offset`
 (integer >= 0, default 0), `is_auto` (`true` or `false`; anything else, including empty, means no filter).
 
 Response 200 `{ "contacts": [Contact], "total": number }`; `total` ignores `limit`/`offset`. Order: manual
@@ -83,7 +84,9 @@ Returns the stored photo of the user's contact whose `primary_email` equals the 
 `data:` URIs are decoded from base64), `Cache-Control: private, max-age=86400`, weak `ETag` hashing type and
 bytes, and the safety headers `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none';
 sandbox`, `Cross-Origin-Resource-Policy: same-origin`. A stored value that is not a `data:` URI is treated as
-raw base64 JPEG.
+raw base64 JPEG. The new decoding is stricter: it needs `;base64,` and the standard base64 alphabet (the old
+code also took base64url and data URIs without the marker) and answers 404 for zero bytes (old: 200 with an
+empty body); the front's `<img>` falls back on any error. No 304 on `If-None-Match` (Express sent one).
 
 Errors, all with an empty body: 400 (missing or non-string `email`), 404 (no contact, no photo, or malformed
 data URI), 500. Source: `routes/contacts.js` 119-166, `utils/vcard.js` 63-71.
@@ -122,7 +125,7 @@ becomes null), `emails` (array, default `[]`), `phones` (array, default `[]`). N
 global body limit. `primary_email` is `emails[0].value` trimmed and lowercased (null if none).
 
 Rules: `emails` or `phones` present and not an array: 400 `emails must be an array` / `phones must be an array`;
-neither `displayName` nor a first email: 400 `A name or email address is required`; same primary email already in
+neither `displayName` nor a first email (trimmed, so blanks do not count): 400 `A name or email address is required`; same primary email already in
 the address book: 409 `A contact with that email already exists`.
 
 Response **201** with the new row (list fields without `has_contact_photo`; no `photo_data`, no `vcard`).
@@ -137,9 +140,11 @@ Source: `routes/contacts.js` 234-283, `utils/vcard.js` `generateVCard`.
 
 Body: same fields as create. `emails: []` makes `primary_email` null. Errors: 400 `emails must be an array`,
 `phones must be an array`; 404 `Contact not found`; 409 `A contact with that email already exists`; 500
-`Failed to update contact`. Response 200: the updated row (same fields as create's).
+`Failed to update contact`. Response 200: the updated row (same fields as create's). A non-UUID id: 404
+(the old code answered `500 Failed to update contact`, a database cast error), as in `contacts.get`.
 
-Side effects: rewrites the vCard (keeping the contact's `uid` and the CATEGORIES of its groups; it does **not**
+Side effects: rewrites the vCard (keeping the contact's `uid` and, as CATEGORIES, the names of its groups whose
+`source` is `category`, ordered by `lower(name)`; `local` groups are not categories; it does **not**
 include the photo, so the `vcard` text loses its PHOTO line while `photo_data` is untouched: CardDAV clients
 then see a card without photo), recomputes the etag, sets `is_auto = false` (this is how a harvested contact is
 promoted), bumps the sync token. Source: `routes/contacts.js` 285-353.
@@ -147,7 +152,7 @@ promoted), bumps the sync token. Source: `routes/contacts.js` 285-353.
 ## contacts.delete
 
 `DELETE /api/contacts/:id`. Auth: session. Response 200 `{ "ok": true }`; 404 `Contact not found`; 500
-`Failed to delete contact`. Bumps the sync token. Source: `routes/contacts.js` 355-372.
+`Failed to delete contact` (a non-UUID id is 404, old: 500). Bumps the sync token. Source: `routes/contacts.js` 355-372.
 
 ---
 
@@ -171,6 +176,8 @@ Source: `routes/carddav.js` (line numbers below).
   book's token). `Depth: 0` (default) stops there; `Depth: 1` adds one response per contact: `getetag` (quoted),
   `getcontenttype: text/vcard;charset=utf-8` (l. 300-345).
 - In all of them `<userId>` must equal the authenticated user, else 403; an unknown or foreign book is 404.
+- The three collection paths also answer without their trailing slash (`/carddav`, `/carddav/<userId>`,
+  `/carddav/<userId>/<bookId>`): Express routing was not strict, and clients configured with `/carddav` rely on it.
 
 ## carddav.auth
 
@@ -209,7 +216,8 @@ and the stored vCard. Looks up by `uid` (the `.vcf` suffix removed, case-insensi
 ## carddav.putCard
 
 `PUT /carddav/<userId>/<bookId>/<uid>.vcf` (l. 424-527). Body: vCard text (max 50 MiB, else 413; empty or
-whitespace: 400). The card is **stored verbatim**; the columns are filled from a parse (display name, first and
+whitespace: 400; **decision:** a body without `BEGIN:VCARD` ... `END:VCARD` is also 400, the old code stored
+anything verbatim). The card is **stored verbatim**; the columns are filled from a parse (display name, first and
 last name, emails, phones, organization, notes, photo, categories). `primary_email` = first email lowercased.
 The etag is the md5 of the body.
 

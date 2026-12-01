@@ -557,6 +557,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.updateEvent'],
     async (c, { params, body }) => {
+      // A malformed id is the generic 404 the old router.param gave, before anything else.
+      if (!UUID_RE.test(params.eventId)) return notFound(c);
       const off = calendarWritesOff(c);
       if (off) return off;
       const userId = c.get('userId');
@@ -654,6 +656,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.deleteEvent'],
     async (c, { params, query, body }) => {
+      // A malformed id is the generic 404 the old router.param gave, before anything else.
+      if (!UUID_RE.test(params.eventId)) return notFound(c);
       const off = calendarWritesOff(c);
       if (off) return off;
       const userId = c.get('userId');
@@ -708,6 +712,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   api.route(
     R['calendar.replyEvent'],
     async (c, { params, body }) => {
+      // A malformed id is the generic 404 the old router.param gave, before anything else.
+      if (!UUID_RE.test(params.eventId)) return notFound(c);
       const off = calendarWritesOff(c);
       if (off) return off;
       const userId = c.get('userId');

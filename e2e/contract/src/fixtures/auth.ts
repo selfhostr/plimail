@@ -134,7 +134,19 @@ export default defineFixtures({
     body: (ctx) => ({ password: ctx.admin.password }),
     expectStatus: 404,
   },
-  'oidc.linkConfirm': { body: (ctx) => ({ password: ctx.admin.password }) },
+  'oidc.linkConfirm': [
+    {
+      name: 'V1: no SSO',
+      body: (ctx) => ({ password: ctx.admin.password }),
+      expectStatus: 400,
+      legacySkip: 'V1.1-empty: the old backend links the pending identity',
+    },
+    {
+      name: 'legacy',
+      body: (ctx) => ({ password: ctx.admin.password }),
+      newSkip: 'V1 answers 400, the V1 case above checks it',
+    },
+  ],
   'oidc.unlinkIdentity': { name: 'unknown', params: { id: NO_ID }, expectStatus: 404 },
   // Last of all: it ends the main session (and closes its WebSocket).
   'auth.logout': { phase: 'last' },

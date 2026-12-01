@@ -4,7 +4,7 @@ import type { MailEngine } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { isPublicHost } from './hosts.ts';
 import { MemoryOnceGuard, MemoryRateLimiter, type OnceGuard, type RateLimiter } from './limits.ts';
-import type { SystemMail, SystemMailer } from './mailer.ts';
+import { type SendOptions, SystemEmailNotConfigured, type SystemMail, type SystemMailer } from './mailer.ts';
 
 /** The user's mail accounts, as sign-in and sign-out see them. Fire and forget: errors are logged. */
 export interface MailConnections {
@@ -72,13 +72,23 @@ export class RecordingMailConnections implements MailConnections {
   }
 }
 
-/** Keeps the mail instead of sending it (tests); `fail` makes every send throw. */
+/**
+ * Keeps the mail instead of sending it (tests). `fail` makes every send throw: `true` as an unset
+ * system email, a string as that server error. `verifyError` makes `verify()` throw it.
+ */
 export class RecordingMailer implements SystemMailer {
-  readonly sent: SystemMail[] = [];
-  fail = false;
-  async send(mail: SystemMail): Promise<void> {
-    if (this.fail) throw new Error('System email is not configured');
-    this.sent.push(mail);
+  readonly sent: Array<SystemMail & { opts?: SendOptions }> = [];
+  fail: boolean | string = false;
+  verifyError: string | null = null;
+  verified = 0;
+  async send(mail: SystemMail, opts?: SendOptions): Promise<void> {
+    if (this.fail === true) throw new SystemEmailNotConfigured();
+    if (typeof this.fail === 'string') throw new Error(this.fail);
+    this.sent.push(opts ? { ...mail, opts } : mail);
+  }
+  async verify(): Promise<void> {
+    this.verified++;
+    if (this.verifyError) throw new Error(this.verifyError);
   }
 }
 

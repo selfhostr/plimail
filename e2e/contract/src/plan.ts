@@ -50,11 +50,11 @@ export function unknownFixtureIds(
   return [...fixtures.keys()].filter((id) => !ids.has(id)).sort();
 }
 
-/** Turns `legacySkip` into `skip` when the target is the old backend. */
+/** Turns `legacySkip` (old backend) or `newSkip` (new backend) into `skip` for the target. */
 export function forTarget(fixture: FixtureCase, target: 'legacy' | 'new'): FixtureCase {
-  return target === 'legacy' && fixture.legacySkip && !fixture.skip
-    ? { ...fixture, skip: fixture.legacySkip }
-    : fixture;
+  if (fixture.skip) return fixture;
+  const reason = target === 'legacy' ? fixture.legacySkip : fixture.newSkip;
+  return reason ? { ...fixture, skip: reason } : fixture;
 }
 
 /** Routes whose every case is skipped against the target: no unauthenticated probe either. */

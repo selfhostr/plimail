@@ -2,6 +2,7 @@
 // `api.route(contract, handler)`. Keep this list sorted so parallel branches add lines, not conflicts.
 import type { RouteModule } from '../route.ts';
 import { registerAccountRoutes } from './accounts.ts';
+import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAuthRoutes } from './auth.ts';
 import { mailRoutes } from './mail.ts';
@@ -18,6 +19,7 @@ export const routeModules: RouteModule[] = [
   registerAccountRoutes,
   mailRoutes(),
   registerMailSendRoutes,
+  registerAdminSettingsRoutes,
   registerAdminUserRoutes,
   registerAuthRoutes,
   registerOidcRoutes,

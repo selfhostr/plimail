@@ -28,7 +28,13 @@ import { WsHub } from './ws/hub.ts';
 
 const config = loadConfig();
 const log = createLogger(config);
-const api = apiConfigFromEnv(process.env, config.sessionSecret, config.encryptionKey);
+let api: ReturnType<typeof apiConfigFromEnv>;
+try {
+  api = apiConfigFromEnv(process.env, config.sessionSecret, config.encryptionKey);
+} catch (err) {
+  log.fatal({ err }, (err as Error).message);
+  process.exit(1);
+}
 if (api.production && !api.appUrl) {
   log.fatal('APP_URL must be set in production: the WebSocket refuses browsers without it');
   process.exit(1);
@@ -48,7 +54,7 @@ log.warn('phase 1 wiring: fake mail engine');
 const engine = new FakeMailEngine();
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
-  new SettingsMailer(db, config.encryptionKey, log),
+  new SettingsMailer(db, config.encryptionKey, log, { disabled: process.env.SMTP_DISABLED === '1' }),
   new EngineMailConnections(db, engine, log),
 );
 const hub = new WsHub({

@@ -81,6 +81,13 @@ The old backend kept them in Redis; the new one keeps them in memory or in Postg
 | TOTP settings      | user id                          | 5 per 15 min, in memory                                                 | `/api/totp/enable`, `/api/totp/disable`                                                                                                      |
 | unlock failures    | user id                          | 5 failures per 15 min                                                   | unlock                                                                                                                                       |
 
+The **client address** is Express's `req.ip` with `trust proxy` set to `TRUST_PROXY_HOPS` (default 1,
+`0` for none, anything but a whole number stops the server): the socket address, then the
+`X-Forwarded-For` entries read from the **right**, skipping one entry per trusted proxy. Entries further
+left are written by the client and never read, so a forged header cannot pick the address. Every limit,
+the security log and the PGP password check use this one address.
+(Source: `backend/src/index.js:86-91`, `backend/src/utils/trustProxy.js`)
+
 A limited request answers `429` with a `Retry-After` header in seconds and
 `{ "error": "Too many attempts. Please try again later." }` unless the route says otherwise.
 (Source: `backend/src/routes/auth.js:83-98`, `backend/src/services/loginLimiter.js:13-40`,

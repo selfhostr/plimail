@@ -67,6 +67,30 @@ describe('plan', () => {
     expect([...skippedRoutes(own, 'new')]).toEqual([]);
   });
 
+  it('skips newSkip cases only against the new backend', () => {
+    const own = mergeFixtures([
+      {
+        'mail.move': [
+          { name: 'v1', legacySkip: 'V1 answer' },
+          { name: 'old', newSkip: 'old answer' },
+        ],
+      },
+    ]);
+    const run = (target: 'legacy' | 'new') =>
+      plan(domains, own, target)
+        .filter((c) => c.route.id === 'mail.move')
+        .map((c) => [c.fixture?.name, c.fixture?.skip]);
+    expect(run('legacy')).toEqual([
+      ['v1', 'V1 answer'],
+      ['old', undefined],
+    ]);
+    expect(run('new')).toEqual([
+      ['v1', undefined],
+      ['old', 'old answer'],
+    ]);
+    expect([...skippedRoutes(own, 'new')]).toEqual([]);
+  });
+
   it('refuses the same route in two fixture files', () => {
     expect(() => mergeFixtures([{ 'a.b': {} }, { 'a.b': {} }])).toThrow(/twice/);
   });

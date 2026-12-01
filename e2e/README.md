@@ -257,7 +257,8 @@ How two answers are compared (`diff/src`):
   the request body and the query values, structurally: `missing-key`, `extra-key`, `null-vs-absent`,
   `type`, `length` (array elements are compared by index, under `path[]`) and `value`. An array of
   objects that all carry a Message-ID (`message_id`, `messageId`) is paired by it instead: fields are
-  compared message by message, `missing-item` / `extra-item` are the messages one side lacks, and
+  compared message by message, `missing-item` / `extra-item` are the messages one side lacks (copies
+  of one Message-ID, as the two contract runs append the same seed to u5, pair in order of appearance), and
   `order` means two common messages come in another order and their dates differ (a permutation of
   messages with equal dates is not a difference). Volatile
   values are already placeholders (the normalizer); `<uuid:3>` and `<uuid:7>` compare equal, as the two

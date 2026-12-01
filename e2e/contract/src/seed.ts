@@ -44,14 +44,23 @@ function icalDate(date: Date): string {
     .replace(/\.\d{3}/, '');
 }
 
+/**
+ * The date of a seeded message, as its Date header and its INTERNALDATE (which the backends list by).
+ * The thread opener is a minute older than its reply: on equal dates, which of the two a threaded list
+ * shows is decided by a random row id, on both backends (specs/api/mail-read.md, threaded rows).
+ */
+export function seedDate(key: SeedKey, now: Date): Date {
+  return key === 'plain' ? new Date(now.getTime() - 60_000) : now;
+}
+
 export function seedMessages(runId: string, to: string, now = new Date()): string[] {
-  const date = now.toUTCString().replace('GMT', '+0000');
+  const dateOf = (key: SeedKey) => seedDate(key, now).toUTCString().replace('GMT', '+0000');
   const head = (key: SeedKey, extra: string[] = []) =>
     [
       'From: Contract Sender <sender@contract.plimail.test>',
       `To: ${to}`,
       `Subject: ${key === 'reply' ? `Re: ${seedSubject(runId, 'plain')}` : seedSubject(runId, key)}`,
-      `Date: ${date}`,
+      `Date: ${dateOf(key)}`,
       `Message-ID: ${seedMessageId(runId, key)}`,
       'MIME-Version: 1.0',
       ...extra,

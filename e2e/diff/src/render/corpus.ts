@@ -585,7 +585,7 @@ export function messageIdOf(raw: Buffer): string | null {
  * The lab's own corpus (lab/fixtures, read here rather than through @plimail/lab so that the big
  * attachment is the same bytes on both sides) and a 5 MB attachment of fixed bytes.
  */
-export async function labCases(): Promise<CorpusMessage[]> {
+export async function labCases(bigAttachmentBytes = 5 * 1024 * 1024): Promise<CorpusMessage[]> {
   const names = (await readdir(fixturesDir)).filter((n) => n.endsWith('.eml')).sort();
   const out: CorpusMessage[] = [];
   for (const file of names) {
@@ -600,7 +600,7 @@ export async function labCases(): Promise<CorpusMessage[]> {
       ['Content-Type: multipart/mixed; boundary="BIG"'],
       multipart('BIG', [
         'Content-Type: text/plain; charset=utf-8\n\nSee the attachment.',
-        `Content-Type: application/octet-stream; name="blob.bin"\nContent-Disposition: attachment; filename="blob.bin"\nContent-Transfer-Encoding: base64\n\n${b64lines(noise(5 * 1024 * 1024, 'big'))}`,
+        `Content-Type: application/octet-stream; name="blob.bin"\nContent-Disposition: attachment; filename="blob.bin"\nContent-Transfer-Encoding: base64\n\n${b64lines(noise(bigAttachmentBytes, 'big'))}`,
       ]),
     ),
   );

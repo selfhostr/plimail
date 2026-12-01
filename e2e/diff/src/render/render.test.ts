@@ -8,7 +8,9 @@ import { body, plainText, row, scrub } from './normalize.ts';
 
 describe('corpus', () => {
   it('has one Message-ID per message, written in the headers', async () => {
-    const all = [...(await labCases()), ...hardCases()];
+    // The 5 MB attachment is hashed and base64-encoded byte by byte: seconds on a loaded runner, and this
+    // test only reads Message-IDs, so it uses a small one.
+    const all = [...(await labCases(16 * 1024)), ...hardCases()];
     expect(all.length).toBeGreaterThan(40);
     const ids = all.map((m) => m.messageId);
     expect(new Set(ids).size).toBe(ids.length);

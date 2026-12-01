@@ -271,6 +271,7 @@ export class ImapMailEngine implements MailEngine {
       requestSync: (accountId, folder) => this.requestSync(accountId, folder),
       // poll-only accounts get their STATUS on their own tick, inside the host's connection budget
       tickDriven: (accountId) => this.pollOnly(accountId),
+      active: (accountId) => this.started.has(accountId),
     });
     this.staleness = new StalenessWatch({
       conn: this.conn,
@@ -313,11 +314,17 @@ export class ImapMailEngine implements MailEngine {
   }
 
   async stop(accountId: string): Promise<void> {
+    this.forget(accountId);
+    await this.conn.stop(accountId);
+  }
+
+  /** Ends the engine's own loops for the account (status refreshes, queued syncs, staleness probe). */
+  private forget(accountId: string): void {
     this.started.delete(accountId);
     this.pending.delete(accountId);
     await this.snippets.stop(accountId);
     this.staleness.forget(accountId);
-    await this.conn.stop(accountId);
+    this.scheduler.forget(accountId);
   }
 
   /** Stops every account and background job; the engine can be dropped afterwards. */
@@ -748,7 +755,11 @@ export class ImapMailEngine implements MailEngine {
 
   private readonly credentials: CredentialsProvider = async (accountId) => {
     const account = await this.store.account(accountId);
-    if (!account) return null;
+    // removed or disabled: the connection manager stops the account, the engine's loops stop with it
+    if (!account) {
+      this.forget(accountId);
+      return null;
+    }
     this.owners.set(accountId, account.userId);
     this.hosts.set(accountId, account.creds.host);
     this.profiles.set(accountId, providerProfile(account.creds.host, account.creds.oauthProvider));
@@ -759,7 +770,31 @@ export class ImapMailEngine implements MailEngine {
    * One tick of the connection manager: the folder list on connect (every tick in poll-only mode, where
    * nothing else runs), INBOX, then the folders the status scheduler asked for.
    */
-  private readonly tick: TickHandler = async ({ accountId, client, reason, mode }) => {
+  private readonly tick: TickHandler = async (t) => {
+    try {
+      await this.runTick(t);
+    } catch (err) {
+      // The account row went while the tick ran (the API deletes it, then stops the account): a quiet stop.
+      if (await this.accountGone(t.accountId)) {
+        this.log.debug({ err, accountId: t.accountId }, 'account removed during its sync tick');
+        await this.stop(t.accountId);
+        return;
+      }
+      throw err;
+    }
+  };
+
+  /** The account was stopped, or its row is gone. */
+  private async accountGone(accountId: string): Promise<boolean> {
+    if (!this.started.has(accountId)) return true;
+    try {
+      return (await this.store.account(accountId)) === null;
+    } catch {
+      return false;
+    }
+  }
+
+  private async runTick({ accountId, client, reason, mode }: Parameters<TickHandler>[0]): Promise<void> {
     const deps =
       mode === 'poll-only'
         ? this.syncDeps(async (_id, fn) => fn(this.readOnly ? readOnlyClient(client) : client))
@@ -780,7 +815,7 @@ export class ImapMailEngine implements MailEngine {
     if (mode === 'poll-only')
       await this.scheduler.runOn(accountId, this.readOnly ? readOnlyClient(client) : client);
     await this.drain(accountId, deps);
-  };
+  }
 
   private pollOnly(accountId: string): boolean {
     return this.conn.health(accountId).mode === 'poll-only';
@@ -869,6 +904,7 @@ export class ImapMailEngine implements MailEngine {
         try {
           await this.runFolderSync(deps, accountId, folder);
         } catch (err) {
+          if (!this.started.has(accountId)) return; // removed meanwhile
           this.log.warn({ err, accountId, folder }, 'requested folder sync failed');
         }
       }
@@ -879,9 +915,10 @@ export class ImapMailEngine implements MailEngine {
 
   private syncInBackground(accountId: string, folder: string): void {
     if (!this.started.has(accountId)) return;
-    this.runFolderSync(this.deps, accountId, folder).catch((err) =>
-      this.log.warn({ err, accountId, folder }, 'background folder sync failed'),
-    );
+    this.runFolderSync(this.deps, accountId, folder).catch((err) => {
+      if (this.started.has(accountId))
+        this.log.warn({ err, accountId, folder }, 'background folder sync failed');
+    });
   }
 
   private foldersInBackground(accountId: string): void {

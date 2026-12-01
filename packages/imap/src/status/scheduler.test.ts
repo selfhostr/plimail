@@ -6,7 +6,7 @@ import type { FolderState } from './rules.ts';
 import { StatusScheduler } from './scheduler.ts';
 import type { StatusStore } from './store.ts';
 
-const silent = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, trace() {} } as never;
+const silent = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, trace() {} };
 
 const T0 = new Date('2026-01-01T12:00:00Z');
 const fresh = () => ({ uidNext: '11', uidValidity: '7', modseq: null, at: new Date(Date.now() - 60_000) });
@@ -30,8 +30,10 @@ const goodAnswer = { messages: 10, unseen: 2, uidNext: 11, uidValidity: 7 };
 function setup(
   folders: FolderState[],
   answer: (path: string) => unknown = () => goodAnswer,
-  opts: { tickDriven?: boolean } = {},
+  opts: { tickDriven?: boolean; active?: (accountId: string) => boolean; noClient?: () => Error } = {},
 ) {
+  const warns: string[] = [];
+  const log = { ...silent, warn: (_o: unknown, msg: string) => warns.push(msg) } as never;
   const asked: string[] = [];
   const closed = vi.fn();
   const client = {
@@ -66,7 +68,7 @@ function setup(
   let accept = () => true;
   const sched = new StatusScheduler({
     store,
-    log: silent,
+    log,
     accounts: async () => ['acc'],
     emit: (_id, e) => events.push(e),
     requestSync: (_id, folder) => {
@@ -76,9 +78,11 @@ function setup(
     },
     withClient: async (id, fn) => {
       withClientCalls(id);
+      if (opts.noClient) throw opts.noClient();
       return fn(client);
     },
     ...(opts.tickDriven ? { tickDriven: () => true } : {}),
+    ...(opts.active ? { active: opts.active } : {}),
   });
   return {
     sched,
@@ -90,6 +94,7 @@ function setup(
     syncs,
     withClientCalls,
     client,
+    warns,
     refuse: () => (accept = () => false),
   };
 }
@@ -326,6 +331,56 @@ describe('StatusScheduler on a sync tick (poll-only accounts)', () => {
     expect(t.asked.slice(0, 2)).toEqual(['INBOX', 'Touched']);
   });
 
+  it('keeps the 60 s cadence of rule 70 on a 15 s tick: STATUS is asked again only once it is due', async () => {
+    const t = setup([mkFolder('INBOX')], undefined, { tickDriven: true });
+    await t.sched.runOn('acc', t.client);
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(15_000);
+      await t.sched.runOn('acc', t.client);
+    }
+    expect(t.asked).toEqual(['INBOX']);
+    expect(t.events).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toEqual(['INBOX', 'INBOX']);
+  });
+
+  it('a forced refresh asked between two cycles still runs on the next tick, touched folders first', async () => {
+    const folders = ['INBOX', 'A', 'B', 'C', 'D', 'E', 'Touched'].map((p) => mkFolder(p));
+    const t = setup(folders, undefined, { tickDriven: true });
+    await t.sched.runOn('acc', t.client);
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(15_000);
+    t.sched.scheduleCountRefresh('acc', ['Touched']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked.slice(0, 2)).toEqual(['INBOX', 'Touched']);
+    // honoured once: the tick after it is back on the 60 s cadence
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toEqual([]);
+  });
+
+  it('a refresh asked while the tick runs its cycle is honoured on the next tick', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let calls = 0;
+    const t = setup([mkFolder('INBOX')], () => (calls++ === 0 ? gate.then(() => goodAnswer) : goodAnswer), {
+      tickDriven: true,
+    });
+    const run = t.sched.runOn('acc', t.client);
+    await vi.advanceTimersByTimeAsync(0);
+    t.sched.scheduleCountRefresh('acc', ['INBOX']);
+    release();
+    await run;
+    await vi.advanceTimersByTimeAsync(15_000);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toEqual(['INBOX', 'INBOX']);
+  });
+
   it('a failing account keeps its backoff on the tick too', async () => {
     const t = setup([mkFolder('INBOX')], () => ({ ...goodAnswer, unseen: 99 }), { tickDriven: true });
     await t.sched.runOn('acc', t.client);
@@ -334,5 +389,64 @@ describe('StatusScheduler on a sync tick (poll-only accounts)', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await t.sched.runOn('acc', t.client);
     expect(t.asked).toEqual(['INBOX', 'INBOX']);
+  });
+});
+
+describe('StatusScheduler and a removed account', () => {
+  it('drops a refresh pending when the account went away, and one asked afterwards', async () => {
+    let active = true;
+    const t = setup([mkFolder('INBOX')], undefined, { active: () => active });
+    t.sched.scheduleCountRefresh('acc', ['INBOX']);
+    active = false;
+    t.sched.forget('acc');
+    await vi.advanceTimersByTimeAsync(10_000);
+    // a sync still in flight when the account was removed reports a change
+    t.sched.scheduleCountRefresh('acc', ['INBOX']);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.withClientCalls).not.toHaveBeenCalled();
+    expect(t.warns).toEqual([]);
+  });
+
+  it('a cycle in flight when the account is removed ends without a warning, an event or another refresh', async () => {
+    let active = true;
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const folders = ['INBOX', 'A', 'B'].map((p) => mkFolder(p));
+    // the account row goes, and its connection with it
+    const t = setup(
+      folders,
+      (p) => (p === 'INBOX' ? gate.then(() => Promise.reject(new Error('connection closed'))) : goodAnswer),
+      {
+        active: () => active,
+      },
+    );
+    const run = t.sched.tick();
+    await vi.advanceTimersByTimeAsync(0);
+    t.sched.scheduleCountRefresh('acc'); // forceAgain
+    active = false;
+    t.sched.forget('acc');
+    release();
+    await run;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(t.asked).toEqual(['INBOX']);
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+    expect(t.events).toEqual([]);
+    expect(t.warns).toEqual([]);
+  });
+
+  it('a cycle that cannot get a client for a removed account is not reported as failed', async () => {
+    let active = true;
+    const t = setup([mkFolder('INBOX')], undefined, {
+      active: () => active,
+      noClient: () => {
+        active = false;
+        return new Error('IMAP account acc is not started');
+      },
+    });
+    await t.sched.tick();
+    expect(t.warns).toEqual([]);
+    expect(t.events).toEqual([]);
   });
 });

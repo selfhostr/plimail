@@ -156,7 +156,7 @@ promoted), bumps the sync token. Source: `routes/contacts.js` 285-353.
 Not under `/api`: no session cookie. It is **server only** (Plimail serves address books to Apple Contacts,
 Thunderbird, DAVx5); there is no CardDAV client in the old code, so contacts are not pulled from remote
 servers (migration `0027` columns `source` and `external_url` are unused). HTTP methods and XML are not
-expressible as `RouteContract`; this section is the contract and the contract package carries no schema for it.
+expressible as `RouteContract`: the contract is `packages/contract/src/dav.ts` (`davRoutes`, `DavRouteContract`).
 Source: `routes/carddav.js` (line numbers below).
 
 ## carddav.discovery

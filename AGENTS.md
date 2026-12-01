@@ -43,6 +43,8 @@ properties (`erasableSyntaxOnly`). Relative imports end in `.ts`.
 
 ## Rules
 
+- **Coordination between the two Claude sessions:** issue #49 (pinned) is the channel. Read its new comments before starting a task, before each merge, and at least every 30 minutes (`gh issue view 49 -R selfhostr/plimail --comments`). Post there any change to `contract`, `core` or `MailEngine`, any blocker, any request to the other side, or a broken `main`, prefixed `[noe]` or `[rox]` and `INFO`, `DEMANDE` or `BLOQUANT`. Keep it short.
+
 - Write from `specs/` and `docs/PLAN.md`. The old backend (github.com/laupernoe/plimail, `backend/`) may be
   read to answer a behaviour question, never copied: describe the behaviour, then write it your own way.
 - Write the test that fails without your change. Unit tests sit next to the code (`*.test.ts`); tests that

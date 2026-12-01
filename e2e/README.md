@@ -58,10 +58,11 @@ CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=
 `CONTRACT_MAIL_HOST=127.0.0.1`: the API runs on the host, not in Docker. `CONTRACT_SEED=0` while the API
 runs on the fake engine, which never syncs the lab: the cases that need seeded messages then fail.
 
-CI (`.github/workflows/contract.yml`) runs this against `apps/api` on every PR, on the domains that need no
-real mail engine (`CONTRACT_DOMAINS`, minus the few cases of `CONTRACT_SKIP` that need seeded mail). The
-report and the API log are the `contract-report` artifact. Add the mail domains there once the real engine
-is on main.
+CI (`.github/workflows/contract.yml`) runs this against `apps/api` on every PR: every domain, mail included
+(`CONTRACT_DOMAINS`), `CONTRACT_SEED=1`, nothing skipped, the real engine with `ALLOW_PRIVATE_IMAP_HOSTS=true` and
+the lab's TLS policy (set by the bootstrap). PostgreSQL, Radicale and Mailpit are service containers; Dovecot
+starts from `e2e/contract/ci/compose.yml` (the lab's config, without Toxiproxy). The report, the API log and
+the Dovecot log are the `contract-report` artifact.
 
 What a run does:
 

@@ -1,0 +1,21 @@
+# Dovecot for the contract job (.github/workflows/contract.yml): the lab's server, on its own, reading the lab's
+# configuration. PostgreSQL and Mailpit are service containers of the job, so the rest of lab/compose.yml
+# (Toxiproxy, a second PostgreSQL on the same port) stays down. No TLS, throwaway data, never real mail.
+#   docker compose -f e2e/contract/ci/compose.yml up -d --wait
+name: plimail-contract-ci
+
+services:
+  dovecot:
+    image: dovecot/dovecot:latest
+    ports:
+      - "1143:143"
+    volumes:
+      - ../../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ../../../lab/dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

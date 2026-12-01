@@ -1,0 +1,413 @@
+import { z } from 'zod';
+import { defineRoutes, ErrorBody } from '../route.ts';
+
+const SPEC = 'specs/api/calendar.md';
+
+const Uuid = z.string();
+const IsoInstant = z.string();
+const Partstat = z.enum(['ACCEPTED', 'DECLINED', 'TENTATIVE']);
+
+/** Error body that may carry a machine code the front switches on. */
+export const CodedError = ErrorBody.extend({ code: z.string().optional() });
+
+export const CalendarAccount = z.object({
+  id: Uuid,
+  name: z.string(),
+  serverUrl: z.string(),
+  username: z.string(),
+  intervalMin: z.number().int(),
+  lastSyncAt: IsoInstant.nullable(),
+  lastError: z.string().nullable(),
+  calendarCount: z.number().int(),
+  eventCount: z.number().int(),
+});
+
+export const MailAccountForCalendar = z.object({
+  id: Uuid,
+  email: z.string(),
+  host: z.string(),
+  username: z.string(),
+  connected: z.boolean(),
+});
+
+export const Calendar = z.object({
+  id: Uuid,
+  accountId: Uuid,
+  accountName: z.string(),
+  name: z.string(),
+  serverName: z.string(),
+  displayName: z.string().nullable(),
+  ignored: z.boolean(),
+  color: z.string(),
+  visible: z.boolean(),
+  readOnly: z.boolean(),
+});
+
+export const Person = z.object({
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+});
+
+export const Attendee = Person.extend({ status: z.string().nullable() });
+
+export const Recurrence = z.object({
+  freq: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
+  interval: z.number().int(),
+  until: z.string().nullable(),
+  count: z.number().int().nullable(),
+});
+
+/** One expanded occurrence. Timed: UTC ISO instants. All-day: `YYYY-MM-DD`, exclusive end. */
+export const Occurrence = z.object({
+  id: z.string(),
+  eventId: Uuid,
+  calendarId: Uuid,
+  readOnly: z.boolean(),
+  summary: z.string(),
+  location: z.string().nullable(),
+  description: z.string().nullable(),
+  url: z.string().nullable(),
+  allDay: z.boolean(),
+  start: z.string(),
+  end: z.string(),
+  timezone: z.string().nullable(),
+  status: z.string().nullable(),
+  organizer: Person.nullable(),
+  attendees: z.array(Attendee),
+  reminderMinutes: z.number().int().nullable(),
+  recurrenceId: z.string().nullable(),
+  isRecurring: z.boolean(),
+  recurrence: Recurrence.nullable(),
+  recurrenceCustom: z.boolean(),
+  organizerIsMe: z.boolean(),
+  myStatus: z.string().nullable(),
+});
+
+export const SearchOccurrence = Occurrence.extend({ upcoming: z.boolean() });
+
+export const InvitationConflict = z.object({ summary: z.string(), start: z.string(), end: z.string() });
+
+export const Invitation = z.object({
+  key: z.string(),
+  uid: z.string(),
+  recurrenceId: z.string().nullable(),
+  sequence: z.number().int(),
+  source: z.enum(['mail', 'calendar']),
+  status: z.enum(['NEEDS-ACTION', 'ACCEPTED', 'DECLINED', 'TENTATIVE']),
+  answeredAt: IsoInstant.nullable(),
+  summary: z.string(),
+  location: z.string().nullable(),
+  description: z.string().nullable(),
+  allDay: z.boolean(),
+  start: z.string(),
+  end: z.string(),
+  timezone: z.string().nullable(),
+  isRecurring: z.boolean(),
+  organizer: Person,
+  invitedAs: z.string(),
+  messageId: Uuid.nullable(),
+  messageIds: z.array(Uuid),
+  accountId: Uuid.nullable(),
+  accountEmail: z.string().nullable(),
+  accountName: z.string().nullable(),
+  eventId: Uuid.nullable(),
+  calendarId: Uuid.nullable(),
+  readOnly: z.boolean(),
+});
+
+export const PendingInvitation = Invitation.extend({ conflicts: z.array(InvitationConflict) });
+
+/** Options the front adds to every write that may send mail. */
+const MailOptions = {
+  lang: z.string().optional(),
+  timezone: z.string().optional(),
+  mailLabels: z.record(z.string(), z.string()).optional(),
+};
+
+/** What a write that may mail invitations adds to `{ ok: true }`. */
+const MailResult = {
+  invitesSent: z.number().int().optional(),
+  inviteError: z.string().optional(),
+  inviteErrorCode: z.string().optional(),
+};
+
+export const EventRecurrenceInput = z.object({
+  freq: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
+  interval: z.number().int().min(1).max(1000).nullish(),
+  until: z.string().nullish(),
+  count: z.number().int().min(1).max(10000).nullish(),
+});
+
+// `timezone` is both the event's zone and the zone the mail's "when" line is written in.
+const EventFields = {
+  ...MailOptions,
+  summary: z.string().max(1000).optional(),
+  location: z.string().max(100000).nullable().optional(),
+  description: z.string().max(100000).nullable().optional(),
+  allDay: z.boolean().optional(),
+  start: z.string().optional(),
+  end: z.string().optional(),
+  timezone: z.string().nullish(),
+  recurrence: EventRecurrenceInput.nullable().optional(),
+  attendees: z
+    .array(z.object({ email: z.string(), name: z.string().nullish() }))
+    .max(200)
+    .optional(),
+  reminderMinutes: z.number().int().min(0).max(100000).nullable().optional(),
+};
+
+export const CreateEventBody = z.object({ calendarId: Uuid, ...EventFields });
+export const UpdateEventBody = z.object({
+  ...EventFields,
+  scope: z.enum(['this', 'all']).optional(),
+  recurrenceId: z.string().nullish(),
+  calendarId: Uuid.optional(),
+});
+
+const IdParams = z.object({ id: Uuid });
+const EventParams = z.object({ eventId: Uuid });
+const Ok = z.object({ ok: z.literal(true) });
+const NotFound = ErrorBody;
+
+export const calendarRoutes = defineRoutes([
+  {
+    id: 'calendar.listAccounts',
+    method: 'GET',
+    path: '/api/calendar/accounts',
+    auth: 'session',
+    responses: { 200: z.array(CalendarAccount), 401: ErrorBody },
+    spec: `${SPEC}#calendarlistaccounts`,
+  },
+  {
+    id: 'calendar.addAccount',
+    method: 'POST',
+    path: '/api/calendar/accounts',
+    auth: 'session',
+    body: z.object({
+      serverUrl: z.string().optional(),
+      username: z.string().optional(),
+      password: z.string().optional(),
+      name: z.string().optional(),
+      intervalMin: z.number().optional(),
+      mailAccountId: Uuid.optional(),
+    }),
+    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendaraddaccount`,
+  },
+  {
+    id: 'calendar.listMailAccounts',
+    method: 'GET',
+    path: '/api/calendar/mail-accounts',
+    auth: 'session',
+    responses: { 200: z.array(MailAccountForCalendar), 401: ErrorBody },
+    spec: `${SPEC}#calendarlistmailaccounts`,
+  },
+  {
+    id: 'calendar.addAccountFromMail',
+    method: 'POST',
+    path: '/api/calendar/accounts/from-mail',
+    auth: 'session',
+    body: z.object({ accountId: Uuid, serverUrl: z.string().optional() }),
+    responses: { 200: CalendarAccount, 400: CodedError, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendaraddaccountfrommail`,
+  },
+  {
+    id: 'calendar.updateAccount',
+    method: 'PATCH',
+    path: '/api/calendar/accounts/:id',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({
+      name: z.string().optional(),
+      intervalMin: z.number().optional(),
+      password: z.string().optional(),
+    }),
+    responses: { 200: CalendarAccount, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarupdateaccount`,
+  },
+  {
+    id: 'calendar.syncAccount',
+    method: 'POST',
+    path: '/api/calendar/accounts/:id/sync',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ ok: z.boolean(), error: z.string().optional(), account: CalendarAccount }),
+      401: ErrorBody,
+      404: NotFound,
+      409: ErrorBody,
+    },
+    spec: `${SPEC}#calendarsyncaccount`,
+  },
+  {
+    id: 'calendar.removeAccount',
+    method: 'DELETE',
+    path: '/api/calendar/accounts/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: Ok, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarremoveaccount`,
+  },
+  {
+    id: 'calendar.listCalendars',
+    method: 'GET',
+    path: '/api/calendar/calendars',
+    auth: 'session',
+    query: z.object({ all: z.string().optional() }),
+    responses: { 200: z.array(Calendar), 401: ErrorBody },
+    spec: `${SPEC}#calendarlistcalendars`,
+  },
+  {
+    id: 'calendar.updateCalendar',
+    method: 'PATCH',
+    path: '/api/calendar/calendars/:id',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({
+      visible: z.boolean().optional(),
+      color: z.string().optional(),
+      displayName: z.string().max(200).nullable().optional(),
+      ignored: z.boolean().optional(),
+    }),
+    responses: { 200: Calendar, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarupdatecalendar`,
+  },
+  {
+    id: 'calendar.listEvents',
+    method: 'GET',
+    path: '/api/calendar/events',
+    auth: 'session',
+    query: z.object({ from: z.string(), to: z.string(), tz: z.string().optional() }),
+    responses: { 200: z.object({ events: z.array(Occurrence) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#calendarlistevents`,
+  },
+  {
+    id: 'calendar.searchEvents',
+    method: 'GET',
+    path: '/api/calendar/events/search',
+    auth: 'session',
+    query: z.object({ q: z.string().min(2).max(200), tz: z.string().optional() }),
+    responses: {
+      200: z.object({ events: z.array(SearchOccurrence), truncated: z.boolean() }),
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#calendarsearchevents`,
+  },
+  {
+    id: 'calendar.createEvent',
+    method: 'POST',
+    path: '/api/calendar/events',
+    auth: 'session',
+    body: CreateEventBody,
+    responses: {
+      200: z.object({ ok: z.literal(true), eventId: Uuid, ...MailResult }),
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#calendarcreateevent`,
+  },
+  {
+    id: 'calendar.updateEvent',
+    method: 'PATCH',
+    path: '/api/calendar/events/:eventId',
+    auth: 'session',
+    params: EventParams,
+    body: UpdateEventBody,
+    responses: {
+      200: z.object({ ok: z.literal(true), ...MailResult }),
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#calendarupdateevent`,
+  },
+  {
+    id: 'calendar.deleteEvent',
+    method: 'DELETE',
+    path: '/api/calendar/events/:eventId',
+    auth: 'session',
+    params: EventParams,
+    query: z.object({ scope: z.enum(['this', 'all']).optional(), recurrenceId: z.string().optional() }),
+    body: z.object(MailOptions).optional(),
+    responses: {
+      200: z.object({ ok: z.literal(true), ...MailResult }),
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#calendardeleteevent`,
+  },
+  {
+    id: 'calendar.replyEvent',
+    method: 'POST',
+    path: '/api/calendar/events/:eventId/reply',
+    auth: 'session',
+    params: EventParams,
+    body: z.object({ status: Partstat, ...MailOptions }),
+    responses: {
+      200: z.object({ ok: z.literal(true), ...MailResult }),
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#calendarreplyevent`,
+  },
+  {
+    id: 'calendar.listInvitations',
+    method: 'GET',
+    path: '/api/calendar/invitations',
+    auth: 'session',
+    responses: {
+      200: z.object({ invitations: z.array(PendingInvitation), answered: z.array(Invitation) }),
+      401: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#calendarlistinvitations`,
+  },
+  {
+    id: 'calendar.replyInvitation',
+    method: 'POST',
+    path: '/api/calendar/invitations/reply',
+    auth: 'session',
+    body: z.object({
+      uid: z.string().min(1).max(1000),
+      recurrenceId: z.string().max(40).nullable().optional(),
+      status: Partstat,
+      calendarId: Uuid.optional(),
+      ...MailOptions,
+    }),
+    responses: {
+      200: z.object({
+        ok: z.literal(true),
+        unchanged: z.literal(true).optional(),
+        eventId: Uuid.optional(),
+        calendarId: Uuid.optional(),
+        noCalendar: z.literal(true).optional(),
+        calendarError: z.string().optional(),
+        ...MailResult,
+      }),
+      400: CodedError,
+      401: ErrorBody,
+      404: CodedError,
+      409: CodedError,
+      500: ErrorBody,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#calendarreplyinvitation`,
+  },
+]);

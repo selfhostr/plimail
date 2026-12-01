@@ -1,0 +1,76 @@
+// Brings every mail account up when the process starts, without storming a host.
+import type { MailEngine } from '@plimail/contract';
+import type { Database, Logger } from '@plimail/core';
+import { providerProfile } from '@plimail/imap';
+
+export type BootAccount = { id: string; host: string | null; oauthProvider: string | null };
+
+/** Every enabled account (a null `enabled` counts as enabled, as for the health check). */
+export async function enabledAccounts(db: Database): Promise<BootAccount[]> {
+  const rows = await db
+    .selectFrom('email_accounts')
+    .select(['id', 'imap_host', 'oauth_provider'])
+    .where('enabled', 'is not', false)
+    .orderBy('created_at')
+    .execute();
+  return rows.map((r) => ({ id: r.id, host: r.imap_host, oauthProvider: r.oauth_provider }));
+}
+
+export type BootRun = {
+  /** Settles once every start has run or was cancelled; never rejects. */
+  done: Promise<void>;
+  /** Drops the starts not yet due (shutdown). Starts already running are left to the engine's shutdown. */
+  cancel(): void;
+};
+
+/**
+ * Starts each account once, spaced like the connection manager's own stagger (imap SPEC rule 26): the
+ * next start waits the provider's `connectStaggerMs` more, up to twice that when many accounts start
+ * together. Starts are not chained: a slow or failing account delays no other.
+ */
+export function startAccounts(
+  engine: Pick<MailEngine, 'start'>,
+  accounts: BootAccount[],
+  log: Logger,
+): BootRun {
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const pending = new Set<() => void>();
+  let cancelled = false;
+  const factor = Math.min(1 + accounts.length / 25, 2);
+  let delay = 0;
+  let last = 0;
+  const runs = accounts.map((account) => {
+    const at = delay;
+    last = at;
+    const base = providerProfile(account.host ?? '', account.oauthProvider).connectStaggerMs ?? 200;
+    delay += Math.round(base * factor);
+    return new Promise<boolean>((resolve) => {
+      const skip = () => resolve(false);
+      pending.add(skip);
+      const t = setTimeout(() => {
+        timers.delete(t);
+        pending.delete(skip);
+        resolve(true);
+      }, at);
+      timers.add(t);
+    }).then(async (due) => {
+      if (!due || cancelled) return;
+      try {
+        await engine.start(account.id);
+      } catch (err) {
+        log.error({ err, accountId: account.id }, 'mail account did not start at boot');
+      }
+    });
+  });
+  if (accounts.length) log.info({ accounts: accounts.length, lastStartMs: last }, 'starting mail accounts');
+  return {
+    done: Promise.all(runs).then(() => {}),
+    cancel() {
+      cancelled = true;
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+      for (const skip of pending) skip();
+      pending.clear();
+    },
+  };
+}

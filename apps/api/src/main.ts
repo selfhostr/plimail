@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
+import { createMailEngine } from '@plimail/imap';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -13,8 +14,8 @@ import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv } from './config.ts';
+import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import type { AppDeps } from './env.ts';
-import { FakeMailEngine } from './fakeEngine.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
@@ -52,9 +53,9 @@ try {
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
-// Until the IMAP engine lands (#21), mail comes from the fake engine.
-log.warn('phase 1 wiring: fake mail engine');
-const engine = new FakeMailEngine();
+// The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
+// would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env.
+const engine = createMailEngine({ db, config, log, bus });
 if (smtpDisabled()) log.warn('SMTP_DISABLED: every send is refused and no SMTP server is contacted');
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
@@ -145,9 +146,17 @@ const server = serve({ fetch: app.fetch, port: config.port }, () =>
 );
 hub.attach(server as Server);
 
+let boot: BootRun | undefined;
+try {
+  boot = startAccounts(engine, await enabledAccounts(db), log);
+} catch (err) {
+  log.error({ err }, 'mail accounts not started at boot: they start when their user signs in');
+}
+
 // Graceful stop (specs/api/mail-send.md, "Undo send"): held sends go out at once, the scheduled
 // sender stops claiming and lets its sends finish, the HTTP server closes, held sends a request made
-// meanwhile are flushed once more, and the process exits at 28 s at the latest.
+// meanwhile are flushed once more (their Sent copy still goes through the engine), the mail engine
+// closes every IMAP connection, and the process exits at 28 s at the latest.
 let stopping = false;
 function shutdown(): void {
   if (stopping) return;
@@ -155,11 +164,13 @@ function shutdown(): void {
   const started = Date.now();
   setTimeout(() => process.exit(0), FORCE_EXIT_MS).unref();
   for (const t of housekeeping) clearInterval(t);
+  boot?.cancel();
   hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown);
   void (async () => {
     await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await flushHeld(send.outbox.held, FORCE_EXIT_MS - 1_000 - (Date.now() - started));
+    await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
     await pool.end().catch(() => {});
     process.exit(0);
   })();

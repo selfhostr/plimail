@@ -68,7 +68,7 @@ import {
 } from '../mail/reads.ts';
 import { searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
-import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages } from '../mail/store.ts';
+import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages, refOf } from '../mail/store.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
 
@@ -333,7 +333,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (!row) return fail(c, 404, 'Message not found');
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
       } catch {
         headers = '';
       }
@@ -368,7 +368,7 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
       } catch {
         headers = '';
       }
@@ -467,7 +467,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (att.size > MAX_ATTACHMENT_BYTES)
         return fail(c, 413, 'Attachment exceeds the 50 MB download limit.');
       try {
-        const part = await withTimeout(ctx.ops.fetchPart(refOfRow(row), att.part), BODY_FETCH_TIMEOUT_MS);
+        const part = await withTimeout(ctx.ops.fetchPart(refOf(row), att.part), BODY_FETCH_TIMEOUT_MS);
         if (!part) return fail(c, 404, 'Could not fetch attachment');
         return download(part.content, att.type || 'application/octet-stream', att.filename);
       } catch (err) {
@@ -508,7 +508,7 @@ function registerReads(api: Api, ctx: MailContext) {
         let read = 0;
         for (const att of fitting) {
           const part = await withTimeout(
-            ctx.ops.fetchPart(refOfRow(row), att.part),
+            ctx.ops.fetchPart(refOf(row), att.part),
             BODY_FETCH_TIMEOUT_MS,
           ).catch((err: unknown) => {
             if ((err as Error).name === 'EngineUnsupportedError') throw err;
@@ -546,7 +546,7 @@ function registerReads(api: Api, ctx: MailContext) {
       const row = await bodyRow(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       try {
-        const raw = await withTimeout(ctx.ops.fetchRaw(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        const raw = await withTimeout(ctx.ops.fetchRaw(refOf(row)), BODY_FETCH_TIMEOUT_MS);
         if (raw.byteLength === 0) return fail(c, 404, 'Could not fetch message source');
         const base = truncateName(row.subject ?? '', 80).trim() || 'message';
         return download(raw, 'message/rfc822', `${base}.eml`);
@@ -606,13 +606,6 @@ function registerReads(api: Api, ctx: MailContext) {
 }
 
 const noOpts = { remoteImages: false, original: false };
-
-const refOfRow = (row: { account_id: string; folder: string; uid: string; message_id: string | null }) => ({
-  accountId: row.account_id,
-  folder: row.folder,
-  uid: Number(row.uid),
-  messageId: row.message_id,
-});
 
 function registerActions(api: Api, ctx: MailContext) {
   const { db } = ctx;

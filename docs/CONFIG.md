@@ -107,7 +107,7 @@ There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `N
 ## Shadow run safeguards
 
 The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
-without allowing it to change anything. Each safeguard is independent; set all of them.
+without allowing it to change anything. Each safeguard is independent; set all of them (`PUSH_DISABLED` is implied by `IMAP_READ_ONLY`, set it anyway).
 
 | Variable                 | Role                                                                                                                                                                                                             | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
@@ -115,6 +115,7 @@ without allowing it to change anything. Each safeguard is independent; set all o
 | `CALDAV_READ_ONLY`       | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed.                                           | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
 | `IMAP_READ_ONLY`         | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                                                                         | off     | exactly `1` or `true`. **Any other value, including `yes` or `TRUE`, leaves the engine writable**                           | `packages/imap` (`createMailEngine`)                                  | no        |
 | `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
+| `PUSH_DISABLED`    | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                        | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
 
 Notes:
 
@@ -125,9 +126,9 @@ Notes:
   settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
   log says `system email not configured`): configure it, or password reset by email does not work. Only
   admin invites still fall back to the admin's own account with SMTP.
-- Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY` and `OAUTH_REFRESH_DISABLED` that is on logs one warn line at
-  boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`), exported
-  for `deploy/shadow` to match.
+- Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on
+  logs one warn line at boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`,
+  `PUSH_DISABLED_BOOT_LINE`), exported for `deploy/shadow` to match.
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.
@@ -206,6 +207,11 @@ Notes:
 | `VAPID_PUBLIC_KEY`  | Public application server key given to browsers. | none                                          | string, trimmed. Push is off unless both keys are set | `apps/api` (`/api/auth/push/vapid-key`), `packages/push` (`loadVapid`) | no        |
 | `VAPID_PRIVATE_KEY` | Signs push requests.                             | none                                          | string, trimmed                                       | `packages/push` (`loadVapid`), presence checked by `apps/api`          | yes       |
 | `VAPID_SUBJECT`     | Contact claim in the VAPID token.                | `APP_URL`, else `mailto:admin@mailflow.local` | URL or `mailto:` string                               | `packages/push` (`loadVapid`)                                          | no        |
+
+Pushes are sent for new INBOX mail only, skip muted and disabled accounts, and are limited to 10 per user per
+minute (extra ones are dropped and logged). The old backend has no quiet hours, so there is no "do not disturb"
+mode. `PUSH_DISABLED` and `IMAP_READ_ONLY` turn sending off, see
+[Shadow run safeguards](#shadow-run-safeguards).
 
 The names are the old backend's: keep the same key pair, because subscriptions already stored in browsers are
 bound to the public key they were created with. Changing the pair silently drops every subscription.

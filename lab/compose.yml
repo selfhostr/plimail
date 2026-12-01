@@ -3,7 +3,7 @@
 #   pnpm lab:seed          APPEND the .eml corpus (+ 10000-message folder) to u1
 #   pnpm lab:other-client  second IMAP session helper (add, flag, move, expunge)
 #   pnpm test:lab          integration tests (need the lab up)
-# Ports: IMAP 1143, IMAP via Toxiproxy 1144, Toxiproxy API 8474, SMTP 1025, Mailpit API 8025, Postgres 5433.
+# Ports: IMAP 1143, ManageSieve 4190 (no STARTTLS), IMAP via Toxiproxy 1144, Toxiproxy API 8474, SMTP 1025, Mailpit API 8025, Postgres 5433.
 # Logins: u1..u5 / test.  Postgres: plimail / plimail / plimail.
 name: plimail-lab
 
@@ -12,6 +12,7 @@ services:
     image: dovecot/dovecot:latest
     ports:
       - "1143:143"
+      - "4190:4190"
     volumes:
       - ./dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ./dovecot/users:/etc/dovecot/users:ro

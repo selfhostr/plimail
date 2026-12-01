@@ -39,9 +39,21 @@ then closes (invites only).
 
 ```bash
 pnpm lab:up && docker compose -f e2e/legacy/docker-compose.yml up -d --wait
-pnpm test:contract                            # BASE_URL=http://localhost:13000 by default
+pnpm test:contract                            # CONTRACT_BASE_URL=http://localhost:13000 by default
 CONTRACT_REPORT=report.json pnpm test:contract
 ```
+
+Against the new backend (`apps/api` on the host, a lab database at the current schema):
+
+```bash
+DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> SESSION_SECRET=... ENCRYPTION_KEY=... \
+  PORT=13100 APP_URL=http://localhost:13100 TRUST_PROXY_HOPS=0 pnpm --filter @plimail/api start
+CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=127.0.0.1 \
+  CONTRACT_SEED=0 pnpm test:contract
+```
+
+`CONTRACT_MAIL_HOST=127.0.0.1`: the API runs on the host, not in Docker. `CONTRACT_SEED=0` while the API
+runs on the fake engine, which never syncs the lab: the cases that need seeded messages then fail.
 
 What a run does:
 
@@ -67,7 +79,7 @@ domain is printed at the end, and written with every result to `CONTRACT_REPORT`
 
 | Variable                                          | Default                                      |                                                                       |
 | ------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------- |
-| `BASE_URL`                                        | `http://localhost:13000`                     | backend under test                                                    |
+| `CONTRACT_BASE_URL`                               | `http://localhost:13000`                     | backend under test                                                    |
 | `CONTRACT_TARGET`                                 | `legacy`                                     | `new`: also run the `legacySkip` cases (V1.1-empty routes)            |
 | `CONTRACT_ADMIN_USER` / `CONTRACT_ADMIN_PASSWORD` | `contract-admin` / `contract-admin-password` |                                                                       |
 | `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD`   | `u5` / `test`                                | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests        |
@@ -114,6 +126,8 @@ export default defineFixtures({
   `invitedUser` in `helpers.ts`).
 - `invalidInput: true`: the request breaks the contract's input schema on purpose.
 - `skip: 'why'`: never called (outside traffic).
+- `newSkip: 'why'`: not called against the new backend (`CONTRACT_TARGET=new`): the old backend's
+  answer, kept beside a `legacySkip` case that holds the V1 one (e.g. `oidc.linkConfirm`).
 - `legacySkip: 'why'`: not called against the old backend (`CONTRACT_TARGET=legacy`, the default): the
   contract has the new backend's answer on purpose, as for every V1.1-empty route (`v1-1-empty.ts`).
 

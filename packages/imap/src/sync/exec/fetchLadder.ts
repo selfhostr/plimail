@@ -15,7 +15,7 @@ const SERVER_LIMIT =
   /\[LIMIT\]|\[UNAVAILABLE\]|\[AUTHENTICATIONFAILED\]|\[AUTHORIZATIONFAILED\]|authentication failed|invalid credentials|throttl|rate limit|too many|maximum number|connection limit|over quota|bandwidth|temporar|try again/i;
 
 /** The server refusing service, as opposed to a message it cannot serve. Retrying UID by UID would only make it worse. */
-export function isServerLimitFailure(err: unknown): boolean {
+export function isFetchLimitFailure(err: unknown): boolean {
   return SERVER_LIMIT.test(imapErrorText(err));
 }
 
@@ -56,7 +56,7 @@ export class FetchLadder {
       this.failures = 0;
       return { kind: 'retry', delayMs, batchSize: this.batchSize };
     }
-    if (isServerLimitFailure(err)) return { kind: 'abort', reason: `server refusing: ${imapErrorText(err)}` };
+    if (isFetchLimitFailure(err)) return { kind: 'abort', reason: `server refusing: ${imapErrorText(err)}` };
     this.skipped++;
     this.failures = 0;
     if (this.skipped >= SKIPS_BEFORE_ABORT)

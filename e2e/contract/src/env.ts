@@ -31,6 +31,8 @@ export type ContractEnv = {
   syncTimeoutMs: number;
   /** Write the JSON report here when set. */
   reportFile: string | undefined;
+  /** `CONTRACT_DOMAINS=auth,admin`: only these domains (`domainOf` names); all when unset. */
+  domains: string[] | undefined;
 };
 
 type Source = Record<string, string | undefined>;
@@ -77,5 +79,33 @@ export function readEnv(source: Source = process.env): ContractEnv {
     authProbe: source.CONTRACT_AUTH_PROBE !== '0',
     syncTimeoutMs: int(source, 'CONTRACT_SYNC_TIMEOUT_MS', 90_000),
     reportFile: source.CONTRACT_REPORT || undefined,
+    domains: source.CONTRACT_DOMAINS
+      ? source.CONTRACT_DOMAINS.split(',')
+          .map((d) => d.trim())
+          .filter(Boolean)
+      : undefined,
   };
+}
+
+/** The differential (`pnpm --filter @plimail/e2e-contract test:diff`): the old and the new backend. */
+export type DiffEnv = { legacy: ContractEnv; new: ContractEnv; reportFile: string | undefined };
+
+/**
+ * The old backend is read as for a contract run (`CONTRACT_BASE_URL`, ...). The new one is
+ * `CONTRACT_NEW_BASE_URL`; `CONTRACT_NEW_SEED`, `CONTRACT_NEW_MAIL_HOST` and `CONTRACT_NEW_CALDAV_URL`
+ * default to the old backend's values (they differ when one runs in Docker and the other on the host).
+ */
+export function readDiffEnv(source: Source = process.env): DiffEnv {
+  const legacy = readEnv({ ...source, CONTRACT_TARGET: 'legacy' });
+  const newUrl = source.CONTRACT_NEW_BASE_URL;
+  if (!newUrl) throw new Error('CONTRACT_NEW_BASE_URL is required: the new backend to compare with');
+  const neu = readEnv({
+    ...source,
+    CONTRACT_TARGET: 'new',
+    CONTRACT_BASE_URL: newUrl,
+    CONTRACT_SEED: source.CONTRACT_NEW_SEED ?? source.CONTRACT_SEED,
+    CONTRACT_MAIL_HOST: source.CONTRACT_NEW_MAIL_HOST || source.CONTRACT_MAIL_HOST,
+    CONTRACT_CALDAV_URL: source.CONTRACT_NEW_CALDAV_URL || source.CONTRACT_CALDAV_URL,
+  });
+  return { legacy, new: neu, reportFile: source.CONTRACT_DIFF_REPORT || undefined };
 }

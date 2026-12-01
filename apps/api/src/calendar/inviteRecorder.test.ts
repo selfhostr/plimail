@@ -1,0 +1,265 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { engineInvitePartReader } from '../mail/inviteParts.ts';
+import { catchUpInvites, createInviteRecorder, selectInviteParts } from './inviteRecorder.ts';
+import { createKit, ics, type Kit } from './testKit.ts';
+
+let kit: Kit;
+afterEach(async () => {
+  await kit?.close();
+});
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const FOLDER = 'INBOX';
+
+/** Soon, so the invitation is neither over nor older than the lookback. */
+const soon = (days = 3) => new Date(Date.now() + days * 86400000);
+const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+
+async function setup() {
+  kit = await createKit();
+  // Read the parts through the engine, as production does.
+  const reader = engineInvitePartReader(kit.deps.engine);
+  kit.deps.calendar.parts.fetchParts = (ref, parts) => reader.fetchParts(ref, parts);
+  const acc = await kit.pg.db
+    .insertInto('email_accounts')
+    .values({
+      user_id: kit.userId,
+      name: 'Ann',
+      email_address: 'ann@example.org',
+      imap_host: 'imap.example.org',
+      smtp_host: 'smtp.example.org',
+      auth_user: 'ann',
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  return acc.id;
+}
+
+async function seedMail(
+  accountId: string,
+  opts: { ical: string; partId?: string; attachments?: unknown; raw?: string; date?: Date },
+) {
+  const partId = opts.partId ?? '1.2';
+  const messageId = `<m${Math.random().toString(36).slice(2)}@example.org>`;
+  const uid = kit.deps.engine.seed(accountId, FOLDER, {
+    messageId,
+    raw: opts.raw ? enc(opts.raw) : undefined,
+    parts: { [partId]: { content: enc(opts.ical), contentType: 'text/calendar' } },
+  });
+  const row = await kit.pg.db
+    .insertInto('messages')
+    .values({
+      account_id: accountId,
+      uid: String(uid),
+      folder: FOLDER,
+      message_id: messageId,
+      subject: 'Invitation',
+      date: opts.date ?? new Date(),
+      is_deleted: false,
+      ...(opts.attachments ? { attachments: JSON.stringify(opts.attachments) as never } : {}),
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  return { uid, rowId: row.id, ref: kit.deps.engine.ref(accountId, FOLDER, uid), messageId };
+}
+
+const invite = (method: string, uid = 'meet-1') =>
+  ics({
+    uid,
+    method,
+    summary: 'Planning',
+    start: stamp(soon()),
+    end: stamp(new Date(soon().getTime() + 3600000)),
+    organizer: 'boss@example.org',
+    attendees: [{ email: 'ann@example.org', partstat: 'NEEDS-ACTION' }],
+  });
+
+const list = async () =>
+  (
+    (await (await kit.call('GET', '/api/calendar/invitations')).json()) as {
+      invitations: Array<{ uid: string }>;
+    }
+  ).invitations;
+const hookFor = () =>
+  createInviteRecorder({ mailInvites: kit.runtime().mailInvites, log: kit.deps.log as never });
+
+describe('selectInviteParts', () => {
+  it('drops oversized and malformed parts and keeps at most two', () => {
+    const parts = selectInviteParts([
+      { partId: '1', size: 300 * 1024 },
+      { partId: 'x.y' },
+      { partId: '2', method: 'request' },
+      { partId: '2' },
+      { partId: '3', charset: 'ISO-8859-1' },
+      { partId: '4' },
+    ]);
+    expect(parts.map((p) => p.part)).toEqual(['2', '3']);
+    expect(parts[0]?.method).toBe('REQUEST');
+    expect(parts[1]?.charset).toBe('iso-8859-1');
+  });
+});
+
+describe('invite recorder hook', () => {
+  it('records a REQUEST, lists it, and answers it', async () => {
+    const acc = await setup();
+    const m = await seedMail(acc, { ical: invite('REQUEST') });
+    await hookFor()({
+      accountId: acc,
+      folder: FOLDER,
+      messages: [{ rowId: m.rowId, ref: m.ref, calendarParts: [{ partId: '1.2', method: 'REQUEST' }] }],
+    });
+    const invs = await list();
+    expect(invs).toHaveLength(1);
+    expect(invs[0]).toMatchObject({ uid: 'meet-1', source: 'mail' });
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', {
+      uid: 'meet-1',
+      status: 'ACCEPTED',
+    });
+    expect(res.status).toBe(200);
+    const sent = kit.deps.calendar.sent.at(-1);
+    expect(sent?.to).toEqual(['boss@example.org']);
+    expect(sent?.icalEvent.method).toBe('REPLY');
+    expect(sent?.icalEvent.content).toContain('PARTSTAT=ACCEPTED');
+  });
+
+  it('records CANCEL and REPLY objects as rows too', async () => {
+    const acc = await setup();
+    const c = await seedMail(acc, { ical: invite('CANCEL', 'gone-1') });
+    const r = await seedMail(acc, { ical: invite('REPLY', 'reply-1') });
+    const hook = hookFor();
+    await hook({
+      accountId: acc,
+      folder: FOLDER,
+      messages: [
+        { rowId: c.rowId, ref: c.ref, calendarParts: [{ partId: '1.2', method: 'CANCEL' }] },
+        { rowId: r.rowId, ref: r.ref, calendarParts: [{ partId: '1.2', method: 'REPLY' }] },
+      ],
+    });
+    await list(); // reads the pending objects
+    const rows = await kit.pg.db
+      .selectFrom('mail_invites')
+      .select(['method', 'uid'])
+      .orderBy('uid')
+      .execute();
+    expect(rows).toEqual([
+      { method: 'CANCEL', uid: 'gone-1' },
+      { method: 'REPLY', uid: 'reply-1' },
+    ]);
+  });
+
+  it('is idempotent: a second event for the same message keeps the row', async () => {
+    const acc = await setup();
+    const m = await seedMail(acc, { ical: invite('REQUEST') });
+    const event = {
+      accountId: acc,
+      folder: FOLDER,
+      messages: [{ rowId: m.rowId, ref: m.ref, calendarParts: [{ partId: '1.2' }] }],
+    };
+    const hook = hookFor();
+    await hook(event);
+    await list();
+    await hook(event);
+    expect(await kit.pg.db.selectFrom('mail_invites').select('message_id').execute()).toHaveLength(1);
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('ignores a part that is too big and never rejects', async () => {
+    const acc = await setup();
+    const m = await seedMail(acc, { ical: invite('REQUEST') });
+    const hook = hookFor();
+    await hook({
+      accountId: acc,
+      folder: FOLDER,
+      messages: [{ rowId: m.rowId, ref: m.ref, calendarParts: [{ partId: '1.2', size: 1_000_000 }] }],
+    });
+    expect(await kit.pg.db.selectFrom('mail_invites').select('message_id').execute()).toHaveLength(0);
+    const failing = createInviteRecorder({
+      mailInvites: {
+        recordInviteParts: async () => {
+          throw new Error('db down');
+        },
+      },
+      log: { warn: () => {} },
+    });
+    await expect(
+      failing({
+        accountId: acc,
+        folder: FOLDER,
+        messages: [{ rowId: m.rowId, ref: m.ref, calendarParts: [{ partId: '1' }] }],
+      }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('catch-up', () => {
+  const deps = () => ({
+    db: kit.pg.db,
+    engine: kit.deps.engine,
+    mailInvites: kit.runtime().mailInvites,
+    log: kit.deps.log as never,
+  });
+  const rawInvite = (ical: string) =>
+    [
+      'From: boss@example.org',
+      'To: ann@example.org',
+      'Subject: Invitation',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/alternative; boundary=b',
+      '',
+      '--b',
+      'Content-Type: text/plain',
+      '',
+      'Join us',
+      '--b',
+      'Content-Type: text/calendar; method=REQUEST; charset=utf-8',
+      '',
+      ical,
+      '--b--',
+      '',
+    ].join('\r\n');
+
+  it('records invitations of a stored attachments array and of raw mail, once', async () => {
+    const acc = await setup();
+    await seedMail(acc, {
+      ical: invite('REQUEST', 'stored-1'),
+      partId: '2',
+      attachments: [{ part: '2', type: 'text/calendar', filename: 'invite.ics', size: 900 }],
+    });
+    await seedMail(acc, {
+      ical: invite('REQUEST', 'raw-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'raw-1')),
+    });
+    await seedMail(acc, { ical: '', raw: 'Subject: hello\r\n\r\nplain\r\n' });
+    await seedMail(acc, {
+      ical: invite('REQUEST', 'old-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'old-1')),
+      date: new Date(Date.now() - 90 * 86400000),
+    });
+
+    const first = await catchUpInvites(deps());
+    expect(first).toEqual({ recorded: 2, probed: 2, failed: 0 });
+    expect((await list()).map((i) => i.uid).sort()).toEqual(['raw-1', 'stored-1']);
+
+    const raws = kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw').length;
+    const second = await catchUpInvites(deps());
+    expect(second).toEqual({ recorded: 0, probed: 0, failed: 0 });
+    expect(kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw').length).toBe(raws);
+  });
+
+  it('leaves a message the engine cannot read for the next run', async () => {
+    const acc = await setup();
+    const m = await seedMail(acc, { ical: invite('REQUEST') });
+    // The server has no such message any more: the read fails.
+    await kit.pg.db.updateTable('messages').set({ uid: '999' }).where('id', '=', m.rowId).execute();
+    expect((await catchUpInvites(deps())).failed).toBe(1);
+    expect(
+      await kit.pg.db
+        .selectFrom('mail_invites')
+        .select('message_id')
+        .where('message_id', '=', m.rowId)
+        .execute(),
+    ).toHaveLength(0);
+  });
+});

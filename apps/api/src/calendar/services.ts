@@ -15,4 +15,9 @@ export type CalendarServices = {
   fetchPublic(url: string, init?: RequestInit): Promise<Response>;
   /** The admin policy `allowPrivateHosts` (system settings), read when a server URL is checked. */
   allowPrivateHosts(): Promise<boolean>;
+  /**
+   * The CalDAV server an address publishes (autoconfig, SRV, .well-known), looked up server-side. Lets a mail
+   * account's password go to that host. Absent until the accounts package provides autodiscovery.
+   */
+  caldavUrlFor?(email: string, opts: { allowPrivate: boolean }): Promise<string | null>;
 };

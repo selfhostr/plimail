@@ -4,5 +4,6 @@ export * from './conn/index.ts';
 export * from './engine/index.ts';
 export * from './events/index.ts';
 export * from './readonly.ts';
+export * from './rules/index.ts';
 export * from './status/index.ts';
 export * from './sync/index.ts';

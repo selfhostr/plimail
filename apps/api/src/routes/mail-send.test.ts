@@ -37,15 +37,13 @@ function withPlannedCalls(deps: TestDeps) {
       if (!m) throw new Error('gone');
       return m.raw;
     },
-    // Like packages/imap: the header bytes decoded as UTF-8.
+    // Like a server: the header block, byte for byte.
     fetchHeaders: async (ref: MessageRef) => {
       const m = find(ref);
       if (!m) throw new Error('gone');
-      return (
-        Buffer.from(m.raw)
-          .toString('utf8')
-          .split(/\r?\n\r?\n/)[0] ?? ''
-      );
+      const raw = Buffer.from(m.raw);
+      const end = raw.indexOf('\r\n\r\n');
+      return end < 0 ? raw : raw.subarray(0, end + 4);
     },
     fetchParts: async (_ref: MessageRef, ids: string[]) =>
       ids.map((partId) => ({

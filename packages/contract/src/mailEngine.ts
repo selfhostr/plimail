@@ -151,10 +151,10 @@ export interface MailEngine {
   /** The whole message as stored on the server. Throws when the ref no longer names the message. */
   fetchRaw(ref: MessageRef): Promise<Uint8Array>;
   /**
-   * The raw header block of one message, its bytes decoded as UTF-8 (a raw 8-bit byte that is not UTF-8
-   * becomes U+FFFD). Same checks as `fetchRaw`.
+   * The raw header block of one message, byte for byte as the server holds it (mail is not UTF-8: the
+   * caller decodes, e.g. with `@plimail/mime`). Same checks as `fetchRaw`.
    */
-  fetchHeaders(ref: MessageRef): Promise<string>;
+  fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
   /** `UID SEARCH HEADER Message-ID` in one folder: the UID, or null. */
   findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null>;
   /** Searches a Drafts folder by `In-Reply-To` and `References`: the matching drafts. */

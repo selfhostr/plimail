@@ -94,7 +94,7 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
-  fetchHeaders(ref: MessageRef): Promise<string> {
+  fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     return this.engine.fetchHeaders(ref);
   }
 

@@ -8,7 +8,7 @@ export type EngineRef = MessageRef;
 /** What the routes need beyond the smtp ports. */
 export interface SendMailbox extends DraftMailbox {
   fetchRaw(ref: EngineRef): Promise<Uint8Array>;
-  /** The header block, as the bytes the server holds (valid UTF-8 survives; see `MailEngine.fetchHeaders`). */
+  /** The header block, byte for byte as the server holds it, ended by a blank line. */
   fetchHeaderBlock(ref: EngineRef): Promise<Uint8Array>;
   fetchPart(ref: EngineRef, partId: string): Promise<{ data: Uint8Array; contentType: string } | null>;
   addFlag(ref: EngineRef, flag: string): Promise<void>;
@@ -41,10 +41,8 @@ export function engineMailbox(engine: MailEngine): SendMailbox {
 
     fetchRaw: (ref) => engine.fetchRaw(ref),
 
-    // The engine decoded the bytes as UTF-8: encode them back the same way, so the block reads like the
-    // raw message (latin1 here would turn every non-Latin-1 character into a wrong single byte).
     async fetchHeaderBlock(ref) {
-      return Buffer.from(`${await engine.fetchHeaders(ref)}\r\n\r\n`, 'utf8');
+      return Buffer.concat([await engine.fetchHeaders(ref), Buffer.from('\r\n\r\n')]);
     },
 
     async fetchPart(ref, partId) {

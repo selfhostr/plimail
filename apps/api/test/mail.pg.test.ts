@@ -509,13 +509,13 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
       const other = await msg('Drafts');
       const fake = fakeAt('Drafts', other.uid, acc);
-      fake.headers = `Message-ID: <${other.messageId}>\r\nBcc: c@x`;
+      fake.headers = Buffer.from(`Message-ID: <${other.messageId}>\r\nBcc: c@x`);
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).data).toEqual({
         bcc: [{ name: '', email: 'c@x' }],
       });
-      fake.headers = 'Message-ID: <someone-else@x>\r\nBcc: c@x';
+      fake.headers = Buffer.from('Message-ID: <someone-else@x>\r\nBcc: c@x');
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(409);
-      fake.headers = '';
+      fake.headers = Buffer.from('');
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(502);
     });
 

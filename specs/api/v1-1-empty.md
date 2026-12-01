@@ -59,6 +59,12 @@ is on (preference `categorizationEnabled` or account flag `categorization_enable
 front needs from the first is `{ "counts": {}, "totals": {} }` (`setCategoryCounts(d.counts || {}, d.totals
 || {})`); the second may be refused with `404 not_available` (the optimistic change is rolled back and logged).
 
+## Backup routes owned elsewhere
+
+`GET /api/admin/backup/reauth`, `/check`, `POST /confirm` and `/restore` are in `specs/api/admin.md`; only
+`backup.download` (`GET /api/admin/backup`) is pinned here. The Backup tab opens on admin settings only, and
+each button calls `reauth` first and shows its error as a notification.
+
 ## Other calls found, not in this file
 
 `/api/health`, `/api/update` and `/api/version` (`BackupSettings.jsx` l. 59, `Sidebar.jsx` l. 563,
@@ -965,36 +971,6 @@ Front: Body `{ salt }`. The "Diagnostics report" modal (`DiagnosticsReportModal.
 
 Source: `backend/src/routes/diagnostics.js` l. 13.
 
-## backup.reauth
-
-`GET /api/admin/backup/reauth`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Settings > Backup (admin, `BackupSettings.jsx` l. 124): the tab opens (it only reads admin settings on mount); pressing Download or Restore calls this first and shows the error as a notification.
-
-Source: `backend/src/routes/backup.js` l. 28.
-
-## backup.confirm
-
-`POST /api/admin/backup/confirm`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Never reached after `reauth` fails.
-
-Source: `backend/src/routes/backup.js` l. 39.
-
-## backup.check
-
-`GET /api/admin/backup/check`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Query `scope`. Called before the download (`BackupSettings.jsx` l. 135): error notification.
-
-Source: `backend/src/routes/backup.js` l. 53.
-
 ## backup.download
 
 `GET /api/admin/backup`. Session.
@@ -1004,13 +980,3 @@ Source: `backend/src/routes/backup.js` l. 53.
 Front: Navigation to a download link, only after `check` passed: never reached.
 
 Source: `backend/src/routes/backup.js` l. 61.
-
-## backup.restore
-
-`POST /api/admin/backup/restore`. Session.
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Raw `fetch` of the gzip file (`api.admin.restoreBackup`): a non-OK answer throws `Error(err.error)` with `status` and `code`; the tab shows it as a failed restore.
-
-Source: `backend/src/routes/backup.js` l. 109.

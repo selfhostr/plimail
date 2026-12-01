@@ -6,15 +6,7 @@ const SPEC = 'specs/api/accounts.md';
 /** An error body that can also carry a machine-readable `code`. */
 export const AccountErrorBody = ErrorBody.extend({ code: z.string().optional() });
 
-/** Sync error codes the front maps to copy and actions (`utils/accountErrors.js`). */
-export const AccountErrorCode = z.enum([
-  'ms_imap_disabled_personal',
-  'ms_imap_disabled_work',
-  'oauth_reauth',
-  'oauth_app_config',
-  'auth_failed',
-  'connection',
-]);
+// `AccountErrorCode` (the sync error codes the front maps to copy and actions) lives in `../ws.ts`.
 
 export const SignatureMovedError = ErrorBody.extend({ code: z.literal('signature_moved') });
 export const PasswordRequiredForHostError = ErrorBody.extend({

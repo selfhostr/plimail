@@ -133,7 +133,7 @@ export class ImapMailEngine implements MailEngine {
   private readonly drains = new Map<string, Promise<void>>();
   private readonly prefetching = new Set<string>();
   private readonly reindexes = new Map<string, Promise<void>>();
-  /** Accounts whose first INBOX fill already started the walk of the other folders. */
+  /** Accounts whose first INBOX fill already started the walk of the other folders (once per process). */
   private readonly walked = new Set<string>();
   private backgroundStarted = false;
 
@@ -203,7 +203,6 @@ export class ImapMailEngine implements MailEngine {
   async stop(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
-    this.walked.delete(accountId);
     await this.conn.stop(accountId);
   }
 
@@ -586,17 +585,13 @@ export class ImapMailEngine implements MailEngine {
     if (backfill) options.backfill = backfill;
     if (profile?.labelStore) options.labelStore = true;
     if (profile?.ignoresChangedSince) options.trustChangedSince = false;
+    // inside backfill_all_start .. backfill_all_complete, every fetch shows on the progress bar
+    if (this.reindexes.has(accountId)) options.reportBackfill = true;
     return options;
   }
 
-  private async runFolderSync(
-    deps: SyncDeps,
-    accountId: string,
-    folder: string,
-    extra: FolderSyncOptions = {},
-  ): Promise<FolderSyncResult> {
-    const options = { ...this.folderOptions(accountId), ...extra };
-    const result = await this.sync.syncFolder(deps, accountId, folder, options);
+  private async runFolderSync(deps: SyncDeps, accountId: string, folder: string): Promise<FolderSyncResult> {
+    const result = await this.sync.syncFolder(deps, accountId, folder, this.folderOptions(accountId));
     if (folder === 'INBOX' && result.inserted > 0) this.prefetch(accountId);
     return result;
   }
@@ -673,7 +668,7 @@ export class ImapMailEngine implements MailEngine {
         .sort();
       for (const folder of ['INBOX', ...others]) {
         try {
-          await this.runFolderSync(this.deps, accountId, folder, { reportBackfill: true });
+          await this.runFolderSync(this.deps, accountId, folder);
         } catch (err) {
           this.log.warn({ err, accountId, folder }, 'reindex: folder skipped');
         }

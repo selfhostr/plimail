@@ -7,7 +7,7 @@ import type { ConnEvent, ConnHealth, CredentialsProvider, TickHandler } from '..
 import type { WsEvent } from '../events/index.ts';
 import { ReadOnlyError } from '../readonly.ts';
 import type { StatusStore } from '../status/index.ts';
-import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/index.ts';
+import type { FolderSyncResult, SyncDeps } from '../sync/index.ts';
 import { type ConnLike, ImapMailEngine, type SyncOps } from './engine.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import type { EngineStore, MessageAt } from './store.ts';
@@ -57,12 +57,7 @@ function setup(
     client?: ImapFlow;
     readOnly?: boolean;
     folders?: Array<{ path: string; noSelect?: boolean }>;
-    onSync?: (
-      deps: SyncDeps,
-      accountId: string,
-      folder: string,
-      options?: FolderSyncOptions,
-    ) => Promise<void> | void;
+    onSync?: (deps: SyncDeps, accountId: string, folder: string) => Promise<void> | void;
     /** What each folder sync answers; incremental when left out. */
     syncResult?: (folder: string) => Partial<FolderSyncResult>;
   } = {},
@@ -125,8 +120,8 @@ function setup(
   const syncs: string[] = [];
   const sync: SyncOps = {
     syncFolder: async (deps, accountId, folder, options) => {
-      syncs.push(`${accountId}:${folder}`);
-      await opts.onSync?.(deps, accountId, folder, options);
+      syncs.push(`${accountId}:${folder}${options?.reportBackfill ? ' (walk)' : ''}`);
+      await opts.onSync?.(deps, accountId, folder);
       return { ...result(folder), ...opts.syncResult?.(folder) };
     },
     syncFolderList: async (_deps, accountId) => {
@@ -208,20 +203,16 @@ describe('ImapMailEngine wiring', () => {
 
   it('walks every folder once when a first INBOX fill shows a new account, reporting it as a backfill', async () => {
     let inboxMode: 'initial' | 'incremental' = 'initial';
-    const options: string[] = [];
     const t = setup({
       folders: [{ path: 'INBOX' }, { path: 'Archive' }],
       syncResult: (folder) => (folder === 'INBOX' ? { mode: inboxMode } : {}),
-      onSync: (_deps, _id, folder, o) => {
-        options.push(`${folder}:${o?.reportBackfill === true}`);
-      },
     });
     t.listen('backfill_all_start', 'backfill_all_complete');
     await t.engine.start('a');
     await t.tick('a', 'initial');
     await until(() => t.events.length === 2);
     expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start', 'backfill_all_complete']);
-    expect(options).toEqual(['INBOX:false', 'INBOX:true', 'Archive:true']);
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:LIST', 'a:INBOX (walk)', 'a:Archive (walk)']);
 
     // an INBOX still filling on the next tick does not start another walk
     await t.tick('a', 'interval');
@@ -395,7 +386,7 @@ describe('ImapMailEngine wiring', () => {
     ).requestSync.bind(t.engine);
     expect(requestSync('a', 'Sent')).toBe(false);
     await run;
-    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Archive', 'a:Sent']);
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX (walk)', 'a:Archive (walk)', 'a:Sent (walk)']);
     expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start', 'backfill_all_complete']);
     expect(t.engine.reindexRunning('a')).toBe(false);
     await t.engine.shutdown();

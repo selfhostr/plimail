@@ -1,0 +1,21 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <attachment-bidi-name@corpus.example.test>
+Subject: Right-to-left override in a filename
+Content-Type: multipart/mixed; boundary="att"
+
+--att
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+see attachment
+--att
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice‮gpj.exe"
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=
+--att--

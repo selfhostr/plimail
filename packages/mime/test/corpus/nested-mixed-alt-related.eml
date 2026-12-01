@@ -1,0 +1,50 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <nested-mixed-alt-related@corpus.example.test>
+Subject: Nested mixed > alternative > related
+Content-Type: multipart/mixed; boundary="m"
+
+--m
+Content-Type: multipart/alternative; boundary="a"
+
+--a
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Logo: [logo] Photo [photo]
+--a
+Content-Type: multipart/related; boundary="r"; type="text/html"
+
+--r
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body><p>Logo:</p><img src="cid:logo@corp" alt="logo"><p>Photo <img src="CID:Photo.1@corp"></p></body></html>
+--r
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: <logo@corp>
+Content-Disposition: inline
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9
+awAAAABJRU5ErkJggg==
+--r
+Content-Type: image/gif; name="photo.gif"
+Content-Transfer-Encoding: base64
+Content-ID: <photo.1@corp>
+
+R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7
+--r--
+
+--a--
+
+--m
+Content-Type: application/pdf; name="report.pdf"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="report.pdf"
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=
+--m--

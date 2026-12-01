@@ -4,6 +4,7 @@ import { type Kysely, type Selectable, sql } from 'kysely';
 import type { OutgoingAttachment } from '../compose.ts';
 import { renderRaw } from '../compose.ts';
 import { type DeliverDeps, type Delivery, deliverAndRecord, withTimeout } from '../deliver.ts';
+import { isSmtpDisabledError, smtpDisabled } from '../guard.ts';
 import { type SendInput, validateSendInput } from '../input.ts';
 import type { Log } from '../ports.ts';
 import { silentLog } from '../ports.ts';
@@ -33,6 +34,8 @@ import { readAttachments } from './store.ts';
 // the token, so a claim taken over by recovery can change nothing. smtp_started_at is written before
 // SMTP, smtp_accepted_at the moment SMTP accepted: recovery reads them to tell "send again", "may have
 // gone out" (uncertain, for the user) and "only the bookkeeping is left".
+// With sending switched off (SMTP_DISABLED) the sender holds still: it claims nothing and recovers
+// nothing, so no message is sent, failed or marked uncertain until the switch is turned back on.
 
 const SENT_PURGE = '7 days';
 const SENT_LOOKUP_DELAYS_MS = [3_000, 10_000, 20_000];
@@ -78,6 +81,8 @@ export type SenderDeps = DeliverDeps & {
   maxInFlight?: number;
   sentLookupDelaysMs?: number[];
   sleep?: (ms: number) => Promise<void>;
+  /** Sending switched off: `smtpDisabled()` (SMTP_DISABLED) by default. */
+  sendingOff?: () => boolean;
 };
 
 const interval = (ms: number) => sql`${`${Math.round(ms)} milliseconds`}::interval`;
@@ -87,6 +92,9 @@ export class ScheduledSender {
   private readonly log: Log;
   private readonly maxInFlight: number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly sendingOff: () => boolean;
+  /** Logged once each time sending goes off. */
+  private holding = false;
   /** Timers armed (start). */
   private running = false;
   /** Set by stop(): no new claim, whoever calls tick(). */
@@ -107,6 +115,7 @@ export class ScheduledSender {
     this.log = deps.log ?? silentLog;
     this.maxInFlight = deps.maxInFlight ?? 2;
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.sendingOff = deps.sendingOff ?? (() => smtpDisabled());
   }
 
   /** Starts ticking. The first tick recovers what a previous process left behind before it claims. */
@@ -198,6 +207,16 @@ export class ScheduledSender {
     this.startedAt ??= new Date(state.now);
     const now = new Date(state.now).getTime();
     let nextDue = state.next_due ? new Date(state.next_due).getTime() : null;
+    if (this.sendingOff()) {
+      // Neither claims nor recovery: both can end in SMTP, or in `failed` / `uncertain`.
+      if (!this.holding) this.log.warn({}, 'scheduled sending is on hold: SMTP_DISABLED');
+      this.holding = true;
+      if (state.lapsed) await this.releaseLapsedEdits();
+      if (state.purgeable) await this.purge();
+      return MAX_TICK_MS;
+    }
+    if (this.holding) this.log.info({}, 'scheduled sending resumed');
+    this.holding = false;
     if (state.stale && (await this.recoverStale())) nextDue = now;
     if (state.lapsed && (await this.releaseLapsedEdits())) nextDue = now;
     if (state.purgeable) await this.purge();
@@ -397,6 +416,8 @@ export class ScheduledSender {
   }
 
   private async send(row: Claimed): Promise<unknown> {
+    // Switched off between the tick and the claim.
+    if (this.sendingOff()) return this.putBack(row);
     if (row.overdue) {
       return this.end(
         row,
@@ -462,7 +483,23 @@ export class ScheduledSender {
     );
   }
 
+  /**
+   * Sending is off: the claim is undone as if it never happened (status, due time and attempt count
+   * as before), nothing is recorded as a failure, and the sender picks it up once sending is back on.
+   */
+  private async putBack(row: Row): Promise<boolean> {
+    const ok = await this.settle(row, {
+      status: 'scheduled',
+      attempts: sql<number>`greatest(attempts - 1, 0)`,
+      smtp_started_at: null,
+    });
+    if (ok) this.d.changed(row.user_id, row.id, 'scheduled');
+    return ok;
+  }
+
   private afterError(row: Row, err: unknown, phase: 'prepare' | 'send'): Promise<boolean> {
+    const cause = (err as { cause?: unknown })?.cause;
+    if (isSmtpDisabledError(err) || isSmtpDisabledError(cause)) return this.putBack(row);
     const decision = afterFailure(classify(err, phase), row.attempts);
     const e = err as {
       publicMessage?: string;

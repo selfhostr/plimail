@@ -9,7 +9,7 @@ export {
   LOCAL_WINS_WINDOW_MS,
   serverMayOverwrite,
 } from './flagPush.ts';
-export { setFlags } from './flags.ts';
+export { type FlagRefusal, type SetFlagsReport, setFlags } from './flags.ts';
 export { deleteFolder, emptyFolder, ensureFolder, renameFolder } from './folders.ts';
 export { compareMessageIds, type ExpectedFallback, normalizeMessageId } from './identity.ts';
 export { type MarkAllReadOptions, markAllRead } from './markAllRead.ts';

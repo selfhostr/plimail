@@ -521,8 +521,8 @@ Source: `backend/src/routes/mailTransfer.js:179,226-241`, `backend/src/services/
 `{ "type": "rules_run_complete", "ok": true, "processed": 120, "matched": 4 }` or
 `{ "type": "rules_run_complete", "ok": false }`
 
-Who: `POST /api/rules/run`, when the background run ends. V1.1: rules answer empty in V1, so this is
-never sent in V1.
+Who: `POST /api/rules/run`, when the background run ends, to the user who started it
+(`specs/api/rules.md#rulesrun`). V1.1: sent only once the rules engine is wired into the server.
 
 Source: `backend/src/routes/rules.js:136-145`, `frontend/src/hooks/useWebSocket.js:312-325`.
 

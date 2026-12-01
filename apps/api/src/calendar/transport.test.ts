@@ -1,6 +1,8 @@
-import { CaldavReadOnlyError } from '@plimail/calendar';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { CaldavReadOnlyError, ResponseTooLargeError } from '@plimail/calendar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { caldavTransport, pinnedFetch } from './transport.ts';
+import { caldavTransport, checkAddresses, guardedLookup, pinnedFetch } from './transport.ts';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -26,5 +28,122 @@ describe('pinnedFetch with CALDAV_READ_ONLY', () => {
     const err = await pinnedFetch(URL_, { method: 'PROPFIND' }, policy).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(CaldavReadOnlyError);
+  });
+});
+
+const strict = { allowPrivate: true, plaintextPrivateOnly: true };
+
+describe('pinnedFetch plaintext literal', () => {
+  const cases: [
+    string,
+    string,
+    { allowPrivate: boolean; plaintextPrivateOnly: boolean },
+    'refused' | 'passes',
+  ][] = [
+    ['http://172.17.0.5:9/', 'private v4', strict, 'passes'],
+    ['http://127.0.0.1:9/', 'loopback v4', strict, 'passes'],
+    ['http://[::1]:9/', 'loopback v6', strict, 'passes'],
+    ['http://[fd00::5]:9/', 'unique-local v6', strict, 'passes'],
+    ['http://93.184.216.34:9/', 'public v4', strict, 'refused'],
+    ['http://[2606:2800:220:1::1]:9/', 'public v6', strict, 'refused'],
+    [
+      'http://93.184.216.34:9/',
+      'public v4, private hosts off',
+      { allowPrivate: false, plaintextPrivateOnly: true },
+      'refused',
+    ],
+    [
+      'http://172.17.0.5:9/',
+      'private v4, private hosts off',
+      { allowPrivate: false, plaintextPrivateOnly: true },
+      'refused',
+    ],
+  ];
+  it.each(cases)('%s (%s)', async (url, _label, pol, verdict) => {
+    const err = (await pinnedFetch(url, { method: 'PROPFIND', signal: AbortSignal.timeout(3000) }, pol).catch(
+      (e: unknown) => e,
+    )) as Error;
+    // "passes" means it got past the policy and failed on the connection (nothing listens there).
+    const policyError = /only allowed for a private|private or reserved/.test(err.message);
+    expect(policyError).toBe(verdict === 'refused');
+  });
+});
+
+describe('checkAddresses (names resolved to addresses)', () => {
+  const off = { allowPrivate: false, plaintextPrivateOnly: true };
+  it.each([
+    [['172.17.0.5'], strict, true, null],
+    [['fd00::5'], strict, true, null],
+    [['93.184.216.34'], strict, true, 'Plaintext HTTP is only allowed for a private address'],
+    [['172.17.0.5', '93.184.216.34'], strict, true, 'Plaintext HTTP is only allowed for a private address'],
+    [['93.184.216.34'], strict, false, null],
+    [['172.17.0.5'], strict, false, null],
+    [['172.17.0.5'], off, false, 'Host resolves to a private or reserved IP address'],
+    [['172.17.0.5'], off, true, 'Host resolves to a private or reserved IP address'],
+    [['93.184.216.34'], off, false, null],
+    [['93.184.216.34'], off, true, 'Plaintext HTTP is only allowed for a private address'],
+  ] as const)('%j %j plain=%s', (addrs, pol, plain, expected) => {
+    expect(checkAddresses(addrs, pol, plain)).toBe(expected);
+  });
+
+  it('guardedLookup applies it to the resolver answer', async () => {
+    const run = (addr: string, plain: boolean) =>
+      new Promise<Error | null>((res) =>
+        guardedLookup(strict, plain, (_h, _o, cb) => cb(null, [{ address: addr, family: 4 }]))(
+          'radicale.lan',
+          {},
+          (e) => res(e),
+        ),
+      );
+    expect(await run('172.17.0.5', true)).toBeNull();
+    expect((await run('93.184.216.34', true))?.message).toMatch(/private address/);
+    expect(await run('93.184.216.34', false)).toBeNull();
+  });
+});
+
+describe('pinnedFetch response cap', () => {
+  const serve = async (handler: http.RequestListener) => {
+    const server = http.createServer(handler);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    return { url, close: () => new Promise<void>((r) => server.close(() => r())) };
+  };
+
+  it('returns a normal answer unchanged', async () => {
+    const s = await serve((_q, res) => res.end('hello'));
+    const res = await pinnedFetch(s.url, { method: 'GET' }, { ...policy, maxBytes: 100 });
+    expect(await res.text()).toBe('hello');
+    await s.close();
+  });
+
+  it('cuts an endless chunked stream at the cap without buffering it', async () => {
+    let sent = 0;
+    const s = await serve((_q, res) => {
+      res.writeHead(200);
+      const pump = () => {
+        while (!res.destroyed) {
+          sent += 64 * 1024;
+          if (!res.write(Buffer.alloc(64 * 1024))) return void res.once('drain', pump);
+        }
+      };
+      pump();
+    });
+    const before = process.memoryUsage().rss;
+    const err = await pinnedFetch(s.url, { method: 'GET' }, { ...policy, maxBytes: 1024 * 1024 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ResponseTooLargeError);
+    expect(sent).toBeLessThan(64 * 1024 * 1024);
+    expect(process.memoryUsage().rss - before).toBeLessThan(200 * 1024 * 1024);
+    await s.close();
+  });
+
+  it('refuses a declared length over the cap and defaults to 50 MB', async () => {
+    const s = await serve((_q, res) => {
+      res.setHeader('content-length', String(60 * 1024 * 1024));
+      res.flushHeaders();
+    });
+    await expect(pinnedFetch(s.url, { method: 'GET' }, policy)).rejects.toBeInstanceOf(ResponseTooLargeError);
+    await s.close();
   });
 });

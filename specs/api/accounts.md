@@ -17,38 +17,38 @@ IMAP connection are in `ws.md` and the engine specs.
 
 What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAuth tokens are never returned.
 
-| Field                                     | Type                          | Notes                                                                                       |
-| ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `id`                                      | uuid                          |                                                                                             |
-| `name`                                    | string                        | label shown in the sidebar, 255 chars at most in the DB                                     |
-| `sender_name`                             | string or null                | display name of the From header; null means use `name`                                      |
-| `email_address`                           | string                        |                                                                                             |
-| `color`                                   | string                        | `#rrggbb`, default `#6366f1`                                                                |
-| `icon`                                    | string or null                | one emoji or null, see Icon below                                                           |
-| `protocol`                                | string                        | `imap` for everything V1 creates                                                            |
-| `imap_host`, `smtp_host`                  | string or null                |                                                                                             |
-| `imap_port`, `smtp_port`                  | integer or null               | defaults 993 and 587                                                                        |
-| `imap_tls`                                | boolean                       | derived from the port, see Ports                                                            |
-| `imap_skip_tls_verify`                    | boolean                       |                                                                                             |
-| `smtp_tls`                                | string                        | `STARTTLS` by default; free text in the DB, front sends `STARTTLS` or `SSL`                 |
-| `auth_user`                               | string or null                | IMAP login                                                                                  |
-| `smtp_auth_user`                          | string or null                | null means SMTP logs in as `auth_user`                                                      |
-| `oauth_provider`                          | `microsoft`, `google` or null |                                                                                             |
-| `oauth_public_client`                     | boolean                       |                                                                                             |
-| `enabled`                                 | boolean                       |                                                                                             |
-| `include_in_unified_inbox`                | boolean                       |                                                                                             |
-| `notifications_muted`                     | boolean                       |                                                                                             |
-| `last_sync`                               | ISO timestamp or null         |                                                                                             |
-| `sync_error`                              | string or null                | raw error text of the last failed connection                                                |
-| `sync_error_code`                         | string or null                | stable code, see Error codes                                                                |
-| `sort_order`                              | integer                       | 0 for the first account in the sidebar                                                      |
-| `folder_mappings`                         | object                        | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines) |
-| `signature`                               | string or null                | sanitized HTML copy of the assigned library signature, see `signatures.md`                  |
-| `signature_id`                            | uuid or null                  | library entry assigned to the account                                                       |
-| `signature_enabled`                       | boolean                       | false means the composer leaves the signature out                                           |
-| `created_at`                              | ISO timestamp                 |                                                                                             |
-| `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                      |
-| `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                             |
+| Field                                     | Type                          | Notes                                                                                        |
+| ----------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `id`                                      | uuid                          |                                                                                              |
+| `name`                                    | string                        | label shown in the sidebar, 255 chars at most in the DB                                      |
+| `sender_name`                             | string or null                | display name of the From header; null means use `name`                                       |
+| `email_address`                           | string                        |                                                                                              |
+| `color`                                   | string                        | `#rrggbb`, default `#6366f1`                                                                 |
+| `icon`                                    | string or null                | one emoji or null, see Icon below                                                            |
+| `protocol`                                | string                        | `imap` for everything V1 creates                                                             |
+| `imap_host`, `smtp_host`                  | string or null                |                                                                                              |
+| `imap_port`, `smtp_port`                  | integer or decimal string     | defaults 993 and 587; the form sends `"1143"`, read as a number (`""`, `"abc"`, floats: 400) |
+| `imap_tls`                                | boolean                       | derived from the port, see Ports                                                             |
+| `imap_skip_tls_verify`                    | boolean                       |                                                                                              |
+| `smtp_tls`                                | string                        | `STARTTLS` by default; free text in the DB, front sends `STARTTLS` or `SSL`                  |
+| `auth_user`                               | string or null                | IMAP login                                                                                   |
+| `smtp_auth_user`                          | string or null                | null means SMTP logs in as `auth_user`                                                       |
+| `oauth_provider`                          | `microsoft`, `google` or null |                                                                                              |
+| `oauth_public_client`                     | boolean                       |                                                                                              |
+| `enabled`                                 | boolean                       |                                                                                              |
+| `include_in_unified_inbox`                | boolean                       |                                                                                              |
+| `notifications_muted`                     | boolean                       |                                                                                              |
+| `last_sync`                               | ISO timestamp or null         |                                                                                              |
+| `sync_error`                              | string or null                | raw error text of the last failed connection                                                 |
+| `sync_error_code`                         | string or null                | stable code, see Error codes                                                                 |
+| `sort_order`                              | integer                       | 0 for the first account in the sidebar                                                       |
+| `folder_mappings`                         | object                        | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines)  |
+| `signature`                               | string or null                | sanitized HTML copy of the assigned library signature, see `signatures.md`                   |
+| `signature_id`                            | uuid or null                  | library entry assigned to the account                                                        |
+| `signature_enabled`                       | boolean                       | false means the composer leaves the signature out                                            |
+| `created_at`                              | ISO timestamp                 |                                                                                              |
+| `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                       |
+| `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                              |
 
 `GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
 return the account without `aliases`.
@@ -133,12 +133,26 @@ admin changes them; admin API is out of this spec).
   ignored (the connection fails later). Skipped entirely when `allow_private_hosts` is true.
   Error text: `Host cannot be a local address`, `Host cannot be a private or reserved IP address`,
   `Host resolves to a private or reserved IP address`, `Host is not a valid hostname`.
-- Port: integer 1 to 65535, else `Port <p> is not a valid port number`. Unless `allow_nonstandard_ports`
+- Port: a number or a decimal string (the frontend sends strings), integer 1 to 65535, else `Port <p> is not a valid port number`. Unless `allow_nonstandard_ports`
   (or the env switch `ALLOW_PRIVATE_IMAP_HOSTS=true`) the port must be 143 or 993 for IMAP and 465 or 587
   for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`.
+- Reserved ranges (one list, `apps/api/src/accounts/hosts.ts`, shared by accounts, CalDAV, SMTP, the image
+  proxy and the unsubscribe call): IPv4 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24,
+  192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 (multicast), 240/4
+  (includes 255.255.255.255); IPv6 `::/96` (unspecified, loopback, IPv4-compatible), 100::/64, 2001::/32
+  (Teredo), 2001:2::/48, 2001:db8::/32, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8. An
+  IPv4 address carried in IPv6 must itself be public: `::ffff:0:0/96`, `::ffff:0:0:0/96`, `64:ff9b::/96`,
+  `64:ff9b:1::/48` (RFC 8215, IPv4 in bits 48-63 and 72-87; a non-zero bits 64-71 is refused) and 2002::/16.
 - The error is returned as `400 { "error": "IMAP: <text>" }` or `"SMTP: <text>"`.
+- `imap_skip_tls_verify=true` is refused on `POST`, and on `PUT` when it turns the flag on, while
+  `allow_insecure_tls` is false: `400 { "error": "Skipping TLS verification is not allowed: admin must enable
+  \"Allow insecure TLS\"" }` (no `code`). The old backend accepted it and only ignored it at connection time
+  (`rejectUnauthorized` stayed true); this is stricter at write time on purpose. An unchanged `true` on `PUT`
+  is accepted so that a form that sends every field back still saves. There is no SMTP skip flag.
 - `imap_tls` is not sent by the client: it is stored as `imap_port % 1000 === 993` (so 993 is implicit TLS,
-  everything else STARTTLS). `PUT` recomputes it whenever `imap_port` is in the body.
+  everything else STARTTLS). `PUT` recomputes it whenever `imap_port` is in the body, whatever `imap_tls` the
+  body carries. Same rule as the old backend (`backend/src/routes/accounts.js:200,380`); since the port policy
+  allows 143 and 993 only (unless non-standard ports are on), `x993` matters only for ports such as 1993.
 
 ## Icon
 

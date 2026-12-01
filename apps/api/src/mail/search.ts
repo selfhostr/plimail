@@ -80,7 +80,11 @@ function filterCondition(f: SearchFilter): RawBuilder<unknown> | null {
   }
 }
 
-/** Body text fed to to_tsvector is capped: Postgres refuses a tsvector over about 1 MB. */
+/**
+ * Body text fed to the unindexed `simple` to_tsvector is capped: Postgres refuses a tsvector over about 1 MB.
+ * The `english` branch uses the exact expression of the GIN index `idx_messages_body` (no `left()`), so
+ * Postgres can answer it from the index; a row that big could not be indexed in the first place.
+ */
 export const FTS_BODY_CHAR_CAP = 600_000;
 
 function termCondition(t: SearchTerm): RawBuilder<unknown> {
@@ -88,7 +92,7 @@ function termCondition(t: SearchTerm): RawBuilder<unknown> {
   const cond = sql`(m.from_name ILIKE ${like} OR m.from_email ILIKE ${like} OR m.subject ILIKE ${like}
     OR m.search_vector @@ plainto_tsquery('english', ${t.value})
     OR CASE WHEN numnode(plainto_tsquery('english', ${t.value})) > 0
-      THEN to_tsvector('english', left(coalesce(m.body_text, ''), ${FTS_BODY_CHAR_CAP})) @@ plainto_tsquery('english', ${t.value})
+      THEN to_tsvector('english', coalesce(m.body_text, '')) @@ plainto_tsquery('english', ${t.value})
       ELSE to_tsvector('simple', left(coalesce(m.body_text, ''), ${FTS_BODY_CHAR_CAP})) @@ plainto_tsquery('simple', ${t.value})
     END)`;
   return maybeNot(cond, t.negate);

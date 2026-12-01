@@ -1,12 +1,32 @@
 // Liveness, version and update check: specs/api/system.md. Contract: packages/contract/src/api/system.ts.
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { systemRoutes } from '@plimail/contract';
+import type { Context } from 'hono';
+import type { AppEnv } from '../env.ts';
 import { aggregateHealth, type ReportedHealth } from '../health.ts';
 import type { Api } from '../route.ts';
 
 const [health, version, update] = systemRoutes;
 
+const digest = (v: string) => createHash('sha256').update(v).digest();
+
+/** Constant-time check of `Authorization: Bearer <HEALTH_TOKEN>`; always false when no token is configured. */
+function hasHealthToken(c: Context<AppEnv>, token: string | undefined): boolean {
+  if (!token) return false;
+  const given = /^Bearer (.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
+  return given !== undefined && timingSafeEqual(digest(given), digest(token));
+}
+
 export function registerSystemRoutes(api: Api, now: () => number = Date.now): void {
-  const { engine, accounts, log, system } = api.deps;
+  const { engine, accounts, log, system, users } = api.deps;
+
+  /** Per-account detail is for a monitor holding the token or an unlocked admin session; never for anyone else. */
+  async function mayReadDetail(c: Context<AppEnv>): Promise<boolean> {
+    if (hasHealthToken(c, system.healthToken)) return true;
+    const session = c.get('session');
+    if (!session.userId || session.data.locked) return false;
+    return (await users.find(session.userId))?.isAdmin === true;
+  }
   const startedAt = now();
 
   // INV-12: per account, not just the process. A degraded answer is still 200 (the backup restore screen
@@ -28,6 +48,8 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
         'health check: degraded',
       );
     }
+    // Without a session or token only `status` leaves: `lastError` is raw engine text (internal hosts, server replies).
+    if (!(await mayReadDetail(c))) return c.json({ status: report.status }, 200);
     return c.json(report, 200);
   });
 

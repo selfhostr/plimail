@@ -394,8 +394,18 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         ],
       });
       const fake = fakeAt('INBOX', m.uid, acc);
-      fake.parts.set('2', { content: enc('pdf'), contentType: 'application/pdf' });
-      fake.parts.set('3', { content: enc('p2'), contentType: 'application/pdf' });
+      fake.parts.set('2', {
+        partId: '2',
+        data: enc('pdf'),
+        contentType: 'application/pdf',
+        filename: 'a.pdf',
+      });
+      fake.parts.set('3', {
+        partId: '3',
+        data: enc('p2'),
+        contentType: 'application/pdf',
+        filename: 'a.pdf',
+      });
       const one = await get(`/api/mail/messages/${m.id}/attachments/2`);
       expect(one.status).toBe(200);
       expect(new TextDecoder().decode(one.data as unknown as Uint8Array)).toBe('pdf');
@@ -632,7 +642,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const move = deps.engine.move.bind(deps.engine);
       deps.engine.move = async (refs, target) => {
         const r = await move(refs, target);
-        return { moved: r.moved.map((m) => ({ ...m, newUid: null })) };
+        return { ...r, moved: r.moved.map((m) => ({ ...m, newUid: null })) };
       };
       expect((await call('POST', '/api/mail/messages/bulk-archive', { ids: [a.id] })).data).toEqual({
         ok: true,
@@ -759,6 +769,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       await msg('Trash');
       deps.engine.emptyFolder = async () => {
         await new Promise((r) => setTimeout(r, 20));
+        return 1;
       };
       const [one, two] = await Promise.all([
         app.request('/api/mail/folders/empty', {

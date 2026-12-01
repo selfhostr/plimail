@@ -14,6 +14,7 @@
     "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
     "@plimail/mime": "workspace:*",
+    "htmlparser2": "^12.0.0",
     "imapflow": "^2.12.2",
     "kysely": "^0.29.9"
   },

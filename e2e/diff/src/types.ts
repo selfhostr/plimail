@@ -17,8 +17,11 @@ export type Entry = {
   frames?: Frame[];
 };
 
-/** Where a difference comes from: the HAR journey, the contract differential, or WebSocket frames. */
-export type Source = 'har' | 'contract' | 'ws';
+/**
+ * Where a difference comes from: the HAR journey, the contract differential, WebSocket frames, or
+ * the render differential (`pnpm diff:render`).
+ */
+export type Source = 'har' | 'contract' | 'ws' | 'render';
 
 export type Kind =
   /** The two backends answered with different statuses (bodies are then not compared). */

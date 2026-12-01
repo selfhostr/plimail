@@ -328,6 +328,12 @@ importers:
       '@plimail/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      imapflow:
+        specifier: ^2.12.2
+        version: 2.12.2
+      parse5:
+        specifier: ^8.1.1
+        version: 8.1.1
     devDependencies:
       '@types/node':
         specifier: ^22.20.7

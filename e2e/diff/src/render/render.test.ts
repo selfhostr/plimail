@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import { renderExplained } from '../../explained.ts';
+import type { Snapshot } from './collect.ts';
+import { hardCases, labCases, messageIdOf, noise, singleByte } from './corpus.ts';
+import { diffSnapshots, renderReport } from './diff.ts';
+import { htmlFeatures, urlClass } from './html.ts';
+import { body, plainText, row, scrub } from './normalize.ts';
+
+describe('corpus', () => {
+  it('has one Message-ID per message, written in the headers', async () => {
+    const all = [...(await labCases()), ...hardCases()];
+    expect(all.length).toBeGreaterThan(40);
+    const ids = all.map((m) => m.messageId);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const m of all) expect([m.name, messageIdOf(m.raw)]).toEqual([m.name, m.messageId]);
+  });
+
+  it('encodes the charsets it claims (checked with the platform decoders)', () => {
+    expect(new TextDecoder('koi8-r').decode(singleByte('koi8-r', 'Привет'))).toBe('Привет');
+    expect(new TextDecoder('windows-1251').decode(singleByte('windows-1251', 'мир'))).toBe('мир');
+    const raw = (name: string) => hardCases().find((m) => m.name === name)?.raw ?? Buffer.alloc(0);
+    expect(
+      new TextDecoder('iso-2022-jp').decode(
+        raw('iso-2022-jp').subarray(raw('iso-2022-jp').indexOf('\r\n\r\n') + 4),
+      ),
+    ).toContain('日本語のメール');
+    expect(new TextDecoder('gbk').decode(Buffer.from('\xd6\xd0\xce\xc4', 'latin1'))).toBe('中文');
+    expect(new TextDecoder('shift_jis').decode(Buffer.from('\x93\xfa\x96\x7b', 'latin1'))).toBe('日本');
+    expect(new TextDecoder('big5').decode(Buffer.from('\xa4\xa4\xa4\xe5', 'latin1'))).toBe('中文');
+    expect(new TextDecoder('euc-kr').decode(Buffer.from('\xc7\xd1\xb1\xb9', 'latin1'))).toBe('한국');
+  });
+
+  it('is the same bytes on every run', () => {
+    expect(noise(64, 'x').equals(noise(64, 'x'))).toBe(true);
+    expect(hardCases().map((m) => m.raw.length)).toEqual(hardCases().map((m) => m.raw.length));
+  });
+});
+
+describe('html features', () => {
+  it('decodes proxy URLs and summarizes data: URIs', () => {
+    expect(urlClass('/api/mail/messages/abc/image?u=https%3A%2F%2Fx.example%2Fa.png&amp;w=200')).toBe(
+      'proxy:https://x.example/a.png w=200',
+    );
+    expect(urlClass('data:image/png;base64,AAAA')).toMatch(/^data:image\/png 3B sha1=[0-9a-f]{10}$/);
+  });
+
+  it('keeps visible text, links, images and anything that could run', () => {
+    const f = htmlFeatures(
+      '<style>p{background:url(javascript:x)}</style><p onclick="x()">Hi <a href="javascript:y">there</a></p><img src="cid:a"><script>z</script>',
+    );
+    expect(f.text).toBe('Hi there');
+    expect(f.links).toEqual(['javascript:y']);
+    expect(f.images).toEqual(['cid:a']);
+    expect(f.cssUrls).toEqual(['javascript:x']);
+    expect(f.unsafe).toEqual(expect.arrayContaining(['<script>', 'p[onclick]', 'a[href=javascript:y]']));
+    expect(f.tags).toMatchObject({ p: 1, a: 1, img: 1, script: 1, style: 1 });
+  });
+});
+
+describe('normalize', () => {
+  it('turns ids into placeholders, dates into one ISO form, and drops the account fields', () => {
+    expect(scrub({ id: '6f1c1a54-8c7e-4c55-9d43-1b1f0b6a7f10', d: '2025-12-02T09:00:00+00:00' })).toEqual({
+      id: '<uuid>',
+      d: '2025-12-02T09:00:00.000Z',
+    });
+    expect(row({ id: 'x', account_color: '#fff', subject: 'S' })).toEqual({ subject: 'S' });
+    expect(plainText('a  \r\nb\r\n\r\n')).toBe('a\nb');
+  });
+
+  it('reports a failed body by its status and error only', () => {
+    expect(body({ status: 504, body: { error: 'timeout', timeout: true } })).toEqual({
+      status: 504,
+      error: 'timeout',
+    });
+  });
+});
+
+const snap = (subject: string, html: string, replyTo: unknown[] = []): Snapshot => ({
+  listBefore: { id: 'a', subject, snippet: '', reply_to: replyTo },
+  listAfter: { id: 'a', subject, snippet: 'x', reply_to: replyTo },
+  message: { status: 200, body: { id: 'a', subject } },
+  bodies: { default: { status: 200, body: { html, text: null, attachments: [], pgp: null } } },
+});
+
+describe('render diff', () => {
+  const corpus = [
+    { name: 'one', messageId: '<1@x>' },
+    { name: 'two', messageId: '<2@x>' },
+    { name: 'gone', messageId: '<3@x>' },
+  ];
+
+  it('pairs by Message-ID, compares each field, and lists messages one side did not list', () => {
+    const legacy = new Map([
+      ['<1@x>', snap('Same', '<p>Hello</p>')],
+      ['<2@x>', snap('Café', '<p>Old</p>', [{ name: '', email: 'a@x' }])],
+    ]);
+    const neu = new Map([
+      ['<1@x>', snap('Same', '<div>Hello</div>')],
+      ['<2@x>', snap('Caf�', '<p>Old</p>')],
+    ]);
+    const result = diffSnapshots(corpus, legacy, neu);
+    expect(result.missing).toEqual(['gone (old and new)']);
+    const paths = result.differences.map((d) => `${d.case} ${d.path} ${d.kind}`);
+    expect(paths).toContain('one body:default response.html.tags.p missing-key');
+    expect(paths).toContain('two listBefore response.subject value');
+    expect(paths).toContain('two listBefore response.reply_to length');
+    const report = renderReport(corpus, result, renderExplained, { legacy: 'old', new: 'new' });
+    // reply_to [] is explained; the subject and the HTML structure are not
+    expect(report.differences.find((d) => d.path === 'response.reply_to')?.explainedBy).toMatch(/Reply-To/);
+    expect(report.unexplained).toBeGreaterThan(0);
+    expect(report.markdown).toContain('#### two');
+    expect(report.markdown).toContain('`subject`');
+  });
+
+  it('applies aliases to the new side (the other lab mailbox)', () => {
+    const legacy = new Map([['<1@x>', snap('to u6', '<p>u6</p>')]]);
+    const neu = new Map([['<1@x>', snap('to u7', '<p>u7</p>')]]);
+    expect(diffSnapshots(corpus.slice(0, 1), legacy, neu, 'u7=u6').differences).toEqual([]);
+  });
+});

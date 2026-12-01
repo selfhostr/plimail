@@ -25,7 +25,8 @@
     "test:lab": "pnpm --filter @plimail/lab test:lab",
     "test:scripts": "node --test scripts/*.test.ts",
     "test:contract": "pnpm --filter @plimail/e2e-contract test:contract",
-    "diff:g2": "node e2e/diff/src/g2.ts"
+    "diff:g2": "node e2e/diff/src/g2.ts",
+    "diff:render": "node e2e/diff/src/render.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

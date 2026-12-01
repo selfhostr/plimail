@@ -10,10 +10,13 @@
     "compare": "node src/cli.ts",
     "g2": "node src/g2.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --dir src"
+    "test": "vitest run --dir src",
+    "render": "node src/render.ts"
   },
   "dependencies": {
-    "@plimail/contract": "workspace:*"
+    "@plimail/contract": "workspace:*",
+    "imapflow": "^2.12.2",
+    "parse5": "^8.1.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

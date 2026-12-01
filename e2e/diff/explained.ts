@@ -122,3 +122,84 @@ export const explained: readonly Rule[] = [
     reason: 'bad input is a 400 in the new backend; the old one let it reach the database and answered 500',
   },
 ];
+
+// ---- Render differential (`pnpm diff:render`, src/render.ts) -------------------------------------
+// Matched on the cases `<message> <part>` (`lab/latin1-body body:default`) and on paths under
+// `response.`; the HTML is compared by its features (`response.html.text`, `.images`, `.unsafe`...).
+// The G2 rules above apply too (V1.1 `pgp` and `category` are null in the new backend).
+export const renderExplained: readonly Rule[] = [
+  // ---- Better on purpose ----------------------------------------------------------------------
+  {
+    route: '* listBefore',
+    path: 'response.snippet',
+    legacy: (v) => v === null || v === '',
+    new: (v) => v === null || (typeof v === 'string' && v !== ''),
+    reason:
+      'list before any open: the new engine prefetches the bodies of recent INBOX mail after a sync and fills their snippet, the others stay null; the old backend listed "" (the frontend shows nothing for null or "")',
+  },
+  {
+    route: ['lab/latin1-body *', 'lab/raw-8bit-header *'],
+    path: ['response.subject', 'response.from_name'],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('�'),
+    new: (v) => typeof v === 'string' && !v.includes('�'),
+    reason:
+      'INV-13: raw 8-bit header bytes are decoded (Latin-1 fallback) instead of becoming U+FFFD as in the old backend',
+  },
+  {
+    route: 'html-trap body:*',
+    path: ['response.html.cssUrls[]', 'response.html.unsafe'],
+    reason:
+      'INV-20: the new sanitizer neutralizes `url(javascript:...)` inside <style> (rewritten to `invalid:`); the old one kept it',
+  },
+  {
+    route: 'html-trap *',
+    path: 'response.snippet',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('noscript'),
+    reason:
+      'the old snippet leaked the raw text of a <noscript> attribute (`">noscript`); the new one keeps visible text only',
+  },
+  {
+    route: 'smime-encrypted *',
+    path: 'response.snippet',
+    new: null,
+    reason:
+      'an S/MIME encrypted message has no readable text: no snippet, where the old backend showed its base64',
+  },
+
+  // ---- V1.1 (PGP) -----------------------------------------------------------------------------
+  {
+    route: ['pgp-mime-encrypted *', 'pgp-inline *'],
+    path: 'response.snippet',
+    reason:
+      'V1.1-empty: the old backend cut the snippet of PGP mail at the armor line (`-----BEGIN PGP MESSAGE-----`); PGP is V1.1',
+  },
+
+  // ---- Same reader, different bytes ------------------------------------------------------------
+  {
+    route: '* body:default',
+    path: 'response.html.images[]',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.startsWith('data:image/svg+xml'),
+    new: (v) => typeof v === 'string' && v.startsWith('data:image/svg+xml'),
+    reason:
+      'blocked remote image: both put a grey SVG placeholder; the new one sizes it from the <img> width/height, the old one is always 600x200 (the attributes size it on screen either way)',
+  },
+  {
+    route: 'cid-related body:*',
+    path: 'response.html.images[]',
+    legacy: (v) => typeof v === 'string' && v.startsWith('data:image/svg+xml'),
+    new: 'cid:vector@render.test',
+    reason:
+      'specs/api/mail-read.md#mailgetbody: non-raster inline parts (SVG included) are not embedded in the new backend and keep their cid: reference',
+  },
+  {
+    route: '*',
+    path: 'response.reply_to',
+    kind: 'length',
+    new: 0,
+    reason:
+      'no Reply-To header: the old backend copied IMAP ENVELOPE, where the server repeats From; the new engine stores []. The frontend replies to From when reply_to is empty (composeFromMessage.js), so the recipients are the same',
+  },
+];

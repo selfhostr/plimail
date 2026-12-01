@@ -1,0 +1,974 @@
+# Auth API: sign-in, session, second factor, passkeys, profile, preferences
+
+Routes under `/api/auth`, `/api/totp`, `/api/passkeys` and `/api/auth/oidc`, as the existing frontend
+calls them (`frontend/src/utils/api.js`). User administration is in [admin.md](admin.md).
+
+Every source line below points at the old backend (`laupernoe/plimail`, read only). Behaviour is
+described, never copied.
+
+## Common rules
+
+### Request chain
+
+Every `/api` request goes through these steps, in this order
+(Source: `backend/src/middleware/apiChain.js:14-23`, `backend/src/index.js:142-161`):
+
+1. CORS: origin `FRONTEND_URL`, else `APP_URL`, else `http://localhost:5173`, with credentials.
+2. Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+   `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, a
+   `Content-Security-Policy`, and `Strict-Transport-Security: max-age=63072000` when the request
+   arrived over HTTPS through the proxy. (Source: `backend/src/middleware/webApp.js:29-41`)
+3. JSON body parser, limit 1 MB on every auth route. A larger body answers
+   `413 { "error": "Request too large. Total attachment size must not exceed 25 MB." }`.
+   (Source: `backend/src/middleware/bodyParsers.js`)
+4. Session lookup from the cookie (see [Session](#session)).
+5. CSRF guard: a `POST`, `PUT`, `PATCH` or `DELETE` without an `X-Requested-With` header (any value;
+   the frontend sends `Plimail`) answers `403 { "error": "Missing required X-Requested-With header" }`.
+   `GET`, `HEAD` and `OPTIONS` pass. (Source: `backend/src/middleware/csrfGuard.js:13-20`)
+6. Screen lock gate: a session with `locked = true` gets
+   `423 { "error": "Locked", "locked": true }` on every `/api` path except `/api/auth/unlock`,
+   `/api/auth/logout`, `/api/auth/me`, `/api/health` and `/api/version` (path compared without the
+   query string). (Source: `backend/src/middleware/screenLock.js:8-20`)
+
+API tokens (`Authorization: Bearer`) are V1.1 and are not described here.
+
+### Authentication guards
+
+- `auth: session` routes answer `401 { "error": "Not authenticated" }` when the session has no
+  `userId`. Routes behind `requireAuth` also check that the user row still exists; when it does not,
+  they destroy the session and answer the same 401. (Source: `backend/src/middleware/auth.js:5-23`)
+- Every signed-in request records activity: `users.last_seen_at = NOW()`, written at most once every
+  5 minutes per user, fire and forget. (Source: `backend/src/services/lastSeen.js`)
+- The frontend treats `401` on any path **outside** `/auth/` as "session expired" and signs out, and
+  `423` anywhere as "show the lock screen". So a wrong password inside a signed-in flow must never be
+  401 outside `/api/auth/` (it is 400 or 403). (Source: `frontend/src/utils/api.js:52-61`)
+
+### Errors
+
+Every error body is `{ "error": string }`, sometimes with a `code` string the frontend reads
+(`err.code`), and sometimes with extra fields listed per route. An unhandled error answers
+`500 { "error": "Internal server error" }`. (Source: `backend/src/index.js:226-234`)
+
+### User object
+
+Every successful sign-in (password, second factor, passkey, registration) answers `{ "user": AuthUser }`:
+
+| Field         | Type             | Notes                           |
+| ------------- | ---------------- | ------------------------------- |
+| `id`          | uuid string      |                                 |
+| `username`    | string           | stored lower case               |
+| `displayName` | string or `null` | `users.display_name`            |
+| `avatar`      | string or `null` | `data:image/...;base64,...` URL |
+| `isAdmin`     | boolean          |                                 |
+| `totpEnabled` | boolean          |                                 |
+
+`GET /api/auth/me` adds `hasPassword`, `hasLockPin` and `locked` (see [auth.me](#authme)).
+
+### Rate limits
+
+All counters are per window, and a hit that succeeds is handed back so it does not count.
+The old backend kept them in Redis; the new one keeps them in memory or in Postgres (see
+[Open questions](#open-questions)).
+
+| Name               | Key                              | Limit                                                                   | Used by                                                                                                                                      |
+| ------------------ | -------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| sign-in budget     | client address (IPv6 on its /64) | `auth_max_attempts` (default 10) per `auth_window_minutes` (default 15) | register, login, 2FA challenge and email code routes, forgot and reset password, passkey sign-in verify, password confirmations for passkeys |
+| login per account  | username + address               | 10 per 15 min                                                           | login, change password, passkey sign-in                                                                                                      |
+| login per account  | username                         | 30 per hour                                                             | same                                                                                                                                         |
+| second factor      | pending user id                  | 5 per 15 min                                                            | 2FA challenge, verify email code, enrollment enable                                                                                          |
+| email code sending | pending user id                  | 3 per 5 min                                                             | send email code                                                                                                                              |
+| passkey options    | client address                   | 60 per 15 min                                                           | passkey sign-in options                                                                                                                      |
+| TOTP settings      | user id                          | 5 per 15 min, in memory                                                 | `/api/totp/enable`, `/api/totp/disable`                                                                                                      |
+| unlock failures    | user id                          | 5 failures per 15 min                                                   | unlock                                                                                                                                       |
+
+A limited request answers `429` with a `Retry-After` header in seconds and
+`{ "error": "Too many attempts. Please try again later." }` unless the route says otherwise.
+(Source: `backend/src/routes/auth.js:83-98`, `backend/src/services/loginLimiter.js:13-40`,
+`backend/src/services/authLimiter.js:5-28`, `backend/src/utils/rateLimitAddress.js`)
+
+### Password policy
+
+A password is accepted when it is a string of at least 8 characters and at most 72 bytes in UTF-8
+(bcrypt ignores the rest). Errors, answered as `400`:
+`"Password must be at least 8 characters"`, `"Password must be at most 72 bytes"`.
+Hashing is bcrypt, cost 12 (the lock PIN uses cost 10). (Source: `backend/src/utils/passwordPolicy.js`)
+
+### Auth events
+
+Security-relevant actions insert a row into `auth_events`, fire and forget (a failed insert never
+fails the request). Rows older than 90 days are deleted every hour. Event types written by this file:
+`login_success`, `login_fail`, `totp_success`, `totp_fail`, `password_changed`,
+`password_change_fail`, `passkey_added`, `passkey_removed`, `identity_unlinked`.
+(Source: `backend/src/services/authEvents.js`)
+
+## Session
+
+The old backend used express-session with a Redis store. The new backend keeps sessions in Postgres
+and must look the same from the browser.
+
+### Cookie
+
+| Attribute             | Value                                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name                  | `connect.sid`                                                                                                                                                |
+| Value                 | `s:<sessionId>.<signature>`, URL-encoded; signature = HMAC-SHA256 of the id with `SESSION_SECRET`, base64 without padding                                    |
+| `Path`                | `/`                                                                                                                                                          |
+| `HttpOnly`            | yes                                                                                                                                                          |
+| `SameSite`            | `Lax`                                                                                                                                                        |
+| `Secure`              | when the request is HTTPS (directly, or `X-Forwarded-Proto: https` within `TRUST_PROXY_HOPS`)                                                                |
+| `Expires` / `Max-Age` | 7 days, **rolling**: the cookie is sent again on every response of a request that has a session, so the 7 days count from the last request, not from sign-in |
+
+No cookie is set for a visitor without session data (`saveUninitialized: false`): the first
+`Set-Cookie` comes with the first write to the session (a sign-in, a pending second factor, a passkey
+challenge). `SESSION_SECRET` must be at least 32 characters or the server refuses to start.
+(Source: `backend/src/utils/sessionConfig.js`, `backend/src/index.js:98-101,128-131`)
+
+The frontend never reads the cookie: it only sends it (`credentials: 'include'`) and learns its state
+from `GET /api/auth/me`. Keeping the name and signature format lets a reverse proxy or monitoring that
+looks for it keep working; old Redis sessions are not migrated, so every user signs in again once at
+the switch (trusted devices survive, they are in Postgres).
+
+### Session data
+
+| Field                                         | Set by                                        | Meaning                                                                                                                               |
+| --------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `userId`, `username`, `isAdmin`               | any completed sign-in                         | signed in. `isAdmin` is refreshed by `/me`; admin routes re-read the database anyway                                                  |
+| `locked`                                      | `/auth/lock`, cleared by `/auth/unlock`       | screen lock                                                                                                                           |
+| `pendingUserId`                               | login with a second factor due                | password checked, second factor not yet                                                                                               |
+| `pendingTOTPExpiry`                           | same                                          | epoch ms: 5 min for TOTP, 10 min for email code or forced enrollment. `/api/totp/setup` reuses this name for its own 10-minute expiry |
+| `pendingMFAEnrollment`                        | login when 2FA is required and none is usable | forced enrollment in progress                                                                                                         |
+| `pendingTOTPSecret`, `pendingTOTPSetupExpiry` | TOTP setup (both flows)                       | base32 secret shown, not yet confirmed; 10 min                                                                                        |
+| `passkeyChallenge`                            | passkey options routes                        | `{ purpose: 'login' or 'register', challenge, userId, until }`, 5 min                                                                 |
+
+Every completed sign-in **regenerates** the session id before storing `userId` (no session fixation),
+which drops the pending fields.
+
+### Storage in Postgres
+
+No sessions table exists in the current schema. Proposed additive table (no data migration):
+
+```sql
+CREATE TABLE IF NOT EXISTS sessions (
+  id          TEXT PRIMARY KEY,                 -- the session id inside the cookie
+  user_id     UUID REFERENCES users(id) ON DELETE CASCADE,  -- NULL while only pending
+  data        JSONB NOT NULL,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions (user_id);
+CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
+```
+
+- A session is valid while `expires_at > NOW()`; each request with a session moves `expires_at` to
+  now + 7 days. Expired rows are deleted periodically.
+- "End every session of a user" (password change, reset, admin password set, identity unlink) is
+  `DELETE FROM sessions WHERE user_id = $1 [AND id <> $current]`, then closing that user's WebSockets
+  (except the kept session's). The old backend scanned all Redis keys for this.
+  (Source: `backend/src/services/userSessions.js`)
+- Deleting a user deletes their sessions (cascade), so a deleted user is signed out at once.
+
+### WebSocket binding
+
+`/ws` authenticates with the same cookie. On upgrade (Source: `backend/src/services/websocket.js:51-104`):
+
+- `Origin` present and different from `APP_URL`'s origin: close `1008 "Forbidden"`. In production
+  without `APP_URL`, any `Origin` is refused the same way.
+- Session store error: close `1011 "Session unavailable"` (the client retries).
+- No `userId` in the session (signed out, or only pending): close `1008 "Unauthorized"`.
+- `locked` session: close `1008 "Locked"`.
+- Otherwise the socket is tagged with `userId` and `sessionId`.
+
+Closing sockets (Source: `backend/src/services/imapManager.js:8254-8265`), always on the next tick:
+
+- logout: the sockets of that session, `1008 "Unauthorized"`;
+- lock: the sockets of that session, `1008 "Locked"`, after the session is saved as locked so a socket
+  that reconnects at once is refused;
+- password change by the user: every other session's sockets; reset, admin password set: all
+  sockets of the user (except the admin's own current session when the admin targets themselves).
+
+Event payloads are in `specs/ws.md`.
+
+## Trusted devices (migration 0020)
+
+After a second factor (TOTP or email code) with `rememberDevice: true`, the server may remember the
+browser so the next password sign-in skips the second factor.
+
+- Setting `system_settings.mfa_device_trust`: `never`, `7d`, `30d` (default when absent),
+  `permanent` (= 365 days).
+- On success it creates a random 32-byte token (hex), stores its SHA-256 hex in
+  `trusted_devices.token_hash` with `expires_at = now + duration`, and sets cookie `mf_td` = the raw
+  token: `HttpOnly`, `SameSite=Lax`, `Secure` as the session cookie, `Path=/`, `Max-Age` = duration.
+  With `never`, nothing is stored and no cookie is set. A failure here is logged and ignored.
+- At password login (after the password is right): when trust is not `never` and a `mf_td` cookie
+  matches a row of that user with `expires_at` in the future **and** `created_at` newer than now
+  minus the current duration, the second factor is skipped and `last_used_at` is updated. Lowering
+  the duration therefore shortens trust of existing devices; `never` disables them all.
+- Logout deletes the row matching the cookie and clears `mf_td`. A password reset or an admin
+  password set deletes all of the user's rows.
+- `login` and both second-factor answers report `deviceTrustAvailable: true` when the setting is not
+  `never`; the login page shows the "remember this device" checkbox only then.
+- Passkey sign-in never needs trust (it is two factors already).
+
+(Source: `backend/src/routes/auth.js:47-81,268-302,395-397,598-605`, `backend/migrations/0020_mfa_device_trust.sql`)
+
+## Tables used
+
+From `backend/migrations` (current schema, unchanged):
+
+```sql
+-- 0001, plus 0020 recovery_email, 0034 lock_pin_hash, 0063 last_seen_at, 0067 ai_enabled
+users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  username VARCHAR(255) UNIQUE NOT NULL,      -- lower case, 1-120 chars enforced by the API
+  password_hash VARCHAR(255),                 -- NULL for single sign-on only accounts
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  preferences JSONB NOT NULL DEFAULT '{}',
+  is_admin BOOLEAN NOT NULL DEFAULT false,
+  totp_secret TEXT,                           -- AES-256-GCM encrypted base32 secret
+  totp_enabled BOOLEAN NOT NULL DEFAULT false,
+  display_name VARCHAR(100),
+  avatar TEXT,                                -- data: URL
+  recovery_email VARCHAR(255),
+  lock_pin_hash TEXT,                         -- bcrypt
+  last_seen_at TIMESTAMPTZ,
+  ai_enabled BOOLEAN NOT NULL DEFAULT TRUE
+  -- plus pgp and ai columns not used here
+)
+-- 0020
+trusted_devices (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE,
+  token_hash VARCHAR(64) NOT NULL UNIQUE, device_label VARCHAR(255), created_at TIMESTAMPTZ DEFAULT NOW(),
+  expires_at TIMESTAMPTZ, last_used_at TIMESTAMPTZ DEFAULT NOW())
+email_otp_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE,
+  code_hash VARCHAR(64) NOT NULL, expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW())
+-- 0022
+password_reset_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE,
+  token_hash VARCHAR(64) NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())
+-- 0101
+passkeys (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE,
+  credential_id TEXT NOT NULL UNIQUE,         -- base64url
+  public_key BYTEA NOT NULL,                  -- COSE key
+  counter BIGINT NOT NULL DEFAULT 0, transports JSONB NOT NULL DEFAULT '[]',
+  device_type TEXT, backed_up BOOLEAN NOT NULL DEFAULT FALSE, aaguid TEXT,
+  name VARCHAR(64) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_used_at TIMESTAMPTZ)
+-- 0005, plus 0064 actor_username
+auth_events (id BIGSERIAL PK, event_type VARCHAR(30) NOT NULL, username VARCHAR(120),
+  user_id UUID -> users ON DELETE SET NULL, actor_username VARCHAR(120), ip VARCHAR(45),
+  success BOOLEAN NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())
+-- 0001
+system_settings (key VARCHAR(100) PK, value TEXT NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW())
+invites (id UUID PK, email VARCHAR(255) NOT NULL, token VARCHAR(64) UNIQUE NOT NULL,
+  created_by UUID NOT NULL -> users ON DELETE CASCADE, used_by UUID -> users ON DELETE SET NULL,
+  used_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())
+push_subscriptions (id SERIAL PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, endpoint TEXT NOT NULL,
+  p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (user_id, endpoint))
+-- 0001, V1.1 (single sign-on): read only to answer empty lists
+oidc_providers (...), user_identities (...)
+```
+
+System settings read here (all stored as text): `registration_open` (`'true'`/`'false'`),
+`internal_auth_disabled`, `mfa_enforcement` (`off` default, `required`), `mfa_device_trust`,
+`auth_max_attempts`, `auth_window_minutes`, `custom_css`, `system_email_config` (JSON, password
+encrypted).
+
+## Single sign-on (OIDC) in V1
+
+OIDC is not in V1 (`docs/PLAN.md`). The frontend has no "OIDC enabled" flag: it learns that single
+sign-on is unavailable from two answers it already reads, so a backend without OIDC must give exactly
+these and nothing new is needed:
+
+- `GET /api/auth/oidc/providers` answers `{ "providers": [] }`: the login page shows no SSO button.
+- `GET /api/auth/registration-status` answers `internalAuthDisabled: false`: password sign-in shown.
+  The admin cannot turn password sign-in off, because that needs an enabled provider (see
+  [admin.updateSettings](admin.md#adminupdatesettings)).
+- `POST /api/auth/logout` answers `endSessionUrl: null`: the browser goes to `/login`.
+- The browser routes `GET /auth/oidc/:slug/start` and `/auth/oidc/:slug/callback` (outside `/api`)
+  redirect `302` to `/login?oidc_error=Single%20sign-on%20is%20not%20available`, so a stale bookmark
+  lands on the login page with a message instead of a 404 page.
+- Users who only have an identity (`password_hash IS NULL`) cannot sign in in V1: login answers the
+  existing SSO-only error. This must be listed in the release notes.
+
+The remaining OIDC routes are below, marked `V1.1-empty`.
+
+## auth.register
+
+`POST /api/auth/register`. Auth: none. Rate limit: sign-in budget.
+
+Body: `{ username: string, password: string, inviteToken?: string }`.
+
+Checks, in order:
+
+1. `username` or `password` missing, or `username` not a string: `400 "Username and password required"`.
+2. Password policy: `400` with the policy message.
+3. `username` lower-cased and trimmed must be 1-120 characters (`400 "Username must be between 1 and 120 characters"`)
+   with no control character U+0000-U+001F or U+007F (`400 "Username contains invalid characters"`).
+
+Then, in one transaction serialized by a Postgres advisory lock (the old code used key `7936352`):
+
+- If no user exists yet, this one becomes **admin** and `registration_open` is set to `'false'`.
+- Otherwise: `internal_auth_disabled = 'true'` gives
+  `403 "Password-based registration is disabled. Please sign in with your SSO provider."`.
+  With `registration_open` not `'true'`, an `inviteToken` is required
+  (`403 "Registration is currently by invitation only."`). Any given `inviteToken` must match an
+  invite with `used_at IS NULL AND expires_at > NOW()`, locked `FOR UPDATE`
+  (`403 "Invalid or expired invite link."`).
+- Insert the user (`ai_enabled` from the "AI for new users" setting, which is V1.1: default true).
+- With an invite: mark it `used_by`, `used_at = NOW()`, and copy its email (lower case) into
+  `users.recovery_email`.
+- Duplicate username: `409 "Username already taken"`. Other failure: `500 "Registration failed"`.
+
+After commit: regenerate the session, store `userId`, `username`, `isAdmin`, start the user's mail
+connections. Note that registration never asks for a second factor even when `mfa_enforcement` is
+`required`.
+
+`200 { "user": AuthUser }` with `displayName: null`, `avatar: null`, `totpEnabled: false`.
+
+Source: `backend/src/routes/auth.js:100-219`
+
+## auth.login
+
+`POST /api/auth/login`. Auth: none. Rate limits: sign-in budget, then login per account.
+
+Body: `{ username: string, password: string }`. Either missing or not a string:
+`400 "Username and password required"`.
+
+Order:
+
+1. `internal_auth_disabled = 'true'`: `403 "Password login is disabled. Please sign in with your SSO provider."`.
+2. Login per account limit (counted for any username, existing or not): `429`.
+3. Look up `username` lower-cased and trimmed. Unknown user: compare against a dummy bcrypt hash to
+   equalize timing, log `login_fail`, `401 "Invalid credentials"`.
+4. User without password: dummy compare, `login_fail`,
+   `401 "This account uses single sign-on. Please sign in with your SSO provider."`.
+5. Wrong password: `login_fail`, `401 "Invalid credentials"`.
+6. Password right: hand back both rate limit hits, regenerate the session.
+7. Trusted device cookie valid (see [Trusted devices](#trusted-devices-migration-0020)): full sign-in.
+8. `totp_enabled`: store `pendingUserId`, expiry 5 min, answer
+   `200 { "requiresTOTP": true, "deviceTrustAvailable": boolean }`.
+9. `mfa_enforcement = 'required'` (user has no TOTP): store `pendingUserId`, expiry 10 min. If the
+   user has a `recovery_email` and sending a code to it works, answer
+   `200 { "requiresEmailOTP": true, "emailHint": string, "deviceTrustAvailable": boolean }`.
+   Otherwise set `pendingMFAEnrollment` and answer `200 { "requiresMFAEnrollment": true }`.
+10. Otherwise: full sign-in.
+
+A full sign-in stores `userId`, `username`, `isAdmin`, starts the user's mail connections, logs
+`login_success` and answers `200 { "user": AuthUser }`. Any unexpected error: `500 "Login failed"`.
+
+`emailHint` masks the local part: first character, then `*` repeated `min(len - 2, 4)` times, then
+the last character; a local part of 1-2 characters gives first character + `*`. Example:
+`jdoe@example.com` gives `j**e@example.com`.
+
+The email code: 6 digits (100000-999999), its SHA-256 stored in `email_otp_tokens` for 10 minutes
+after deleting the user's unused codes, mailed with the subject `Your Plimail sign-in code` through
+the system email configuration.
+
+Source: `backend/src/routes/auth.js:33-45,221-341,406-436`
+
+## auth.totpChallenge
+
+`POST /api/auth/2fa/challenge`. Auth: pending sign-in. Rate limits: sign-in budget, then second
+factor per pending user.
+
+Body: `{ code: string, rememberDevice?: boolean }`.
+
+- `code` missing: `400 "Code required"`.
+- No `pendingUserId`: `400 "No pending authentication"`.
+- Pending window over: clear pending fields, `400 "Authentication timed out. Please log in again."`.
+- Limit reached: `429 "Too many attempts. Please log in again."`.
+- User gone or no secret: `totp_fail`, `401 "Authentication failed"`.
+- Code (whitespace removed) not valid for the decrypted secret (otplib default window, 30 s steps):
+  `totp_fail`, `401 "Invalid code"`.
+- Code already used by this user in the last 90 s (replay guard): `totp_fail`, `401 "Invalid code"`.
+
+Success: regenerate the session, full sign-in, trusted device when asked, `totp_success`, reset the
+second factor counter, `200 { "user": AuthUser }`.
+
+Source: `backend/src/routes/auth.js:343-404`
+
+## auth.sendEmailOtp
+
+`POST /api/auth/2fa/send-email-otp`. Auth: pending sign-in (not enrollment). Rate limits: sign-in
+budget, 3 sends per 5 min per pending user.
+
+No body.
+
+- No pending sign-in, or enrollment pending: `400 "No pending authentication"`.
+- Window over: `400 "Authentication timed out. Please log in again."`.
+- Send limit: `429 "Too many code requests. Please wait before requesting another."` (no `Retry-After`).
+- No recovery email: `400 "No recovery email configured"`.
+- Sending fails: `500 "Failed to send verification code. Check system email configuration."`.
+
+`200 { "ok": true, "emailHint": string }`.
+
+Source: `backend/src/routes/auth.js:438-464`
+
+## auth.verifyEmailOtp
+
+`POST /api/auth/2fa/verify-email-otp`. Auth: pending sign-in (not enrollment). Rate limits: sign-in
+budget, second factor per pending user.
+
+Body: `{ code: string, rememberDevice?: boolean }`.
+
+Errors as [auth.totpChallenge](#authtotpchallenge) for missing code, no pending sign-in, timeout and
+limit. The trimmed code's SHA-256 must match an unused, unexpired row of the user (newest first),
+else `totp_fail`, `401 "Invalid or expired code"`. The row is marked `used_at = NOW()`.
+
+Success as the TOTP challenge (event `totp_success`): `200 { "user": AuthUser }`.
+
+Source: `backend/src/routes/auth.js:466-520`
+
+## auth.enrollmentSetup
+
+`GET /api/auth/2fa/enrollment/setup`. Auth: pending forced enrollment.
+
+- No pending enrollment: `400 "No pending enrollment"`.
+- Window over: `400 "Session expired. Please log in again."`.
+
+Generates a 20-byte base32 secret, keeps it in the session for 10 minutes, and answers
+`200 { "secret": string, "qrCode": string }`; `qrCode` is a `data:image/png;base64,...` QR of
+`otpauth://totp/Plimail:<username>?secret=<secret>&issuer=Plimail`.
+
+Source: `backend/src/routes/auth.js:522-542`
+
+## auth.enrollmentEnable
+
+`POST /api/auth/2fa/enrollment/enable`. Auth: pending forced enrollment. Rate limits: sign-in budget,
+second factor.
+
+Body: `{ code: string }`.
+
+- `400 "Code required"`, `400 "No pending enrollment"`, `400 "Session expired. Please log in again."`.
+- No setup secret or setup over: `400 "Setup session expired. Start over."`.
+- `429 "Too many attempts. Please log in again."`.
+- Wrong code: `400 "Invalid code, check your device clock and try again."` (the old message separated
+  the two parts with a long dash; the frontend only displays it, so the wording may follow our style).
+
+Success: store the encrypted secret, `totp_enabled = true`, regenerate the session, full sign-in,
+`totp_success`, `200 { "user": AuthUser }` with `totpEnabled: true`.
+
+Source: `backend/src/routes/auth.js:544-590`
+
+## auth.logout
+
+`POST /api/auth/logout`. Auth: none (works signed out).
+
+Body (optional): `{ pushEndpoint?: string }`.
+
+- With a session user and a `mf_td` cookie: delete that trusted device row.
+- With a session user and `pushEndpoint`: delete that push subscription of the user.
+- Destroy the session, close the sockets of this session, clear cookies `connect.sid` and `mf_td`
+  (same `Path`, `SameSite`, `Secure`), stop the user's mail connections.
+
+`200 { "ok": true, "endSessionUrl": null }`. `endSessionUrl` is a provider logout URL only with OIDC
+(V1.1); the frontend navigates to it when not null, else to `/login`.
+
+Source: `backend/src/routes/auth.js:592-631`, `frontend/src/utils/signOut.js:27-34`
+
+## auth.me
+
+`GET /api/auth/me`. Auth: session. Allowed while locked.
+
+`401 "Not authenticated"` without session user or when the user row is gone.
+
+`200 { "user": AuthUser & { hasPassword: boolean, hasLockPin: boolean, locked: boolean } }`.
+Refreshes `session.isAdmin` from the database and records activity.
+
+The frontend calls it at every start: `locked: true` shows the lock screen and skips loading
+preferences (the API is 423 then); a 401 shows the login page. It also keeps the answer for offline
+reading unless `locked`.
+
+Source: `backend/src/routes/auth.js:633-643`, `frontend/src/App.jsx:66-100`
+
+## auth.lock
+
+`POST /api/auth/lock`. Auth: session. No body.
+
+Sets `locked = true`, saves the session, then closes the sockets of this session with reason `Locked`.
+`200 { "ok": true }`. Works even when the user has no PIN (the frontend offers Lock only with one).
+
+Source: `backend/src/routes/auth.js:653-660`
+
+## auth.unlock
+
+`POST /api/auth/unlock`. Auth: session. Allowed while locked.
+
+Body: `{ pin: string }`.
+
+- Empty PIN: `400 "PIN required"`.
+- User has no PIN: `400 "No lock PIN set for this account"`.
+- Wrong PIN: `401 "Incorrect PIN"`. The 5th failure within 15 minutes destroys the session and answers
+  `401 { "error": "Too many attempts", "signedOut": true }`; the frontend reads `signedOut` and goes
+  to the login page.
+- Right PIN: clear the failure counter, `locked = false`, `200 { "ok": true }`.
+
+Only failures are counted, so a right PIN is never throttled.
+
+Source: `backend/src/routes/auth.js:662-689`, `frontend/src/utils/api.js:302-322`
+
+## auth.setLockPin
+
+`POST /api/auth/lock-pin`. Auth: session.
+
+Body: `{ pin: string, currentPin?: string }`. `pin` must be 4 to 6 digits
+(`400 "PIN must be 4 to 6 digits"`). When a PIN exists, `currentPin` must match
+(`403 "Current PIN is incorrect"`). Stores bcrypt (cost 10). `200 { "ok": true }`.
+
+Source: `backend/src/routes/auth.js:691-707`
+
+## auth.removeLockPin
+
+`DELETE /api/auth/lock-pin`. Auth: session.
+
+Body: `{ currentPin: string }`. No PIN set: `200 { "ok": true }` without checking. Wrong or missing
+`currentPin`: `403 "Current PIN is incorrect"`. Else clears it, `200 { "ok": true }`.
+
+Source: `backend/src/routes/auth.js:709-720`
+
+## auth.updateProfile
+
+`PATCH /api/auth/profile`. Auth: session.
+
+Body: `{ displayName: string | null }`. Absent: `400 "Nothing to update"`. The value is stringified,
+trimmed, cut to 100 characters; empty stores `NULL`.
+`200 { "ok": true, "displayName": string | null }`.
+
+Source: `backend/src/routes/auth.js:722-729`
+
+## auth.uploadAvatar
+
+`POST /api/auth/avatar`. Auth: session.
+
+Body: `{ avatar: string }`. Missing or not a string: `400 "Invalid avatar"`. Must start with
+`data:image/(jpeg|png|gif|webp);base64,` (`400 "Invalid image format"`) and be at most 524288
+characters (`400 "Image too large"`). `200 { "ok": true }`.
+
+Source: `backend/src/routes/auth.js:731-741`
+
+## auth.deleteAvatar
+
+`DELETE /api/auth/avatar`. Auth: session. Sets `avatar = NULL`. `200 { "ok": true }`.
+
+Source: `backend/src/routes/auth.js:743-747`
+
+## auth.registrationStatus
+
+`GET /api/auth/registration-status`. Auth: none.
+
+`200 { "open": boolean, "internalAuthDisabled": boolean }`, each `true` only when the setting is the
+string `'true'`. The login page shows the register link when `open` or with an invite, and hides the
+password form when `internalAuthDisabled`.
+
+Source: `backend/src/routes/auth.js:749-760`
+
+## auth.validateInvite
+
+`GET /api/auth/invite/:token`. Auth: none.
+
+`200 { "valid": true, "email": string }` for an unused, unexpired invite, else
+`404 "Invalid or expired invite"`. The token is not otherwise validated (any string).
+
+Source: `backend/src/routes/auth.js:762-771`
+
+## auth.getPreferences
+
+`GET /api/auth/preferences`. Auth: session.
+
+`200` with the user's `preferences` JSON object as stored (`{}` when empty), plus `customCss` (the
+`custom_css` system setting) when that setting is non-empty. The object is returned at the top level,
+not wrapped.
+
+Sharp edge: several values are stored as **strings** although the client sends numbers:
+`pageSize`, `syncInterval`, `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`,
+`folderSyncInterval`. Return them as stored; the frontend parses them.
+
+Source: `backend/src/routes/auth.js:773-783`
+
+## auth.patchPreferences
+
+`PATCH /api/auth/preferences`. Auth: session. Also sent with `keepalive` on page exit.
+
+Body: any subset of the keys below. Only keys that are present and not `null` are merged into
+`users.preferences` (one `jsonb ||` update); unknown keys are ignored.
+
+Refused with `400` (message `"<key> must be a boolean"`) when present and not boolean:
+`autoOpenReplyDrafts`, `undoSend`, `showSentToast`, `pgpAutoEncrypt`, `pgpAutoKeys`,
+`readReceiptRequestAlways`, `darkEmailBodies`, and `senderFavicons` (checked even when `null`).
+Other refusals:
+
+- `readReceiptReply` not `ask`, `always` or `never`: `400 "readReceiptReply must be ask, always or never"`.
+- `composeFontFamily` not `""` or a CSS font stack: `400 "composeFontFamily must be \"\" or a CSS font stack"`.
+- `composeFontSize` not `""` or `8px`-`72px`: `400 "composeFontSize must be \"\" or a size from \"8px\" to \"72px\""`.
+- `defaultSender` not `""`, `account:<uuid>` or `alias:<uuid>:<uuid>`:
+  `400 "defaultSender must be \"\", \"account:<id>\" or \"alias:<id>:<accountId>\""`.
+- `listSort` not an object of at most 500 entries keyed `<uuid|all>:<folder>` with
+  `{ sort: date|from|subject, dir: asc|desc, starredFirst: boolean }`:
+  `400 "listSort must map \"<accountId|all>:<folder>\" to { sort, dir, starredFirst }"`. Entries at the
+  default (`date`, `desc`, `false`) are dropped.
+
+Normalized, silently dropped when invalid:
+
+- `theme`: one of `system`, `selfhostr`, `selfhostr-light`; any other value is stored as `system`.
+- `replyDefault`: `reply` or `replyAll`. `markReadBehavior`: `immediate`, `delay`, `manual`.
+  `afterRemove`: `next`, `previous`, `list`. `conversationMode`: `off`, `list`, `pane`.
+  `timeFormat`: `auto`, `12`, `24`.
+- `sidebarWidth`: integer 160-400, stored as string. `markReadDelay`: 1-10, string.
+  `autoLockMinutes`: 0, 1, 5, 15 or 30, string. `folderSyncInterval`: 0, 900, 1800 or 3600, string.
+  `fontSize`: stored as string.
+- `hoverActionSet`: kept in the order `markRead, star, archive, snooze, delete, move`, unknown dropped.
+- `aiActions`: at most 30 `{ id (64), label (60), prompt (2000) }`, entries missing one dropped.
+
+Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `scrollMode`,
+`syncInterval`, `language`. Booleans: `blockRemoteImages`, `threadedView`, `plaintextEmail`,
+`hoverQuickActions`, `showAppBadge`, `showFaviconBadge`, `categorizationEnabled`, `showMobileAvatars`,
+`gravatarAvatars`, `showMessagePreviews`. JSON: `imageWhitelist`, `shortcuts`, `hiddenFolders`,
+`swipeActions`, `expandedAccounts`, `collapsedFolders`, `favoriteFolders`, `recentFolders`,
+`folderOrder`.
+
+Side effects: `syncInterval` of 15-120 s changes the user's IMAP poll interval;
+`folderSyncInterval` changes the folder list sync interval (engine calls).
+
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/auth.js:785-1008`
+
+## auth.whitelistAdd
+
+`POST /api/auth/preferences/whitelist-add`. Auth: session.
+
+Body: `{ type: "address" | "domain", value: string }`. Bad type or empty value:
+`400 "type must be \"address\" or \"domain\" and value must be a non-empty string"`. The value is
+trimmed and lower-cased; a domain (an optional leading dot allowed) must look like a hostname with a
+TLD of 2+ letters (`400 "Invalid domain format"`), an address must look like `a@b.c`
+(`400 "Invalid email address format"`).
+
+Appends to `preferences.imageWhitelist.addresses` or `.domains` atomically (one SQL update, no
+duplicates, creates the keys when missing). `200 { "ok": true }`.
+
+Source: `backend/src/routes/auth.js:1010-1058`
+
+## auth.getRecoveryEmail
+
+`GET /api/auth/profile/recovery-email`. Auth: session. `200 { "email": string | null }`.
+
+Source: `backend/src/routes/auth.js:1062-1066`
+
+## auth.updateRecoveryEmail
+
+`PATCH /api/auth/profile/recovery-email`. Auth: session.
+
+Body: `{ email: string | null }`. Absent: `400 "email required"`. Trimmed, lower-cased; empty or null
+clears it. Not like `a@b.c`: `400 "Invalid email address"`. When the value changes, the user's
+password reset tokens and email codes are deleted in the same transaction. `200 { "ok": true }`.
+
+Source: `backend/src/routes/auth.js:1068-1089`
+
+## auth.changePassword
+
+`POST /api/auth/password`. Auth: session.
+
+Body: `{ currentPassword: string, newPassword: string, pgpKeys?: array }`.
+
+- `currentPassword` missing, empty or over 1024 characters: `400 "currentPassword is required"`.
+- New password policy: `400`.
+- Account without password: `400 { "error": "This account signs in without a password", "code": "no_password" }`.
+- Login per account limit: `429 { "error": "Too many attempts. Try again later.", "code": "rate_limited" }` with `Retry-After`.
+- Wrong current password: `password_change_fail`,
+  `403 { "error": "The current password is wrong", "code": "wrong_password" }` (403, not 401: the
+  frontend would sign out on 401).
+- In one transaction: re-read the hash `FOR UPDATE`; if it changed meanwhile,
+  `409 { "error": "The password changed meanwhile", "code": "password_changed" }`. Store `pgpKeys`
+  when given (PGP is V1.1: the field is accepted and ignored until then, see open questions), set the
+  new hash, delete the user's reset tokens and email codes.
+- After commit: end every **other** session of the user and their sockets; `password_changed` event.
+
+`200 { "ok": true }`. Trusted devices are kept (unlike a reset).
+
+Source: `backend/src/routes/auth.js:1091-1153`
+
+## auth.forgotPassword
+
+`POST /api/auth/forgot-password`. Auth: none. Rate limit: sign-in budget.
+
+Body: `{ email: string }`.
+
+- `internal_auth_disabled = 'true'`: `403 "Password login is disabled on this server."`.
+- Missing or not a string: `400 "Email required"`. Not like `a@b.c`: `400 "Invalid email address"`.
+- Otherwise always `200 { "ok": true }`, whether or not a user has that recovery email, and even when
+  sending fails (logged only).
+
+When a user with that `recovery_email` and a password exists: make a random 32-byte hex token, send
+`<APP_URL>/?reset_token=<token>` (valid 1 hour, subject `Reset your Plimail password`) through the
+system email configuration, else the user's first enabled account with SMTP, else an admin's; only
+after sending, replace the user's reset tokens with the token's SHA-256.
+
+Source: `backend/src/routes/auth.js:1155-1280`
+
+## auth.resetPassword
+
+`POST /api/auth/reset-password`. Auth: none. Rate limit: sign-in budget (handed back on success).
+
+Body: `{ token: string, password: string }`.
+
+- Token missing or not a string: `400 "Token required"`. Password policy: `400`.
+- In one transaction: delete the reset token row matching the trimmed token's SHA-256 with
+  `expires_at > NOW()` (`DELETE ... RETURNING`, so two concurrent resets cannot both pass); none:
+  `400 "Invalid or expired reset link"`. Set the new hash, delete all trusted devices, linked
+  identities (V1.1, while password sign-in is on) and API tokens of the user.
+- After commit: end **every** session of the user and all their sockets.
+- Unexpected failure: `500 "Failed to reset password"`.
+
+`200 { "ok": true }`. The user is not signed in by this; the frontend shows the login form.
+
+Source: `backend/src/routes/auth.js:1282-1334`
+
+## auth.pushVapidKey
+
+`GET /api/auth/push/vapid-key`. Auth: session.
+
+`200 { "publicKey": string }` when `VAPID_PUBLIC_KEY` (and the private key) are configured, else
+`503 "Push notifications are not configured on this server."`.
+
+Source: `backend/src/routes/auth.js:1338-1345`
+
+## auth.pushSubscribe
+
+`POST /api/auth/push/subscribe`. Auth: session.
+
+Body: a browser `PushSubscription` JSON: `{ endpoint: string, keys: { p256dh: string, auth: string } }`.
+Missing parts: `400 "Invalid push subscription object."`. `endpoint` must parse as a URL
+(`400 "Push endpoint is not a valid URL."`), use `https:` (`400 "Push endpoint must use HTTPS."`) and
+its host must pass the public host check (no private or reserved address, SSRF guard;
+`400 "Push endpoint host is not allowed."`). Upsert on `(user_id, endpoint)`.
+`200 { "ok": true }`; database failure `500 "Failed to save push subscription."`.
+
+Source: `backend/src/routes/auth.js:1347-1382`
+
+## auth.pushUnsubscribe
+
+`POST /api/auth/push/unsubscribe`. Auth: session.
+
+Body: `{ endpoint: string }` (`400 "endpoint required."`). Deletes that subscription of the user.
+`200 { "ok": true }`; failure `500 "Failed to remove push subscription."`.
+
+Source: `backend/src/routes/auth.js:1384-1401`
+
+## totp.setup
+
+`GET /api/totp/setup`. Auth: session (`requireAuth`).
+
+Generates a secret as [auth.enrollmentSetup](#authenrollmentsetup), keeps it in the session for
+10 minutes, `200 { "secret": string, "qrCode": string }`.
+
+Source: `backend/src/routes/totp.js:38-52`
+
+## totp.enable
+
+`POST /api/totp/enable`. Auth: session. Rate limit: TOTP settings (`429 "Too many attempts. Try again later."`).
+
+Body: `{ code: string }`.
+
+- `400 "Code required"`; no pending secret: `400 "No pending setup found. Start over."`;
+  expired: `400 "Setup session expired. Start over."`.
+- Wrong code: `400 "Invalid code, check your device clock and try again."`.
+
+Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. `200 { "ok": true }`.
+
+Source: `backend/src/routes/totp.js:54-80`
+
+## totp.cancel
+
+`POST /api/totp/cancel`. Auth: session. Clears the pending secret. `200 { "ok": true }`.
+
+Source: `backend/src/routes/totp.js:82-87`
+
+## totp.disable
+
+`POST /api/totp/disable`. Auth: session. Rate limit: TOTP settings.
+
+Body: `{ password: string }`.
+
+- `400 "Password required"`; user gone: `401 "User not found"`.
+- No password on the account:
+  `400 "Your account uses SSO login and has no password. Contact an administrator to disable 2FA."`.
+- Wrong password: `403 "Incorrect password"`.
+
+Clears the secret, `totp_enabled = false`, and deletes the user's API tokens confirmed with TOTP
+(V1.1 table, harmless when empty). `200 { "ok": true }`.
+
+Source: `backend/src/routes/totp.js:89-114`
+
+## passkeys.status
+
+`GET /api/passkeys/status`. Auth: none.
+
+Derived from `APP_URL` only:
+
+- `200 { "available": true, "rpId": string }` when `APP_URL` parses, its host is a name (not an IP)
+  and it is `https:`, or `http:` on `localhost` / `*.localhost`. `rpId` is the hostname.
+- Else `200 { "available": false, "reason": "noAppUrl" | "ip" | "insecure" }`.
+
+Allowed origins for the ceremonies: `APP_URL`'s origin, plus `FRONTEND_URL`'s origin when it has the
+same hostname (Vite dev server).
+
+Source: `backend/src/routes/passkeys.js:94-99`, `backend/src/services/passkeys.js:14-38`
+
+## passkeys.loginOptions
+
+`POST /api/passkeys/login/options`. Auth: none. Rate limit: passkey options. No body.
+
+- Passkeys unavailable: `409 { "error": "Passkeys are not available at this server address.", "code": "unavailable", "reason": string }`.
+- Password sign-in disabled:
+  `403 { "error": "Sign-in with a password or a passkey is disabled. Please sign in with your SSO provider.", "code": "passwordLoginOff" }`.
+
+Generates WebAuthn authentication options for a discoverable credential (no `allowCredentials`),
+`userVerification: "required"`, timeout 5 min, keeps the challenge in the session (purpose `login`).
+`200 { "options": PublicKeyCredentialRequestOptionsJSON }` (from `@simplewebauthn/server`).
+
+Source: `backend/src/routes/passkeys.js:103-113`
+
+## passkeys.loginVerify
+
+`POST /api/passkeys/login/verify`. Auth: none. Rate limits: sign-in budget, then login per account.
+
+Body: `{ response: AuthenticationResponseJSON }`.
+
+The session challenge is taken (removed) first, whatever happens next, and can be used once: two
+concurrent requests with the same challenge, only one passes (the old backend used a Redis `SET NX`;
+the new one needs an equivalent one-time guard).
+
+- Unavailable: `409` as above. Password sign-in disabled: `403` as above.
+- `response` missing, not an object, or without a non-empty string `id`: `400 "Passkey response required"`.
+- No valid challenge (absent, other purpose, expired, already used):
+  `400 { "error": "This request has expired or was already used. Try again.", "code": "challenge" }`.
+- Unknown credential, user gone, user handle not matching the user, verification failure, or the
+  signature counter did not go up (an authenticator that keeps no counter always sends 0, accepted):
+  `login_fail`, `401 "This passkey could not sign you in."`.
+
+Success: update `counter`, `backed_up`, `last_used_at` (only if the counter moved forward, checked in
+the `UPDATE`), hand back rate limit hits, regenerate the session, full sign-in, `login_success`.
+No second factor is asked, even when `mfa_enforcement` is `required`.
+`200 { "user": AuthUser }`.
+
+Source: `backend/src/routes/passkeys.js:115-184`
+
+## passkeys.list
+
+`GET /api/passkeys`. Auth: session.
+
+`200 { "passkeys": Passkey[] }`, ordered by `created_at`. `Passkey` =
+`{ id: uuid, name: string, createdAt: ISO string, lastUsedAt: ISO string | null, backedUp: boolean }`.
+
+Source: `backend/src/routes/passkeys.js:188-194`, `backend/src/services/passkeys.js:71-78`
+
+## passkeys.registrationOptions
+
+`POST /api/passkeys/registration/options`. Auth: session.
+
+Body: `{ password: string }` (the account password again). Checks, in order:
+
+- Unavailable: `409 ... "code": "unavailable"`.
+- User gone: `404 "User not found"`.
+- Password sign-in disabled: `403 ... "code": "passwordLoginOff"`.
+- No password on the account:
+  `403 { "error": "Your account has no password to confirm with. Passkeys need one.", "code": "noPassword" }`.
+- Sign-in budget reached: `429 { "error": "Too many attempts. Try again later.", "reauth": "password" }` with `Retry-After`.
+- Missing or wrong password: `400 { "error": "Incorrect password", "reauth": "password" }`
+  (wrong logs `login_fail`).
+- 20 passkeys already: `409 { "error": "At most 20 passkeys per account.", "code": "tooMany" }`.
+
+Options: rp name `Plimail`, rp id, user name = username, user id = the 16 bytes of the user uuid,
+display name = `display_name` or username, attestation `none`, `residentKey: "required"`,
+`userVerification: "required"`, existing credentials excluded, timeout 5 min. Challenge kept with
+purpose `register` and the user id. `200 { "options": PublicKeyCredentialCreationOptionsJSON }`.
+
+Source: `backend/src/routes/passkeys.js:196-243`, `backend/src/services/apiTokenReauth.js:123-136`
+
+## passkeys.registrationVerify
+
+`POST /api/passkeys/registration/verify`. Auth: session.
+
+Body: `{ response: RegistrationResponseJSON, name?: string }`.
+
+- Unavailable `409`. `response` missing or not an object: `400 "Passkey response required"`.
+- Challenge invalid (also when made for another user): `400 ... "code": "challenge"`.
+- Verification fails: `400 { "error": "The passkey could not be verified.", "code": "rejected" }`.
+- Already added, or the limit reached meanwhile:
+  `409 { "error": "This passkey is already added, or the account has as many as it can.", "code": "notAdded" }`.
+
+Name: control characters replaced by spaces, whitespace collapsed, trimmed, at most 64 characters;
+empty gives `Passkey`. Stores credential id, public key, counter, transports, device type, backed up,
+aaguid. `passkey_added`. `201 { "passkey": Passkey }`.
+
+Source: `backend/src/routes/passkeys.js:245-282`, `backend/src/services/passkeys.js:44-49`
+
+## passkeys.rename
+
+`PATCH /api/passkeys/:id`. Auth: session.
+
+Body: `{ name: string }`. `:id` not a uuid, or not the user's: `404 "Passkey not found"`. Name empty
+after cleaning: `400 "Name required"`. `200 { "passkey": Passkey }`. No password needed.
+
+Source: `backend/src/routes/passkeys.js:284-294`
+
+## passkeys.remove
+
+`DELETE /api/passkeys/:id`. Auth: session.
+
+Body: `{ password: string }`. `:id` not a uuid: `404 "Passkey not found"`. Then the same password
+confirmation as [passkeys.registrationOptions](#passkeysregistrationoptions) (without the
+availability check). Not the user's: `404 "Passkey not found"`. `passkey_removed`.
+`200 { "ok": true }`.
+
+Source: `backend/src/routes/passkeys.js:296-304`
+
+## oidc.providers
+
+`GET /api/auth/oidc/providers`. Auth: none. **V1.1-empty**.
+
+V1: `200 { "providers": [] }`. With OIDC (V1.1): enabled providers `{ id, name, slug }` by name.
+
+Source: `backend/src/routes/oidc.js:234-244`
+
+## oidc.identities
+
+`GET /api/auth/oidc/identities`. Auth: session. **V1.1-empty**.
+
+V1: `200 { "identities": [] }`. The frontend reads `reauth` and `oidc` with `?? null`, so leaving them
+out is safe. With OIDC (V1.1): `{ identities: [{ id, issuer, email, created_at, last_used_at,
+provider_name, provider_slug }], reauth: "password" | "totp" | "totpSetup" | "oidc", oidc?: { providers, confirmedUntil } }`.
+
+Source: `backend/src/routes/oidc.js:246-271`, `frontend/src/components/AdminPanel.jsx:7905-7914`
+
+## oidc.linkConfirm
+
+`POST /api/auth/oidc/link-confirm`. Auth: session. **V1.1-empty**.
+
+The frontend only calls it after the user picks a provider, which V1 never lists. V1:
+`400 { "error": "Single sign-on is not available on this server." }`.
+
+Source: `backend/src/routes/oidc.js:273-289`
+
+## oidc.unlinkIdentity
+
+`DELETE /api/auth/oidc/identities/:id`. Auth: session. **V1.1-empty**.
+
+V1: `404 "Identity not found"` (there is none to unlink).
+
+Source: `backend/src/routes/oidc.js:291-310`
+
+## Open questions
+
+1. **Sessions table.** The `sessions` table above is new (additive). It belongs to the schema that
+   `core` owns: laupernoe to confirm the table and who writes the migration.
+2. **Rate limits and one-time guards** (TOTP replay for 90 s, passkey challenge once) were in Redis.
+   With a single API process, an in-memory store is enough and loses only in-flight counters on
+   restart; a Postgres table is needed if the API ever runs as several processes. Proposal: in memory
+   for V1, behind one small interface.
+3. **Existing sessions** are in Redis and are not carried over: everyone signs in once after the
+   switch. Acceptable, or import them?
+4. **`pgpKeys`** on password change: PGP is V1.1. Accepting and ignoring the field means a user who
+   changes their password in V1 keeps keys encrypted for the old password (the unlock prompt
+   recovers them with the old password, as the old backend already allows). Alternative: refuse
+   `pgpKeys` with 400. Proposal: ignore.
+5. **System email** (`system_email_config`) is needed by forgot password, email codes and invites,
+   so its admin routes are V1 (see [admin.md](admin.md)).

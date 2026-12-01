@@ -370,16 +370,16 @@ test('screen tour: every screen of the frontend on the backend under test', asyn
 
     await screen('mail: unified inbox (All Inboxes)', async () => {
       await sidebarFolder(page, 'All Inboxes');
-      await expect(page.getByText('Smoke unread').first()).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText('Smoke unread', { exact: true }).first()).toBeVisible({ timeout: 60_000 });
     });
 
     await screen('mail: account INBOX', async () => {
       await sidebarFolder(page, 'Inbox');
-      await expect(page.getByText('Smoke print').first()).toBeVisible();
+      await expect(page.getByText('Smoke print', { exact: true }).first()).toBeVisible();
     });
 
     await screen('mail: read a message with an attachment', async () => {
-      await page.getByText('Smoke attachment').first().click();
+      await page.getByText('Smoke attachment', { exact: true }).first().click();
       await expect(page.getByText('See the attached notes.').last()).toBeVisible();
       await expect(page.getByText('notes.txt').first()).toBeVisible();
     });
@@ -390,13 +390,13 @@ test('screen tour: every screen of the frontend on the backend under test', asyn
       await page.getByRole('button', { name: 'Layout', exact: true }).first().click();
       await page.getByText('Reading pane', { exact: true }).first().click();
       await sidebarFolder(page, 'Inbox');
-      await page.getByText('Smoke thread').first().click();
+      await page.getByText('Smoke thread', { exact: true }).first().click();
       await expect(page.getByText('First message of the thread.').last()).toBeVisible();
       await expect(page.getByText('Second message of the thread.').last()).toBeVisible();
     });
 
     await screen('mail: download .eml', async () => {
-      await page.getByText('Smoke print').first().click();
+      await page.getByText('Smoke print', { exact: true }).first().click();
       await expect(page.getByText('Print this one.').last()).toBeVisible();
       const download = page.waitForEvent('download');
       await paneMenu(page, 'Download .eml');
@@ -445,7 +445,7 @@ test('screen tour: every screen of the frontend on the backend under test', asyn
       }).toPass({ timeout: 20_000 });
       await expect(page.getByText('Unsnoozed').first()).toBeVisible();
       await sidebarFolder(page, 'Inbox');
-      await expect(page.getByText('Smoke snooze').first()).toBeVisible();
+      await expect(page.getByText('Smoke snooze', { exact: true }).first()).toBeVisible();
     });
 
     await screen('mail: advanced search (operators)', async () => {

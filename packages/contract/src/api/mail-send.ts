@@ -186,7 +186,7 @@ export const SaveDraftResult = z.object({
   scheduledRemoved: z.boolean().optional(),
 });
 
-export const ScheduledStatus = z.enum([
+export const ScheduledSendStatus = z.enum([
   'scheduled',
   'editing',
   'sending',
@@ -219,7 +219,7 @@ export const ScheduledSentResult = z.object({
 export const ScheduledMessage = z.object({
   id: uuid,
   accountId: z.string(),
-  status: ScheduledStatus,
+  status: ScheduledSendStatus,
   sendAt: isoDate,
   dueAt: isoDate,
   timeZone: z.string().nullable(),
@@ -291,7 +291,7 @@ export const UpdateScheduledBody = SendInput.extend({
   compose: z.record(z.string(), z.unknown()).optional(),
 });
 
-export const ScheduledAccepted = z.object({ id: uuid, sendAt: isoDate, status: ScheduledStatus });
+export const ScheduledAccepted = z.object({ id: uuid, sendAt: isoDate, status: ScheduledSendStatus });
 
 export const SendNowAnswer = z.object({
   status: z.literal('scheduled'),
@@ -301,7 +301,7 @@ export const SendNowAnswer = z.object({
 });
 
 export const ScheduledState = z.object({
-  status: ScheduledStatus,
+  status: ScheduledSendStatus,
   sendAt: isoDate,
   pauseReason: z.string().optional(),
 });
@@ -557,7 +557,7 @@ export const mailSendRoutes = defineRoutes([
     params: IdParams,
     body: z.object({ editToken: uuid, keepPaused: z.boolean().optional() }),
     responses: {
-      200: z.object({ status: ScheduledStatus }),
+      200: z.object({ status: ScheduledSendStatus }),
       400: ErrorBody,
       404: ErrorBody,
       409: SendErrorBody,

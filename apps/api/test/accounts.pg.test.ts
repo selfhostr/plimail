@@ -1,5 +1,5 @@
 // The accounts store and routes against a real PostgreSQL holding the production schema (the lab's, port 5433).
-// Skipped unless PLIMAIL_TEST_DATABASE_URL is set; CI has no database. See test/README.md.
+// Skipped unless PLIMAIL_TEST_DATABASE_URL is set; the Lab workflow sets it. See test/README.md.
 import { randomUUID } from 'node:crypto';
 import { createDb, createLogger, decrypt } from '@plimail/core';
 import { afterAll, describe, expect, it } from 'vitest';

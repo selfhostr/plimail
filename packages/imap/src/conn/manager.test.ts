@@ -79,6 +79,20 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('a tick that reconnects a dropped persistent session announces account_connected', async () => {
+    const { m, created, ofType } = setup();
+    await m.start('a1');
+    expect(ofType('account_connected')).toHaveLength(1);
+    persistent(created)[0]?.close();
+    expect(m.health('a1').connected).toBe(false);
+    // the first interval tick (60 s + jitter) comes before the 90 s health check
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(persistent(created)).toHaveLength(2);
+    expect(m.health('a1').connected).toBe(true);
+    expect(ofType('account_connected')).toHaveLength(2);
+    await m.shutdown();
+  });
+
   it('start is idempotent on a live account', async () => {
     const { m, created } = setup();
     await m.start('a1');

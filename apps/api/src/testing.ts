@@ -1,12 +1,24 @@
 // Test wiring shared by every domain's route tests: an app on in-memory stores and the fake engine.
-import { createLogger, EventBus } from '@plimail/core';
+import { createLogger, type Database, type DB, EventBus } from '@plimail/core';
 import type { Hono } from 'hono';
+import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { type AccountsDeps, createAccountsDeps } from './accounts/deps.ts';
 import { MemoryAccountStore } from './accounts/memoryStore.ts';
 import { type CreateAppOptions, createApp } from './app.ts';
+import { isPublicHost } from './auth/hosts.ts';
+import {
+  type AuthServices,
+  createAuthServices,
+  RecordingMailConnections,
+  RecordingMailer,
+} from './auth/services.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
+import { engineMailbox } from './send/engineMailbox.ts';
+import { MemorySendStore } from './send/memoryStore.ts';
+import { createSendServices, type SendServices } from './send/sending.ts';
+import { accountsOf, sendStore } from './send/store.ts';
 import { MemorySessionStore, SESSION_IDLE_MS, type SessionData, signSessionId } from './session.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { MemorySignatureStore } from './signatureStore.ts';
@@ -15,6 +27,20 @@ import { WsHub } from './ws/hub.ts';
 
 export const TEST_SECRET = 'test-secret-that-is-at-least-32-characters';
 export const TEST_ENCRYPTION_KEY = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
+
+export type TestAuthServices = AuthServices & { mailer: RecordingMailer; mail: RecordingMailConnections };
+
+export function createTestAuthServices(now: () => number = Date.now): TestAuthServices {
+  const mailer = new RecordingMailer();
+  const mail = new RecordingMailConnections();
+  return {
+    ...createAuthServices(mailer, mail, now),
+    mailer,
+    mail,
+    // No DNS in unit tests: literals and local names only.
+    isPublicHost: (host) => isPublicHost(host, async () => []),
+  };
+}
 
 export class MemoryUserDirectory implements UserDirectory {
   readonly users = new Map<string, UserRecord>();
@@ -30,6 +56,18 @@ export class MemoryUserDirectory implements UserDirectory {
   }
 }
 
+/** A stand-in for the SMTP side: records each message, or fails with `failWith`. */
+export class FakeSmtp {
+  readonly sent: Array<{ accountId: string; mail: Record<string, unknown> }> = [];
+  failWith: unknown = null;
+  rejected: string[] = [];
+  readonly connect: SendServices['smtp'] = async (account) => async (mail) => {
+    if (this.failWith) throw this.failWith;
+    this.sent.push({ accountId: account.id, mail: mail as Record<string, unknown> });
+    return { accepted: [], rejected: this.rejected, messageId: String(mail.messageId ?? '') } as never;
+  };
+}
+
 export type TestDeps = AppDeps & {
   sessions: MemorySessionStore;
   users: MemoryUserDirectory;
@@ -40,9 +78,13 @@ export type TestDeps = AppDeps & {
   passwords: MemoryPasswordVerifier;
   /** Ids the health check watches. */
   accounts: { ids: string[]; listEnabledIds(): Promise<string[]> };
+  /** The send side's tables behind `send.store`. */
+  sendTables: MemorySendStore;
+  smtp: FakeSmtp;
+  auth: TestAuthServices;
 };
 
-export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
+export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = emptyDb()): TestDeps {
   const log = createLogger({ logLevel: 'silent' });
   const sessions = new MemorySessionStore();
   const full: ApiConfig = {
@@ -50,7 +92,11 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
     appUrl: 'http://localhost:3000',
     corsOrigin: 'http://localhost:5173',
     trustProxy: true,
+    trustProxyHops: 1,
     production: false,
+    frontendUrl: null,
+    encryptionKey: TEST_ENCRYPTION_KEY,
+    vapidPublicKey: null,
     ...config,
   };
   const hub = new WsHub({
@@ -61,15 +107,33 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
     log,
     folderCountsDelayMs: 10,
   });
+  const engine = new FakeMailEngine();
+  const mailAccounts = testAccountsDeps();
+  const sendTables = new MemorySendStore((id) => mailAccounts.store.accounts.get(id)?.user_id);
+  const smtp = new FakeSmtp();
+  const send = createSendServices({
+    store: sendStore(accountsOf(mailAccounts.store), sendTables),
+    mailbox: engineMailbox(engine),
+    smtp: smtp.connect,
+    key: TEST_ENCRYPTION_KEY,
+    push: (userId, event) => hub.send(userId, event),
+    log,
+    // Bookkeeping that would wait (Sent syncs and lookups) is dropped in tests.
+    later: () => {},
+  });
   return {
     config: full,
     log,
+    auth: createTestAuthServices(),
     sessions,
     users: new MemoryUserDirectory(),
     bus: new EventBus(),
     hub,
-    engine: new FakeMailEngine(),
-    mailAccounts: testAccountsDeps(),
+    engine,
+    send,
+    sendTables,
+    smtp,
+    mailAccounts,
     signatures: new MemorySignatureStore(sanitizeSignatureHtml),
     pgp: new MemoryPgpDirectory(),
     passwords: new MemoryPasswordVerifier(),
@@ -80,6 +144,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}): TestDeps {
       },
     },
     system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),
+    db,
   };
 }
 
@@ -106,6 +171,18 @@ export function testAccountsDeps(): AccountsDeps & { store: MemoryAccountStore }
     fetchText: refuse,
     reconnect: { waitMs: 500, pollMs: 5 },
   };
+}
+
+/** A database that answers every query with no rows: routes behave as for a user with no data. */
+export function emptyDb(): Kysely<DB> {
+  return new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (db) => new PostgresIntrospector(db),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
 }
 
 export function createTestApp(

@@ -130,3 +130,20 @@ describe('MemorySessionStore', () => {
     expect([...store.sessions.keys()].sort()).toEqual(['b', 'c']);
   });
 });
+
+describe('afterSave', () => {
+  it('runs once the session is in the store', async () => {
+    const store = new MemorySessionStore();
+    const seen: Array<boolean | undefined> = [];
+    const app = new Hono<{ Variables: { session: Session } }>();
+    app.use('*', sessionMiddleware({ store, secret: SECRET, isSecure: () => false }));
+    app.post('/lock', (c) => {
+      const s = c.get('session');
+      s.data.locked = true;
+      s.afterSave.push(() => seen.push(store.sessions.get(s.id ?? '')?.data.locked as boolean | undefined));
+      return c.json({});
+    });
+    await app.request('/lock', { method: 'POST' });
+    expect(seen).toEqual([true]);
+  });
+});

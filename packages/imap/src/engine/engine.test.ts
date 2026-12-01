@@ -1,7 +1,7 @@
 import type { EngineEvent, MessageRef } from '@plimail/contract';
 import { type Database, EventBus, type Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeClient } from '../actions/fakeClient.ts';
 import type { BodyRef, BodyService } from '../body/index.ts';
 import { BodyUidValidityError } from '../body/index.ts';
@@ -66,15 +66,18 @@ function setup(
     inboxReader?: InboxReader;
     statusStore?: StatusStore;
     prefetchBodies?: boolean;
+    logger?: Logger;
   } = {},
 ) {
   const log: string[] = [];
+  // account rows that do not exist (deleted, or never there)
+  const gone = new Set(['gone']);
   const errors = new Map<string, { error: string; code: string } | null>();
   const rows = new Map<string, MessageAt>();
   const markers: string[] = [];
   const store: EngineStore = {
     account: async (id) =>
-      id === 'gone'
+      gone.has(id)
         ? null
         : { userId: `user-of-${id}`, creds: { host: 'imap.lab.test', port: 143, secure: false, user: id } },
     setAccountError: async (id, error, code) => {
@@ -97,6 +100,7 @@ function setup(
   let credentials: CredentialsProvider = async () => null;
   let tick: TickHandler = async () => {};
   const client = opts.client ?? fakeClient({ folders: {} }).client;
+  const running = new Set<string>();
   const conn: ConnLike & { emit(e: ConnEvent): void; calls: string[] } = {
     calls: [],
     emit: (e) => {
@@ -104,15 +108,22 @@ function setup(
     },
     async start(id) {
       this.calls.push(`start ${id}`);
-      return (await credentials(id)) !== null;
+      const ok = (await credentials(id)) !== null;
+      if (ok) running.add(id);
+      return ok;
     },
     async stop(id) {
       this.calls.push(`stop ${id}`);
+      running.delete(id);
     },
     async shutdown() {},
-    withClient: (async (_id: string, fn: (c: ImapFlow) => Promise<unknown>) =>
-      fn(client)) as ConnLike['withClient'],
+    // as the real manager: an account it does not run has no pool
+    withClient: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
+      if (!running.has(id)) throw new Error(`IMAP account ${id} is not started`);
+      return fn(client);
+    }) as ConnLike['withClient'],
     withFreshLogin: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
+      if (!running.has(id)) throw new Error(`IMAP account ${id} is not started`);
       conn.calls.push(`fresh ${id}`);
       return fn(client);
     }) as ConnLike['withFreshLogin'],
@@ -157,7 +168,7 @@ function setup(
   const bus = new EventBus();
   const engine = new ImapMailEngine({
     db: {} as Database,
-    log: silent,
+    log: opts.logger ?? silent,
     store,
     bus,
     sync,
@@ -176,6 +187,7 @@ function setup(
   return {
     engine,
     conn,
+    gone,
     store,
     errors,
     rows,
@@ -744,6 +756,125 @@ describe('ImapMailEngine hardening', () => {
     await t.tick('a', 'poll', 'poll-only');
     await flush();
     expect(warmed).toEqual([]);
+    await t.engine.shutdown();
+  });
+});
+
+describe('ImapMailEngine and a deleted account', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const capture = () => {
+    const lines: string[] = [];
+    const record =
+      (level: string) =>
+      (o: unknown, msg?: string): void => {
+        lines.push(`${level} ${typeof o === 'string' ? o : msg}`);
+      };
+    const logger = {
+      ...silent,
+      debug() {},
+      info() {},
+      warn: record('warn'),
+      error: record('error'),
+      child: () => logger,
+    } as unknown as Logger;
+    return { logger, lines };
+  };
+
+  it('the API deletes the row then stops the account: nothing of it keeps running or logs an error', async () => {
+    vi.useFakeTimers();
+    const { logger, lines } = capture();
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const statusStore: StatusStore = {
+      listSelectable: async () => [],
+      nextRevision: async () => '1',
+      recordSample: async () => true,
+      recordError: async () => {},
+      checkpoint: async () => true,
+    };
+    const t = setup({
+      logger,
+      statusStore,
+      onSync: async (deps, accountId, folder) => {
+        if (folder !== 'Archive') return;
+        await gate;
+        deps.emit(accountId, ws.folderUpdated(accountId, folder));
+        throw new Error('insert or update on table "messages" violates foreign key constraint');
+      },
+    });
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    // a mutation just asked for a count refresh, and a folder sync is in flight
+    await t.engine.markAllRead('a', 'INBOX').catch(() => {});
+    const late = t.engine.syncFolder('a', 'Archive').catch(() => {});
+
+    t.gone.add('a');
+    await t.engine.stop('a');
+    release();
+    await late;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(lines).toEqual([]);
+    await t.engine.shutdown();
+  });
+
+  it('a staleness probe in flight when the account is removed ends without a warning', async () => {
+    const { logger, lines } = capture();
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const inboxReader: InboxReader = {
+      maxUid: async () => {
+        await gate;
+        return 5;
+      },
+      cachedUids: async () => new Set(),
+    };
+    const t = setup({ logger, inboxReader });
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    t.probeOf.set('a', { connection: {}, syncRunningMs: null });
+    const probe = (t.engine as unknown as { staleness: { checkAll(): Promise<void> } }).staleness.checkAll();
+    t.gone.add('a');
+    await t.engine.stop('a');
+    release();
+    await probe;
+    expect(lines).toEqual([]);
+    expect(t.engine.health('a').staleness.lastError).toBeNull();
+    await t.engine.shutdown();
+  });
+
+  it('a tick that finds its row gone stops the account quietly instead of failing', async () => {
+    const { logger, lines } = capture();
+    let deleted = false;
+    const t = setup({
+      logger,
+      onSync: () => {
+        if (deleted) throw new Error('insert or update on table "messages" violates foreign key constraint');
+      },
+    });
+    await t.engine.start('a');
+    t.gone.add('a');
+    deleted = true;
+    await expect(t.tick('a', 'interval')).resolves.toBeUndefined();
+    expect(t.conn.calls).toContain('stop a');
+    expect(lines).toEqual([]);
+    expect(t.engine.health('a').connected).toBe(false);
+    await t.engine.shutdown();
+  });
+
+  it('a tick that fails while the row is still there still fails', async () => {
+    const t = setup({
+      onSync: () => {
+        throw new Error('NO [UNAVAILABLE] try later');
+      },
+    });
+    await t.engine.start('a');
+    await expect(t.tick('a', 'interval')).rejects.toThrow(/UNAVAILABLE/);
+    expect(t.conn.calls).not.toContain('stop a');
     await t.engine.shutdown();
   });
 });

@@ -111,6 +111,8 @@ export class StalenessWatch {
       record.lastProbeAt = new Date().toISOString();
       missed = probe.missed;
     } catch (err) {
+      // stopped or deleted while the probe ran: its login failing says nothing about the account
+      if (!new Set(this.deps.accounts()).has(accountId)) return;
       record.lastError = err instanceof Error ? err.message : String(err);
       log.warn({ accountId, err, signal: 'staleness_error' }, 'staleness probe failed');
       return;

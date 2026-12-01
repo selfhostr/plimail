@@ -37,6 +37,11 @@ export type StatusSchedulerDeps = {
    * connection budget). The scheduler never opens a client for them; a forced refresh waits for `runOn`.
    */
   tickDriven?: (accountId: string) => boolean;
+  /**
+   * Accounts the engine still runs. A refresh asked for any other (stopped, or its row deleted) is
+   * dropped, and a cycle in flight when it went away ends without a word. Default: all of them.
+   */
+  active?: (accountId: string) => boolean;
   /** Ticks of the driver, rule 70 says 10 s. */
   tickMs?: number;
   now?: () => number;
@@ -48,6 +53,8 @@ type AccountState = {
   running: boolean;
   lastStart: number;
   forceAgain: boolean;
+  /** Tick-driven only: a refresh was asked since the last cycle, the next tick runs it even if not due. */
+  forced: boolean;
   changed: Set<string>;
   timer: ReturnType<typeof setTimeout> | null;
 };
@@ -80,6 +87,13 @@ export class StatusScheduler {
     await Promise.allSettled([...this.inflight]);
   }
 
+  /** The account is gone: its pending refresh is dropped, and a cycle in flight ends quietly. */
+  forget(accountId: string): void {
+    const s = this.accountsState.get(accountId);
+    if (s?.timer) clearTimeout(s.timer);
+    this.accountsState.delete(accountId);
+  }
+
   /** One scheduler tick: runs the cycle of every account whose next check is due. */
   async tick(): Promise<void> {
     let ids: string[];
@@ -103,6 +117,7 @@ export class StatusScheduler {
    * It never overrides the backoff of a failing account.
    */
   scheduleCountRefresh(accountId: string, folders: string[] = []): void {
+    if (!this.isActive(accountId)) return;
     const s = this.state(accountId);
     for (const f of folders) s.changed.add(f);
     if (s.running) {
@@ -117,21 +132,28 @@ export class StatusScheduler {
   }
 
   /**
-   * Runs the account's cycle now on `client`, the connection its sync tick already holds. Every tick of a
-   * tick-driven account gets one (its sync interval paces it), except while a failing account backs off.
+   * Runs the account's cycle on `client`, the connection its sync tick already holds, when it is due: the
+   * 60 s cadence of rule 70 holds whatever the sync interval, but a refresh asked since the last cycle
+   * runs on the next tick. A failing account keeps its backoff either way.
    */
   async runOn(accountId: string, client: ImapFlow): Promise<void> {
     const s = this.state(accountId);
-    if (s.running || (s.failures > 0 && this.now() < s.nextCheck)) return;
+    const now = this.now();
+    if (s.running || (now < s.nextCheck && (s.failures > 0 || !s.forced))) return;
     if (s.timer) clearTimeout(s.timer);
     s.timer = null;
+    s.forced = false;
     await this.runTracked(accountId, client);
   }
 
   private fireForced(accountId: string): void {
+    if (!this.isActive(accountId)) return;
     const s = this.state(accountId);
-    // the touched folders stay noted: the account's next tick checks them first
-    if (this.deps.tickDriven?.(accountId)) return;
+    // the touched folders stay noted: the account's next tick checks them first, due or not
+    if (this.deps.tickDriven?.(accountId)) {
+      s.forced = true;
+      return;
+    }
     if (s.running) {
       s.forceAgain = true;
       return;
@@ -159,6 +181,7 @@ export class StatusScheduler {
         running: false,
         lastStart: -Infinity,
         forceAgain: false,
+        forced: false,
         changed: new Set(),
         timer: null,
       };
@@ -185,12 +208,17 @@ export class StatusScheduler {
         ? await this.cycle(accountId, client, changed)
         : await this.deps.withClient(accountId, (c) => this.cycle(accountId, c, changed));
     } catch (err) {
+      if (this.gone(accountId, s)) {
+        this.deps.log.debug({ err, accountId }, 'folder status: account removed during its cycle');
+        return;
+      }
       // The client could not be had (cooldown, auth, closed): the whole cycle failed.
       this.deps.log.warn({ err, accountId }, 'folder status: cycle failed');
       for (const f of changed) s.changed.add(f);
     } finally {
       s.running = false;
     }
+    if (this.gone(accountId, s)) return;
     if (result.failed > 0) {
       s.failures += 1;
       s.nextCheck = this.now() + accountBackoffMs(s.failures);
@@ -201,8 +229,18 @@ export class StatusScheduler {
     if (result.observed > 0 || result.failed > 0) this.deps.emit(accountId, ws.folderCounts(accountId));
     if (s.forceAgain) {
       s.forceAgain = false;
-      if (!this.deps.tickDriven?.(accountId)) this.scheduleCountRefresh(accountId);
+      if (this.deps.tickDriven?.(accountId)) s.forced = true;
+      else this.scheduleCountRefresh(accountId);
     }
+  }
+
+  private isActive(accountId: string): boolean {
+    return this.deps.active?.(accountId) ?? true;
+  }
+
+  /** Stopped or forgotten while `s` was its state. */
+  private gone(accountId: string, s: AccountState): boolean {
+    return !this.isActive(accountId) || this.accountsState.get(accountId) !== s;
   }
 
   private async cycle(accountId: string, client: ImapFlow, changed: Set<string>): Promise<CycleResult> {
@@ -214,12 +252,14 @@ export class StatusScheduler {
     const reached = new Set<string>();
 
     for (const folder of batch) {
+      if (!this.isActive(accountId)) break;
       reached.add(folder.path);
       const revision = await store.nextRevision();
       let sample: StatusSample | null;
       try {
         sample = await this.status(client, folder.path);
       } catch (err) {
+        if (!this.isActive(accountId)) break; // removed meanwhile, its connection with it
         const message = err instanceof Error ? err.message : String(err);
         await store.recordError(folder.id, revision, message);
         result.failed += 1;
@@ -239,6 +279,7 @@ export class StatusScheduler {
       if (folderRowNeedsSync(folder, sample, new Date(this.now()))) candidates.push({ folder, sample });
     }
 
+    if (!this.isActive(accountId)) return result;
     // Folders the cycle never reached are noted again for the next one.
     for (const f of batch) if (!reached.has(f.path)) this.state(accountId).changed.add(f.path);
 

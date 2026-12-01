@@ -1,0 +1,19 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <empty-multipart@corpus.example.test>
+Subject: Multipart with empty parts
+Content-Type: multipart/alternative; boundary="e"
+
+--e
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+
+--e
+Content-Type: text/html
+Content-Transfer-Encoding: 8bit
+
+
+--e--

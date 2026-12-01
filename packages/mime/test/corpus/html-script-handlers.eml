@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-script-handlers@corpus.example.test>
+Subject: Scripts and handlers
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><head><script>alert(1)</script></head><body onload="alert(2)"><p onclick="x()" ONMOUSEOVER=y()>Hi</p><img src="https://img.example.test/a.png" onerror="alert(3)"><SCRIPT SRC=//evil.example.test/x.js></SCRIPT><div style="color:red" onfocus=alert(4) tabindex=0>t</div><script>document.write("x")</script><noscript>ns</noscript></body></html>

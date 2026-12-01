@@ -25,6 +25,10 @@ docker compose -f e2e/legacy/docker-compose.yml down -v
 - The backend reaches the lab through the host: mail servers are `host.docker.internal` with the lab's
   host ports (IMAP 1143, SMTP 1025). The lab has no TLS, private addresses and non-standard ports, so
   an admin has to allow them (`PATCH /api/admin/settings`); the contract run does it.
+- A throwaway CalDAV server, Radicale (`tomsquest/docker-radicale`, GPL: a test image only, never a
+  dependency of the code), for the calendar routes, as the lab has none. Any login is accepted. The
+  backend reaches it at `http://radicale:5232/`, the host at `http://localhost:15232/`
+  (`LEGACY_CALDAV_PORT`). Data in tmpfs.
 - Several stacks side by side: give each its own `COMPOSE_PROJECT_NAME` and `LEGACY_HTTP_PORT`.
 
 A fresh backend has no user: the first `POST /api/auth/register` becomes its admin, and registration
@@ -58,18 +62,20 @@ Bodies as the schemas see them: JSON is parsed, any other body is a `Uint8Array`
 Results: `pass`, `fail`, `skip` (the fixture says why) or `todo` (no fixture). A summary table per
 domain is printed at the end, and written with every result to `CONTRACT_REPORT` when set.
 
-| Variable                                          | Default                                      |                                                                |
-| ------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------- |
-| `BASE_URL`                                        | `http://localhost:13000`                     | backend under test                                             |
-| `CONTRACT_TARGET`                                 | `legacy`                                     | `new`: also run the `legacySkip` cases (V1.1-empty routes)     |
-| `CONTRACT_ADMIN_USER` / `CONTRACT_ADMIN_PASSWORD` | `contract-admin` / `contract-admin-password` |                                                                |
-| `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD`   | `u5` / `test`                                | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests |
-| `CONTRACT_MAIL_HOST`                              | `host.docker.internal`                       | the lab as the backend reaches it                              |
-| `CONTRACT_IMAP_PORT` / `CONTRACT_SMTP_PORT`       | `1143` / `1025`                              | idem                                                           |
-| `CONTRACT_SEED`                                   | `1`                                          | `0`: append nothing (cases that need the seeded messages fail) |
-| `CONTRACT_AUTH_PROBE`                             | `1`                                          | `0`: skip the "without a session" calls                        |
-| `CONTRACT_SYNC_TIMEOUT_MS`                        | `90000`                                      | wait for the seeded messages                                   |
-| `CONTRACT_REPORT`                                 |                                              | JSON report path                                               |
+| Variable                                          | Default                                      |                                                                       |
+| ------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------- |
+| `BASE_URL`                                        | `http://localhost:13000`                     | backend under test                                                    |
+| `CONTRACT_TARGET`                                 | `legacy`                                     | `new`: also run the `legacySkip` cases (V1.1-empty routes)            |
+| `CONTRACT_ADMIN_USER` / `CONTRACT_ADMIN_PASSWORD` | `contract-admin` / `contract-admin-password` |                                                                       |
+| `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD`   | `u5` / `test`                                | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests        |
+| `CONTRACT_MAIL_HOST`                              | `host.docker.internal`                       | the lab as the backend reaches it                                     |
+| `CONTRACT_IMAP_PORT` / `CONTRACT_SMTP_PORT`       | `1143` / `1025`                              | idem                                                                  |
+| `CONTRACT_SEED`                                   | `1`                                          | `0`: append nothing (cases that need the seeded messages fail)        |
+| `CONTRACT_CALDAV_URL`                             | `http://radicale:5232/`                      | the CalDAV server as the backend reaches it (login: the mail address) |
+| `CONTRACT_CALDAV_HOST_URL`                        | `http://localhost:15232/`                    | the same server as the tests reach it, to plant the run's calendar    |
+| `CONTRACT_AUTH_PROBE`                             | `1`                                          | `0`: skip the "without a session" calls                               |
+| `CONTRACT_SYNC_TIMEOUT_MS`                        | `90000`                                      | wait for the seeded messages                                          |
+| `CONTRACT_REPORT`                                 |                                              | JSON report path                                                      |
 
 ### Fixtures
 
@@ -96,7 +102,7 @@ export default defineFixtures({
 });
 ```
 
-- `params`, `query`, `body`, `form`: values, or functions of the context (`ctx.http` signed in as the
+- `params`, `query`, `body`, `form`, `raw` (`{ bytes, type }`, an upload sent as a bare file): values, or functions of the context (`ctx.http` signed in as the
   admin, `ctx.account`, `ctx.runId`, `ctx.store` to hand values to a later case).
 - `expectStatus`: the exact status wanted, for error cases (`name` it: `'not found'`).
 - `phase`: `read` / `write` / `destroy` / `last`, when the method's default (GET, DELETE, other) is wrong.

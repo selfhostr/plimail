@@ -8,6 +8,7 @@
 #   docker compose -f e2e/legacy/docker-compose.yml down -v
 #
 # Throwaway data only: the volumes are anonymous and `down -v` deletes them.
+# Radicale (CalDAV) is published on host port 15232 so the contract tests can create a calendar.
 services:
   plimail:
     image: ghcr.io/laupernoe/plimail:${PLIMAIL_TAG:-latest}
@@ -33,6 +34,17 @@ services:
       interval: 2s
       timeout: 3s
       retries: 60
+
+  # A throwaway CalDAV server for the calendar routes (the lab has none). Radicale is GPL: it is
+  # only a test image here, never a dependency of the code. `auth = none`: any login is accepted,
+  # each user gets their own collections. The backend reaches it at http://radicale:5232/.
+  radicale:
+    image: tomsquest/docker-radicale:${RADICALE_TAG:-latest}
+    pull_policy: missing
+    ports:
+      - "${LEGACY_CALDAV_PORT:-15232}:5232"
+    tmpfs:
+      - /data
 
   postgres:
     image: postgres:16-alpine

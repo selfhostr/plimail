@@ -49,13 +49,17 @@ export async function send(
   const query = await resolve(fixture.query, ctx);
   const body = await resolve(fixture.body, ctx);
   const form = await resolve(fixture.form, ctx);
-  const input = fixture.invalidInput ? ({ ok: true } as const) : checkInput(route, { params, query, body });
+  const raw = await resolve(fixture.raw, ctx);
+  const input = fixture.invalidInput
+    ? ({ ok: true } as const)
+    : checkInput(route, { params, query, body: raw ? raw.bytes : body });
   if (!input.ok) return { input };
   const client = fixture.client ? await fixture.client(ctx) : fixture.anonymous ? ctx.anonymous() : ctx.http;
   const response = await client.request(route.method, fillPath(route.path, params), {
     query,
     json: body,
     form,
+    raw,
   });
   return { input, response };
 }

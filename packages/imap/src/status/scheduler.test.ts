@@ -1,6 +1,7 @@
 import type { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WsEvent } from '../events/index.ts';
+import { folderStaleMs } from '../sync/counts.ts';
 import type { FolderState } from './rules.ts';
 import { StatusScheduler } from './scheduler.ts';
 import type { StatusStore } from './store.ts';
@@ -46,6 +47,8 @@ function setup(folders: FolderState[], answer: (path: string) => unknown = () =>
     nextRevision: async () => String(++rev),
     recordSample: async (id) => {
       samples.push(id);
+      const f = folders.find((x) => x.id === id);
+      if (f) f.attemptedAt = new Date();
       return true;
     },
     recordError: async (folder, _r, message) => {
@@ -176,21 +179,33 @@ describe('StatusScheduler cycle', () => {
 });
 
 describe('StatusScheduler forced refresh', () => {
-  it('debounces to 5 s after the last request and queues the touched folder ahead', async () => {
+  it('fires 5 s after the first request even while requests keep coming, with every touched folder', async () => {
     const folders = [
       mkFolder('INBOX', { attemptedAt: new Date() }),
       mkFolder('A', { attemptedAt: new Date(1) }),
       mkFolder('Arch', { attemptedAt: new Date() }),
+      mkFolder('Sent', { attemptedAt: new Date() }),
     ];
     const t = setup(folders);
     t.sched.scheduleCountRefresh('acc', ['Arch']);
     await vi.advanceTimersByTimeAsync(4_000);
-    t.sched.scheduleCountRefresh('acc');
-    await vi.advanceTimersByTimeAsync(4_999);
+    t.sched.scheduleCountRefresh('acc', ['Sent']);
+    await vi.advanceTimersByTimeAsync(999);
     expect(t.withClientCalls).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(t.withClientCalls).toHaveBeenCalledTimes(1);
-    expect(t.asked.slice(0, 2)).toEqual(['INBOX', 'Arch']);
+    expect(t.asked.slice(0, 3)).toEqual(['INBOX', 'Arch', 'Sent']);
+  });
+
+  it('is not pushed back forever by steady activity', async () => {
+    const t = setup([mkFolder('INBOX')]);
+    for (let i = 0; i < 30; i++) {
+      t.sched.scheduleCountRefresh('acc', ['INBOX']);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    // one refresh every 5 s at most, not zero
+    expect(t.withClientCalls.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(t.withClientCalls.mock.calls.length).toBeLessThanOrEqual(6);
   });
 
   it('holds a refresh that fires less than 5 s after a cycle started, rather than dropping it', async () => {
@@ -211,5 +226,72 @@ describe('StatusScheduler forced refresh', () => {
     t.sched.scheduleCountRefresh('acc');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StatusScheduler rotation', () => {
+  it('observes every folder of a 34-folder account within the allowance while 6 folders stay busy', async () => {
+    const paths = ['INBOX', ...Array.from({ length: 33 }, (_, i) => `F${String(i).padStart(2, '0')}`)];
+    const t = setup(paths.map((p) => mkFolder(p)));
+    const busy = paths.slice(1, 7);
+    const allowance = folderStaleMs(paths.length);
+    for (let ms = 0; ms < allowance; ms += 2_000) {
+      t.sched.scheduleCountRefresh('acc', busy);
+      if (ms % 10_000 === 0) await t.sched.tick();
+      await vi.advanceTimersByTimeAsync(2_000);
+    }
+    expect(paths.filter((p) => !t.asked.includes(p))).toEqual([]);
+  });
+
+  it('keeps the touched folders a cycle could not take for the next one', async () => {
+    const touched = Array.from({ length: 9 }, (_, i) => `T${i}`);
+    const quiet = Array.from({ length: 12 }, (_, i) => `Q${i}`);
+    const t = setup([
+      mkFolder('INBOX'),
+      ...touched.map((p) => mkFolder(p, { attemptedAt: new Date() })),
+      ...quiet.map((p) => mkFolder(p)),
+    ]);
+    t.sched.scheduleCountRefresh('acc', touched);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const left = touched.filter((p) => !t.asked.includes(p));
+    expect(left).toHaveLength(3);
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await t.sched.tick();
+    expect(t.asked.slice(0, 4)).toEqual(['INBOX', ...left]);
+  });
+});
+
+describe('StatusScheduler full pass', () => {
+  it('asks every selectable folder at once, not one batch', async () => {
+    const paths = [...Array.from({ length: 33 }, (_, i) => `F${i}`), 'INBOX'];
+    const t = setup(paths.map((p) => mkFolder(p)));
+    t.sched.fullPass('acc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(new Set(t.asked)).toEqual(new Set(paths));
+    expect(t.asked[0]).toBe('INBOX');
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'acc' }]);
+  });
+
+  it('runs again in full when the pass was interrupted', async () => {
+    const paths = ['INBOX', ...Array.from({ length: 12 }, (_, i) => `F${i}`)];
+    let hangOnce = true;
+    const t = setup(
+      paths.map((p) => mkFolder(p)),
+      (p) => {
+        if (p === 'F3' && hangOnce) {
+          hangOnce = false;
+          return new Promise(() => {});
+        }
+        return goodAnswer;
+      },
+    );
+    t.sched.fullPass('acc');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.asked).not.toContain('F11');
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await t.sched.tick();
+    expect(new Set(t.asked)).toEqual(new Set(paths));
   });
 });

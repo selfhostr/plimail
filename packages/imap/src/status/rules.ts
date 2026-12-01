@@ -148,18 +148,25 @@ export function publicFolderCounts(
   };
 }
 
-/** Rule 71 order: INBOX, then the folders a change touched, then the rest by oldest attempt (never first). */
+/**
+ * Rule 71 order: INBOX, then the folders a change touched, then `batch - 1` folders of the rotation by
+ * oldest attempt (never attempted first). The touched folders (at most `batch`) come on top of the
+ * rotation instead of taking its slots: with steady activity they would otherwise fill every cycle and
+ * the quiet folders would never be observed, well past the allowance of rule 76.
+ */
 export function pickCycleFolders(
   folders: FolderState[],
   changed: ReadonlySet<string>,
   batch = STATUS_FOLDER_BATCH,
 ): FolderState[] {
   const inbox = folders.filter((f) => isInbox(f.path));
-  const touched = folders.filter((f) => !isInbox(f.path) && changed.has(f.path));
+  const touched = folders.filter((f) => !isInbox(f.path) && changed.has(f.path)).slice(0, batch);
+  const taken = new Set(touched.map((f) => f.path));
   const rest = folders
-    .filter((f) => !isInbox(f.path) && !changed.has(f.path))
-    .sort((a, b) => (a.attemptedAt?.getTime() ?? -Infinity) - (b.attemptedAt?.getTime() ?? -Infinity));
-  return [...inbox, ...touched, ...rest].slice(0, batch);
+    .filter((f) => !isInbox(f.path) && !taken.has(f.path))
+    .sort((a, b) => (a.attemptedAt?.getTime() ?? -Infinity) - (b.attemptedAt?.getTime() ?? -Infinity))
+    .slice(0, Math.max(0, batch - 1));
+  return [...inbox, ...touched, ...rest];
 }
 
 /** Rule 73: folders whose cached counts disagree first, then least recently attempted. */

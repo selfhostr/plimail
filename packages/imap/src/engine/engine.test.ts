@@ -1,7 +1,7 @@
 import type { EngineEvent, MessageRef } from '@plimail/contract';
 import { type Database, EventBus, type Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeClient } from '../actions/fakeClient.ts';
 import type { ConnEvent, ConnHealth, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import type { WsEvent } from '../events/index.ts';
@@ -192,6 +192,20 @@ describe('ImapMailEngine wiring', () => {
     await t.tick('a', 'poll', 'poll-only');
     await t.tick('a', 'poll', 'poll-only');
     expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:LIST', 'a:INBOX']);
+    await t.engine.shutdown();
+  });
+
+  it('asks the counts of every folder once a persistent connection is up, never in poll-only mode', async () => {
+    const t = setup();
+    const fullPass = vi.fn();
+    (t.engine as unknown as { scheduler: { fullPass: typeof fullPass } }).scheduler.fullPass = fullPass;
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    expect(fullPass).toHaveBeenCalledWith('a');
+    await t.tick('a', 'interval');
+    await t.tick('a', 'initial', 'poll-only');
+    await t.tick('a', 'poll', 'poll-only');
+    expect(fullPass).toHaveBeenCalledTimes(1);
     await t.engine.shutdown();
   });
 

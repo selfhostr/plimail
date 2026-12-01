@@ -148,7 +148,7 @@ describe('publicFolderCounts', () => {
 describe('pickCycleFolders', () => {
   const mk = (path: string, attempt: number | null) =>
     folder({ id: path, path, attemptedAt: attempt === null ? null : new Date(attempt) });
-  it('puts INBOX first, then changed folders, then the rest by oldest attempt with NULL first, capped at 6', () => {
+  it('puts INBOX first, then changed folders, then 5 of the rest by oldest attempt with NULL first', () => {
     const all = [
       mk('C', 30),
       mk('INBOX', 99),
@@ -160,7 +160,14 @@ describe('pickCycleFolders', () => {
       mk('Z', 7),
     ];
     const picked = pickCycleFolders(all, new Set(['C'])).map((f) => f.path);
-    expect(picked).toEqual(['INBOX', 'C', 'N', 'X', 'Y', 'Z']);
+    expect(picked).toEqual(['INBOX', 'C', 'N', 'X', 'Y', 'Z', 'A']);
+  });
+
+  it('keeps the rotation going when the touched folders alone would fill the batch', () => {
+    const touched = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    const all = [mk('INBOX', 1), ...touched.map((p) => mk(p, 50)), mk('Quiet', null), mk('Old', 2)];
+    const picked = pickCycleFolders(all, new Set(touched)).map((f) => f.path);
+    expect(picked).toEqual(['INBOX', ...touched.slice(0, 6), 'Quiet', 'Old', 'T7']);
   });
 });
 

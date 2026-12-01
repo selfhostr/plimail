@@ -1,0 +1,36 @@
+# Override of e2e/legacy/docker-compose.yml for the cutover check (pnpm --filter @plimail/e2e-cutover
+# cutover-check): the old backend's PostgreSQL is published so that the new backend, run on the host,
+# opens the same database, and the stack gets its own Dovecot (the lab's dovecot service, mounting the
+# `lab/dovecot/users` of this checkout). Mailpit stays the shared lab's, used for sending only.
+#
+#   docker compose -f e2e/legacy/docker-compose.yml -f e2e/cutover/compose.yml up -d --wait
+#
+# The old backend and the new one store the same mail hosts: the Docker bridge gateway, which the host
+# and the containers both reach (CUTOVER_MAIL_HOST in src/config.ts).
+services:
+  plimail:
+    environment:
+      ENCRYPTION_KEY: ${CUTOVER_ENCRYPTION_KEY:?the cutover check sets it}
+      SESSION_SECRET: ${CUTOVER_SESSION_SECRET:?the cutover check sets it}
+      # The same password the postgres service is given (e2e/legacy/.env would set another one).
+      DB_PASSWORD: ${DB_PASSWORD:?the cutover check sets it}
+
+  postgres:
+    ports:
+      - "127.0.0.1:${CUTOVER_PG_PORT:-35433}:5432"
+
+  dovecot:
+    image: dovecot/dovecot:latest
+    pull_policy: missing
+    ports:
+      - "${CUTOVER_IMAP_PORT:-31143}:143"
+    volumes:
+      - ../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ../../lab/dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

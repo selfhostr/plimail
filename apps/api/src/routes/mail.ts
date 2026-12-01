@@ -548,7 +548,7 @@ function registerActions(api: Api, ctx: MailContext) {
     actionRoute('mail.setRead'),
     async (c, { params, body }) => {
       const { found } = await setFlags(ctx, c.get('userId'), [params.id], 'seen', body.read, {
-        eventAccountId: null,
+        withAccountId: true,
       });
       const [row] = found;
       if (!row) return fail(c, 404, 'Message not found');
@@ -562,7 +562,9 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.setStar'),
     async (c, { params, body }) => {
-      const { found } = await setFlags(ctx, c.get('userId'), [params.id], 'flagged', body.starred);
+      const { found } = await setFlags(ctx, c.get('userId'), [params.id], 'flagged', body.starred, {
+        withAccountId: true,
+      });
       if (found.length === 0) return fail(c, 404, 'Message not found');
       return c.json({ ok: true as const, is_starred: body.starred });
     },

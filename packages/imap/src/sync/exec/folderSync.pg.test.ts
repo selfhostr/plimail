@@ -181,6 +181,19 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect((await rows()).map((r) => r.uid)).toContain(uid);
   });
 
+  it('settles on the retry when mail arrives between the SELECT and UID SEARCH ALL', async () => {
+    for (let i = 1; i <= 3; i++) box.add(`m${i}`);
+    let late = 0;
+    box.searchAllOverride = () => {
+      // the first answer already holds a UID the SELECT did not know about
+      if (!late) late = box.add('arrived mid-sync');
+      return [...box.msgs.keys()].sort((a, b) => a - b);
+    };
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res).toMatchObject({ complete: true, inserted: 4 });
+    expect((await rows()).map((r) => r.uid)).toEqual([1, 2, 3, late]);
+  });
+
   it('writes a UID off after three refused syncs, and only then checkpoints', async () => {
     for (let i = 1; i <= 5; i++) box.add(`m${i}`, [], i === 3 ? { refuse: true, headerless: true } : {});
     for (let run = 1; run <= 3; run++) {

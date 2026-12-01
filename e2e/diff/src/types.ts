@@ -17,8 +17,11 @@ export type Entry = {
   frames?: Frame[];
 };
 
-/** Where a difference comes from: the HAR journey, the contract differential, or WebSocket frames. */
-export type Source = 'har' | 'contract' | 'ws';
+/**
+ * Where a difference comes from: the HAR journey, the contract differential, WebSocket frames, or
+ * the render differential (`pnpm diff:render`).
+ */
+export type Source = 'har' | 'contract' | 'ws' | 'render';
 
 export type Kind =
   /** The two backends answered with different statuses (bodies are then not compared). */
@@ -39,7 +42,13 @@ export type Kind =
   /** Same type, different value, after volatile values became placeholders. */
   | 'value'
   /** Arrays of different lengths (the common elements are still compared). */
-  | 'length';
+  | 'length'
+  /** An element of an array paired by id (Message-ID) that only the old backend has. */
+  | 'missing-item'
+  /** An element of an array paired by id that only the new backend has. */
+  | 'extra-item'
+  /** Common elements of an array paired by id come in another order and their sort keys differ. */
+  | 'order';
 
 /** `undefined` (absent) is kept apart from `null`; reports print it as `(absent)`. */
 export type Value = Json | undefined;

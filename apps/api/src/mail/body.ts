@@ -193,7 +193,13 @@ export function needsRepair(row: BodyRow): boolean {
   );
 }
 
-export const hasStoredBody = (row: BodyRow) => row.body_html !== null || row.body_text !== null;
+/**
+ * A body was fetched and stored: HTML, text, or only attachments (an S/MIME or PGP encrypted message
+ * has no text part). The sync never writes `attachments`, so a non-empty list means a stored body,
+ * as the engine's body service counts it.
+ */
+export const hasStoredBody = (row: BodyRow) =>
+  row.body_html !== null || row.body_text !== null || attachmentsOf(row.attachments).length > 0;
 
 const CID_REF = /(["'(]\s*)cid:([^"'()\s>]+)/gi;
 
@@ -266,6 +272,33 @@ export async function inlineCids(
 }
 
 /**
+ * The body stored while the engine fetched, if any: the real engine stores what it fetches, with a
+ * fuller attachment list (encoding, disposition) than MailEngine hands back. Serving it, rather than
+ * storing over it, makes the first open show what every later one will (render differential, #25).
+ */
+async function storedSince(
+  db: Database,
+  row: BodyRow,
+): Promise<Pick<BodyRow, 'body_html' | 'body_text' | 'attachments'> | null> {
+  const now = await db
+    .selectFrom('messages')
+    .select(['body_html', 'body_text', 'attachments', 'uid', 'folder'])
+    .where('id', '=', row.id)
+    .executeTakeFirst()
+    .catch(() => undefined);
+  if (!now || String(now.uid) !== String(row.uid) || now.folder !== row.folder) return null;
+  const list = attachmentsOf(now.attachments);
+  if (now.body_html === null && now.body_text === null && list.length === 0) return null;
+  const changed =
+    now.body_html !== row.body_html ||
+    now.body_text !== row.body_text ||
+    JSON.stringify(list) !== JSON.stringify(attachmentsOf(row.attachments));
+  return changed
+    ? { body_html: now.body_html, body_text: now.body_text, attachments: now.attachments }
+    : null;
+}
+
+/**
  * Fetches the body from the engine, embeds its inline images, sanitizes and stores it (only over the
  * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors.
  */
@@ -304,6 +337,8 @@ export async function fetchBodyInto(
     }
     return { ...row, body_html: null, body_text: null, attachments: [] };
   }
+  const stored = await storedSince(db, row);
+  if (stored) return { ...row, ...stored };
   const snippet = (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
   await storeBody(db, row.id, { html, text, attachments, snippet, cidsComplete: complete }, { over }).catch(
     () => false,

@@ -1,0 +1,19 @@
+{
+  "name": "@plimail/e2e-har",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "record": "playwright test && node src/normalize-cli.ts",
+    "normalize": "node src/normalize-cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^22.20.7",
+    "otplib": "13.6.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

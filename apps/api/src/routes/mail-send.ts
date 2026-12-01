@@ -19,7 +19,6 @@ import {
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
-import { EngineUnavailable } from '../send/engineMailbox.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
 import * as scheduled from '../send/scheduled.ts';
 import {
@@ -267,7 +266,7 @@ export function registerMailSendRoutes(api: Api): void {
     try {
       raw = await svc.mailbox.fetchHeaderBlock(refOf(row));
     } catch (err) {
-      if (!(err instanceof EngineUnavailable)) log.warn({ err }, 'read receipt: message not read');
+      log.warn({ err }, 'read receipt: message not read');
       return { error: [502, 'Could not read this message from the mail server.'] };
     }
     const h = headerMap(raw);

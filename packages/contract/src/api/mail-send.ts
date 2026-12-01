@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineRoutes, ErrorBody } from '../route.ts';
+import { BinaryBody } from './mail-read.ts';
 
 // Compose and send: immediate and held sends, reactions, read receipts, drafts, scheduled send and
 // signature images. Behaviour in specs/api/mail-send.md.
@@ -17,8 +18,6 @@ export const SendErrorBody = ErrorBody.extend({
   reason: z.string().optional(),
 });
 
-/** Bytes, not JSON (an attachment or an image). */
-export const BinaryBody = z.unknown();
 /** 204: no body at all. */
 export const NoContent = z.null();
 

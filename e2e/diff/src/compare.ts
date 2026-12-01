@@ -132,7 +132,10 @@ export function compareEntries(
   return { pairs, identicalPairs, differences, counts };
 }
 
-/** Rewrites aliases (`[/\bu5\b/g, 'u3']`) in every string of an entry: values that differ on purpose. */
+/**
+ * Rewrites aliases (`[/\bu5\b/g, 'u3']`) in every string of an entry, and in the numbers that become another
+ * number (`1143=21143` rewrites a port answered as `1143`): values that differ on purpose.
+ */
 export function applyAliases(entry: Entry, aliases: readonly [RegExp | string, string][]): Entry {
   if (aliases.length === 0) return entry;
   const f = (s: string) =>
@@ -140,14 +143,14 @@ export function applyAliases(entry: Entry, aliases: readonly [RegExp | string, s
       (acc, [from, to]) => (typeof from === 'string' ? acc.split(from).join(to) : acc.replace(from, to)),
       s,
     );
-  const j = (v: Json | undefined): Json | undefined => (v === undefined ? v : mapStrings(v, f));
+  const j = (v: Json | undefined): Json | undefined => (v === undefined ? v : mapStrings(v, f, f));
   return {
     ...entry,
     url: f(entry.url),
     ...(entry.requestBody !== undefined ? { requestBody: j(entry.requestBody) as Json } : {}),
     ...(entry.responseBody !== undefined ? { responseBody: j(entry.responseBody) as Json } : {}),
     ...(entry.frames
-      ? { frames: entry.frames.map((fr) => ({ dir: fr.dir, data: mapStrings(fr.data, f) })) }
+      ? { frames: entry.frames.map((fr) => ({ dir: fr.dir, data: mapStrings(fr.data, f, f) })) }
       : {}),
   };
 }

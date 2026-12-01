@@ -26,9 +26,10 @@ export const RESET_FOLDERS = ['INBOX', 'Archive', 'Sent', 'Drafts', 'Trash', 'Ju
 /** Empty the journey's folders (unless `LAB_RESET=0`), then put its four messages in the lab INBOX. */
 export async function seedMailbox(): Promise<void> {
   // The backends date a message by its INTERNALDATE, and replace one in the future by the time they see
-  // it: one past date per message (4 to 1 days ago, in SEED order), or the four tie and the list order
-  // changes from run to run.
-  const dates = SEED.map((_, i) => new Date(Date.now() - (SEED.length - i) * 86_400_000));
+  // it: one fixed past date per message (in SEED order), or the four tie and the list order changes from
+  // run to run. Fixed, not relative to now: the reply quotes the date and time of the message, so a moving
+  // date makes two recordings differ.
+  const dates = SEED.map((_, i) => new Date(Date.UTC(2026, 0, 1 + i, 10, 0, 0)));
   await appendMessages({
     ...config.imapSeed,
     empty: config.resetMailbox ? RESET_FOLDERS : [],

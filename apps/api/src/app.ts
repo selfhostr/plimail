@@ -34,20 +34,20 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   });
   app.use('*', corsMiddleware(config.corsOrigin));
   app.use('*', securityHeaders(config.trustProxy));
-  app.use(
-    '/api/*',
-    sessionMiddleware({
-      store: deps.sessions,
-      secret: config.sessionSecret,
-      isSecure: (c) => requestIsSecure(c, config.trustProxy),
-      now: opts.now,
-    }),
-  );
+  // `/oauth/*` is outside `/api` but is a session route like the rest (oauth.result, the provider sign-ins).
+  const sessionMw = sessionMiddleware({
+    store: deps.sessions,
+    secret: config.sessionSecret,
+    isSecure: (c) => requestIsSecure(c, config.trustProxy),
+    now: opts.now,
+  });
+  app.use('/api/*', sessionMw);
+  app.use('/oauth/*', sessionMw);
   app.use('/api/*', bodyLimits());
   app.use('/api/*', csrfGuard);
+  app.use('/oauth/*', csrfGuard);
   app.use('/api/*', screenLockGate);
-
-  app.get('/api/health', (c) => c.json({ status: 'ok' }));
+  app.use('/oauth/*', screenLockGate);
 
   const api = createApi(app, deps, opts);
   for (const register of opts.routes ?? routeModules) register(api);

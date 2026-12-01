@@ -5,7 +5,11 @@ import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
 import { createApp } from './app.ts';
 import { apiConfigFromEnv } from './config.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
+import { NoPasswordVerifier, PgPgpDirectory } from './pgpDirectory.ts';
 import { MemorySessionStore } from './session.ts';
+import { sanitizeSignatureHtml } from './signatureHtml.ts';
+import { PgSignatureStore } from './signatureStore.ts';
+import { systemInfoFromEnv } from './systemInfo.ts';
 import { PgUserDirectory } from './users.ts';
 import { WsHub } from './ws/hub.ts';
 
@@ -39,6 +43,21 @@ const app = createApp({
   bus,
   hub,
   engine: new FakeMailEngine(),
+  signatures: new PgSignatureStore(db, sanitizeSignatureHtml),
+  pgp: new PgPgpDirectory(db),
+  // Until the auth domain (#15) provides the bcrypt check and the login limiter.
+  passwords: new NoPasswordVerifier(),
+  accounts: {
+    async listEnabledIds() {
+      const rows = await db
+        .selectFrom('email_accounts')
+        .select('id')
+        .where('enabled', 'is not', false)
+        .execute();
+      return rows.map((r) => r.id);
+    },
+  },
+  system: systemInfoFromEnv(process.env),
 });
 
 const server = serve({ fetch: app.fetch, port: config.port }, () =>

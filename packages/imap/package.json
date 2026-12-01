@@ -7,7 +7,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:lab": "vitest run --config vitest.lab.config.ts"
   },
   "dependencies": {
     "@plimail/contract": "workspace:*",
@@ -17,6 +18,7 @@
     "kysely": "^0.29.9"
   },
   "devDependencies": {
+    "@plimail/lab": "workspace:*",
     "@types/node": "^22.20.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderExplained } from '../../explained.ts';
+import { explained, renderExplained } from '../../explained.ts';
 import type { Snapshot } from './collect.ts';
 import { hardCases, labCases, messageIdOf, noise, singleByte } from './corpus.ts';
 import { diffSnapshots, renderReport } from './diff.ts';
@@ -104,8 +104,11 @@ describe('render diff', () => {
     expect(paths).toContain('one body:default response.html.tags.p missing-key');
     expect(paths).toContain('two listBefore response.subject value');
     expect(paths).toContain('two listBefore response.reply_to length');
-    const report = renderReport(corpus, result, renderExplained, { legacy: 'old', new: 'new' });
-    // reply_to [] is explained; the subject and the HTML structure are not
+    const report = renderReport(corpus, result, [...renderExplained, ...explained], {
+      legacy: 'old',
+      new: 'new',
+    });
+    // reply_to [] is explained (a G2 rule, which render.ts applies too); the subject and the HTML structure are not
     expect(report.differences.find((d) => d.path === 'response.reply_to')?.explainedBy).toMatch(/Reply-To/);
     expect(report.unexplained).toBeGreaterThan(0);
     expect(report.markdown).toContain('#### two');

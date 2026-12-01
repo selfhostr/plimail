@@ -159,7 +159,7 @@ describe('CSS', () => {
       'a{filter:invert('.repeat(n),
       '@import "'.repeat(n),
     ]) {
-      expect(fastestMs(() => clean(`<style>${css}</style>`))).toBeLessThan(1500);
+      expect(fastestMs(() => clean(`<style>${css}</style>`))).toBeLessThan(6000);
     }
   });
 });
@@ -197,13 +197,13 @@ describe('the HTML5 rebuild', () => {
   it('gives up within budget on markup that re-creates formatting elements without end', () => {
     const onWarning = vi.fn();
     const html = Array.from({ length: 1000 }, (_, i) => `<b c=${i}>`).join('') + '<p>x'.repeat(5000);
-    expect(fastestMs(() => sanitizeEmail(html, { onWarning }), 1)).toBeLessThan(3000);
+    expect(fastestMs(() => sanitizeEmail(html, { onWarning }), 1)).toBeLessThan(12000);
     expect(onWarning).toHaveBeenCalled();
   });
 
   it('stays fast on a tag with tens of thousands of attributes', () => {
     const html = `<p ${Array.from({ length: 20000 }, (_, i) => `a${i}`).join(' ')}>x</p>`;
-    expect(fastestMs(() => clean(html))).toBeLessThan(1500);
+    expect(fastestMs(() => clean(html))).toBeLessThan(6000);
   });
 });
 

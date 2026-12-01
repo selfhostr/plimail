@@ -1,17 +1,10 @@
 // Test wiring shared by every domain's route tests: an app on in-memory stores and the fake engine.
-<<<<<<< HEAD
-import { createLogger, type DB, EventBus } from '@plimail/core';
-=======
 import { createLogger, type Database, type DB, EventBus } from '@plimail/core';
->>>>>>> origin/main
 import type { Hono } from 'hono';
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { type AccountsDeps, createAccountsDeps } from './accounts/deps.ts';
 import { MemoryAccountStore } from './accounts/memoryStore.ts';
 import { type CreateAppOptions, createApp } from './app.ts';
-<<<<<<< HEAD
-import { type FakeCalendarServices, fakeCalendarServices } from './calendar/fakes.ts';
-=======
 import { isPublicHost } from './auth/hosts.ts';
 import {
   type AuthServices,
@@ -19,7 +12,7 @@ import {
   RecordingMailConnections,
   RecordingMailer,
 } from './auth/services.ts';
->>>>>>> origin/main
+import { type FakeCalendarServices, fakeCalendarServices } from './calendar/fakes.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
@@ -106,7 +99,6 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     bus: new EventBus(),
     hub,
     engine: new FakeMailEngine(),
-    db: emptyDb(),
     calendar: fakeCalendarServices(),
     mailAccounts: testAccountsDeps(),
     signatures: new MemorySignatureStore(sanitizeSignatureHtml),

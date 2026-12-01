@@ -255,6 +255,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.6.1
+        version: 0.6.1
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
@@ -270,6 +273,9 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
+      kysely-pglite-dialect:
+        specifier: ^1.4.0
+        version: 1.4.0(@electric-sql/pglite@0.6.1)(kysely@0.29.9)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -588,6 +594,9 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [win32]
+
+  '@electric-sql/pglite@0.6.1':
+    resolution: {integrity: sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==}
 
   '@hexagon/base64@1.1.28':
     resolution: {integrity: sha512-lhqDEAvWixy3bZ+UOYbPwUbBkwBq5C1LAJ/xPC8Oi+lL54oyakv/npbA0aU2hgCsx/1NUd4IBvV03+aUBWxerw==}
@@ -1349,6 +1358,12 @@ packages:
       tedious:
         optional: true
 
+  kysely-pglite-dialect@1.4.0:
+    resolution: {integrity: sha512-nCCR5QFZDdIHxVOJAv2DllXn+2Ll+TStq7lwcjow+jkFPYNDe0RIz+8FTmb3Nwbj0trr8kOMFqI2BZ91zH/P+w==}
+    peerDependencies:
+      '@electric-sql/pglite': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0
+      kysely: '>=0.23.0'
+
   kysely@0.29.9:
     resolution: {integrity: sha512-K48ErswC3MlIcBqR0pYIIEl+n9rIgwxgzaM1FxKHMXn7egxr1NHj7bCeF98mXl9A3/QoL5I7mo5S/mLXgeDgGA==}
     engines: {node: '>=22.0.0'}
@@ -2011,6 +2026,8 @@ snapshots:
   '@biomejs/cli-win32-x64@2.6.9':
     optional: true
 
+  '@electric-sql/pglite@0.6.1': {}
+
   '@hexagon/base64@1.1.28': {}
 
   '@hono/node-server@2.1.11(hono@4.13.23)':
@@ -2633,6 +2650,11 @@ snapshots:
       pg: 8.23.1
     transitivePeerDependencies:
       - typescript
+
+  kysely-pglite-dialect@1.4.0(@electric-sql/pglite@0.6.1)(kysely@0.29.9):
+    dependencies:
+      '@electric-sql/pglite': 0.6.1
+      kysely: 0.29.9
 
   kysely@0.29.9: {}
 

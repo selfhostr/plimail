@@ -5,15 +5,12 @@ import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createApp } from './app.ts';
-<<<<<<< HEAD
-import { calendarRuntime } from './calendar/runtime.ts';
-import { createCalendarServices } from './calendar/wire.ts';
-=======
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
->>>>>>> origin/main
+import { calendarRuntime } from './calendar/runtime.ts';
+import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv } from './config.ts';
 import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
@@ -64,10 +61,8 @@ const mailAccounts = createAccountsDeps({
   encryptionKey: config.encryptionKey,
   allowAnyPort: process.env.ALLOW_PRIVATE_IMAP_HOSTS === 'true',
 });
-const engine = new FakeMailEngine();
 const deps: AppDeps = {
   config: api,
-  db,
   calendar: createCalendarServices({ accounts: mailAccounts, engine, log }),
   log,
   auth,
@@ -76,15 +71,7 @@ const deps: AppDeps = {
   bus,
   hub,
   engine,
-<<<<<<< HEAD
   mailAccounts,
-=======
-  mailAccounts: createAccountsDeps({
-    store: new PgAccountStore(db),
-    encryptionKey: config.encryptionKey,
-    allowAnyPort: process.env.ALLOW_PRIVATE_IMAP_HOSTS === 'true',
-  }),
->>>>>>> origin/main
   signatures: new PgSignatureStore(db, sanitizeSignatureHtml),
   pgp: new PgPgpDirectory(db),
   passwords: new AuthPasswordVerifier(db, auth.limiter, log),
@@ -99,14 +86,10 @@ const deps: AppDeps = {
     },
   },
   system: systemInfoFromEnv(process.env),
-<<<<<<< HEAD
+  db,
 };
 const app = createApp(deps);
 calendarRuntime(deps).sync.start();
-=======
-  db,
-});
->>>>>>> origin/main
 
 const housekeeping = [
   setInterval(() => auth.prune(), 5 * 60 * 1000),

@@ -18,10 +18,7 @@
     "@plimail/imap": "workspace:*",
     "@plimail/mime": "workspace:*",
     "@plimail/smtp": "workspace:*",
-<<<<<<< HEAD
-=======
     "@simplewebauthn/server": "^14.1.0",
->>>>>>> origin/main
     "bcryptjs": "^3.0.3",
     "fast-xml-parser": "^5.12.1",
     "hono": "^4.13.23",
@@ -39,11 +36,8 @@
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.2",
-<<<<<<< HEAD
     "kysely-pglite-dialect": "^1.4.0",
-=======
     "pg": "^8.23.1",
->>>>>>> origin/main
     "tsdown": "^0.23.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

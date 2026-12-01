@@ -3,6 +3,7 @@ import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WsEvent } from '../../events/index.ts';
 import { parseUidSet, rangesHas } from '../uidSet.ts';
+import type { NewMessagesEvent } from './calendarParts.ts';
 import { syncFolder } from './folderSync.ts';
 import { recordCheckpoint } from './store.ts';
 import type { FolderSyncOptions, SyncDeps } from './types.ts';
@@ -18,7 +19,14 @@ const silent = {
   child: () => silent,
 } as never;
 
-type Msg = { flags: string[]; subject: string; refuse?: boolean; headerless?: boolean; from?: string };
+type Msg = {
+  flags: string[];
+  subject: string;
+  refuse?: boolean;
+  headerless?: boolean;
+  from?: string;
+  structure?: object;
+};
 
 /** Just enough of imapflow for the executor, over an in-memory mailbox without CONDSTORE. */
 class FakeImap {
@@ -97,6 +105,7 @@ class FakeImap {
                 )
               : undefined,
             envelope: query.envelope ? { subject: m.subject, messageId: `<${uid}@t>` } : undefined,
+            bodyStructure: m.structure,
           });
         }
         return out;
@@ -320,6 +329,135 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(events).toContainEqual({ type: 'drafts_changed', accountId });
     // Outside INBOX nothing alerts.
     expect(events.find((e) => e.type === 'new_messages')).toMatchObject({ alertCount: 0 });
+  });
+
+  it('runs the inbox rules on the rows of an incremental INBOX sync before announcing them', async () => {
+    const calls: string[][] = [];
+    // Plays the rules: moves "filed" and "notified" to Archive (server and row), silences "muted".
+    const screenNewMail: FolderSyncOptions['screenNewMail'] = async (ids) => {
+      calls.push(ids);
+      const got = await db
+        .selectFrom('messages')
+        .select(['id', 'subject', 'uid'])
+        .where('id', 'in', ids)
+        .execute();
+      const ids_ = (...subjects: string[]) =>
+        got.filter((r) => subjects.includes(r.subject ?? '')).map((r) => r.id);
+      for (const r of got.filter((r) => r.subject === 'filed' || r.subject === 'notified')) {
+        box.msgs.delete(Number(r.uid));
+      }
+      const filed = ids_('filed', 'notified');
+      if (filed.length > 0) {
+        await pool.query(`UPDATE messages SET folder = 'Archive', uid = 70 + uid WHERE id = ANY($1)`, [
+          filed,
+        ]);
+      }
+      return {
+        remaining: ids.filter((i) => !filed.includes(i)),
+        muted: ids_('muted'),
+        notify: ids_('notified').map((id) => ({ id, folder: 'Archive' })),
+      };
+    };
+    box.add('old');
+    const first = await syncFolder(deps, accountId, 'INBOX', opts({ screenNewMail }));
+    expect(first.insertedIds).toEqual([]);
+    expect(calls).toEqual([]);
+
+    events.length = 0;
+    for (const s of ['filed', 'muted', 'kept', 'notified']) box.add(s);
+    box.add('read', ['\\Seen']);
+    const next = await syncFolder(deps, accountId, 'INBOX', opts({ screenNewMail }));
+    expect(next.insertedIds).toHaveLength(5);
+    expect(calls).toEqual([next.insertedIds]);
+    const news = events.filter((e) => e.type === 'new_messages');
+    expect(news).toHaveLength(1);
+    const [e] = news;
+    if (e?.type !== 'new_messages') throw new Error('no new_messages');
+    expect(e.messages.map((m) => [m.subject, m.isRead])).toEqual([
+      ['muted', true],
+      ['kept', false],
+    ]);
+    expect(e.alertMessages.map((m) => [m.subject, m.folder, m.uid])).toEqual([
+      ['kept', 'INBOX', 4],
+      ['notified', 'Archive', 75],
+    ]);
+    expect(e).toMatchObject({ count: 2, alertCount: 2 });
+    // The list reloads after the rules moved mail, behind the announcement.
+    expect(events.findIndex((x) => x.type === 'sync_complete')).toBeGreaterThan(events.indexOf(e));
+
+    // Mail the rules all filed away: no announcement, the list still reloads.
+    events.length = 0;
+    box.add('filed');
+    await syncFolder(deps, accountId, 'INBOX', opts({ screenNewMail }));
+    expect(events.some((x) => x.type === 'new_messages')).toBe(false);
+    expect(events).toContainEqual({ type: 'sync_complete', accountId });
+
+    // Other folders are not screened.
+    await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Lists', 'Lists')`, [
+      accountId,
+    ]);
+    await syncFolder(deps, accountId, 'Lists', opts({ screenNewMail }));
+    box.add('list mail');
+    await syncFolder(deps, accountId, 'Lists', opts({ screenNewMail }));
+    expect(calls).toHaveLength(2);
+  });
+
+  it('announces new mail unfiltered when the inbox rules fail', async () => {
+    box.add('old');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    events.length = 0;
+    box.add('fresh');
+    const failing: FolderSyncOptions['screenNewMail'] = async () => {
+      throw new Error('rules down');
+    };
+    await syncFolder(deps, accountId, 'INBOX', opts({ screenNewMail: failing }));
+    expect(events.find((e) => e.type === 'new_messages')).toMatchObject({ count: 1, alertCount: 1 });
+  });
+
+  it('hands new invitations to the hook per written batch, backfill included, without waiting for it', async () => {
+    const invite = {
+      type: 'multipart/alternative',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 5 },
+        { part: '2', type: 'text/calendar', parameters: { method: 'REQUEST', charset: 'utf-8' }, size: 640 },
+      ],
+    };
+    const seen: NewMessagesEvent[] = [];
+    deps.onNewMessages = (e) => {
+      seen.push(e);
+      return new Promise(() => {}); // never settles: the sync must not wait for it
+    };
+    box.add('plain');
+    const old = box.add('old invite', [], { structure: invite });
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    await new Promise((r) => setImmediate(r));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.messages.map((m) => [m.ref.uid, m.calendarParts])).toEqual([
+      [old, [{ partId: '2', method: 'REQUEST', charset: 'utf-8', size: 640 }]],
+    ]);
+    expect(seen[0]?.messages[0]?.ref).toMatchObject({ accountId, folder: 'INBOX', uidValidity: 100 });
+
+    // A hook that throws is logged; the sync goes on.
+    deps.onNewMessages = (e) => {
+      seen.push(e);
+      throw new Error('hook down');
+    };
+    const fresh = box.add('new invite', [], { structure: { type: 'application/ics', size: 300 } });
+    box.add('another plain');
+    const next = await syncFolder(deps, accountId, 'INBOX', opts());
+    await new Promise((r) => setImmediate(r));
+    expect(next).toMatchObject({ complete: true, inserted: 2 });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.messages.map((m) => m.ref.uid)).toEqual([fresh]);
+    const rowId = (
+      await db
+        .selectFrom('messages')
+        .select('id')
+        .where('account_id', '=', accountId)
+        .where('uid', '=', String(fresh))
+        .executeTakeFirstOrThrow()
+    ).id;
+    expect(seen[1]?.messages[0]?.rowId).toBe(rowId);
   });
 
   it('remembers who wrote new unread INBOX mail, not the senders of the first sync', async () => {

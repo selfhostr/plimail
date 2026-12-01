@@ -4,7 +4,13 @@ import { setFlags } from '../actions/flags.ts';
 import { type MoveTarget, moveMessages } from '../actions/move.ts';
 import type { ActionLogger, WithClient } from '../actions/types.ts';
 import type { FolderRoles } from '../sync/exec/roles.ts';
-import { type Destination, type MessagePlan, planMessage } from './evaluate.ts';
+import {
+  type Destination,
+  type InboxRule,
+  isUnsafePattern,
+  type MessagePlan,
+  planMessage,
+} from './evaluate.ts';
 import { type CandidateRow, createRulesStore, type RulesStore } from './store.ts';
 
 export type RuleForwardRequest = {
@@ -48,6 +54,15 @@ export type RulesOutcome = {
   plans: Map<string, MessagePlan>;
 };
 
+/** A regex condition whose pattern must not run (a blank one never matches, so it is harmless). */
+function hasUnsafePattern(rule: InboxRule): boolean {
+  return rule.conditions.some((c) => {
+    if (c === null || typeof c !== 'object') return false;
+    const { operator, value } = c as { operator?: unknown; value?: unknown };
+    return operator === 'regex' && typeof value === 'string' && value.trim() !== '' && isUnsafePattern(value);
+  });
+}
+
 // Rows being handled by a run in this process: a second run for the same rows leaves them alone.
 const inFlight = new Set<string>();
 
@@ -87,7 +102,13 @@ async function run(
   const store = createRulesStore(deps.db);
   const userId = await store.ownerOf(accountId);
   if (!userId) return;
-  const [rules, blocked] = await Promise.all([store.rules(userId, accountId), store.blockList(userId)]);
+  const [loaded, blocked] = await Promise.all([store.rules(userId, accountId), store.blockList(userId)]);
+  // A pattern is checked when it is saved, but the stored one is what runs: check it again.
+  const rules = loaded.filter((rule) => {
+    if (!hasUnsafePattern(rule)) return true;
+    deps.log.warn({ accountId, ruleId: rule.id }, 'inbox rules: rule skipped, its regex is unsafe');
+    return false;
+  });
   if (rules.length === 0 && blocked.size === 0) return;
 
   const withBody = rules.some((r) =>

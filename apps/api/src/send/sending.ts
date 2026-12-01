@@ -25,11 +25,14 @@ import {
   type SendBookkeeping,
   SendError,
   type SendInput,
+  SMTP_DISABLED_CODE,
+  SMTP_DISABLED_TEXT,
   type SmtpSend,
   sendWithRetry,
   sentRowMeta,
   serverAutoSavesSent,
   singleUid,
+  smtpDisabled,
   uploadedBytes,
 } from '@plimail/smtp';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
@@ -284,6 +287,8 @@ export function smtpConnector(
   log: Logger,
 ): SmtpConnector {
   return async (account) => {
+    // First: with sending off (SMTP_DISABLED), no host is looked up and no credential decrypted.
+    if (smtpDisabled()) throw new SendError(503, SMTP_DISABLED_TEXT, SMTP_DISABLED_CODE);
     const policy = await store.connectionPolicy();
     const host = account.smtp_host?.trim();
     if (!host) throw new SendError(400, 'This account has no SMTP server configured');

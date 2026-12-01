@@ -227,6 +227,42 @@ Source: `frontend/src/utils/secureSend.js` l. 93-128.
 
 Source: `draftCopies.js` l. 39-50; `routes/scheduled.js` l. 87-94; `routes/draft.js` l. 480.
 
+### Sending switched off (`SMTP_DISABLED`)
+
+New in this backend (the old one has no such switch); asked for the shadow run (#23, `deploy/shadow/`),
+which serves real accounts read-only: no message may leave. `SMTP_DISABLED` set to anything but empty,
+`0` or `false` switches every outgoing path off. It is read at each use, and fails closed.
+
+- **One point of control**: `packages/smtp/src/guard.ts` is the only code that makes a nodemailer
+  transport. A transport that would connect to a server is refused there (`SmtpDisabledError`) before
+  nodemailer is called; the in-memory renderer (raw copies for Sent and Drafts) stays allowed.
+  `sendWithRetry` checks first, before an injected transport too. A test
+  (`packages/smtp/src/guard.arch.test.ts`) fails on any other `createTransport` or runtime `nodemailer`
+  import in the repository (`lab/` aside: its own tests, run against the lab only).
+- **Answer**: the routes that send refuse before any lookup, lock or write:
+  `503 { "error": "Sending mail is turned off on this server (SMTP_DISABLED).", "code": "smtp_disabled" }`.
+  `503` because the server, not the request, is the problem; `409` already means a lost hold or a state
+  change on the scheduled routes. Refused here: `mailSend.send`, `mailSend.sendReaction`,
+  `mailSend.sendHeldNow`, `mailSend.answerReadReceipt` with `action: "send"` (`ignore` still works),
+  `mailSend.createScheduled`, `mailSend.sendScheduledNow`, `mailSend.resumeScheduled`,
+  `mailSend.sendScheduledAnyway`; and elsewhere `calendar.replyInvitation` for an invitation known
+  only from mail, `auth.forgotPassword` (before the address is looked up: it says nothing about
+  accounts), `auth.sendEmailOtp`, `admin.testSystemEmail`. Drafts, edits of scheduled messages,
+  cancel and the other routes work as usual.
+- **Where sending is a side effect** the write stands and the failure is reported as for any
+  failed send: a calendar write mailing iTIP (REQUEST, CANCEL, REPLY) answers `inviteError` with
+  `inviteErrorCode: "smtp_disabled"`; `admin.createInvite` creates the invite and answers
+  `emailSent: false` with `emailError` set; a sign-in that would mail a code falls back to enrollment
+  as when the system email fails.
+- **Anything that still reaches the transport** (a held send whose window ends, a route added later):
+  the SMTP account connector answers `503` with the same body, and a delivery error carries
+  `code: "smtp_disabled"` (`503` on send and reaction, `failed` with that code in a held send status).
+- **Scheduled sender**: holds still. It claims nothing and recovers nothing (recovery can end in
+  `uncertain`), so no row is sent, failed, paused or marked uncertain because of the switch; rows due
+  meanwhile wait in `scheduled` and go when the switch is off again (the usual 6 h `overdue` rule then
+  applies). A claim that meets the switch anyway is put back as it was (`scheduled`, same due time,
+  attempt not counted). Lapsed edit holds are still released and old rows still purged.
+
 ---
 
 ## mailSend.send
@@ -258,6 +294,7 @@ answers this same body with **200** and the current `remainingMs`.
 - `500 { error, code? }` SMTP failure, with the user-facing wording of the SMTP transport section;
   `code: "smtp_auth_disabled"` for Microsoft's SMTP AUTH refusal. Also any unexpected error.
 - `502` a forwarded part or message that could not be fetched.
+- `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off"), checked first.
 
 **Side effects**: SMTP delivery; draft deletion; contact learning; Sent APPEND or sync; local Sent
 row; `drafts_changed` when a draft was deleted.
@@ -298,6 +335,7 @@ subject `Re: ...`, `In-Reply-To` and `References` of its thread, no signature. T
   `no_message_id`, `is_reaction`, `mailing_list`, `too_many_recipients`, `not_a_recipient`.
 - `409 { error: "Already reacted with this emoji", code: "already_reacted" }`, also when the same
   reaction is in flight (60 s lock).
+- `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off"), checked first.
 - `422 { error: "Too many reactions", code: "too_many_reactions" }` (20 distinct emojis per message).
 - `422 { error: "Nobody to send the reaction to", code: "no_recipients" }`.
 - `500` SMTP failure as for send; `403`/`502` transport errors as for send. The 60 s lock lives in
@@ -338,7 +376,7 @@ Source: `backend/src/routes/send.js` l. 228-232; `sendHold.js` l. 79-92.
 **200**: `{ "started": true, "status": "sending" }`, or `{ "started": false, ...status }` when it was
 not pending any more (an Undo that won the race answers `status: "cancelled"`).
 
-**Errors**: `400 Invalid id`.
+**Errors**: `400 Invalid id`; `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off").
 
 Source: `backend/src/routes/send.js` l. 234-238; `sendHold.js` l. 94-104.
 
@@ -398,6 +436,7 @@ the account address with the account's SMTP transport. If that send fails, `$MDN
   without `confirm: true` on a `confirm` request.
 - `502 Could not record the answer on the mail server, so nothing was sent.`; transport errors with
   their status; `500 Could not send the read receipt.`; plus the lookup errors of `getReadReceipt`.
+- `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off") for `action: "send"`, before the lock and the `$MDNSent` flag.
 
 Source: `backend/src/routes/readReceipts.js` l. 81-135; `backend/src/services/readReceipts.js` l. 84-160.
 
@@ -551,6 +590,8 @@ read at send time.
 
 **Side effects**: deletes `draft` (as a send does) once stored; `scheduled_changed`; wakes the sender.
 
+**Errors** besides the checks: `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off"), before any check.
+
 Source: `backend/src/routes/scheduled.js` l. 96-222, 299-354; `backend/src/services/scheduledSend.js`
 l. 39-53, 111-168.
 
@@ -688,7 +729,7 @@ the instance key and bound to id, user and version: the client cannot forge it.
 
 **Errors**: `400 editToken must be a UUID`; `404`; `409 hold_lost`; `409 { status }`;
 `409 confirm_*`; `409 { error: "This message is about to be sent.", code: "sending_now", status: "scheduled" }`
-(already due within 10 s).
+(already due within 10 s); `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off").
 
 Source: `backend/src/routes/scheduled.js` l. 429-473, 657-703.
 
@@ -710,7 +751,8 @@ Source: `backend/src/routes/scheduled.js` l. 705-738.
 
 **Body**: `{ "confirm"?: true }`. Paused for the account (`needs_reauth`, `account_disabled`): only
 once the account is enabled (`409 account_disabled`) and signed in (`409 needs_reauth`).
-**200**: `{ "status": "scheduled", "sendAt" }`. **Errors**: `404`, `409 { status }`, `409 confirm_*`.
+**200**: `{ "status": "scheduled", "sendAt" }`. **Errors**: `404`, `409 { status }`, `409 confirm_*`;
+`503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off").
 
 Source: `backend/src/routes/scheduled.js` l. 740-759.
 
@@ -719,7 +761,7 @@ Source: `backend/src/routes/scheduled.js` l. 740-759.
 `POST /api/mail/scheduled/:id/send-anyway`, session required. Sends an `uncertain` message again.
 
 **Body**: `{ "confirm": true }` (else `409 confirm_uncertain`). **200**: `{ "status": "scheduled", "sendAt" }`.
-**Errors**: `404`, `409 { status }`.
+**Errors**: `404`, `409 { status }`; `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off").
 
 Source: `backend/src/routes/scheduled.js` l. 761-773.
 
@@ -796,6 +838,7 @@ Source: `backend/src/routes/scheduled.js` l. 858-868.
   APPEND failed), `account_missing` or `account_disabled` (the account was deleted or turned off
   before the bookkeeping). Cancelled rows purged after their 10 min window.
 - Failed, paused and uncertain outcomes send a Web Push (title = subject, `url: /?scheduled=<id>`).
+- `SMTP_DISABLED`: holds still, see "Sending switched off".
 - Shutdown: stops claiming at once and waits for sends in flight (within the 25 s flush).
 
 Source: `backend/src/services/scheduledSend.js` l. 20-110, 296-992;

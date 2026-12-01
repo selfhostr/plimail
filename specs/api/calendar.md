@@ -79,7 +79,8 @@ Two paths deliver invitations, chosen per CalDAV account by probing the server o
   when where`, `{title}` placeholder, max 200 chars, no CR/LF), falling back to English. `lang` (`^[a-zA-Z-]{2,20}$`,
   default `en`) and `timezone` (default `UTC`) format the "when" line.
 - A mail failure does not fail the write: the HTTP status is still 200 and the body carries
-  `inviteError` (+ `inviteErrorCode`, e.g. `no_sender`) next to `invitesSent`.
+  `inviteError` (+ `inviteErrorCode`, e.g. `no_sender`) next to `invitesSent`. With sending switched off
+  (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)) nothing is mailed and the code is `smtp_disabled`.
 - **Reading an invitation from a mail**: see `calendar.listInvitations`. The message list does not carry the
   invitation: sync only records where a `text/calendar` or `application/ics` part is (`inviteParts.js`
   detectInviteParts, max 256 KiB per part, max 2 parts, `text/calendar` first); the object is fetched from IMAP
@@ -519,7 +520,8 @@ Behaviour:
 
 Response 200 `{ "ok": true, "invitesSent"?: number, "eventId"?: uuid, "calendarId"?: uuid,
 "noCalendar"?: true, "calendarError"?: string, "unchanged"?: true, "inviteError"?: string }`.
-Other errors: 502 `{ error }` (organizer address refused, answer could not be sent); 500 `{ "error": "Could not
+Other errors: 503 `{ error, code: "smtp_disabled" }` for source `mail` while sending is switched off
+(`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)), before anything is mailed or recorded; 502 `{ error }` (organizer address refused, answer could not be sent); 500 `{ "error": "Could not
 answer the invitation" }`; for calendar source also the write errors (`conflict`, `read_only`).
 
 Front: `afterAnswer` moves the entry into `answered` locally, so the response body is not read beyond errors.

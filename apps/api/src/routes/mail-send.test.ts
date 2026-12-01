@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { MessageRef } from '@plimail/contract';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
 
 // Every route answer is checked against the contract (createTestApp turns validateResponses on).
@@ -462,5 +462,95 @@ describe('signature images', () => {
       body: '<svg/>',
     });
     expect(res.status).toBe(415);
+  });
+});
+
+describe('SMTP_DISABLED: every send refused, the transport never called', () => {
+  const OFF = {
+    error: 'Sending mail is turned off on this server (SMTP_DISABLED).',
+    code: 'smtp_disabled',
+  };
+  const off = () => vi.stubEnv('SMTP_DISABLED', '1');
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function refused(res: Response) {
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual(OFF);
+    expect(deps.smtp.sent).toHaveLength(0);
+  }
+
+  it('send, with or without the undo hold', async () => {
+    off();
+    await refused(await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] }));
+    await refused(await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], undoSeconds: 10 }));
+    expect(deps.send.outbox.held.size).toBe(0);
+  });
+
+  it('a held send: "send now" is refused, and the end of the window sends nothing', async () => {
+    const held = await json(call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], undoSeconds: 10 }));
+    off();
+    await refused(await call('POST', `/api/mail/send/${held.pendingId}/now`));
+    await deps.send.outbox.held.flush(1000);
+    expect(deps.smtp.sent).toHaveLength(0);
+    expect(await (await call('GET', `/api/mail/send/${held.pendingId}`)).json()).toEqual({
+      status: 'failed',
+      ...OFF,
+    });
+  });
+
+  it('reaction', async () => {
+    withPlannedCalls(deps);
+    const target = deps.sendTables.addMessage(accountId, { thread_references: '<a@x>' });
+    off();
+    await refused(await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' }));
+  });
+
+  it('read receipt: send refused before $MDNSent is stored; ignore still works', async () => {
+    withPlannedCalls(deps);
+    const raw = Buffer.from(
+      'Message-ID: <rr@x>\r\nFrom: Bob <bob@example.org>\r\nReturn-Path: <bob@example.org>\r\nDisposition-Notification-To: bob@example.org\r\nSubject: Hi\r\n\r\nbody\r\n',
+    );
+    const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<rr@x>', raw });
+    const row = deps.sendTables.addMessage(accountId, { uid, message_id: '<rr@x>' });
+    off();
+    await refused(await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' }));
+    const flags = () => deps.engine.messages(accountId, 'INBOX').find((m) => m.uid === uid)?.flags;
+    expect(flags()?.has('$MDNSent')).toBe(false);
+    expect(
+      await (await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'ignore' })).json(),
+    ).toEqual({ status: 'ignored' });
+  });
+
+  it('scheduled: create, send now, resume and send anyway', async () => {
+    off();
+    const id = randomUUID();
+    await refused(
+      await call('POST', '/api/mail/scheduled', {
+        accountId,
+        to: ['a@b.c'],
+        sendAt: Date.now() + 3_600_000,
+        clientKey: randomUUID(),
+      }),
+    );
+    for (const action of ['send-now', 'resume', 'send-anyway'])
+      await refused(await call('POST', `/api/mail/scheduled/${id}/${action}`, { confirm: true }));
+  });
+
+  it('the SMTP connector refuses before any lookup, whatever route reaches it', async () => {
+    const { smtpConnector } = await import('../send/sending.ts');
+    const store = {
+      connectionPolicy: vi.fn(async () => ({
+        allowInsecureTls: false,
+        allowPrivateHosts: false,
+        allowNonstandardPorts: false,
+      })),
+    };
+    off();
+    const connect = smtpConnector(store as never, 'k'.repeat(64), {}, deps.log);
+    await expect(connect({ smtp_host: 'smtp.example.test' } as never)).rejects.toMatchObject({
+      status: 503,
+      code: 'smtp_disabled',
+    });
+    expect(store.connectionPolicy).not.toHaveBeenCalled();
   });
 });

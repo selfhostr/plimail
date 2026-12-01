@@ -1,7 +1,7 @@
-import nodemailer from 'nodemailer';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { SendError } from './errors.ts';
+import { assertSmtpEnabled, createSmtpTransport } from './guard.ts';
 
 // The SMTP transport of specs/api/mail-send.md ("SMTP transport"): credentials and TLS rules, the EHLO
 // name, address failover and the 421 retry, both only while nothing can have been delivered (before
@@ -119,10 +119,12 @@ export async function sendWithRetry(
   mail: Mail.Options,
   opts: FailoverOptions,
 ): Promise<SMTPTransport.SentMessageInfo> {
+  // Before anything else, an injected transport included: with sending off nothing is even built.
+  assertSmtpEnabled();
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? defaultSleep;
   const random = opts.random ?? Math.random;
-  const create = opts.createTransport ?? ((o) => nodemailer.createTransport(o));
+  const create = opts.createTransport ?? createSmtpTransport;
   const started = now();
   const candidates = [...new Set(opts.addresses.length ? opts.addresses : [opts.host])];
 

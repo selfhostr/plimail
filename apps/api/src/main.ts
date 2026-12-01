@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
-import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender } from '@plimail/smtp';
+import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createApp } from './app.ts';
@@ -55,9 +55,10 @@ const bus = new EventBus((err, userId, event) =>
 // Until the IMAP engine lands (#21), mail comes from the fake engine.
 log.warn('phase 1 wiring: fake mail engine');
 const engine = new FakeMailEngine();
+if (smtpDisabled()) log.warn('SMTP_DISABLED: every send is refused and no SMTP server is contacted');
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
-  new SettingsMailer(db, config.encryptionKey, log, { disabled: process.env.SMTP_DISABLED === '1' }),
+  new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
 const hub = new WsHub({

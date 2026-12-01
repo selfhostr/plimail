@@ -9,6 +9,7 @@ import {
   MailInvites,
 } from '@plimail/calendar';
 import { decrypt } from '@plimail/core';
+import { SmtpDisabledError, smtpDisabled } from '@plimail/smtp';
 import type { AppDeps } from '../env.ts';
 
 export class CalendarRuntime {
@@ -35,7 +36,13 @@ export class CalendarRuntime {
     this.invites = new CalendarInvites({
       store: kyselyInviteStore(db),
       client: this.client,
-      mailer: services.mailer,
+      // Whatever mailer was injected, nothing is mailed while sending is off (SMTP_DISABLED).
+      mailer: {
+        sendItip: (mail) => {
+          if (smtpDisabled()) return Promise.reject(new SmtpDisabledError());
+          return services.mailer.sendItip(mail);
+        },
+      },
       log,
     });
     this.mailInvites = new MailInvites({ db, reader: services.parts, log });

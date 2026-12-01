@@ -3,8 +3,13 @@
 // the SystemMailer for a recorder, or give SettingsMailer a fake transport; nothing here is ever
 // pointed at a real server from the tests.
 import { type Database, decrypt, type Logger } from '@plimail/core';
-import { accountTransportOptions } from '@plimail/smtp';
-import nodemailer from 'nodemailer';
+import {
+  accountTransportOptions,
+  createSmtpTransport,
+  SMTP_DISABLED_TEXT,
+  SmtpDisabledError,
+  smtpDisabled,
+} from '@plimail/smtp';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { isPublicHost } from './hosts.ts';
@@ -28,7 +33,7 @@ export interface SystemMailer {
 }
 
 /** `SMTP_DISABLED=1` (shadow run): the server contacts no SMTP server at all. */
-export const SMTP_DISABLED_MESSAGE = 'Sending mail is disabled on this server (SMTP_DISABLED)';
+export const SMTP_DISABLED_MESSAGE = SMTP_DISABLED_TEXT;
 
 export class SystemEmailNotConfigured extends Error {
   override name = 'SystemEmailNotConfigured';
@@ -83,9 +88,14 @@ export class SettingsMailer implements SystemMailer {
     this.db = db;
     this.encryptionKey = encryptionKey;
     this.log = log;
-    this.createTransport = opts.createTransport ?? ((o) => nodemailer.createTransport(o));
+    this.createTransport = opts.createTransport ?? createSmtpTransport;
     this.checkHost = opts.isPublicHost ?? ((host) => isPublicHost(host));
     this.disabled = opts.disabled ?? false;
+  }
+
+  /** Off by the option or by SMTP_DISABLED itself, read at each use. */
+  private refuseWhenDisabled(): void {
+    if (this.disabled || smtpDisabled()) throw new SmtpDisabledError();
   }
 
   private decrypt(value: string | null | undefined): string | null {
@@ -145,7 +155,7 @@ export class SettingsMailer implements SystemMailer {
   }
 
   async send(mail: SystemMail, opts: SendOptions = {}): Promise<void> {
-    if (this.disabled) throw new Error(SMTP_DISABLED_MESSAGE);
+    this.refuseWhenDisabled();
     let prepared: Prepared | null = null;
     try {
       prepared = await this.systemTransport();
@@ -172,7 +182,7 @@ export class SettingsMailer implements SystemMailer {
   }
 
   async verify(): Promise<void> {
-    if (this.disabled) throw new Error(SMTP_DISABLED_MESSAGE);
+    this.refuseWhenDisabled();
     const prepared = await this.systemTransport();
     const transport = this.createTransport(prepared.options);
     try {

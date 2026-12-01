@@ -1,6 +1,6 @@
 // Route tests that never need a row from the database (emptyDb answers every query with
 // nothing). The flows that need real rows are in test/auth.db.test.ts, against the lab Postgres.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { maskEmail } from './auth.ts';
 
@@ -317,5 +317,29 @@ describe('admin users', () => {
     const user = await loginCookie(deps, { userId: USER });
     const forbidden = await app.request('/api/admin/users', { headers: { Cookie: user } });
     expect(forbidden.status).toBe(403);
+  });
+});
+
+describe('SMTP_DISABLED', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const OFF = { error: 'Sending mail is turned off on this server (SMTP_DISABLED).', code: 'smtp_disabled' };
+
+  it('forgot-password answers 503 for every address, before looking it up', async () => {
+    const { app, deps } = build();
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const res = await app.request('/api/auth/forgot-password', post({ email: 'alice@example.com' }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual(OFF);
+    expect(deps.auth.mailer.sent).toEqual([]);
+  });
+
+  it('send-email-otp answers 503 to a pending sign-in', async () => {
+    const { app, deps } = build();
+    const cookie = await loginCookie(deps, { pendingUserId: USER, pendingTOTPExpiry: Date.now() + 60_000 });
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const res = await app.request('/api/auth/2fa/send-email-otp', post({}, { Cookie: cookie }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual(OFF);
+    expect(deps.auth.mailer.sent).toEqual([]);
   });
 });

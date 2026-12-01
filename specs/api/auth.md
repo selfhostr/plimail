@@ -404,6 +404,7 @@ No body.
 - Window over: `400 "Authentication timed out. Please log in again."`.
 - Send limit: `429 "Too many code requests. Please wait before requesting another."` (no `Retry-After`).
 - No recovery email: `400 "No recovery email configured"`.
+- `503 { error, code: "smtp_disabled" }` while sending is switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)), after the pending sign-in check.
 - Sending fails: `500 "Failed to send verification code. Check system email configuration."`.
 
 `200 { "ok": true, "emailHint": string }`.
@@ -701,6 +702,7 @@ Source: `backend/src/routes/auth.js:1091-1153`
 Body: `{ email: string }`.
 
 - `internal_auth_disabled = 'true'`: `403 "Password login is disabled on this server."`.
+- `503 { error, code: "smtp_disabled" }` while sending is switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)), next, before the address is read or looked up (the same answer for every address).
 - Missing or not a string: `400 "Email required"`. Not like `a@b.c`: `400 "Invalid email address"`.
 - Otherwise always `200 { "ok": true }`, whether or not a user has that recovery email, and even when
   sending fails (logged only).

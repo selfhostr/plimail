@@ -3,7 +3,7 @@ import type { DB } from '@plimail/core';
 import { lab } from '@plimail/lab';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildMessage, type HtmlTools } from '../src/compose.ts';
 import { type Delivery, sentRowMeta } from '../src/deliver.ts';
 import type { OutgoingMailbox, SendBookkeeping } from '../src/ports.ts';
@@ -71,7 +71,7 @@ beforeEach(async () => {
 
 const html: HtmlTools = { sanitizeCompose: (h) => h, toText: (h) => h };
 
-function harness(found: number | null = null) {
+function harness(found: number | null = null, extra: { sendingOff?: () => boolean } = {}) {
   const changes: string[] = [];
   const pushes: string[] = [];
   const appended: string[] = [];
@@ -127,6 +127,7 @@ function harness(found: number | null = null) {
         };
       },
     },
+    ...extra,
   });
   return { sender, changes, pushes, appended };
 }
@@ -340,5 +341,55 @@ describe('ScheduledSender', () => {
     expect(first.created).toBe(true);
     expect(again).toEqual({ id: first.id, created: false });
     expect(await userUsage(db, userId)).toMatchObject({ pending: 1, createdLastMinute: 1 });
+  });
+});
+
+describe('ScheduledSender with sending switched off (SMTP_DISABLED)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('holds still: sends nothing, recovers nothing, marks nothing, then sends once switched on', async () => {
+    const subject = uniqueSubject('off');
+    const due = await schedule(subject);
+    const dead = await schedule(uniqueSubject('off-dead'));
+    await sql`UPDATE scheduled_messages SET status = 'sending', claim_token = gen_random_uuid(), attempts = 1,
+      claimed_at = now() - interval '10 minutes', smtp_started_at = now() - interval '10 minutes' WHERE id = ${dead}`.execute(
+      db,
+    );
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const { sender, changes, pushes } = harness();
+    await sender.tick();
+    await sender.idle();
+    // Recovery would have marked the dead claim uncertain, and the due one would have gone out.
+    expect(await rowOf(due)).toMatchObject({ status: 'scheduled', attempts: 0, failure_code: null });
+    expect(await rowOf(dead)).toMatchObject({ status: 'sending', attempts: 1 });
+    expect(changes).toEqual([]);
+    expect(pushes).toEqual([]);
+    expect(await bySubject(subject)).toHaveLength(0);
+
+    vi.unstubAllEnvs();
+    // Switched on: recovery first (the dead claim, one send per account), then the due message.
+    for (let i = 0; i < 2; i++) {
+      await sender.tick();
+      await sender.idle();
+    }
+    expect((await rowOf(dead)).status).toBe('uncertain');
+    expect((await rowOf(due)).status).toBe('sent');
+    expect(await bySubject(subject)).toHaveLength(1);
+  });
+
+  it('puts back, uncounted, a claim that meets the switch at the transport', async () => {
+    const subject = uniqueSubject('off-late');
+    const id = await schedule(subject);
+    // The tick sees sending on; the transport finds it off (switched between the two).
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const { sender, changes, pushes } = harness(null, { sendingOff: () => false });
+    await sender.tick();
+    await sender.idle();
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ status: 'scheduled', attempts: 0, failure_code: null, claim_token: null });
+    expect(row.smtp_started_at).toBeNull();
+    expect(changes).toEqual(['sending', 'scheduled']);
+    expect(pushes).toEqual([]);
+    expect(await bySubject(subject)).toHaveLength(0);
   });
 });

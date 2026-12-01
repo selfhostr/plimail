@@ -35,7 +35,7 @@ import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyT
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
-import { byId, type Ctx, loose, str } from './helpers.ts';
+import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 
 const SECOND_FACTOR_MS = 5 * 60 * 1000;
 const EMAIL_CODE_MS = 10 * 60 * 1000;
@@ -352,6 +352,8 @@ export function registerAuthRoutes(api: Api): void {
     if (budget instanceof Response) return budget;
     const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: false });
     if (pending.refusal) return pending.refusal;
+    const off = sendingOff(c);
+    if (off) return off;
     const { max, windowMs } = EMAIL_CODE_SEND_LIMIT;
     if (deps.auth.limiter.consume(`otp-send:${pending.userId}`, max, windowMs).limited) {
       return c.json({ error: 'Too many code requests. Please wait before requesting another.' }, 429);
@@ -754,6 +756,9 @@ export function registerAuthRoutes(api: Api): void {
     if (await passwordLoginDisabled(deps.db)) {
       return c.json({ error: 'Password login is disabled on this server.' }, 403);
     }
+    // The same answer for every address: it says nothing about who has an account.
+    const off = sendingOff(c);
+    if (off) return off;
     const { email } = body;
     if (!email || typeof email !== 'string') return c.json({ error: 'Email required' }, 400);
     const address = email.trim().toLowerCase();

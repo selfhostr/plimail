@@ -1,7 +1,14 @@
 // InviteMailer on packages/smtp: an iTIP message goes out through the user's own mail account.
 import type { InviteMailer } from '@plimail/calendar';
 import { decrypt } from '@plimail/core';
-import { accountTransportOptions, sendWithRetry, userSmtpMessage } from '@plimail/smtp';
+import {
+  accountTransportOptions,
+  isSmtpDisabledError,
+  SmtpDisabledError,
+  sendWithRetry,
+  smtpDisabled,
+  userSmtpMessage,
+} from '@plimail/smtp';
 import type { AccountStore } from '../accounts/store.ts';
 
 type Policy = { get(): Promise<{ allowInsecureTls: boolean }> };
@@ -16,6 +23,8 @@ export function smtpInviteMailer(opts: {
 }): InviteMailer {
   return {
     async sendItip(mail) {
+      // Thrown as is: its code (smtp_disabled) reaches the answer as `inviteErrorCode`.
+      if (smtpDisabled()) throw new SmtpDisabledError();
       const account = await opts.store.find(mail.userId, mail.accountId);
       if (!account) throw new Error('The mail account is gone');
       const { allowInsecureTls } = await opts.policy.get();
@@ -51,6 +60,7 @@ export function smtpInviteMailer(opts: {
           ),
         };
       } catch (err) {
+        if (isSmtpDisabledError(err)) throw err;
         throw new Error(userSmtpMessage(err));
       }
     },

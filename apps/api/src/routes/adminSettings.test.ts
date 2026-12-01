@@ -1,7 +1,8 @@
 // Admin settings, invites and system email on a database with no rows (emptyDb): guards, refusals and
 // answers that need nothing stored. The stored flows are in test/auth.db.test.ts (lab Postgres).
 import { adminRoutes } from '@plimail/contract';
-import { describe, expect, it } from 'vitest';
+import { SmtpDisabledError } from '@plimail/smtp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { inviteEmailError, registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
@@ -221,5 +222,29 @@ describe('V1.1-empty admin routes', () => {
         code: 'unavailable',
       });
     }
+  });
+});
+
+describe('SMTP_DISABLED', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const OFF = 'Sending mail is turned off on this server (SMTP_DISABLED).';
+
+  it('the system email test opens no connection', async () => {
+    const { call, deps } = await build();
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const res = await call('POST', '/api/admin/system-email/test');
+    expect(res.status).toBe(503);
+    expect(await jsonOf(res)).toEqual({ error: OFF, code: 'smtp_disabled' });
+    expect(deps.auth.mailer.verified).toBe(0);
+  });
+
+  it('an invite is still created, and says why no mail went out', async () => {
+    const { call, deps } = await build({ appUrl: 'https://mail.example.com/' });
+    deps.auth.mailer.send = async () => {
+      throw new SmtpDisabledError();
+    };
+    const body = await jsonOf(await call('POST', '/api/admin/invites', { email: 'a@b.co' }));
+    expect(body).toMatchObject({ ok: true, emailSent: false, emailError: OFF });
+    expect(body.inviteUrl).toMatch(/register\?invite=/);
   });
 });

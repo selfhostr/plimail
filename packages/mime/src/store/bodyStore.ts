@@ -1,0 +1,160 @@
+// Body storage rules (behaviour of the old messageBodyStore.js / cidRefs.js; the old and new backend share rows):
+// - Table `messages`, columns body_html, body_text (text), attachments (jsonb array), snippet. NOT encrypted: no
+//   encryptBytes/AAD involved, plain columns. No size limit or eviction here; a body stays until replaced.
+// - body_html holds already-sanitized HTML (the caller sanitizes). When the fetch was complete (every inline image read)
+//   it ends with CIDS_SETTLED so the body is not fetched again for unresolved cid: references.
+// - NUL bytes are stripped from every string (PostgreSQL text rejects 0x00). HTML with nothing left is stored as NULL.
+// - Nothing is written when the fetch gave no html, text or attachments: a transient empty fetch must not overwrite a
+//   good cached body. The snippet is replaced only by a non-empty one.
+// - `over` (the row as read before the fetch) makes the write conditional: it lands only while the row still holds that
+//   body at that uid and folder, so a late repair cannot clobber a body stored since or a reused UID (#640).
+// - Stale = cached but worth fetching again: cid: references without the current marker (needsCidRefetch), or an image
+//   attachment and no current marker (needsImageRefetch). A body under an older marker is `settledEarlier`. Bumping the
+//   marker version invalidates every body fetched before it. Served HTML never carries the marker.
+import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
+
+export const CIDS_SETTLED = '<!--mf-cids-settled:3-->';
+const LEGACY_CIDS_SETTLED = ['<!--mf-cids-settled:2-->', '<!--mf-cids-settled-->'];
+const CID_REFERENCE = /["'(]\s*cid:/i;
+const RASTER_IMAGE_NAME = /\.(png|gif|jpe?g|jpe|jfif|webp|bmp|avif|heic|heif|tiff?)$/i;
+
+/** A fetched body, ready to store. `html` is already sanitized. */
+export interface StoredBodyInput {
+  html?: string | null;
+  text?: string | null;
+  attachments?: StoredAttachment[] | null;
+  /** Preview line; stored only when non-empty. */
+  snippet?: string | null;
+  /** The fetch read every inline image: mark the HTML as settled. */
+  cidsComplete?: boolean;
+}
+
+export interface StoredAttachment {
+  type?: string;
+  filename?: string;
+  [key: string]: unknown;
+}
+
+export interface StoredBody {
+  /** HTML as stored, marker included. */
+  html: string | null;
+  text: string | null;
+  attachments: StoredAttachment[];
+  snippet: string | null;
+}
+
+/** The row a repair read before fetching; the write lands only while the row still holds this. */
+export interface BodyGuard {
+  html: string | null;
+  text: string | null;
+  uid: number | string | bigint;
+  folder: string;
+}
+
+export const stripNul = <T>(value: T): T =>
+  typeof value === 'string' ? (value.replace(/\0/g, '') as T) : value;
+
+export const withoutCidMarker = (html: string | null): string | null =>
+  html === null
+    ? null
+    : [CIDS_SETTLED, ...LEGACY_CIDS_SETTLED].reduce((out, m) => out.split(m).join(''), html);
+
+export const hasCidReference = (html: string | null | undefined): boolean =>
+  !!html && CID_REFERENCE.test(html);
+
+export const needsCidRefetch = (html: string | null | undefined): boolean =>
+  hasCidReference(html) && !(html as string).includes(CIDS_SETTLED);
+
+export const settledEarlier = (html: string | null | undefined): boolean =>
+  !!html && LEGACY_CIDS_SETTLED.some((m) => html.includes(m));
+
+export const needsImageRefetch = (
+  html: string | null | undefined,
+  attachments: StoredAttachment[],
+): boolean =>
+  !!html &&
+  !html.includes(CIDS_SETTLED) &&
+  attachments.some(
+    (a) =>
+      /^image\//i.test(String(a?.type ?? '')) || RASTER_IMAGE_NAME.test(String(a?.filename ?? '').trim()),
+  );
+
+/** Marks `html` settled when the fetch was complete. */
+export function settleCids(html: string | null, complete: boolean | undefined): string | null {
+  if (!complete || !html || html.includes(CIDS_SETTLED)) return html;
+  return `${withoutCidMarker(html)}${CIDS_SETTLED}`;
+}
+
+function parseAttachments(value: unknown): StoredAttachment[] {
+  const parsed = typeof value === 'string' ? JSON.parse(value || '[]') : value;
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+export async function getStoredBody(db: Database, messageId: string): Promise<StoredBody | null> {
+  const row = await db
+    .selectFrom('messages')
+    .select(['body_html', 'body_text', 'attachments', 'snippet'])
+    .where('id', '=', messageId)
+    .executeTakeFirst();
+  if (!row) return null;
+  return {
+    html: row.body_html,
+    text: row.body_text,
+    attachments: parseAttachments(row.attachments),
+    snippet: row.snippet,
+  };
+}
+
+/** Stores a fetched body. Returns whether a row was written. */
+export async function storeBody(
+  db: Database,
+  messageId: string,
+  body: StoredBodyInput,
+  opts: { over?: BodyGuard } = {},
+): Promise<boolean> {
+  const cleaned = body.html ? stripNul(body.html) : null;
+  const html = cleaned?.trim() ? settleCids(cleaned, body.cidsComplete) : null;
+  const text = stripNul(body.text ?? null);
+  const attachments = body.attachments ?? [];
+  const snippet = stripNul(body.snippet ?? '');
+  if (!html && !body.text && attachments.length === 0) return false;
+
+  let query = db
+    .updateTable('messages')
+    .set({
+      body_html: html,
+      body_text: text,
+      attachments: JSON.stringify(attachments),
+      snippet: sql<string | null>`CASE WHEN ${snippet} != '' THEN ${snippet} ELSE snippet END`,
+    })
+    .where('id', '=', messageId);
+  if (opts.over) {
+    const o = opts.over;
+    query = query
+      .where(sql<boolean>`body_html IS NOT DISTINCT FROM ${o.html}`)
+      .where(sql<boolean>`body_text IS NOT DISTINCT FROM ${o.text}`)
+      .where('uid', '=', String(o.uid))
+      .where('folder', '=', o.folder);
+  }
+  const result = await query.executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
+}
+
+/** Marks an existing HTML body settled (a repair fetch that returned no HTML). Same guard rule as storeBody. */
+export async function keepBodySettled(
+  db: Database,
+  messageId: string,
+  over: BodyGuard,
+): Promise<string | null> {
+  const kept = settleCids(over.html, true);
+  const result = await db
+    .updateTable('messages')
+    .set({ body_html: kept })
+    .where('id', '=', messageId)
+    .where(sql<boolean>`body_html IS NOT DISTINCT FROM ${over.html}`)
+    .where('uid', '=', String(over.uid))
+    .where('folder', '=', over.folder)
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0 ? kept : null;
+}

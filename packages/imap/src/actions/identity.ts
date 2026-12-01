@@ -1,8 +1,8 @@
 import type { ImapFlow } from 'imapflow';
 import { type FetchedIdentity, fetchIdentities } from './types.ts';
 
-/** A stored Message-ID cut at this many characters matches the full one by prefix. */
-export const STORED_ID_LIMIT = 255;
+/** A stored Message-ID cut at this many characters (as the old backend stored header fields) matches the full one by prefix. */
+export const STORED_ID_LIMIT = 500;
 
 export function normalizeMessageId(id: string | null | undefined): string | null {
   if (!id) return null;

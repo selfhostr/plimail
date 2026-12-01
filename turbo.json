@@ -2,6 +2,10 @@
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
     "typecheck": { "dependsOn": ["^typecheck"], "inputs": ["src/**", "tsconfig.json", "package.json"] },
+    "typecheck:test": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["src/**", "test/**", "tsconfig*.json", "package.json"]
+    },
     "test": { "dependsOn": ["^typecheck"], "inputs": ["src/**", "test/**", "package.json"] }
   }
 }

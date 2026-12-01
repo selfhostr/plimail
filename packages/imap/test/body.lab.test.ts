@@ -126,6 +126,36 @@ describe.skipIf(!url)('body fetch on Dovecot', () => {
     expect(Buffer.concat(chunks).equals(big)).toBe(true);
   });
 
+  it('shows an invitation that is the only body of the message', async () => {
+    const ics =
+      'BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nSUMMARY:Kickoff\r\nDTSTART:20261201T140000Z\r\nLOCATION:Room 7\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    const ref = await deliver(
+      `${head(unique(), 'invite')}Content-Type: text/calendar; charset=utf-8; method=REQUEST\r\n\r\n${ics}`,
+    );
+    const body = await svc.fetchBody(ref);
+    expect(body.html).toContain('Kickoff');
+    expect(body.html).toContain('Room 7');
+    expect(body.text).toContain('When: ');
+  });
+
+  it('lists a forwarded message as one .eml with the files inside it', async () => {
+    const raw =
+      `${head(unique(), 'forward')}Content-Type: multipart/mixed; boundary="B"\r\n\r\n` +
+      `--B\r\nContent-Type: text/plain\r\n\r\nsee the forward\r\n` +
+      `--B\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment; filename="fwd.eml"\r\n\r\n` +
+      `${head(unique(), 'inner')}Content-Type: multipart/mixed; boundary="I"\r\n\r\n` +
+      `--I\r\nContent-Type: text/plain\r\n\r\ninner words\r\n` +
+      `--I\r\nContent-Type: application/octet-stream; name="setup.exe"\r\nContent-Disposition: attachment; filename="setup.exe"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(randomBytes(50))}\r\n--I--\r\n` +
+      `--B--\r\n`;
+    const body = await svc.fetchBody(await deliver(raw));
+    expect(body.text?.trim()).toBe('see the forward');
+    expect(body.attachments).toHaveLength(1);
+    expect(body.attachments[0]).toMatchObject({ filename: 'fwd.eml', type: 'message/rfc822' });
+    expect(body.attachments[0]?.contains).toEqual([
+      { filename: 'setup.exe', type: 'application/octet-stream' },
+    ]);
+  });
+
   it('serves a second open from the database without opening an IMAP connection', async () => {
     const ref = await deliver(`${head(unique(), 'twice')}Content-Type: text/plain\r\n\r\nonly once\r\n`);
     await svc.fetchBody(ref);

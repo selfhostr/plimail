@@ -1,0 +1,720 @@
+import { z } from 'zod';
+import { defineRoutes, ErrorBody } from '../route.ts';
+import { BinaryBody } from './mail-read.ts';
+
+// Compose and send: immediate and held sends, reactions, read receipts, drafts, scheduled send and
+// signature images. Behaviour in specs/api/mail-send.md.
+
+const SPEC = 'specs/api/mail-send.md';
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const isoDate = z.string();
+const IdParams = z.object({ id: z.string() });
+
+/** An error that may name a refusal (`code`), a state (`status`) and the server clock (`serverNow`). */
+export const SendErrorBody = ErrorBody.extend({
+  code: z.string().optional(),
+  status: z.string().optional(),
+  serverNow: z.string().optional(),
+  reason: z.string().optional(),
+});
+
+/** 204: no body at all. */
+export const NoContent = z.null();
+
+export const UploadedAttachment = z.object({
+  filename: z.string(),
+  /** Base64. */
+  content: z.string(),
+  contentType: z.string().optional(),
+  /** Sent by the frontend as `'base64'`, ignored. */
+  encoding: z.string().optional(),
+});
+
+export const ForwardedAttachment = z.object({ messageId: uuid, part: z.string() });
+
+export const ComposeFont = z.object({ family: z.string().optional(), size: z.string().optional() });
+
+/** V1.1: the backend refuses a non-null value with 400. */
+export const PgpField = z.object({ encrypted: z.string() }).nullable().optional();
+
+export const DraftPointer = z.object({
+  uid: z.union([z.number(), z.string()]).nullable().optional(),
+  folder: z.string().nullable().optional(),
+  accountId: z.string().nullable().optional(),
+});
+
+/** What the composer sends for a message (send, scheduled create, scheduled update). */
+export const SendInput = z.object({
+  accountId: z.string(),
+  aliasId: z.string().optional(),
+  to: z.array(z.string()).min(1),
+  cc: z.array(z.string()).optional(),
+  bcc: z.array(z.string()).optional(),
+  subject: z.string().optional(),
+  body: z.string().optional(),
+  bodyIsHtml: z.boolean().optional(),
+  quotedBody: z.string().optional(),
+  quotedBodyHtml: z.string().optional(),
+  composeFont: ComposeFont.nullable().optional(),
+  editedSignature: z.string().nullable().optional(),
+  inReplyTo: z.string().optional(),
+  references: z.string().optional(),
+  priority: z.enum(['high', 'normal', 'low']).optional(),
+  readReceipt: z.boolean().optional(),
+  attachments: z.array(UploadedAttachment).max(100).optional(),
+  forwardedAttachments: z.array(ForwardedAttachment).max(100).optional(),
+  forwardedMessages: z.array(uuid).max(20).optional(),
+  pgp: PgpField,
+});
+
+export const SendBody = SendInput.extend({
+  undoSeconds: z.number().optional(),
+  draft: DraftPointer.optional(),
+});
+
+/** The answer of a delivered send. Each optional field appears only in the case it names. */
+export const SendResult = z.object({
+  ok: z.literal(true),
+  sentCopySaved: z.literal(false).optional(),
+  rejected: z.array(z.string()).optional(),
+  sentFolder: z.string().optional(),
+  messageId: z.string().optional(),
+});
+
+export const HeldSendResult = z.object({
+  ok: z.literal(true),
+  pending: z.literal(true),
+  pendingId: uuid,
+  sendAt: isoDate,
+  remainingMs: z.number(),
+});
+
+export const HeldSendStatusName = z.enum([
+  'pending',
+  'sending',
+  'sent',
+  'failed',
+  'cancelled',
+  'lost',
+  'unknown',
+]);
+
+export const HeldSendStatus = z.object({
+  status: HeldSendStatusName,
+  result: SendResult.optional(),
+  error: z.string().optional(),
+  code: z.string().optional(),
+});
+
+export const ReactionBody = z.object({ messageId: uuid, emoji: z.string() });
+
+export const ReadReceiptStatus = z.object({
+  status: z.enum(['none', 'done', 'blocked', 'confirm', 'ok']),
+  mode: z.enum(['ask', 'always', 'never']),
+  reason: z.enum(['multiple_addresses', 'return_path_mismatch']).optional(),
+  address: z.string().optional(),
+});
+
+export const ReadReceiptAnswer = z.object({
+  action: z.enum(['send', 'ignore']),
+  confirm: z.boolean().optional(),
+});
+
+export const ReplyDraftIndicator = z.union([
+  z.object({ exists: z.boolean(), accountId: z.string().optional() }),
+  z.object({ unknown: z.literal(true) }),
+]);
+
+/** A stored `messages` row, snake_case, as the composer reads it to reopen a draft. */
+export const DraftRow = z.object({
+  id: z.string(),
+  account_id: z.string(),
+  folder: z.string(),
+  uid: z.number(),
+  uid_validity: z.union([z.number(), z.string()]).nullable().optional(),
+  message_id: z.string().nullable(),
+  subject: z.string().nullable().optional(),
+  from_email: z.string().nullable().optional(),
+  to_addresses: z.unknown().optional(),
+  cc_addresses: z.unknown().optional(),
+  bcc_addresses: z.unknown().optional(),
+  in_reply_to: z.string().nullable().optional(),
+  thread_references: z.string().nullable().optional(),
+  thread_id: z.string().nullable().optional(),
+  has_attachments: z.boolean().nullable().optional(),
+  attachments_complete: z.boolean().nullable().optional(),
+});
+
+export const DraftBodyContent = z.object({
+  html: z.string().nullable().optional(),
+  text: z.string().nullable().optional(),
+});
+
+export const DraftAttachment = z.object({
+  filename: z.string(),
+  contentBase64: z.string(),
+  contentType: z.string().optional(),
+});
+
+export const SaveDraftBody = z.object({
+  accountId: z.string(),
+  aliasId: z.string().optional(),
+  to: z.union([z.string(), z.array(z.string())]).optional(),
+  cc: z.array(z.string()).optional(),
+  bcc: z.array(z.string()).optional(),
+  subject: z.string().optional(),
+  body: z.string().optional(),
+  bodyIsHtml: z.boolean().optional(),
+  quotedBody: z.string().optional(),
+  quotedBodyHtml: z.string().optional(),
+  editedSignature: z.string().nullable().optional(),
+  inReplyTo: z.string().optional(),
+  references: z.string().optional(),
+  existingUid: z.union([z.number(), z.string()]).optional(),
+  existingFolder: z.string().optional(),
+  existingAccountId: z.string().optional(),
+  attachments: z.array(DraftAttachment).max(5).optional(),
+  includeIdentity: z.boolean().optional(),
+  fromScheduled: z.object({ id: z.string(), editToken: z.string() }).optional(),
+  pgp: PgpField,
+});
+
+export const SaveDraftResult = z.object({
+  uid: z.number().nullable(),
+  folder: z.string(),
+  messageId: z.string().optional(),
+  scheduledRemoved: z.boolean().optional(),
+});
+
+export const ScheduledSendStatus = z.enum([
+  'scheduled',
+  'editing',
+  'sending',
+  'paused',
+  'failed',
+  'uncertain',
+  'cancelled',
+  'sent',
+]);
+
+export const ScheduledSummary = z.object({
+  subject: z.string(),
+  to: z.array(z.string()),
+  ccCount: z.number(),
+  bccCount: z.number(),
+  snippet: z.string(),
+  attachmentCount: z.number(),
+});
+
+export const ScheduledSentResult = z.object({
+  sentFolder: z.string().nullable(),
+  messageId: z.string().nullable(),
+  sentCopySaved: z.boolean().nullable(),
+  sentCopyReason: z.string().optional(),
+  rejected: z.array(z.string()),
+  deferred: z.array(z.string()),
+  lateReason: z.string().optional(),
+});
+
+export const ScheduledMessage = z.object({
+  id: uuid,
+  accountId: z.string(),
+  status: ScheduledSendStatus,
+  sendAt: isoDate,
+  dueAt: isoDate,
+  timeZone: z.string().nullable(),
+  version: z.number(),
+  attempts: z.number(),
+  restoreUntil: isoDate.nullable(),
+  sendingNow: z.boolean(),
+  sentAt: isoDate.nullable(),
+  sentLate: z.boolean().nullable(),
+  pauseReason: z.string().nullable(),
+  failureCode: z.string().nullable(),
+  failureDetail: z.string().nullable(),
+  /** Null once sent: the content is deleted. */
+  summary: ScheduledSummary.nullable(),
+  result: ScheduledSentResult.nullable(),
+});
+
+export const ScheduledSpec = z.object({
+  v: z.number(),
+  messageId: z.string(),
+  aliasId: z.string().nullable(),
+  to: z.array(z.string()),
+  cc: z.array(z.string()),
+  bcc: z.array(z.string()),
+  subject: z.string(),
+  body: z.string(),
+  bodyIsHtml: z.boolean(),
+  quotedBody: z.string().nullable(),
+  quotedBodyHtml: z.string().nullable(),
+  signature: z.string().nullable(),
+  plaintextEmail: z.boolean(),
+  inReplyTo: z.string().nullable(),
+  references: z.string().nullable(),
+  priority: z.enum(['high', 'normal', 'low']),
+  readReceipt: z.boolean().optional(),
+  composeFont: ComposeFont.optional(),
+  compose: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const ScheduledAttachmentMeta = z.object({
+  index: z.number(),
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.number(),
+  kind: z.string(),
+});
+
+export const ScheduledDetail = ScheduledMessage.extend({
+  spec: ScheduledSpec.nullable(),
+  attachments: z.array(ScheduledAttachmentMeta),
+});
+
+export const CreateScheduledBody = SendInput.extend({
+  sendAt: z.union([z.string(), z.number()]),
+  timeZone: z.string().optional(),
+  clientKey: uuid,
+  compose: z.record(z.string(), z.unknown()).optional(),
+  draft: DraftPointer.optional(),
+});
+
+export const UpdateScheduledBody = SendInput.extend({
+  editToken: uuid,
+  version: z.number().int(),
+  keepAttachments: z.array(z.number().int().min(0)).optional(),
+  sendAt: z.union([z.string(), z.number()]).optional(),
+  sendNow: z.boolean().optional(),
+  timeZone: z.string().optional(),
+  confirm: z.boolean().optional(),
+  compose: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const ScheduledAccepted = z.object({ id: uuid, sendAt: isoDate, status: ScheduledSendStatus });
+
+export const SendNowAnswer = z.object({
+  status: z.literal('scheduled'),
+  sendAt: isoDate,
+  undoToken: z.string(),
+  undoUntil: isoDate,
+});
+
+export const ScheduledState = z.object({
+  status: ScheduledSendStatus,
+  sendAt: isoDate,
+  pauseReason: z.string().optional(),
+});
+
+export const EditHold = z.object({
+  editToken: uuid,
+  editLeaseUntil: isoDate,
+  version: z.number(),
+  statusBefore: z.string().nullable(),
+});
+
+export const SignatureImage = z.object({
+  id: uuid,
+  url: z.string(),
+  width: z.number(),
+  height: z.number(),
+});
+
+const confirmBody = z.object({ confirm: z.boolean().optional() });
+
+export const mailSendRoutes = defineRoutes([
+  {
+    id: 'mailSend.send',
+    method: 'POST',
+    path: '/api/mail/send',
+    auth: 'session',
+    body: SendBody,
+    responses: {
+      200: z.union([HeldSendResult, SendResult]),
+      202: HeldSendResult,
+      400: ErrorBody,
+      403: ErrorBody,
+      404: ErrorBody,
+      409: ErrorBody,
+      500: SendErrorBody,
+      502: ErrorBody,
+      503: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendsend`,
+  },
+  {
+    id: 'mailSend.sendReaction',
+    method: 'POST',
+    path: '/api/mail/send/reaction',
+    auth: 'session',
+    body: ReactionBody,
+    responses: {
+      200: SendResult.extend({ emoji: z.string() }),
+      400: SendErrorBody,
+      404: ErrorBody,
+      409: SendErrorBody,
+      422: SendErrorBody,
+      500: SendErrorBody,
+      503: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendsendreaction`,
+  },
+  {
+    id: 'mailSend.sendStatus',
+    method: 'GET',
+    path: '/api/mail/send/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: HeldSendStatus, 400: ErrorBody },
+    spec: `${SPEC}#mailsendsendstatus`,
+  },
+  {
+    id: 'mailSend.cancelSend',
+    method: 'POST',
+    path: '/api/mail/send/:id/cancel',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.union([
+        z.object({ cancelled: z.literal(true) }),
+        HeldSendStatus.extend({ cancelled: z.literal(false) }),
+      ]),
+      400: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendcancelsend`,
+  },
+  {
+    id: 'mailSend.sendHeldNow',
+    method: 'POST',
+    path: '/api/mail/send/:id/now',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: HeldSendStatus.extend({ started: z.boolean() }), 400: ErrorBody },
+    spec: `${SPEC}#mailsendsendheldnow`,
+  },
+  {
+    id: 'mailSend.getReadReceipt',
+    method: 'GET',
+    path: '/api/mail/messages/:id/receipt',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: ReadReceiptStatus,
+      400: ErrorBody,
+      404: ErrorBody,
+      409: ErrorBody,
+      500: ErrorBody,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendgetreadreceipt`,
+  },
+  {
+    id: 'mailSend.answerReadReceipt',
+    method: 'POST',
+    path: '/api/mail/messages/:id/receipt',
+    auth: 'session',
+    params: IdParams,
+    body: ReadReceiptAnswer,
+    responses: {
+      200: z.object({ status: z.enum(['done', 'ignored', 'sent']) }),
+      400: ErrorBody,
+      404: ErrorBody,
+      409: SendErrorBody,
+      500: ErrorBody,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendanswerreadreceipt`,
+  },
+  {
+    id: 'mailSend.replyDraftIndicators',
+    method: 'POST',
+    path: '/api/mail/reply-drafts/indicators',
+    auth: 'session',
+    body: z.object({
+      ids: z.array(uuid).max(100),
+      accountId: uuid.optional(),
+      threaded: z.union([z.boolean(), z.literal('true')]).optional(),
+    }),
+    responses: {
+      200: z.object({ indicators: z.record(z.string(), ReplyDraftIndicator) }),
+      400: ErrorBody,
+      503: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendreplydraftindicators`,
+  },
+  {
+    id: 'mailSend.getReplyDraft',
+    method: 'GET',
+    path: '/api/mail/messages/:id/reply-draft',
+    auth: 'session',
+    params: IdParams,
+    query: z.object({
+      accountId: z.string().optional(),
+      threaded: z.string().optional(),
+      open: z.string().optional(),
+    }),
+    responses: {
+      200: z.object({ draft: DraftRow.nullable(), body: DraftBodyContent.optional() }),
+      400: ErrorBody,
+      404: ErrorBody,
+      409: ErrorBody,
+      503: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendgetreplydraft`,
+  },
+  {
+    id: 'mailSend.saveDraft',
+    method: 'POST',
+    path: '/api/mail/draft',
+    auth: 'session',
+    body: SaveDraftBody,
+    responses: { 200: SaveDraftResult, 400: ErrorBody, 404: ErrorBody, 422: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailsendsavedraft`,
+  },
+  {
+    id: 'mailSend.deleteDraft',
+    method: 'DELETE',
+    path: '/api/mail/draft/:uid',
+    auth: 'session',
+    params: z.object({ uid: z.string() }),
+    query: z.object({ accountId: z.string(), folder: z.string() }),
+    responses: {
+      200: z.object({ ok: z.literal(true) }),
+      400: ErrorBody,
+      404: ErrorBody,
+      409: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#mailsenddeletedraft`,
+  },
+  {
+    id: 'mailSend.createScheduled',
+    method: 'POST',
+    path: '/api/mail/scheduled',
+    auth: 'session',
+    body: CreateScheduledBody,
+    responses: {
+      200: ScheduledAccepted,
+      201: ScheduledAccepted,
+      400: SendErrorBody,
+      404: ErrorBody,
+      413: SendErrorBody,
+      422: SendErrorBody,
+      429: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsendcreatescheduled`,
+  },
+  {
+    id: 'mailSend.listScheduled',
+    method: 'GET',
+    path: '/api/mail/scheduled',
+    auth: 'session',
+    responses: { 200: z.object({ messages: z.array(ScheduledMessage), moreSent: z.boolean() }) },
+    spec: `${SPEC}#mailsendlistscheduled`,
+  },
+  {
+    id: 'mailSend.countScheduled',
+    method: 'GET',
+    path: '/api/mail/scheduled/count',
+    auth: 'session',
+    query: z.object({ accountId: z.string() }),
+    responses: { 200: z.object({ count: z.number() }), 404: ErrorBody },
+    spec: `${SPEC}#mailsendcountscheduled`,
+  },
+  {
+    id: 'mailSend.getScheduled',
+    method: 'GET',
+    path: '/api/mail/scheduled/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: ScheduledDetail, 404: ErrorBody, 500: SendErrorBody },
+    spec: `${SPEC}#mailsendgetscheduled`,
+  },
+  {
+    id: 'mailSend.getScheduledAttachment',
+    method: 'GET',
+    path: '/api/mail/scheduled/:id/attachments/:index',
+    auth: 'session',
+    params: z.object({ id: z.string(), index: z.string() }),
+    responses: { 200: BinaryBody, 404: ErrorBody, 500: SendErrorBody },
+    spec: `${SPEC}#mailsendgetscheduledattachment`,
+  },
+  {
+    id: 'mailSend.holdScheduled',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/hold',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ editToken: uuid.nullable().optional(), takeover: z.boolean().optional() }),
+    responses: { 200: EditHold, 400: ErrorBody, 404: ErrorBody, 409: SendErrorBody },
+    spec: `${SPEC}#mailsendholdscheduled`,
+  },
+  {
+    id: 'mailSend.releaseScheduled',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/release',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ editToken: uuid, keepPaused: z.boolean().optional() }),
+    responses: {
+      200: z.object({ status: ScheduledSendStatus }),
+      400: ErrorBody,
+      404: ErrorBody,
+      409: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsendreleasescheduled`,
+  },
+  {
+    id: 'mailSend.updateScheduled',
+    method: 'PUT',
+    path: '/api/mail/scheduled/:id',
+    auth: 'session',
+    params: IdParams,
+    body: UpdateScheduledBody,
+    responses: {
+      200: z.union([
+        SendNowAnswer.extend({ id: uuid, version: z.number() }),
+        ScheduledAccepted.extend({ version: z.number() }),
+      ]),
+      400: SendErrorBody,
+      404: ErrorBody,
+      409: SendErrorBody,
+      413: SendErrorBody,
+      422: SendErrorBody,
+      500: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsendupdatescheduled`,
+  },
+  {
+    id: 'mailSend.rescheduleScheduled',
+    method: 'PATCH',
+    path: '/api/mail/scheduled/:id',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({
+      sendAt: z.union([z.string(), z.number()]),
+      timeZone: z.string().optional(),
+      confirm: z.boolean().optional(),
+    }),
+    responses: {
+      200: z.object({ status: z.literal('scheduled'), sendAt: isoDate }),
+      400: SendErrorBody,
+      404: ErrorBody,
+      409: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsendreschedulescheduled`,
+  },
+  {
+    id: 'mailSend.sendScheduledNow',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/send-now',
+    auth: 'session',
+    params: IdParams,
+    body: confirmBody.extend({ editToken: uuid.nullable().optional() }),
+    responses: { 200: SendNowAnswer, 400: ErrorBody, 404: ErrorBody, 409: SendErrorBody },
+    spec: `${SPEC}#mailsendsendschedulednow`,
+  },
+  {
+    id: 'mailSend.undoScheduledSendNow',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/send-now/undo',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ undoToken: z.string() }),
+    responses: { 200: ScheduledState, 404: ErrorBody, 409: SendErrorBody },
+    spec: `${SPEC}#mailsendundoscheduledsendnow`,
+  },
+  {
+    id: 'mailSend.resumeScheduled',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/resume',
+    auth: 'session',
+    params: IdParams,
+    body: confirmBody,
+    responses: {
+      200: z.object({ status: z.literal('scheduled'), sendAt: isoDate }),
+      404: ErrorBody,
+      409: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsendresumescheduled`,
+  },
+  {
+    id: 'mailSend.sendScheduledAnyway',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/send-anyway',
+    auth: 'session',
+    params: IdParams,
+    body: confirmBody,
+    responses: {
+      200: z.object({ status: z.literal('scheduled'), sendAt: isoDate }),
+      404: ErrorBody,
+      409: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsendsendscheduledanyway`,
+  },
+  {
+    id: 'mailSend.markScheduledSent',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/mark-sent',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.object({ status: z.literal('sent') }), 404: ErrorBody, 409: SendErrorBody },
+    spec: `${SPEC}#mailsendmarkscheduledsent`,
+  },
+  {
+    id: 'mailSend.cancelScheduled',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/cancel',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ status: z.literal('cancelled'), undoUntil: isoDate }),
+      404: ErrorBody,
+      409: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsendcancelscheduled`,
+  },
+  {
+    id: 'mailSend.restoreScheduled',
+    method: 'POST',
+    path: '/api/mail/scheduled/:id/restore',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: ScheduledState, 404: ErrorBody, 409: SendErrorBody, 422: SendErrorBody },
+    spec: `${SPEC}#mailsendrestorescheduled`,
+  },
+  {
+    id: 'mailSend.deleteScheduled',
+    method: 'DELETE',
+    path: '/api/mail/scheduled/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 204: NoContent, 404: ErrorBody, 409: SendErrorBody },
+    spec: `${SPEC}#mailsenddeletescheduled`,
+  },
+  {
+    id: 'mailSend.uploadSignatureImage',
+    method: 'POST',
+    path: '/api/signature-images',
+    auth: 'session',
+    body: BinaryBody,
+    responses: {
+      201: SignatureImage,
+      400: ErrorBody,
+      409: SendErrorBody,
+      413: ErrorBody,
+      415: ErrorBody,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#mailsenduploadsignatureimage`,
+  },
+  {
+    id: 'mailSend.getSignatureImage',
+    method: 'GET',
+    path: '/api/signature-images/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: BinaryBody, 404: NoContent },
+    spec: `${SPEC}#mailsendgetsignatureimage`,
+  },
+]);

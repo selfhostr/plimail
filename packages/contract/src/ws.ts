@@ -1,0 +1,170 @@
+// Messages on the `/ws` WebSocket, as the existing frontend reads them. Behaviour: specs/ws.md.
+import { z } from 'zod';
+
+/** Largest client frame the server accepts; a larger one, or a fragmented one, closes the socket. */
+export const WS_MAX_CLIENT_FRAME_BYTES = 16 * 1024;
+
+/** Close codes the server uses. The frontend stops reconnecting only on 4001 and 4003, which are never sent. */
+export const WsCloseCode = {
+  goingAway: 1001,
+  policy: 1008,
+  internalError: 1011,
+  restart: 1012,
+} as const;
+
+/** Close reasons sent with WsCloseCode.policy and the others. */
+export const WsCloseReason = {
+  forbidden: 'Forbidden',
+  unauthorized: 'Unauthorized',
+  locked: 'Locked',
+  sessionUnavailable: 'Session unavailable',
+  shuttingDown: 'Shutting down',
+  restarting: 'Restarting',
+} as const;
+
+// Client to server
+
+export const WsPing = z.object({ type: z.literal('ping') });
+
+/** The only message a client sends. Anything else is ignored by the server. */
+export const WsClientMessage = WsPing;
+export type WsClientMessage = z.infer<typeof WsClientMessage>;
+
+// Server to client
+
+const accountId = z.string();
+const count = z.number().int().nonnegative();
+
+/** One new message in `new_messages`. The frontend reads id, folder, subject, fromName, fromEmail. */
+export const WsNewMessagePreview = z.object({
+  id: z.string(),
+  accountId: z.string(),
+  folder: z.string(),
+  subject: z.string().nullable(),
+  fromName: z.string().nullable(),
+  fromEmail: z.string().nullable(),
+});
+export type WsNewMessagePreview = z.infer<typeof WsNewMessagePreview>;
+
+export const AccountErrorCode = z.enum([
+  'ms_imap_disabled_personal',
+  'ms_imap_disabled_work',
+  'oauth_reauth',
+  'oauth_app_config',
+  'auth_failed',
+  'connection',
+]);
+export type AccountErrorCode = z.infer<typeof AccountErrorCode>;
+
+export const ScheduledStatus = z.enum([
+  'scheduled',
+  'editing',
+  'sending',
+  'paused',
+  'failed',
+  'uncertain',
+  'sent',
+  'cancelled',
+  'deleted',
+]);
+export type ScheduledStatus = z.infer<typeof ScheduledStatus>;
+
+export const WsFlagChange = z.object({
+  id: z.string(),
+  is_read: z.boolean().optional(),
+  is_starred: z.boolean().optional(),
+});
+
+const event = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
+  z.object({ type: z.literal(type), ...shape });
+
+export const WsConnected = event('connected', {});
+export const WsPong = event('pong', {});
+export const WsNewMessages = event('new_messages', {
+  accountId,
+  folder: z.string(),
+  messages: z.array(WsNewMessagePreview).max(5),
+  count,
+  alertMessages: z.array(WsNewMessagePreview).max(5),
+  alertCount: count,
+});
+export const WsExistsHint = event('exists_hint', { accountId, delta: z.number().int().positive() });
+export const WsFolderCounts = event('folder_counts', { accountId });
+export const WsAccountConnected = event('account_connected', { accountId });
+export const WsAccountError = event('account_error', {
+  accountId,
+  error: z.string(),
+  code: AccountErrorCode,
+});
+export const WsFoldersSynced = event('folders_synced', { accountId });
+/** accountId is null after a manual sync of every account. */
+export const WsSyncComplete = event('sync_complete', { accountId: accountId.nullable() });
+export const WsFlagsSynced = event('flags_synced', { accountId });
+/** accountId is absent for the bulk routes. */
+export const WsMessageFlags = event('message_flags', {
+  accountId: accountId.optional(),
+  changes: z.array(WsFlagChange),
+});
+export const WsFolderUpdated = event('folder_updated', { accountId, folder: z.string() });
+export const WsFolderEmptied = event('folder_emptied', { accountId, folder: z.string(), ok: z.boolean() });
+export const WsDraftsChanged = event('drafts_changed', { accountId });
+export const WsSnoozeWakeup = event('snooze_wakeup', { accountId });
+export const WsScheduledChanged = event('scheduled_changed', { id: z.string(), status: ScheduledStatus });
+export const WsBackfillAllStart = event('backfill_all_start', { accountId });
+export const WsBackfillProgress = event('backfill_progress', { accountId, synced: count, total: count });
+export const WsBackfillComplete = event('backfill_complete', { accountId });
+export const WsBackfillAllComplete = event('backfill_all_complete', { accountId });
+export const WsMailImportProgress = event('mail_import_progress', {
+  importId: z.string().nullable(),
+  accountId,
+  folder: z.string(),
+  imported: count,
+  duplicates: count,
+  failed: count,
+  processed: count,
+  bytesRead: count,
+  totalBytes: count.nullable(),
+  done: z.boolean(),
+});
+/** processed and matched are sent only when ok is true. */
+export const WsRulesRunComplete = event('rules_run_complete', {
+  ok: z.boolean(),
+  processed: count.optional(),
+  matched: count.optional(),
+});
+export const WsSecureMessageReply = event('secure_message_reply', { id: z.string() });
+
+/** Every event the server pushes, discriminated on `type`. */
+export const WsServerEvent = z.discriminatedUnion('type', [
+  WsConnected,
+  WsPong,
+  WsNewMessages,
+  WsExistsHint,
+  WsFolderCounts,
+  WsAccountConnected,
+  WsAccountError,
+  WsFoldersSynced,
+  WsSyncComplete,
+  WsFlagsSynced,
+  WsMessageFlags,
+  WsFolderUpdated,
+  WsFolderEmptied,
+  WsDraftsChanged,
+  WsSnoozeWakeup,
+  WsScheduledChanged,
+  WsBackfillAllStart,
+  WsBackfillProgress,
+  WsBackfillComplete,
+  WsBackfillAllComplete,
+  WsMailImportProgress,
+  WsRulesRunComplete,
+  WsSecureMessageReply,
+]);
+export type WsServerEvent = z.infer<typeof WsServerEvent>;
+export type WsServerEventType = WsServerEvent['type'];
+
+/** Events the frontend handles but V1 never sends (V1.1 or removed features). */
+export const WsEventsNotSentInV1 = [
+  'rules_run_complete',
+  'secure_message_reply',
+] as const satisfies readonly WsServerEventType[];

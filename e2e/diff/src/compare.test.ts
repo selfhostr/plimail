@@ -282,4 +282,13 @@ describe('aliases', () => {
     );
     expect(result.unexplained).toBe(0);
   });
+
+  it('rewrite a number that is a whole alias, as a number', () => {
+    const result = diffRecordings(
+      [get('/api/accounts', [{ imap_port: 21143, note: 'port 21143' }])],
+      [get('/api/accounts', [{ imap_port: 1143, note: 'port 1143' }])],
+      { rules: [], matcher, aliases: parseAliases('1143=21143') },
+    );
+    expect(result.unexplained).toBe(0);
+  });
 });

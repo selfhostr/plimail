@@ -180,14 +180,40 @@ recorded up to that point.
   the contract tests. The journey first empties the folders it uses (INBOX, Archive, Sent, Drafts, Trash,
   Junk; `LAB_RESET=0` keeps them), so both backends start from the same mailbox; UIDs still go on from
   the mailbox's history. It then appends its four messages to INBOX and replies to boss@lab.test through
-  Mailpit, so use a lab you can throw away. `legacy.har.json` was recorded on `u3`.
+  Mailpit, so use a lab you can throw away. `legacy.har.json` was recorded on `u6`, from a fresh Dovecot.
+  The four messages carry fixed past INTERNALDATEs (1 to 4 January 2026, 10:00 UTC): the reply quotes
+  the date and time of the message, so a date relative to now would change the recording every run.
 - **TOTP quirks of the old backend**, handled by the journey: a code is refused if the same one was
   accepted already (it waits for the next 30 s step between enabling 2FA and signing in), and the
   pending sign-in must be saved before the code is sent (it pauses 1.5 s).
+- **Recording again.** Start from a fresh Dovecot and a fresh backend each time (`down -v`, and recreate
+  Dovecot): the mailbox history leaks into the UIDNEXT and MODSEQ values of the folder list. If the shared
+  lab's Dovecot has no `u6` (it mounts the `lab/dovecot/users` of the worktree that started it), run a
+  private one from the `lab/dovecot/users` of your worktree, with its own `COMPOSE_PROJECT_NAME` and a host
+  port other than 1143. The backend is given that port, so it is what the recording holds (`imap_port`):
+
+  ```bash
+  # a private Dovecot: the lab's dovecot service, published on another host port (here 21143)
+  COMPOSE_PROJECT_NAME=har LEGACY_HTTP_PORT=23000 LEGACY_CALDAV_PORT=25232 \
+    docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+  BASE_URL=http://localhost:23000 LAB_IMAP_PORT=21143 LAB_BACKEND_IMAP_PORT=21143 \
+    LAB_CALDAV_HOST_URL=http://localhost:25232/u6/lab/ pnpm --filter @plimail/e2e-har record
+  ```
+
+  Replaying on the lab's standard port 1143 then needs the port aliased, as a number as well as a string:
+  add `1143=21143` to `G2_ALIASES`, next to the mailbox alias (`G2_ALIASES=u7=u6,1143=21143`). The
+  recording stays true to what was sent: no port is rewritten in the artifact.
+  Then format the recording as the repository does (`pnpm biome format --write e2e/har/recordings`).
+  The old backend sometimes answers the first requests after the sign-up with 401 (its session is not
+  stored yet): the journey stops there with a message; start a fresh backend and run again.
+- **Reproducibility.** Two recordings made this way hold the same requests and answers, up to what is
+  timing: the order of requests the page sends in parallel, and the counters that follow the pace of the
+  first sync (`unread-counts` snapshots, a `snippet` not yet filled). Diff by route
+  (`pnpm --filter @plimail/e2e-diff compare`), not line by line.
 - **Normalizing** (`src/normalize.ts`, `pnpm --filter @plimail/e2e-har normalize [raw] [out]`) drops
   cookies and all headers but the content type, timings, dates, tokens and secrets (the password, the
-  TOTP secret, PGP key blocks), keeps JSON bodies and frames, and numbers ids by first appearance
-  (`<uuid:3>`). It refuses to write a file that still matches a cookie or the password. The raw HAR
+  TOTP secret, PGP key blocks), the IMAP UIDVALIDITY, requests that were cut short and keep-alive pings,
+  keeps JSON bodies and frames, and numbers ids by first appearance (`<uuid:3>`, also as an object key). It refuses to write a file that still matches a cookie or the password. The raw HAR
   (`har/recordings/raw/`, git-ignored) holds real session cookies: never commit it. Request order can
   differ a little between runs (parallel polling), so diff by route rather than by line.
 - Settings: `BASE_URL`, `E2E_USERNAME`, `E2E_PASSWORD`, `LAB_USER`, `LAB_ADDRESS`, `LAB_IMAP_HOST`,

@@ -108,8 +108,11 @@ export const LOCK_ALLOWED = new Set([
   '/api/version',
 ]);
 
+/** The recipient side of a secure message acts for someone with no account here and reads no session. */
+const SESSIONLESS = /^\/api\/s\/[^/]+\/(?:meta|open|reply)$/;
+
 export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.get('session').data.locked && !LOCK_ALLOWED.has(c.req.path)) {
+  if (c.get('session').data.locked && !LOCK_ALLOWED.has(c.req.path) && !SESSIONLESS.test(c.req.path)) {
     return c.json({ error: 'Locked', locked: true }, 423);
   }
   return next();

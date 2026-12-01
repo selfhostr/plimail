@@ -149,7 +149,7 @@ describe('password sign-in answers', () => {
 describe('forgot-password', () => {
   it('answers before the lookup and the mail are done', async () => {
     const { app, deps } = build();
-    await addUser('alice', { recovery_email: 'alice@example.com' });
+    const alice = await addUser('alice', { recovery_email: 'alice@example.com' });
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -167,6 +167,8 @@ describe('forgot-password', () => {
       expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toHaveLength(1);
     });
     expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
+    // Without a system email, the link goes out from her account with SMTP, else an admin's.
+    expect(deps.auth.mailer.sent[0]?.opts).toEqual({ fallbackUserId: alice, fallbackToAdmins: true });
   });
 
   it('mails no account when several share the recovery email', async () => {

@@ -21,6 +21,7 @@ import {
   USER_COLUMNS,
 } from '../auth/http.ts';
 import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
+import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import {
   equalizeTiming,
   hashPassword,
@@ -918,15 +919,12 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
     if (!user?.password_hash) return;
     const token = randomBytes(32).toString('hex');
     const link = `${config.appUrl ?? ''}/?reset_token=${token}`;
-    await auth.mailer.send(
-      {
-        to: address,
-        subject: 'Reset your Plimail password',
-        text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
-      },
-      // No system email: the user's own account with SMTP, else an admin's.
-      { fallbackUserId: user.id, fallbackToAdmins: true },
-    );
+    // System email only, no fallback option: a personal account would keep the link in its Sent folder.
+    await auth.mailer.send({
+      to: address,
+      subject: 'Reset your Plimail password',
+      text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
+    });
     // Only once the mail is out: a failed send leaves the earlier link working.
     await db.transaction().execute(async (trx) => {
       await trx.deleteFrom('password_reset_tokens').where('user_id', '=', user.id).execute();
@@ -940,7 +938,9 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
         .execute();
     });
   } catch (err) {
-    log.error({ err }, 'forgot-password mail not sent');
+    // The answer is already out and identical either way; the log is the only trace.
+    if (err instanceof SystemEmailNotConfigured) log.warn('forgot-password: system email not configured');
+    else log.error({ err }, 'forgot-password mail not sent');
   }
 }
 

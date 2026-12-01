@@ -119,6 +119,91 @@ describe('downloadBody', () => {
     expect(body?.html?.trim()).toBe('<p>html é</p>');
   });
 
+  it('shows the last version of an alternative nested in another and never downloads the others', async () => {
+    const structure: StructNode = {
+      type: 'multipart/alternative',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 11 },
+        {
+          part: '2',
+          type: 'multipart/alternative',
+          childNodes: [
+            { part: '2.1', type: 'text/plain', size: 11 },
+            { part: '2.2', type: 'text/html', size: 17 },
+          ],
+        },
+      ],
+    };
+    const { client, calls } = fakeBodyClient(structure, {
+      '1': Buffer.from('outer plain'),
+      '2.1': Buffer.from('inner plain'),
+      '2.2': Buffer.from('<p>inner html</p>'),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.text?.trim()).toBe('inner plain');
+    expect(body?.html?.trim()).toBe('<p>inner html</p>');
+    expect(body?.attachments).toEqual([]);
+    expect(calls.filter((c) => c.startsWith('download'))).toEqual(['download 2.1', 'download 2.2']);
+  });
+
+  it('takes the text and the HTML from different levels without joining them', async () => {
+    const structure: StructNode = {
+      type: 'multipart/alternative',
+      childNodes: [
+        { part: '1', type: 'text/html', size: 14 },
+        { part: '2', type: 'text/plain', size: 5 },
+        {
+          part: '3',
+          type: 'multipart/related',
+          childNodes: [
+            {
+              part: '3.1',
+              type: 'multipart/alternative',
+              childNodes: [{ part: '3.1.1', type: 'text/html', size: 11 }],
+            },
+            img('3.2', 'logo@x'),
+          ],
+        },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, {
+      '1': Buffer.from('<p>rough</p>'),
+      '2': Buffer.from('plain'),
+      '3.1.1': Buffer.from('<p>html</p>'),
+      '3.2': PNG,
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.text?.trim()).toBe('plain');
+    expect(body?.html?.trim()).toBe('<p>html</p>');
+  });
+
+  it('still shows the body parts of a multipart/mixed one after the other', async () => {
+    const structure: StructNode = {
+      type: 'multipart/mixed',
+      childNodes: [
+        {
+          part: '1',
+          type: 'multipart/alternative',
+          childNodes: [
+            { part: '1.1', type: 'text/plain', size: 4 },
+            { part: '1.2', type: 'text/html', size: 11 },
+          ],
+        },
+        { part: '2', type: 'text/plain', size: 6 },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, {
+      '1.1': Buffer.from('main'),
+      '1.2': Buffer.from('<p>main</p>'),
+      '2': Buffer.from('footer'),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.text).toContain('main');
+    expect(body?.text).toContain('footer');
+    expect(body?.html).toContain('<p>main</p>');
+    expect(body?.html).toContain('footer');
+  });
+
   it('returns null for a message that is gone', async () => {
     const { client } = fakeBodyClient({ type: 'text/plain' }, {});
     (client as unknown as { fetchOne: () => Promise<false> }).fetchOne = async () => false;

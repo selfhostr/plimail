@@ -78,12 +78,13 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
   if (!structure) return null;
   const analysis = analyzeStructure(structure as unknown as StructNode);
 
-  const texts: DownloadedText[] = [];
+  const texts = new Map<string, DownloadedText>();
   for (const p of analysis.bodyParts) {
     const bytes = await downloadPart(client, uid, p.part, MAX_TEXT_PART_BYTES);
-    if (bytes.length > 0) texts.push({ type: p.type, bytes });
+    if (bytes.length > 0) texts.set(p.part, { type: p.type, bytes });
   }
-  const parsed = texts.length > 0 ? await parseMessage(assembleBodyMessage(texts)) : null;
+  const assembled = analysis.bodyTree ? assembleBodyMessage(analysis.bodyTree, texts) : null;
+  const parsed = assembled ? await parseMessage(assembled) : null;
   let html = parsed?.html ?? null;
   let text = parsed?.text ?? null;
 

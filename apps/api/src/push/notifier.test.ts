@@ -53,7 +53,16 @@ function setup(env: NodeJS.ProcessEnv = {}, opts: { muted?: boolean; max?: numbe
   const bus = new EventBus();
   startBusPush({ bus, notifier, log, env, maxPerWindow: opts.max ?? 2, now: () => t });
   const settle = () => new Promise((r) => setTimeout(r, 5));
-  return { bus, sent, removed, warns, settle, tick: (ms: number) => void (t += ms) };
+  return {
+    bus,
+    sent,
+    removed,
+    warns,
+    settle,
+    tick: (ms: number) => {
+      t += ms;
+    },
+  };
 }
 
 describe('startBusPush', () => {

@@ -67,6 +67,11 @@ export const LARGE_BODY_BYTES = 35 * MB;
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
 export const IMAGE_UPLOAD_BYTES = 5 * MB;
 export const DEFAULT_BODY_BYTES = 1 * MB;
+/**
+ * Removed upload routes (specs/api/v1-1-empty.md) answer `not_available` without reading the body, so
+ * no limit applies: a large import file reads that answer, not a misleading 413 about attachments.
+ */
+const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
  * 1 MB everywhere, 35 MB on send, draft and scheduled. Those three answer 401 to a signed-out
@@ -87,6 +92,7 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
       return large(c, next);
     }
     if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
+    if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();
     return small(c, next);
   };
 }

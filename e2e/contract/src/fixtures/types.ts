@@ -64,6 +64,11 @@ export type FixtureCase = {
    * contract has the new backend's answer on purpose (a V1.1-empty route the old one implements).
    */
   legacySkip?: string;
+  /**
+   * Skip only against the new backend (`CONTRACT_TARGET=new`), and say why: the old backend's answer
+   * differs on purpose, and a sibling case with `legacySkip` holds the V1 expectation.
+   */
+  newSkip?: string;
 };
 
 /** The cases of one domain, by route id. */

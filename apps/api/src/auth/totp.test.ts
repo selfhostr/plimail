@@ -56,7 +56,11 @@ describe('TOTP compatibility with the old backend', () => {
 
   it('reads a legacy plaintext secret, and refuses garbage', async () => {
     expect(decryptTotpSecret(OLD.secret, KEY, silent)).toBe(OLD.secret);
-    expect(decryptTotpSecret(encrypt('x', KEY).replace(/.$/, '0'), KEY, silent)).toBeNull();
+    // Change the last hex digit (always to another one: replacing it with a fixed digit was a no-op
+    // one time in 16).
+    const sealed = encrypt('x', KEY);
+    const tampered = sealed.slice(0, -1) + (sealed.endsWith('0') ? '1' : '0');
+    expect(decryptTotpSecret(tampered, KEY, silent)).toBeNull();
     expect(decryptTotpSecret(null, KEY, silent)).toBeNull();
     expect(await verifyTotp(OLD.secret, 'abcdef', OLD.epochMs)).toBe(false);
     expect(await verifyTotp('!!', '123456', OLD.epochMs)).toBe(false);

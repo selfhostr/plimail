@@ -398,6 +398,16 @@ describe('mailSend.sendReaction', () => {
     expect(deps.engine.messages(accountId, 'Sent')).toHaveLength(sentBefore);
   });
 
+  it('frees the reaction when the send fails, so the same emoji can be sent again', async () => {
+    const target = deps.sendTables.addMessage(accountId, { thread_references: '<a@x>' });
+    deps.smtp.failWith = new Error('connection refused');
+    const failed = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
+    expect(failed.status).toBe(500);
+    deps.smtp.failWith = null;
+    const again = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
+    expect(again.status).toBe(200);
+  });
+
   it('checks the emoji and who may react', async () => {
     const target = deps.sendTables.addMessage(accountId, { to_addresses: [{ email: 'someone@else.org' }] });
     expect(
@@ -469,6 +479,63 @@ describe('read receipts', () => {
       status: 'blocked',
     });
     expect((await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'nope' })).status).toBe(400);
+  });
+
+  it('stores $MDNSent first: if the server refuses it nothing is sent', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    deps.engine.failNext('setFlags');
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(res.status).toBe(502);
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('takes $MDNSent back when the send fails, so the user can try again', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    deps.smtp.failWith = new Error('connection refused');
+    const flags = () => deps.engine.messages(accountId, 'INBOX').find((m) => m.uid === row.uid)?.flags;
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Could not send the read receipt.' });
+    expect(flags()?.has('$MDNSent')).toBe(false);
+    deps.smtp.failWith = null;
+    const again = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(await again.json()).toEqual({ status: 'sent' });
+  });
+
+  it('says done, and sends nothing, for a message the row already has flagged $MDNSent', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    row.flags = ['$MDNSent'];
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(await res.json()).toEqual({ status: 'done' });
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  // Known gap: the spec reads the flags from the mail server ("answered here or in another client"),
+  // the code reads them from the synced row, so a second answer before the next sync goes out again.
+  // `it.fails` turns this into a failure the day the engine can read flags and the route uses it.
+  it.fails('never answers twice, even before the synced row shows $MDNSent', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    deps.smtp.sent.length = 0;
+    const again = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(await again.json()).toEqual({ status: 'done' });
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('answers 409 when the message on the server is not the one the row describes', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    row.message_id = '<someone-else@x>';
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'This message changed on the mail server. Refresh the folder and try again.',
+    });
+    expect(deps.smtp.sent).toHaveLength(0);
   });
 });
 

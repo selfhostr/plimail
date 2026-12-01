@@ -15,7 +15,7 @@ import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
-import { engineHostPolicy } from './engineWiring.ts';
+import { createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
@@ -29,7 +29,6 @@ import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { systemInfoFromEnv } from './systemInfo.ts';
 import { PgUserDirectory } from './users.ts';
-import { WsHub } from './ws/hub.ts';
 
 const config = loadConfig();
 const log = createLogger(config);
@@ -75,12 +74,13 @@ const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
-const hub = new WsHub({
+const hub = createWsHub({
   sessions,
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
   log,
+  mail: auth.mail,
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));

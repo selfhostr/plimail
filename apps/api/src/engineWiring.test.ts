@@ -1,8 +1,13 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
 import type { ConnectionSettings } from './accounts/store.ts';
 import { ConnectionPolicy } from './accounts/support.ts';
+import { RecordingMailConnections } from './auth/services.ts';
 import { envFlag } from './config.ts';
-import { engineHostPolicy } from './engineWiring.ts';
+import { createWsHub, engineHostPolicy } from './engineWiring.ts';
+import { createTestDeps, loginCookie } from './testing.ts';
 
 const settings = (s: Partial<ConnectionSettings> = {}): ConnectionSettings => ({
   allowPrivateHosts: false,
@@ -53,5 +58,37 @@ describe('engineHostPolicy', () => {
     stored = settings({ allowInsecureTls: true });
     cache.invalidate();
     expect((await policy()).allowInsecureTls).toBe(true);
+  });
+});
+
+describe('createWsHub', () => {
+  it('starts the accounts of the user whose socket connects', async () => {
+    const deps = createTestDeps();
+    const mail = new RecordingMailConnections();
+    const hub = createWsHub({
+      sessions: deps.sessions,
+      sessionSecret: deps.config.sessionSecret,
+      appUrl: deps.config.appUrl,
+      production: false,
+      log: deps.log,
+      mail,
+    });
+    const server = createServer((_req, res) => res.end());
+    hub.attach(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+        headers: { cookie: await loginCookie(deps, { userId: 'u9' }) },
+      });
+      await new Promise((r) => ws.once('message', r));
+      for (let i = 0; i < 100 && mail.connected.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(mail.connected).toEqual(['u9']);
+      ws.terminate();
+    } finally {
+      for (const c of hub.wss.clients) c.terminate();
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    }
   });
 });

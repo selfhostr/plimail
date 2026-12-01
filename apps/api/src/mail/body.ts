@@ -313,6 +313,25 @@ async function storedSince(
 }
 
 /**
+ * Whether the engine marked this message as encrypted while it fetched the body (it stores the marker as
+ * the snippet; MailEngine.fetchBody does not return it). Same row, same place as the message we fetched.
+ */
+async function engineMarked(db: Database, row: BodyRow): Promise<boolean> {
+  const now = await db
+    .selectFrom('messages')
+    .select(['snippet', 'uid', 'folder'])
+    .where('id', '=', row.id)
+    .executeTakeFirst()
+    .catch(() => undefined);
+  return (
+    !!now &&
+    String(now.uid) === String(row.uid) &&
+    now.folder === row.folder &&
+    now.snippet === PGP_ENCRYPTED_SNIPPET
+  );
+}
+
+/**
  * Fetches the body from the engine, embeds its inline images, sanitizes and stores it (only over the
  * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors.
  */
@@ -349,15 +368,15 @@ export async function fetchBodyInto(
       const kept = await keepBodySettled(db, row.id, over).catch(() => null);
       return kept ? { ...row, body_html: kept } : row;
     }
-    return { ...row, body_html: null, body_text: null, attachments: [] };
+    const snippet = (await engineMarked(db, row)) ? PGP_ENCRYPTED_SNIPPET : row.snippet;
+    return { ...row, body_html: null, body_text: null, attachments: [], snippet };
   }
   const stored = await storedSince(db, row);
   if (stored) return { ...row, ...stored };
   // An encrypted message lists as the marker, and the marker is how its row remembers it (see pgpOf).
-  const snippet =
-    fetched.snippet === PGP_ENCRYPTED_SNIPPET
-      ? PGP_ENCRYPTED_SNIPPET
-      : (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const snippet = (await engineMarked(db, row))
+    ? PGP_ENCRYPTED_SNIPPET
+    : (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
   await storeBody(db, row.id, { html, text, attachments, snippet, cidsComplete: complete }, { over }).catch(
     () => false,
   );

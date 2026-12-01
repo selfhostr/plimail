@@ -481,11 +481,15 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('serves pgp from the body the engine returns, on the first open and on the next ones', async () => {
       const enc = await msg('INBOX');
-      fakeAt('INBOX', enc.uid, acc).body = {
-        html: null,
-        text: null,
-        attachments: [],
-        snippet: PGP_ENCRYPTED_SNIPPET,
+      fakeAt('INBOX', enc.uid, acc).body = { html: null, text: null, attachments: [] };
+      // The real engine stores the marker as the snippet of an encrypted message while it fetches the body.
+      const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+      deps.engine.fetchBody = async (ref) => {
+        const body = await fetchBody(ref);
+        if (ref.uid === enc.uid) {
+          await q('UPDATE messages SET snippet = $2 WHERE id = $1', [enc.id, PGP_ENCRYPTED_SNIPPET]);
+        }
+        return body;
       };
       const signed = await msg('INBOX');
       fakeAt('INBOX', signed.uid, acc).body = {

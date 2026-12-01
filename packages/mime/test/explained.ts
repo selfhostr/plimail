@@ -25,6 +25,9 @@ const LAST_ALTERNATIVE =
 const INLINE_FORWARD =
   'an inline message/rfc822 is shown in the body after the outer text, with its From/Subject/Date/To; the old reader showed only the forwarded text (in place of the outer one) or HTML. packages/imap lists any message/rfc822 as an attachment, so the reader is unchanged';
 
+const IMAP_NAMELESS =
+  'parseMessage gives a nameless attachment filename null; the reader\'s list is built by packages/imap (body/structure.ts), which names it "attachment" as the old one did (download.test.ts)';
+
 const all = (fields: Field[], verdict: Verdict, why: string) =>
   Object.fromEntries(fields.map((f) => [f, { verdict, why }])) as Partial<Record<Field, Explanation>>;
 
@@ -53,10 +56,17 @@ export const EXPLAINED: Record<string, Partial<Record<Field, Explanation>>> = {
     'better',
     'a NUL byte in HTML text is dropped; the old one kept it as U+FFFD',
   ),
-  'attachment-no-filename.eml': all(
-    ['attachments'],
+  'attachment-no-filename.eml': all(['attachments'], 'harmless', IMAP_NAMELESS),
+  'attachment-uppercase-disposition-no-name.eml': all(['attachments'], 'harmless', IMAP_NAMELESS),
+  'ew-utf8-split-charset-case.eml': all(
+    ['subject'],
+    'better',
+    'adjacent encoded words of one charset are joined whatever the case of its name and whether B or Q, so a character split between them is decoded whole; the old one joined only identical labels',
+  ),
+  'cid-case-and-location.eml': all(
+    ['attachments', 'html.attrs', 'html.urls'],
     'harmless',
-    'a nameless attachment has filename null; the old one named it "attachment", which is the listing\'s job (packages/imap)',
+    'parseMessage leaves a Content-Location image unresolved and listed; packages/imap (body/download.ts) embeds images referenced by Content-Location inside a multipart/related and matches Content-IDs case-insensitively, as the old one did (download.test.ts)',
   ),
   'rfc822-forward-attached.eml': all(
     ['attachments'],

@@ -9,6 +9,8 @@ export interface StructNode {
   type?: string;
   parameters?: Record<string, string>;
   id?: string;
+  /** Content-Location (BODYSTRUCTURE body-fld-loc). */
+  location?: string;
   encoding?: string;
   size?: number;
   disposition?: string;
@@ -38,7 +40,10 @@ export interface BodyPart {
 
 export interface InlineCandidate {
   part: string;
+  /** The Content-ID without its angle brackets, or '' for an image the HTML can name only by `names`. */
   cid: string;
+  /** Inside a multipart/related: its Content-Location and file name, which the HTML may use as the URL (RFC 2557). */
+  names: string[];
   /** What the structure says; the bytes decide whether it is shown as an image. */
   type: string;
   entry: AttachmentEntry;
@@ -67,6 +72,7 @@ export interface Analysis {
 
 export const MAX_ATTACHED_MESSAGES = 50;
 const MAX_FILENAME = 255;
+const MAX_RELATED_NAME = 1000;
 // Bidi overrides and isolates, marks and controls: a name must not be able to reorder what the user reads.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes
 const UNSAFE_NAME_CHARS = /[\u0000-\u001f\u007f‪-‮⁦-⁩‏؜]/g;
@@ -196,21 +202,23 @@ function analyze(roots: StructNode[], startDepth: number): Analysis {
   out.bodyTree = trees.length > 1 ? { multipart: 'mixed', children: trees } : (trees[0] ?? null);
   let attachedMessages = 0;
 
-  const visit = (node: StructNode, depth: number) => {
+  const visit = (node: StructNode, depth: number, inRelated: boolean) => {
     if (isAttachedMessage(node, (node.type ?? '').toLowerCase()) && depth < MAX_DEPTH) {
       if (++attachedMessages <= MAX_ATTACHED_MESSAGES)
         out.attachments.push(attachedMessageEntry(node, depth));
       return;
     }
     if (node.childNodes?.length && depth < MAX_DEPTH) {
-      for (const child of node.childNodes) visit(child, depth + 1);
+      const related = inRelated || (node.type ?? '').toLowerCase() === 'multipart/related';
+      for (const child of node.childNodes) visit(child, depth + 1, related);
       return;
     }
     const part = node.part ?? '1';
     const type = (node.type ?? 'application/octet-stream').toLowerCase();
     const disposition = (node.disposition ?? '').toLowerCase();
     const rawName = node.dispositionParameters?.filename ?? node.parameters?.name ?? '';
-    const filename = cleanFilename(rawName);
+    // A nameless file is listed as "attachment", as the old backend named it.
+    const filename = cleanFilename(rawName).trim() || 'attachment';
     const entry: AttachmentEntry = {
       part,
       filename,
@@ -233,14 +241,17 @@ function analyze(roots: StructNode[], startDepth: number): Analysis {
     }
 
     const cid = (node.id ?? '').trim().replace(/^<|>$/g, '');
-    if (cid && disposition !== 'attachment' && isLikelyImage(type, rawName)) {
-      out.inline.push({ part, cid, type, entry });
+    const names = inRelated
+      ? [(node.location ?? '').trim(), rawName.trim()].filter((n) => n && n.length <= MAX_RELATED_NAME)
+      : [];
+    if ((cid || names.length) && disposition !== 'attachment' && isLikelyImage(type, rawName)) {
+      out.inline.push({ part, cid, names, type, entry });
       return;
     }
     if (type === 'message/rfc822' && ++attachedMessages > MAX_ATTACHED_MESSAGES) return;
     out.attachments.push(entry);
   };
-  for (const r of roots) visit(r, startDepth);
+  for (const r of roots) visit(r, startDepth, false);
   return out;
 }
 

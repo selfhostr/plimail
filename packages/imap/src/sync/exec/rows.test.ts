@@ -8,7 +8,6 @@ import {
   MAX_HEADER_FIELD,
   rowFromEnvelope,
   rowFromHeaders,
-  threadIdFor,
 } from './rows.ts';
 
 const latin1 = (s: string) => Buffer.from(s, 'latin1');
@@ -113,14 +112,20 @@ describe('detectBulk', () => {
   });
 });
 
-describe('threadIdFor', () => {
-  it('roots on the known root, else the newest known ancestor, else the root id', () => {
-    const row = { messageId: '<c>', references: '<a> <b>', inReplyTo: '<b>' };
-    expect(threadIdFor(row, new Map([['<a>', 'T-a']]))).toBe('T-a');
-    expect(threadIdFor(row, new Map([['<b>', 'T-b']]))).toBe('T-b');
-    expect(threadIdFor(row, new Map())).toBe('<a>');
-    expect(threadIdFor({ messageId: '<z>', references: null, inReplyTo: null }, new Map())).toBe('<z>');
-    expect(threadIdFor({ messageId: null, references: '<a>', inReplyTo: null }, new Map())).toBeNull();
+describe('sender and delivery addresses', () => {
+  it('keeps a Sender distinct from From and the Delivered-To chain', () => {
+    const headers = latin1(
+      'From: Anna <anna@a.example>\r\nDelivered-To: Me@Example.org\r\nX-Original-To: <alias@example.org>, me@example.org\r\n\r\n',
+    );
+    const envelope = { sender: [{ name: 'List', address: 'bounce@list.example' }] };
+    const row = rowFromHeaders(msg({ headers, envelope }), false);
+    expect(row).toMatchObject({ senderName: 'List', senderEmail: 'bounce@list.example' });
+    expect(row.deliveryAddresses).toEqual(['me@example.org', 'alias@example.org']);
+    const same = rowFromHeaders(
+      msg({ headers, envelope: { sender: [{ address: 'ANNA@a.example' }] } }),
+      false,
+    );
+    expect(same).toMatchObject({ senderName: null, senderEmail: null });
   });
 });
 

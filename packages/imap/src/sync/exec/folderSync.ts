@@ -8,6 +8,7 @@
 
 import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
 import { type NewMessagePayload, ws } from '../../events/index.ts';
+import { collectAutoContacts } from '../../readmodel/contacts.ts';
 import {
   type CachedFolder,
   DEFAULT_SYNC_OPTIONS,
@@ -534,6 +535,18 @@ async function announce(
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));
+  if (path === 'INBOX' && fresh.length > 0) {
+    // Remembering who wrote is a convenience: it must never fail the sync.
+    try {
+      await collectAutoContacts(
+        deps.db,
+        accountId,
+        fresh.map((m) => m.row),
+      );
+    } catch (err) {
+      deps.log.warn({ accountId, err }, 'sync: auto-contacts not collected');
+    }
+  }
   if (inserted > 0 && path !== 'INBOX') {
     const roles = await loadFolderRoles(deps.db, accountId);
     if (roles.drafts === path) emit(ws.draftsChanged(accountId));

@@ -2,6 +2,7 @@
 
 import { type Addr, parseHeadersOnly } from '@plimail/mime';
 import type { FetchMessageObject, MessageAddressObject, MessageStructureObject } from 'imapflow';
+import { deliveryAddresses, distinctSender } from '../../readmodel/derive.ts';
 
 /** Columns are varchar(500): a runaway header must not make PostgreSQL reject the whole row. */
 export const MAX_HEADER_FIELD = 500;
@@ -36,6 +37,10 @@ export type MessageRow = {
   listUnsubscribe: string | null;
   listUnsubscribePost: string | null;
   providerMsgid: string | null;
+  /** The envelope Sender, only when it differs from From. */
+  senderName: string | null;
+  senderEmail: string | null;
+  deliveryAddresses: string[];
 };
 
 /** Same reading as the old paperclip: an explicit attachment, or a named text part next to the body. */
@@ -112,6 +117,16 @@ export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): Me
     listUnsubscribe: text(h.listUnsubscribe),
     listUnsubscribePost: text(h.listUnsubscribePost),
     providerMsgid: labelStore ? (msg.emailId ?? null) : null,
+    ...sender(msg, fromEmail),
+    deliveryAddresses: deliveryAddresses(msg.headers),
+  };
+}
+
+function sender(msg: FetchMessageObject, fromEmail: string): Pick<MessageRow, 'senderName' | 'senderEmail'> {
+  const s = distinctSender(msg.envelope?.sender, fromEmail);
+  return {
+    senderName: s ? capField(noNul(s.name)) : null,
+    senderEmail: s ? capField(noNul(s.email)) : null,
   };
 }
 
@@ -147,36 +162,7 @@ export function rowFromEnvelope(msg: FetchMessageObject, labelStore: boolean): M
     listUnsubscribe: null,
     listUnsubscribePost: null,
     providerMsgid: labelStore ? (msg.emailId ?? null) : null,
+    ...sender(msg, fromEmail),
+    deliveryAddresses: [],
   };
-}
-
-/** Message-IDs of the References chain, oldest first, then In-Reply-To. */
-export function threadCandidates(row: Pick<MessageRow, 'references' | 'inReplyTo'>): string[] {
-  const ids = row.references?.match(/<[^<>\s]+>/g) ?? [];
-  const out = [...new Set(ids)];
-  if (row.inReplyTo && !out.includes(row.inReplyTo)) out.push(row.inReplyTo);
-  return out;
-}
-
-/**
- * Thread id from the header chain: the root's thread if cached, else the newest cached ancestor,
- * else the root's Message-ID as a provisional id (the root takes its own id when it arrives, so
- * the two converge). No chain: the message roots its own thread. The old subject-based fallback
- * for header-less replies is not ported.
- */
-export function threadIdFor(
-  row: Pick<MessageRow, 'messageId' | 'references' | 'inReplyTo'>,
-  known: ReadonlyMap<string, string>,
-): string | null {
-  if (!row.messageId) return null;
-  const chain = threadCandidates(row);
-  if (chain.length === 0) return row.messageId;
-  const root = chain[0] as string;
-  const rooted = known.get(root);
-  if (rooted) return rooted;
-  for (let i = chain.length - 1; i >= 0; i--) {
-    const t = known.get(chain[i] as string);
-    if (t) return t;
-  }
-  return root;
 }

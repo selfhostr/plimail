@@ -31,11 +31,15 @@ type AccountRow = { id: string; email_address: string };
 
 /** Adds the lab account, once: a second run against the same backend reuses it. */
 async function ensureAccount(http: HttpClient, env: ContractEnv): Promise<string> {
-  // The lab is on private addresses and non-standard ports, without TLS.
+  // The lab is on private addresses and non-standard ports, without TLS. The run makes a few wrong
+  // sign-in and password attempts on purpose: the widest budget the backend allows (100 a minute)
+  // keeps back-to-back runs from hitting its per-address limit.
   const settings = await http.patch('/api/admin/settings', {
     allow_private_hosts: true,
     allow_insecure_tls: true,
     allow_nonstandard_ports: true,
+    auth_max_attempts: 100,
+    auth_window_minutes: 1,
   });
   if (settings.status !== 200) fail('admin settings', settings);
 
@@ -112,6 +116,15 @@ export async function bootstrap(env: ContractEnv): Promise<Ctx> {
     env,
     http,
     anonymous: () => new HttpClient(env.baseUrl),
+    signIn: async () => {
+      const client = new HttpClient(env.baseUrl);
+      const response = await client.post('/api/auth/login', {
+        username: env.adminUser,
+        password: env.adminPassword,
+      });
+      if (response.status !== 200) fail('second sign-in', response);
+      return client;
+    },
     admin: { id: adminId, username: env.adminUser, password: env.adminPassword },
     account: { id: accountId, email: env.mail.address },
     runId,

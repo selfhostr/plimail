@@ -8,6 +8,8 @@ export type Ctx = {
   http: HttpClient;
   /** A new client with no cookie. */
   anonymous(): HttpClient;
+  /** A new client signed in as the admin: a second session, for cases that would spoil `http`. */
+  signIn(): Promise<HttpClient>;
   admin: { id: string | number; username: string; password: string };
   /** The lab mail account added at bootstrap. */
   account: { id: string; email: string };
@@ -39,6 +41,8 @@ export type FixtureCase = {
   expectStatus?: number;
   /** Send without the session cookie. */
   anonymous?: boolean;
+  /** Send with another client, e.g. a second session from `ctx.signIn()` kept in `ctx.store`. */
+  client?: (ctx: Ctx) => HttpClient | Promise<HttpClient>;
   /**
    * The request deliberately breaks the route's params/query/body schema (to reach a 400).
    * Otherwise the harness checks the request against the contract first: a fixture the contract

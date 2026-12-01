@@ -20,6 +20,7 @@ function fakeCtx(handler: (method: string, url: string, body: unknown) => Respon
     env: readEnv({}),
     http: new HttpClient('http://b', fetchImpl),
     anonymous: () => new HttpClient('http://b', fetchImpl),
+    signIn: async () => new HttpClient('http://b', fetchImpl),
     admin: { id: 1, username: 'a', password: 'p' },
     account: { id: 'acc', email: 'u1@lab' },
     runId: 'r1',

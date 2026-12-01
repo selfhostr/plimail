@@ -3,7 +3,7 @@
 export type HttpResponse = {
   status: number;
   headers: Headers;
-  /** Parsed JSON, a string for text bodies, the raw bytes otherwise, or null when empty. */
+  /** Parsed JSON, the raw bytes of any other body, or undefined when empty (see readBody). */
   body: unknown;
   contentType: string;
 };
@@ -73,12 +73,15 @@ export function buildQuery(query: Record<string, QueryValue> | undefined): strin
   return text ? `?${text}` : '';
 }
 
-const TEXT_TYPES = /^(text\/|application\/(xml|javascript|ecmascript)|image\/svg\+xml)|\+xml$/;
-
+/**
+ * JSON bodies are parsed (text if they do not parse); every other body is kept as bytes, whatever
+ * its type (an attachment, an .eml, an .ics): the contract describes them as `Uint8Array`. An empty
+ * body is `undefined` (the contract's `NoBody`).
+ */
 export async function readBody(response: Response): Promise<{ body: unknown; contentType: string }> {
   const contentType = (response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length === 0) return { body: null, contentType };
+  if (bytes.length === 0) return { body: undefined, contentType };
   if (contentType === 'application/json' || contentType.endsWith('+json')) {
     const text = new TextDecoder().decode(bytes);
     try {
@@ -87,7 +90,6 @@ export async function readBody(response: Response): Promise<{ body: unknown; con
       return { body: text, contentType };
     }
   }
-  if (TEXT_TYPES.test(contentType)) return { body: new TextDecoder().decode(bytes), contentType };
   return { body: bytes, contentType };
 }
 

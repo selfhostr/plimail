@@ -20,18 +20,18 @@ describe('buildQuery', () => {
 });
 
 describe('readBody', () => {
-  it('parses JSON, keeps text as text and binary as bytes', async () => {
+  it('parses JSON and keeps any other body as bytes', async () => {
     const json = await readBody(Response.json({ ok: true }));
     expect(json).toEqual({ body: { ok: true }, contentType: 'application/json' });
     const ics = await readBody(
       new Response('BEGIN:VCALENDAR', { headers: { 'content-type': 'text/calendar' } }),
     );
-    expect(ics.body).toBe('BEGIN:VCALENDAR');
+    expect(ics.body).toEqual(new TextEncoder().encode('BEGIN:VCALENDAR'));
     const png = await readBody(
       new Response(new Uint8Array([1, 2]), { headers: { 'content-type': 'image/png' } }),
     );
     expect(png.body).toEqual(new Uint8Array([1, 2]));
-    expect((await readBody(new Response(null, { status: 204 }))).body).toBeNull();
+    expect((await readBody(new Response(null, { status: 204 }))).body).toBeUndefined();
   });
 });
 

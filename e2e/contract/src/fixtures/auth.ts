@@ -1,4 +1,139 @@
-import { defineFixtures } from './types.ts';
+import { secondSession } from './helpers.ts';
+import { type Ctx, defineFixtures } from './types.ts';
 
-/** Fixtures of the auth routes, by route id. See e2e/README.md. */
-export default defineFixtures({});
+const PIN = '4815';
+const NO_ID = '00000000-0000-4000-8000-000000000000';
+const PIXEL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const pushEndpoint = (ctx: Ctx) => `https://push.invalid/contract/${ctx.runId}`;
+const credentials = (ctx: Ctx) => ({ username: ctx.admin.username, password: ctx.admin.password });
+
+/**
+ * Fixtures of the auth, totp, passkeys and oidc routes, by route id. See e2e/README.md.
+ * Lock and unlock use a second session, so the main one never gets locked. The 2FA steps of
+ * sign-in are called without a pending sign-in: they check the documented refusals.
+ */
+export default defineFixtures({
+  'auth.register': {
+    name: 'closed after the first user',
+    anonymous: true,
+    body: { username: 'someone-else', password: 'someone-else-password' },
+    expectStatus: 403,
+  },
+  'auth.login': [
+    { name: 'ok', anonymous: true, body: credentials },
+    {
+      name: 'wrong password',
+      anonymous: true,
+      body: (ctx) => ({ username: ctx.admin.username, password: 'not-the-password' }),
+      expectStatus: 401,
+    },
+  ],
+  'auth.totpChallenge': {
+    name: 'nothing pending',
+    anonymous: true,
+    body: { code: '000000' },
+    expectStatus: 400,
+  },
+  'auth.sendEmailOtp': { name: 'nothing pending', anonymous: true, expectStatus: 400 },
+  'auth.verifyEmailOtp': {
+    name: 'nothing pending',
+    anonymous: true,
+    body: { code: '000000' },
+    expectStatus: 400,
+  },
+  'auth.enrollmentSetup': { name: 'nothing pending', anonymous: true, expectStatus: 400 },
+  'auth.enrollmentEnable': {
+    name: 'nothing pending',
+    anonymous: true,
+    body: { code: '000000' },
+    expectStatus: 400,
+  },
+  'auth.lock': {
+    client: secondSession,
+    before: async (ctx) => {
+      const pin = await ctx.http.post('/api/auth/lock-pin', { pin: PIN });
+      if (pin.status !== 200) throw new Error(`setting the lock PIN answered ${pin.status}`);
+    },
+  },
+  'auth.unlock': [
+    { name: 'wrong pin', client: secondSession, body: { pin: '0000' }, expectStatus: 401 },
+    { name: 'ok', client: secondSession, body: { pin: PIN } },
+  ],
+  'auth.setLockPin': { body: { pin: PIN, currentPin: PIN } },
+  'auth.removeLockPin': { body: { currentPin: PIN } },
+  'auth.updateProfile': { body: { displayName: 'Contract Admin' } },
+  'auth.uploadAvatar': { body: { avatar: PIXEL } },
+  'auth.deleteAvatar': {},
+  'auth.validateInvite': {
+    name: 'unknown',
+    anonymous: true,
+    params: { token: 'no-such-invite' },
+    expectStatus: 404,
+  },
+  'auth.patchPreferences': { body: { pageSize: '50' } },
+  'auth.whitelistAdd': { body: { type: 'domain', value: 'contract.plimail.test' } },
+  'auth.updateRecoveryEmail': { body: { email: null } },
+  'auth.changePassword': [
+    {
+      name: 'wrong current password',
+      body: (ctx) => ({ currentPassword: 'not-the-password', newPassword: `${ctx.admin.password}-2` }),
+      expectStatus: 403,
+    },
+    {
+      name: 'ok, then back',
+      body: (ctx) => ({ currentPassword: ctx.admin.password, newPassword: `${ctx.admin.password}-2` }),
+      after: async (ctx) => {
+        const back = await ctx.http.post('/api/auth/password', {
+          currentPassword: `${ctx.admin.password}-2`,
+          newPassword: ctx.admin.password,
+        });
+        if (back.status !== 200) throw new Error(`restoring the admin password answered ${back.status}`);
+      },
+    },
+  ],
+  'auth.forgotPassword': {
+    anonymous: true,
+    // No system email is configured at that point: nothing is sent.
+    body: { email: 'nobody@contract.plimail.test' },
+  },
+  'auth.resetPassword': {
+    name: 'unknown token',
+    anonymous: true,
+    body: { token: 'no-such-token', password: 'whatever-password' },
+    expectStatus: 400,
+  },
+  'auth.pushVapidKey': { name: 'not configured', expectStatus: 503 },
+  'auth.pushSubscribe': {
+    body: (ctx) => ({ endpoint: pushEndpoint(ctx), keys: { p256dh: 'contract-key', auth: 'contract-auth' } }),
+  },
+  'auth.pushUnsubscribe': { body: (ctx) => ({ endpoint: pushEndpoint(ctx) }) },
+  'totp.enable': { name: 'wrong code', body: { code: '000000' }, expectStatus: 400 },
+  'totp.cancel': {},
+  // Answers ok even when two-factor is off.
+  'totp.disable': { body: (ctx) => ({ password: ctx.admin.password }) },
+  'passkeys.loginOptions': { anonymous: true },
+  'passkeys.loginVerify': {
+    name: 'bogus answer',
+    anonymous: true,
+    body: { response: { id: 'bogus' } },
+    expectStatus: 400,
+  },
+  'passkeys.registrationOptions': { body: (ctx) => ({ password: ctx.admin.password }) },
+  'passkeys.registrationVerify': {
+    name: 'bogus answer',
+    body: { response: {} },
+    expectStatus: 400,
+  },
+  'passkeys.rename': { name: 'unknown', params: { id: NO_ID }, body: { name: 'x' }, expectStatus: 404 },
+  'passkeys.remove': {
+    name: 'unknown',
+    params: { id: NO_ID },
+    body: (ctx) => ({ password: ctx.admin.password }),
+    expectStatus: 404,
+  },
+  'oidc.linkConfirm': { body: (ctx) => ({ password: ctx.admin.password }) },
+  'oidc.unlinkIdentity': { name: 'unknown', params: { id: NO_ID }, expectStatus: 404 },
+  // Last of all: it ends the main session (and closes its WebSocket).
+  'auth.logout': { phase: 'last' },
+});

@@ -1,0 +1,245 @@
+import nodemailer from 'nodemailer';
+import type Mail from 'nodemailer/lib/mailer/index.js';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
+import { SendError } from './errors.ts';
+
+// The SMTP transport of specs/api/mail-send.md ("SMTP transport"): credentials and TLS rules, the EHLO
+// name, address failover and the 421 retry, both only while nothing can have been delivered (before
+// MAIL FROM), and how far each attempt got, which scheduled send needs to tell "not sent" from "maybe".
+
+export const ATTEMPT_TIMEOUT_MS = 10_000;
+export const SEND_BUDGET_MS = 45_000;
+export const BUSY_RETRY_DELAYS_MS = [3_000, 8_000] as const;
+export const BUSY_JITTER_MS = 1_000;
+
+/** How far an attempt got. */
+export type SmtpStage = { mailFromSent: boolean; bodyStarted: boolean };
+
+/** An error that went through sendMail() carries the stage of its last attempt. */
+export type StagedError = Error & {
+  smtpStage?: SmtpStage;
+  responseCode?: number;
+  command?: string;
+  code?: string;
+};
+
+/**
+ * Follows the transaction log nodemailer writes (client commands, server replies) and keeps two facts:
+ * MAIL FROM was written, and the server took the body (a 2xx or 3xx reply to DATA). From MAIL FROM on,
+ * each reply answers the oldest command still waiting, which holds with or without PIPELINING. When
+ * that pairing breaks (an unexpected command or reply), the body counts as started as soon as DATA was
+ * written: such an attempt ends "may have been sent", never retried.
+ */
+export function createStageTracker(): { stage: SmtpStage; logger: SMTPTransport.Options['logger'] } {
+  const stage: SmtpStage = { mailFromSent: false, bodyStarted: false };
+  const pending: string[] = [];
+  let dataWritten = false;
+  let lost = false;
+  const loseTrack = () => {
+    lost = true;
+    if (dataWritten) stage.bodyStarted = true;
+  };
+  const onClient = (line: string) => {
+    if (!stage.mailFromSent) {
+      if (/^MAIL FROM:/i.test(line)) {
+        stage.mailFromSent = true;
+        pending.push('MAIL');
+      }
+      return;
+    }
+    if (/^RCPT TO:/i.test(line)) pending.push('RCPT');
+    else if (line === 'QUIT') pending.push('QUIT');
+    else if (line === 'DATA') {
+      pending.push('DATA');
+      dataWritten = true;
+      if (lost) stage.bodyStarted = true;
+    } else loseTrack();
+  };
+  const onServer = (line: string) => {
+    if (!stage.mailFromSent) return;
+    const answered = pending.shift();
+    if (answered === undefined) {
+      // The reply to the end of the body has no command of its own.
+      if (!stage.bodyStarted) loseTrack();
+    } else if (answered === 'DATA' && /^[23]/.test(line)) {
+      stage.bodyStarted = true;
+    }
+  };
+  const debug = (entry: unknown, message: unknown) => {
+    if (typeof message !== 'string') return;
+    const tnx = (entry as { tnx?: string } | null)?.tnx;
+    if (tnx === 'client') onClient(message);
+    else if (tnx === 'server') onServer(message);
+  };
+  const noop = () => {};
+  const logger = { level: noop, trace: noop, debug, info: noop, warn: noop, error: noop, fatal: noop };
+  return { stage, logger: logger as unknown as SMTPTransport.Options['logger'] };
+}
+
+function replyCode(err: StagedError): number {
+  const fromMessage = /response=(\d{3})/.exec(String(err.message ?? ''))?.[1];
+  return Number(err.responseCode) || Number(fromMessage) || 0;
+}
+
+/** 421 anywhere before MAIL FROM, or any 4xx at the greeting or EHLO/LHLO. */
+export function isBusyRefusal(err: StagedError): boolean {
+  const code = replyCode(err);
+  if (code === 421) return true;
+  return code >= 400 && code < 500 && ['CONN', 'EHLO', 'LHLO'].includes(String(err.command));
+}
+
+type CreateTransport = (options: SMTPTransport.Options) => {
+  sendMail(mail: Mail.Options): Promise<SMTPTransport.SentMessageInfo>;
+  close(): void;
+};
+
+export type FailoverOptions = {
+  /** Resolved addresses of the SMTP host, tried in turn; the host name when empty. */
+  addresses: string[];
+  host: string;
+  options: SMTPTransport.Options;
+  createTransport?: CreateTransport;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+  onRetry?: (info: { reason: 'busy' | 'failover'; waitMs: number; error: string }) => void;
+};
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function asStaged(err: unknown): StagedError {
+  return err instanceof Error ? (err as StagedError) : Object.assign(new Error(String(err)), {});
+}
+
+/**
+ * Sends once, with address failover and the 421 retry. Every failure is rethrown with `smtpStage`.
+ * Nothing is ever tried again once MAIL FROM went out: the message may already be delivered.
+ */
+export async function sendWithRetry(
+  mail: Mail.Options,
+  opts: FailoverOptions,
+): Promise<SMTPTransport.SentMessageInfo> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? defaultSleep;
+  const random = opts.random ?? Math.random;
+  const create = opts.createTransport ?? ((o) => nodemailer.createTransport(o));
+  const started = now();
+  const candidates = [...new Set(opts.addresses.length ? opts.addresses : [opts.host])];
+
+  for (let round = 0; ; round++) {
+    let last: StagedError | undefined;
+    const roundStart = now();
+    for (let i = 0; i < candidates.length; i++) {
+      const left = SEND_BUDGET_MS - (now() - roundStart);
+      if (last && left < 2_000) break;
+      const timeout = Math.max(1_000, Math.min(ATTEMPT_TIMEOUT_MS, Math.floor(left / 2)));
+      const tracker = createStageTracker();
+      const transport = create({
+        ...opts.options,
+        host: candidates[i],
+        logger: tracker.logger,
+        transactionLog: true,
+        connectionTimeout: timeout,
+        greetingTimeout: timeout,
+      });
+      try {
+        return await transport.sendMail(mail);
+      } catch (err) {
+        last = asStaged(err);
+        last.smtpStage = { ...tracker.stage };
+        const failover = last.command === 'CONN' && !tracker.stage.mailFromSent && i < candidates.length - 1;
+        if (!failover) break;
+        opts.onRetry?.({ reason: 'failover', waitMs: 0, error: last.message });
+      } finally {
+        transport.close();
+      }
+    }
+    if (!last) throw new Error('SMTP send ended without a result');
+    const delay = BUSY_RETRY_DELAYS_MS[round];
+    if (delay === undefined || last.smtpStage?.mailFromSent !== false || !isBusyRefusal(last)) throw last;
+    const wait = delay + Math.floor(random() * BUSY_JITTER_MS);
+    if (now() - started + wait + ATTEMPT_TIMEOUT_MS > SEND_BUDGET_MS) throw last;
+    opts.onRetry?.({ reason: 'busy', waitMs: wait, error: last.message });
+    await sleep(wait);
+  }
+}
+
+/** The EHLO name: SMTP_EHLO_NAME, else APP_URL's host when it is a dotted name and not an IPv4 literal. */
+export function ehloName(env: { SMTP_EHLO_NAME?: string; APP_URL?: string }): string | undefined {
+  const explicit = env.SMTP_EHLO_NAME?.trim();
+  if (explicit) return explicit;
+  try {
+    const host = new URL(env.APP_URL ?? '').hostname;
+    if (host.includes('.') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return host;
+  } catch {
+    // no usable APP_URL: nodemailer's default
+  }
+  return undefined;
+}
+
+/** The columns of `email_accounts` the transport reads. */
+export type SmtpAccount = {
+  email_address: string;
+  auth_user: string | null;
+  auth_pass: string | null;
+  smtp_auth_user: string | null;
+  smtp_auth_pass: string | null;
+  smtp_host: string | null;
+  smtp_port: number | null;
+  smtp_tls: string | null;
+  imap_skip_tls_verify: boolean;
+  oauth_provider: string | null;
+  oauth_access_token: string | null;
+};
+
+export type ConnectionPolicy = { allowInsecureTls: boolean };
+
+/**
+ * nodemailer options for an account, or a SendError the route answers as is (403 plain-text SMTP,
+ * 502 credential that does not decrypt). `decrypt` is `@plimail/core`'s, bound to the instance key; the
+ * OAuth token must already be fresh (refreshing it is the API's job, it owns the OAuth clients).
+ */
+export function accountTransportOptions(
+  account: SmtpAccount,
+  policy: ConnectionPolicy,
+  decrypt: (value: string | null) => string | null,
+  env: { SMTP_EHLO_NAME?: string; APP_URL?: string } = {},
+  servername?: string,
+): SMTPTransport.Options {
+  let auth: SMTPTransport.Options['auth'];
+  const oauth = account.oauth_provider === 'microsoft' || account.oauth_provider === 'google';
+  if (oauth && account.oauth_access_token) {
+    const accessToken = decrypt(account.oauth_access_token);
+    if (!accessToken)
+      throw new SendError(502, 'OAuth access token is corrupted. Please reconnect your account.');
+    auth = { type: 'OAuth2', user: account.auth_user || account.email_address, accessToken };
+  } else {
+    const pass = decrypt(account.smtp_auth_pass || account.auth_pass);
+    if (!pass) {
+      throw new SendError(
+        502,
+        'SMTP password is corrupted or missing. Please re-enter your account password in Settings.',
+      );
+    }
+    auth = { user: account.smtp_auth_user || account.auth_user || '', pass };
+  }
+  const plain = account.smtp_tls !== 'STARTTLS' && account.smtp_tls !== 'SSL';
+  if (plain && !policy.allowInsecureTls) {
+    throw new SendError(403, 'Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"');
+  }
+  const secure = account.smtp_tls === 'SSL' || (account.smtp_tls !== 'none' && account.smtp_port === 465);
+  const name = ehloName(env);
+  return {
+    port: account.smtp_port ?? (secure ? 465 : 587),
+    secure,
+    ...(account.smtp_tls === 'none' ? { ignoreTLS: true } : {}),
+    // A stripped STARTTLS must never send the credentials in clear.
+    requireTLS: !secure && !policy.allowInsecureTls,
+    auth,
+    tls: {
+      rejectUnauthorized: !(policy.allowInsecureTls && account.imap_skip_tls_verify),
+      ...(servername ? { servername } : {}),
+    },
+    ...(name ? { name } : {}),
+  };
+}

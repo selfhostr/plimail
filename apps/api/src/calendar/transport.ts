@@ -6,7 +6,7 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
-import type { CaldavTransport } from '@plimail/calendar';
+import { assertCaldavMethodAllowed, type CaldavTransport } from '@plimail/calendar';
 import { type HostResolver, isPrivateAddress, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 
 type Lookup = (
@@ -36,6 +36,12 @@ export function pinnedFetch(
   init: RequestInit,
   policy: { allowPrivate: boolean; plaintextPrivateOnly: boolean },
 ): Promise<Response> {
+  // The network end of the point of control (CALDAV_READ_ONLY), whoever calls: before any lookup or socket.
+  try {
+    assertCaldavMethodAllowed(init.method ?? 'GET');
+  } catch (err) {
+    return Promise.reject(err);
+  }
   const target = new URL(url);
   const host = target.hostname.replace(/^\[|\]$/g, '');
   if (isIP(host) && !policy.allowPrivate && validateHostLiteral(host)) {

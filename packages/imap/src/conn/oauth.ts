@@ -2,6 +2,7 @@
 // Microsoft: whoever wires it hands in a TokenProvider that owns the refresh token and the refresh.
 import type { Logger } from '@plimail/core';
 import { classifyTokenRefreshError, extractImapError, isConnectionRefusal } from './errors.ts';
+import type { TokenGate } from './tokenGate.ts';
 import type { ImapCredentials } from './types.ts';
 
 export type TokenProvider = {
@@ -63,7 +64,7 @@ function noOAuthMechanism(err: unknown): boolean {
 }
 
 export type OAuthLoginDeps = {
-  tokens: TokenProvider | undefined;
+  tokens: TokenGate | undefined;
   accountId: string | undefined;
   log: Logger | undefined;
 };
@@ -84,7 +85,7 @@ export async function oauthLogin<T>(
   let token: string | undefined;
   if (tokens && accountId) {
     try {
-      token = await tokens.getAccessToken(accountId, { forceRefresh: false });
+      token = await tokens.get(accountId);
     } catch (err) {
       const text = extractImapError(err);
       const terminal = classifyTokenRefreshError(text);
@@ -114,7 +115,7 @@ export async function oauthLogin<T>(
 
   let fresh: string;
   try {
-    fresh = await (tokens as TokenProvider).getAccessToken(accountId as string, { forceRefresh: true });
+    fresh = await (tokens as TokenGate).refresh(accountId as string, token);
   } catch (err) {
     const text = extractImapError(err);
     const terminal = classifyTokenRefreshError(text);

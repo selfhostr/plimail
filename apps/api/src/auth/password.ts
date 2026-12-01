@@ -1,6 +1,6 @@
 // Password policy and hashing (specs/api/auth.md#password-policy). Hashes are bcrypt as the old
 // backend stored them (`$2a$`/`$2b$`, cost 12; the lock PIN cost 10), so existing rows keep working.
-import bcrypt from 'bcryptjs';
+import { bcryptCompare, bcryptHash } from './bcryptPool.ts';
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_BYTES = 72;
@@ -18,14 +18,15 @@ export function passwordProblem(password: unknown): string | null {
   return null;
 }
 
+// bcrypt runs in worker threads (bcryptPool.ts): on the main thread a burst of logins stalls every request.
 export function hashPassword(password: string, cost = PASSWORD_COST): Promise<string> {
-  return bcrypt.hash(password, cost);
+  return bcryptHash(password, cost);
 }
 
 /** False for a hash bcrypt cannot read, instead of throwing. */
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
   try {
-    return await bcrypt.compare(password, hash);
+    return await bcryptCompare(password, hash);
   } catch {
     return false;
   }

@@ -99,6 +99,11 @@ export const EXPLAINED: Record<string, Partial<Record<Field, Explanation>>> = {
     'harmless',
     INLINE_FORWARD,
   ),
+  'pgp-encrypted-not-pgp.eml': all(
+    ['text', 'attachments'],
+    'better',
+    'multipart/encrypted of a protocol other than OpenPGP: both parts are listed as files; the old one showed the control part ("Version: 9") as the message text and hid the encrypted payload',
+  ),
   'nested-alt-in-alt.eml': all(['text'], 'better', LAST_ALTERNATIVE),
   'alt-text-only.eml': all(['text'], 'better', LAST_ALTERNATIVE),
 };

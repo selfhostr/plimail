@@ -1,4 +1,4 @@
-import { parseMessage } from '@plimail/mime';
+import { parseMessage, pgpBodyKind, pgpKindOfStructure } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { assembleBodyMessage, type DownloadedText } from './assemble.ts';
 import { renderCalendarInvite } from './calendarInvite.ts';
@@ -17,9 +17,17 @@ export interface ServerBody {
   attachments: AttachmentEntry[];
   /** Every referenced inline image was read (or deliberately left out), so a later view need not refetch. */
   cidsComplete: boolean;
+  /** OpenPGP mail, for the browser to decrypt or verify from the raw message (the old body route's `pgp`). */
+  pgp: 'encrypted' | 'signed' | null;
 }
 
-export const EMPTY_BODY: ServerBody = { html: null, text: null, attachments: [], cidsComplete: true };
+export const EMPTY_BODY: ServerBody = {
+  html: null,
+  text: null,
+  attachments: [],
+  cidsComplete: true,
+  pgp: null,
+};
 
 export async function readStream(stream: AsyncIterable<Buffer | string> | undefined): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -99,6 +107,25 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
   const structure = msg ? msg.bodyStructure : undefined;
   if (!structure) return null;
   const analysis = analyzeStructure(structure as unknown as StructNode);
+  // PGP/MIME is read from the root only: body parts are downloaded alone and lose it. An encrypted
+  // message has no body to show, only its ciphertext part (2) to list; part 1 just says "Version: 1".
+  const rootPgp = pgpKindOfStructure(structure);
+  if (rootPgp === 'encrypted') {
+    analysis.attachments = analysis.attachments.filter((a) => a.part !== '1');
+    for (const p of analysis.bodyParts) {
+      if (p.part !== '1') {
+        analysis.attachments.push({
+          part: p.part,
+          filename: '',
+          type: p.type,
+          encoding: '',
+          size: p.size,
+          disposition: '',
+        });
+      }
+    }
+    analysis.bodyParts = [];
+  }
 
   const texts = new Map<string, DownloadedText>();
   for (const p of analysis.bodyParts) {
@@ -156,7 +183,14 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
   }
   if (html && (byCid.size > 0 || byName.size > 0)) html = embedImages(html, byCid, byName);
   attachments.sort((a, b) => partOrder(a.part, b.part));
-  return { html, text, attachments, cidsComplete };
+  const pgp =
+    rootPgp ??
+    pgpBodyKind({
+      pgp: parsed?.pgp ?? null,
+      html,
+      attachments: attachments.map((a) => ({ contentType: a.type })),
+    });
+  return { html, text, attachments, cidsComplete, pgp };
 }
 
 function partOrder(a: string, b: string): number {

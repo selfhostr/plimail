@@ -84,7 +84,7 @@ export async function ownedMessages(db: Database, userId: string, ids: string[])
     .select((eb) => [
       eb.fn.coalesce('m.is_read', sql<boolean>`false`).as('is_read'),
       eb.fn.coalesce('m.is_starred', sql<boolean>`false`).as('is_starred'),
-      eb.fn.coalesce('m.is_deleted', sql<boolean>`false`).as('is_deleted'),
+      'm.is_deleted',
       eb.fn.coalesce('a.enabled', sql<boolean>`true`).as('account_enabled'),
     ])
     .where('a.user_id', '=', userId)

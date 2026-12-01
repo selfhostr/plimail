@@ -49,7 +49,7 @@ async function snoozeFolder(ctx: MailContext, accountId: string): Promise<string
 async function chain(ctx: MailContext, userId: string, row: OwnedMessage): Promise<OwnedMessage[]> {
   const { rows } = await sql<{ id: string }>`
     SELECT DISTINCT ON (m.message_id) m.id FROM messages m
-    WHERE m.account_id = ${row.account_id} AND m.folder = ${row.folder} AND coalesce(m.is_deleted, false) = false
+    WHERE m.account_id = ${row.account_id} AND m.folder = ${row.folder} AND m.is_deleted = false
       AND m.message_id IS NOT NULL AND m.id <> ${row.id}
       AND m.thread_key = coalesce(${row.thread_id}::text, ${row.id}::text)
       AND m.message_id <> ${row.message_id}
@@ -123,7 +123,7 @@ async function together(ctx: MailContext, userId: string, row: OwnedMessage, unt
     WHERE sm.user_id = ${userId} AND sm.account_id = ${row.account_id} AND sm.snoozed_folder = ${row.folder}
       AND sm.snooze_until = ${until}
       AND EXISTS (SELECT 1 FROM messages m WHERE m.account_id = sm.account_id AND m.message_id = sm.message_id_header
-        AND m.folder = sm.snoozed_folder AND coalesce(m.is_deleted, false) = false
+        AND m.folder = sm.snoozed_folder AND m.is_deleted = false
         AND m.thread_key = coalesce(${row.thread_id}::text, ${row.id}::text))`.execute(ctx.db);
   return rows;
 }

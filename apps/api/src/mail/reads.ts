@@ -129,7 +129,7 @@ export async function getThread(db: Database, userId: string, threadId: string, 
              ${ROW_COLUMNS}, m.thread_id, ${LIST_EXTRA}, m.unsubscribed_at,
              ${IS_DRAFT} AS is_draft, ${IN_TRASH} AS in_trash
       FROM messages m JOIN email_accounts a ON a.id = m.account_id
-      WHERE coalesce(m.is_deleted, false) = false AND m.account_id = ANY(${ids}::uuid[]) AND m.thread_key = ${threadId}
+      WHERE m.is_deleted = false AND m.account_id = ANY(${ids}::uuid[]) AND m.thread_key = ${threadId}
       ORDER BY m.account_id, coalesce(m.message_id, m.id::text), (m.folder <> 'INBOX'), m.date ASC
     )
     SELECT * FROM deduped ORDER BY date ASC NULLS LAST, account_id, id`.execute(db);
@@ -141,7 +141,7 @@ const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, m.unsubscribed_at`;
 export async function getMessage(db: Database, userId: string, id: string) {
   const { rows } = await sql<Record<string, unknown>>`
     SELECT ${DETAIL} FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE m.id = ${id} AND a.user_id = ${userId} AND coalesce(m.is_deleted, false) = false`.execute(db);
+    WHERE m.id = ${id} AND a.user_id = ${userId} AND m.is_deleted = false`.execute(db);
   return withoutListOnly(rows[0]);
 }
 
@@ -157,16 +157,14 @@ export async function resolveMessage(db: Database, userId: string, ref: string, 
   const account = accountId ? sql`AND m.account_id = ${accountId}` : sql``;
   const byHeader = await sql<Record<string, unknown>>`
     SELECT ${DETAIL}, m.thread_id FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE a.user_id = ${userId} AND m.message_id = ${ref} AND coalesce(m.is_deleted, false) = false ${account}
+    WHERE a.user_id = ${userId} AND m.message_id = ${ref} AND m.is_deleted = false ${account}
     ORDER BY (m.folder <> 'INBOX'), m.date DESC NULLS LAST, m.id
     LIMIT 1`.execute(db);
   if (byHeader.rows[0]) return withoutListOnly(byHeader.rows[0]);
   if (!LOOSE_UUID.test(ref)) return undefined;
   const byId = await sql<Record<string, unknown>>`
     SELECT ${DETAIL}, m.thread_id FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE a.user_id = ${userId} AND m.id = ${ref} AND coalesce(m.is_deleted, false) = false ${account}`.execute(
-    db,
-  );
+    WHERE a.user_id = ${userId} AND m.id = ${ref} AND m.is_deleted = false ${account}`.execute(db);
   return withoutListOnly(byId.rows[0]);
 }
 
@@ -179,7 +177,7 @@ export async function getReactions(db: Database, accountId: string, messageId: s
              m.date, coalesce(m.is_read, false) AS is_read, m.reaction_emoji
       FROM messages m
       WHERE m.account_id = ${accountId} AND m.in_reply_to = ${messageId} AND m.reaction_parts IS NOT NULL
-        AND coalesce(m.is_deleted, false) = false AND m.reaction_emoji IS NOT NULL
+        AND m.is_deleted = false AND m.reaction_emoji IS NOT NULL
       ORDER BY m.message_id, (m.folder <> 'INBOX'), m.date
     ) r ORDER BY r.date ASC NULLS LAST, r.id
     LIMIT 200`.execute(db);

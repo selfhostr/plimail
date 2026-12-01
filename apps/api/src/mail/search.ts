@@ -127,7 +127,7 @@ export async function searchMessages(
 
   const where: RawBuilder<unknown>[] = [
     sql`m.account_id = ANY(${ids}::uuid[])`,
-    sql`coalesce(m.is_deleted, false) = false`,
+    sql`m.is_deleted = false`,
     ...conds,
   ];
   const { scope, fuzzy } = folderScope(filters, o.folder);
@@ -170,7 +170,7 @@ export async function suggestContacts(db: Database, userId: string, q: string) {
       FROM messages m
       WHERE m.account_id = ANY(${ids}::uuid[]) AND m.from_email IS NOT NULL
         AND (m.from_email ILIKE ${like} OR m.from_name ILIKE ${like})
-        AND coalesce(m.is_bulk, false) = false AND coalesce(m.is_deleted, false) = false
+        AND coalesce(m.is_bulk, false) = false AND m.is_deleted = false
       ORDER BY lower(m.from_email), m.date DESC NULLS LAST
       LIMIT 200
     ),

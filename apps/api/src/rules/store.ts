@@ -205,7 +205,7 @@ export function createRulesStore(db: Database) {
         .select('id')
         .where('account_id', '=', accountId)
         .where('folder', '=', 'INBOX')
-        .where((eb) => eb.or([eb('is_deleted', 'is', null), eb('is_deleted', '=', false)]))
+        .where('is_deleted', '=', false)
         .$if(afterId !== null, (q) => q.where('id', '>', afterId as string))
         .orderBy('id', 'asc')
         .limit(limit)
@@ -362,7 +362,7 @@ export function createRulesStore(db: Database) {
           .whereRef('m.account_id', '=', 'a.id')
           .where('a.user_id', '=', userId)
           .where(sql<boolean>`lower(m.folder) = 'inbox'`)
-          .where((eb) => eb.or([eb('m.is_deleted', 'is', null), eb('m.is_deleted', '=', false)]))
+          .where('m.is_deleted', '=', false)
           .$if(input.scope === 'sender', (q) => q.where(sql<boolean>`${from} = ${input.value}`))
           .$if(input.scope === 'domain', (q) =>
             q.where(sql<boolean>`right(${from}, length(${input.value})) = ${input.value}`).where(

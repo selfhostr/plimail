@@ -1,0 +1,59 @@
+# Mail lab of the cutover rehearsal (run.sh): a private Dovecot (the lab's config and users), Mailpit,
+# Radicale, and a forwarder that publishes the rehearsal's PostgreSQL on 127.0.0.1 for the checks
+# (the production compose file does not publish it). The backends reach the lab through the Docker
+# bridge gateway (REHEARSAL_GW), the checks through 127.0.0.1. Throwaway data only.
+name: rehearsal-lab
+
+services:
+  dovecot:
+    image: dovecot/dovecot:latest
+    pull_policy: missing
+    ports:
+      - "127.0.0.1:41143:143"
+      - "${REHEARSAL_GW:?run.sh sets it}:41143:143"
+    volumes:
+      - ../../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ../../../lab/dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:latest
+    pull_policy: missing
+    command: ["--smtp-auth-accept-any", "--smtp-auth-allow-insecure"]
+    ports:
+      - "127.0.0.1:41025:1025"
+      - "${REHEARSAL_GW}:41025:1025"
+      - "127.0.0.1:48025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  radicale:
+    image: tomsquest/docker-radicale:latest
+    pull_policy: missing
+    ports:
+      - "127.0.0.1:45232:5232"
+      - "${REHEARSAL_GW}:45232:5232"
+    tmpfs:
+      - /data
+
+  pg:
+    image: alpine/socat:latest
+    pull_policy: missing
+    command: ["tcp-listen:5432,fork,reuseaddr", "tcp-connect:postgres:5432"]
+    ports:
+      - "127.0.0.1:45433:5432"
+    networks: [prod]
+
+networks:
+  prod:
+    name: ${REHEARSAL_PROJECT:?run.sh sets it}_default
+    external: true

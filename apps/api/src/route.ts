@@ -1,0 +1,152 @@
+// Registers a route from its RouteContract (packages/contract/src/route.ts): guard from `auth`,
+// zod validation of params, query and body (400 `{ error }`), and optionally a check of the response
+// against the documented schema (tests). Each domain registers its routes from `routes/<domain>.ts`.
+import type { RouteContract } from '@plimail/contract';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
+import type { z } from 'zod';
+import type { AppDeps, AppEnv } from './env.ts';
+import { requireAdmin, requireAuth } from './guards.ts';
+
+type Out<S> = S extends z.ZodType ? z.output<S> : undefined;
+
+export type RouteInput<C extends RouteContract> = {
+  params: Out<C['params']>;
+  query: Out<C['query']>;
+  body: Out<C['body']>;
+};
+
+export type InputPart = 'params' | 'query' | 'body';
+
+export type RouteOptions = {
+  /** `admin` replaces the session guard with the admin guard (re-reads `users.is_admin`). */
+  guard?: 'admin';
+  /** The handler reads the body itself (raw upload, non-JSON). `body` in the input is then undefined. */
+  rawBody?: boolean;
+  /** Builds the 400 answer when the spec wants a specific message. Default: `{ error: "Invalid <part>: ..." }`. */
+  onInvalid?: (c: Context<AppEnv>, part: InputPart, error: z.ZodError) => Response | Promise<Response>;
+};
+
+export type RouteHandler<C extends RouteContract> = (
+  c: Context<AppEnv>,
+  input: RouteInput<C>,
+) => Response | Promise<Response>;
+
+/** What a domain's `routes/<domain>.ts` receives. */
+export type Api = {
+  deps: AppDeps;
+  route<const C extends RouteContract>(contract: C, handler: RouteHandler<C>, opts?: RouteOptions): void;
+};
+
+/** A domain module: `export function registerFooRoutes(api: Api) { api.route(...) }`. */
+export type RouteModule = (api: Api) => void;
+
+export class InvalidResponseError extends Error {
+  override name = 'InvalidResponseError';
+}
+
+const WITH_BODY = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function describe(part: InputPart, error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (!issue) return `Invalid ${part}`;
+  const where = issue.path.length ? `${issue.path.join('.')}: ` : '';
+  return `Invalid ${part}: ${where}${issue.message}`;
+}
+
+/** Query as Express parsed it: a repeated key becomes an array, a single one a string. */
+function readQuery(c: Context): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const [k, values] of Object.entries(c.req.queries())) {
+    out[k] = values.length === 1 ? (values[0] as string) : values;
+  }
+  return out;
+}
+
+class BadJson extends Error {}
+
+/** Like express.json(): a JSON body is parsed, anything else (or nothing) reads as `{}`. */
+async function readJsonBody(c: Context): Promise<unknown> {
+  if (!WITH_BODY.has(c.req.method)) return undefined;
+  const type = c.req.header('content-type') ?? '';
+  if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(type)) return {};
+  const text = await c.req.text();
+  if (text.trim() === '') return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BadJson();
+  }
+}
+
+export type CreateApiOptions = {
+  /** Check each JSON response against `contract.responses[status]`; a mismatch throws (tests only). */
+  validateResponses?: boolean;
+};
+
+export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptions = {}): Api {
+  const seen = new Map<string, string>();
+  return {
+    deps,
+    route(contract, handler, ropts = {}) {
+      const key = `${contract.method} ${contract.path}`;
+      const other = seen.get(key) ?? [...seen.values()].find((id) => id === contract.id);
+      if (other) throw new Error(`route ${contract.id} (${key}) is registered twice (${other})`);
+      seen.set(key, contract.id);
+
+      const guards: MiddlewareHandler<AppEnv>[] = [];
+      if (ropts.guard === 'admin') guards.push(requireAdmin);
+      else if (contract.auth === 'session') guards.push(requireAuth);
+
+      const invalid = (c: Context<AppEnv>, part: InputPart, error: z.ZodError) =>
+        ropts.onInvalid ? ropts.onInvalid(c, part, error) : c.json({ error: describe(part, error) }, 400);
+
+      const run = async (c: Context<AppEnv>): Promise<Response> => {
+        const raw: Record<InputPart, unknown> = {
+          params: c.req.param(),
+          query: readQuery(c),
+          body: undefined,
+        };
+        if (!ropts.rawBody) {
+          try {
+            raw.body = await readJsonBody(c);
+          } catch (err) {
+            if (err instanceof BadJson) return c.json({ error: 'Invalid JSON body' }, 400);
+            throw err;
+          }
+        }
+        const input: Record<InputPart, unknown> = { params: undefined, query: undefined, body: undefined };
+        for (const part of ['params', 'query', 'body'] as const) {
+          const schema = contract[part];
+          if (!schema || (part === 'body' && ropts.rawBody)) {
+            input[part] = part === 'body' ? raw.body : raw[part];
+            continue;
+          }
+          const parsed = schema.safeParse(raw[part]);
+          if (!parsed.success) return invalid(c, part, parsed.error);
+          input[part] = parsed.data;
+        }
+        const res = await handler(c, input as RouteInput<typeof contract>);
+        if (opts.validateResponses) await checkResponse(contract, res);
+        return res;
+      };
+
+      // Same method and path, in order: the guard calls next() into the handler.
+      for (const guard of guards) app.on(contract.method, contract.path, guard);
+      app.on(contract.method, contract.path, run);
+    },
+  };
+}
+
+async function checkResponse(contract: RouteContract, res: Response): Promise<void> {
+  const schema = contract.responses[res.status];
+  if (!schema) {
+    throw new InvalidResponseError(`${contract.id}: status ${res.status} is not documented`);
+  }
+  if (!(res.headers.get('content-type') ?? '').includes('json')) return;
+  const parsed = schema.safeParse(await res.clone().json());
+  if (!parsed.success) {
+    throw new InvalidResponseError(
+      `${contract.id}: ${res.status} body does not match: ${parsed.error.message}`,
+    );
+  }
+}

@@ -344,6 +344,9 @@ importers:
         specifier: ^0.29.9
         version: 0.29.9
     devDependencies:
+      '@plimail/lab':
+        specifier: workspace:*
+        version: link:../../lab
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7

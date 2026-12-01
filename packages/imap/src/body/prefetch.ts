@@ -1,5 +1,6 @@
 import type { Database, Logger } from '@plimail/core';
 import { sql } from 'kysely';
+import { extractImapError, isConnectionRefusal, ProviderRefusingError } from '../conn/errors.ts';
 import type { BodyRef, BodyService } from './service.ts';
 
 /** Prefetching starts only after the user has been idle this long. */
@@ -7,10 +8,9 @@ export const QUIET_WINDOW_MS = 8000;
 export const PREFETCH_MAX_CONSECUTIVE_ERRORS = 3;
 export const PREFETCH_DEFAULT_LIMIT = 20;
 
-/** The server saying it will not take more connections from us. */
-const REFUSAL =
-  /too many (simultaneous )?connections|connection limit|maximum number of|THROTTLED|rate.?limit/i;
-export const isProviderRefusal = (err: unknown): boolean => REFUSAL.test((err as Error)?.message ?? '');
+/** The server saying it will not take more connections from us: the one classification the connection layer uses. */
+export const isProviderRefusal = (err: unknown): boolean =>
+  err instanceof ProviderRefusingError || isConnectionRefusal(extractImapError(err));
 
 export interface PrefetchDeps {
   db: Database;

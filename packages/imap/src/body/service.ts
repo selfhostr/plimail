@@ -15,7 +15,6 @@ import {
 import type { WithClient } from '../status/index.ts';
 import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
 import { snippetFromBody } from './snippet.ts';
-import type { AttachmentEntry } from './structure.ts';
 
 /** The route's deadline for one body fetch. */
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
@@ -146,7 +145,7 @@ export function createBodyService(deps: BodyServiceDeps) {
   async function streamAttachment(
     ref: BodyRef,
     part: string,
-    known?: AttachmentEntry,
+    known?: StoredAttachment,
   ): Promise<AttachmentStream> {
     const out = new PassThrough();
     return new Promise<AttachmentStream>((resolve, reject) => {
@@ -161,7 +160,7 @@ export function createBodyService(deps: BodyServiceDeps) {
             stream: out,
             contentType: known?.type || meta?.contentType || 'application/octet-stream',
             filename: known?.filename || meta?.filename || '',
-            size: known?.size || meta?.expectedSize || 0,
+            size: (typeof known?.size === 'number' ? known.size : 0) || meta?.expectedSize || 0,
           });
           await new Promise<void>((done) => {
             content.on('error', (e) => {

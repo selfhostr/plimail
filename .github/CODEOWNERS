@@ -4,6 +4,7 @@
 /packages/imap/      @laupernoe
 /packages/push/      @laupernoe
 /packages/sieve/     @laupernoe
+/apps/push-relay/    @laupernoe
 /lab/                @laupernoe
 
 # Theroxat: the surface

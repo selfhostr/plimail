@@ -80,11 +80,15 @@ describe('actions on Dovecot', () => {
     expect(await uidsIn('INBOX')).not.toContain(uid);
   });
 
-  it('sets and clears flags by UID', async () => {
-    const uid = await other.add('INBOX', mail(unique()));
-    await setFlags(withClient, [ref('INBOX', uid, null)], ['\\Flagged'], 'add');
+  it('sets and clears flags by UID, and never on a ref that names another message', async () => {
+    const id = unique();
+    const uid = await other.add('INBOX', mail(id));
+    const refused = await setFlags(withClient, [ref('INBOX', uid, null)], ['\\Flagged'], 'add');
+    expect(refused.refused).toEqual([{ ref: ref('INBOX', uid, null), reason: 'mismatch' }]);
+    expect(await uidsIn('INBOX', { flagged: true })).not.toContain(uid);
+    await setFlags(withClient, [ref('INBOX', uid, `<${id}>`)], ['\\Flagged'], 'add');
     expect(await uidsIn('INBOX', { flagged: true })).toContain(uid);
-    await setFlags(withClient, [ref('INBOX', uid, null)], ['\\Flagged'], 'remove');
+    await setFlags(withClient, [ref('INBOX', uid, `<${id}>`)], ['\\Flagged'], 'remove');
     expect(await uidsIn('INBOX', { flagged: true })).not.toContain(uid);
   });
 

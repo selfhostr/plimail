@@ -4,6 +4,7 @@
 // backlog always drains.
 
 import type { Database, Logger } from '@plimail/core';
+import { detectInlinePgp, PGP_ENCRYPTED_SNIPPET, pgpKindOfStructure } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { sql } from 'kysely';
 import { downloadPart } from '../body/download.ts';
@@ -78,6 +79,8 @@ export async function readSnippet(
   structure: StructNode,
   maxBytes = SNIPPET_PART_MAX_BYTES,
 ): Promise<string> {
+  // PGP/MIME is only visible at the root; the list shows a fixed line, never ciphertext.
+  if (pgpKindOfStructure(structure) === 'encrypted') return PGP_ENCRYPTED_SNIPPET;
   const { bodyParts } = analyzeStructure(structure);
   const plain = bodyParts.find((p) => p.type === 'text/plain');
   const html = bodyParts.find((p) => p.type === 'text/html');
@@ -85,6 +88,7 @@ export async function readSnippet(
     part ? (await downloadPart(client, uid, part, maxBytes)).toString('utf8') : null;
   // Both parts when there are both: a degenerate plain part ("view it in your browser") defers to the HTML.
   const text = await read(plain?.part);
+  if (detectInlinePgp(text)?.kind === 'inline-encrypted') return PGP_ENCRYPTED_SNIPPET;
   return snippetFromBody(text, await read(html?.part));
 }
 

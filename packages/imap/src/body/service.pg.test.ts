@@ -1,5 +1,5 @@
 import { createDb } from '@plimail/core';
-import { CIDS_SETTLED } from '@plimail/mime';
+import { CIDS_SETTLED, PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeBodyClient } from './fakeBodyClient.testkit.ts';
@@ -123,6 +123,56 @@ describe.skipIf(!url)('body service (postgres)', () => {
     });
     await svc.fetchBody(ref);
     expect((await row(ref.id)).body_html).toBe('<p>theirs</p>');
+  });
+
+  it('serves the same pgp from the row as from the download, and lists encrypted mail as the marker', async () => {
+    const armor = '-----BEGIN PGP MESSAGE-----\n\nhF4DpxmJK1STyiUSAQdA\n-----END PGP MESSAGE-----\n';
+    const mime: StructNode = {
+      type: 'multipart/encrypted',
+      parameters: { protocol: 'application/pgp-encrypted', boundary: 'b' },
+      childNodes: [
+        { part: '1', type: 'application/pgp-encrypted', size: 12 },
+        { part: '2', type: 'application/octet-stream', size: 600, parameters: { name: 'encrypted.asc' } },
+      ],
+    };
+    const ref = await insert();
+    const { svc } = serviceOver(fakeBodyClient(mime, { '2': Buffer.from(armor) }));
+    const first = await svc.fetchBody(ref);
+    expect(first.pgp).toBe('encrypted');
+    expect(first.snippet).toBe(PGP_ENCRYPTED_SNIPPET);
+    expect((await row(ref.id)).snippet).toBe(PGP_ENCRYPTED_SNIPPET);
+    const cached = await svc.fetchBody(ref);
+    expect(cached.pgp).toBe('encrypted');
+
+    const inline = await insert();
+    const text: StructNode = {
+      part: '1',
+      type: 'text/plain',
+      size: armor.length,
+      parameters: { charset: 'us-ascii' },
+    };
+    const { svc: s2 } = serviceOver(fakeBodyClient(text, { '1': Buffer.from(armor) }));
+    expect((await s2.fetchBody(inline)).pgp).toBe('encrypted');
+    expect((await s2.fetchBody(inline)).pgp).toBe('encrypted');
+    expect((await row(inline.id)).snippet).toBe(PGP_ENCRYPTED_SNIPPET);
+
+    const signedRef = await insert();
+    const signed: StructNode = {
+      type: 'multipart/signed',
+      parameters: { protocol: 'application/pgp-signature', micalg: 'pgp-sha256', boundary: 's' },
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 9, parameters: { charset: 'us-ascii' } },
+        { part: '2', type: 'application/pgp-signature', size: 200, parameters: { name: 'signature.asc' } },
+      ],
+    };
+    const { svc: s3 } = serviceOver(fakeBodyClient(signed, { '1': Buffer.from('Signed hi') }));
+    expect((await s3.fetchBody(signedRef)).pgp).toBe('signed');
+    expect((await s3.fetchBody(signedRef)).pgp).toBe('signed');
+
+    const plainRef = await insert();
+    const { svc: s4 } = serviceOver(fakeBodyClient(htmlStructure, { '1': Buffer.from(HTML) }));
+    expect((await s4.fetchBody(plainRef)).pgp).toBeNull();
+    expect((await s4.fetchBody(plainRef)).pgp).toBeNull();
   });
 
   it('retries once over a fresh login after a dropped connection', async () => {

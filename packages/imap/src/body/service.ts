@@ -6,6 +6,7 @@ import {
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
+  PGP_ENCRYPTED_SNIPPET,
   type StoredAttachment,
   type StoredBody,
   sanitizeEmail,
@@ -15,6 +16,7 @@ import {
 import type { ImapFlow } from 'imapflow';
 import type { WithClient } from '../status/index.ts';
 import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
+import { type BodyPgp, pgpOfStored } from './pgp.ts';
 import { snippetFromBody } from './snippet.ts';
 
 /** The route's deadline for one body fetch. */
@@ -77,6 +79,9 @@ export interface AttachmentStream {
   /** Bytes, 0 when the server did not say. */
   size: number;
 }
+
+/** A served body: what is stored, and the OpenPGP kind the browser decrypts or verifies from the raw message. */
+export type ServedBody = StoredBody & { pgp: BodyPgp };
 
 export function createBodyService(deps: BodyServiceDeps) {
   const { db, withClient, log } = deps;
@@ -147,8 +152,8 @@ export function createBodyService(deps: BodyServiceDeps) {
     }
   }
 
-  function present(stored: StoredBody): StoredBody {
-    return { ...stored, html: withoutCidMarker(stored.html) };
+  function present(stored: StoredBody): ServedBody {
+    return { ...stored, html: withoutCidMarker(stored.html), pgp: pgpOfStored(stored) };
   }
 
   /**
@@ -156,7 +161,7 @@ export function createBodyService(deps: BodyServiceDeps) {
    * stored and returned. `background` fetches (prefetch, hover) do not count as user activity and take the
    * low-priority connection path.
    */
-  async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<StoredBody> {
+  async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<ServedBody> {
     if (!opts.background) lastUserActivity = Date.now();
     const stored = await getStoredBody(db, ref.id);
     const hasBody =
@@ -181,11 +186,13 @@ export function createBodyService(deps: BodyServiceDeps) {
         const kept = await keepBodySettled(db, ref.id, guard);
         if (kept !== null) return present({ ...stored, html: kept });
       }
-      return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null };
+      return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null, pgp: null };
     }
 
     const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => log.warn(m) }) : null;
-    const snippet = snippetFromBody(fetched.text, fetched.html);
+    // An encrypted message lists as the marker, not as ciphertext; the marker is also how the row remembers it.
+    const snippet =
+      fetched.pgp === 'encrypted' ? PGP_ENCRYPTED_SNIPPET : snippetFromBody(fetched.text, fetched.html);
     const attachments: StoredAttachment[] = fetched.attachments.map((a) => ({ ...a }));
     const written = await storeBody(
       db,
@@ -194,7 +201,13 @@ export function createBodyService(deps: BodyServiceDeps) {
       guard ? { over: guard } : {},
     );
     if (!written) log.warn({ id: ref.id }, 'body not stored: the row changed during the fetch');
-    return { html, text: fetched.text, attachments, snippet: snippet || stored?.snippet || null };
+    return {
+      html,
+      text: fetched.text,
+      attachments,
+      snippet: snippet || stored?.snippet || null,
+      pgp: fetched.pgp,
+    };
   }
 
   /**

@@ -5,6 +5,7 @@ import type { AccountsDeps } from './accounts/deps.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
+import type { SendServices } from './send/sending.ts';
 import type { Session, SessionStore } from './session.ts';
 import type { SignatureStore } from './signatureStore.ts';
 import type { SystemInfo } from './systemInfo.ts';
@@ -66,6 +67,8 @@ export type AppDeps = {
   system: SystemInfo;
   /** Postgres (Kysely) on the current schema. */
   db: Database;
+  /** Compose and send (routes/mail-send.ts). */
+  send: SendServices;
 };
 
 export type AppEnv = {

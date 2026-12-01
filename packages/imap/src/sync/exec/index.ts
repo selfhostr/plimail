@@ -1,3 +1,4 @@
+export type { NewCalendarPart, NewMessagesEvent, NewMessagesHook } from './calendarParts.ts';
 export { FetchLadder, imapErrorText, isFetchLimitFailure, type LadderVerdict } from './fetchLadder.ts';
 export { type FolderListResult, loadFolderRoles, storeFolderList, syncFolderList } from './folderList.ts';
 export { serverCapabilities, serverFolder, syncFolder } from './folderSync.ts';
@@ -15,4 +16,4 @@ export {
   UNFETCHABLE_ATTEMPT_THRESHOLD,
   UNFETCHABLE_RETRY_AFTER_DAYS,
 } from './store.ts';
-export type { FolderSyncOptions, FolderSyncResult, SyncDeps } from './types.ts';
+export type { FolderSyncOptions, FolderSyncResult, NewMailScreen, SyncDeps } from './types.ts';

@@ -272,6 +272,35 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect(await row(id)).toMatchObject({ folder: 'INBOX', is_read: false });
   });
 
+  it('skips a stored rule whose regex is unsafe, with one warning, and never runs the pattern', async () => {
+    const ruleId = await addRule([{ type: 'move', value: 'Receipts' }], {
+      conditions: [
+        { field: 'body', operator: 'regex', value: '(a+)+$' },
+        { field: 'from', operator: 'contains', value: 'shop.example' },
+      ],
+    });
+    await pool.query(`UPDATE inbox_rules SET condition_logic = 'OR' WHERE id = $1`, [ruleId]);
+    const id = await message();
+    await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [id, `${'a'.repeat(50_000)}!`]);
+    const warn = vi.fn();
+    const started = Date.now();
+    const out = await applyRulesToNewMessages(
+      deps({ log: { ...(silent as object), warn } as never }),
+      accountId,
+      'INBOX',
+      [{ id }],
+    );
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(out.remaining).toEqual([id]);
+    expect(moves()).toEqual([]);
+    expect(await row(id)).toMatchObject({ folder: 'INBOX' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { accountId, ruleId },
+      'inbox rules: rule skipped, its regex is unsafe',
+    );
+  });
+
   it('only runs on INBOX', async () => {
     await addRule([{ type: 'delete' }]);
     const id = await message();

@@ -1,6 +1,7 @@
 import type { Database, Logger } from '@plimail/core';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
+import type { NewMessagesHook } from './calendarParts.ts';
 
 /** Same shape as a provider profile's `backfill` entry (SPEC rule 84). */
 export type BackfillTuning = {
@@ -28,6 +29,8 @@ export type SyncDeps = {
   withClient: WithClient;
   log: Logger;
   emit: (accountId: string, event: WsEvent) => void;
+  /** New messages with invitation parts, per written batch and folder; never awaited. */
+  onNewMessages?: NewMessagesHook;
   /** Waits between batches; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
 };
@@ -49,6 +52,22 @@ export type FolderSyncOptions = {
   serverUnseen?: number;
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
+  /**
+   * INBOX: the inbox rules, run once on the rows an incremental sync inserted, before they are announced.
+   * `new_messages` then names only mail left in INBOX, alerts for none a rule silenced, and alerts for mail
+   * a notify rule filed elsewhere. When it throws, the new mail is announced as without rules.
+   */
+  screenNewMail?: (insertedIds: string[]) => Promise<NewMailScreen>;
+};
+
+/** What the inbox rules did with new INBOX rows. */
+export type NewMailScreen = {
+  /** Rows still in the folder. */
+  remaining: readonly string[];
+  /** Part of `remaining` that must not alert (a mark_read rule). */
+  muted: readonly string[];
+  /** Rows filed elsewhere that still alert (a notify rule), with the folder they are in now. */
+  notify: ReadonlyArray<{ id: string; folder: string }>;
 };
 
 export type FolderSyncResult = {
@@ -60,6 +79,8 @@ export type FolderSyncResult = {
   mode: 'initial' | 'incremental';
   resetReason: string | null;
   inserted: number;
+  /** `messages.id` of the rows an incremental sync inserted, oldest UID first. Empty after an initial sync. */
+  insertedIds: string[];
   deleted: number;
   flagsChanged: number;
   /** UIDs the server did not hand out when asked for their headers. */

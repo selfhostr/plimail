@@ -10,7 +10,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@plimail/core": "workspace:*"
+    "@plimail/core": "workspace:*",
+    "postal-mime": "^4.2.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

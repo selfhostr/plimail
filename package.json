@@ -16,6 +16,7 @@
     "check": "biome check . && turbo run typecheck test --affected",
     "lab:up": "docker compose -f lab/compose.yml up -d --wait",
     "lab:down": "docker compose -f lab/compose.yml down -v",
+    "lab:testdb": "scripts/lab-testdb.sh",
     "lab:seed": "pnpm --filter @plimail/lab seed",
     "lab:other-client": "pnpm --filter @plimail/lab other-client",
     "test:lab": "pnpm --filter @plimail/lab test:lab",

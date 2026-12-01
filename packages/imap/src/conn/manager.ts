@@ -522,7 +522,8 @@ export class ConnectionManager {
           return;
         }
         if (!client) return;
-        this.clearError(a);
+        this.errors.clear(a.id);
+        this.emit({ type: 'account_connected', accountId: a.id });
       } else if (reason !== 'initial') {
         const creds = await this.credentials(a.id);
         if (creds) this.setCreds(a, creds);

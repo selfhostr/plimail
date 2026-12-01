@@ -3,6 +3,7 @@
 /packages/mime/      @laupernoe
 /packages/imap/      @laupernoe
 /packages/push/      @laupernoe
+/packages/client/    @laupernoe
 /lab/                @laupernoe
 
 # Theroxat: the surface

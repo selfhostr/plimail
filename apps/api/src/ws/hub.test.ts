@@ -152,12 +152,18 @@ describe('WsHub delivery', () => {
     const a1 = await connected(url, await loginCookie(deps, { userId: 'a' }));
     const a2 = await connected(url, await loginCookie(deps, { userId: 'a' }));
     const b = await connected(url, await loginCookie(deps, { userId: 'b' }));
+    deps.bus.publish('a', { type: 'exists_hint', accountId: 'acc1', delta: 1 });
     deps.bus.publish('a', { type: 'folders_synced', accountId: 'acc1' });
-    deps.bus.publish('a', { type: 'account_error', accountId: 'acc1', error: 'Authentication failed' });
+    deps.bus.publish('a', {
+      type: 'account_error',
+      accountId: 'acc1',
+      error: 'Authentication failed',
+      code: 'auth_failed',
+    });
     await until(() => a1.frames.length === 3 && a2.frames.length === 3);
     expect(a1.frames.slice(1)).toEqual([
       { type: 'folders_synced', accountId: 'acc1' },
-      { type: 'account_error', accountId: 'acc1', error: 'Authentication failed', code: 'connection' },
+      { type: 'account_error', accountId: 'acc1', error: 'Authentication failed', code: 'auth_failed' },
     ]);
     await new Promise((r) => setTimeout(r, 20));
     expect(b.frames).toEqual([{ type: 'connected' }]);
@@ -167,10 +173,8 @@ describe('WsHub delivery', () => {
   it('coalesces folder_counts per account', async () => {
     const { url, deps } = await start();
     const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
-    for (const folder of ['INBOX', 'Sent', 'Junk']) {
-      deps.bus.publish('a', { type: 'folder_counts', accountId: 'acc1', folder, total: 1, unread: 0 });
-    }
-    deps.bus.publish('a', { type: 'folder_counts', accountId: 'acc2', folder: 'INBOX', total: 1, unread: 0 });
+    for (let i = 0; i < 3; i++) deps.bus.publish('a', { type: 'folder_counts', accountId: 'acc1' });
+    deps.bus.publish('a', { type: 'folder_counts', accountId: 'acc2' });
     await until(() => o.frames.length === 3);
     await new Promise((r) => setTimeout(r, 30));
     expect(o.frames.slice(1)).toEqual([

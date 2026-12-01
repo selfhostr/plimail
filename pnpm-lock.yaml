@@ -227,6 +227,9 @@ importers:
       '@plimail/mime':
         specifier: workspace:*
         version: link:../../packages/mime
+      '@plimail/push':
+        specifier: workspace:*
+        version: link:../../packages/push
       '@plimail/smtp':
         specifier: workspace:*
         version: link:../../packages/smtp

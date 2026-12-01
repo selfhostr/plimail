@@ -2,6 +2,7 @@ import { CALDAV_READ_ONLY_BOOT_LINE } from '@plimail/calendar';
 import { SMTP_DISABLED_BOOT_LINE } from '@plimail/smtp';
 import { describe, expect, it } from 'vitest';
 import { logShadowGuards } from './bootGuards.ts';
+import { OAUTH_REFRESH_DISABLED_BOOT_LINE } from './oauth/tokens.ts';
 
 const lines = (env: NodeJS.ProcessEnv) => {
   const out: string[] = [];
@@ -28,5 +29,14 @@ describe('shadow run boot lines', () => {
       SMTP_DISABLED_BOOT_LINE,
       CALDAV_READ_ONLY_BOOT_LINE,
     ]);
+  });
+
+  it('logs OAUTH_REFRESH_DISABLED with the same on/off rule', () => {
+    expect(OAUTH_REFRESH_DISABLED_BOOT_LINE).toBe(
+      'OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted',
+    );
+    expect(lines({ OAUTH_REFRESH_DISABLED: '0' })).toEqual([]);
+    expect(lines({ OAUTH_REFRESH_DISABLED: ' FALSE ' })).toEqual([]);
+    expect(lines({ OAUTH_REFRESH_DISABLED: 'yes' })).toEqual([OAUTH_REFRESH_DISABLED_BOOT_LINE]);
   });
 });

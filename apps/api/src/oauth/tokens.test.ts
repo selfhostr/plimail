@@ -371,4 +371,28 @@ describe('TokenProvider', () => {
     });
     expect(e.calls).toHaveLength(0);
   });
+
+  it('OAUTH_REFRESH_DISABLED: no request, the stored token while valid, then a transient error, no sync_error', async () => {
+    const env: NodeJS.ProcessEnv = { OAUTH_REFRESH_DISABLED: '1' };
+    const id = await account({ oauth_token_expiry: new Date(clock + 60_000) });
+    const e = endpoint([{ body: { access_token: 'after', expires_in: 3600 } }]);
+    const p = provider(e.fetch, { env });
+    expect(await p.getAccessToken(id, { forceRefresh: false })).toBe('stored-token');
+    await expect(p.getAccessToken(id, { forceRefresh: true })).rejects.toMatchObject({
+      accountErrorCode: undefined,
+    });
+    clock += 120_000;
+    const err = await p.getAccessToken(id, { forceRefresh: false }).catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(TokenRefreshError);
+    expect(err).toMatchObject({
+      accountErrorCode: undefined,
+      message: expect.stringContaining('OAUTH_REFRESH_DISABLED'),
+    });
+    expect(e.calls).toHaveLength(0);
+    expect(await row(id)).toMatchObject({ sync_error: null, sync_error_code: null });
+    // read at every call: switched off again, the next call refreshes
+    env.OAUTH_REFRESH_DISABLED = 'false';
+    expect(await p.getAccessToken(id, { forceRefresh: false })).toBe('after');
+    expect(e.calls).toHaveLength(1);
+  });
 });

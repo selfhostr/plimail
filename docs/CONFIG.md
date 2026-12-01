@@ -107,21 +107,23 @@ There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `N
 ## Shadow run safeguards
 
 The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
-without allowing it to change anything. Each safeguard is independent; set all three.
+without allowing it to change anything. Each safeguard is independent; set all of them.
 
-| Variable           | Role                                                                                                                                                                   | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
-| `SMTP_DISABLED`    | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                         | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
-| `CALDAV_READ_ONLY` | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
-| `IMAP_READ_ONLY`   | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                               | off     | exactly `1` or `true`. **Any other value, including `yes` or `TRUE`, leaves the engine writable**                           | `packages/imap` (`createMailEngine`)                                  | no        |
+| Variable                 | Role                                                                                                                                                                                                             | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
+| `SMTP_DISABLED`          | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                                                                   | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
+| `CALDAV_READ_ONLY`       | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed.                                           | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
+| `IMAP_READ_ONLY`         | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                                                                         | off     | exactly `1` or `true`. **Any other value, including `yes` or `TRUE`, leaves the engine writable**                           | `packages/imap` (`createMailEngine`)                                  | no        |
+| `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
 
 Notes:
 
-- `IMAP_READ_ONLY` fails open while the other two fail closed: write `1` and nothing else.
+- `IMAP_READ_ONLY` fails open while the others fail closed: write `1` and nothing else.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
-- Each of `SMTP_DISABLED` and `CALDAV_READ_ONLY` that is on logs one warn line at boot
-  (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`), exported for `deploy/shadow` to match.
+- Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY` and `OAUTH_REFRESH_DISABLED` that is on logs one warn line at
+  boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`), exported
+  for `deploy/shadow` to match.
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.
@@ -186,7 +188,10 @@ Notes:
   an egress filter. A request times out after 10 s.
 - Shadow run: a refresh is not blocked by `IMAP_READ_ONLY` (it changes no mailbox); it writes the new tokens
   to the copied database. Production's tokens stay valid. With `SMTP_DISABLED` the send side asks for no
-  token.
+  token. Set `OAUTH_REFRESH_DISABLED=1` (see [Shadow run safeguards](#shadow-run-safeguards)) to keep the
+  shadow from contacting Google or Microsoft at all: OAuth accounts then work until their stored token
+  expires (about an hour), then show a connection error. Note that the copied `integration_config` table
+  can hold the clients even when the variables are empty.
 - Wiring status: `main.ts` passes the provider to the engine and the send side once the real engine is
   wired (#80); until then the factory `createOAuthTokens` is exported but unused.
 

@@ -159,6 +159,10 @@ and the send side asks before each login: `getAccessToken(accountId, { forceRefr
   blocked. It writes the new tokens to the database, which in the shadow run is the copy. Google keeps the
   refresh token; Microsoft issues a new one, but the one production holds stays valid until it expires, so a
   shadow refresh does not log production out. With `SMTP_DISABLED` the send side asks for no token at all.
+  `OAUTH_REFRESH_DISABLED` (any value but empty, `0` or `false`, read at every call, boot line
+  `OAUTH_REFRESH_DISABLED_BOOT_LINE`) turns refreshes off: the provider never contacts Google or Microsoft,
+  returns the stored token while it has not expired (not on a forced call: the server just rejected it),
+  and otherwise throws a transient error; it writes neither tokens nor `sync_error`.
 
 Source: `backend/src/routes/oauth.js` l. 463-566 (Microsoft refresh), 771-827 (Google refresh);
 `backend/src/services/microsoftOAuthClient.js` l. 30-37, 85-92 (client of a stored account);

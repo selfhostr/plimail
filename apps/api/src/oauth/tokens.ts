@@ -46,6 +46,21 @@ export const TOKEN_TIMEOUT_MS = 10 * 1000;
 const DEFAULT_LIFETIME_S = 3600;
 const TENANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
 
+// ── Shadow run switch ─────────────────────────────────────────────────────────────────────────────
+
+/** The line `apps/api` logs at boot while refreshing is off (bootGuards.ts). */
+export const OAUTH_REFRESH_DISABLED_BOOT_LINE =
+  'OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted';
+
+/**
+ * Whether token refreshes are switched off (shadow run). Read at every call; same rule as
+ * SMTP_DISABLED: any value but empty, `0` or `false` turns it on.
+ */
+export function oauthRefreshDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = env.OAUTH_REFRESH_DISABLED?.trim().toLowerCase();
+  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+}
+
 // ── OAuth clients (environment, then the old Settings page) ───────────────────────────────────────
 
 /**
@@ -291,6 +306,8 @@ export type TokenProviderDeps = {
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** Injected in tests; never the network there. */
   fetch?: typeof fetch;
+  /** Where OAUTH_REFRESH_DISABLED is read, at every call (default `process.env`). */
+  env?: NodeJS.ProcessEnv;
   now?: () => number;
   /** Called once per terminal failure, after the account was marked (e.g. to push `account_error`). */
   onTerminal?: (accountId: string, code: OAuthErrorCode, text: string) => void;
@@ -425,6 +442,15 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
     const usable = stored !== null && (expiry === null || expiry - t >= REFRESH_MARGIN_MS);
     if (!forceRefresh && usable) return stored;
     const stillValid = stored !== null && (expiry === null || expiry > t);
+
+    // Shadow run: never contact the provider, never mark the account. The stored token while it lasts
+    // (a forced call means the server just rejected it: handing it back would only fail again).
+    if (oauthRefreshDisabled(deps.env ?? process.env)) {
+      if (!forceRefresh && stillValid) return stored;
+      throw new TokenRefreshError(
+        'token refresh disabled (OAUTH_REFRESH_DISABLED): the stored token has expired',
+      );
+    }
 
     const known = terminal.get(accountId);
     if (known && known.refreshToken === row.oauth_refresh_token) throw known.error;

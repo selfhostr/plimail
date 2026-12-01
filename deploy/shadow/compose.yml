@@ -41,14 +41,6 @@ services:
       IMAP_READ_ONLY: "1"
       # Sending off, on top of the NULL smtp_host above.
       SMTP_DISABLED: "1"
-      # OAuth clients of prod, to refresh the tokens of Gmail/Microsoft accounts (docs/CONFIG.md, "OAuth
-      # accounts"). Refreshing changes no mailbox and writes only to this copy. Empty: those accounts stop
-      # after an hour with oauth_app_config, unless the copied integration_config table holds the clients.
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      MS_CLIENT_ID: ${MS_CLIENT_ID:-}
-      MS_CLIENT_SECRET: ${MS_CLIENT_SECRET:-}
-      MS_TENANT_ID: ${MS_TENANT_ID:-}
     restart: unless-stopped
 
   compare: &compare

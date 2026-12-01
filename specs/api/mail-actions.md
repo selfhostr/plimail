@@ -493,6 +493,8 @@ goes into a user folder.
   `unsubscribed_at` and answers `one-click`. Otherwise falls through. Fallback: sets `unsubscribed_at`
   anyway and returns the `https` link (`url`) or the `mailto`, for the front to open
   (`MessagePane.jsx` l. 1236-1245).
+- With `SMTP_DISABLED` the server makes no POST at all (the `List-Unsubscribe-Post` header is ignored) and
+  answers the fallback `{ url, mailto }`. The `mailto` is never sent by the server in any mode.
 - Sharp edges: `type` is `mailto` even when neither a link nor a mailto was found (both null). The
   outbound POST is the only network call to a third party in this file; the lab must stub it.
 - Source: `mail.js` l. 2601-2664.

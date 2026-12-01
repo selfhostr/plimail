@@ -1,5 +1,6 @@
 // Gravatar through the server, so the browser never contacts it (specs/api/contacts.md#contactsgravatar).
 import { createHash } from 'node:crypto';
+import { readBounded } from '../boundedBody.ts';
 
 const HIT_TTL_MS = 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 6 * 60 * 60 * 1000;
@@ -52,7 +53,7 @@ export class GravatarProxy {
       }
       const type = res.headers.get('content-type') ?? '';
       if (!res.ok || !type.startsWith('image/')) return { status: 502 };
-      const bytes = Buffer.from(await res.arrayBuffer());
+      const bytes = await readBounded(res, MAX_BYTES);
       if (bytes.length === 0 || bytes.length > MAX_BYTES) return { status: 502 };
       this.#remember(hash, { expires: now + HIT_TTL_MS, image: { type, bytes } });
       return { status: 200, type, bytes };

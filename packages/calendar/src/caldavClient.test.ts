@@ -8,6 +8,7 @@ import {
   MAX_RESPONSE_BYTES,
   parseCalendars,
   parseResources,
+  ResponseTooLargeError,
 } from './caldavClient.ts';
 import { fakeTransport, multistatus, response, type SeenRequest, xml } from './testing/fakeDav.ts';
 
@@ -165,6 +166,16 @@ describe('CaldavClient discovery', () => {
     const { transport } = fakeTransport(
       () => new Response('x', { status: 207, headers: { 'content-length': String(MAX_RESPONSE_BYTES + 1) } }),
     );
+    const err = await new CaldavClient(transport)
+      .listCalendars(SERVER, bindCredentials(SERVER, { username: 'a', password: 'b' }))
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ tooLarge: true });
+  });
+
+  it('reports a transport that cut the answer off as too large', async () => {
+    const { transport } = fakeTransport(() => {
+      throw new ResponseTooLargeError(MAX_RESPONSE_BYTES);
+    });
     const err = await new CaldavClient(transport)
       .listCalendars(SERVER, bindCredentials(SERVER, { username: 'a', password: 'b' }))
       .catch((e: unknown) => e);

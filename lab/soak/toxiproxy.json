@@ -1,0 +1,62 @@
+[
+  {
+    "name": "soak01",
+    "listen": "[::]:11601",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak02",
+    "listen": "[::]:11602",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak03",
+    "listen": "[::]:11603",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak04",
+    "listen": "[::]:11604",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak05",
+    "listen": "[::]:11605",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak06",
+    "listen": "[::]:11606",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak07",
+    "listen": "[::]:11607",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak08",
+    "listen": "[::]:11608",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak09",
+    "listen": "[::]:11609",
+    "upstream": "dovecot:143",
+    "enabled": true
+  },
+  {
+    "name": "soak10",
+    "listen": "[::]:11610",
+    "upstream": "dovecot:143",
+    "enabled": true
+  }
+]

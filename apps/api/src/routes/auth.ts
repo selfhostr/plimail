@@ -4,6 +4,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
 import type { Database } from '@plimail/core';
+import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { logAuthEvent } from '../auth/events.ts';
 import {
@@ -47,6 +48,8 @@ const REPLAY_MS = 90 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
 const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
+const RECOVERY_EMAIL_LOCK = 7936353;
+export const RECOVERY_EMAIL_TAKEN = 'This recovery email is already used by another account.';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -103,12 +106,15 @@ async function sendEmailCode(c: Ctx, userId: string, to: string): Promise<void> 
 /** The pending sign-in of the session, or the 400 to answer. Clears an expired one. */
 function pendingSignIn(
   c: Ctx,
-  opts: { enrollment: boolean; clearOnTimeout: boolean },
+  opts: { enrollment: boolean; clearOnTimeout: boolean; method?: 'email' },
 ): { refusal: Response; userId?: undefined } | { refusal?: undefined; userId: string } {
   const session = c.get('session');
   const d = session.data;
   const enrolling = d.pendingMFAEnrollment === true;
-  if (typeof d.pendingUserId !== 'string' || enrolling !== opts.enrollment) {
+  // The email code only answers a sign-in that asked for it (`requiresEmailOTP`): with TOTP on, it would
+  // otherwise stand in for the authenticator.
+  const wrongMethod = opts.method !== undefined && d.pendingMethod !== opts.method;
+  if (typeof d.pendingUserId !== 'string' || enrolling !== opts.enrollment || wrongMethod) {
     return {
       refusal: c.json(
         { error: opts.enrollment ? 'No pending enrollment' : 'No pending authentication' },
@@ -206,11 +212,10 @@ export function registerAuthRoutes(api: Api): void {
             .returning('email')
             .executeTakeFirst();
           if (used?.email) {
-            await trx
-              .updateTable('users')
-              .set({ recovery_email: used.email.toLowerCase().trim() })
-              .where('id', '=', created.id)
-              .execute();
+            const applied = await applyRecoveryEmail(trx, created.id, used.email.toLowerCase().trim());
+            // The account is still made; it only goes without a recovery address another account holds.
+            if (applied === 'taken')
+              deps.log.warn('invite email is another account recovery email, not copied');
           }
         }
         return trx
@@ -268,7 +273,8 @@ export function registerAuthRoutes(api: Api): void {
       }
       if (!user.password_hash) {
         await equalizeTiming(password);
-        return fail('This account uses single sign-on. Please sign in with your SSO provider.');
+        // The same answer as a wrong password: a distinct one would tell who has an account.
+        return fail('Invalid credentials');
       }
       if (!(await verifyPassword(password, user.password_hash))) return fail('Invalid credentials');
 
@@ -287,6 +293,7 @@ export function registerAuthRoutes(api: Api): void {
       if (user.totp_enabled) {
         session.data.pendingUserId = user.id;
         session.data.pendingTOTPExpiry = now + SECOND_FACTOR_MS;
+        session.data.pendingMethod = 'totp';
         return c.json({ requiresTOTP: true as const, deviceTrustAvailable });
       }
       if ((policy.mfa_enforcement ?? 'off') === 'required') {
@@ -295,6 +302,7 @@ export function registerAuthRoutes(api: Api): void {
         if (user.recovery_email) {
           try {
             await sendEmailCode(c, user.id, user.recovery_email);
+            session.data.pendingMethod = 'email';
             return c.json({
               requiresEmailOTP: true as const,
               emailHint: maskEmail(user.recovery_email),
@@ -350,7 +358,7 @@ export function registerAuthRoutes(api: Api): void {
   api.route(R['auth.sendEmailOtp'], async (c) => {
     const budget = await signInBudgetHit(c);
     if (budget instanceof Response) return budget;
-    const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: false });
+    const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: false, method: 'email' });
     if (pending.refusal) return pending.refusal;
     const off = sendingOff(c);
     if (off) return off;
@@ -373,7 +381,7 @@ export function registerAuthRoutes(api: Api): void {
     const budget = await signInBudgetHit(c);
     if (budget instanceof Response) return budget;
     if (!body.code) return c.json({ error: 'Code required' }, 400);
-    const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: true });
+    const pending = pendingSignIn(c, { enrollment: false, clearOnTimeout: true, method: 'email' });
     if (pending.refusal) return pending.refusal;
     const limited = secondFactorHit(c, pending.userId);
     if (limited) return limited;
@@ -683,7 +691,10 @@ export function registerAuthRoutes(api: Api): void {
     if (body.email === undefined) return c.json({ error: 'email required' }, 400);
     const email = body.email ? String(body.email).trim().toLowerCase() || null : null;
     if (email && !looksLikeEmail(email)) return c.json({ error: 'Invalid email address' }, 400);
-    await deps.db.transaction().execute((trx) => applyRecoveryEmail(trx, c.get('userId'), email));
+    const userId = c.get('userId');
+    const applied = await deps.db.transaction().execute((trx) => applyRecoveryEmail(trx, userId, email));
+    if (applied === 'taken') return c.json({ error: RECOVERY_EMAIL_TAKEN }, 409);
+    notifyRecoveryEmailChange(c, applied);
     return c.json({ ok: true as const });
   });
 
@@ -756,43 +767,15 @@ export function registerAuthRoutes(api: Api): void {
     if (await passwordLoginDisabled(deps.db)) {
       return c.json({ error: 'Password login is disabled on this server.' }, 403);
     }
-    // The same answer for every address: it says nothing about who has an account.
+    // The same answer for every address, at once: it says nothing about who has an account.
     const off = sendingOff(c);
     if (off) return off;
     const { email } = body;
     if (!email || typeof email !== 'string') return c.json({ error: 'Email required' }, 400);
     const address = email.trim().toLowerCase();
     if (!looksLikeEmail(address)) return c.json({ error: 'Invalid email address' }, 400);
-    try {
-      const user = await deps.db
-        .selectFrom('users')
-        .select(['id', 'password_hash'])
-        .where('recovery_email', '=', address)
-        .executeTakeFirst();
-      if (user?.password_hash) {
-        const token = randomBytes(32).toString('hex');
-        const link = `${deps.config.appUrl ?? ''}/?reset_token=${token}`;
-        await deps.auth.mailer.send({
-          to: address,
-          subject: 'Reset your Plimail password',
-          text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
-        });
-        // Only once the mail is out: a failed send leaves the earlier link working.
-        await deps.db.transaction().execute(async (trx) => {
-          await trx.deleteFrom('password_reset_tokens').where('user_id', '=', user.id).execute();
-          await trx
-            .insertInto('password_reset_tokens')
-            .values({
-              user_id: user.id,
-              token_hash: sha256(token),
-              expires_at: new Date(deps.auth.now() + RESET_LINK_MS),
-            })
-            .execute();
-        });
-      }
-    } catch (err) {
-      deps.log.error({ err }, 'forgot-password mail not sent');
-    }
+    // Looked up and mailed after the answer: its timing says nothing about the address either.
+    void sendResetLink(c, address);
     return c.json({ ok: true as const });
   });
 
@@ -914,19 +897,101 @@ export function registerAuthRoutes(api: Api): void {
 }
 
 /**
- * Sets the recovery address inside the caller's transaction; when it changes, reset links and sign-in
- * codes sent to the old one stop working.
+ * The forgot-password mail, run after the answer. Only an address held by exactly one account with a
+ * password gets a link: `recovery_email` has no unique index, and with several holders there is no right
+ * account to pick, so none is mailed and the admin is told in the log.
  */
-export async function applyRecoveryEmail(trx: Database, userId: string, email: string | null): Promise<void> {
+async function sendResetLink(c: Ctx, address: string): Promise<void> {
+  const { db, auth, config, log } = c.get('deps');
+  try {
+    const holders = await db
+      .selectFrom('users')
+      .select(['id', 'password_hash'])
+      .where(sql<string>`lower(recovery_email)`, '=', address)
+      .limit(2)
+      .execute();
+    if (holders.length > 1) {
+      log.warn('forgot-password: several accounts share this recovery email, no reset link sent');
+      return;
+    }
+    const user = holders[0];
+    if (!user?.password_hash) return;
+    const token = randomBytes(32).toString('hex');
+    const link = `${config.appUrl ?? ''}/?reset_token=${token}`;
+    await auth.mailer.send({
+      to: address,
+      subject: 'Reset your Plimail password',
+      text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
+    });
+    // Only once the mail is out: a failed send leaves the earlier link working.
+    await db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('password_reset_tokens').where('user_id', '=', user.id).execute();
+      await trx
+        .insertInto('password_reset_tokens')
+        .values({
+          user_id: user.id,
+          token_hash: sha256(token),
+          expires_at: new Date(auth.now() + RESET_LINK_MS),
+        })
+        .execute();
+    });
+  } catch (err) {
+    log.error({ err }, 'forgot-password mail not sent');
+  }
+}
+
+export type RecoveryEmailChange = { username: string; previous: string | null; email: string | null };
+
+/**
+ * Sets the recovery address inside the caller's transaction; when it changes, reset links and sign-in
+ * codes sent to the old one stop working. `'taken'` (nothing written) when another account already has
+ * that address: the reset could not tell the two apart. The check holds a transaction lock on the
+ * address, so two accounts saving the same one at once cannot both pass.
+ */
+export async function applyRecoveryEmail(
+  trx: Database,
+  userId: string,
+  email: string | null,
+): Promise<RecoveryEmailChange | 'taken'> {
+  if (email) {
+    await sql`SELECT pg_advisory_xact_lock(${RECOVERY_EMAIL_LOCK}, hashtext(${email}))`.execute(trx);
+    const other = await trx
+      .selectFrom('users')
+      .select('id')
+      .where(sql<string>`lower(recovery_email)`, '=', email)
+      .where('id', '!=', userId)
+      .executeTakeFirst();
+    if (other) return 'taken';
+  }
   const current = await trx
     .selectFrom('users')
-    .select('recovery_email')
+    .select(['username', 'recovery_email'])
     .where('id', '=', userId)
     .forUpdate()
     .executeTakeFirst();
+  const previous = current?.recovery_email ?? null;
   await trx.updateTable('users').set({ recovery_email: email }).where('id', '=', userId).execute();
-  if ((current?.recovery_email ?? null) !== email) {
+  if (previous !== email) {
     await trx.deleteFrom('password_reset_tokens').where('user_id', '=', userId).execute();
     await trx.deleteFrom('email_otp_tokens').where('user_id', '=', userId).execute();
   }
+  return { username: current?.username ?? '', previous, email };
+}
+
+/**
+ * Tells the old recovery address that it was replaced or removed, in the background (the answer does not
+ * wait for SMTP), and not at all while sending is switched off (SMTP_DISABLED). The new address is masked.
+ */
+export function notifyRecoveryEmailChange(c: Ctx, change: RecoveryEmailChange): void {
+  const { previous, email, username } = change;
+  if (!previous || previous === email || smtpDisabled()) return;
+  const { auth, log } = c.get('deps');
+  const now = email ? `is now ${maskEmail(email)}` : 'was removed';
+  void auth.mailer
+    .send({
+      to: previous,
+      subject: 'Your Plimail recovery email was changed',
+      text: `The recovery email of the Plimail account "${username}" ${now}. Password reset links and sign-in codes no longer go to this address.\n\nIf you did not make this change, sign in and change your password, or contact your administrator.`,
+    })
+    .catch((err) => log.warn({ err }, 'recovery email change notice not sent'));
 }

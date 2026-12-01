@@ -6,7 +6,15 @@ import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
 import type { Api, RouteOptions } from '../route.ts';
-import { applyRecoveryEmail } from './auth.ts';
+import {
+  applyRecoveryEmail,
+  notifyRecoveryEmailChange,
+  RECOVERY_EMAIL_TAKEN,
+  type RecoveryEmailChange,
+} from './auth.ts';
+
+class RecoveryEmailTaken extends Error {}
+
 import { byId, type Ctx, loose, UUID_RE } from './helpers.ts';
 
 const ADMIN: RouteOptions = { guard: 'admin' };
@@ -142,17 +150,25 @@ export function registerAdminUserRoutes(api: Api): void {
         return c.json({ error: 'Nothing to change' }, 400);
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      let change: RecoveryEmailChange | undefined;
       try {
         await deps.db.transaction().execute(async (trx) => {
           if (Object.keys(set).length > 0)
             await trx.updateTable('users').set(set).where('id', '=', id).execute();
-          if (email !== undefined) await applyRecoveryEmail(trx, id, email);
+          if (email !== undefined) {
+            const applied = await applyRecoveryEmail(trx, id, email);
+            // Thrown to roll back the other columns too: the change is all or nothing.
+            if (applied === 'taken') throw new RecoveryEmailTaken();
+            change = applied;
+          }
         });
       } catch (err) {
+        if (err instanceof RecoveryEmailTaken) return c.json({ error: RECOVERY_EMAIL_TAKEN }, 409);
         if ((err as { code?: string }).code === '23505')
           return c.json({ error: 'Username already taken' }, 409);
         throw err;
       }
+      if (change) notifyRecoveryEmailChange(c, change);
       const finalName = set.username ?? before.username;
       if (id === c.get('userId')) c.get('session').data.username = finalName;
       await logAdminChange(c, 'admin_user_update', { id, username: finalName });

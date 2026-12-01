@@ -326,7 +326,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/profile/recovery-email',
     auth: 'session',
     body: z.object({ email: z.string().nullable() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody },
     spec: `${SPEC}#authupdaterecoveryemail`,
   },
   {

@@ -56,11 +56,15 @@ Source: `backend/src/routes/admin.js:30-66`, `frontend/src/components/AdminPanel
   `400 "Username required"` (not a string), `"Username must be between 1 and 120 characters"`,
   `"Username contains invalid characters"`.
 - `recoveryEmail`: trimmed, lower case, empty or null clears; not like `a@b.c`: `400 "Invalid email address"`.
+  Another account already has it: `409 "This recovery email is already used by another account."`
+  and nothing in the request is written (the frontend shows `Save failed: <message>`); see
+  [auth.updateRecoveryEmail](auth.md#authupdaterecoveryemail).
 - Nothing given: `400 "Nothing to change"`. User missing: `404 "User not found"`.
 - Duplicate username: `409 "Username already taken"`.
 
 In one transaction: update the columns; when the recovery email changed, delete the user's reset
-tokens and email codes. An admin renaming themselves also updates `session.username`. Event
+tokens and email codes. After commit, a changed recovery email sends the same background notice to the
+old address as [auth.updateRecoveryEmail](auth.md#authupdaterecoveryemail). An admin renaming themselves also updates `session.username`. Event
 `admin_user_update`. The target's session keeps its old `isAdmin` until its next `/auth/me`, but admin
 routes re-check the database anyway.
 
@@ -184,6 +188,13 @@ Source: `backend/src/routes/admin.js:295-307`
 `200 { "invites": Invite[], "total": number }`, newest first. `Invite` is the raw row joined with the
 user who used it: `{ id, email, token, created_at, expires_at, used_at: string | null, used_by_username: string | null }`.
 The page splits pending (`!used_at && expires_at > now`) from used or expired invites.
+
+Invite tokens stay stored in clear, unlike reset tokens (SHA-256): the page builds each pending
+invite's "Copy link" from `token` in this list (`AdminPanel.jsx:4852`), so a hash would make that
+button copy a dead link. Open decision from the security audit: keep it, or hash tokens and accept that
+the list can no longer give the link back (the link is still in the creation answer and the email).
+If hashed, the lookups in `auth.register` and `auth.validateInvite` must accept both forms until the
+invites created before (7 days at most) have expired.
 
 Source: `backend/src/routes/admin.js:451-467`, `frontend/src/components/AdminPanel.jsx:4574-4575`
 

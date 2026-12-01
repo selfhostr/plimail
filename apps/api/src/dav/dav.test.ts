@@ -1,14 +1,18 @@
 import { davRoutes } from '@plimail/contract';
 import bcrypt from 'bcryptjs';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { MemoryRateLimiter } from '../auth/limits.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createKit, type Kit } from '../contacts/testkit.ts';
+import { registerAuthRoutes } from '../routes/auth.ts';
+import { createTestApp } from '../testing.ts';
 
 let kit: Kit;
 let clock = 1_000_000;
 let bookId: string;
 beforeAll(async () => {
   kit = await createKit(() => clock);
+  kit.deps.auth.limiter = new MemoryRateLimiter(() => clock);
   await kit.pg.db
     .updateTable('users')
     .set({ password_hash: await bcrypt.hash('s3cret', 4) })
@@ -311,5 +315,68 @@ describe('auth', () => {
     expect(last).toBe(429);
     clock += 16 * 60_000;
     expect((await dav('OPTIONS', '/carddav/', { auth: null })).status).toBe(401);
+  });
+});
+
+describe('login budget shared with the web sign-in', () => {
+  const ADDR = '203.0.113.7';
+  const webLogin = (password: string, xff = ADDR) =>
+    createTestApp(kit.deps, { routes: [registerAuthRoutes], now: () => clock }).app.request(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        headers: {
+          'X-Requested-With': 'Plimail',
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': xff,
+        },
+        body: JSON.stringify({ username: 'ann', password }),
+      },
+    );
+  const davFrom = (password: string, xff = ADDR) =>
+    dav('PROPFIND', '/carddav/', { auth: basic('ann', password), headers: { 'X-Forwarded-For': xff } });
+  const budget = async (max: string) => {
+    await kit.pg.db.insertInto('system_settings').values({ key: 'auth_max_attempts', value: max }).execute();
+  };
+  const events = () =>
+    kit.pg.db.selectFrom('auth_events').select(['event_type', 'username', 'ip', 'success']).execute();
+
+  test('wrong CardDAV passwords spend the web budget, and the web 429 carries Retry-After', async () => {
+    await budget('3');
+    for (let i = 0; i < 3; i++) expect((await davFrom('bad')).status).toBe(401);
+    const web = await webLogin('s3cret');
+    expect(web.status).toBe(429);
+    expect(Number(web.headers.get('retry-after'))).toBeGreaterThan(0);
+    const limited = await davFrom('s3cret');
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  test('wrong web passwords spend the CardDAV budget', async () => {
+    await budget('3');
+    for (let i = 0; i < 3; i++) expect((await webLogin('bad')).status).toBe(401);
+    expect((await davFrom('s3cret')).status).toBe(429);
+  });
+
+  test('a forged left X-Forwarded-For entry does not pick the address', async () => {
+    await budget('3');
+    for (let i = 0; i < 3; i++) expect((await davFrom('bad', `10.0.0.${i}, ${ADDR}`)).status).toBe(401);
+    expect((await davFrom('s3cret', `10.9.9.9, ${ADDR}`)).status).toBe(429);
+    expect((await davFrom('s3cret', '203.0.113.99')).status).toBe(207);
+  });
+
+  test('a failure is written to auth_events as carddav_auth_fail, a success is not', async () => {
+    await kit.pg.db.deleteFrom('auth_events').execute();
+    expect((await davFrom('s3cret')).status).toBe(207);
+    expect((await davFrom('bad')).status).toBe(401);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await events()).toEqual([
+      { event_type: 'carddav_auth_fail', username: 'ann', ip: ADDR, success: false },
+    ]);
+  });
+
+  test('the username is matched like the web does: case and spaces ignored', async () => {
+    const res = await dav('PROPFIND', '/carddav/', { auth: basic(' Ann ', 's3cret') });
+    expect(res.status).toBe(207);
   });
 });

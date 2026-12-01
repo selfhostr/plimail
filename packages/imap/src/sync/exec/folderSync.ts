@@ -59,6 +59,11 @@ class Incomplete extends Error {}
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** SELECT the selected mailbox again, in the same mode, so EXISTS and UIDNEXT are read together. */
+function reselect(client: ImapFlow, path: string): Promise<unknown> {
+  return client.mailboxOpen(path, { readOnly: client.mailbox !== false && client.mailbox.readOnly });
+}
+
 /** Select `path` for the duration of `fn`, under imapflow's mailbox lock. */
 async function inFolder<T>(client: ImapFlow, path: string, fn: () => Promise<T>): Promise<T> {
   const wasSelected = client.mailbox !== false && client.mailbox.path === path;
@@ -66,8 +71,7 @@ async function inFolder<T>(client: ImapFlow, path: string, fn: () => Promise<T>)
   try {
     // imapflow does not SELECT an already-selected mailbox again, and NOOP updates EXISTS but never
     // UIDNEXT: a pooled session would plan against a stale UIDNEXT and refuse every new UID. SELECT again.
-    if (wasSelected)
-      await client.mailboxOpen(path, { readOnly: client.mailbox !== false && client.mailbox.readOnly });
+    if (wasSelected) await reselect(client, path);
     return await fn();
   } finally {
     lock.release();
@@ -152,7 +156,8 @@ async function makePlan(
 ): Promise<Planned | { retry: string }> {
   let last: PlanResult | null = null;
   for (let attempt = 0; attempt < MEMBERSHIP_ATTEMPTS; attempt++) {
-    if (attempt > 0) await client.noop();
+    // NOOP would refresh EXISTS but keep the stale UIDNEXT that made the set look inconsistent.
+    if (attempt > 0) await reselect(client, path);
     const server = serverFolder(client, path);
     const loaded = await loadFolder(deps.db, accountId, path);
     // The database clock: rows carry `synced_at` from it, and the planner compares the two.

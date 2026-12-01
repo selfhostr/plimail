@@ -12,7 +12,9 @@
   "dependencies": {
     "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
-    "@plimail/mime": "workspace:*"
+    "@plimail/mime": "workspace:*",
+    "imapflow": "^2.12.2",
+    "kysely": "^0.29.9"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

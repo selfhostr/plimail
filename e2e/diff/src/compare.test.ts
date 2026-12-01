@@ -1,11 +1,12 @@
+import { WsNewMessagePreview } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
-import { explained } from '../explained.ts';
+import { droppedNewMessageFields, explained } from '../explained.ts';
 import { explain, pathGlob, type Rule } from './allowlist.ts';
 import { compareEntries, diffFrames, parseAliases } from './compare.ts';
 import { diffRecordings } from './har.ts';
 import { diffJson } from './json.ts';
 import { RouteMatcher } from './routes.ts';
-import type { Entry } from './types.ts';
+import type { Entry, Json } from './types.ts';
 
 const matcher = new RouteMatcher([
   { id: 'mail.getBody', method: 'GET', path: '/api/mail/messages/:id/body' },
@@ -274,6 +275,65 @@ describe('allowlist', () => {
       },
     );
     expect(v11.unexplained).toBe(0);
+  });
+});
+
+describe('shipped allowlist, run 3 of #22', () => {
+  const wsEntry = (items: Json[]): Entry => ({
+    method: 'GET',
+    url: 'ws://{BASE}/ws',
+    status: 101,
+    frames: [
+      {
+        dir: 'receive',
+        data: {
+          type: 'new_messages',
+          messages: items,
+          count: items.length,
+          alertMessages: items,
+          alertCount: 1,
+        },
+      },
+    ],
+  });
+  const preview = {
+    id: '<uuid:1>',
+    accountId: '<uuid:2>',
+    folder: 'INBOX',
+    subject: 's',
+    fromName: null,
+    fromEmail: 'a@b',
+  };
+
+  it('new_messages items may drop what the frontend does not read, never what it reads', () => {
+    expect(droppedNewMessageFields.filter((k) => k in WsNewMessagePreview.shape)).toEqual([]);
+    const full = { ...preview, uid: 4, parsedHeaders: {}, snippet: 'x', isRead: false };
+    const ok = diffRecordings([wsEntry([full])], [wsEntry([preview])], { rules: explained });
+    expect(ok.unexplained).toBe(0);
+    const { subject: _s, ...noSubject } = preview;
+    const lost = diffRecordings([wsEntry([full])], [wsEntry([noSubject])], { rules: explained });
+    expect(lost.unexplained).toBe(2); // messages[].subject and alertMessages[].subject
+  });
+
+  it('explains counts the old backend has not observed yet, not the other way round', () => {
+    const folder = (known: boolean) => ({
+      path: 'INBOX',
+      total_count: known ? 3 : null,
+      unread_count: known ? 1 : null,
+      counts_known: known,
+      counts_stale: !known,
+      server_counts_at: known ? '<date>' : null,
+      status_attempt_revision: known ? '2' : null,
+    });
+    const url = '/api/accounts/<uuid:1>/folders';
+    const ahead = diffRecordings([get(url, [folder(false)])], [get(url, [folder(true)])], {
+      rules: explained,
+    });
+    expect(ahead.unexplained).toBe(0);
+    const behind = diffRecordings([get(url, [folder(true)])], [get(url, [folder(false)])], {
+      rules: explained,
+    });
+    expect(behind.unexplained).toBe(6);
   });
 });
 

@@ -1,0 +1,447 @@
+# Accounts API
+
+Mail accounts of the signed-in user: CRUD, server autodiscovery, sidebar order, aliases, reconnect and
+reindex. Mounted at `/api/accounts`. Every route needs a session (`401 { "error": "Not authenticated" }`
+otherwise) and every `:id` and `:aliasId` is a UUID: a malformed one answers `400 { "error": "Invalid id" }`
+(or `"Invalid aliasId"`) before any lookup. An account that is missing or belongs to another user always
+answers `404 { "error": "Account not found" }` (aliases: `"Alias not found"`), never 403.
+
+Contract: `packages/contract/src/api/accounts.ts`. Sources are paths in the old backend (`backend/src/...`).
+API-token callers (V1.1, not part of V1) get a reduced list from `GET /api/accounts`; that variant is not
+specified here.
+
+Related specs: folders in `mail-read.md`; signature assignment is in `signatures.md`; the `account_error` WebSocket event and the live
+IMAP connection are in `ws.md` and the engine specs.
+
+## The account object
+
+What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAuth tokens are never returned.
+
+| Field                                     | Type                          | Notes                                                                                       |
+| ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `id`                                      | uuid                          |                                                                                             |
+| `name`                                    | string                        | label shown in the sidebar, 255 chars at most in the DB                                     |
+| `sender_name`                             | string or null                | display name of the From header; null means use `name`                                      |
+| `email_address`                           | string                        |                                                                                             |
+| `color`                                   | string                        | `#rrggbb`, default `#6366f1`                                                                |
+| `icon`                                    | string or null                | one emoji or null, see Icon below                                                           |
+| `protocol`                                | string                        | `imap` for everything V1 creates                                                            |
+| `imap_host`, `smtp_host`                  | string or null                |                                                                                             |
+| `imap_port`, `smtp_port`                  | integer or null               | defaults 993 and 587                                                                        |
+| `imap_tls`                                | boolean                       | derived from the port, see Ports                                                            |
+| `imap_skip_tls_verify`                    | boolean                       |                                                                                             |
+| `smtp_tls`                                | string                        | `STARTTLS` by default; free text in the DB, front sends `STARTTLS` or `SSL`                 |
+| `auth_user`                               | string or null                | IMAP login                                                                                  |
+| `smtp_auth_user`                          | string or null                | null means SMTP logs in as `auth_user`                                                      |
+| `oauth_provider`                          | `microsoft`, `google` or null |                                                                                             |
+| `oauth_public_client`                     | boolean                       |                                                                                             |
+| `enabled`                                 | boolean                       |                                                                                             |
+| `include_in_unified_inbox`                | boolean                       |                                                                                             |
+| `notifications_muted`                     | boolean                       |                                                                                             |
+| `last_sync`                               | ISO timestamp or null         |                                                                                             |
+| `sync_error`                              | string or null                | raw error text of the last failed connection                                                |
+| `sync_error_code`                         | string or null                | stable code, see Error codes                                                                |
+| `sort_order`                              | integer                       | 0 for the first account in the sidebar                                                      |
+| `folder_mappings`                         | object                        | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines) |
+| `signature`                               | string or null                | sanitized HTML copy of the assigned library signature, see `signatures.md`                  |
+| `signature_id`                            | uuid or null                  | library entry assigned to the account                                                       |
+| `signature_enabled`                       | boolean                       | false means the composer leaves the signature out                                           |
+| `created_at`                              | ISO timestamp                 |                                                                                             |
+| `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                      |
+| `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                             |
+
+`GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
+return the account without `aliases`.
+
+The password fields (`auth_pass`, `smtp_auth_pass`) are write-only. The front never receives them and
+there is no "has password" flag.
+
+The `signature` field is run through the signature sanitizer on every read, not only on write, so a
+value stored before the sanitizer tightened is still safe.
+
+## Password storage
+
+`auth_pass` and `smtp_auth_pass` are stored encrypted at rest, never in clear.
+
+- Algorithm: AES-256-GCM, 12-byte random IV per value, 16-byte authentication tag.
+- Key: `ENCRYPTION_KEY`, 64 hex characters (32 bytes), validated as strictly hex (a key of the right length
+  with a typo must be rejected, not silently shortened).
+- Stored text: `enc:v1:<iv hex>:<tag hex>:<ciphertext hex>`, three lowercase-hex parts after the
+  prefix. The prefix is the version marker; a future format uses `enc:v2:`.
+- Writing needs the key: with no valid key, encrypting throws and the request fails; credentials are
+  never stored in clear as a fallback. An empty or null password is stored as is (not encrypted).
+- Reading: a value without the `enc:v1:` prefix is returned unchanged (plaintext rows from before
+  encryption, kept readable); a value that does not split into exactly three parts, whose tag is not 16
+  bytes, or whose tag does not verify (wrong key after a rotation, tampering) reads as null and is logged.
+  Callers treat null as "corrupted credential" and report a connection error instead of crashing.
+- The decrypted password goes only to the account's own IMAP and SMTP hosts, see Password and hosts.
+
+## Error codes
+
+`sync_error_code` is stored next to `sync_error` so the front can say what to do without parsing server
+text. The front (`utils/accountErrors.js`) maps the code, never the text, to copy and actions; the raw text is
+shown under "Details". An error with a missing or unknown code reads as `connection`.
+
+| Code                        | Meaning                                                                                         | Front action               |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------- |
+| `ms_imap_disabled_personal` | Microsoft accepted the sign-in but IMAP is off for an Outlook.com, Hotmail, Live or MSN mailbox | open Outlook, retry        |
+| `ms_imap_disabled_work`     | same for a work or school mailbox, the IT admin must turn it on                                 | retry                      |
+| `oauth_reauth`              | the OAuth sign-in no longer works (refresh token expired or revoked, password changed)          | sign in again              |
+| `oauth_app_config`          | the provider rejected the app itself (unknown client, bad or expired secret, disabled app)      | retry, admin fixes the app |
+| `auth_failed`               | the server rejected a password account's login                                                  | edit the account, retry    |
+| `connection`                | anything else                                                                                   | retry                      |
+
+How the code is chosen (`classifyAccountError(account, detail, { authFailure })`), first match wins:
+
+1. Microsoft account and the text matches `User is authenticated but not connected` (Outlook's answer when
+   IMAP is off): `ms_imap_disabled_personal` when the tenant is `consumers` or the address is in a personal
+   Microsoft domain (outlook, hotmail, live, msn, passport, windowslive, with country variants such as
+   `hotmail.co.uk` or `outlook.com.br`), else `ms_imap_disabled_work`. This is checked before any
+   authentication rule because the IMAP client reports it as an auth failure that signing in again cannot fix.
+2. OAuth account and (auth failure, or text matches `AUTHENTICATE failed`): the code recorded by the last
+   terminal token-refresh failure if there is one (`oauth_reauth` or `oauth_app_config`); else `connection`
+   when this process got a new access token for the account in the last 15 minutes (a fresh token the server
+   still rejects is not a sign-in problem and "sign in again" would loop); else `oauth_reauth`.
+3. Password account and auth failure: `auth_failed`.
+4. Otherwise `connection`.
+
+Token refresh failures are classified from the token endpoint's JSON: Microsoft AADSTS codes
+`50076 50079 50133 50173 65001 70000 70008 70043 700082` and OAuth errors `invalid_grant`,
+`interaction_required`, `consent_required`, `login_required` mean `oauth_reauth`; AADSTS
+`50011 50194 70002 500011 700016 7000112 7000215 7000222 7000218` and OAuth errors `invalid_client`,
+`unauthorized_client` mean `oauth_app_config`; anything else (5xx, throttling, network) is transient and
+yields no code, the stored access token is tried as before. The code and text are cleared when a connection
+succeeds. V1 ships password accounts only; OAuth codes stay in the contract because the front handles them.
+
+## Password and hosts
+
+A stored password goes, without the user typing it, only to that account's own IMAP or SMTP host. Hosts are
+compared trimmed, lowercased and without trailing dots (`isAccountMailHost`). CalDAV and server filters
+rely on the same rule. This is why `PUT` refuses a host change without the password, see
+`accounts.update`.
+
+## Ports and hosts policy
+
+Applied on `POST` and `PUT` when a host or port is present. The policy comes from system settings
+`allow_private_hosts`, `allow_nonstandard_ports` and `allow_insecure_tls` (cached 30 s, invalidated when an
+admin changes them; admin API is out of this spec).
+
+- Host: literal and DNS check. Refused when it is `localhost` (also `.local`, `.localhost`, `.internal`,
+  with or without a trailing dot), a private or reserved IPv4 or IPv6 literal (including inet_aton shapes
+  such as `0x7f.1`, IPv4-mapped IPv6, 6to4, Teredo, NAT64), a non-ASCII host that does not convert to
+  ASCII, or a name whose A or AAAA records include a private or reserved address. DNS resolution errors are
+  ignored (the connection fails later). Skipped entirely when `allow_private_hosts` is true.
+  Error text: `Host cannot be a local address`, `Host cannot be a private or reserved IP address`,
+  `Host resolves to a private or reserved IP address`, `Host is not a valid hostname`.
+- Port: integer 1 to 65535, else `Port <p> is not a valid port number`. Unless `allow_nonstandard_ports`
+  (or the env switch `ALLOW_PRIVATE_IMAP_HOSTS=true`) the port must be 143 or 993 for IMAP and 465 or 587
+  for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`.
+- The error is returned as `400 { "error": "IMAP: <text>" }` or `"SMTP: <text>"`.
+- `imap_tls` is not sent by the client: it is stored as `imap_port % 1000 === 993` (so 993 is implicit TLS,
+  everything else STARTTLS). `PUT` recomputes it whenever `imap_port` is in the body.
+
+## Icon
+
+`icon` is exactly one emoji or null. `null`, `undefined`, an empty string and whitespace all mean null.
+Otherwise the trimmed value must be at most 32 UTF-16 units, be one grapheme, and match a single emoji
+sequence: a flag (two regional indicators), a keycap (`0-9 # *`, optional FE0F, 20E3), a tag-sequence flag
+(Scotland, Wales), or an emoji presentation character with an optional skin tone, joined by ZWJ to more of
+the same. Plain symbols such as the copyright sign, letters under combining marks, and invisible tag
+characters are refused. Error: `400 { "error": "icon must be a single emoji" }`, or `"icon must be a
+string"` for a non-string.
+
+## Automatic Cc and Bcc
+
+`auto_cc_addresses` and `auto_bcc_addresses` are lists of bare addresses added to every message sent from the
+account. Settable on `PUT` only. Normalisation (`normalizeAddressList`): null or undefined gives `[]`; a
+non-array is refused; each entry must be a string; entries are trimmed, empty ones dropped, duplicates
+(case-insensitive) dropped keeping the first spelling; each entry is at most 254 chars, free of CR, LF and
+NUL, and matches `name@host.tld` with no display name, angle brackets, commas, semicolons, colons,
+parentheses or spaces; at most 10 addresses. If both lists are in the same request, an address in both
+(case-insensitive) is refused. All errors are `400 { "error": "<text>" }` with the label `Automatic Cc` or
+`Automatic Bcc` in front, for example `Automatic Cc: "x" is not a single email address (use
+name@example.com)` or `"a@b.co" cannot be in both Automatic Cc and Automatic Bcc`.
+
+## Header injection
+
+`name`, `sender_name`, `email_address` (create), alias `name`, `email` and `reply_to` are refused with 400
+if they contain CR, LF or NUL: they end up in message headers.
+
+## accounts.list
+
+`GET /api/accounts`. Session.
+
+Response `200`: array of account objects, each with `aliases`, ordered by `sort_order` then `created_at`.
+Empty array when the user has no account. Each alias is `{ id, account_id, name, email, reply_to, signature,
+signature_id, created_at }` with `signature` sanitized.
+
+Front: loaded at startup and after every account change; the sidebar order is the array order.
+
+Source: `backend/src/routes/accounts.js` l. 74-151.
+
+## accounts.create
+
+`POST /api/accounts`. Session. Body JSON:
+
+| Field                              | Type           | Required | Default / limits                |
+| ---------------------------------- | -------------- | -------- | ------------------------------- |
+| `name`                             | string         | yes      | non-empty, no control chars     |
+| `email_address`                    | string         | yes      | no control chars                |
+| `sender_name`                      | string or null | no       | null                            |
+| `color`                            | string         | no       | `#6366f1`                       |
+| `icon`                             | string or null | no       | null, see Icon                  |
+| `protocol`                         | string         | no       | `imap`                          |
+| `imap_host`, `smtp_host`           | string         | no       | validated when present          |
+| `imap_port`, `smtp_port`           | integer        | no       | 993, 587                        |
+| `imap_skip_tls_verify`             | boolean        | no       | false                           |
+| `smtp_tls`                         | string         | no       | `STARTTLS`                      |
+| `auth_user`, `auth_pass`           | string         | no       | password stored encrypted       |
+| `smtp_auth_user`, `smtp_auth_pass` | string or null | no       | null; empty string becomes null |
+| `signature`                        | string or null | no       | sanitized, see below            |
+| `signature_enabled`                | boolean        | no       | true; a non-boolean is refused  |
+
+OAuth fields (`oauth_provider`, tokens, client) are ignored in this body: Microsoft and Google accounts are
+created only by the sign-in flows (V1.1), so a crafted request makes a plain password account.
+
+Responses:
+
+- `200` the account object. The row is inserted with `sort_order` = highest existing + 1 for this user (a
+  new account goes last), `imap_tls` derived from the port, `enabled` true.
+- `400` `Name and email required`, `icon must be a single emoji` / `icon must be a string`,
+  `signature_enabled must be a boolean`, `Name and email address cannot contain control characters`,
+  `Sender name cannot contain control characters`, `IMAP: <host or port error>`, `SMTP: <...>`.
+- `500` `Failed to add account` (database or encryption failure, e.g. missing `ENCRYPTION_KEY`).
+
+Side effects: when `protocol` is `imap` an immediate connection attempt starts in the background (its
+failure is logged and recorded in `sync_error`, it never fails the request). If a `signature` was sent, it is
+sanitized, stored, and adopted into the signature library as an entry named `Name (address)` (just the
+address when the name is empty or equals it) and assigned to the account; the response then carries that
+`signature_id` and the entry's HTML. If adoption fails the account keeps its signature copy and no library
+entry (logged only).
+
+Sharp edges: the connection is not tested before saving. A wrong password is created fine and shows up as
+`sync_error_code: "auth_failed"` on the account. There is no separate "test connection" route; the front
+tests by creating the account and then calling `accounts.reconnect` with `wait=1`. `smtp_port`/`imap_port`
+strings are accepted (`Number()` coerced) for validation but stored as sent. The unique key is not
+enforced: the same address can be added twice.
+
+Source: `backend/src/routes/accounts.js` l. 153-223, 305-316; `services/encryption.js`;
+`services/hostValidation.js`; `services/connectionPolicy.js`; `services/accountOrder.js` l. 1-8.
+
+## accounts.reorder
+
+`PATCH /api/accounts/order`. Session. Body `{ "ids": string[] }`: every account of the user, first to last.
+Declared before `/:id` routes (a path `/order` is not an id).
+
+- `200 { "ok": true }`: `sort_order` rewritten to 0..n-1 in one transaction, rows locked first.
+- `400 { "error": "ids must list your accounts" }`: not an array, empty, more than 500 entries, or a
+  non-UUID entry.
+- `409 { "error": "ids must list each of your accounts once" }`: the list is not exactly the user's accounts
+  (missing, extra, foreign or duplicate id). Nothing is changed.
+- `500 { "error": "Failed to reorder accounts" }`.
+
+Front: the sidebar (move up / move down in the account menu) applies the swap locally, sends the whole new
+order, and on any error restores the old order and shows a notification with the error text. A 409 means
+another tab added or removed an account.
+
+Source: `backend/src/routes/accounts.js` l. 235-250; `services/accountOrder.js`.
+
+## accounts.autodiscover
+
+`POST /api/accounts/autodiscover`. Session. Body `{ "email": string }`, 254 chars at most. Only the address
+is read; a `password` in the body is ignored. Nothing is saved: the front pre-fills the Add account form and
+the user's save goes through `accounts.create`, which validates as if typed.
+
+Rate limit: 20 requests per minute per user, key `autodiscover:<userId>`.
+
+Responses:
+
+- `200` `AutodiscoverResult`:
+  `{ source, domain, imap: { host, port, tls }, smtp: { host, port, tls } | null, username, smtpUsername,
+  oauth, caldavUrl }`. `tls` is `SSL` or `STARTTLS`. `username` falls back to the full address.
+  `smtpUsername` is null unless it differs from `username`. `oauth` is `google`, `microsoft` or null (the
+  form then offers the provider sign-in instead of a password). `caldavUrl` is an https URL or null, always
+  null when `oauth` is set. `source` is one of `ispdb`, `autoconfig`, `wellknown`, `srv`, `mx`, `mx-ispdb`,
+  `guess`.
+- `400 { "error": "A valid email address is required" }`: not a string, empty, over 254 chars, no `@` after
+  a non-empty local part, whitespace or angle brackets in the local part, or a domain that does not
+  normalize.
+- `429 { "error": "Too many lookups, try again in a minute" }` with a `Retry-After` header in seconds.
+- `502 { "error": "Could not look up the settings for this address" }`: unexpected failure.
+
+Lookup order (source in brackets): the domain's own `https://autoconfig.<domain>/mail/config-v1.1.xml`
+(`autoconfig`), `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml` (`wellknown`), Thunderbird's
+ISPDB `https://autoconfig.thunderbird.net/v1.1/<domain>` (`ispdb`), SRV records `_imaps._tcp`, `_imap._tcp`,
+`_submissions._tcp`, `_submission._tcp` (`srv`), the provider behind the lowest-priority MX (Google and
+Microsoft 365 by MX name with fixed servers, else the ISPDB for the MX's registrable domain: `mx`,
+`mx-ispdb`), then guesses `imap.<domain>` / `mail.<domain>` on 993 SSL and `smtp.<domain>` / `mail.<domain>`
+on 587 STARTTLS, choosing the first name that resolves (`guess`). The first three document sources are
+requested in parallel and taken in the order autoconfig, wellknown, ispdb. If the chosen source has no SMTP,
+the guess supplies it.
+
+Safety rules: every fetch is HTTPS only, through a fetch that refuses private targets unless the instance
+allows them, 6 s timeout, 256 KiB cap, XML entities not expanded. Only usable servers are kept: TLS is
+`SSL` or `STARTTLS`; authentication, when listed, must include a password mechanism; the host passes the
+literal host check; the port passes the instance's port policy; IMAP `SSL` must be on a port ending in 993
+and STARTTLS must not (because `imap_tls` is later derived from the port). Among usable servers, implicit
+TLS wins over STARTTLS whatever the document order. No server is connected to.
+
+If no source gives an IMAP server (not even a guess that passes the policy) the route answers 400 with the
+same "valid email address" error. The front treats any error as "discovery failed" and leaves the form as it
+is.
+
+Source: `backend/src/routes/accounts.js` l. 252-276; `services/accountAutodiscover.js`.
+
+## accounts.update
+
+`PUT /api/accounts/:id`. Session. Partial update: only keys present in the body are written. The settings
+form sends back what `GET` returned, so every non-secret writable field is also readable.
+
+Writable fields: `name`, `sender_name`, `color`, `icon`, `enabled`, `include_in_unified_inbox`,
+`notifications_muted`, `auth_user`, `auth_pass`, `sort_order`, `imap_host`, `imap_port`, `imap_tls`,
+`imap_skip_tls_verify`, `smtp_host`, `smtp_port`, `smtp_tls`, `smtp_auth_user`, `smtp_auth_pass`,
+`folder_mappings`, `signature_enabled`, `categorization_enabled`, `auto_cc_addresses`, `auto_bcc_addresses`.
+Any other key is ignored silently.
+
+Per-field rules: `auth_pass` and `smtp_auth_pass` are encrypted when non-empty (an empty string for
+`auth_pass` is stored as is, and for `smtp_auth_pass` becomes null); `smtp_auth_user` and `smtp_auth_pass`
+store null for an empty value; `include_in_unified_inbox` and `notifications_muted` are coerced to boolean;
+`signature_enabled` must be a boolean; `icon` as above; `auto_cc_addresses`, `auto_bcc_addresses` as above;
+`imap_tls` is overwritten from `imap_port` when `imap_port` is present. `sort_order` is accepted as sent
+(the sidebar uses `accounts.reorder` instead).
+
+Signature: the key `signature` is never written here (signatures are assigned from the library). If it is
+present and, once sanitized, equal to the stored one it is ignored; if it differs the request is refused
+`409 { "error": "Signatures are now edited in Settings > Signatures. Reload the page to use it.", "code":
+"signature_moved" }`. This lets an old cached settings form keep saving unrelated edits.
+
+OAuth-owned accounts (`oauth_provider` set): the server and password fields (`imap_host`, `imap_port`,
+`imap_tls`, `imap_skip_tls_verify`, `smtp_host`, `smtp_port`, `smtp_tls`, `auth_pass`, `smtp_auth_user`,
+`smtp_auth_pass`) are dropped from the body, so no request can point a sign-in at another server. `auth_user`
+stays editable (shared mailboxes) but an empty one is ignored.
+
+Host change needs the password again (see Password and hosts). When `imap_host` is in the body and differs
+from the stored one (case, whitespace and trailing dots ignored), `auth_pass` must be a non-empty string in
+the same body. When `smtp_host` differs: if the account has its own SMTP password (one stored and not being
+cleared, or `smtp_auth_pass` in the body), `smtp_auth_pass` must be non-empty and typed; else `auth_pass`
+must be. Otherwise
+`400 { "error": "Type the password again to change the server: the stored one is not sent to a new host",
+"code": "password_required_for_host" }` (`Type the SMTP password again ...` when the missing one is the SMTP
+password). The front checks the same rule first and shows its own text, so this code is the safety net.
+
+Responses: `200` the account object; `400` the validation errors above, `No valid fields to update` when no
+writable key is present, `Name cannot contain control characters`, `Sender name cannot contain control
+characters`, `IMAP: ...` and `SMTP: ...` for host or port; `404 Account not found`; `409` as above.
+Note the old code checks `imap_port` and `smtp_port` for whitelist compliance but a host may be changed
+without a port.
+
+Side effects, after the response is sent (fire and forget, errors only logged), serialized per account so a
+rapid double toggle cannot run two overlapping disconnect then connect chains:
+
+- `enabled` set to false: disconnect the account's live connection.
+- Else, when any of `enabled`, `auth_user`, `auth_pass`, `imap_host`, `imap_port`, `imap_tls`,
+  `imap_skip_tls_verify` is in the body and the account is an enabled IMAP one: clear the connect backoff
+  (auth failures back off for hours and would leave corrected credentials unused), disconnect, re-read the
+  row, connect. SMTP-only edits and cosmetic edits do not reconnect.
+
+Source: `backend/src/routes/accounts.js` l. 85-88, 225-233, 278-303, 318-450; `services/mailPasswordHosts.js`;
+`utils/addressList.js`.
+
+## accounts.delete
+
+`DELETE /api/accounts/:id`. Session.
+
+- `200 { "ok": true }`. The row is deleted first (cascading to messages, folders, aliases and scheduled
+  sends of the account), then the live connection is dropped in the background so a slow logout does not
+  block the response.
+- `404 Account not found`; `500 Failed to delete account`.
+
+Front: before deleting, the account screen asks `GET /api/mail/scheduled/count?accountId=` (other spec) to warn how
+many unsent scheduled messages go with it.
+
+Source: `backend/src/routes/accounts.js` l. 452-469.
+
+## accounts.reconnect
+
+`POST /api/accounts/:id/reconnect`, optional query `wait` (any non-empty value, the front sends `1`).
+Session.
+
+An explicit reconnect means "try now": the connect backoff is cleared first, otherwise the button would
+answer `ok` while the engine silently skipped the attempt.
+
+- Without `wait`: `200 { "ok": true }` immediately, the attempt runs in the background. The front then
+  clears the error locally (`sync_error` and `sync_error_code` to null) and waits for events.
+- With `wait`: the previous error is forgotten first (so a "connection already in progress" result reads as
+  still connecting, not as the old failure), then the route waits up to 20 s and answers
+  `200 { "ok": true, "connection": ... }`:
+  - `{ "connection": "connected" }`: the login succeeded (checked every 250 ms; the route does not wait for
+    the first folder and INBOX sync, which can take longer than the wait).
+  - `{ "connection": "connecting" }`: the wait ran out, or the attempt ended with no recorded error (a
+    deferred transient refusal, or another connect already running). The engine keeps retrying.
+  - `{ "connection": "failed", "code": <error code>, "error": <raw text> }`: the error recorded on the
+    account; `code` falls back to `connection`.
+- `404 Account not found`.
+
+The front uses `wait=1` as "Try again" after an OAuth sign-in whose mailbox refused the connection, and
+treats any result other than `failed` as success.
+
+Source: `backend/src/routes/accounts.js` l. 471-490; `services/connectReport.js`.
+
+## accounts.listAliases
+
+`GET /api/accounts/:id/aliases`. Session. `200` array of alias objects ordered by creation:
+`{ id, account_id, name, email, reply_to, signature, signature_id, created_at }`, `signature` sanitized on
+read. `404 Account not found`.
+
+Source: `backend/src/routes/accounts.js` l. 492-506.
+
+## accounts.createAlias
+
+`POST /api/accounts/:id/aliases`. Session. Body `{ name, email, reply_to?, signature? }`.
+
+- `200` the created alias row (the DB row, same fields as the list; `reply_to` null when empty).
+- `400 Name and email required`; `400 Fields cannot contain control characters` (name, email or reply_to).
+- `404 Account not found`.
+
+A `signature` is sanitized and stored, then adopted into the library like for an account (entry named
+`Name (email)`), and the response carries `signature_id` and the entry's HTML. An alias with a null
+signature sends with its account's signature. The alias address is not checked against the account's
+domain and not checked for uniqueness. The order of checks: body validation, then ownership.
+
+Source: `backend/src/routes/accounts.js` l. 508-528.
+
+## accounts.updateAlias
+
+`PUT /api/accounts/:id/aliases/:aliasId`. Session. Body `{ name, email, reply_to?, signature? }`; `name` and
+`email` are required on every call (full replace of those three columns).
+
+- `200` the updated alias row.
+- `400` as for create.
+- `404 Alias not found` (alias missing, or not under this account of this user).
+- `409` `signature_moved` (same body as `accounts.update`) when `signature` is present and differs from the
+  stored one after sanitizing. `signature` is never written here.
+
+Source: `backend/src/routes/accounts.js` l. 530-550.
+
+## accounts.deleteAlias
+
+`DELETE /api/accounts/:id/aliases/:aliasId`. Session. `200 { "ok": true }`; `404 Alias not found`.
+
+Source: `backend/src/routes/accounts.js` l. 552-560.
+
+## Folders of an account
+
+`GET /api/accounts/:id/folders` is specified in `specs/api/mail-read.md#maillistfolders` (route id
+`mail.listFolders`) and is not part of the accounts contract.
+
+## accounts.reindex
+
+`POST /api/accounts/:id/reindex`. Session. Starts a full backfill of the account's folders (the "Reindex"
+button).
+
+- `200 { "ok": true, "alreadyRunning": boolean }`. When one is already running for the account nothing new
+  starts and `alreadyRunning` is true.
+- `404 Account not found`: unknown account, or account not enabled, or not IMAP.
+- `500 Failed to start reindex`.
+
+Source: `backend/src/routes/accounts.js` l. 575-590.

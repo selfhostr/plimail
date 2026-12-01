@@ -65,7 +65,12 @@ services:
     <<: *compare
     profiles: ["once"]
     restart: "no"
-    command: ["sh", "-c", "mkdir -p /tmp/cmp && cp /scripts/shadow-compare.ts . && npm i --silent pg >/dev/null 2>&1 && node shadow-compare.ts"]
+    command:
+      [
+        "sh",
+        "-c",
+        "mkdir -p /tmp/cmp && cp /scripts/shadow-compare.ts . && npm i --silent pg >/dev/null 2>&1 && node shadow-compare.ts",
+      ]
 
 volumes:
   shadow-db:

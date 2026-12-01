@@ -112,6 +112,11 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       await engine.start(accountId);
       await until(async () => (await folderOf(old)) === 'INBOX', 30_000, 'the first INBOX sync');
       await until(() => engine.health(accountId).idling, 10_000, 'IDLE');
+      // The first sync announces the newest unread as a connect did (#122), unscreened: the rules never see it.
+      const first = events.flatMap((e) => (e.type === 'new_messages' ? e.messages.map((m) => m.subject) : []));
+      expect(first).toContain(`Old receipt ${token}`);
+      expect(await folderOf(old)).toBe('INBOX');
+      events.length = 0;
 
       await other.add('INBOX', mail(filed, 'Shop <shop@lab.test>', `Receipt ${token}`));
       await other.add('INBOX', mail(kept, 'Friend <friend@lab.test>', `Hello ${token}`));
@@ -140,7 +145,6 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       );
       expect(named).not.toContain(`Receipt ${token}`);
       expect(named).not.toContain(`Buy now ${token}`);
-      expect(named).not.toContain(`Old receipt ${token}`);
       expect(events.some((e) => e.type === 'sync_complete')).toBe(true);
     } finally {
       await engine.stop(accountId);

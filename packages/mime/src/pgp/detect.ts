@@ -108,7 +108,7 @@ export function detectPgpMime(raw: Uint8Array): PgpInfo | null {
   });
   if (!kind) return null;
   const boundary = paramBoundary(ct);
-  const parts = boundary ? splitMultipart(bodyOf(raw), boundary) : [];
+  const parts = boundary ? splitMultipart(bodyOf(raw), boundary).parts : [];
   const second = parts[1];
   if (kind === 'encrypted') {
     const ciphertext = second ? decodedContent(second) : null;

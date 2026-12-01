@@ -45,7 +45,7 @@ function read(raw: Uint8Array, depth: number): Node {
   if (boundary && depth < MAX_DEPTH) {
     node.subtype = type.slice('multipart/'.length);
     node.boundary = boundary;
-    node.children = splitMultipart(body, boundary).map((c) => read(c, depth + 1));
+    node.children = splitMultipart(body, boundary).parts.map((c) => read(c, depth + 1));
     return node;
   }
   const disposition = h.get('content-disposition')?.split(';')[0]?.trim().toLowerCase();

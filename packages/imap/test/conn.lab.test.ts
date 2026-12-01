@@ -113,13 +113,15 @@ describe('ConnectionManager on Dovecot', () => {
 
   it('a frozen transport is force-closed (no LOGOUT wait) and the account recovers', async () => {
     let probe = false;
-    const { m, events } = manager(
-      proxied,
-      { healthCheckMs: 500, tickTimeoutMs: 2_000, connectTimeoutMs: 2_000, poolStallTimeoutMs: 1_500 },
-      async (client) => {
-        if (probe) await client.noop();
-      },
-    );
+    const timings = {
+      healthCheckMs: 500,
+      tickTimeoutMs: 2_000,
+      connectTimeoutMs: 2_000,
+      poolStallTimeoutMs: 1_500,
+    };
+    const { m, events } = manager(proxied, timings, async (client) => {
+      if (probe) await client.noop();
+    });
     current = m;
     expect(await m.start(USER)).toBe(true);
     await until(() => m.health(USER).idling, 10_000, 'IDLE to start');
@@ -134,11 +136,18 @@ describe('ConnectionManager on Dovecot', () => {
     await expect(m.withClient(USER, async (c) => c.noop())).rejects.toBeInstanceOf(StallError);
     expect(Date.now() - t0).toBeLessThan(4_000);
 
-    // the persistent tick hits the wall clock; the session is force-closed at once
+    // the persistent tick hits the wall clock; the session is force-closed at once. The interval tick's
+    // first run is jittered over up to 30 s and may start after the freeze: syncNow then finds it running
+    // and returns at once, and that tick, started no later than t1, is the one cut.
+    const cutBy = timings.tickTimeoutMs + 1_500;
     const t1 = Date.now();
     await m.syncNow(USER);
-    expect(Date.now() - t1).toBeLessThan(3_500);
-    expect(events.some((e) => e.type === 'warning' && /wall-clock/.test(e.message))).toBe(true);
+    await until(
+      () => events.some((e) => e.type === 'warning' && /wall-clock/.test(e.message)),
+      cutBy,
+      'the wall-clock cut',
+    );
+    expect(Date.now() - t1).toBeLessThan(cutBy);
     expect(m.health(USER).connected).toBe(false);
 
     await toxiproxy.heal();

@@ -1,0 +1,38 @@
+From: Nested <nested@example.test>
+To: u1@lab.test
+Subject: mixed > alternative > related
+Date: Mon, 01 Dec 2025 10:04:00 +0000
+Message-ID: <nested-multipart@lab.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="MIXED"
+
+--MIXED
+Content-Type: multipart/alternative; boundary="ALT"
+
+--ALT
+Content-Type: text/plain; charset=utf-8
+
+Plain version of the message.
+--ALT
+Content-Type: multipart/related; boundary="REL"
+
+--REL
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>HTML version with an inline image <img src="cid:pixel@lab.test"></p></body></html>
+--REL
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: <pixel@lab.test>
+Content-Disposition: inline; filename="pixel.png"
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==
+--REL--
+--ALT--
+--MIXED
+Content-Type: text/plain; name="notes.txt"
+Content-Disposition: attachment; filename="notes.txt"
+Content-Transfer-Encoding: base64
+
+SGVsbG8gYXR0YWNobWVudA==
+--MIXED--

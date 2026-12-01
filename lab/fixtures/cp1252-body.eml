@@ -1,0 +1,10 @@
+From: Smart <smart@example.test>
+To: u1@lab.test
+Subject: Windows-1252 body
+Date: Mon, 01 Dec 2025 10:02:00 +0000
+Message-ID: <cp1252-body@lab.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=windows-1252
+Content-Transfer-Encoding: 8bit
+
+“Smart quotes” – an en dash, an ellipsis… and the euro sign € 12.

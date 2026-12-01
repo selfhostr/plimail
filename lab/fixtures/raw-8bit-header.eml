@@ -1,0 +1,10 @@
+From: José García <jose@example.test>
+To: u1@lab.test
+Subject: Café résumé (raw 8-bit subject)
+Date: Mon, 01 Dec 2025 10:00:00 +0000
+Message-ID: <raw8bit-header@lab.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=ISO-8859-1
+Content-Transfer-Encoding: 8bit
+
+Le café est prêt à l'école. Présenté par François.

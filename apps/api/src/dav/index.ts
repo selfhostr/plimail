@@ -9,7 +9,6 @@ import { Hono } from 'hono';
 import { bumpSyncToken, isUniqueViolation, md5, UUID_RE } from '../contacts/store.ts';
 import type { AppEnv } from '../env.ts';
 import { authenticate } from './auth.ts';
-import { WindowLimiter } from './limiter.ts';
 import { hrefProp, multistatus, response, syncMultistatus, xmlEscape } from './xml.ts';
 
 /** A vCard with a large photo stays well under this; the same bound the old nginx put in front. */
@@ -17,8 +16,6 @@ export const CARDDAV_BODY_LIMIT_BYTES = 50 * 1024 * 1024;
 
 type DavEnv = { Variables: AppEnv['Variables'] & { davUserId: string } };
 type DavContext = Context<DavEnv>;
-
-export type DavOptions = { now?: () => number };
 
 const xml = (c: DavContext, status: 207, body: string) =>
   c.body(body, status, { 'Content-Type': 'application/xml; charset=utf-8' });
@@ -63,8 +60,7 @@ const cardHref = (bookPath: string, uid: string): string => `${bookPath}${encode
 const etagProp = (etag: string): string => `<D:getetag>"${xmlEscape(etag)}"</D:getetag>`;
 const TYPE_PROP = '<D:getcontenttype>text/vcard;charset=utf-8</D:getcontenttype>';
 
-export function mountDav(app: Hono<AppEnv>, opts: DavOptions = {}): void {
-  const state = { ceiling: new WindowLimiter(opts.now), logins: new WindowLimiter(opts.now) };
+export function mountDav(app: Hono<AppEnv>): void {
   const dav = new Hono<DavEnv>();
   const deps = (c: DavContext) => (c as unknown as Context<AppEnv>).get('deps');
 
@@ -72,7 +68,7 @@ export function mountDav(app: Hono<AppEnv>, opts: DavOptions = {}): void {
   dav.all('/.well-known/carddav', (c) => c.body(null, 308, { Location: '/carddav/' }));
 
   dav.use('/carddav/*', async (c, next) => {
-    const out = await authenticate(c as unknown as Context<AppEnv>, state);
+    const out = await authenticate(c as unknown as Context<AppEnv>);
     if (typeof out !== 'string') return out;
     c.set('davUserId', out);
     return next();

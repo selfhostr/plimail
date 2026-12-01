@@ -12,6 +12,8 @@ CREATE TABLE users (
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT,
   display_name TEXT,
+  avatar TEXT,
+  recovery_email TEXT,
   is_admin BOOLEAN NOT NULL DEFAULT FALSE,
   totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   totp_secret TEXT,
@@ -19,6 +21,16 @@ CREATE TABLE users (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE auth_events (
+  id BIGSERIAL PRIMARY KEY,
+  event_type VARCHAR(30) NOT NULL,
+  username VARCHAR(120),
+  user_id UUID,
+  ip VARCHAR(45),
+  success BOOLEAN NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actor_username VARCHAR(120)
+);
 
 CREATE TABLE email_accounts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -82,6 +94,8 @@ CREATE TABLE contacts (
   address_book_id UUID NOT NULL REFERENCES address_books(id) ON DELETE CASCADE,
   uid TEXT NOT NULL,
   display_name TEXT,
+  avatar TEXT,
+  recovery_email TEXT,
   first_name TEXT,
   last_name TEXT,
   primary_email TEXT,
@@ -138,6 +152,8 @@ CREATE TABLE calendars (
   url TEXT NOT NULL,
   name TEXT NOT NULL,
   display_name TEXT,
+  avatar TEXT,
+  recovery_email TEXT,
   server_color TEXT,
   color TEXT,
   visible BOOLEAN NOT NULL DEFAULT TRUE,

@@ -51,6 +51,12 @@ export interface BodyServiceDeps {
   withClient: WithClient;
   /** A client from a brand-new login, for the one retry. Defaults to `withClient`. */
   withFreshClient?: WithClient;
+  /**
+   * The low-priority path for background fetches (prefetch, warm, hover): a pooled lease that leaves the last
+   * idle session to the user, and a fresh login under the host's background slot. Default to the above.
+   */
+  withBackgroundClient?: WithClient;
+  withBackgroundFreshClient?: WithClient;
   log: Pick<Logger, 'warn'>;
 }
 
@@ -75,6 +81,13 @@ export interface AttachmentStream {
 export function createBodyService(deps: BodyServiceDeps) {
   const { db, withClient, log } = deps;
   const withFresh = deps.withFreshClient ?? withClient;
+  const paths = {
+    user: { pooled: withClient, fresh: withFresh },
+    background: {
+      pooled: deps.withBackgroundClient ?? withClient,
+      fresh: deps.withBackgroundFreshClient ?? withFresh,
+    },
+  };
   let lastUserActivity = 0;
 
   /**
@@ -114,9 +127,10 @@ export function createBodyService(deps: BodyServiceDeps) {
   };
 
   /** One attempt, then at most one more over a fresh login when the failure looks like a dropped connection. */
-  async function downloadWithRetry(ref: BodyRef): Promise<ServerBody | null> {
+  async function downloadWithRetry(ref: BodyRef, background: boolean): Promise<ServerBody | null> {
+    const path = background ? paths.background : paths.user;
     try {
-      return await download(ref, withClient);
+      return await download(ref, path.pooled);
     } catch (err) {
       if (!isTransientImapError(err)) throw err;
       log.warn(
@@ -124,7 +138,7 @@ export function createBodyService(deps: BodyServiceDeps) {
         'body fetch failed, retrying on a fresh login',
       );
       try {
-        return await download(ref, withFresh);
+        return await download(ref, path.fresh);
       } catch (retryErr) {
         // The message may simply be gone: nothing to show, and nothing to store over a good body.
         if (isCommandFailed(retryErr)) return EMPTY_BODY;
@@ -139,7 +153,8 @@ export function createBodyService(deps: BodyServiceDeps) {
 
   /**
    * The body of one message: the stored one when it is there and settled, else downloaded, sanitized once,
-   * stored and returned. `background` fetches (prefetch) do not count as user activity.
+   * stored and returned. `background` fetches (prefetch, hover) do not count as user activity and take the
+   * low-priority connection path.
    */
   async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<StoredBody> {
     if (!opts.background) lastUserActivity = Date.now();
@@ -155,7 +170,7 @@ export function createBodyService(deps: BodyServiceDeps) {
       return present(stored);
     }
 
-    const fetched = await downloadWithRetry(ref);
+    const fetched = await downloadWithRetry(ref, opts.background === true);
     const guard: BodyGuard | undefined = stored
       ? { html: stored.html, text: stored.text, uid: ref.uid, folder: ref.folder }
       : undefined;

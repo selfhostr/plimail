@@ -154,8 +154,11 @@ describe('markAllRead', () => {
     const uids = Array.from({ length: 1200 }, (_, i) => i + 1);
     const add = vi.fn(async () => true);
     const client = lockable({ search: async () => uids, messageFlagsAdd: add });
-    const n = await markAllRead(async (_a, fn) => fn(client), 'a', 'INBOX', { skipUids: new Set([1]) });
-    expect(n).toBe(1199);
+    const res = await markAllRead(async (_a, fn) => fn(client), 'a', 'INBOX', {
+      uidCeiling: 1200,
+      skipUids: new Set([1]),
+    });
+    expect(res).toEqual({ marked: 1199, skipped: 1, uidCeiling: 1200 });
     expect(add).toHaveBeenCalledTimes(3);
   });
   it('an unconfirmed chunk throws with progress', async () => {
@@ -163,7 +166,71 @@ describe('markAllRead', () => {
     const uids = Array.from({ length: 600 }, (_, i) => i + 1);
     const client = lockable({ search: async () => uids, messageFlagsAdd: add });
     await expect(
-      markAllRead(async (_a, fn) => fn(client), 'a', 'INBOX', { retryDelaysMs: [], chunkRetryDelayMs: 0 }),
+      markAllRead(async (_a, fn) => fn(client), 'a', 'INBOX', {
+        uidCeiling: 600,
+        retryDelaysMs: [],
+        chunkRetryDelayMs: 0,
+      }),
     ).rejects.toThrow(/marked 500 of 600/);
+  });
+  it('searches under the ceiling and never stores past it, even when the server answers more', async () => {
+    const search = vi.fn(async () => [2, 4, 9]);
+    const add = vi.fn(async () => true);
+    const client = lockable({ search, messageFlagsAdd: add });
+    const res = await markAllRead(async (_a, fn) => fn(client), 'a', 'INBOX', { uidCeiling: 4 });
+    expect(search).toHaveBeenCalledWith({ seen: false, uid: '1:4' }, { uid: true });
+    expect(add).toHaveBeenCalledWith('2,4', ['\\Seen'], { uid: true });
+    expect(res).toEqual({ marked: 2, skipped: 0, uidCeiling: 4 });
+  });
+  it('a retry keeps the first ceiling and re-reads the UIDs to skip', async () => {
+    const search = vi.fn().mockRejectedValueOnce(new Error('socket hang up')).mockResolvedValue([1, 2, 3]);
+    const add = vi.fn(async () => true);
+    const client = lockable({ search, messageFlagsAdd: add });
+    const skips = [[1], [1, 2]];
+    let reads = 0;
+    const res = await markAllRead(async (_a, fn) => fn(client), 'a', 'INBOX', {
+      uidCeiling: 3,
+      retryDelaysMs: [0],
+      skipUids: async () => skips[reads++] ?? [],
+    });
+    expect(search.mock.calls.map((c) => c[0])).toEqual([
+      { seen: false, uid: '1:3' },
+      { seen: false, uid: '1:3' },
+    ]);
+    // the failed attempt never got to read the skip list: the retry reads it once, fresh
+    expect(reads).toBe(1);
+    expect(add).toHaveBeenCalledWith('2,3', ['\\Seen'], { uid: true });
+    expect(res).toEqual({ marked: 2, skipped: 1, uidCeiling: 3 });
+  });
+  it('a ceiling of 0 marks nothing and opens no connection', async () => {
+    const withClient = vi.fn();
+    expect(await markAllRead(withClient as never, 'a', 'INBOX', { uidCeiling: 0 })).toEqual({
+      marked: 0,
+      skipped: 0,
+      uidCeiling: 0,
+    });
+    expect(withClient).not.toHaveBeenCalled();
+  });
+  it('refuses a renumbered folder at once, without a retry or a store', async () => {
+    const search = vi.fn(async () => [1]);
+    const add = vi.fn(async () => true);
+    const client = Object.assign(lockable({ search, messageFlagsAdd: add }), {
+      mailbox: { uidValidity: 8n },
+    });
+    let leases = 0;
+    await expect(
+      markAllRead(
+        async (_a, fn) => {
+          leases++;
+          return fn(client);
+        },
+        'a',
+        'INBOX',
+        { uidCeiling: 5, uidValidity: 7, retryDelaysMs: [0, 0] },
+      ),
+    ).rejects.toMatchObject({ name: 'MessageMismatchError', code: 'uidvalidity_changed' });
+    expect(leases).toBe(1);
+    expect(search).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
   });
 });

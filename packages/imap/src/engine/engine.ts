@@ -34,6 +34,7 @@ import {
   guardedExpunge,
   holdDestinations,
   type MarkAllReadOptions,
+  type MarkAllReadResult,
   MoveGuards,
   type MoveHold,
   markAllRead,
@@ -165,6 +166,15 @@ export type ImapMailEngineDeps = {
   stalenessCheckMs?: number;
 };
 
+/** `markAllRead` of the engine: the ceiling and its UIDVALIDITY default to the cache's; skipped UIDs come from the cache. */
+export type EngineMarkAllReadOptions = Partial<Pick<MarkAllReadOptions, 'uidCeiling' | 'uidValidity'>> &
+  Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress'>;
+
+export type FetchBodyOptions = { background?: boolean };
+
+/** `fetchHeaders(ref, { withFlags: true })`: the header block and the server's flags, as one FETCH answers them. */
+export type HeadersWithFlags = { headers: string; flags: string[] };
+
 /** Contract methods that change a mailbox, refused in read-only mode. */
 type Mutation =
   | 'setFlags'
@@ -260,6 +270,8 @@ export class ImapMailEngine implements MailEngine {
         db: this.db,
         withClient: this.withClient,
         withFreshClient: guard(this.conn.withFreshLogin),
+        withBackgroundClient: guard((id, fn) => this.conn.withClient(id, fn, { background: true })),
+        withBackgroundFreshClient: guard((id, fn) => this.conn.withFreshLogin(id, fn, { background: true })),
         log: this.log,
       });
     this.snippets = new SnippetScheduler({
@@ -413,7 +425,11 @@ export class ImapMailEngine implements MailEngine {
 
   // ---- reads
 
-  async fetchBody(ref: MessageRef): Promise<StoredBody> {
+  /**
+   * `background`: a prefetch (hover, warm-up), not the user reading. It leaves the user-activity stamp alone,
+   * so the snippet indexer and the prefetcher keep their pace, and takes the low-priority connection path.
+   */
+  async fetchBody(ref: MessageRef, opts: FetchBodyOptions = {}): Promise<StoredBody> {
     const row = await this.store.messageAt(ref.accountId, ref.folder, ref.uid);
     if (!row) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
     if (ref.uidValidity !== undefined && row.uidValidity !== null && row.uidValidity !== ref.uidValidity)
@@ -424,13 +440,16 @@ export class ImapMailEngine implements MailEngine {
     const uidValidity = ref.uidValidity ?? row.uidValidity ?? undefined;
     let body: Awaited<ReturnType<BodyService['fetchBody']>>;
     try {
-      body = await this.bodies.fetchBody({
-        id: row.id,
-        accountId: ref.accountId,
-        folder: ref.folder,
-        uid: ref.uid,
-        ...(uidValidity === undefined ? {} : { uidValidity }),
-      });
+      body = await this.bodies.fetchBody(
+        {
+          id: row.id,
+          accountId: ref.accountId,
+          folder: ref.folder,
+          uid: ref.uid,
+          ...(uidValidity === undefined ? {} : { uidValidity }),
+        },
+        { background: opts.background === true },
+      );
     } catch (err) {
       if (err instanceof BodyUidValidityError) {
         this.syncInBackground(ref.accountId, ref.folder);
@@ -492,12 +511,27 @@ export class ImapMailEngine implements MailEngine {
     });
   }
 
-  /** The raw header block of one message. Same checks as fetchRaw. */
-  async fetchHeaders(ref: MessageRef): Promise<string> {
+  /**
+   * The raw header block of one message. Same checks as fetchRaw. `withFlags` adds the server's flags of the
+   * same message from the same FETCH, under the same lock as the identity check (read receipts must not trust
+   * the cached row: `$MDNSent` may have been set by another client since).
+   */
+  async fetchHeaders(ref: MessageRef): Promise<string>;
+  async fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
+  async fetchHeaders(
+    ref: MessageRef,
+    opts: { withFlags?: boolean } = {},
+  ): Promise<string | HeadersWithFlags> {
+    const withFlags = opts.withFlags === true;
     return this.onServerMessage(ref, async (client) => {
-      const msg = found(await client.fetchOne(String(ref.uid), { headers: true }, { uid: true }));
+      const query = withFlags ? { headers: true, flags: true } : { headers: true };
+      const msg = found(await client.fetchOne(String(ref.uid), query, { uid: true }));
       if (!msg?.headers) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
-      return msg.headers.toString('utf8');
+      const headers = msg.headers.toString('utf8');
+      if (!withFlags) return headers;
+      // no FLAGS in the answer is not "no flags": a receipt could then be sent twice
+      if (!msg.flags) throw new Error(`the server returned no FLAGS for UID ${ref.uid} in ${ref.folder}`);
+      return { headers, flags: [...msg.flags].sort() };
     });
   }
 
@@ -777,10 +811,33 @@ export class ImapMailEngine implements MailEngine {
     this.foldersInBackground(accountId);
   }
 
-  async markAllRead(accountId: string, folder: string, options: MarkAllReadOptions = {}): Promise<number> {
+  /**
+   * `\Seen` on the folder's unseen messages up to a UID ceiling: by default the highest UID the cache
+   * holds, taken before anything reaches the server, so mail that arrives meanwhile stays unread. Rows the
+   * cache holds as unread when the search runs (marked unread again by the user) are skipped, so the
+   * caller marks its rows read first. Refused for a folder renumbered since the ceiling was taken.
+   */
+  async markAllRead(
+    accountId: string,
+    folder: string,
+    options: EngineMarkAllReadOptions = {},
+  ): Promise<MarkAllReadResult> {
     this.refuseIfReadOnly('markAllRead');
+    const cached =
+      options.uidCeiling === undefined || options.uidValidity === undefined
+        ? await this.store.folderCeiling(accountId, folder)
+        : null;
+    const uidCeiling = options.uidCeiling ?? cached?.uidCeiling ?? 0;
+    const uidValidity = options.uidValidity ?? cached?.uidValidity ?? undefined;
+    if (uidCeiling <= 0) return { marked: 0, skipped: 0, uidCeiling: 0 };
     try {
-      return await markAllRead(this.withClient, accountId, folder, { log: this.actionLog, ...options });
+      return await markAllRead(this.withClient, accountId, folder, {
+        ...options,
+        log: this.actionLog,
+        uidCeiling,
+        ...(uidValidity === undefined ? {} : { uidValidity }),
+        skipUids: () => this.store.unreadUids(accountId, folder, uidCeiling),
+      });
     } finally {
       this.scheduler.scheduleCountRefresh(accountId, [folder]);
     }

@@ -8,10 +8,53 @@
 // Kinds: status, content-type, missing-call, extra-call, missing-key, extra-key, null-vs-absent, type,
 // value, length (src/types.ts). Paths: `response.accounts[].category`, `request.query.limit`,
 // `frame.folders[].path`; `*` is one segment, `**` any number.
-import { v11EmptyRoutes } from '@plimail/contract';
+import { v11EmptyRoutes, WsNewMessagePreview } from '@plimail/contract';
 import type { Rule } from './src/allowlist.ts';
 
 const v11 = v11EmptyRoutes.map((r) => r.id);
+
+/**
+ * The fields of the old backend's `new_messages` items that the frontend never reads (specs/ws.md#new_messages).
+ * The ones it reads are the keys of `WsNewMessagePreview` and stay compared (a unit test checks both lists).
+ */
+export const droppedNewMessageFields = [
+  'uid',
+  'providerMsgid',
+  'messageId',
+  'senderName',
+  'senderEmail',
+  'forwardedFromName',
+  'forwardedFromEmail',
+  'forwardedVia',
+  'to',
+  'cc',
+  'replyTo',
+  'inReplyTo',
+  'references',
+  'parsedHeaders',
+  'deliveryAddresses',
+  'date',
+  'snippet',
+  'isRead',
+  'isStarred',
+  'hasAttachments',
+  'flags',
+  'isBulk',
+  'reaction',
+  'invite',
+].filter((k) => !(k in WsNewMessagePreview.shape));
+
+/** Folder counts as a backend lists them before its first STATUS of that folder. */
+const countsRoutes = [
+  'mail.listFolders*',
+  'mail.unreadCounts*',
+  'GET /api/accounts/:id/folders',
+  'GET /api/mail/unread-counts',
+];
+const isNumber = (v: unknown) => typeof v === 'number';
+const isCounter = (v: unknown) => typeof v === 'string' && /^[1-9]\d*$/.test(v);
+const notYetCounted =
+  'the old backend has not run STATUS on the folder yet (its monitor visits a few folders a minute after the account connects), the new engine counts every folder at connect (#119). Only this direction is explained: the new side not knowing a count the old one knows is still reported';
 
 export const explained: readonly Rule[] = [
   // ---- Scope of V1 (docs/PLAN.md) ------------------------------------------------------------
@@ -269,6 +312,80 @@ export const explained: readonly Rule[] = [
     kind: 'value',
     reason:
       'the old backend runs in Docker and sees the bridge gateway, the new one runs on the host and sees ::1',
+  },
+
+  {
+    route: countsRoutes,
+    path: [
+      'response[].total_count',
+      'response[].unread_count',
+      'response.byAccount.*',
+      'response.snapshots.*.totalCount',
+    ],
+    kind: 'type',
+    legacy: null,
+    new: isNumber,
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: ['response[].server_counts_at', 'response.snapshots.*.observedAt'],
+    kind: 'type',
+    legacy: null,
+    new: '<date>',
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: [
+      'response[].status_attempt_revision',
+      'response.snapshots.*.revision',
+      'response.snapshots.*.attemptRevision',
+    ],
+    kind: ['type', 'value'],
+    legacy: (v) => v === null || v === '0',
+    new: isCounter,
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: ['response[].counts_known', 'response.snapshots.*.known', 'response.complete'],
+    kind: 'value',
+    legacy: false,
+    new: true,
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: ['response[].counts_stale', 'response.snapshots.*.stale'],
+    kind: 'value',
+    legacy: true,
+    new: false,
+    reason: notYetCounted,
+  },
+
+  // ---- Engine choices -------------------------------------------------------------------------
+  {
+    route: 'WS receive new_messages',
+    path: droppedNewMessageFields.flatMap((k) => [`frame.messages[].${k}`, `frame.alertMessages[].${k}`]),
+    kind: 'missing-key',
+    reason:
+      'specs/ws.md#new_messages: an item is a preview (id, accountId, folder, subject, fromName, fromEmail), the only fields the frontend reads; the old backend sent the whole parsed message, every raw header included',
+  },
+  {
+    route: 'WS receive exists_hint',
+    kind: 'missing-call',
+    reason:
+      'specs/ws.md#exists_hint: the frontend ignores it and the new backend may stop sending it; the hub drops it (apps/api/src/ws/mapEvent.ts)',
+  },
+  {
+    route: 'accounts.reconnect [wait]',
+    path: 'response.connection',
+    kind: 'value',
+    legacy: 'connecting',
+    new: 'connected',
+    reason:
+      'the case runs right after a background reconnect: the old backend answers "connecting" while that attempt is in flight, the new engine joins it and waits for its login (#132, specs/api/accounts.md#accountsreconnect allows both)',
   },
 
   // ---- Errors ---------------------------------------------------------------------------------

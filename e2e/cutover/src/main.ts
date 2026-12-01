@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadCutoverConfig } from './config.ts';
-import { diffList, snapshot } from './db.ts';
+import { columnChanges, diffList, snapshot } from './db.ts';
 import { readAll } from './read.ts';
 import { Checks, renderReport } from './report.ts';
 import { readReverse, writeNew } from './reverse.ts';
@@ -47,6 +47,9 @@ try {
   );
   envCreated = ensureLegacyEnv();
   stackUp(cfg);
+  log(
+    `both backends store Dovecot at ${cfg.imapServer.host}:${cfg.imapServer.port}, Radicale at ${cfg.caldavServer.host}:${cfg.caldavServer.port}`,
+  );
 
   log('step 1: the old backend writes');
   const world = await writeLegacy(cfg, legacyUrl(cfg), log);
@@ -55,18 +58,29 @@ try {
   log('step 2: stop the old backend, start the new one on the same database');
   stopLegacy(cfg);
   const before = await snapshot(cfg);
+  const startedAt = Date.now();
   backend = await startNew(cfg, newLog);
+  const startupMs = Date.now() - startedAt;
   const after = await snapshot(cfg);
-  const columns = diffList(before.columns, after.columns);
+  const columns = columnChanges(before.columns, after.columns);
   const indexes = diffList(before.indexes, after.indexes);
   const settings = diffList(before.settings, after.settings);
-  const tables = [...new Set(columns.added.map((c) => c.split('.')[0]))];
   checks.add(
     'schema',
     'new backend startup: only additive changes',
-    columns.removed.length || indexes.removed.length ? 'fail' : 'pass',
-    `tables added: ${tables.join(', ') || 'none'}; columns removed: ${columns.removed.length}; indexes added: ${indexes.added.length}`,
+    columns.removed.length || columns.unexpected.length || indexes.removed.length ? 'fail' : 'pass',
+    [
+      `tables added: ${columns.tablesAdded.join(', ') || 'none'}`,
+      `columns added: ${columns.added.join(', ') || 'none'}`,
+      `columns removed: ${columns.removed.join(', ') || 'none'}`,
+      `columns altered: ${columns.altered.join(', ') || 'none'}`,
+      `indexes added: ${indexes.added.length}`,
+      `indexes removed: ${indexes.removed.length}`,
+    ].join('; '),
   );
+  // deploy/cutover waits HEALTH_TIMEOUT (120 s by default) for health, migrations included, then rolls
+  // back: a test database is tiny, so this only shows what the startup costs before any data.
+  checks.add('schema', 'new backend startup time (migrations included)', 'pass', `${startupMs} ms`);
   checks.add(
     'schema',
     'new backend startup: no system_settings row changed',
@@ -85,7 +99,14 @@ try {
     const rewritten = await writeNew(cfg, newUrl(cfg), world, log);
     await backend.stop();
     backend = undefined;
+    const restartAt = Date.now();
     await startLegacy(cfg);
+    checks.add(
+      'schema',
+      'old backend restart time on the migrated database',
+      'pass',
+      `${Date.now() - restartAt} ms`,
+    );
     await readReverse(cfg, legacyUrl(cfg), world, rewritten, checks);
   }
 } catch (error) {

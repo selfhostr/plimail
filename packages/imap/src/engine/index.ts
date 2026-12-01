@@ -7,6 +7,8 @@ import { createEngineStore } from './store.ts';
 
 export {
   type ConnLike,
+  CopyGoneError,
+  CopyRefusedError,
   type EngineHealth,
   FlagsRefusedError,
   ImapMailEngine,

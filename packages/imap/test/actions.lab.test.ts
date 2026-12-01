@@ -1,7 +1,14 @@
 import { connect, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appendMessage, moveMessages, removeMessages, setFlags, type WithClient } from '../src/index.ts';
+import {
+  appendMessage,
+  copyMessages,
+  moveMessages,
+  removeMessages,
+  setFlags,
+  type WithClient,
+} from '../src/index.ts';
 
 // u3 is this file's own mailbox so other lab tests running at the same time do not clash.
 const USER = 'u3';
@@ -98,5 +105,67 @@ describe('actions on Dovecot', () => {
     expect(res.uid).toBeGreaterThan(0);
     expect(res.folder).toBe('Sent');
     expect(await uidsIn('Sent')).toContain(res.uid);
+  });
+});
+
+describe('copy on Dovecot', () => {
+  const tag = Math.random().toString(36).slice(2, 8);
+  const src = `CopySrc-${tag}`;
+  const dst = `CopyDst-${tag}`;
+  const at = (uid: number, id: string | null, uidValidity?: number) => ({
+    ...ref(src, uid, id),
+    ...(uidValidity === undefined ? {} : { uidValidity }),
+  });
+
+  /** A fresh session: one that still has the folder selected would not SELECT it again. */
+  const epochOf = (folder: string) =>
+    withClient(USER, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        return Number(client.mailbox ? client.mailbox.uidValidity : 0);
+      } finally {
+        lock.release();
+      }
+    });
+
+  afterAll(async () => {
+    const box = await connect({ user: USER });
+    try {
+      for (const f of [src, dst]) await box.mailboxDelete(f).catch(() => {});
+    } finally {
+      await box.logout().catch(() => {});
+    }
+  });
+
+  it('after the folder is renumbered, never copies what now sits at the UID', async () => {
+    const first = unique();
+    const second = unique();
+    const box = await connect({ user: USER });
+    let oldEpoch: number;
+    let uid: number;
+    try {
+      await box.mailboxCreate(src);
+      await box.mailboxCreate(dst);
+      uid = await other.add(src, mail(first, 'first'));
+      oldEpoch = await epochOf(src);
+      await box.mailboxDelete(src);
+      await box.mailboxCreate(src);
+      // The new epoch gives the same UID to another message.
+      expect(await other.add(src, mail(second, 'second'))).toBe(uid);
+    } finally {
+      await box.logout().catch(() => {});
+    }
+    expect(await epochOf(src)).not.toBe(oldEpoch);
+
+    const byEpoch = await copyMessages(withClient, [at(uid, `<${first}>`, oldEpoch)], dst);
+    expect(byEpoch.failed).toEqual([{ ref: at(uid, `<${first}>`, oldEpoch), reason: 'uidvalidity_changed' }]);
+    const byId = await copyMessages(withClient, [at(uid, `<${first}>`)], dst);
+    expect(byId.failed).toEqual([{ ref: at(uid, `<${first}>`), reason: 'mismatch' }]);
+    expect(await uidsIn(dst)).toEqual([]);
+
+    const ok = await copyMessages(withClient, [at(uid, `<${second}>`, await epochOf(src))], dst);
+    expect(ok.failed).toEqual([]);
+    expect(ok.copied[0]?.newUid).toBeGreaterThan(0);
+    expect(await uidsIn(dst)).toEqual([ok.copied[0]?.newUid]);
   });
 });

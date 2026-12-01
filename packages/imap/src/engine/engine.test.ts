@@ -519,6 +519,68 @@ describe('ImapMailEngine guarantees', () => {
 });
 
 describe('ImapMailEngine hardening', () => {
+  it('copy refuses a ref that no longer names its message and never copies it', async () => {
+    const { client, calls } = fakeClient({
+      capabilities: ['UIDPLUS'],
+      folders: { INBOX: [1, 2].map((uid) => ({ uid, messageId: `<m${uid}@x>` })) },
+      uidValidity: { INBOX: 7 },
+      onCopy: (uids) => ({
+        path: 'INBOX',
+        destination: 'Label',
+        uidMap: new Map(uids.map((u) => [u, u + 50])),
+      }),
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    const copies = () => calls.filter((c) => c.name === 'messageCopy').map((c) => c.args[0]);
+
+    await expect(t.engine.copy([ref(1, '<m1@x>', 6)], 'Label')).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'uidvalidity_changed',
+    });
+    await expect(t.engine.copy([ref(2, '<someone-else@x>', 7)], 'Label')).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'mismatch',
+    });
+    await expect(t.engine.copy([ref(9, '<m9@x>', 7)], 'Label')).rejects.toBeInstanceOf(NotFoundError);
+    expect(copies()).toEqual([]);
+
+    expect(await t.engine.copy([ref(2, '<m2@x>', 7)], 'Label')).toEqual([
+      { from: ref(2, '<m2@x>', 7), newUid: 52 },
+    ]);
+    const report = await t.engine.copyReport([ref(1, '<m1@x>', 7), ref(2, '<x@x>', 7)], 'Label');
+    expect(report.failed).toEqual([{ ref: ref(2, '<x@x>', 7), reason: 'mismatch' }]);
+    expect(copies()).toEqual(['2', '1']);
+    await t.engine.shutdown();
+  });
+
+  it('removeDraft refuses a UID it handed out once Drafts was renumbered', async () => {
+    const uidValidity: Record<string, number> = { Drafts: 7 };
+    const { client, calls } = fakeClient({
+      capabilities: ['UIDPLUS'],
+      folders: { Drafts: [{ uid: 4, messageId: '<d@x>' }] },
+      uidValidity,
+    });
+    Object.assign(client, {
+      append: async () => ({ destination: 'Drafts', uid: 4, uidValidity: 7n }),
+      fetchOne: async () => ({ uid: 4, flags: new Set(['\\Draft']) }),
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    expect(await t.engine.append('a', 'Drafts', new Uint8Array(1), ['\\Draft'])).toBe(4);
+    uidValidity.Drafts = 8;
+    await expect(t.engine.removeDraft('a', 'Drafts', 4)).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'uidvalidity_changed',
+    });
+    expect(calls.some((c) => c.name === 'flagsAdd' || c.name === 'messageDelete')).toBe(false);
+    // under the epoch it was handed out in, the draft goes
+    uidValidity.Drafts = 7;
+    await t.engine.append('a', 'Drafts', new Uint8Array(1), ['\\Draft']);
+    expect(await t.engine.removeDraft('a', 'Drafts', 4)).toBe('removed');
+    await t.engine.shutdown();
+  });
+
   it('setFlags refuses a ref read under another UIDVALIDITY or holding another Message-ID, and stores the rest', async () => {
     const { client, calls } = fakeClient({
       folders: { INBOX: [1, 2, 3].map((uid) => ({ uid, messageId: `<m${uid}@x>` })) },

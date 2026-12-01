@@ -35,6 +35,7 @@ import {
   smtpDisabled,
   uploadedBytes,
 } from '@plimail/smtp';
+import { isPrivateAddress } from '../accounts/hosts.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools } from './html.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
@@ -259,23 +260,6 @@ export async function resolveForwarded(
 }
 
 // ── SMTP transport ──────────────────────────────────────────────────────────
-
-const PRIVATE_V4 = [
-  /^10\./,
-  /^127\./,
-  /^169\.254\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.168\./,
-  /^0\./,
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
-];
-
-export function isPrivateAddress(address: string): boolean {
-  if (isIP(address) === 4) return PRIVATE_V4.some((re) => re.test(address));
-  const a = address.toLowerCase();
-  if (a.startsWith('::ffff:')) return isPrivateAddress(a.slice(7));
-  return a === '::1' || a === '::' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a);
-}
 
 const STANDARD_SMTP_PORTS = new Set([25, 465, 587]);
 

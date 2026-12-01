@@ -1,6 +1,7 @@
 // The caller's address, for rate limits and the security log. One function for every route, so a
 // limit cannot be dodged on one route by a header another route ignores.
 import type { Context } from 'hono';
+import { isPrivateAddress } from './accounts/hosts.ts';
 import type { AppEnv } from './env.ts';
 
 /**
@@ -26,4 +27,33 @@ export function clientAddress(c: Context<AppEnv>): string {
   const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
   const socket = env?.incoming?.socket?.remoteAddress ?? '';
   return resolveClientAddress(socket, c.req.header('x-forwarded-for'), c.get('deps').config.trustProxyHops);
+}
+
+type WarnLog = { warn: (obj: object, msg: string) => void };
+
+/**
+ * A middleware that logs one warning, the first time a request carries `X-Forwarded-For` over a socket that is
+ * neither private nor loopback while `TRUST_PROXY_HOPS` > 0: a proxy of ours sits on a private network, so this
+ * looks like the API reached directly, where anyone can forge the header and pick the address that rate limits
+ * and the security log see. The default of 1 stays (production runs behind a proxy); this only says so.
+ */
+export function warnOnExposedProxyTrust(
+  log: WarnLog,
+  hops: number,
+): (c: Context<AppEnv>, next: () => Promise<void>) => Promise<void> {
+  let warned = false;
+  return async (c, next) => {
+    if (!warned && hops > 0 && c.req.header('x-forwarded-for')) {
+      const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+      const socket = env?.incoming?.socket?.remoteAddress;
+      if (socket && !isPrivateAddress(socket)) {
+        warned = true;
+        log.warn(
+          { socket, hops },
+          'X-Forwarded-For received from a public address while TRUST_PROXY_HOPS > 0: the API looks directly exposed, so the header can be forged; set TRUST_PROXY_HOPS=0 or put it behind a proxy',
+        );
+      }
+    }
+    await next();
+  };
 }

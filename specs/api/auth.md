@@ -88,6 +88,13 @@ left are written by the client and never read, so a forged header cannot pick th
 the security log and the PGP password check use this one address.
 (Source: `backend/src/index.js:86-91`, `backend/src/utils/trustProxy.js`)
 
+`TRUST_PROXY_HOPS` is a security setting: with a value above 0 and no proxy in front, any client can forge
+`X-Forwarded-For` and choose the address that limits and the log see. The default stays 1 because production
+runs behind one proxy. New in this backend: the first time a request carries `X-Forwarded-For` over a socket
+that is neither private nor loopback while hops > 0 (a sign the API is reached directly), the server logs
+one warning at `warn` level, once per process. Set `TRUST_PROXY_HOPS=0` when nothing sits in front of the API.
+(`docs/CONFIG.md` does not exist on main yet; add the variable there when it lands.)
+
 A limited request answers `429` with a `Retry-After` header in seconds and
 `{ "error": "Too many attempts. Please try again later." }` unless the route says otherwise.
 (Source: `backend/src/routes/auth.js:83-98`, `backend/src/services/loginLimiter.js:13-40`,

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { warnOnExposedProxyTrust } from './clientAddress.ts';
 import { mountDav } from './dav/index.ts';
 import type { AppDeps, AppEnv } from './env.ts';
 import {
@@ -33,6 +34,7 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
     c.set('deps', deps);
     await next();
   });
+  app.use('*', warnOnExposedProxyTrust(deps.log, config.trustProxyHops));
   app.use('*', corsMiddleware(config.corsOrigin));
   app.use('*', securityHeaders(config.trustProxy));
   // `/oauth/*` is outside `/api` but is a session route like the rest (oauth.result, the provider sign-ins).

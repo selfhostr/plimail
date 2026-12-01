@@ -1,5 +1,6 @@
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { resolveClientAddress } from './clientAddress.ts';
+import { resolveClientAddress, warnOnExposedProxyTrust } from './clientAddress.ts';
 import { registerPgpRoutes } from './routes/pgp.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
@@ -54,5 +55,49 @@ describe('a forged X-Forwarded-For', () => {
       body: JSON.stringify({ password: 'x' }),
     });
     expect(deps.passwords.calls.at(-1)?.address).toBe('198.51.100.20');
+  });
+});
+
+describe('warnOnExposedProxyTrust', () => {
+  async function run(hops: number, requests: Array<{ socket: string; xff?: string }>) {
+    const warnings: Array<{ obj: object; msg: string }> = [];
+    const app = new Hono();
+    app.use('*', warnOnExposedProxyTrust({ warn: (obj, msg) => warnings.push({ obj, msg }) }, hops) as never);
+    app.get('/', (c) => c.text('ok'));
+    for (const r of requests) {
+      const headers: Record<string, string> = r.xff ? { 'X-Forwarded-For': r.xff } : {};
+      const res = await app.fetch(new Request('http://x/', { headers }), {
+        incoming: { socket: { remoteAddress: r.socket } },
+      });
+      expect(res.status).toBe(200);
+    }
+    return warnings;
+  }
+
+  it('warns once when a public socket sends X-Forwarded-For', async () => {
+    const w = await run(1, [
+      { socket: '93.184.216.34', xff: '1.2.3.4' },
+      { socket: '8.8.8.8', xff: '1.2.3.4' },
+    ]);
+    expect(w).toHaveLength(1);
+    expect(w[0]?.obj).toMatchObject({ socket: '93.184.216.34', hops: 1 });
+    expect(w[0]?.msg).toContain('TRUST_PROXY_HOPS');
+  });
+
+  it('stays quiet behind a private or loopback proxy, without the header, or with no hops', async () => {
+    expect(await run(1, [{ socket: '172.18.0.2', xff: '8.8.8.8' }])).toHaveLength(0);
+    expect(await run(1, [{ socket: '::1', xff: '8.8.8.8' }])).toHaveLength(0);
+    expect(await run(1, [{ socket: '::ffff:10.0.0.2', xff: '8.8.8.8' }])).toHaveLength(0);
+    expect(await run(1, [{ socket: '8.8.4.4' }])).toHaveLength(0);
+    expect(await run(0, [{ socket: '8.8.4.4', xff: '1.2.3.4' }])).toHaveLength(0);
+  });
+
+  it('keeps waiting for a matching request after harmless ones', async () => {
+    const w = await run(2, [
+      { socket: '10.0.0.2', xff: '1.1.1.1' },
+      { socket: '8.8.4.4' },
+      { socket: '8.8.4.4', xff: 'x' },
+    ]);
+    expect(w).toHaveLength(1);
   });
 });

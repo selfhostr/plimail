@@ -519,6 +519,88 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(502);
     });
 
+    it('reads Bcc like the old parser, and without a Message-ID on the row never answers 409', async () => {
+      const draft = await msg('Drafts', { message_id: null, bcc_addresses: null });
+      const fake = fakeAt('Drafts', draft.uid, acc);
+      fake.headers =
+        'Message-ID: <a@x>\r\nBcc: =?UTF-8?Q?Jos=C3=A9?= <J@X.org>, undisclosed-recipients:;\r\nBcc: k@x.org';
+      expect(await get(`/api/mail/messages/${draft.id}/bcc`)).toMatchObject({
+        status: 200,
+        data: {
+          bcc: [
+            { name: 'José', email: 'j@x.org' },
+            { name: '', email: 'k@x.org' },
+          ],
+        },
+      });
+    });
+
+    it('repairs a missing subject from the server headers, and only a missing one', async () => {
+      const m = await msg('INBOX', { subject: null });
+      fakeAt('INBOX', m.uid, acc).headers = `Message-ID: <${m.messageId}>\r\nSubject: =?UTF-8?Q?Caf=C3=A9?=`;
+      expect((await get(`/api/mail/messages/${m.id}/headers`)).data.subject).toBe('Café');
+      expect((await rowById(m.id))?.subject).toBe('Café');
+      const kept = await msg('INBOX', { subject: 'Shown' });
+      fakeAt('INBOX', kept.uid, acc).headers = 'Subject: Other';
+      expect((await get(`/api/mail/messages/${kept.id}/headers`)).data.subject).toBe('Shown');
+    });
+
+    it('answers the old 503 and 504 sentences for a refused body fetch', async () => {
+      const cases: Array<[Error, Row]> = [
+        [
+          Object.assign(new Error('IMAP connections busy, please retry'), { poolExhausted: true }),
+          { busy: true },
+        ],
+        [
+          Object.assign(new Error('IMAP provider is refusing connections, retry later'), {
+            providerRefusing: true,
+          }),
+          { providerLimited: true },
+        ],
+        [new Error('[THROTTLED] Account exceeded command or bandwidth limits'), { throttled: true }],
+      ];
+      for (const [err, flag] of cases) {
+        const m = await msg('INBOX');
+        await q('UPDATE messages SET body_html = NULL, body_text = NULL WHERE id = $1', [m.id]);
+        deps.engine.failNext('fetchBody', err);
+        const res = await get(`/api/mail/messages/${m.id}/body`);
+        expect(res.status).toBe(503);
+        expect(res.data).toMatchObject(flag);
+        expect(res.data.error).not.toBe(err.message);
+      }
+    });
+
+    it('keeps ZIP entry names and download names safe, and checks the ZIP total first', async () => {
+      const m = await msg('INBOX', {
+        subject: `${'a'.repeat(79)}😀`,
+        attachments: [{ part: '2', filename: '../../etc/\u202epasswd', type: 'text/plain', size: 3 }],
+      });
+      fakeAt('INBOX', m.uid, acc).parts.set('2', {
+        partId: '2',
+        data: enc('abc'),
+        contentType: 'text/plain',
+        filename: 'x',
+      });
+      const zip = await get(`/api/mail/messages/${m.id}/attachments.zip`);
+      expect(zip.status).toBe(200);
+      const text = new TextDecoder('latin1').decode(zip.data as unknown as Uint8Array);
+      expect(text).toContain('.._.._etc_passwd');
+      expect(text).not.toContain('../');
+      // A subject cut in the middle of an emoji still downloads.
+      expect((await get(`/api/mail/messages/${m.id}/raw.eml`)).status).toBe(200);
+      const big = await msg('INBOX', {
+        attachments: [
+          { part: '2', filename: 'a', type: 'x/y', size: 60 * 1024 * 1024 },
+          { part: '3', filename: 'b', type: 'x/y', size: 60 * 1024 * 1024 },
+          { part: '4', filename: 'c', type: 'x/y', size: 60 * 1024 * 1024 },
+          { part: '5', filename: 'd', type: 'x/y', size: 1 },
+        ],
+      });
+      expect((await get(`/api/mail/messages/${big.id}/attachments.zip`)).data).toEqual({
+        error: 'Total attachment size exceeds the 150 MB ZIP limit.',
+      });
+    });
+
     it('lists the reactions to a message', async () => {
       const target = await msg('INBOX', { message_id: 'target@x' });
       await msg('INBOX', { in_reply_to: 'target@x', reaction_parts: '{}', reaction_emoji: '👍' });
@@ -526,6 +608,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       await msg('INBOX', { in_reply_to: 'target@x' });
       const { data } = await get(`/api/mail/messages/${target.id}/reactions`);
       expect((data.reactions as Row[]).map((r) => r.reaction_emoji)).toEqual(['👍']);
+      // A deleted target still lists its reactions, as the old route did.
+      await q('UPDATE messages SET is_deleted = true WHERE id = $1', [target.id]);
+      expect((await get(`/api/mail/messages/${target.id}/reactions`)).status).toBe(200);
     });
 
     it('searches with operators, words and the trash rule', async () => {
@@ -544,6 +629,8 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await s('quarterly in:trash')).data.messages).toHaveLength(1);
       expect((await s('acme')).data.messages).toHaveLength(2);
       expect((await s('in:inbox')).data).toEqual({ messages: [], query: 'in:inbox' });
+      // Ten words at most, counted before the 1-character ones are skipped: the 11th is never searched.
+      expect((await s('a b c d e f g h i j acme')).data.messages).toEqual([]);
     });
 
     it('suggests contacts first, then senders, skipping machines', async () => {

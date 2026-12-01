@@ -16,7 +16,7 @@ const verify = pick('pgp.verifyPassword');
 export const PGP_IMPLEMENTED_IDS: ReadonlySet<string> = new Set([kdf.id, verify.id]);
 
 export function registerPgpRoutes(api: Api): void {
-  const { pgp, passwords, config } = api.deps;
+  const { pgp, passwords } = api.deps;
 
   api.route(kdf, async (c) => {
     const salt = await pgp.getOrCreateSalt(c.get('userId'));
@@ -27,11 +27,7 @@ export function registerPgpRoutes(api: Api): void {
   api.route(
     verify,
     async (c, { body }) => {
-      const check = await passwords.verify(
-        c.get('userId'),
-        body.password,
-        clientAddress(c, config.trustProxy),
-      );
+      const check = await passwords.verify(c.get('userId'), body.password, clientAddress(c));
       if (check.status === 'limited') {
         c.header('Retry-After', String(check.retryAfterSeconds));
         return c.json({ error: 'Too many attempts. Try again later.', code: 'rate_limited' as const }, 429);

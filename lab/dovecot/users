@@ -1,6 +1,6 @@
-u1:{PLAIN}test
-u2:{PLAIN}test
-u3:{PLAIN}test
+u1:{PLAIN}test::::::userdb_sieve_enabled=yes
+u2:{PLAIN}test::::::userdb_sieve_enabled=yes
+u3:{PLAIN}test::::::userdb_sieve_enabled=yes
 u4:{PLAIN}test
 u5:{PLAIN}test
 u6:{PLAIN}test

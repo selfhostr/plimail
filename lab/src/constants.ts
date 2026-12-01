@@ -6,6 +6,8 @@ export const lab = {
   imapProxied: { port: 1144 },
   /** ManageSieve (Pigeonhole), plain text: no STARTTLS in the lab. */
   managesieve: { port: 4190 },
+  /** LMTP delivery into Dovecot: runs the user's active Sieve script (u1..u3 only). */
+  lmtp: { port: 2424 },
   toxiproxyApi: 'http://127.0.0.1:8474',
   smtp: { port: 1025 },
   mailpitApi: 'http://127.0.0.1:8025',

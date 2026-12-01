@@ -21,7 +21,7 @@ Read `docs/PLAN.md` first.
 | `packages/core`     | laupernoe | config, logs, Kysely, encryption, event bus                          |
 | `packages/mime`     | laupernoe | MIME parsing, header decoding, HTML sanitizing, body storage         |
 | `packages/imap`     | laupernoe | connections, IDLE, sync, actions; implements `MailEngine`            |
-| `packages/sieve`    | laupernoe | ManageSieve client, Plimail's section of a Sieve script              |
+| `packages/sieve`    | laupernoe | ManageSieve client, Plimail's own Sieve script and its include       |
 | `packages/smtp`     | Theroxat  | sending, 421 retry, undo send, scheduled send                        |
 | `packages/calendar` | Theroxat  | CalDAV, CardDAV, invitations                                         |
 | `apps/api`          | Theroxat  | Hono routes, auth, WebSocket hub, wiring                             |

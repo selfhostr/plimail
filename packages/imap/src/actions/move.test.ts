@@ -37,6 +37,26 @@ describe('moveMessages', () => {
     expect(calls.some((c) => c.name === 'messageCopy')).toBe(false);
   });
 
+  it('refuses a ref read under another UIDVALIDITY and moves only the others', async () => {
+    const { client, calls } = fakeClient({
+      capabilities: ['MOVE', 'UIDPLUS'],
+      folders: {
+        INBOX: [
+          { uid: 5, messageId: '<a@x>' },
+          { uid: 6, messageId: '<b@x>' },
+        ],
+      },
+      uidValidity: { INBOX: 3 },
+      onMove: () => ({ path: 'INBOX', destination: 'Archive', uidMap: new Map([[6, 78]]) }),
+    });
+    const stale = { ...ref(5, '<a@x>'), uidValidity: 2 };
+    const fresh = { ...ref(6, '<b@x>'), uidValidity: 3 };
+    const out = await moveMessages(async (_a, fn) => fn(client), [stale, fresh], 'Archive');
+    expect(out.failed).toEqual([{ ref: stale, reason: 'uidvalidity_changed' }]);
+    expect(out.moved).toEqual([{ from: fresh, newUid: 78 }]);
+    expect(calls.find((c) => c.name === 'messageMove')?.args[0]).toBe('6');
+  });
+
   it('refuses a Message-ID mismatch without sending any move', async () => {
     const { client, calls } = fakeClient({
       capabilities: ['MOVE'],

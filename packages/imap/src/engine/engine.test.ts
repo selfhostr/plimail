@@ -78,6 +78,8 @@ function setup(
   const errors = new Map<string, { error: string; code: string } | null>();
   const rows = new Map<string, MessageAt>();
   const markers: string[] = [];
+  const ceilings = new Map<string, { uidCeiling: number; uidValidity: number | null }>();
+  const unread = new Map<string, number[]>();
   const store: EngineStore = {
     account: async (id) =>
       id === 'gone'
@@ -95,6 +97,14 @@ function setup(
     refOf: async () => null,
     setFlagMarker: async (id, flag, at) => {
       markers.push(`${id}:${flag}:${at ? 'set' : 'clear'}`);
+    },
+    folderCeiling: async (accountId, folder) => {
+      log.push(`ceiling ${accountId}/${folder}`);
+      return ceilings.get(`${accountId}/${folder}`) ?? { uidCeiling: 0, uidValidity: null };
+    },
+    unreadUids: async (accountId, folder, upTo) => {
+      log.push(`unread ${accountId}/${folder} <= ${upTo}`);
+      return (unread.get(`${accountId}/${folder}`) ?? []).filter((uid) => uid <= upTo);
     },
   };
   const listeners = new Set<(e: ConnEvent) => void>();
@@ -186,6 +196,8 @@ function setup(
     errors,
     rows,
     markers,
+    ceilings,
+    unread,
     log,
     syncs,
     bus,
@@ -608,6 +620,138 @@ describe('ImapMailEngine hardening', () => {
     expect((await t.engine.fetchBody(ref(1, '<a@x>', 8))).html).toBe('<p>x</p>');
     expect(asked[1]).toMatchObject({ uidValidity: 8 });
     await t.engine.shutdown();
+  });
+
+  it('fetchBody({ background }) leaves the user-activity stamp to the body service, and a plain read stamps it', async () => {
+    const asked: Array<{ background?: boolean }> = [];
+    const bodies = {
+      fetchBody: async (_r: BodyRef, o: { background?: boolean } = {}) => {
+        asked.push(o);
+        return { html: null, text: 'x', attachments: [], snippet: null };
+      },
+    } as unknown as BodyService;
+    const t = setup({ bodies });
+    t.rows.set('a/INBOX/1', { id: 'row1', messageId: '<a@x>', uidValidity: 7 });
+    await t.engine.fetchBody(ref(1, '<a@x>', 7), { background: true });
+    await t.engine.fetchBody(ref(1, '<a@x>', 7));
+    expect(asked).toEqual([{ background: true }, { background: false }]);
+  });
+
+  it('fetchHeaders({ withFlags }) answers the header block and the flags of one FETCH, after the identity check', async () => {
+    const { client } = fakeClient({
+      folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },
+      uidValidity: { INBOX: 7 },
+    });
+    const queries: object[] = [];
+    Object.assign(client, {
+      fetchOne: async (_uid: string, query: { flags?: boolean }) => {
+        queries.push(query);
+        return {
+          uid: 1,
+          headers: Buffer.from('Subject: x\r\nDisposition-Notification-To: a@x\r\n\r\n'),
+          ...(query.flags ? { flags: new Set(['\\Seen', '$MDNSent']) } : {}),
+        };
+      },
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    expect(await t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true })).toEqual({
+      headers: 'Subject: x\r\nDisposition-Notification-To: a@x\r\n\r\n',
+      flags: ['$MDNSent', '\\Seen'],
+    });
+    expect(await t.engine.fetchHeaders(ref(1, '<a@x>', 7))).toContain('Subject: x');
+    expect(queries).toEqual([{ headers: true, flags: true }, { headers: true }]);
+    await expect(t.engine.fetchHeaders(ref(1, '<b@x>', 7), { withFlags: true })).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'mismatch',
+    });
+    await expect(t.engine.fetchHeaders(ref(1, '<a@x>', 6), { withFlags: true })).rejects.toMatchObject({
+      code: 'uidvalidity_changed',
+    });
+    // a FETCH answer without FLAGS is not "no flags": a receipt could go out twice
+    Object.assign(client, { fetchOne: async () => ({ uid: 1, headers: Buffer.from('Subject: x\r\n\r\n') }) });
+    await expect(t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true })).rejects.toThrow(/no FLAGS/);
+    await t.engine.shutdown();
+  });
+
+  describe('markAllRead', () => {
+    /** INBOX at UIDVALIDITY 7 whose UNSEEN search answers `unseen`, recording the order of events in `log`. */
+    function inbox(log: string[], unseen: number[], uidValidity = 7) {
+      const stored: number[][] = [];
+      const client = {
+        mailbox: false as false | { uidValidity: bigint },
+        async getMailboxLock() {
+          client.mailbox = { uidValidity: BigInt(uidValidity) };
+          log.push('lock');
+          return { release() {} };
+        },
+        async search(q: { uid?: string }) {
+          log.push(`search ${q.uid}`);
+          return unseen;
+        },
+        async messageFlagsAdd(set: string) {
+          stored.push(set.split(',').map(Number));
+          return true;
+        },
+      };
+      return { client: client as unknown as ImapFlow, stored };
+    }
+
+    it('takes the ceiling from the cache before the server, skips rows unread in the cache, and counts', async () => {
+      const order: string[] = [];
+      // 12 arrived on the server after the cache's last row (10): the search must not reach it
+      const { client, stored } = inbox(order, [3, 5, 8, 10, 12]);
+      const t = setup({ client });
+      t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
+      t.unread.set('a/INBOX', [5, 11]);
+      const { folderCeiling, unreadUids } = t.store;
+      t.store.folderCeiling = (a, f) => {
+        order.push('ceiling');
+        return folderCeiling(a, f);
+      };
+      t.store.unreadUids = (a, f, n) => {
+        order.push(`unread <= ${n}`);
+        return unreadUids(a, f, n);
+      };
+      const res = await t.engine.markAllRead('a', 'INBOX');
+      expect(res).toEqual({ marked: 3, skipped: 1, uidCeiling: 10 });
+      expect(stored).toEqual([[3, 8, 10]]);
+      // the cache read after the search: a row marked unread again meanwhile is still left alone
+      expect(order).toEqual(['ceiling', 'lock', 'search 1:10', 'unread <= 10']);
+      await t.engine.shutdown();
+    });
+
+    it('takes a ceiling given by the caller as is, and marks nothing for an empty cache', async () => {
+      const order: string[] = [];
+      const { client, stored } = inbox(order, [3]);
+      const t = setup({ client });
+      expect(await t.engine.markAllRead('a', 'INBOX', { uidCeiling: 4, uidValidity: 7 })).toEqual({
+        marked: 1,
+        skipped: 0,
+        uidCeiling: 4,
+      });
+      expect(t.log).not.toContain('ceiling a/INBOX');
+      expect(order).toEqual(['lock', 'search 1:4']);
+      order.length = 0;
+      expect(await t.engine.markAllRead('a', 'Archive')).toEqual({ marked: 0, skipped: 0, uidCeiling: 0 });
+      expect(order).toEqual([]);
+      expect(stored).toEqual([[3]]);
+      await t.engine.shutdown();
+    });
+
+    it('refuses a folder renumbered since the ceiling was taken, without retrying', async () => {
+      const order: string[] = [];
+      const { client, stored } = inbox(order, [3], 8);
+      const t = setup({ client });
+      t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
+      await expect(t.engine.markAllRead('a', 'INBOX')).rejects.toMatchObject({
+        name: 'MessageMismatchError',
+        code: 'uidvalidity_changed',
+      });
+      expect(order).toEqual(['lock']);
+      expect(stored).toEqual([]);
+      await t.engine.shutdown();
+    });
   });
 
   it('a poll-only tick asks STATUS on its own client and syncs the folders found changed on the same tick', async () => {

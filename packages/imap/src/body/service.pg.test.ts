@@ -134,6 +134,33 @@ describe.skipIf(!url)('body service (postgres)', () => {
     expect(used).toEqual(['pooled', 'fresh']);
   });
 
+  it('a background fetch takes the low-priority path, retry included, and is not user activity', async () => {
+    const used: string[] = [];
+    const over =
+      (name: string, fake: ReturnType<typeof fakeBodyClient>) =>
+      async <T>(_a: string, fn: (c: ImapFlow) => Promise<T>) => {
+        used.push(name);
+        return fn(fake.client);
+      };
+    const broken = fakeBodyClient(htmlStructure, {}, { failFirst: new Error('read ECONNRESET') });
+    const good = fakeBodyClient(htmlStructure, { '1': Buffer.from('<p>ok</p>') });
+    const svc = createBodyService({
+      db,
+      withClient: over('pooled', good),
+      withFreshClient: over('fresh', good),
+      withBackgroundClient: over('bg-pooled', broken),
+      withBackgroundFreshClient: over('bg-fresh', good),
+      log: { warn: vi.fn() },
+    });
+    expect((await svc.fetchBody(await insert(), { background: true })).html).toContain('ok');
+    expect(used).toEqual(['bg-pooled', 'bg-fresh']);
+    expect(svc.lastUserActivity()).toBe(0);
+    used.length = 0;
+    await svc.fetchBody(await insert());
+    expect(used).toEqual(['pooled']);
+    expect(svc.lastUserActivity()).toBeGreaterThan(0);
+  });
+
   it('refuses to download when the server renumbered the folder since the row was read', async () => {
     const ref = await insert();
     const fake = fakeBodyClient(

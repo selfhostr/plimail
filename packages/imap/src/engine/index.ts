@@ -10,7 +10,10 @@ import { createEngineStore } from './store.ts';
 export {
   type ConnLike,
   type EngineHealth,
+  type EngineMarkAllReadOptions,
+  type FetchBodyOptions,
   FlagsRefusedError,
+  type HeadersWithFlags,
   ImapMailEngine,
   type ImapMailEngineDeps,
   type SyncOps,

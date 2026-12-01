@@ -35,10 +35,13 @@ describe.skipIf(!url)('body store (postgres)', () => {
     return res.rows[0].id as string;
   };
 
+  let userId = '';
+
   beforeAll(async () => {
     const u = await pool.query(
-      `INSERT INTO users (username, password_hash) VALUES ('store-test', 'x') RETURNING id`,
+      `INSERT INTO users (username, password_hash) VALUES ('store-test-' || gen_random_uuid(), 'x') RETURNING id`,
     );
+    userId = u.rows[0].id;
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 't', 't@example.org') RETURNING id`,
       [u.rows[0].id],
@@ -46,6 +49,7 @@ describe.skipIf(!url)('body store (postgres)', () => {
     accountId = a.rows[0].id;
   });
   afterAll(async () => {
+    await pool.query('DELETE FROM users WHERE id = $1', [userId]); // cascades to accounts, folders, messages
     await db.destroy();
   });
 

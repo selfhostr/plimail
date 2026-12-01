@@ -1,0 +1,96 @@
+// PushStore and the notifier against a PostgreSQL holding the production schema.
+// Skipped unless PLIMAIL_TEST_DATABASE_URL is set. Creates its own user and account and removes them.
+import { randomUUID } from 'node:crypto';
+import { createDb, createLogger } from '@plimail/core';
+import { afterAll, describe, expect, it } from 'vitest';
+import { createNewMailNotifier } from '../src/notify.ts';
+import { PushStore } from '../src/store.ts';
+
+const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+
+describe.skipIf(!url)('push store (postgres)', () => {
+  const log = createLogger({ logLevel: 'silent' });
+  const { db, pool } = createDb({ databaseUrl: url as string }, log);
+  const store = new PushStore(db);
+  const userId = randomUUID();
+  const accountId = randomUUID();
+  const stamp = userId.slice(0, 8);
+
+  afterAll(async () => {
+    await db.deleteFrom('users').where('id', '=', userId).execute(); // cascades to accounts, messages, subscriptions
+    await pool.end();
+  });
+
+  it('upserts, lists, refreshes keys and removes subscriptions', async () => {
+    await db
+      .insertInto('users')
+      .values({ id: userId, username: `push-${stamp}` })
+      .execute();
+    await store.upsert(userId, 'https://push.test/a', 'k1', 'a1');
+    await store.upsert(userId, 'https://push.test/b', 'k2', 'a2');
+    await store.upsert(userId, 'https://push.test/a', 'k1b', 'a1b');
+    const subs = await store.list(userId);
+    expect(subs.map((s) => [s.endpoint, s.p256dh, s.auth])).toEqual([
+      ['https://push.test/a', 'k1b', 'a1b'],
+      ['https://push.test/b', 'k2', 'a2'],
+    ]);
+    await store.remove(userId, 'https://push.test/b');
+    expect((await store.list(userId)).map((s) => s.endpoint)).toEqual(['https://push.test/a']);
+  });
+
+  it('counts unread INBOX mail of enabled accounts and reads the mute fresh', async () => {
+    await db
+      .insertInto('email_accounts')
+      .values({
+        id: accountId,
+        user_id: userId,
+        name: 'Push',
+        email_address: `push-${stamp}@example.org`,
+      } as never)
+      .execute();
+    for (const [i, row] of [
+      { folder: 'INBOX', is_read: false },
+      { folder: 'INBOX', is_read: false },
+      { folder: 'INBOX', is_read: true },
+      { folder: 'Archive', is_read: false },
+    ].entries()) {
+      await db
+        .insertInto('messages')
+        .values({ account_id: accountId, uid: i + 1, message_id: `<${stamp}-${i}@x>`, ...row } as never)
+        .execute();
+    }
+    expect(await store.unreadCount(userId)).toBe(2);
+    expect(await store.accountState(accountId)).toEqual({ userId, muted: false, enabled: true });
+    await db
+      .updateTable('email_accounts')
+      .set({ notifications_muted: true })
+      .where('id', '=', accountId)
+      .execute();
+    expect((await store.accountState(accountId))?.muted).toBe(true);
+    expect(await store.accountState(randomUUID())).toBeNull();
+  });
+
+  it('prunes an expired subscription after a 410 and sends nothing while muted', async () => {
+    await store.upsert(userId, 'https://push.test/gone', 'k', 'a');
+    const sent: string[] = [];
+    const notifier = createNewMailNotifier({
+      store,
+      log,
+      send: async (t) => {
+        if (t.endpoint.endsWith('/gone')) throw Object.assign(new Error('gone'), { statusCode: 410 });
+        sent.push(t.endpoint);
+      },
+    });
+    const m = { id: randomUUID(), subject: 's', fromName: 'n', fromEmail: 'e@x' };
+    await notifier.notifyNewMail(userId, accountId, [m]); // muted from the previous test
+    expect(sent).toEqual([]);
+    await db
+      .updateTable('email_accounts')
+      .set({ notifications_muted: false })
+      .where('id', '=', accountId)
+      .execute();
+    await notifier.notifyNewMail(userId, accountId, [{ ...m, id: randomUUID() }]);
+    expect(sent).toEqual(['https://push.test/a']);
+    expect((await store.list(userId)).map((s) => s.endpoint)).toEqual(['https://push.test/a']);
+  });
+});

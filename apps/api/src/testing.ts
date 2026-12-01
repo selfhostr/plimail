@@ -12,6 +12,7 @@ import {
   RecordingMailConnections,
   RecordingMailer,
 } from './auth/services.ts';
+import { type FakeCalendarServices, fakeCalendarServices } from './calendar/fakes.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
@@ -72,6 +73,7 @@ export type TestDeps = AppDeps & {
   sessions: MemorySessionStore;
   users: MemoryUserDirectory;
   engine: FakeMailEngine;
+  calendar: FakeCalendarServices;
   mailAccounts: AccountsDeps & { store: MemoryAccountStore };
   signatures: MemorySignatureStore;
   pgp: MemoryPgpDirectory;
@@ -134,6 +136,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     sendTables,
     smtp,
     mailAccounts,
+    calendar: fakeCalendarServices(),
     signatures: new MemorySignatureStore(sanitizeSignatureHtml),
     pgp: new MemoryPgpDirectory(),
     passwords: new MemoryPasswordVerifier(),

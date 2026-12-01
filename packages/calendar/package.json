@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing/fakeDav": "./src/testing/fakeDav.ts",
+    "./testing/fixtures": "./src/testing/fixtures.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

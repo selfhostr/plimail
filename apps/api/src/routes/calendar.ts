@@ -1,0 +1,788 @@
+// /api/calendar: CalDAV accounts, calendars, events expanded for display, writes to the server, and
+// invitations (specs/api/calendar.md). Contracts: packages/contract/src/api/calendar.ts.
+import {
+  applyEdit,
+  buildEvent,
+  eventLoopYielder,
+  eventTimes,
+  expandResourceAsync,
+  inviteContent,
+  inviteInfo,
+  occurrenceOnly,
+  removeOccurrence,
+  roleOf,
+  searchEvents,
+} from '@plimail/calendar';
+import { calendarRoutes } from '@plimail/contract';
+import { decrypt, encrypt } from '@plimail/core';
+import type { Context } from 'hono';
+import { InvitationService } from '../calendar/invitations.ts';
+import { calendarRuntime } from '../calendar/runtime.ts';
+import {
+  type CalendarForWrite,
+  findOwnedMailAccount,
+  listAccounts,
+  listCalendars,
+  listMailAccounts,
+  loadAccount,
+  loadCalendar,
+  loadCalendarRow,
+  type OwnedMailAccount,
+  publicAccount,
+  publicCalendar,
+  saveAccount,
+  UUID_RE,
+} from '../calendar/store.ts';
+import {
+  badZone,
+  COLOR_RE,
+  clampInterval,
+  eventInput,
+  MAX_WINDOW_MS,
+  messages,
+  RID_RE,
+  zoneName,
+} from '../calendar/validation.ts';
+import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
+import type { AppEnv } from '../env.ts';
+import type { Api, RouteModule } from '../route.ts';
+
+const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
+  [K in (typeof calendarRoutes)[number] as K['id']]: K;
+};
+
+const SEARCHES_PER_MINUTE = 60;
+const FALLBACK_NAME_MAX = 100;
+
+const notFound = (c: Context<AppEnv>) => c.json({ error: 'Not found' }, 404);
+const bad = (c: Context<AppEnv>, error: string) => c.json({ error }, 400);
+const fail = (c: Context<AppEnv>, f: Failure) => c.json(f.body, f.status);
+
+/** At most `max` hits per user and minute, counted in memory (one API process). */
+function searchLimiter(now: () => number = Date.now) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return (userId: string): { limited: boolean; retryAfter: number } => {
+    const t = now();
+    const b = buckets.get(userId);
+    if (!b || t >= b.resetAt) {
+      buckets.set(userId, { count: 1, resetAt: t + 60_000 });
+      return { limited: false, retryAfter: 60 };
+    }
+    b.count++;
+    return {
+      limited: b.count > SEARCHES_PER_MINUTE,
+      retryAfter: Math.max(1, Math.ceil((b.resetAt - t) / 1000)),
+    };
+  };
+}
+
+export const registerCalendarRoutes: RouteModule = (api: Api) => {
+  const { deps } = api;
+  const { db, calendar: services } = deps;
+  const rt = calendarRuntime(deps);
+  const writes = new EventWrites(deps);
+  const invitations = new InvitationService(deps, writes);
+  const limit = searchLimiter();
+
+  // Plaintext HTTP only for a genuinely private address the admin allowed; the client enforces it again on
+  // every connection, redirects included.
+  async function serverUrlError(serverUrl: string, allowPrivate: boolean): Promise<string | null> {
+    let parsed: URL;
+    try {
+      parsed = new URL(serverUrl);
+    } catch {
+      return 'Invalid server URL';
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return 'Server URL must be http(s).';
+    if (parsed.protocol === 'http:') {
+      if (!allowPrivate) return 'Server URL must use HTTPS.';
+      if (!(await services.transport.validateHost(parsed.hostname, { allowPrivate: false }))) {
+        return 'HTTPS is required for a public host; plaintext HTTP is only allowed for a private/local address.';
+      }
+    }
+    return services.transport.validateHost(parsed.hostname, { allowPrivate });
+  }
+
+  // A mail account's password may go only to its own IMAP or SMTP host, or to the CalDAV host its address
+  // publishes (looked up here, not taken from the client): else a session alone could send it anywhere.
+  async function mailPasswordMayGoTo(
+    mail: OwnedMailAccount,
+    serverUrl: string,
+    allowPrivate: boolean,
+  ): Promise<boolean> {
+    let target: URL;
+    try {
+      target = new URL(serverUrl);
+    } catch {
+      return false;
+    }
+    const host = target.hostname.toLowerCase();
+    if ([mail.imap_host, mail.smtp_host].some((h) => h && h.toLowerCase() === host)) return true;
+    const found = await services.caldavUrlFor?.(mail.email_address, { allowPrivate }).catch(() => null);
+    if (!found) return false;
+    try {
+      return new URL(found).host === target.host;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The mail account's stored password stands in for a typed one; it never leaves the server. */
+  async function mailPassword(userId: string, mailAccountId: string) {
+    const mail = await findOwnedMailAccount(db, userId, mailAccountId);
+    if (!mail) return { status: 404 as const, error: 'Not found' };
+    if (mail.oauth_provider || !mail.auth_pass) {
+      return { status: 400 as const, error: 'This mail account has no password to connect with' };
+    }
+    return {
+      mail,
+      username: mail.auth_user,
+      password: decrypt(mail.auth_pass, services.encryptionKey, deps.log),
+    };
+  }
+
+  async function saveAndSync(
+    userId: string,
+    v: { name: string; serverUrl: string; username: string; password: string; intervalMin?: number },
+  ) {
+    const id = await saveAccount(db, userId, {
+      name: v.name,
+      serverUrl: v.serverUrl,
+      username: v.username,
+      encryptedPassword: encrypt(v.password, services.encryptionKey) as string,
+      intervalMin: clampInterval(v.intervalMin),
+    });
+    rt.background(rt.sync.syncAccount(id), deps.log, 'first sync');
+    return publicAccount(
+      (await loadAccount(db, userId, id)) as NonNullable<Awaited<ReturnType<typeof loadAccount>>>,
+    );
+  }
+
+  // ── Accounts ──
+
+  api.route(R['calendar.listAccounts'], async (c) => {
+    return c.json((await listAccounts(db, c.get('userId'))).map(publicAccount), 200);
+  });
+
+  api.route(
+    R['calendar.addAccount'],
+    async (c, { body }) => {
+      const userId = c.get('userId');
+      const { name, serverUrl, intervalMin, mailAccountId } = body;
+      let { username, password } = body;
+      let fromMail: OwnedMailAccount | null = null;
+      if (mailAccountId != null) {
+        if (password != null) return bad(c, 'Send either a password or a mail account, not both');
+        const mail = await mailPassword(userId, mailAccountId);
+        if ('error' in mail) return c.json({ error: mail.error }, mail.status);
+        fromMail = mail.mail;
+        password = mail.password ?? undefined;
+        if (username == null || username === '') username = mail.username ?? undefined;
+      }
+      if (!serverUrl || !username || !password) {
+        return bad(c, 'Server URL, username, and password are required');
+      }
+      const allowPrivate = await services.allowPrivateHosts();
+      const urlErr = await serverUrlError(serverUrl, allowPrivate);
+      if (urlErr) return bad(c, urlErr);
+      if (fromMail && !(await mailPasswordMayGoTo(fromMail, serverUrl, allowPrivate))) {
+        return c.json(
+          {
+            error:
+              "The mail account's password is only sent to its own servers; type the password for this one",
+            code: 'mail_password_host',
+          },
+          400,
+        );
+      }
+      try {
+        await rt.client.discoverCalendars({ serverUrl, username, password, allowPrivate });
+      } catch (err) {
+        return bad(c, (err as Error).message);
+      }
+      const label = name?.trim().slice(0, FALLBACK_NAME_MAX) || new URL(serverUrl).hostname;
+      return c.json(
+        await saveAndSync(userId, { name: label, serverUrl, username, password, intervalMin }),
+        200,
+      );
+    },
+    {
+      onInvalid: messages(
+        {
+          serverUrl: 'Server URL, username, and password are required',
+          username: 'Server URL, username, and password are required',
+          password: 'Server URL, username, and password are required',
+          name: 'Invalid name',
+        },
+        'Invalid request',
+      ),
+    },
+  );
+
+  api.route(R['calendar.listMailAccounts'], async (c) => {
+    const rows = await listMailAccounts(db, c.get('userId'));
+    return c.json(
+      rows.map((m) => ({
+        id: m.id,
+        email: m.email_address,
+        host: m.imap_host ?? '',
+        username: m.auth_user ?? '',
+        connected: m.connected,
+      })),
+      200,
+    );
+  });
+
+  api.route(
+    R['calendar.addAccountFromMail'],
+    async (c, { body }) => {
+      const userId = c.get('userId');
+      if (!UUID_RE.test(body.accountId)) return notFound(c);
+      let { serverUrl } = body;
+      if (serverUrl !== undefined && !serverUrl) return bad(c, 'Invalid server URL');
+      const mail = await findOwnedMailAccount(db, userId, body.accountId);
+      if (!mail) return notFound(c);
+      if (mail.oauth_provider || !mail.auth_pass)
+        return bad(c, 'This mail account has no password to connect with');
+      const username = mail.auth_user ?? '';
+      const password = decrypt(mail.auth_pass, services.encryptionKey, deps.log);
+      if (!password) return bad(c, 'This mail account has no password to connect with');
+      const allowPrivate = await services.allowPrivateHosts();
+      if (serverUrl !== undefined) {
+        const urlErr = await serverUrlError(serverUrl, allowPrivate);
+        if (urlErr) return bad(c, urlErr);
+      }
+      // The URL comes from the client, which says it is what Add account found: the password goes there only
+      // if a lookup here finds the same host. Otherwise the mail hosts are still tried.
+      if (serverUrl !== undefined && !(await mailPasswordMayGoTo(mail, serverUrl, allowPrivate))) {
+        deps.log.warn({}, 'calendar from mail: the offered CalDAV server is not one the address names');
+        serverUrl = undefined;
+      }
+      let found: { serverUrl: string } | null = null;
+      try {
+        if (serverUrl) {
+          found = await rt.client
+            .discoverCalendars({ serverUrl, username, password, allowPrivate })
+            .then(() => ({ serverUrl: serverUrl as string }))
+            .catch(() => null);
+        }
+        found ||= await rt.client.findCalDavServer(
+          [mail.imap_host, mail.smtp_host].filter((h): h is string => !!h),
+          { username, password, allowPrivate },
+        );
+      } catch (err) {
+        return c.json({ error: (err as Error).message, code: 'no_caldav' }, 400);
+      }
+      return c.json(
+        await saveAndSync(userId, {
+          name: mail.email_address,
+          serverUrl: found.serverUrl,
+          username,
+          password,
+        }),
+        200,
+      );
+    },
+    {
+      onInvalid: messages(
+        { accountId: { error: 'Not found', status: 404 }, serverUrl: 'Invalid server URL' },
+        'Invalid request',
+      ),
+    },
+  );
+
+  api.route(R['calendar.updateAccount'], async (c, { params, body }) => {
+    const userId = c.get('userId');
+    if (!UUID_RE.test(params.id) || !(await loadAccount(db, userId, params.id))) return notFound(c);
+    const set: { name?: string; interval_min?: number; password?: string } = {};
+    if (body.name?.trim()) set.name = body.name.trim().slice(0, FALLBACK_NAME_MAX);
+    if (body.intervalMin != null) set.interval_min = clampInterval(body.intervalMin);
+    if (body.password) set.password = encrypt(body.password, services.encryptionKey) as string;
+    if (Object.keys(set).length) {
+      await db
+        .updateTable('caldav_accounts')
+        .set(set)
+        .where('id', '=', params.id)
+        .where('user_id', '=', userId)
+        .execute();
+    }
+    return c.json(publicAccount((await loadAccount(db, userId, params.id)) as never), 200);
+  });
+
+  api.route(R['calendar.syncAccount'], async (c, { params }) => {
+    const userId = c.get('userId');
+    const account = UUID_RE.test(params.id) ? await loadAccount(db, userId, params.id) : null;
+    if (!account) return notFound(c);
+    rt.invites.forgetScheduling(account.id);
+    if (rt.sync.isSyncing(account.id)) return c.json({ error: 'A sync is already in progress' }, 409);
+    const result = await rt.sync.syncAccount(account.id, { discover: true });
+    return c.json(
+      {
+        ok: result.ok,
+        ...(result.ok ? {} : { error: result.error }),
+        account: publicAccount((await loadAccount(db, userId, account.id)) as never),
+      },
+      200,
+    );
+  });
+
+  api.route(R['calendar.removeAccount'], async (c, { params }) => {
+    if (!UUID_RE.test(params.id)) return notFound(c);
+    const res = await db
+      .deleteFrom('caldav_accounts')
+      .where('id', '=', params.id)
+      .where('user_id', '=', c.get('userId'))
+      .executeTakeFirst();
+    if (!res.numDeletedRows) return notFound(c);
+    rt.invites.forgetScheduling(params.id);
+    rt.sync.forgetDiscovery(params.id);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  // ── Calendars ──
+
+  api.route(R['calendar.listCalendars'], async (c, { query }) => {
+    const rows = await listCalendars(db, c.get('userId'), query.all === '1');
+    return c.json(rows.map(publicCalendar), 200);
+  });
+
+  api.route(
+    R['calendar.updateCalendar'],
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      if (!UUID_RE.test(params.id)) return notFound(c);
+      const { visible, color, displayName, ignored } = body;
+      if (color !== undefined && !COLOR_RE.test(color)) return bad(c, 'Invalid color');
+      const before = await db
+        .selectFrom('calendars')
+        .select(['ignored', 'account_id'])
+        .where('id', '=', params.id)
+        .where('user_id', '=', userId)
+        .executeTakeFirst();
+      if (!before) return notFound(c);
+      const set: Record<string, unknown> = {};
+      if (visible !== undefined) set.visible = visible;
+      if (color !== undefined) set.color = color;
+      if (displayName !== undefined) {
+        set.display_name = displayName === null ? null : displayName.replace(/[\r\n]+/g, ' ').trim() || null;
+      }
+      if (ignored !== undefined) {
+        set.ignored = ignored;
+        if (ignored !== before.ignored) set.ctag = null;
+      }
+      if (Object.keys(set).length) {
+        await db
+          .updateTable('calendars')
+          .set(set)
+          .where('id', '=', params.id)
+          .where('user_id', '=', userId)
+          .execute();
+      }
+      // Ignoring drops the calendar's events; taking it back fetches them again.
+      if (ignored === true && !before.ignored) {
+        await db.deleteFrom('calendar_events').where('calendar_id', '=', params.id).execute();
+      }
+      if (ignored === false && before.ignored) {
+        rt.background(rt.sync.syncAccount(before.account_id), deps.log, 'sync after un-ignoring a calendar');
+      }
+      return c.json(publicCalendar(await loadCalendarRow(db, params.id)), 200);
+    },
+    {
+      onInvalid: messages(
+        {
+          color: 'Invalid color',
+          displayName: 'Invalid name',
+          ignored: 'Invalid value',
+          visible: 'Invalid value',
+        },
+        'Invalid request',
+      ),
+    },
+  );
+
+  // ── Reading events ──
+
+  const withEventFields = (
+    occ: Awaited<ReturnType<typeof expandResourceAsync>>[number],
+    row: { id: string; calendar_id: string; read_only: boolean },
+    mine: Set<string>,
+  ) => ({
+    ...occ,
+    id: `${row.id}:${occ.recurrenceId || ''}`,
+    eventId: row.id,
+    calendarId: row.calendar_id,
+    readOnly: row.read_only,
+    ...roleOf(occ, mine),
+  });
+
+  api.route(
+    R['calendar.listEvents'],
+    async (c, { query }) => {
+      const userId = c.get('userId');
+      const fromMs = Date.parse(query.from);
+      const toMs = Date.parse(query.to);
+      if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs)
+        return bad(c, 'Invalid date range');
+      if (toMs - fromMs > MAX_WINDOW_MS) return bad(c, 'Date range too large');
+      const floatingTz = typeof query.tz === 'string' && query.tz.length < 100 ? query.tz : null;
+      const rows = await db
+        .selectFrom('calendar_events as e')
+        .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+        .select(['e.id', 'e.calendar_id', 'e.ical', 'c.read_only'])
+        .where('e.user_id', '=', userId)
+        .where('c.visible', '=', true)
+        .where('c.ignored', '=', false)
+        .where('e.range_start', '<', new Date(toMs))
+        .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
+        .execute();
+      const mine = new Set(await rt.invites.knownAddresses(userId));
+      const events = [];
+      // This process also runs the mail engine: a large calendar or a long series must not hold it up.
+      const pause = eventLoopYielder();
+      for (const row of rows) {
+        await pause();
+        try {
+          for (const occ of await expandResourceAsync(row.ical, fromMs, toMs, { floatingTz }, pause)) {
+            events.push(withEventFields(occ, row, mine));
+          }
+        } catch (err) {
+          deps.log.warn({ err, eventId: row.id }, 'calendar: could not expand an event');
+        }
+      }
+      return c.json({ events }, 200);
+    },
+    { onInvalid: messages({}, 'Invalid date range') },
+  );
+
+  api.route(
+    R['calendar.searchEvents'],
+    async (c, { query }) => {
+      const userId = c.get('userId');
+      const q = query.q.trim();
+      if (q.length < 2 || q.length > 200) return bad(c, 'Invalid search');
+      const rate = limit(userId);
+      if (rate.limited) {
+        c.header('Retry-After', String(rate.retryAfter));
+        return c.json({ error: 'Too many searches, try again in a minute' }, 429);
+      }
+      // Checked once: a zone Intl does not know would fail, and log, for every floating event searched.
+      const floatingTz = zoneName(query.tz);
+      const { hits, truncated } = await searchEvents(db, userId, q, {
+        floatingTz,
+        onSkip: (id, err) => deps.log.warn({ err, eventId: id }, 'calendar: could not search an event'),
+      });
+      const mine = new Set(await rt.invites.knownAddresses(userId));
+      const events = hits.map(({ occ, upcoming, row }) => ({
+        ...withEventFields(occ, row, mine),
+        upcoming,
+      }));
+      return c.json({ events, truncated }, 200);
+    },
+    { onInvalid: messages({}, 'Invalid search') },
+  );
+
+  // ── Writing events ──
+
+  const invalidEvent = messages(
+    {
+      summary: 'Invalid title',
+      location: 'Invalid location',
+      description: 'Invalid description',
+      start: 'Invalid dates',
+      end: 'Invalid dates',
+      allDay: 'Invalid dates',
+      timezone: 'Invalid time zone',
+      recurrence: 'Invalid recurrence',
+      attendees: 'Invalid attendees',
+      reminderMinutes: 'Invalid reminder',
+      recurrenceId: 'Invalid occurrence',
+      status: 'Invalid answer',
+      calendarId: { error: 'Calendar not found', status: 404 },
+      lang: 'Invalid request',
+      mailLabels: 'Invalid request',
+    },
+    'Invalid request',
+  );
+
+  api.route(
+    R['calendar.createEvent'],
+    async (c, { body }) => {
+      const userId = c.get('userId');
+      const calendar = await loadCalendar(db, userId, body.calendarId);
+      if (!calendar) return c.json({ error: 'Calendar not found' }, 404);
+      if (calendar.read_only) return fail(c, readOnly());
+      const parsed = eventInput(body, { requireDates: true });
+      if (parsed.error) return c.json(parsed.error, 400);
+      const input = parsed.input as NonNullable<typeof parsed.input>;
+      try {
+        let creds: Awaited<ReturnType<typeof writes.credentialsFor>>;
+        let plan: Awaited<ReturnType<typeof writes.planFor>>['plan'] | null = null;
+        if (input.attendees?.length) {
+          ({ creds, plan } = await writes.planFor(userId, { ...calendar, calendar_url: calendar.url }));
+          input.organizer = plan.organizer;
+        } else {
+          creds = await writes.credentialsFor(calendar);
+        }
+        const { uid, ical } = buildEvent(input as Parameters<typeof buildEvent>[0]);
+        const put = await rt.client.putEvent(writes.hrefFor(calendar.url, uid), ical, creds, {
+          create: true,
+        });
+        const eventId = await writes.storeFromServer(
+          calendar.id,
+          calendar.user_id,
+          put.url,
+          ical,
+          creds,
+          put.etag,
+        );
+        const mailed = await writes.mailAfterWrite(
+          userId,
+          plan,
+          [{ to: inviteInfo(ical).attendees, method: 'REQUEST', ics: ical, kind: 'invite' }],
+          mailOptions(body),
+        );
+        return c.json({ ok: true as const, eventId, ...mailed }, 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, calendar.account_id));
+      }
+    },
+    { onInvalid: invalidEvent },
+  );
+
+  api.route(
+    R['calendar.updateEvent'],
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      const event = await writes.event(userId, params.eventId);
+      if (!event) return c.json({ error: 'Event not found' }, 404);
+      if (event.read_only) return fail(c, readOnly());
+      const parsed = eventInput(body, { requireDates: false });
+      if (parsed.error) return c.json(parsed.error, 400);
+      const input = parsed.input as NonNullable<typeof parsed.input>;
+      const scope = body.scope === 'this' ? 'this' : 'all';
+      const recurrenceId = body.recurrenceId ?? null;
+      if (recurrenceId !== null && !RID_RE.test(recurrenceId)) return bad(c, 'Invalid occurrence');
+      if (scope === 'this' && (!recurrenceId || input.start === undefined)) {
+        return bad(c, 'Editing one occurrence needs its id and dates');
+      }
+      const moveTo = body.calendarId && body.calendarId !== event.calendar_id ? body.calendarId : null;
+      let target: CalendarForWrite | null = null;
+      if (moveTo) {
+        if (scope === 'this') return bad(c, 'One occurrence cannot move to another calendar');
+        target = await loadCalendar(db, userId, moveTo);
+        if (!target) return c.json({ error: 'Calendar not found' }, 404);
+        if (target.read_only) return fail(c, readOnly());
+        if (target.account_id !== event.account_id) {
+          return bad(c, 'An event cannot move to a calendar on another account');
+        }
+      }
+      try {
+        const before = inviteInfo(event.ical);
+        let creds: Awaited<ReturnType<typeof writes.credentialsFor>>;
+        let plan: Awaited<ReturnType<typeof writes.planFor>>['plan'] | null = null;
+        let asAttendee = false;
+        if (input.attendees !== undefined || before.attendees.length) {
+          ({ creds, plan } = await writes.planFor(userId, event));
+          const mine = before.organizer && plan.myEmails.includes(before.organizer);
+          if (before.organizer && !mine) {
+            if (input.attendees !== undefined) {
+              return c.json(
+                { error: 'Only the organizer can change who is invited', code: 'not_organizer' },
+                403,
+              );
+            }
+            plan = null;
+            asAttendee = before.attendees.length > 0;
+          }
+          if (plan && before.organizer && mine)
+            plan.organizer = {
+              ...plan.organizer,
+              email: before.organizer,
+              name: plan.organizer?.name ?? null,
+            };
+          input.organizer = plan?.organizer;
+        } else {
+          creds = await writes.credentialsFor(event);
+        }
+        const ical = applyEdit(event.ical, input, { scope, recurrenceId, asAttendee });
+        // An attendee's copy at another time would no longer be the meeting the organizer holds.
+        if (asAttendee && eventTimes(ical) !== eventTimes(event.ical)) {
+          return c.json(
+            { error: 'Only the organizer can change when this happens', code: 'not_organizer_time' },
+            403,
+          );
+        }
+        const etag = await writes.versionOf(event, creds);
+        if (target) {
+          await writes.moveToCalendar(event, target, ical, creds, etag);
+        } else {
+          await writes.putKeepingMarkers(event.href, ical, creds, etag);
+          await writes.storeFromServer(event.calendar_id, event.user_id, event.href, ical, creds);
+        }
+        const after = inviteInfo(ical);
+        const removed = before.attendees.filter((e) => !after.attendees.includes(e));
+        const changed = inviteContent(ical) !== inviteContent(event.ical);
+        const mailed = await writes.mailAfterWrite(
+          userId,
+          plan,
+          [
+            { to: removed, method: 'CANCEL', ics: event.ical, kind: 'cancel', only: removed },
+            {
+              to: changed ? after.attendees : [],
+              method: 'REQUEST',
+              ics: ical,
+              kind: before.attendees.length ? 'update' : 'invite',
+            },
+          ],
+          mailOptions(body),
+        );
+        return c.json({ ok: true as const, ...mailed }, 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, event.account_id));
+      }
+    },
+    { onInvalid: invalidEvent },
+  );
+
+  api.route(
+    R['calendar.deleteEvent'],
+    async (c, { params, query, body }) => {
+      const userId = c.get('userId');
+      const event = await writes.event(userId, params.eventId);
+      if (!event) return c.json({ error: 'Event not found' }, 404);
+      if (event.read_only) return fail(c, readOnly());
+      const { scope, recurrenceId } = query;
+      if (badZone(body)) return bad(c, 'Invalid time zone');
+      if (scope === 'this' && (typeof recurrenceId !== 'string' || !RID_RE.test(recurrenceId))) {
+        return bad(c, 'Invalid occurrence');
+      }
+      try {
+        const before = inviteInfo(event.ical);
+        let creds: Awaited<ReturnType<typeof writes.credentialsFor>>;
+        let plan: Awaited<ReturnType<typeof writes.planFor>>['plan'] | null = null;
+        if (before.attendees.length && before.organizer) {
+          ({ creds, plan } = await writes.planFor(userId, event));
+          if (!plan.myEmails.includes(before.organizer)) plan = null;
+          else
+            plan.organizer = {
+              ...plan.organizer,
+              email: before.organizer,
+              name: plan.organizer?.name ?? null,
+            };
+        } else {
+          creds = await writes.credentialsFor(event);
+        }
+        const remaining = scope === 'this' ? removeOccurrence(event.ical, recurrenceId as string) : null;
+        const etag = await writes.versionOf(event, creds);
+        const cancelled = remaining && plan ? occurrenceOnly(event.ical, recurrenceId as string) : event.ical;
+        if (remaining) {
+          await rt.client.putEvent(event.href, remaining, creds, { etag });
+          await writes.storeFromServer(event.calendar_id, event.user_id, event.href, remaining, creds);
+        } else {
+          await rt.client.deleteEvent(event.href, creds, { etag });
+          await writes.dropLocal(event);
+        }
+        const mailed = await writes.mailAfterWrite(
+          userId,
+          plan,
+          [{ to: inviteInfo(cancelled).attendees, method: 'CANCEL', ics: cancelled, kind: 'cancel' }],
+          mailOptions(body),
+        );
+        return c.json({ ok: true as const, ...mailed }, 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, event.account_id));
+      }
+    },
+    { onInvalid: invalidEvent },
+  );
+
+  api.route(
+    R['calendar.replyEvent'],
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      const event = await writes.event(userId, params.eventId);
+      if (!event) return c.json({ error: 'Event not found' }, 404);
+      if (event.read_only) return fail(c, readOnly());
+      if (badZone(body)) return bad(c, 'Invalid time zone');
+      try {
+        const mailed = await writes.answerEvent(userId, event, body.status, mailOptions(body));
+        return c.json({ ok: true as const, ...mailed }, 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, event.account_id));
+      }
+    },
+    { onInvalid: invalidEvent },
+  );
+
+  // ── Invitations ──
+
+  api.route(R['calendar.listInvitations'], async (c) => {
+    try {
+      return c.json(await invitations.list(c.get('userId')), 200);
+    } catch (err) {
+      deps.log.warn({ err }, 'calendar: invitations failed');
+      return c.json({ error: 'Could not load invitations' }, 500);
+    }
+  });
+
+  api.route(
+    R['calendar.replyInvitation'],
+    async (c, { body }) => {
+      const userId = c.get('userId');
+      const { uid, status, calendarId } = body;
+      const recurrenceId = body.recurrenceId ?? null;
+      if (calendarId != null && !UUID_RE.test(calendarId)) return bad(c, 'Invalid calendar');
+      if (badZone(body)) return bad(c, 'Invalid time zone');
+      const unlock = invitations.lock(userId, uid, recurrenceId);
+      if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
+      try {
+        const inv = (await invitations.load(userId)).find(
+          (i) => i.uid === uid && (i.recurrenceId || null) === recurrenceId,
+        );
+        if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
+        if (inv.status === status) return c.json({ ok: true as const, unchanged: true as const }, 200);
+        if (inv.source === 'calendar') {
+          const event = inv.eventId ? await writes.event(userId, inv.eventId) : null;
+          if (!event) return c.json({ error: 'Event not found', code: 'gone' }, 404);
+          try {
+            const mailed = await writes.answerEvent(
+              userId,
+              event,
+              status,
+              mailOptions(body),
+              inv.recurrenceId,
+            );
+            return c.json({ ok: true as const, ...mailed }, 200);
+          } catch (err) {
+            return fail(c, await writeFailure(deps, err, event.account_id));
+          }
+        }
+        try {
+          const done = await invitations.answerMail(userId, inv, status, mailOptions(body), calendarId);
+          return c.json({ ok: true as const, ...done }, 200);
+        } catch (err) {
+          if (err instanceof Error && err.name === 'NoSenderError') {
+            return c.json({ error: err.message, code: 'no_sender' }, 400);
+          }
+          return c.json({ error: (err as Error).message }, 502);
+        }
+      } catch (err) {
+        deps.log.warn({ err }, 'calendar: answering an invitation failed');
+        return c.json({ error: 'Could not answer the invitation' }, 500);
+      } finally {
+        unlock();
+      }
+    },
+    {
+      onInvalid: messages(
+        {
+          uid: 'Invalid invitation',
+          recurrenceId: 'Invalid occurrence',
+          status: 'Invalid answer',
+          calendarId: 'Invalid calendar',
+        },
+        'Invalid request',
+      ),
+    },
+  );
+};

@@ -10,7 +10,10 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { calendarRuntime } from './calendar/runtime.ts';
+import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv } from './config.ts';
+import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
@@ -92,8 +95,9 @@ send.scheduler = new ScheduledSender({
   log,
 });
 send.scheduler.start();
-const app = createApp({
+const deps: AppDeps = {
   config: api,
+  calendar: createCalendarServices({ accounts: mailAccounts, engine, log }),
   log,
   auth,
   sessions,
@@ -118,7 +122,9 @@ const app = createApp({
   },
   system: systemInfoFromEnv(process.env),
   db,
-});
+};
+const app = createApp(deps);
+calendarRuntime(deps).sync.start();
 
 const housekeeping = [
   setInterval(() => auth.prune(), 5 * 60 * 1000),

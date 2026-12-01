@@ -1,0 +1,185 @@
+// /api/contacts (specs/api/contacts.md). The CardDAV server shares contacts/store.ts and lives in dav/.
+import { createHash } from 'node:crypto';
+import { decodePhoto } from '@plimail/calendar';
+import { contactsRoutes } from '@plimail/contract';
+import type { Context } from 'hono';
+import { z } from 'zod';
+import { GravatarProxy } from '../contacts/gravatar.ts';
+import {
+  type ContactFields,
+  createContact,
+  deleteContact,
+  getContact,
+  isUniqueViolation,
+  listContacts,
+  photoDataFor,
+  updateContact,
+} from '../contacts/store.ts';
+import type { AppEnv } from '../env.ts';
+import type { InputPart, RouteModule } from '../route.ts';
+
+const [list, photo, gravatar, get, create, update, remove] = contactsRoutes;
+
+// The image routes answer 400, 404, 500 and 502 with an empty body; the contract documents the image
+// only, so the registered copy documents the empty answers too (not JSON, never checked against a shape).
+const Empty = z.string();
+const photoContract = { ...photo, responses: { ...photo.responses, 400: Empty, 404: Empty, 500: Empty } };
+const gravatarContract = {
+  ...gravatar,
+  responses: { ...gravatar.responses, 400: Empty, 404: Empty, 502: Empty },
+};
+
+const IMAGE_SAFETY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; sandbox",
+  'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
+const empty = (c: Context<AppEnv>, status: 400 | 404 | 500 | 502) => c.body(null, status);
+
+const image = (c: Context<AppEnv>, type: string, bytes: Buffer, etag?: string) => {
+  const headers: Record<string, string> = {
+    'Content-Type': type,
+    'Cache-Control': 'private, max-age=86400',
+    ...IMAGE_SAFETY_HEADERS,
+  };
+  if (etag) headers.ETag = etag;
+  return c.body(new Uint8Array(bytes), 200, headers);
+};
+
+const notFound = (c: Context<AppEnv>) => c.json({ error: 'Contact not found' }, 404);
+
+/** `emails must be an array` and friends, as the old route worded them. */
+function invalidBody(c: Context<AppEnv>, part: InputPart, error: z.ZodError) {
+  const issue = error.issues[0];
+  const field = issue?.path[0];
+  if (part === 'body' && (field === 'emails' || field === 'phones') && issue?.path.length === 1) {
+    return c.json({ error: `${field} must be an array` }, 400);
+  }
+  const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
+  return c.json({ error: `Invalid ${part}: ${where}${issue?.message ?? ''}` }, 400);
+}
+
+/**
+ * The contact fields of a validated body. The schema strips the keys it does not know from each email
+ * and phone, while the spec keeps them, so the arrays are taken from the raw JSON.
+ */
+async function fieldsOf(c: Context<AppEnv>, body: z.output<typeof create.body>): Promise<ContactFields> {
+  const raw = (await c.req.json().catch(() => ({}))) as { emails?: unknown; phones?: unknown };
+  const out: ContactFields = {
+    displayName: body.displayName,
+    firstName: body.firstName,
+    lastName: body.lastName,
+    organization: body.organization,
+    notes: body.notes,
+  };
+  if (body.emails !== undefined) out.emails = Array.isArray(raw.emails) ? raw.emails : body.emails;
+  if (body.phones !== undefined) out.phones = Array.isArray(raw.phones) ? raw.phones : body.phones;
+  return out;
+}
+
+export const registerContactsRoutes: RouteModule = (api) => {
+  const { deps } = api;
+  const gravatarProxy = new GravatarProxy((url, init) => deps.calendar.fetchPublic(url, init));
+  const log = (c: Context<AppEnv>, err: unknown, msg: string) => c.get('deps').log.error({ err }, msg);
+
+  api.route(list, async (c, { query }) => {
+    const limit = Math.min(Number.parseInt(query.limit ?? '', 10) || 50, 500);
+    const offset = Math.max(0, Number.parseInt(query.offset ?? '', 10) || 0);
+    const isAuto = query.is_auto === 'true' ? true : query.is_auto === 'false' ? false : null;
+    try {
+      const out = await listContacts(deps.db, c.get('userId'), { q: query.q, limit, offset, isAuto });
+      return c.json(out);
+    } catch (err) {
+      log(c, err, 'contacts list failed');
+      return c.json({ error: 'Failed to fetch contacts' }, 500);
+    }
+  });
+
+  // Declared before /:id so `photo` and `gravatar` are not read as ids.
+  api.route(
+    photoContract,
+    async (c, { query }) => {
+      try {
+        const data = await photoDataFor(deps.db, c.get('userId'), query.email);
+        if (!data) return empty(c, 404);
+        const photoOf = decodePhoto(data);
+        if (!photoOf) return empty(c, 404);
+        const etag = `W/"${createHash('sha1').update(`${photoOf.type}\0`).update(photoOf.bytes).digest('base64url')}"`;
+        return image(c, photoOf.type, photoOf.bytes, etag);
+      } catch (err) {
+        log(c, err, 'contact photo failed');
+        return empty(c, 500);
+      }
+    },
+    { onInvalid: (c) => empty(c, 400) },
+  );
+
+  api.route(
+    gravatarContract,
+    async (c, { query }) => {
+      const out = await gravatarProxy.lookup(query.email);
+      return out.status === 200 ? image(c, out.type, out.bytes) : empty(c, out.status);
+    },
+    { onInvalid: (c) => empty(c, 400) },
+  );
+
+  api.route(get, async (c, { params }) => {
+    try {
+      const row = await getContact(deps.db, c.get('userId'), params.id);
+      return row ? c.json(row) : notFound(c);
+    } catch (err) {
+      log(c, err, 'contact get failed');
+      return c.json({ error: 'Failed to fetch contact' }, 500);
+    }
+  });
+
+  api.route(
+    create,
+    async (c, { body }) => {
+      const fields = await fieldsOf(c, body);
+      const primary = fields.emails?.[0]?.value;
+      if (!fields.displayName && !(typeof primary === 'string' && primary)) {
+        return c.json({ error: 'A name or email address is required' }, 400);
+      }
+      try {
+        return c.json(await createContact(deps.db, c.get('userId'), fields), 201);
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          return c.json({ error: 'A contact with that email already exists' }, 409);
+        }
+        log(c, err, 'contact create failed');
+        return c.json({ error: 'Failed to create contact' }, 500);
+      }
+    },
+    { onInvalid: invalidBody },
+  );
+
+  api.route(
+    update,
+    async (c, { params, body }) => {
+      try {
+        const row = await updateContact(deps.db, c.get('userId'), params.id, await fieldsOf(c, body));
+        return row ? c.json(row) : notFound(c);
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          return c.json({ error: 'A contact with that email already exists' }, 409);
+        }
+        log(c, err, 'contact update failed');
+        return c.json({ error: 'Failed to update contact' }, 500);
+      }
+    },
+    { onInvalid: invalidBody },
+  );
+
+  api.route(remove, async (c, { params }) => {
+    try {
+      return (await deleteContact(deps.db, c.get('userId'), params.id))
+        ? c.json({ ok: true as const })
+        : notFound(c);
+    } catch (err) {
+      log(c, err, 'contact delete failed');
+      return c.json({ error: 'Failed to delete contact' }, 500);
+    }
+  });
+};

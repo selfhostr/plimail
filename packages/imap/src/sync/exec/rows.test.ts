@@ -1,0 +1,132 @@
+import type { FetchMessageObject, MessageStructureObject } from 'imapflow';
+import { describe, expect, it } from 'vitest';
+import {
+  capField,
+  detectAttachments,
+  detectBulk,
+  flagsOf,
+  MAX_HEADER_FIELD,
+  rowFromEnvelope,
+  rowFromHeaders,
+  threadIdFor,
+} from './rows.ts';
+
+const latin1 = (s: string) => Buffer.from(s, 'latin1');
+const msg = (o: Partial<FetchMessageObject>): FetchMessageObject =>
+  ({ seq: 1, uid: 7, ...o }) as FetchMessageObject;
+
+describe('rowFromHeaders', () => {
+  it('decodes raw 8-bit and encoded-word headers', () => {
+    const headers = latin1(
+      'From: Jos\xe9 Garc\xeda <jose@example.test>\r\n' +
+        'To: =?UTF-8?B?Sm9zw6kgR2FyY8OtYQ==?= <jose@example.test>\r\n' +
+        'Subject: Caf\xe9 =?ISO-8859-1?Q?caf=E9?=\r\n' +
+        'Message-ID: <a@x>\r\nList-Unsubscribe: <mailto:u@x>\r\n\r\n',
+    );
+    const row = rowFromHeaders(
+      msg({
+        headers,
+        flags: new Set(['\\Seen', '\\Recent']),
+        internalDate: new Date('2026-01-02T00:00:00Z'),
+      }),
+      false,
+    );
+    expect(row).toMatchObject({
+      uid: 7,
+      messageId: '<a@x>',
+      subject: 'Café café',
+      fromName: 'José García',
+      fromEmail: 'jose@example.test',
+      to: [{ name: 'José García', email: 'jose@example.test' }],
+      flags: ['\\Seen'],
+      isRead: true,
+      isStarred: false,
+      isBulk: true,
+      listUnsubscribe: '<mailto:u@x>',
+      providerMsgid: null,
+    });
+    expect(row.date.toISOString()).toBe('2026-01-02T00:00:00.000Z');
+  });
+
+  it('removes NUL bytes and caps runaway fields', () => {
+    const long = 'x'.repeat(MAX_HEADER_FIELD + 20);
+    const headers = latin1(`From: ${long}@e.test\r\nSubject: a\u0000b\r\n\r\n`);
+    const row = rowFromHeaders(msg({ headers }), false);
+    expect(row.subject).toBe('ab');
+    expect(row.fromEmail.length).toBe(MAX_HEADER_FIELD);
+  });
+
+  it('keeps the provider id only for label stores', () => {
+    const m = msg({ headers: latin1('Subject: s\r\n\r\n'), emailId: 'g-1' });
+    expect(rowFromHeaders(m, true).providerMsgid).toBe('g-1');
+    expect(rowFromHeaders(m, false).providerMsgid).toBeNull();
+  });
+});
+
+describe('rowFromEnvelope', () => {
+  it('builds a row from the envelope alone', () => {
+    const row = rowFromEnvelope(
+      msg({
+        envelope: { subject: 'Hi', from: [{ address: 'bob@e.test' }], messageId: '<m@e>' },
+        flags: new Set(['\\Flagged']),
+      }),
+      false,
+    );
+    expect(row).toMatchObject({ subject: 'Hi', fromName: 'bob', fromEmail: 'bob@e.test', isStarred: true });
+  });
+});
+
+describe('flagsOf', () => {
+  it('drops the session-only \\Recent flag', () => {
+    expect(flagsOf({ flags: new Set(['\\Recent', '\\Seen', '$Label1']) })).toEqual(['\\Seen', '$Label1']);
+    expect(flagsOf({})).toEqual([]);
+  });
+});
+
+describe('detectAttachments', () => {
+  const leaf = (type: string, extra: Partial<MessageStructureObject> = {}) =>
+    ({ part: '1', type, ...extra }) as MessageStructureObject;
+  const multi = (...childNodes: MessageStructureObject[]) =>
+    ({ part: '', type: 'multipart/mixed', childNodes }) as MessageStructureObject;
+
+  it('sees an explicit attachment', () => {
+    expect(
+      detectAttachments(multi(leaf('text/plain'), leaf('image/png', { disposition: 'attachment' }))),
+    ).toBe(true);
+  });
+  it('sees a named text part next to the body', () => {
+    expect(
+      detectAttachments(multi(leaf('text/plain'), leaf('text/plain', { parameters: { name: 'a.txt' } }))),
+    ).toBe(true);
+  });
+  it('a plain alternative is not an attachment', () => {
+    expect(detectAttachments(multi(leaf('text/plain'), leaf('text/html')))).toBe(false);
+    expect(detectAttachments(undefined)).toBe(false);
+  });
+});
+
+describe('detectBulk', () => {
+  it('reads list and precedence headers', () => {
+    expect(detectBulk(latin1('List-Id: <l.e>\r\n\r\n'))).toBe(true);
+    expect(detectBulk(latin1('Precedence: bulk\r\n\r\n'))).toBe(true);
+    expect(detectBulk(latin1('Subject: List-Id: no\r\n\r\n'))).toBe(false);
+  });
+});
+
+describe('threadIdFor', () => {
+  it('roots on the known root, else the newest known ancestor, else the root id', () => {
+    const row = { messageId: '<c>', references: '<a> <b>', inReplyTo: '<b>' };
+    expect(threadIdFor(row, new Map([['<a>', 'T-a']]))).toBe('T-a');
+    expect(threadIdFor(row, new Map([['<b>', 'T-b']]))).toBe('T-b');
+    expect(threadIdFor(row, new Map())).toBe('<a>');
+    expect(threadIdFor({ messageId: '<z>', references: null, inReplyTo: null }, new Map())).toBe('<z>');
+    expect(threadIdFor({ messageId: null, references: '<a>', inReplyTo: null }, new Map())).toBeNull();
+  });
+});
+
+describe('capField', () => {
+  it('never splits a surrogate pair', () => {
+    const v = `${'a'.repeat(MAX_HEADER_FIELD - 1)}😀tail`;
+    expect(capField(v)).toBe('a'.repeat(MAX_HEADER_FIELD - 1));
+  });
+});

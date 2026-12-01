@@ -183,9 +183,13 @@ describe('allowlist', () => {
     expect(lost.markdown).toContain(
       '| GET /api/accounts | `response[].name` | missing-key | `"a"` | `(absent)` | 1 |',
     );
-    const v11 = diffRecordings([get('/api/rules', [{ id: 1 }])], [get('/api/rules', [])], {
-      rules: explained,
-    });
+    const v11 = diffRecordings(
+      [get('/api/pgp/keys', { keys: [{ id: 1 }] })],
+      [get('/api/pgp/keys', { keys: [] })],
+      {
+        rules: explained,
+      },
+    );
     expect(v11.unexplained).toBe(0);
   });
 });

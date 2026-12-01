@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
-// Routes of V1.1 and removed features that the frontend still calls. Each answers the smallest thing the
+// Routes of V1.1 and removed features that the frontend still calls (rules and the block list are
+// implemented: `rules.ts`). Each answers the smallest thing the
 // frontend accepts: reads are empty, writes are refused with `V11NotAvailable`. See
 // `specs/api/v1-1-empty.md` for who calls what and what the screen does with the answer.
 
@@ -97,86 +98,6 @@ export const AiStatusOff = z.object({
 });
 
 export const v11EmptyRoutes = defineRoutes([
-  {
-    id: 'rules.list',
-    method: 'GET',
-    path: '/api/rules',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: V11EmptyList },
-    spec: 'specs/api/v1-1-empty.md#ruleslist',
-  },
-  {
-    id: 'rules.create',
-    method: 'POST',
-    path: '/api/rules',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#rulescreate',
-  },
-  {
-    id: 'rules.update',
-    method: 'PUT',
-    path: '/api/rules/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#rulesupdate',
-  },
-  {
-    id: 'rules.delete',
-    method: 'DELETE',
-    path: '/api/rules/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#rulesdelete',
-  },
-  {
-    id: 'rules.reorder',
-    method: 'PATCH',
-    path: '/api/rules/reorder',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#rulesreorder',
-  },
-  {
-    id: 'rules.run',
-    method: 'POST',
-    path: '/api/rules/run',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#rulesrun',
-  },
-  {
-    id: 'rules.setSenderCategory',
-    method: 'POST',
-    path: '/api/rules/sender-category',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#rulessetsendercategory',
-  },
-  {
-    id: 'blockList.list',
-    method: 'GET',
-    path: '/api/block-list',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: V11EmptyList },
-    spec: 'specs/api/v1-1-empty.md#blocklistlist',
-  },
-  {
-    id: 'blockList.add',
-    method: 'POST',
-    path: '/api/block-list',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#blocklistadd',
-  },
-  {
-    id: 'blockList.remove',
-    method: 'DELETE',
-    path: '/api/block-list/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#blocklistremove',
-  },
   {
     id: 'categories.listSources',
     method: 'GET',

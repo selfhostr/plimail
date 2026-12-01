@@ -8,6 +8,7 @@ import * as contacts from './api/contacts.ts';
 import * as mailActions from './api/mail-actions.ts';
 import * as mailRead from './api/mail-read.ts';
 import * as mailSend from './api/mail-send.ts';
+import * as rules from './api/rules.ts';
 import * as signatures from './api/signatures.ts';
 import * as system from './api/system.ts';
 import * as v11Empty from './api/v1-1-empty.ts';
@@ -25,6 +26,7 @@ const apiModules = {
   mailActions,
   mailRead,
   mailSend,
+  rules,
   signatures,
   system,
   v11Empty,

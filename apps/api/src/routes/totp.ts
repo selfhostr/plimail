@@ -1,0 +1,109 @@
+// Two-factor settings of a signed-in user (specs/api/auth.md#totpsetup to #totpdisable).
+import { authRoutes } from '@plimail/contract';
+import { tooMany } from '../auth/http.ts';
+import { TOTP_SETTINGS_LIMIT } from '../auth/limits.ts';
+import { verifyPassword } from '../auth/password.ts';
+import { encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import type { Api } from '../route.ts';
+import { byId, type Ctx, loose } from './helpers.ts';
+
+const SETUP_MS = 10 * 60 * 1000;
+
+export function registerTotpRoutes(api: Api): void {
+  const R = byId(authRoutes);
+  const { deps } = api;
+
+  /** 5 enable or disable attempts per 15 minutes per user. */
+  const settingsHit = (c: Ctx) => {
+    const { max, windowMs } = TOTP_SETTINGS_LIMIT;
+    const r = deps.auth.limiter.consume(`totp-settings:${c.get('userId')}`, max, windowMs);
+    return r.limited ? tooMany(c, r.resetMs, { error: 'Too many attempts. Try again later.' }) : null;
+  };
+
+  const clearPending = (c: Ctx) => {
+    const d = c.get('session').data;
+    delete d.pendingTOTPSecret;
+    delete d.pendingTOTPExpiry;
+  };
+
+  api.route(R['totp.setup'], async (c) => {
+    const row = await deps.db
+      .selectFrom('users')
+      .select('username')
+      .where('id', '=', c.get('userId'))
+      .executeTakeFirst();
+    const setup = await totpSetup(row?.username ?? 'user');
+    const d = c.get('session').data;
+    d.pendingTOTPSecret = setup.secret;
+    d.pendingTOTPExpiry = deps.auth.now() + SETUP_MS;
+    return c.json(setup);
+  });
+
+  api.route(loose(R['totp.enable']), async (c, { body }) => {
+    const limited = settingsHit(c);
+    if (limited) return limited;
+    if (!body.code) return c.json({ error: 'Code required' }, 400);
+    const d = c.get('session').data;
+    const secret = d.pendingTOTPSecret;
+    if (typeof secret !== 'string') return c.json({ error: 'No pending setup found. Start over.' }, 400);
+    if (deps.auth.now() > Number(d.pendingTOTPExpiry ?? 0)) {
+      clearPending(c);
+      return c.json({ error: 'Setup session expired. Start over.' }, 400);
+    }
+    if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
+      return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
+    }
+    await deps.db
+      .updateTable('users')
+      .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
+      .where('id', '=', c.get('userId'))
+      .execute();
+    clearPending(c);
+    return c.json({ ok: true as const });
+  });
+
+  api.route(R['totp.cancel'], (c) => {
+    clearPending(c);
+    return c.json({ ok: true as const });
+  });
+
+  api.route(loose(R['totp.disable']), async (c, { body }) => {
+    const limited = settingsHit(c);
+    if (limited) return limited;
+    const { password } = body;
+    if (!password) return c.json({ error: 'Password required' }, 400);
+    const userId = c.get('userId');
+    const user = await deps.db
+      .selectFrom('users')
+      .select('password_hash')
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!user) return c.json({ error: 'User not found' }, 401);
+    if (!user.password_hash) {
+      return c.json(
+        {
+          error: 'Your account uses SSO login and has no password. Contact an administrator to disable 2FA.',
+        },
+        400,
+      );
+    }
+    // 403, not 401: the frontend takes a 401 outside /auth/ for an expired session.
+    if (!(await verifyPassword(String(password), user.password_hash))) {
+      return c.json({ error: 'Incorrect password' }, 403);
+    }
+    await deps.db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('users')
+        .set({ totp_secret: null, totp_enabled: false })
+        .where('id', '=', userId)
+        .execute();
+      // API tokens confirmed with this authenticator go with it (V1.1 table, harmless when empty).
+      await trx
+        .deleteFrom('api_tokens')
+        .where('user_id', '=', userId)
+        .where('confirmed_with', '=', 'totp')
+        .execute();
+    });
+    return c.json({ ok: true as const });
+  });
+}

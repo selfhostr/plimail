@@ -145,7 +145,8 @@ which drops the pending fields.
 
 ### Storage in Postgres
 
-No sessions table exists in the current schema. Proposed additive table (no data migration):
+No sessions table exists in the current schema. Additive table (no data migration), created at
+startup by `apps/api/src/migrations.ts` (idempotent, `IF NOT EXISTS`):
 
 ```sql
 CREATE TABLE IF NOT EXISTS sessions (
@@ -426,7 +427,8 @@ Source: `backend/src/routes/auth.js:466-520`
 
 Generates a 20-byte base32 secret, keeps it in the session for 10 minutes, and answers
 `200 { "secret": string, "qrCode": string }`; `qrCode` is a `data:image/png;base64,...` QR of
-`otpauth://totp/Plimail:<username>?secret=<secret>&issuer=Plimail`.
+`otpauth://totp/Plimail:<username>?secret=<secret>&period=30&digits=6&algorithm=SHA1&issuer=Plimail`
+(username URL-encoded), as otplib 12's `keyuri` wrote it.
 
 Source: `backend/src/routes/auth.js:522-542`
 
@@ -958,12 +960,12 @@ Source: `backend/src/routes/oidc.js:291-310`
 
 ## Open questions
 
-1. **Sessions table.** The `sessions` table above is new (additive). It belongs to the schema that
-   `core` owns: laupernoe to confirm the table and who writes the migration.
+1. **Sessions table.** The `sessions` table above is new (additive). It is created by `apps/api`
+   (`migrations.ts`) at startup, not by `core`: laupernoe to confirm.
 2. **Rate limits and one-time guards** (TOTP replay for 90 s, passkey challenge once) were in Redis.
    With a single API process, an in-memory store is enough and loses only in-flight counters on
-   restart; a Postgres table is needed if the API ever runs as several processes. Proposal: in memory
-   for V1, behind one small interface.
+   restart; a Postgres table is needed if the API ever runs as several processes. Decided: in memory
+   for V1, behind one small interface (`apps/api/src/auth/limits.ts`).
 3. **Existing sessions** are in Redis and are not carried over: everyone signs in once after the
    switch. Acceptable, or import them?
 4. **`pgpKeys`** on password change: PGP is V1.1. Accepting and ignoring the field means a user who

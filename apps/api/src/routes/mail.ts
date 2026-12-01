@@ -27,6 +27,7 @@ import {
   fetchBodyInto,
   hasStoredBody,
   headersFromRow,
+  headerText,
   imagePrefs,
   MAX_ATTACHMENT_BYTES,
   MAX_ZIP_BYTES,
@@ -289,7 +290,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (!row) return fail(c, 404, 'Message not found');
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS));
       } catch {
         headers = '';
       }
@@ -310,7 +311,7 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS));
       } catch {
         headers = '';
       }

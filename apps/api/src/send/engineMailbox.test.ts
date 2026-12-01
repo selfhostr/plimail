@@ -21,4 +21,13 @@ describe('engineMailbox', () => {
     const raw = Buffer.from(`${headers}\r\n\r\nbody`, 'utf8');
     expect(headerMap(block)).toEqual(headerMap(raw));
   });
+
+  it('keeps a raw 8-bit header that is not UTF-8 byte for byte', async () => {
+    const engine = new FakeMailEngine();
+    const headers = Buffer.from('Message-ID: <b@x>\r\nSubject: caf\xe9 cr\xe8me', 'latin1');
+    const uid = engine.seed(A, 'INBOX', { messageId: 'b@x', headers });
+    const ref = { accountId: A, folder: 'INBOX', uid, messageId: 'b@x' };
+    const block = Buffer.from(await engineMailbox(engine).fetchHeaderBlock(ref));
+    expect(block).toEqual(Buffer.concat([headers, Buffer.from('\r\n\r\n')]));
+  });
 });

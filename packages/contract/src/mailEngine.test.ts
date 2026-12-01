@@ -29,7 +29,7 @@ describe('engine events', () => {
 
 describe('MailEngine', () => {
   it('declares headers, copy and folder management with the signatures of packages/imap', () => {
-    expectTypeOf<MailEngine['fetchHeaders']>().toEqualTypeOf<(ref: MessageRef) => Promise<string>>();
+    expectTypeOf<MailEngine['fetchHeaders']>().toEqualTypeOf<(ref: MessageRef) => Promise<Uint8Array>>();
     expectTypeOf<MailEngine['copy']>().toEqualTypeOf<
       (refs: MessageRef[], target: string) => Promise<Array<{ from: MessageRef; newUid: number | null }>>
     >();

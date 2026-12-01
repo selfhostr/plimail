@@ -26,7 +26,8 @@ export type FakeMessage = {
   body: StoredBody;
   /** Decoded bytes of each MIME part, by part id. */
   parts: Map<string, FetchedPart>;
-  headers: string;
+  /** The raw header block, as `fetchHeaders` returns it. */
+  headers: Uint8Array;
   inReplyTo: string | null;
   references: string[];
 };
@@ -71,7 +72,8 @@ export class FakeMailEngine implements MailEngine {
       body?: Partial<StoredBody>;
       raw?: Uint8Array;
       parts?: Record<string, { content: Uint8Array; contentType: string; filename?: string | null }>;
-      headers?: string;
+      /** A string is stored as its UTF-8 bytes. */
+      headers?: string | Uint8Array;
       inReplyTo?: string | null;
       references?: string[];
     },
@@ -90,7 +92,10 @@ export class FakeMailEngine implements MailEngine {
           { partId, contentType: p.contentType, filename: p.filename ?? null, data: p.content },
         ]),
       ),
-      headers: msg.headers ?? (msg.messageId ? `Message-ID: ${bracketed(msg.messageId)}` : ''),
+      headers:
+        typeof msg.headers === 'object'
+          ? msg.headers
+          : Buffer.from(msg.headers ?? (msg.messageId ? `Message-ID: ${bracketed(msg.messageId)}` : '')),
       inReplyTo: msg.inReplyTo ?? null,
       references: msg.references ?? [],
     });
@@ -328,7 +333,7 @@ export class FakeMailEngine implements MailEngine {
 
   // ── Headers, copy and folder management ──
 
-  async fetchHeaders(ref: MessageRef): Promise<string> {
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     this.record('fetchHeaders', [ref]);
     return this.message(ref).headers;
   }

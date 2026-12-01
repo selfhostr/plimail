@@ -1,0 +1,118 @@
+import { readFileSync } from 'node:fs';
+import { globalAgent, createServer as httpsServer, type Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { getRequestListener } from '@hono/node-server';
+import { newMailPayload, webPushSender } from '@plimail/push';
+import type { Hono } from 'hono';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createRelay } from '../src/app.ts';
+import { ApnsProvider } from '../src/providers/apns.ts';
+import { FcmProvider, fcmConfigFromServiceAccount } from '../src/providers/fcm.ts';
+import { RegistrationStore } from '../src/store.ts';
+import { decryptAes128gcm, deviceKeys, fakeApns, fakeFcm, vapidKeys } from './helpers.ts';
+
+// packages/push → (HTTPS, Web Push) → relay → (FCM HTTP v1 | APNs HTTP/2) → fake device, which decrypts.
+// web-push only speaks HTTPS, so the relay listens with a self-signed localhost certificate trusted here.
+const cert = readFileSync(new URL('./fixtures/localhost.crt', import.meta.url));
+const key = readFileSync(new URL('./fixtures/localhost.key', import.meta.url));
+
+let server: Server;
+let origin: string;
+let fcm: Awaited<ReturnType<typeof fakeFcm>>;
+let apnsFake: Awaited<ReturnType<typeof fakeApns>>;
+let apns: ApnsProvider;
+let store: RegistrationStore;
+let previousCa: unknown;
+let app: Hono;
+const vapid = vapidKeys();
+const sender = webPushSender({
+  publicKey: vapid.publicKey,
+  privateKey: vapid.privateKey,
+  subject: 'mailto:admin@example.org',
+});
+
+beforeAll(async () => {
+  fcm = await fakeFcm();
+  apnsFake = await fakeApns();
+  apns = new ApnsProvider(apnsFake.config);
+  store = new RegistrationStore(':memory:');
+  server = httpsServer({ key, cert }, (req, res) => getRequestListener((r) => app.fetch(r))(req, res));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  origin = `https://localhost:${(server.address() as AddressInfo).port}`;
+  app = createRelay({
+    store,
+    publicUrl: origin,
+    providers: { fcm: new FcmProvider(fcmConfigFromServiceAccount(fcm.serviceAccount, fcm.url)), apns },
+  });
+  previousCa = globalAgent.options.ca;
+  globalAgent.options.ca = cert;
+});
+
+afterAll(async () => {
+  globalAgent.options.ca = previousCa as typeof globalAgent.options.ca;
+  apns.close();
+  await new Promise<void>((r) => server.close(() => r()));
+  await Promise.all([fcm.close(), apnsFake.close()]);
+  store.close();
+});
+
+async function registerDevice(body: Record<string, unknown>) {
+  // In process: the app does what the phone would, and Node's fetch would not trust the test certificate.
+  const res = await app.request('/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ applicationServerKey: vapid.publicKey, ...body }),
+  });
+  return (await res.json()) as { endpoint: string };
+}
+
+describe('end to end', () => {
+  const payload = newMailPayload(
+    [{ id: 'm1', fromName: 'Alice', fromEmail: 'alice@example.org', subject: 'Lunch?' }],
+    1,
+  );
+
+  it('FCM: the device receives the exact ciphertext and decrypts the new-mail payload', async () => {
+    const device = deviceKeys();
+    const { endpoint } = await registerDevice({ platform: 'fcm', deviceToken: 'fcm-device-token-e2e-0001' });
+    await sender({ endpoint, p256dh: device.p256dh, auth: device.auth }, JSON.stringify(payload));
+
+    const sent = fcm.state.sends.at(-1)?.body.message as { token: string; data: { p: string } };
+    expect(sent.token).toBe('fcm-device-token-e2e-0001');
+    const clear = decryptAes128gcm(Buffer.from(sent.data.p, 'base64url'), device);
+    expect(JSON.parse(clear.toString('utf8'))).toEqual(payload);
+  });
+
+  it('APNs: the Notification Service Extension gets the ciphertext and decrypts it', async () => {
+    const device = deviceKeys();
+    const token = 'cd'.repeat(32);
+    const { endpoint } = await registerDevice({ platform: 'apns', deviceToken: token, sandbox: true });
+    await sender({ endpoint, p256dh: device.p256dh, auth: device.auth }, JSON.stringify(payload));
+
+    const call = apnsFake.state.calls.at(-1);
+    expect(call?.server).toBe('sandbox');
+    expect(call?.headers[':path']).toBe(`/3/device/${token}`);
+    const clear = decryptAes128gcm(Buffer.from(String(call?.body.p), 'base64url'), device);
+    expect(JSON.parse(clear.toString('utf8'))).toEqual(payload);
+  });
+
+  it('an uninstalled app makes the sender see 410, so packages/push drops the subscription', async () => {
+    const device = deviceKeys();
+    const { endpoint } = await registerDevice({ platform: 'fcm', deviceToken: 'fcm-device-token-e2e-gone' });
+    fcm.state.reply = { status: 404, body: '{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}' };
+    try {
+      await expect(
+        sender({ endpoint, p256dh: device.p256dh, auth: device.auth }, '{}'),
+      ).rejects.toMatchObject({
+        statusCode: 410,
+      });
+      await expect(
+        sender({ endpoint, p256dh: device.p256dh, auth: device.auth }, '{}'),
+      ).rejects.toMatchObject({
+        statusCode: 404,
+      });
+    } finally {
+      fcm.state.reply = { status: 200, body: '{}' };
+    }
+  });
+});

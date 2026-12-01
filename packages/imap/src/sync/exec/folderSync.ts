@@ -1,0 +1,539 @@
+// Runs one folder sync against a real server and the database: SELECT, the queries the planner
+// asks for, the plan applied batch by batch, and the checkpoint last (SPEC sections 5 and 6).
+//
+// The checkpoint is what lets the next sync skip work, so it is written only once every part of
+// the plan is in the database. Anything short of that (a UID the server refused, a batch that
+// kept failing, an abort, the epoch changing underneath) leaves the rows written so far, which
+// the next sync picks up, and no checkpoint.
+
+import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
+import { type NewMessagePayload, ws } from '../../events/index.ts';
+import {
+  type CachedFolder,
+  DEFAULT_SYNC_OPTIONS,
+  type PlanResult,
+  planFolderSync,
+  planSyncQueries,
+  type ServerCapabilities,
+  type ServerFolder,
+  type ServerMessage,
+  type SyncAnswers,
+  type SyncOptions,
+  type SyncPlan,
+  type SyncQueries,
+} from '../plan.ts';
+import { formatUidSet, type Uid } from '../uidSet.ts';
+import { FetchLadder, imapErrorText } from './fetchLadder.ts';
+import { loadFolderRoles } from './folderList.ts';
+import { flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
+import {
+  dbNow,
+  loadFolder,
+  prepareFolder,
+  recordCheckpoint,
+  recordUnfetchable,
+  repairReadState,
+  upsertMessages,
+  writtenOffUids,
+} from './store.ts';
+import { type FolderSyncOptions, type FolderSyncResult, GENERIC_BACKFILL, type SyncDeps } from './types.ts';
+
+const HEADER_QUERY: FetchQueryObject = {
+  uid: true,
+  flags: true,
+  envelope: true,
+  bodyStructure: true,
+  internalDate: true,
+  size: true,
+  headers: true,
+};
+/** Rule 52: what is asked again for a UID the full query left out. */
+const ENVELOPE_QUERY: FetchQueryObject = { uid: true, flags: true, envelope: true, internalDate: true };
+
+/** A full UID set read while the mailbox moved is retried this many times before giving up. */
+const MEMBERSHIP_ATTEMPTS = 2;
+/** `backfill_progress` every this many batches (rule 52). */
+const PROGRESS_EVERY = 10;
+
+class Incomplete extends Error {}
+
+const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Select `path` for the duration of `fn`, under imapflow's mailbox lock. */
+async function inFolder<T>(client: ImapFlow, path: string, fn: () => Promise<T>): Promise<T> {
+  const wasSelected = client.mailbox !== false && client.mailbox.path === path;
+  const lock = await client.getMailboxLock(path);
+  try {
+    // An already-selected mailbox is not re-read by SELECT: NOOP brings its view up to date.
+    if (wasSelected) await client.noop();
+    return await fn();
+  } finally {
+    lock.release();
+  }
+}
+
+/** The SELECT answer. One that does not describe a mailbox is refused rather than read as empty. */
+export function serverFolder(client: ImapFlow, path: string): ServerFolder {
+  const mb = client.mailbox;
+  if (mb === false || mb.path !== path) throw new Error(`${path} is not the selected mailbox`);
+  const uidValidity = Number(mb.uidValidity);
+  if (!Number.isSafeInteger(uidValidity) || uidValidity < 1) throw new Error(`${path}: invalid UIDVALIDITY`);
+  if (!Number.isSafeInteger(mb.uidNext) || mb.uidNext < 1) throw new Error(`${path}: invalid UIDNEXT`);
+  if (!Number.isSafeInteger(mb.exists) || mb.exists < 0) throw new Error(`${path}: invalid EXISTS`);
+  return {
+    uidValidity,
+    uidNext: mb.uidNext,
+    exists: mb.exists,
+    highestModSeq: mb.noModseq || mb.highestModseq === undefined ? null : BigInt(mb.highestModseq),
+  };
+}
+
+export function serverCapabilities(client: ImapFlow, trustChangedSince: boolean): ServerCapabilities {
+  // Without a usable modseq the planner falls back to a flag window plus the UNSEEN repair. QRESYNC
+  // is not claimed: imapflow does not hand out VANISHED for a FETCH, and the planner does not need it.
+  return { condstore: trustChangedSince && client.enabled.has('CONDSTORE'), qresync: false };
+}
+
+async function searchUids(
+  client: ImapFlow,
+  query: Parameters<ImapFlow['search']>[0],
+  what: string,
+): Promise<Uid[]> {
+  const found = await client.search(query, { uid: true, strict: true });
+  // A NO or BAD answer resolves false. "Nothing" and "could not ask" must never be confused.
+  if (!Array.isArray(found)) throw new Error(`UID SEARCH ${what} was refused`);
+  return found;
+}
+
+function toServerMessages(list: readonly FetchMessageObject[]): ServerMessage[] {
+  return list.map((m) => ({ uid: m.uid, flags: flagsOf(m), modseq: m.modseq ?? null }));
+}
+
+async function answerQueries(client: ImapFlow, queries: SyncQueries): Promise<SyncAnswers> {
+  const answers: SyncAnswers = {};
+  if (queries.changedSince !== null) {
+    const changed = await client.fetchAll(
+      '1:*',
+      { uid: true, flags: true },
+      { uid: true, changedSince: queries.changedSince },
+    );
+    answers.changed = toServerMessages(changed);
+  }
+  if (queries.searchNew) {
+    const [lo, hi] = queries.searchNew;
+    answers.newUids = await searchUids(client, { uid: `${lo}:${hi}` }, 'new');
+  }
+  if (queries.flagScan !== null) {
+    answers.flags = toServerMessages(
+      await client.fetchAll(queries.flagScan, { uid: true, flags: true }, { uid: true }),
+    );
+  }
+  if (queries.searchAll) answers.allUids = await searchUids(client, { all: true }, 'ALL');
+  return answers;
+}
+
+type Planned = {
+  plan: SyncPlan;
+  queries: SyncQueries;
+  server: ServerFolder;
+  cached: CachedFolder;
+  cachedUnreadBefore: number;
+};
+
+async function makePlan(
+  deps: SyncDeps,
+  client: ImapFlow,
+  accountId: string,
+  path: string,
+  caps: ServerCapabilities,
+  options: SyncOptions,
+): Promise<Planned | { retry: string }> {
+  let last: PlanResult | null = null;
+  for (let attempt = 0; attempt < MEMBERSHIP_ATTEMPTS; attempt++) {
+    if (attempt > 0) await client.noop();
+    const server = serverFolder(client, path);
+    const loaded = await loadFolder(deps.db, accountId, path);
+    // The database clock: rows carry `synced_at` from it, and the planner compares the two.
+    const now = await dbNow(deps.db);
+    const queries = planSyncQueries(loaded.cached, server, caps, now, options);
+    let answers = await answerQueries(client, queries);
+    let result = planFolderSync({ cached: loaded.cached, server, queries, answers, now, options });
+    if (result.kind === 'need-membership') {
+      deps.log.info({ accountId, folder: path, reason: result.reason }, 'sync: reading the full UID set');
+      answers = { ...answers, allUids: await searchUids(client, { all: true }, 'ALL') };
+      result = planFolderSync({ cached: loaded.cached, server, queries, answers, now, options });
+    }
+    if (result.kind === 'plan') {
+      return {
+        plan: result,
+        queries,
+        server,
+        cached: loaded.cached,
+        cachedUnreadBefore: loaded.cachedUnread,
+      };
+    }
+    last = result;
+    deps.log.warn({ accountId, folder: path, result }, 'sync: server answers disagree with each other');
+  }
+  return { retry: last?.kind === 'retry' ? last.reason : 'membership could not be settled' };
+}
+
+type FetchState = {
+  queue: Uid[];
+  ladder: FetchLadder;
+  batchesDone: number;
+  totalBatches: number;
+  /** For `backfill_progress`: rows cached before this sync, and the server's count. */
+  progressBase: number;
+  progressTotal: number;
+  inserted: Array<{ id: string; row: MessageRow }>;
+  omitted: number;
+  /** Set when a UID was skipped: the plan is then not fully applied. */
+  skipped: number;
+};
+
+async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boolean) {
+  const wanted = new Set(uids);
+  const rows = new Map<Uid, MessageRow>();
+  const full = await client.fetchAll(formatUidSet(uids), HEADER_QUERY, { uid: true });
+  for (const m of full) {
+    if (wanted.has(m.uid))
+      rows.set(m.uid, m.headers ? rowFromHeaders(m, labelStore) : rowFromEnvelope(m, labelStore));
+  }
+  const left = uids.filter((u) => !rows.has(u));
+  if (left.length > 0) {
+    const thin = await client.fetchAll(formatUidSet(left), ENVELOPE_QUERY, { uid: true });
+    for (const m of thin)
+      if (wanted.has(m.uid) && !rows.has(m.uid)) rows.set(m.uid, rowFromEnvelope(m, labelStore));
+  }
+  return { rows: [...rows.values()], missing: uids.filter((u) => !rows.has(u)) };
+}
+
+/** Runs up to `batchesPerConn` header batches on one lent client. */
+async function fetchRound(
+  deps: SyncDeps,
+  client: ImapFlow,
+  accountId: string,
+  path: string,
+  uidValidity: number,
+  state: FetchState,
+  options: Required<Pick<FolderSyncOptions, 'backfill' | 'labelStore'>> & Pick<FolderSyncOptions, 'signal'>,
+): Promise<void> {
+  const sleep = deps.sleep ?? defaultSleep;
+  const tuning = options.backfill;
+  // Each lent client re-checks the epoch: rows of another UIDVALIDITY must never be written.
+  if (serverFolder(client, path).uidValidity !== uidValidity)
+    throw new Incomplete('UIDVALIDITY changed during sync');
+  for (let n = 0; n < tuning.batchesPerConn && state.queue.length > 0; n++) {
+    if (state.batchesDone > 0) await sleep(tuning.batchDelayMs);
+    if (options.signal?.aborted) throw new Incomplete('aborted');
+    const batch = state.queue.slice(0, state.ladder.batchSize);
+    try {
+      const { rows, missing } = await fetchRows(client, batch, options.labelStore);
+      const written = await upsertMessages(deps.db, accountId, path, rows);
+      const byUid = new Map(rows.map((r) => [r.uid, r]));
+      for (const w of written) {
+        const row = byUid.get(w.uid);
+        if (w.isNew && row) state.inserted.push({ id: w.id, row });
+      }
+      // Usually expunged since the plan; a message the server cannot serve also lands here and
+      // gets a strike, so it stops being asked for after three (rule 54).
+      if (missing.length > 0) {
+        state.omitted += missing.length;
+        await recordUnfetchable(deps.db, accountId, path, missing, uidValidity);
+      }
+      state.ladder.succeeded();
+      state.queue.splice(0, batch.length);
+      state.batchesDone++;
+      if (state.totalBatches > 1 && state.batchesDone % PROGRESS_EVERY === 0) {
+        const synced = state.progressBase + state.inserted.length;
+        deps.emit(accountId, ws.backfillProgress(accountId, synced, state.progressTotal));
+      }
+    } catch (err) {
+      if (!client.usable) throw err;
+      const verdict = state.ladder.failed(err, batch[0] as Uid);
+      deps.log.warn(
+        { accountId, folder: path, err: imapErrorText(err), verdict },
+        'sync: header batch failed',
+      );
+      if (verdict.kind === 'abort') {
+        if (verdict.uid !== undefined)
+          await recordUnfetchable(deps.db, accountId, path, [verdict.uid], uidValidity);
+        throw new Incomplete(verdict.reason);
+      }
+      if (verdict.kind === 'skip') {
+        await recordUnfetchable(deps.db, accountId, path, [verdict.uid], uidValidity);
+        state.queue.shift();
+        state.skipped++;
+      }
+      await sleep(verdict.delayMs);
+    }
+  }
+}
+
+function summary(accountId: string, path: string, id: string, row: MessageRow): NewMessagePayload {
+  return {
+    id,
+    accountId,
+    folder: path,
+    uid: row.uid,
+    messageId: row.messageId,
+    subject: row.subject,
+    fromName: row.fromName,
+    fromEmail: row.fromEmail,
+    date: row.date.toISOString(),
+    isRead: row.isRead,
+    isStarred: row.isStarred,
+  };
+}
+
+/** Same folder, one sync at a time: the planner assumes it (see `resetReason` in plan.ts). */
+const running = new Map<string, Promise<unknown>>();
+
+function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = running.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  running.set(key, next);
+  const clear = () => {
+    if (running.get(key) === next) running.delete(key);
+  };
+  next.then(clear, clear);
+  return next;
+}
+
+/**
+ * Syncs one folder: new mail, flags, expunges, membership. A first sync of a large folder fetches
+ * every header here, in profile-sized batches, newest first; each batch is its own transaction so
+ * an interrupted run resumes where it stopped.
+ */
+export function syncFolder(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  options: FolderSyncOptions = {},
+): Promise<FolderSyncResult> {
+  return serialized(`${accountId}\u0000${path}`, () => runFolderSync(deps, accountId, path, options));
+}
+
+async function runFolderSync(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  options: FolderSyncOptions,
+): Promise<FolderSyncResult> {
+  const backfill = options.backfill ?? GENERIC_BACKFILL;
+  const labelStore = options.labelStore ?? false;
+  const planOptions: SyncOptions = { ...DEFAULT_SYNC_OPTIONS, batchSize: backfill.batchSize };
+  const log = deps.log;
+
+  let planned: Planned | null = null;
+  let retryReason: string | null = null;
+  let deleted = 0;
+  let flagsChanged = 0;
+  let state: FetchState | null = null;
+  let incompleteReason: string | null = null;
+
+  try {
+    await deps.withClient(accountId, (client) =>
+      inFolder(client, path, async () => {
+        const caps = serverCapabilities(client, options.trustChangedSince ?? true);
+        const made = await makePlan(deps, client, accountId, path, caps, planOptions);
+        if ('retry' in made) {
+          retryReason = made.retry;
+          return;
+        }
+        planned = made;
+        const { plan, server } = made;
+        if (plan.resetCache) {
+          log.warn(
+            { accountId, folder: path, reason: plan.resetReason, dropped: made.cached.messages.size },
+            'sync: cached rows of this folder are void, resyncing it from scratch',
+          );
+        }
+        const applied = await prepareFolder(deps.db, {
+          accountId,
+          path,
+          delimiter: client.mailbox === false ? null : client.mailbox.delimiter || null,
+          uidValidity: server.uidValidity,
+          reset: plan.resetCache,
+          deleteUids: plan.deleteUids,
+          flagUpdates: plan.flagUpdates,
+        });
+        deleted = applied.deleted;
+        flagsChanged = applied.flagsChanged;
+
+        const writtenOff = new Set(await writtenOffUids(deps.db, accountId, path, server.uidValidity));
+        const queue = plan.fetchBatches.flatMap((b) => b.uids).filter((u) => !writtenOff.has(u));
+        state = {
+          queue,
+          ladder: new FetchLadder(backfill.batchSize, backfill.errorDelayMs),
+          batchesDone: 0,
+          totalBatches: Math.ceil(queue.length / backfill.batchSize),
+          progressBase: plan.resetCache ? 0 : made.cached.messages.size - plan.deleteUids.length,
+          progressTotal: server.exists,
+          inserted: [],
+          omitted: 0,
+          skipped: 0,
+        };
+        if (state.totalBatches > 1) {
+          deps.emit(accountId, ws.backfillProgress(accountId, state.progressBase, state.progressTotal));
+        }
+        await fetchRound(deps, client, accountId, path, server.uidValidity, state, {
+          backfill,
+          labelStore,
+          signal: options.signal,
+        });
+      }),
+    );
+
+    const p = planned as Planned | null;
+    const st = state as FetchState | null;
+    if (p && st) {
+      while (st.queue.length > 0) {
+        await deps.withClient(accountId, (client) =>
+          inFolder(client, path, () =>
+            fetchRound(deps, client, accountId, path, p.server.uidValidity, st, {
+              backfill,
+              labelStore,
+              signal: options.signal,
+            }),
+          ),
+        );
+      }
+      if (st.skipped > 0) throw new Incomplete(`${st.skipped} UID(s) could not be fetched`);
+      if (!p.queries.condstore && !p.plan.resetCache && p.cached.messages.size > 0) {
+        flagsChanged += await repairReadStateIfNeeded(deps, accountId, path, p, options.serverUnseen);
+      }
+    }
+  } catch (err) {
+    if (!(err instanceof Incomplete)) throw err;
+    incompleteReason = err.message;
+  }
+
+  const p = planned as Planned | null;
+  const st = state as FetchState | null;
+  if (!p || !st) {
+    log.warn({ accountId, folder: path, reason: retryReason }, 'sync: no plan, will retry');
+    return {
+      folder: path,
+      complete: false,
+      incompleteReason: retryReason,
+      mode: 'incremental',
+      resetReason: null,
+      inserted: 0,
+      deleted: 0,
+      flagsChanged: 0,
+      omitted: 0,
+      membershipVerified: false,
+      uidValidity: 0,
+      uidNext: 0,
+      highestModSeq: null,
+    };
+  }
+
+  if (incompleteReason === null) {
+    const ok = await recordCheckpoint(deps.db, accountId, path, p.plan.next, p.server.highestModSeq);
+    if (!ok) incompleteReason = 'folder epoch changed before the checkpoint';
+  }
+  if (incompleteReason !== null) {
+    log.warn(
+      { accountId, folder: path, reason: incompleteReason },
+      'sync: incomplete, no checkpoint recorded',
+    );
+  }
+
+  await announce(deps, accountId, path, p, st, deleted, flagsChanged);
+
+  return {
+    folder: path,
+    complete: incompleteReason === null,
+    incompleteReason,
+    mode: p.plan.mode,
+    resetReason: p.plan.resetReason,
+    inserted: st.inserted.length,
+    deleted,
+    flagsChanged,
+    omitted: st.omitted,
+    membershipVerified: p.plan.membershipVerified,
+    uidValidity: p.server.uidValidity,
+    uidNext: p.server.uidNext,
+    highestModSeq: p.server.highestModSeq,
+  };
+}
+
+/**
+ * Without CONDSTORE only the newest flags are re-read each sync, so a message read elsewhere long
+ * ago stays unread here. UID SEARCH UNSEEN answers that in one command; it is asked only when the
+ * server's unread count (when the caller knows it) disagrees with the cached one.
+ */
+async function repairReadStateIfNeeded(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  p: Planned,
+  serverUnseen: number | undefined,
+): Promise<number> {
+  if (serverUnseen !== undefined) {
+    const row = await deps.db
+      .selectFrom('messages')
+      .select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('account_id', '=', accountId)
+      .where('folder', '=', path)
+      .where('is_read', '=', false)
+      .executeTakeFirst();
+    if (Number(row?.n ?? 0) === serverUnseen) return 0;
+  }
+  return deps.withClient(accountId, (client) =>
+    inFolder(client, path, async () => {
+      if (serverFolder(client, path).uidValidity !== p.server.uidValidity) {
+        throw new Incomplete('UIDVALIDITY changed during sync');
+      }
+      const unseen = await searchUids(client, { seen: false }, 'UNSEEN');
+      const fixed = await repairReadState(deps.db, accountId, path, unseen, p.server.uidNext);
+      if (fixed > 0)
+        deps.log.info({ accountId, folder: path, fixed }, 'sync: read state repaired from UNSEEN');
+      return fixed;
+    }),
+  );
+}
+
+async function announce(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  p: Planned,
+  st: FetchState,
+  deleted: number,
+  flagsChanged: number,
+): Promise<void> {
+  const emit = (e: Parameters<SyncDeps['emit']>[1]) => deps.emit(accountId, e);
+  const inserted = st.inserted.length;
+  if (st.totalBatches > 1) emit(ws.backfillComplete(accountId));
+
+  // A first sync fills the cache: none of it is news to the user.
+  const fresh =
+    p.plan.mode === 'incremental'
+      ? st.inserted.filter((m) => !m.row.isRead).sort((a, b) => a.row.uid - b.row.uid)
+      : [];
+  if (fresh.length > 0) {
+    const messages = fresh.map((m) => summary(accountId, path, m.id, m.row));
+    const alerts = path === 'INBOX' ? messages : [];
+    emit(
+      ws.newMessages({
+        accountId,
+        folder: path,
+        messages,
+        count: messages.length,
+        alertMessages: alerts,
+        alertCount: alerts.length,
+      }),
+    );
+  } else if (inserted > 0 || deleted > 0) {
+    emit(ws.syncComplete(accountId));
+  }
+  if (flagsChanged > 0) emit(ws.flagsSynced(accountId));
+  if (inserted > 0 && path !== 'INBOX') {
+    const roles = await loadFolderRoles(deps.db, accountId);
+    if (roles.drafts === path) emit(ws.draftsChanged(accountId));
+  }
+}

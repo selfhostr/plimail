@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <shift-jis-text-body@corpus.example.test>
+Subject: =?iso-2022-jp?B?GyRCRnxLXDhsS1xKOBsoQg==?=
+Content-Type: text/plain; charset=Shift_JIS
+Content-Transfer-Encoding: base64
+
+gqiQophigsmCyILBgsSCqILogtyCt4FCDQo=

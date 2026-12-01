@@ -5,6 +5,8 @@ export interface Leaf {
   partId: string;
   contentType: string;
   contentId: string | null;
+  /** Content-Disposition value, lowercase, null when absent. */
+  disposition: string | null;
 }
 
 const dec = new TextDecoder('latin1');
@@ -25,26 +27,58 @@ function bodyOf(raw: Uint8Array): Uint8Array {
   return raw.subarray(Math.min(i, raw.length));
 }
 
+// A delimiter is a whole line: "--" boundary, then "--" for the closing one, then only whitespace
+// (RFC 2046 5.1.1). A line that merely starts with it, such as a nested part's "--b-inner" under
+// "--b", is content.
+function delimiterAt(
+  text: string,
+  lineStart: number,
+  lineEnd: number,
+  delim: string,
+): 'open' | 'close' | null {
+  if (!text.startsWith(delim, lineStart)) return null;
+  let i = lineStart + delim.length;
+  const close = text.startsWith('--', i);
+  if (close) i += 2;
+  for (; i < lineEnd; i++) {
+    const c = text.charCodeAt(i);
+    if (c !== 0x20 && c !== 0x09 && c !== 0x0d) return null;
+  }
+  return close ? 'close' : 'open';
+}
+
 function splitMultipart(body: Uint8Array, boundary: string): Uint8Array[] {
   const text = dec.decode(body); // latin1 keeps byte offsets
   const delim = `--${boundary}`;
   const parts: Uint8Array[] = [];
-  let pos = text.indexOf(delim);
-  while (pos !== -1) {
-    const after = pos + delim.length;
-    if (text.startsWith('--', after)) break;
-    const lineEnd = text.indexOf('\n', after);
-    if (lineEnd === -1) break;
-    const next = text.indexOf(`\n${delim}`, lineEnd);
-    const end = next === -1 ? text.length : next;
-    const stop = end > lineEnd + 1 && text[end - 1] === '\r' ? end - 1 : end;
-    parts.push(body.subarray(lineEnd + 1, Math.max(lineEnd + 1, stop)));
-    pos = next === -1 ? -1 : next + 1;
+  let start = -1;
+  let lineStart = 0;
+  while (lineStart <= text.length) {
+    const nl = text.indexOf('\n', lineStart);
+    const lineEnd = nl === -1 ? text.length : nl;
+    const kind = delimiterAt(text, lineStart, lineEnd, delim);
+    if (kind) {
+      if (start !== -1) {
+        // the line break before a delimiter belongs to the delimiter
+        let end = Math.max(start, lineStart - 1);
+        if (end > start && text[end - 1] === '\r') end--;
+        parts.push(body.subarray(start, end));
+      }
+      if (kind === 'close') return parts;
+      start = nl === -1 ? text.length : nl + 1;
+    }
+    if (nl === -1) break;
+    lineStart = nl + 1;
   }
+  // never closed: the last part runs to the end
+  if (start !== -1) parts.push(body.subarray(start));
   return parts;
 }
 
-/** Leaf parts in document order with IMAP part numbers. message/rfc822 is a leaf. */
+/**
+ * Leaf parts in document order with IMAP part numbers. A message/rfc822 part is a leaf, followed by the
+ * leaves of the message it carries (numbered under it, as IMAP does) unless that message is encoded.
+ */
 export function walkLeaves(raw: Uint8Array): Leaf[] {
   const out: Leaf[] = [];
   const visit = (part: Uint8Array, id: string, depth: number) => {
@@ -59,7 +93,16 @@ export function walkLeaves(raw: Uint8Array): Leaf[] {
       return;
     }
     const cid = h.get('content-id')?.trim().replace(/^<|>$/g, '') || null;
-    out.push({ partId: id || '1', contentType: type, contentId: cid });
+    const disposition = h.get('content-disposition')?.split(';')[0]?.trim().toLowerCase() || null;
+    const partId = id || '1';
+    out.push({ partId, contentType: type, contentId: cid, disposition });
+    const cte = h.get('content-transfer-encoding')?.trim().toLowerCase();
+    if (type === 'message/rfc822' && cte !== 'base64' && cte !== 'quoted-printable' && depth < 50) {
+      const inner = bodyOf(part);
+      const innerCt = (readHeaders(inner).get('content-type') ?? '').trim().toLowerCase();
+      // A multipart message's parts are N.1, N.2, ...; a single-part message's body is N.1.
+      visit(inner, innerCt.startsWith('multipart/') ? partId : `${partId}.1`, depth + 1);
+    }
   };
   visit(raw, '', 0);
   return out;

@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-attribute-breakouts@corpus.example.test>
+Subject: Attribute and comment breakouts
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p title="</p><script>alert(1)</script>">t</p><!-- --><script>alert(2)</script> --><img src="x" alt="`onerror=alert(3)`"><p><![CDATA[<script>alert(4)</script>]]></p><a href="https://ok.example.test/" target="_top" rel="opener">link</a><isindex action="javascript:alert(5)"><xmp><script>alert(6)</script></xmp><plaintext><script>alert(7)</script>

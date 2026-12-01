@@ -1,0 +1,77 @@
+name: Contract
+# Every route of @plimail/contract against the NEW backend (apps/api), on every PR. Own workflow so that it runs
+# in parallel with `lab` (it needs neither Dovecot nor Docker Compose: PostgreSQL and Radicale are service
+# containers) and so that the lab workflow stays as it is.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: plimail
+          POSTGRES_PASSWORD: plimail
+          POSTGRES_DB: plimail_contract
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U plimail" --health-interval 2s --health-timeout 3s --health-retries 30
+      # A throwaway CalDAV server for the calendar routes (GPL: a test image only, never a dependency).
+      radicale:
+        image: tomsquest/docker-radicale:latest
+        ports:
+          - 15232:5232
+    env:
+      DATABASE_URL: postgres://plimail:plimail@localhost:5433/plimail_contract
+      PORT: "13100"
+      # Domains that need no real mail engine. To widen the run once the real engine is on main, add the mail
+      # domains here (mail-read, mail-actions, mail-send), drop CONTRACT_SKIP, and start Dovecot (pnpm lab:up)
+      # with CONTRACT_SEED=1.
+      CONTRACT_DOMAINS: auth,admin,accounts,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar
+      # Cases that need messages the fake engine cannot hold (seeded mail, an invitation mail).
+      CONTRACT_SKIP: "calendar.replyInvitation [mail invitation],rules.setSenderCategory,rules.delete [sender rule]"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # A fresh database at the production schema; the API then seeds `system_settings` itself (migrations).
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f packages/core/test/schema.sql
+      - name: Start apps/api
+        run: |
+          mkdir -p contract-logs
+          SESSION_SECRET="$(openssl rand -hex 32)" ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            APP_URL="http://localhost:$PORT" TRUST_PROXY_HOPS=0 \
+            nohup pnpm --filter @plimail/api start > contract-logs/api.log 2>&1 &
+          for _ in $(seq 60); do
+            curl -fsS "http://localhost:$PORT/api/health" >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "apps/api did not come up" >&2
+          cat contract-logs/api.log >&2
+          exit 1
+      - name: Contract tests (CONTRACT_TARGET=new)
+        run: pnpm test:contract
+        env:
+          CONTRACT_TARGET: new
+          CONTRACT_BASE_URL: http://localhost:13100
+          CONTRACT_SEED: "0" # the fake engine never syncs the lab
+          CONTRACT_MAIL_HOST: 127.0.0.1
+          CONTRACT_CALDAV_URL: http://localhost:15232/
+          CONTRACT_CALDAV_HOST_URL: http://localhost:15232/
+          CONTRACT_REPORT: ${{ github.workspace }}/contract-logs/report.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-report
+          path: contract-logs
+          if-no-files-found: ignore

@@ -1,6 +1,6 @@
 // Mail routes: reading (contract mailReadRoutes, specs/api/mail-read.md) and actions (contract
-// mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy
-// (`mail.getImage`) is not served yet: it fetches third-party URLs and needs its own SSRF guard.
+// mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy and the
+// one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
 import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import type { z } from 'zod';
@@ -18,18 +18,22 @@ import {
 import {
   attachmentsOf,
   BODY_FETCH_TIMEOUT_MS,
+  BODY_REPAIR_TIMEOUT_MS,
   bccFromHeaders,
   bodyRow,
   buildZip,
   contentDisposition,
   FetchTimeoutError,
+  fetchBodyInto,
+  hasStoredBody,
   headersFromRow,
   imagePrefs,
-  loadBody,
   MAX_ATTACHMENT_BYTES,
   MAX_ZIP_BYTES,
   MAX_ZIP_FILES,
   messageIdFromHeaders,
+  needsRepair,
+  REPAIR_RETRY_MS,
   sameMessageId,
   serveBody,
   uniqueNames,
@@ -37,14 +41,18 @@ import {
 } from '../mail/body.ts';
 import { type MailContext, MailRuntime } from '../mail/context.ts';
 import { MailOps } from '../mail/engine.ts';
+import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../mail/folders.ts';
 import {
-  createFolder,
-  deleteFolder,
-  emptyFolder,
-  parseListUnsubscribe,
-  renameFolder,
-} from '../mail/folders.ts';
+  fetchImage,
+  IMAGE_FAILURE_CACHE_CONTROL,
+  ImageFailure,
+  imageHeaders,
+  imageKey,
+  imageRefsOf,
+  proxyWidth,
+} from '../mail/imageProxy.ts';
 import { listMessages, pageOf } from '../mail/lists.ts';
+import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import {
   getMessage,
   getReactions,
@@ -56,6 +64,7 @@ import {
 import { searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
 import { enabledAccounts, ownedAccount, ownedMessage } from '../mail/store.ts';
+import { unsubscribe } from '../mail/unsubscribe.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
 
 type ReadRoute = (typeof mailReadRoutes)[number];
@@ -106,7 +115,7 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
   });
 
 /** The mail routes on a runtime of their own; tests pass one to wait for the background work. */
-export function mailRoutes(runtime = new MailRuntime()): RouteModule {
+export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = systemOutbound()): RouteModule {
   return (api: Api) => {
     const ctx: MailContext = {
       db: api.deps.db,
@@ -114,6 +123,7 @@ export function mailRoutes(runtime = new MailRuntime()): RouteModule {
       log: api.deps.log,
       notify: (userId, event) => api.deps.hub.send(userId, event),
       runtime,
+      outbound,
     };
     registerReads(api, ctx);
     registerActions(api, ctx);
@@ -223,9 +233,39 @@ function registerReads(api: Api, ctx: MailContext) {
       const userId = c.get('userId');
       const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
+      const prefetch = query.prefetch === '1';
+      // A prefetch that will not fetch: 204, nothing fetched or stored, and why.
+      const decline = (why: 'later' | 'repair') =>
+        c.body(null, 204, { 'X-Prefetch': why }) as unknown as Response;
+      const serve = async (loaded: typeof row) =>
+        c.json(
+          serveBody(loaded, await imagePrefs(db, userId), {
+            remoteImages: query.remoteImages === '1',
+            original: query.original === '1',
+          }),
+        );
+
+      if (hasStoredBody(row)) {
+        if (!needsRepair(row)) return serve(row);
+        const failedAt = ctx.runtime.repairFailed.get(row.id);
+        if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return serve(row);
+        if (prefetch) return decline('repair');
+        // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
+        const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
+        repair.catch(() => {});
+        try {
+          return serve(await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS));
+        } catch (err) {
+          ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
+          ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
+          return serve(row);
+        }
+      }
+
+      if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return decline('later');
       let loaded: typeof row;
       try {
-        loaded = await loadBody(db, ctx.ops, row);
+        loaded = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
       } catch (err) {
         if (err instanceof FetchTimeoutError) {
           return fail(c, 504, 'Timed out fetching the message from the mail server', { timeout: true });
@@ -237,13 +277,7 @@ function registerReads(api: Api, ctx: MailContext) {
         if (code === 'busy') return fail(c, 503, (err as Error).message, { busy: true });
         return fail(c, 500, err instanceof Error ? err.message : 'Failed to fetch message body');
       }
-      const prefs = await imagePrefs(db, userId);
-      return c.json(
-        serveBody(loaded, prefs, {
-          remoteImages: query.remoteImages === '1',
-          original: query.original === '1',
-        }),
-      );
+      return serve(loaded);
     },
     { onInvalid: fixed('Invalid message id') },
   );
@@ -304,6 +338,63 @@ function registerReads(api: Api, ctx: MailContext) {
       }
     },
     { onInvalid: fixed('Invalid message ID') },
+  );
+
+  // Errors of the image proxy have no body (an <img> reads none); failures may be cached a while.
+  const noBody = (
+    c: Context<AppEnv>,
+    status: 400 | 404 | 413 | 415 | 502,
+    headers: Record<string, string> = {},
+  ) => c.body(null, status, headers) as unknown as Response;
+
+  api.route(
+    readRoute('mail.getImage'),
+    async (c, { params, query }) => {
+      const userId = c.get('userId');
+      const width = proxyWidth(query.w);
+      const images = ctx.runtime.images;
+      const refsKey = `${userId}:${params.id}`;
+      let url = images.cachedRefs(refsKey)?.get(query.u);
+      if (!url) {
+        const row = await db
+          .selectFrom('messages as m')
+          .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
+          .select('m.body_html')
+          .where('m.id', '=', params.id)
+          .where('a.user_id', '=', userId)
+          .executeTakeFirst();
+        if (!row?.body_html) return noBody(c, 404);
+        const refs = imageRefsOf(row.body_html);
+        images.keepRefs(refsKey, refs);
+        url = refs.get(query.u);
+      }
+      if (!url) return noBody(c, 404);
+
+      const key = imageKey(userId, url, width);
+      const etag = `"${key.slice(0, 40)}"`;
+      const headers = imageHeaders(etag);
+      if (c.req.header('if-none-match') === etag) return c.body(null, 304, headers) as unknown as Response;
+      const failed = images.failure(key);
+      if (failed) return noBody(c, failed, { 'Cache-Control': IMAGE_FAILURE_CACHE_CONTROL });
+      const target = url;
+      try {
+        const image = await images.load(key, () =>
+          images.limiter.run(userId, () => fetchImage(ctx.outbound, target)),
+        );
+        return new Response(image.bytes, {
+          status: 200,
+          headers: {
+            ...headers,
+            'Content-Type': image.type,
+            'Content-Length': String(image.bytes.byteLength),
+          },
+        });
+      } catch (err) {
+        const status = err instanceof ImageFailure ? err.status : 502;
+        return noBody(c, status, { 'Cache-Control': IMAGE_FAILURE_CACHE_CONTROL });
+      }
+    },
+    { onInvalid: (c) => noBody(c, 400) },
   );
 
   api.route(
@@ -710,18 +801,25 @@ function registerActions(api: Api, ctx: MailContext) {
       if (!row) return fail(c, 404, 'Message not found');
       const header = await db
         .selectFrom('messages')
-        .select('list_unsubscribe')
+        .select(['list_unsubscribe', 'list_unsubscribe_post'])
         .where('id', '=', row.id)
         .executeTakeFirst();
       if (!header?.list_unsubscribe) return fail(c, 400, 'No unsubscribe header');
-      // One-click (RFC 8058) needs an outbound POST with an SSRF guard: not done yet, so the link or
-      // mailto goes back to the frontend, which opens it.
-      const { url, mailto } = parseListUnsubscribe(header.list_unsubscribe);
+      const outcome = await unsubscribe(
+        ctx.outbound,
+        header.list_unsubscribe,
+        header.list_unsubscribe_post,
+        (what) => ctx.log.warn({ messageId: row.id }, what),
+      );
+      if (outcome.kind === 'error') return fail(c, 400, outcome.error);
+      // Set either way: the fallback hands the user the way to finish it.
       await db
         .updateTable('messages')
         .set({ unsubscribed_at: new Date() })
         .where('id', '=', row.id)
         .execute();
+      if (outcome.kind === 'one-click') return c.json({ ok: true as const, type: 'one-click' as const });
+      const { url, mailto } = outcome;
       return c.json({ ok: true as const, type: url ? ('url' as const) : ('mailto' as const), url, mailto });
     },
     { onInvalid: badId },

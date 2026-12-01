@@ -53,6 +53,7 @@ CREATE TABLE scheduled_message_attachments (
 beforeAll(async () => {
   await admin.query(`CREATE DATABASE ${DB_NAME}`);
   pool = new pg.Pool({ connectionString: lab.postgresUrl.replace(/\/plimail$/, `/${DB_NAME}`), max: 5 });
+  pool.on('error', () => {}); // DROP DATABASE ... WITH (FORCE) at the end cuts idle clients
   db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   await sql.raw(SCHEMA).execute(db);
   await sql`INSERT INTO users (id) VALUES (${userId})`.execute(db);

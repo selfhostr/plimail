@@ -2,6 +2,7 @@
 // mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy and the
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
 import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
+import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { AppEnv } from '../env.ts';
@@ -810,7 +811,8 @@ function registerActions(api: Api, ctx: MailContext) {
       const outcome = await unsubscribe(
         ctx.outbound,
         header.list_unsubscribe,
-        header.list_unsubscribe_post,
+        // SMTP_DISABLED: no POST to a third party, the fallback below hands the link to the user.
+        smtpDisabled() ? null : header.list_unsubscribe_post,
         (what) => ctx.log.warn({ messageId: row.id }, what),
       );
       if (outcome.kind === 'error') return fail(c, 400, outcome.error);

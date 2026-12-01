@@ -1,0 +1,689 @@
+// Accounts (specs/api/accounts.md): CRUD, autodiscovery, sidebar order, aliases, reconnect and reindex.
+// The password is encrypted here (`enc:v1:` of @plimail/core) and never leaves the API; the mail connection
+// itself belongs to the MailEngine, which this module starts, stops and asks about.
+import { accountsRoutes } from '@plimail/contract';
+import { encrypt } from '@plimail/core';
+import { sanitizeSignature } from '@plimail/mime';
+import type { Context } from 'hono';
+import type { z } from 'zod';
+import { discoverAccountSettings } from '../accounts/autodiscover.ts';
+import { classifyAccountError } from '../accounts/errorCodes.ts';
+import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
+import type { AccountPatch, AccountRow, AliasRow, NewAccount } from '../accounts/store.ts';
+import { createKeyedSerializer } from '../accounts/support.ts';
+import {
+  hasHeaderInjectionChars,
+  normalizeAccountIcon,
+  normalizeAddressList,
+  passwordMissingForNewHost,
+  ValidationError,
+} from '../accounts/validation.ts';
+import type { AppEnv } from '../env.ts';
+import type { InputPart, RouteModule } from '../route.ts';
+
+const [
+  list,
+  create,
+  reorder,
+  autodiscover,
+  update,
+  remove,
+  reconnect,
+  listAliases,
+  createAlias,
+  updateAlias,
+  deleteAlias,
+  reindex,
+] = accountsRoutes;
+
+const AUTODISCOVER_PER_MINUTE = 20;
+const SIGNATURE_MOVED = {
+  error: 'Signatures are now edited in Settings > Signatures. Reload the page to use it.',
+  code: 'signature_moved' as const,
+};
+const BAD_ADDRESS = 'A valid email address is required';
+
+const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
+const clean = (html: string | null | undefined): string | null =>
+  html ? sanitizeSignature(html) || null : null;
+const nameOf = (name: string, email: string): string => {
+  const n = name.trim();
+  return !n || n.toLowerCase() === email.toLowerCase() ? email : `${n} (${email})`;
+};
+
+/** What the API returns of an account: no password, no token; the signature sanitized on every read. */
+function publicAccount(a: AccountRow) {
+  return {
+    id: a.id,
+    name: a.name,
+    sender_name: a.sender_name,
+    email_address: a.email_address,
+    color: a.color,
+    icon: a.icon,
+    protocol: a.protocol,
+    imap_host: a.imap_host,
+    imap_port: a.imap_port,
+    imap_tls: a.imap_tls,
+    imap_skip_tls_verify: a.imap_skip_tls_verify,
+    smtp_host: a.smtp_host,
+    smtp_port: a.smtp_port,
+    smtp_tls: a.smtp_tls,
+    auth_user: a.auth_user,
+    smtp_auth_user: a.smtp_auth_user,
+    oauth_provider: (a.oauth_provider as 'microsoft' | 'google' | null) ?? null,
+    oauth_public_client: a.oauth_public_client,
+    enabled: a.enabled,
+    include_in_unified_inbox: a.include_in_unified_inbox,
+    notifications_muted: a.notifications_muted,
+    last_sync: iso(a.last_sync),
+    sync_error: a.sync_error,
+    sync_error_code: a.sync_error_code,
+    sort_order: a.sort_order,
+    folder_mappings: a.folder_mappings ?? {},
+    signature: clean(a.signature),
+    signature_id: a.signature_id,
+    signature_enabled: a.signature_enabled,
+    created_at: iso(a.created_at),
+    categorization_enabled: a.categorization_enabled,
+    auto_cc_addresses: a.auto_cc_addresses,
+    auto_bcc_addresses: a.auto_bcc_addresses,
+  };
+}
+
+const publicAlias = (a: AliasRow) => ({
+  id: a.id,
+  account_id: a.account_id,
+  name: a.name,
+  email: a.email,
+  reply_to: a.reply_to,
+  signature: clean(a.signature),
+  signature_id: a.signature_id,
+  created_at: iso(a.created_at),
+});
+
+/** The message the old API gave for a body that does not parse, by field. */
+function bodyMessage(fields: Record<string, string>, error: z.ZodError): string | null {
+  const key = error.issues[0]?.path[0];
+  return typeof key === 'string' ? (fields[key] ?? null) : null;
+}
+
+const badId = (c: Context<AppEnv>, _part: InputPart, error: z.ZodError) =>
+  c.json({ error: `Invalid ${error.issues[0]?.path[0] === 'aliasId' ? 'aliasId' : 'id'}` }, 400);
+
+export const registerAccountRoutes: RouteModule = (api) => {
+  const { deps } = api;
+  const { store, policy } = deps.mailAccounts;
+  const acc = deps.mailAccounts;
+  const log = deps.log;
+  const engine = deps.engine;
+  const serialized = createKeyedSerializer();
+  const reindexing = new Set<string>();
+
+  const seal = (value: string | null | undefined) => encrypt(value, acc.encryptionKey);
+  const ownerId = (c: Context<AppEnv>) => c.get('userId');
+  const notFound = (c: Context<AppEnv>) => c.json({ error: 'Account not found' }, 404);
+
+  /** Starts the account's connection; what happens is recorded on the account, never lost. */
+  async function connect(row: AccountRow): Promise<void> {
+    try {
+      await engine.start(row.id);
+      if (engine.health(row.id).connected) await store.setSyncError(row.id, null, null);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      log.warn({ err, accountId: row.id }, 'account connection failed');
+      const authFailure = /auth|credential|login|password/i.test(detail);
+      await store
+        .setSyncError(row.id, detail, classifyAccountError(row, detail, { authFailure }))
+        .catch(() => {});
+      throw err;
+    }
+  }
+
+  /** Validates a host and port pair as `IMAP` or `SMTP`; the error text, or null. */
+  async function checkServer(
+    label: 'IMAP' | 'SMTP',
+    host: string | null | undefined,
+    port: number | null | undefined,
+    settings: { allowPrivateHosts: boolean; allowNonstandardPorts: boolean },
+  ): Promise<string | null> {
+    if (host) {
+      const err = await validateHost(host, acc.resolveHost, { allowPrivate: settings.allowPrivateHosts });
+      if (err) return `${label}: ${err}`;
+    }
+    if (port !== undefined && port !== null) {
+      const allowed = label === 'IMAP' ? IMAP_PORTS : SMTP_PORTS;
+      const err = validatePort(port, allowed, settings.allowNonstandardPorts || acc.allowAnyPort);
+      if (err) return `${label}: ${err}`;
+    }
+    return null;
+  }
+
+  api.route(list, async (c) => {
+    const rows = await store.list(ownerId(c));
+    const aliases = await store.aliasesOf(rows.map((r) => r.id));
+    return c.json(
+      rows.map((r) => ({
+        ...publicAccount(r),
+        aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias),
+      })),
+      200,
+    );
+  });
+
+  api.route(
+    create,
+    async (c, { body }) => {
+      const userId = ownerId(c);
+      const icon = normalizeAccountIcon(body.icon);
+      if (icon.error !== undefined) return c.json({ error: icon.error }, 400);
+      if (hasHeaderInjectionChars(body.name) || hasHeaderInjectionChars(body.email_address)) {
+        return c.json({ error: 'Name and email address cannot contain control characters' }, 400);
+      }
+      if (body.sender_name && hasHeaderInjectionChars(body.sender_name)) {
+        return c.json({ error: 'Sender name cannot contain control characters' }, 400);
+      }
+      const settings = await policy.get();
+      const imapError = await checkServer(
+        'IMAP',
+        body.imap_host,
+        body.imap_host ? (body.imap_port ?? 993) : undefined,
+        settings,
+      );
+      if (imapError) return c.json({ error: imapError }, 400);
+      const smtpError = await checkServer(
+        'SMTP',
+        body.smtp_host,
+        body.smtp_host ? (body.smtp_port ?? 587) : undefined,
+        settings,
+      );
+      if (smtpError) return c.json({ error: smtpError }, 400);
+
+      const protocol = body.protocol ?? 'imap';
+      const imapPort = body.imap_port ?? 993;
+      let account: AccountRow;
+      try {
+        const values: NewAccount = {
+          name: body.name,
+          sender_name: body.sender_name || null,
+          email_address: body.email_address,
+          color: body.color ?? '#6366f1',
+          icon: icon.value,
+          protocol,
+          imap_host: body.imap_host ?? null,
+          imap_port: imapPort,
+          imap_tls: imapPort % 1000 === 993,
+          imap_skip_tls_verify: !!body.imap_skip_tls_verify,
+          smtp_host: body.smtp_host ?? null,
+          smtp_port: body.smtp_port ?? 587,
+          smtp_tls: body.smtp_tls ?? 'STARTTLS',
+          auth_user: body.auth_user ?? null,
+          auth_pass: seal(body.auth_pass) ?? null,
+          smtp_auth_user: body.smtp_auth_user || null,
+          smtp_auth_pass: seal(body.smtp_auth_pass) || null,
+          signature: clean(body.signature),
+          signature_enabled: body.signature_enabled ?? true,
+        };
+        account = await store.insert(userId, values);
+        if (account.signature) {
+          try {
+            const entry = await store.adoptSignature(
+              userId,
+              { accountId: account.id },
+              { name: nameOf(account.name, account.email_address), html: account.signature },
+            );
+            if (entry) account = { ...account, signature_id: entry.id, signature: entry.html || null };
+          } catch (err) {
+            // The account keeps the copy it was created with; only the library entry is missing.
+            log.warn({ err, accountId: account.id }, 'could not add the account signature to the library');
+          }
+        }
+      } catch (err) {
+        log.error({ err }, 'account creation failed');
+        return c.json({ error: 'Failed to add account' }, 500);
+      }
+      // The connection is not tested before saving: a wrong password shows up as sync_error on the account.
+      if (protocol === 'imap') connect(account).catch(() => {});
+      return c.json(publicAccount(account), 200);
+    },
+    {
+      onInvalid: (c, _part, error) => {
+        const message = bodyMessage(
+          {
+            name: 'Name and email required',
+            email_address: 'Name and email required',
+            icon: 'icon must be a string',
+            signature_enabled: 'signature_enabled must be a boolean',
+          },
+          error,
+        );
+        return c.json({ error: message ?? `Invalid body: ${error.issues[0]?.message}` }, 400);
+      },
+    },
+  );
+
+  api.route(
+    reorder,
+    async (c, { body }) => {
+      try {
+        if (!(await store.setOrder(ownerId(c), body.ids))) {
+          return c.json({ error: 'ids must list each of your accounts once' }, 409);
+        }
+        return c.json({ ok: true as const }, 200);
+      } catch (err) {
+        log.error({ err }, 'reordering accounts failed');
+        return c.json({ error: 'Failed to reorder accounts' }, 500);
+      }
+    },
+    { onInvalid: (c) => c.json({ error: 'ids must list your accounts' }, 400) },
+  );
+
+  api.route(
+    autodiscover,
+    async (c, { body }) => {
+      if (!body.email.trim()) return c.json({ error: BAD_ADDRESS }, 400);
+      const rate = acc.rateLimiter.consume(`autodiscover:${ownerId(c)}`, AUTODISCOVER_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+        return c.json({ error: 'Too many lookups, try again in a minute' }, 429);
+      }
+      try {
+        const settings = await policy.get();
+        const found = await discoverAccountSettings(body.email, {
+          allowPrivate: settings.allowPrivateHosts,
+          allowNonstandardPorts: settings.allowNonstandardPorts || acc.allowAnyPort,
+          dns: acc.discoveryDns,
+          fetchText: acc.fetchText,
+        });
+        if (!found) return c.json({ error: BAD_ADDRESS }, 400);
+        return c.json(found, 200);
+      } catch (err) {
+        log.warn({ err }, 'autodiscovery failed');
+        return c.json({ error: 'Could not look up the settings for this address' }, 502);
+      }
+    },
+    { onInvalid: (c) => c.json({ error: BAD_ADDRESS }, 400) },
+  );
+
+  api.route(
+    update,
+    async (c, { params, body }) => {
+      const userId = ownerId(c);
+      const owned = await store.find(userId, params.id);
+      if (!owned) return notFound(c);
+      const updates: Record<string, unknown> = { ...body };
+
+      if ('signature' in updates) {
+        // The old settings form sends the signature back on every save: unchanged is ignored, changed is refused.
+        if (clean(updates.signature as string | null) !== clean(owned.signature))
+          return c.json(SIGNATURE_MOVED, 409);
+        delete updates.signature;
+      }
+      if (owned.oauth_provider) {
+        // The server and the passwords belong to the sign-in: no request can point it at another server.
+        for (const f of [
+          'imap_host',
+          'imap_port',
+          'imap_tls',
+          'imap_skip_tls_verify',
+          'smtp_host',
+          'smtp_port',
+          'smtp_tls',
+          'auth_pass',
+          'smtp_auth_user',
+          'smtp_auth_pass',
+        ]) {
+          delete updates[f];
+        }
+        if ('auth_user' in updates && !String(updates.auth_user ?? '').trim()) delete updates.auth_user;
+      }
+      const missing = passwordMissingForNewHost(owned, updates);
+      if (missing) {
+        return c.json(
+          {
+            error: `Type the ${missing === 'smtp' ? 'SMTP ' : ''}password again to change the server: the stored one is not sent to a new host`,
+            code: 'password_required_for_host' as const,
+          },
+          400,
+        );
+      }
+      if ('name' in updates && hasHeaderInjectionChars(updates.name)) {
+        return c.json({ error: 'Name cannot contain control characters' }, 400);
+      }
+      if ('sender_name' in updates && hasHeaderInjectionChars(updates.sender_name)) {
+        return c.json({ error: 'Sender name cannot contain control characters' }, 400);
+      }
+      if ('icon' in updates) {
+        const icon = normalizeAccountIcon(updates.icon);
+        if (icon.error !== undefined) return c.json({ error: icon.error }, 400);
+        updates.icon = icon.value;
+      }
+      const settings = await policy.get();
+      const imapError = await checkServer(
+        'IMAP',
+        updates.imap_host as string | null | undefined,
+        updates.imap_port as number | undefined,
+        settings,
+      );
+      if (imapError) return c.json({ error: imapError }, 400);
+      const smtpError = await checkServer(
+        'SMTP',
+        updates.smtp_host as string | null | undefined,
+        updates.smtp_port as number | undefined,
+        settings,
+      );
+      if (smtpError) return c.json({ error: smtpError }, 400);
+
+      if ('imap_port' in updates) updates.imap_tls = Number(updates.imap_port) % 1000 === 993;
+
+      try {
+        if ('auto_cc_addresses' in updates) {
+          updates.auto_cc_addresses = normalizeAddressList(updates.auto_cc_addresses, 'Automatic Cc');
+        }
+        if ('auto_bcc_addresses' in updates) {
+          updates.auto_bcc_addresses = normalizeAddressList(updates.auto_bcc_addresses, 'Automatic Bcc');
+        }
+      } catch (err) {
+        if (err instanceof ValidationError) return c.json({ error: err.message }, 400);
+        throw err;
+      }
+      if (Array.isArray(updates.auto_cc_addresses) && Array.isArray(updates.auto_bcc_addresses)) {
+        // In both lists: refused rather than guessed, it was meant either to be seen (Cc) or hidden (Bcc).
+        const bcc = new Set((updates.auto_bcc_addresses as string[]).map((a) => a.toLowerCase()));
+        const shared = (updates.auto_cc_addresses as string[]).find((a) => bcc.has(a.toLowerCase()));
+        if (shared) {
+          return c.json(
+            { error: `${JSON.stringify(shared)} cannot be in both Automatic Cc and Automatic Bcc` },
+            400,
+          );
+        }
+      }
+
+      const patch: Record<string, unknown> = {};
+      for (const key of WRITABLE) {
+        if (!(key in updates)) continue;
+        const v = updates[key];
+        patch[key] =
+          key === 'auth_pass' || key === 'smtp_auth_pass'
+            ? v
+              ? seal(v as string)
+              : key === 'smtp_auth_pass'
+                ? null
+                : v
+            : key === 'smtp_auth_user'
+              ? v || null
+              : key === 'include_in_unified_inbox' || key === 'notifications_muted'
+                ? !!v
+                : v;
+      }
+      if (Object.keys(patch).length === 0) return c.json({ error: 'No valid fields to update' }, 400);
+
+      const updated = await store.update(userId, params.id, patch as AccountPatch);
+      if (!updated) return notFound(c);
+
+      // After the answer is built, fire and forget, one chain at a time per account so a quick double
+      // toggle cannot run two overlapping disconnect then connect chains.
+      const disabling = 'enabled' in updates && !updates.enabled;
+      const reconnects =
+        !disabling &&
+        RECONNECT_ON.some((k) => k in updates) &&
+        updated.protocol === 'imap' &&
+        updated.enabled;
+      if (disabling) {
+        serialized(updated.id, () => engine.stop(updated.id)).catch((err) =>
+          log.warn({ err, accountId: updated.id }, 'disconnect after disable failed'),
+        );
+      } else if (reconnects) {
+        serialized(updated.id, async () => {
+          await engine.stop(updated.id);
+          const fresh = await store.find(userId, updated.id);
+          if (fresh?.enabled && fresh.protocol === 'imap') await connect(fresh);
+        }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
+      }
+      return c.json(publicAccount(updated), 200);
+    },
+    { onInvalid: (c, part, error) => (part === 'params' ? badId(c, part, error) : invalidUpdate(c, error)) },
+  );
+
+  api.route(
+    remove,
+    async (c, { params }) => {
+      try {
+        // The row goes first (messages and folders with it); the slow logout must not block the answer.
+        if (!(await store.delete(ownerId(c), params.id))) return notFound(c);
+        engine
+          .stop(params.id)
+          .catch((err) => log.warn({ err, accountId: params.id }, 'disconnect after delete failed'));
+        return c.json({ ok: true as const }, 200);
+      } catch (err) {
+        log.error({ err }, 'account delete failed');
+        return c.json({ error: 'Failed to delete account' }, 500);
+      }
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    reconnect,
+    async (c, { params, query }) => {
+      const account = await store.find(ownerId(c), params.id);
+      if (!account) return notFound(c);
+      const id = account.id;
+      // An explicit reconnect means try now. With `wait`, the old error is forgotten first: "a connect is
+      // already running" must read as still connecting, not as the previous failure.
+      if (query.wait) await store.setSyncError(id, null, null);
+
+      let stopped = false;
+      let failure: unknown = null;
+      const attempt = serialized(id, async () => {
+        await engine.stop(id);
+        stopped = true;
+        await connect(account);
+      }).then(
+        () => true,
+        (err) => {
+          failure = err;
+          return false;
+        },
+      );
+      if (!query.wait) {
+        attempt.catch(() => {});
+        return c.json({ ok: true as const }, 200);
+      }
+
+      const { waitMs, pollMs } = acc.reconnect;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let ticker: ReturnType<typeof setInterval> | undefined;
+      const outcome = await Promise.race([
+        attempt.then(() => 'settled' as const),
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), waitMs);
+        }),
+        // The login is what counts: the first folder and INBOX sync can take longer than the wait.
+        new Promise<'connected'>((resolve) => {
+          ticker = setInterval(() => {
+            if (stopped && engine.health(id).connected) resolve('connected');
+          }, pollMs);
+        }),
+      ]);
+      clearTimeout(timer);
+      clearInterval(ticker);
+      if (outcome === 'connected')
+        return c.json({ ok: true as const, connection: 'connected' as const }, 200);
+      if (outcome === 'timeout') return c.json({ ok: true as const, connection: 'connecting' as const }, 200);
+      if (engine.health(id).connected)
+        return c.json({ ok: true as const, connection: 'connected' as const }, 200);
+
+      const row = await store.find(ownerId(c), id);
+      const error =
+        row?.sync_error ??
+        engine.health(id).lastError ??
+        (failure ? String((failure as Error).message ?? failure) : null);
+      if (!error) return c.json({ ok: true as const, connection: 'connecting' as const }, 200);
+      return c.json(
+        {
+          ok: true as const,
+          connection: 'failed' as const,
+          code: row?.sync_error_code || 'connection',
+          error,
+        },
+        200,
+      );
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    listAliases,
+    async (c, { params }) => {
+      if (!(await store.find(ownerId(c), params.id))) return notFound(c);
+      return c.json((await store.aliasesOf([params.id])).map(publicAlias), 200);
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    createAlias,
+    async (c, { params, body }) => {
+      if ([body.name, body.email, body.reply_to].some(hasHeaderInjectionChars)) {
+        return c.json({ error: 'Fields cannot contain control characters' }, 400);
+      }
+      const userId = ownerId(c);
+      if (!(await store.find(userId, params.id))) return notFound(c);
+      let alias = await store.insertAlias(params.id, {
+        name: body.name,
+        email: body.email,
+        reply_to: body.reply_to || null,
+        signature: clean(body.signature),
+      });
+      if (alias.signature) {
+        try {
+          const entry = await store.adoptSignature(
+            userId,
+            { accountId: params.id, aliasId: alias.id },
+            { name: nameOf(body.name, body.email), html: alias.signature },
+          );
+          if (entry) alias = { ...alias, signature_id: entry.id, signature: entry.html || null };
+        } catch (err) {
+          log.warn(
+            { err, accountId: params.id, aliasId: alias.id },
+            'could not add the alias signature to the library',
+          );
+        }
+      }
+      return c.json(publicAlias(alias), 200);
+    },
+    { onInvalid: (c, part, error) => (part === 'params' ? badId(c, part, error) : invalidAlias(c, error)) },
+  );
+
+  api.route(
+    updateAlias,
+    async (c, { params, body }) => {
+      if ([body.name, body.email, body.reply_to].some(hasHeaderInjectionChars)) {
+        return c.json({ error: 'Fields cannot contain control characters' }, 400);
+      }
+      const alias = await store.findAlias(ownerId(c), params.id, params.aliasId);
+      if (!alias) return c.json({ error: 'Alias not found' }, 404);
+      if (body.signature !== undefined && clean(body.signature) !== clean(alias.signature)) {
+        return c.json(SIGNATURE_MOVED, 409);
+      }
+      const updated = await store.updateAlias(params.aliasId, {
+        name: body.name,
+        email: body.email,
+        reply_to: body.reply_to || null,
+      });
+      if (!updated) return c.json({ error: 'Alias not found' }, 404);
+      return c.json(publicAlias(updated), 200);
+    },
+    { onInvalid: (c, part, error) => (part === 'params' ? badId(c, part, error) : invalidAlias(c, error)) },
+  );
+
+  api.route(
+    deleteAlias,
+    async (c, { params }) => {
+      const alias = await store.findAlias(ownerId(c), params.id, params.aliasId);
+      if (!alias) return c.json({ error: 'Alias not found' }, 404);
+      await store.deleteAlias(params.aliasId);
+      return c.json({ ok: true as const }, 200);
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    reindex,
+    async (c, { params }) => {
+      try {
+        const account = await store.find(ownerId(c), params.id);
+        if (!account?.enabled || account.protocol !== 'imap') return notFound(c);
+        const alreadyRunning = reindexing.has(account.id);
+        if (!alreadyRunning) {
+          reindexing.add(account.id);
+          void (async () => {
+            try {
+              for (const folder of await store.selectableFolders(account.id))
+                await engine.syncFolder(account.id, folder);
+            } catch (err) {
+              log.warn({ err, accountId: account.id }, 'reindex failed');
+            } finally {
+              reindexing.delete(account.id);
+            }
+          })();
+        }
+        return c.json({ ok: true as const, alreadyRunning }, 200);
+      } catch (err) {
+        log.error({ err }, 'starting reindex failed');
+        return c.json({ error: 'Failed to start reindex' }, 500);
+      }
+    },
+    { onInvalid: badId },
+  );
+
+  function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+    const message = bodyMessage(
+      { signature_enabled: 'signature_enabled must be a boolean', icon: 'icon must be a string' },
+      error,
+    );
+    return c.json({ error: message ?? `Invalid body: ${error.issues[0]?.message}` }, 400);
+  }
+  function invalidAlias(c: Context<AppEnv>, error: z.ZodError) {
+    const message = bodyMessage({ name: 'Name and email required', email: 'Name and email required' }, error);
+    return c.json({ error: message ?? `Invalid body: ${error.issues[0]?.message}` }, 400);
+  }
+};
+
+const WRITABLE = [
+  'name',
+  'sender_name',
+  'color',
+  'icon',
+  'enabled',
+  'include_in_unified_inbox',
+  'notifications_muted',
+  'auth_user',
+  'auth_pass',
+  'sort_order',
+  'imap_host',
+  'imap_port',
+  'imap_tls',
+  'imap_skip_tls_verify',
+  'smtp_host',
+  'smtp_port',
+  'smtp_tls',
+  'smtp_auth_user',
+  'smtp_auth_pass',
+  'folder_mappings',
+  'signature_enabled',
+  'categorization_enabled',
+  'auto_cc_addresses',
+  'auto_bcc_addresses',
+] as const;
+
+/** Edits that change what the connection logs in to; SMTP-only and cosmetic edits do not reconnect. */
+const RECONNECT_ON = [
+  'enabled',
+  'auth_user',
+  'auth_pass',
+  'imap_host',
+  'imap_port',
+  'imap_tls',
+  'imap_skip_tls_verify',
+];

@@ -1,0 +1,110 @@
+# e2e
+
+Tests that need a running backend and the mail lab. They are not part of `pnpm test` nor of CI: they
+run at the validation gates (`docs/PLAN.md`).
+
+| Path | What |
+| --- | --- |
+| `legacy/` | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab |
+| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`) |
+
+## The old backend (`legacy/`)
+
+```bash
+pnpm lab:up                                   # Dovecot 1143, Mailpit 1025/8025 (lab/compose.yml)
+cp e2e/legacy/.env.example e2e/legacy/.env    # throwaway secrets, never reuse them
+docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+# ... http://localhost:13000
+docker compose -f e2e/legacy/docker-compose.yml down -v
+```
+
+- Image `ghcr.io/laupernoe/plimail:latest` (`PLIMAIL_TAG` picks another tag). Nothing is built here.
+- HTTP on host port 13000 (`LEGACY_HTTP_PORT`); the HTTPS port is not published. `APP_URL` follows the
+  port, so the WebSocket accepts the origin `http://localhost:13000`.
+- PostgreSQL and Redis have no published port and keep their data in tmpfs: `down -v` leaves nothing.
+- The backend reaches the lab through the host: mail servers are `host.docker.internal` with the lab's
+  host ports (IMAP 1143, SMTP 1025). The lab has no TLS, private addresses and non-standard ports, so
+  an admin has to allow them (`PATCH /api/admin/settings`); the contract run does it.
+- Several stacks side by side: give each its own `COMPOSE_PROJECT_NAME` and `LEGACY_HTTP_PORT`.
+
+A fresh backend has no user: the first `POST /api/auth/register` becomes its admin, and registration
+then closes (invites only).
+
+## Contract tests (`contract/`)
+
+```bash
+pnpm lab:up && docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+pnpm test:contract                            # BASE_URL=http://localhost:13000 by default
+CONTRACT_REPORT=report.json pnpm test:contract
+```
+
+What a run does:
+
+1. **Bootstrap.** Signs in as `contract-admin`, or registers it on a fresh backend. Allows the lab in
+   the admin settings and widens the sign-in rate limit (100 attempts a minute: the run makes a few
+   wrong attempts on purpose). Adds the lab mailbox **u5** as a mail account (once; later runs reuse
+   it), appends this run's messages to its INBOX (`src/seed.ts`, through `@plimail/lab`) and waits
+   until the API lists them. Opens the WebSocket `/ws` with the session cookie.
+2. **Without a session.** Every `auth: 'session'` route must answer 401 with `{ error }`.
+3. **Routes.** Every route of every `*Routes` export of `@plimail/contract`, in this order: all reads,
+   then writes, then deletes, then `last` (logout). The request is checked against the route's
+   `params`/`query`/`body` schemas, sent, and the answer must have a documented status (below 400
+   unless the fixture expects another) whose schema accepts the body.
+4. **WebSocket.** Every frame received during the run must match `WsServerEvent`.
+
+Bodies as the schemas see them: JSON is parsed, any other body is a `Uint8Array`, an empty body is
+`undefined`.
+
+Results: `pass`, `fail`, `skip` (the fixture says why) or `todo` (no fixture). A summary table per
+domain is printed at the end, and written with every result to `CONTRACT_REPORT` when set.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `BASE_URL` | `http://localhost:13000` | backend under test |
+| `CONTRACT_ADMIN_USER` / `CONTRACT_ADMIN_PASSWORD` | `contract-admin` / `contract-admin-password` | |
+| `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD` | `u5` / `test` | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests |
+| `CONTRACT_MAIL_HOST` | `host.docker.internal` | the lab as the backend reaches it |
+| `CONTRACT_IMAP_PORT` / `CONTRACT_SMTP_PORT` | `1143` / `1025` | idem |
+| `CONTRACT_SEED` | `1` | `0`: append nothing (cases that need the seeded messages fail) |
+| `CONTRACT_AUTH_PROBE` | `1` | `0`: skip the "without a session" calls |
+| `CONTRACT_SYNC_TIMEOUT_MS` | `90000` | wait for the seeded messages |
+| `CONTRACT_REPORT` | | JSON report path |
+
+### Fixtures
+
+A route runs with the cases of `contract/src/fixtures/<domain>.ts`, keyed by route id. A GET with no
+path param and no required query param runs once as is (`[auto]`) when it has no fixture; any other
+route without a fixture is `todo`.
+
+```ts
+export default defineFixtures({
+  'mail.setStar': [
+    { name: 'star', params: async (ctx) => ({ id: (await seeded(ctx, 'plain')).id }), body: { starred: true } },
+  ],
+  'mail.createFolder': {
+    body: (ctx) => ({ accountId: ctx.account.id, name: `Contract-${ctx.runId}` }),
+    after: (ctx, body) => {
+      ctx.store.set('folder', (body as { path: string }).path);
+    },
+  },
+  'contacts.gravatar': { skip: 'calls gravatar.com' },
+});
+```
+
+- `params`, `query`, `body`, `form`: values, or functions of the context (`ctx.http` signed in as the
+  admin, `ctx.account`, `ctx.runId`, `ctx.store` to hand values to a later case).
+- `expectStatus`: the exact status wanted, for error cases (`name` it: `'not found'`).
+- `phase`: `read` / `write` / `destroy` / `last`, when the method's default (GET, DELETE, other) is wrong.
+- `before` / `after`: set something up, remember an id, restore what the case changed.
+- `anonymous: true` (no cookie) or `client: (ctx) => ...` (another session, see `secondSession` and
+  `invitedUser` in `helpers.ts`).
+- `invalidInput: true`: the request breaks the contract's input schema on purpose.
+- `skip: 'why'`: never called (outside traffic, or a V1.1-empty route the old backend still implements).
+
+Helpers (`fixtures/helpers.ts`): `seeded(ctx, key)` finds a message of `src/seed.ts`; add a `spare-*`
+key there for each case that moves or deletes a message. A new domain gets a file listed in
+`fixtures/index.ts`. A fixture id that names no route fails the unit tests.
+
+Things to know about the old backend: the totp routes allow 5 calls per user per 15 minutes (the
+fixtures use a fresh invited user), and lock/unlock run on a second session so the main one stays
+usable.

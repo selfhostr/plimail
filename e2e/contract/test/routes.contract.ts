@@ -21,6 +21,7 @@ const cases = plan(domains, fixtures);
 const wsValidator = findWsValidator(exports);
 const results: CaseResult[] = [];
 const ws = new WsCapture();
+let wsSeen: Record<string, number> = {};
 let ctx: Ctx | undefined;
 
 beforeAll(async () => {
@@ -31,9 +32,15 @@ beforeAll(async () => {
 afterAll(() => {
   ws.close();
   const table = summaryTable(results);
-  console.log(`\nContract run against ${env.baseUrl}\n\n${table}\n`);
+  // Straight to stdout: vitest's default reporter hides console output of passing tests.
+  process.stdout.write(
+    `\nContract run against ${env.baseUrl}\n\n${table}\n\nWebSocket events: ${JSON.stringify(wsSeen)}\n`,
+  );
   if (env.reportFile) {
-    writeFileSync(env.reportFile, `${JSON.stringify({ baseUrl: env.baseUrl, table, results }, null, 2)}\n`);
+    writeFileSync(
+      env.reportFile,
+      `${JSON.stringify({ baseUrl: env.baseUrl, table, results, wsEvents: wsSeen }, null, 2)}\n`,
+    );
   }
 });
 
@@ -106,7 +113,7 @@ describe('websocket', () => {
   }
   it(`every event received during the run matches ${wsValidator.source}`, () => {
     const report = validateFrames(ws.frames, wsValidator);
-    console.log(`WebSocket events seen: ${JSON.stringify(report.byType)}`);
+    wsSeen = report.byType;
     // Logout closes the socket on purpose, so a close is reported, not failed.
     if (ws.errors.length) console.warn(`WebSocket: ${ws.errors.join('; ')}`);
     expect(report.total).toBeGreaterThan(0);

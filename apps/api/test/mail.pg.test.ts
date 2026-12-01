@@ -3,6 +3,7 @@
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
 import type { WsServerEvent } from '@plimail/contract';
+import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
@@ -849,6 +850,44 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         (await call('POST', '/api/mail/folders/rename', { accountId: acc, oldPath: 'INBOX', newName: 'X' }))
           .status,
       ).toBe(500);
+    });
+
+    it('rename: a folder sync that files the new path at the same time does not turn it into a 500', async () => {
+      // The engine's folder sync sees the server's RENAME and files the new path in its own transaction.
+      // Here that transaction inserts the row first and commits while the route's repath waits on it.
+      let racing: Promise<void> = Promise.resolve();
+      const rename = deps.engine.renameFolder.bind(deps.engine);
+      deps.engine.renameFolder = async (accountId, oldPath, newPath) => {
+        await rename(accountId, oldPath, newPath);
+        let inserted = () => {};
+        const ready = new Promise<void>((r) => {
+          inserted = r;
+        });
+        // A connection of its own, held for the whole transaction.
+        racing = db.connection().execute(async (conn) => {
+          await sql`BEGIN`.execute(conn);
+          await sql`INSERT INTO folders (account_id, name, path, delimiter)
+            VALUES (${accountId}, 'Work', ${newPath}, '/')`.execute(conn);
+          inserted();
+          await new Promise((r) => setTimeout(r, 300));
+          await sql`COMMIT`.execute(conn);
+        });
+        await ready;
+      };
+      const renamed = await call('POST', '/api/mail/folders/rename', {
+        accountId: acc,
+        oldPath: 'Projects',
+        newName: 'Work',
+      });
+      await racing;
+      expect(renamed).toMatchObject({ status: 200, data: { ok: true, newPath: 'Work' } });
+      expect(
+        await q('SELECT path, name FROM folders WHERE account_id = $1 AND path IN ($2, $3)', [
+          acc,
+          'Projects',
+          'Work',
+        ]),
+      ).toEqual([{ path: 'Work', name: 'Work' }]);
     });
 
     it('INV-03: empties a folder once at a time and reports over the socket', async () => {

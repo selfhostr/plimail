@@ -1,18 +1,16 @@
-// Auth against a real Postgres: a throwaway database in the lab server (`pnpm lab:up`), with the
-// production tables the auth routes touch (schema.sql) and our additive migrations.
-// Run: pnpm --filter @plimail/api test:db   (PLIMAIL_TEST_DATABASE_URL overrides the lab URL)
+// Auth against a real Postgres: a throwaway database on the lab server (`pnpm lab:up`), made by the shared
+// helper (production schema + our additive migrations). Run: pnpm --filter @plimail/api test:db
+
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { createLogger, type Database, type DB } from '@plimail/core';
-import { Kysely, PostgresDialect, sql } from 'kysely';
+import { createLogger, type Database } from '@plimail/core';
+import { sql } from 'kysely';
 import { generate } from 'otplib';
-import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAccountsDeps } from '../src/accounts/deps.ts';
 import { PgAccountStore } from '../src/accounts/pgStore.ts';
 import { SettingsMailer } from '../src/auth/mailer.ts';
-import { applyMigrations } from '../src/migrations.ts';
 import { PgSessionStore } from '../src/pgSessionStore.ts';
+import { createTestDb, type TestDb } from '../src/testing/db.ts';
 import {
   createTestApp,
   createTestAuthServices,
@@ -22,8 +20,6 @@ import {
 } from '../src/testing.ts';
 import { PgUserDirectory } from '../src/users.ts';
 
-const BASE = process.env.PLIMAIL_TEST_DATABASE_URL ?? 'postgres://plimail:plimail@localhost:5433/plimail';
-const NAME = `plimail_auth_${randomBytes(4).toString('hex')}`;
 const XRW = { 'X-Requested-With': 'Plimail', 'Content-Type': 'application/json' };
 
 // Produced by the old backend's code (bcryptjs 2.4.3, otplib 12, its encryption service) with the
@@ -38,28 +34,16 @@ const OLD = {
   token: '300129',
 };
 
-let admin: pg.Client;
-let pool: pg.Pool;
+let testDb: TestDb;
 let db: Database;
 
 beforeAll(async () => {
-  admin = new pg.Client({ connectionString: BASE });
-  await admin.connect();
-  await admin.query(`CREATE DATABASE ${NAME}`);
-  const url = new URL(BASE);
-  url.pathname = `/${NAME}`;
-  pool = new pg.Pool({ connectionString: url.toString(), max: 5 });
-  pool.on('error', () => {}); // DROP DATABASE ... WITH (FORCE) at the end cuts idle clients
-  db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
-  await sql.raw(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8')).execute(db);
-  await applyMigrations(db);
-  await applyMigrations(db); // idempotent
+  testDb = await createTestDb({ backend: 'postgres' });
+  db = testDb.db;
 });
 
 afterAll(async () => {
-  await db?.destroy();
-  await admin.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`);
-  await admin.end();
+  await testDb?.close();
 });
 
 beforeEach(async () => {

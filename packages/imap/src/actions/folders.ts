@@ -1,0 +1,86 @@
+import type { ImapFlow } from 'imapflow';
+import { ActionError, chunk, sleep, uidSet, type WithClient } from './types.ts';
+
+function isAlreadyExists(error: unknown): boolean {
+  const e = error as { serverResponseCode?: string; responseText?: string; message?: string } | null;
+  return (
+    e?.serverResponseCode === 'ALREADYEXISTS' ||
+    /already ?exists?/i.test(`${e?.responseText ?? ''} ${e?.message ?? ''}`)
+  );
+}
+
+/** The real server path of an existing folder: an exact match wins over a case-insensitive one. */
+async function resolveExisting(client: ImapFlow, path: string): Promise<string> {
+  const all = await client.list();
+  const exact = all.find((m) => m.path === path);
+  if (exact) return exact.path;
+  return all.find((m) => m.path.toLowerCase() === path.toLowerCase())?.path ?? path;
+}
+
+export type EnsureFolderResult = { path: string; created: boolean };
+
+/**
+ * CREATE, idempotently, and report the path the server really uses. A nested name is sent as segments so the
+ * hierarchy delimiter is the server's own; a server with no hierarchy refuses it loudly.
+ */
+export async function ensureFolder(
+  withClient: WithClient,
+  accountId: string,
+  name: string | string[],
+): Promise<EnsureFolderResult> {
+  return withClient(accountId, async (client) => {
+    const segments = Array.isArray(name) ? name : [name];
+    if (segments.length > 1) {
+      const delimiter = (await client.list())[0]?.delimiter;
+      if (!delimiter) throw new ActionError('no_hierarchy', 'server does not support folder hierarchy');
+    }
+    try {
+      const res = await client.mailboxCreate(segments);
+      return { path: res.path, created: res.created };
+    } catch (error) {
+      if (!isAlreadyExists(error)) throw error;
+      const delimiter = (await client.list())[0]?.delimiter ?? '/';
+      return { path: await resolveExisting(client, segments.join(delimiter)), created: false };
+    }
+  });
+}
+
+export async function renameFolder(
+  withClient: WithClient,
+  accountId: string,
+  from: string,
+  to: string,
+): Promise<string> {
+  return withClient(accountId, async (client) => (await client.mailboxRename(from, to)).newPath);
+}
+
+export async function deleteFolder(withClient: WithClient, accountId: string, path: string): Promise<void> {
+  await withClient(accountId, async (client) => {
+    await client.mailboxDelete(path);
+  });
+}
+
+/** Deletes every message of a folder, 500 at a time, each chunk confirmed with one retry. */
+export async function emptyFolder(withClient: WithClient, accountId: string, path: string): Promise<number> {
+  return withClient(accountId, async (client) => {
+    const lock = await client.getMailboxLock(path);
+    try {
+      const all = await client.search({ all: true }, { uid: true });
+      if (!Array.isArray(all)) throw new ActionError('search_failed', `could not list ${path}`);
+      let done = 0;
+      for (const part of chunk(all, 500)) {
+        let ok = await client.messageDelete(uidSet(part), { uid: true }).catch(() => false);
+        if (!ok) {
+          await sleep(500);
+          ok = await client.messageDelete(uidSet(part), { uid: true }).catch(() => false);
+        }
+        if (!ok)
+          throw new ActionError('chunk_unconfirmed', `emptied ${done} of ${all.length} messages of ${path}`);
+        done += part.length;
+      }
+      return done;
+    } finally {
+      lock.release();
+    }
+  });
+}

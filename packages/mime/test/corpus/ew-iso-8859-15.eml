@@ -1,0 +1,10 @@
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-iso-8859-15@corpus.example.test>
+Subject: =?iso-8859-15?B?RmFjdHVyZSAxMjAgpCAtIL11dnJl?=
+From: =?iso-8859-15?B?Wm/rILxsYmF1bQ==?= <sender@example.test>
+To: "Bob" <bob@example.test>, plain@example.test
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Body for iso-8859-15: Facture 120 € - œuvre

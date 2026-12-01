@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-mathml@corpus.example.test>
+Subject: MathML mXSS
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<math><mtext><table><mglyph><style><img src=x onerror=alert(1)></style></mglyph></table></mtext></math><math><maction actiontype="statusline" xlink:href="javascript:alert(2)">m</maction></math><form><math><mtext></form><form><mglyph><style></math><img src onerror=alert(3)><p>after math</p>

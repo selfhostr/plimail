@@ -1,0 +1,23 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <qp-soft-breaks@corpus.example.test>
+Subject: Quoted-printable soft breaks
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Ligne tr=C3=A8s longue avec des accents =C3=A9=C3=A8=C3=A0=C3=B9=C3=A7 et u=
+n euro =E2=82=AC r=C3=A9p=C3=A9t=C3=A9e. Ligne tr=C3=A8s longue avec des ac=
+cents =C3=A9=C3=A8=C3=A0=C3=B9=C3=A7 et un euro =E2=82=AC r=C3=A9p=C3=A9t=
+=C3=A9e. Ligne tr=C3=A8s longue avec des accents =C3=A9=C3=A8=C3=A0=C3=B9=
+=C3=A7 et un euro =E2=82=AC r=C3=A9p=C3=A9t=C3=A9e. Ligne tr=C3=A8s longue =
+avec des accents =C3=A9=C3=A8=C3=A0=C3=B9=C3=A7 et un euro =E2=82=AC r=C3=
+=A9p=C3=A9t=C3=A9e. Ligne tr=C3=A8s longue avec des accents =C3=A9=C3=A8=C3=
+=A0=C3=B9=C3=A7 et un euro =E2=82=AC r=C3=A9p=C3=A9t=C3=A9e. Ligne tr=C3=A8=
+s longue avec des accents =C3=A9=C3=A8=C3=A0=C3=B9=C3=A7 et un euro =E2=82=
+=AC r=C3=A9p=C3=A9t=C3=A9e.
+lowercase hex: =c3=a9t=c3=a9
+trailing space=20
+split =E2=
+=82=AC sign

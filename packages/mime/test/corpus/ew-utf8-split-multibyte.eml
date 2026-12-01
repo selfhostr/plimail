@@ -1,0 +1,9 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-utf8-split-multibyte@corpus.example.test>
+Subject: =?utf-8?B?UHJpeCAxMCDi?= =?utf-8?B?gqwgbmV0?=
+Content-Type: text/plain; charset=utf-8
+
+Split euro sign.

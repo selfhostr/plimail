@@ -1,0 +1,9 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+MIME-Version: 1.0
+Message-ID: <date-obsolete@corpus.example.test>
+Subject: Obsolete date
+Date: 1 Dec 26 10:00:00 EST (Eastern Standard Time)
+Content-Type: text/plain
+
+Obsolete two-digit year date.

@@ -1,0 +1,11 @@
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <addresses-weird@corpus.example.test>
+Subject: Weird address lists
+From: bare-address@example.test (Comment Name)
+To: undisclosed-recipients:;
+Cc: <angle-only@example.test>, "No Address", "Quote \"esc\"" <q@example.test>, broken@, @nolocal.test
+Reply-To: Team: one@example.test, two@example.test;
+Content-Type: text/plain
+
+Weird addresses.

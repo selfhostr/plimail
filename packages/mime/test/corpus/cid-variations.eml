@@ -1,0 +1,34 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <cid-variations@corpus.example.test>
+Subject: Content-ID forms
+Content-Type: multipart/related; boundary="cv"
+
+--cv
+Content-Type: text/html
+Content-Transfer-Encoding: 8bit
+
+<p><img src="cid:%3Cenc%40x%3E"><img src="cid:spaced@x"><img src="cid:UPPER@X"></p>
+--cv
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID:  <spaced@x> 
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9
+awAAAABJRU5ErkJggg==
+--cv
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: <upper@x>
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9
+awAAAABJRU5ErkJggg==
+--cv
+Content-Type: image/gif
+Content-Transfer-Encoding: base64
+Content-ID: <enc@x>
+
+R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7
+--cv--

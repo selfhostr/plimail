@@ -11,7 +11,7 @@
  */
 import PostalMime from 'postal-mime';
 import { type Addr, decodeHeaderText, parseAddresses, readHeaders } from './headers.ts';
-import { walkLeaves } from './parts.ts';
+import { type Leaf, walkLeaves } from './parts.ts';
 
 export interface ParsedHeaders {
   messageId: string | null;
@@ -90,6 +90,19 @@ function icalMethod(content: string): string | null {
   return m?.[1] ? m[1].toUpperCase() : null;
 }
 
+const isBodyText = (leaf: Leaf) =>
+  (leaf.contentType === 'text/plain' || leaf.contentType === 'text/html') &&
+  leaf.disposition !== 'attachment';
+
+// Bidirectional overrides make "invoice<U+202E>gpj.exe" display as "invoiceexe.jpg"; control characters
+// (a folded name keeps its CR/LF) have no place in a file name either.
+const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/g;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what is replaced
+const CONTROLS = /[\u0000-\u001f\u007f]/g;
+function cleanFilename(name: string | null | undefined): string | null {
+  return name?.replace(BIDI_CONTROLS, '').replace(CONTROLS, ' ').trim() || null;
+}
+
 export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
   const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', rfc822Attachments: true });
   const leaves = walkLeaves(raw);
@@ -99,18 +112,26 @@ export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
 
   for (const att of email.attachments) {
     // postal-mime reports attachments in document order and without part numbers: pair each
-    // with the next structural leaf of the same type (and Content-ID when it has one).
+    // with the next structural leaf of the same type (and Content-ID when it has one). A text
+    // part it read as body text is never one of them.
     const cid = att.contentId?.trim().replace(/^<|>$/g, '') || null;
     let idx = -1;
     for (let i = cursor; i < leaves.length; i++) {
       const leaf = leaves[i];
-      if (leaf && leaf.contentType === att.mimeType && (!cid || leaf.contentId === cid)) {
+      if (
+        leaf &&
+        !isBodyText(leaf) &&
+        leaf.contentType === att.mimeType &&
+        (!cid || leaf.contentId === cid)
+      ) {
         idx = i;
         break;
       }
     }
     const partId = idx >= 0 ? (leaves[idx]?.partId ?? '') : '';
     if (idx >= 0) cursor = idx + 1;
+    // An attached message keeps its own parts: none of them is one of the attachments that follow.
+    if (att.mimeType === 'message/rfc822') while (leaves[cursor]?.partId.startsWith(`${partId}.`)) cursor++;
     const bytes =
       typeof att.content === 'string' ? new TextEncoder().encode(att.content) : new Uint8Array(att.content);
 
@@ -121,7 +142,7 @@ export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
     }
     attachments.push({
       partId,
-      filename: att.filename,
+      filename: cleanFilename(att.filename),
       contentType: att.mimeType,
       size: bytes.byteLength,
       contentId: cid,

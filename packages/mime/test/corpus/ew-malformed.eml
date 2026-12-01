@@ -1,0 +1,9 @@
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-malformed@corpus.example.test>
+Subject: =?utf-8?Q?Unclosed_word and =?utf-8?B?not*base64!?= and =?utf-8?Z?bad_mode?= end
+From: "=?utf-8?Q?Quoted_=C3=A9ncoded?=" <quoted@example.test>
+Content-Type: text/plain
+
+Malformed encoded words.

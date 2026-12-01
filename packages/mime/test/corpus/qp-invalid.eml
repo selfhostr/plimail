@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <qp-invalid@corpus.example.test>
+Subject: Invalid quoted-printable
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Bad =ZZ escape, lone = sign, =3Cb=3Ebold=3C/b=3E, end=

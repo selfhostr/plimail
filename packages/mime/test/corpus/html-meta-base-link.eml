@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-meta-base-link@corpus.example.test>
+Subject: Meta refresh, base, link
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><head><meta http-equiv="refresh" content="0;url=https://evil.example.test/"><base href="https://evil.example.test/"><link rel="stylesheet" href="https://evil.example.test/s.css"><meta name="color-scheme" content="light only"><title>Title text</title></head><body><a href="relative/path">rel</a><a href="#frag">frag</a><a href="example.com">bare</a></body></html>

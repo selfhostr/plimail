@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <gb2312-qp-body@corpus.example.test>
+Subject: GB2312 quoted-printable
+Content-Type: text/plain; charset=gb2312
+Content-Transfer-Encoding: quoted-printable
+
+=C4=E3=BA=C3=A3=AC=CA=C0=BD=E7

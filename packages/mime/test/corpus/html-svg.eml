@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-svg@corpus.example.test>
+Subject: SVG payloads
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<svg onload="alert(1)"><script>alert(2)</script><use xlink:href="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="/><a xlink:href="javascript:alert(3)"><text>click</text></a><animate attributeName="href" to="javascript:alert(4)"/><foreignObject><iframe src="javascript:alert(5)"></iframe></foreignObject></svg><img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+"><p>after svg</p>

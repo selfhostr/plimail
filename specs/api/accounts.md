@@ -192,7 +192,8 @@ admin changes them; admin API is out of this spec).
   `Host resolves to a private or reserved IP address`, `Host is not a valid hostname`.
 - Port: a number or a decimal string (the frontend sends strings), integer 1 to 65535, else `Port <p> is not a valid port number`. Unless `allow_nonstandard_ports`
   (or the env switch `ALLOW_PRIVATE_IMAP_HOSTS=true`) the port must be 143 or 993 for IMAP and 465 or 587
-  for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`.
+  for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`. **Decision:** the 1 to 65535 range holds even
+  with `allow_nonstandard_ports` (the old code skipped every port check then and saved `70000`).
 - Reserved ranges (one list, `apps/api/src/accounts/hosts.ts`, shared by accounts, CalDAV, SMTP, the image
   proxy and the unsubscribe call): IPv4 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24,
   192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 (multicast), 240/4
@@ -376,7 +377,8 @@ Any other key is ignored silently.
 
 Per-field rules: `auth_pass` and `smtp_auth_pass` are encrypted when non-empty (an empty string for
 `auth_pass` is stored as is, and for `smtp_auth_pass` becomes null); `smtp_auth_user` and `smtp_auth_pass`
-store null for an empty value; `include_in_unified_inbox` and `notifications_muted` are coerced to boolean;
+store null for an empty value; `include_in_unified_inbox` and `notifications_muted` must be booleans (the old code coerced any value with
+`!!`; the contract refuses a non-boolean with `400 Invalid body: ...`, and the front always sends booleans);
 `signature_enabled` must be a boolean; `icon` as above; `auto_cc_addresses`, `auto_bcc_addresses` as above;
 `imap_tls` is overwritten from `imap_port` when `imap_port` is present. `sort_order` is accepted as sent
 (the sidebar uses `accounts.reorder` instead).

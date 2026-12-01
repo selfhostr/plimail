@@ -918,11 +918,15 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
     if (!user?.password_hash) return;
     const token = randomBytes(32).toString('hex');
     const link = `${config.appUrl ?? ''}/?reset_token=${token}`;
-    await auth.mailer.send({
-      to: address,
-      subject: 'Reset your Plimail password',
-      text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
-    });
+    await auth.mailer.send(
+      {
+        to: address,
+        subject: 'Reset your Plimail password',
+        text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
+      },
+      // No system email: the user's own account with SMTP, else an admin's.
+      { fallbackUserId: user.id, fallbackToAdmins: true },
+    );
     // Only once the mail is out: a failed send leaves the earlier link working.
     await db.transaction().execute(async (trx) => {
       await trx.deleteFrom('password_reset_tokens').where('user_id', '=', user.id).execute();

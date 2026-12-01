@@ -250,7 +250,8 @@ export async function resolveForwarded(
   });
 
   const messages: OutgoingAttachment[] = [];
-  for (const id of input.forwardedMessages) {
+  // The same message asked twice is attached once.
+  for (const id of new Set(input.forwardedMessages)) {
     const row = await svc.store.message(userId, id);
     if (!row) throw new SendError(404, 'Forwarded message not found');
     const raw = await svc.mailbox
@@ -394,7 +395,7 @@ export function draftDeps(svc: SendServices, push: Push, log: Logger): DraftDeps
 // ── Building a delivery ─────────────────────────────────────────────────────
 
 /** The Gmail provider profile of the IMAP side, as far as the account row tells. */
-const googleImap = (a: AccountRow & { imap_host?: string | null }) =>
+export const googleImap = (a: AccountRow & { imap_host?: string | null }) =>
   /(^|\.)(gmail|googlemail)\.com$/i.test(a.imap_host ?? '') || a.oauth_provider === 'google';
 
 /** Builds the message for `input` from `identity` and opens the account's SMTP side. */

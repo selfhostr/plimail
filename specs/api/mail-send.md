@@ -24,7 +24,12 @@ Source: `backend/src/middleware/bodyParsers.js` l. 19-31.
 
 ### The send input (shared by send, scheduled create and scheduled update)
 
-Checked in this order; the first failure answers `400 { error }` with the message given here.
+The first failure answers `400 { error }` with the message given here. Order: `accountId` and `to`
+present (`!to?.length`: a `to` that is neither a non-empty string nor a non-empty array, such as `{}`
+or `5`, is "required"), then the PGP refusal, `composeFont`, `attachments`, `forwardedAttachments`
+(`forwardedAttachments[i] is invalid`) and `forwardedMessages` (`forwardedMessages[i] is invalid`),
+and only then the recipient lists (`outgoingMail.js` l. 217-265). The table lists the fields, not that
+order.
 
 | Field                          | Type                                               | Rule                                                                                                                                                                                                                                                                |
 | ------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -183,9 +188,12 @@ off. Closing the tab does not stop the send.
 - A held send has an id (UUID) and a state: `pending` → `sending` → `sent` or `failed`, or `pending`
   → `cancelled`. It lives in process memory; its state is also mirrored (old backend: Redis, 1 h TTL)
   so that after a crash a status request can answer `lost` (was still pending: certainly not
-  delivered, the client reopens the message) or `unknown` (was sending: may have gone out). The state
-  is recorded as `sent` as soon as SMTP accepted, before the Sent copy, so a crash during the
-  bookkeeping does not read as "may never have left".
+  delivered, the client reopens the message) or `unknown` (was sending: may have gone out). The mirror
+  records `sent` as soon as SMTP accepted, before the Sent copy, so a crash during the bookkeeping does
+  not read as "may never have left". A status request on the live job still reads `sending` until the
+  bookkeeping is over (`services/sendHold.js` l. 107-109): the front takes the first `sent` as final and
+  reads `sentFolder`, `messageId`, `sentCopySaved` and `rejected` from its result. The new backend keeps
+  held sends in memory only (no mirror).
 - Cancel and send-now both check the same synchronous state: whichever reaches a pending job first
   wins, so a message is never both cancelled and sent, nor sent twice.
 - **Graceful shutdown** (SIGTERM): every held send is delivered at once, and a send request arriving
@@ -375,8 +383,9 @@ subject `Re: ...`, `In-Reply-To` and `References` of its thread, no signature. T
 - `404 Message not found` (not the user's, or deleted).
 - `422 { error: "This message cannot be reacted to", code }` with `code` one of `draft`,
   `no_message_id`, `is_reaction`, `mailing_list`, `too_many_recipients`, `not_a_recipient`.
-- `409 { error: "Already reacted with this emoji", code: "already_reacted" }`, also when the same
-  reaction is in flight (60 s lock).
+- `409 { error: "Already reacted with this emoji", code: "already_reacted" }`; the same reaction in
+  flight (60 s lock) is `409 { error: "This reaction is already being sent.", code: "already_reacted" }`
+  (old `send.js` l. 192).
 - `503 { error, code: "smtp_disabled" }` while sending is switched off (see "Sending switched off"), checked first.
 - `422 { error: "Too many reactions", code: "too_many_reactions" }` (20 distinct emojis per message).
 - `422 { error: "Nobody to send the reaction to", code: "no_recipients" }`.
@@ -487,7 +496,9 @@ Source: `backend/src/routes/readReceipts.js` l. 81-135; `backend/src/services/re
 `POST /api/mail/reply-drafts/indicators`, session required. For Inbox rows, whether a reply draft
 exists in a Drafts folder (the list shows a marker).
 
-**Body**: `{ "ids": uuid[] (1 to 100), "accountId"?: uuid, "threaded"?: boolean | "true" }`.
+**Body**: `{ "ids": uuid[] (0 to 100), "accountId"?: uuid, "threaded"?: boolean | "true" }`. An empty
+list answers `{ "indicators": {} }`; one id that is not a UUID string refuses the whole list. A falsy
+`accountId` means every account.
 
 Only rows in `INBOX`, not deleted, of enabled accounts of the user (and of `accountId` when given)
 count. With `threaded`, every Inbox message of the same conversation (`thread_key`) counts, within
@@ -512,8 +523,9 @@ with `open=true`, returns its body to reopen it in the composer.
 **Query**: `accountId`? uuid, `threaded`? `"true"`, `open`? `"true"`.
 
 **200**: `{ "draft": null }`, `{ "draft": <message row> }` without `open`, or
-`{ "draft": <message row>, "body": { "html": string | null, "text": string | null, ... } }` with
-`open=true`. The row is a stored `messages` row (snake_case): the frontend reads `id`, `account_id`,
+`{ "draft": <message row>, "body": { "html": string | null, "text": string | null, "attachments": [...] } }` with
+`open=true`. `attachments` lists the draft's files as the message body route does (`part`, `filename`,
+`type`, `size`): compose forwards them from these parts (`utils/openSavedDraft.js`). The row is a stored `messages` row (snake_case): the frontend reads `id`, `account_id`,
 `folder`, `uid`, `uid_validity`, `message_id`, `subject`, `from_email`, `to_addresses`,
 `cc_addresses`, `bcc_addresses`, `in_reply_to`, `thread_references`, `thread_id`, `has_attachments`,
 `attachments_complete`. The body HTML is sanitized keeping the draft signature marker, and remote
@@ -522,7 +534,8 @@ images go through the image proxy.
 Before answering an `open`, the server re-reads the draft by uid: if its folder, uid, Message-ID or
 UIDVALIDITY changed, or it no longer replies to the chain, `409 This reply draft changed on the mail server. Try again.`.
 
-**Errors**: `400 Invalid message ID`; `404 Message not found` (not an Inbox row of the user);
+**Errors**: `400 Invalid message ID`; `400 Could not check reply drafts` for an `accountId` that is not
+a UUID; `404 Message not found` (not an Inbox row of the user);
 `409` as above; `503 Could not check reply drafts` for every other failure (including a too large
 conversation, more than 1000 ids or 500 drafts).
 
@@ -929,3 +942,34 @@ Source: `backend/src/routes/signatureImages.js` l. 46-54; `signatureImages.js` l
   Message-ID check; write the local Sent and Drafts rows right after an APPEND.
 - **Scheduled payload encryption** must stay readable: same key, purpose `scheduled-send`, same
   additional data, same chunking, or messages scheduled before the switch cannot be sent.
+
+## Known differences
+
+Found by the route-by-route audit (#25).
+
+- **Read receipts (open).** `getReadReceipt` reads the flags from the local row, not from IMAP: a
+  receipt answered in another client and not yet synced is offered again. Needs an engine call that
+  returns the flags with the headers.
+- **Reply draft lookup.** `getReplyDraft` searches the local Drafts rows, not the server (old: IMAP
+  SEARCH), so a draft saved by another client and not yet synced is missed; `MailEngine.findDrafts` now
+  exists and could close it. The opened draft's body is not stored.
+- **Local Drafts row.** It stores the HTML of the built message (`cid:` references, no `attachments`),
+  where the old route stored the HTML before embedding. To check on a draft with a pasted image.
+- **Draft content.** An empty marked signature block is written even without `editedSignature`; drafts
+  carry Reply-To, and the `plaintextEmail` preference drops their HTML part (old `buildRawDraft`
+  ignored both).
+- **saveDraft input.** Checked before the account lookup; `attachments: null` is a 400 (old: `[]`); an
+  empty `contentBase64` is accepted; the filename is not trimmed and `contentType` is not checked.
+  `fromScheduled` answers `scheduledRemoved: false` for non-UUID values, and a database error there is a
+  500 after the draft is saved (old: `false`). The front sends no attachments.
+- **deleteDraft** identifies the server copy by Message-ID only (old: also date, sender, subject).
+- **restoreScheduled** checks the limits before the expiry (an expired message over the limits gets
+  `422 too_many` instead of 409). The scheduled create rate limit is counted from stored rows, after
+  validation (old: every attempt, 429 before any 400).
+- **Signature images** are not re-encoded, rotated or scaled to 600 px (no image library): a phone
+  photo over 1 MB gets "still over 1 MB". The quota 409 text differs (the front reads only `code`), and a
+  non-`image/*` Content-Type is sniffed instead of refused with 415.
+- **Read receipt details.** The folder role falls back on folder names (old: `special_use` only); the
+  Message-ID comparison is case-sensitive (old: lowercased).
+- **Sent row snippet** is built from the whole text part, signature and quote included (old: the body
+  only).

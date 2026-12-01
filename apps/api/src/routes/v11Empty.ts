@@ -87,8 +87,24 @@ const SPECIAL: Record<string, Answer> = {
   }),
 };
 
-/** Admin only, like the real route. */
-const ADMIN = new Set(['integrations.list']);
+/** Admin only, like the real route (old `requireAdmin`): a signed-in non-admin gets 403. */
+const ADMIN = new Set([
+  'integrations.list',
+  'integrations.save',
+  'integrations.delete',
+  'integrations.setMicrosoftBuiltinApp',
+  'ai.adminGetConfig',
+  'ai.adminSaveConfig',
+  'ai.adminDeleteConfig',
+  'ai.adminTest',
+  'ai.adminOpenrouterModels',
+  'ai.codexStart',
+  'ai.codexPoll',
+  'ai.codexStatus',
+  'ai.codexCancel',
+  'ai.codexDisconnect',
+  'backup.download',
+]);
 
 /**
  * Registers every route of `v11EmptyRoutes` except `skip` (default: the PGP routes V1 implements).
@@ -97,8 +113,13 @@ const ADMIN = new Set(['integrations.list']);
 export function registerV11EmptyRoutes(api: Api, skip: ReadonlySet<string> = PGP_IMPLEMENTED_IDS): void {
   for (const contract of v11EmptyRoutes as readonly RouteContract[]) {
     if (skip.has(contract.id)) continue;
-    const answer: Answer = SPECIAL[contract.id] ?? ((c) => c.json(NOT_AVAILABLE, 404));
+    const special = SPECIAL[contract.id];
+    const answer: Answer = special ?? ((c) => c.json(NOT_AVAILABLE, 404));
     const handler: RouteHandler<RouteContract> = (c, input) => answer(c, input.body);
-    api.route(contract, handler, ADMIN.has(contract.id) ? { guard: 'admin' } : {});
+    api.route(contract, handler, {
+      ...(ADMIN.has(contract.id) ? { guard: 'admin' as const } : {}),
+      // The fixed answer reads no body: an upload or a malformed body gets it too.
+      ...(special ? {} : { rawBody: true }),
+    });
   }
 }

@@ -61,6 +61,7 @@ domain is printed at the end, and written with every result to `CONTRACT_REPORT`
 | Variable                                          | Default                                      |                                                                |
 | ------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------- |
 | `BASE_URL`                                        | `http://localhost:13000`                     | backend under test                                             |
+| `CONTRACT_TARGET`                                 | `legacy`                                     | `new`: also run the `legacySkip` cases (V1.1-empty routes)     |
 | `CONTRACT_ADMIN_USER` / `CONTRACT_ADMIN_PASSWORD` | `contract-admin` / `contract-admin-password` |                                                                |
 | `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD`   | `u5` / `test`                                | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests |
 | `CONTRACT_MAIL_HOST`                              | `host.docker.internal`                       | the lab as the backend reaches it                              |
@@ -103,7 +104,9 @@ export default defineFixtures({
 - `anonymous: true` (no cookie) or `client: (ctx) => ...` (another session, see `secondSession` and
   `invitedUser` in `helpers.ts`).
 - `invalidInput: true`: the request breaks the contract's input schema on purpose.
-- `skip: 'why'`: never called (outside traffic, or a V1.1-empty route the old backend still implements).
+- `skip: 'why'`: never called (outside traffic).
+- `legacySkip: 'why'`: not called against the old backend (`CONTRACT_TARGET=legacy`, the default): the
+  contract has the new backend's answer on purpose, as for every V1.1-empty route (`v1-1-empty.ts`).
 
 Helpers (`fixtures/helpers.ts`): `seeded(ctx, key)` finds a message of `src/seed.ts`; add a `spare-*`
 key there for each case that moves or deletes a message. A new domain gets a file listed in

@@ -159,12 +159,15 @@ export type RateLimits = {
 
 export const DEFAULT_RATE_LIMITS: RateLimits = { incompletePerHour: 0, disagreePerHour: 2 };
 
-const perHour = (count: number, durationMs: number) => (count * 3_600_000) / durationMs;
+/**
+ * Events per hour, over at least one hour: a rate measured on a shorter run says little (two benign
+ * retries in 28 minutes would read as 4/h), so a short run is held to the same absolute count as a full hour.
+ */
+const perHour = (count: number, durationMs: number) => (count * 3_600_000) / Math.max(durationMs, 3_600_000);
 
 /**
  * Judges the two engine warnings that signal a sync limping: an INBOX sync that ended incomplete, and the
- * server answering inconsistently. Rates are per hour of run, so a short run scales its counts up (one
- * event in 30 minutes is 2 per hour). Returns one message per exceeded limit.
+ * server answering inconsistently. Rates are per hour of run, with a floor of one hour (see perHour). Returns one message per exceeded limit.
  */
 export function judgeRates(
   counts: { incompleteInbox: number; disagree: number },

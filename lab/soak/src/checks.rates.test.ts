@@ -19,10 +19,14 @@ describe('judgeRates', () => {
     expect(judgeRates({ incompleteInbox: 0, disagree: 3 }, HOUR)[0]).toContain('disagree');
   });
 
-  it('scales a short run to an hourly rate', () => {
-    // 2 in 30 minutes is 4/h
-    expect(judgeRates({ incompleteInbox: 0, disagree: 2 }, HOUR / 2)).toHaveLength(1);
-    expect(judgeRates({ incompleteInbox: 0, disagree: 1 }, HOUR / 2)).toEqual([]);
+  it('holds a run shorter than an hour to the absolute hourly count', () => {
+    expect(judgeRates({ incompleteInbox: 0, disagree: 2 }, HOUR / 2)).toEqual([]);
+    expect(judgeRates({ incompleteInbox: 0, disagree: 3 }, HOUR / 2)).toHaveLength(1);
+  });
+
+  it('scales a run longer than an hour down to a rate', () => {
+    expect(judgeRates({ incompleteInbox: 0, disagree: 4 }, 2 * HOUR)).toEqual([]);
+    expect(judgeRates({ incompleteInbox: 0, disagree: 5 }, 2 * HOUR)).toHaveLength(1);
   });
 
   it('reports both limits at once and honours custom limits', () => {

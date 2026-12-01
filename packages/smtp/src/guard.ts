@@ -8,6 +8,9 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 // is refused before nodemailer is even called, whatever path asked for it.
 
 export const SMTP_DISABLED_CODE = 'smtp_disabled';
+/** The line `apps/api` logs at boot while sending is off; `deploy/shadow` greps for it. */
+export const SMTP_DISABLED_BOOT_LINE = 'SMTP_DISABLED: every send is refused and no SMTP server is contacted';
+
 export const SMTP_DISABLED_TEXT = 'Sending mail is turned off on this server (SMTP_DISABLED).';
 
 /** Sending is off: nothing was handed to any SMTP server. */

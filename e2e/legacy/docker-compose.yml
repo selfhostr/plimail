@@ -1,0 +1,58 @@
+# The old Plimail backend (the published image, never built here) with its PostgreSQL and Redis,
+# for the contract tests and the HAR recordings. It reaches the mail lab through the host:
+# Dovecot and Mailpit are published on the host ports of lab/compose.yml, and the backend sees the
+# host as host.docker.internal.
+#
+#   cp e2e/legacy/.env.example e2e/legacy/.env
+#   docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+#   docker compose -f e2e/legacy/docker-compose.yml down -v
+#
+# Throwaway data only: the volumes are anonymous and `down -v` deletes them.
+services:
+  plimail:
+    image: ghcr.io/laupernoe/plimail:${PLIMAIL_TAG:-latest}
+    pull_policy: missing
+    env_file: .env
+    environment:
+      DB_HOST: postgres
+      REDIS_URL: redis://redis:6379
+      APP_URL: http://localhost:${LEGACY_HTTP_PORT:-13000}
+      # Browsers and tests connect directly: no reverse proxy in front.
+      TRUST_PROXY_HOPS: "0"
+    ports:
+      - "${LEGACY_HTTP_PORT:-13000}:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mailflow
+      POSTGRES_USER: mailflow
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in e2e/legacy/.env}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mailflow -d mailflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

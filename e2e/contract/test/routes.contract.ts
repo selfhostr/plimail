@@ -1,0 +1,115 @@
+// The contract run: every route of @plimail/contract against BASE_URL, then the WebSocket events
+// seen meanwhile. `pnpm test:contract` from the root. Needs a backend and the mail lab: e2e/README.md.
+import { writeFileSync } from 'node:fs';
+import * as contract from '@plimail/contract';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootstrap } from '../src/bootstrap.ts';
+import { readEnv } from '../src/env.ts';
+import { type CaseResult, probeUnauthenticated, runCase } from '../src/execute.ts';
+import { fixtureFiles } from '../src/fixtures/index.ts';
+import type { Ctx } from '../src/fixtures/types.ts';
+import { mergeFixtures, PHASES, plan, unknownFixtureIds } from '../src/plan.ts';
+import { summaryTable } from '../src/report.ts';
+import { collectRoutes } from '../src/routes.ts';
+import { findWsValidator, validateFrames, WsCapture } from '../src/ws.ts';
+
+const env = readEnv();
+const exports = contract as Record<string, unknown>;
+const domains = collectRoutes(exports);
+const fixtures = mergeFixtures(fixtureFiles);
+const cases = plan(domains, fixtures);
+const wsValidator = findWsValidator(exports);
+const results: CaseResult[] = [];
+const ws = new WsCapture();
+let ctx: Ctx | undefined;
+
+beforeAll(async () => {
+  ctx = await bootstrap(env);
+  await ws.open(env.baseUrl, ctx.http.jar.header());
+});
+
+afterAll(() => {
+  ws.close();
+  const table = summaryTable(results);
+  console.log(`\nContract run against ${env.baseUrl}\n\n${table}\n`);
+  if (env.reportFile) {
+    writeFileSync(env.reportFile, `${JSON.stringify({ baseUrl: env.baseUrl, table, results }, null, 2)}\n`);
+  }
+});
+
+function requireCtx(): Ctx {
+  if (!ctx) throw new Error('bootstrap failed, see the first error');
+  return ctx;
+}
+
+it('every fixture names a route of the contract', () => {
+  expect(unknownFixtureIds(domains, fixtures)).toEqual([]);
+});
+
+const sessionRoutes = domains.flatMap((d) => d.routes.filter((r) => r.auth === 'session'));
+if (env.authProbe && sessionRoutes.length > 0) {
+  describe('without a session', () => {
+    for (const route of sessionRoutes) {
+      it(`${route.id} is refused with 401`, async () => {
+        const check = await probeUnauthenticated(requireCtx(), route);
+        if (!check.ok) expect.fail(check.problems.join('\n'));
+      });
+    }
+  });
+}
+
+for (const phase of PHASES) {
+  const inPhase = cases.filter((c) => c.phase === phase);
+  if (inPhase.length === 0) continue;
+  describe(phase, () => {
+    for (const planned of inPhase) {
+      const label = `${planned.title}  ${planned.route.method} ${planned.route.path}`;
+      if (!planned.fixture) {
+        results.push({
+          domain: planned.domain,
+          id: planned.route.id,
+          title: planned.title,
+          method: planned.route.method,
+          path: planned.route.path,
+          outcome: 'todo',
+          problems: ['no fixture'],
+        });
+        it.todo(label);
+        continue;
+      }
+      if (planned.fixture.skip) {
+        results.push({
+          domain: planned.domain,
+          id: planned.route.id,
+          title: planned.title,
+          method: planned.route.method,
+          path: planned.route.path,
+          outcome: 'skip',
+          problems: [planned.fixture.skip],
+        });
+        it.skip(`${label} (${planned.fixture.skip})`);
+        continue;
+      }
+      it(label, async () => {
+        const result = await runCase(requireCtx(), planned);
+        results.push(result);
+        if (result.outcome === 'fail') expect.fail(result.problems.join('\n'));
+      });
+    }
+  });
+}
+
+describe('websocket', () => {
+  if (!wsValidator) {
+    it.todo('events: @plimail/contract exports no WsServerEvent / wsEvents schema yet');
+    return;
+  }
+  it(`every event received during the run matches ${wsValidator.source}`, () => {
+    const report = validateFrames(ws.frames, wsValidator);
+    console.log(`WebSocket events seen: ${JSON.stringify(report.byType)}`);
+    // Logout closes the socket on purpose, so a close is reported, not failed.
+    if (ws.errors.length) console.warn(`WebSocket: ${ws.errors.join('; ')}`);
+    expect(report.total).toBeGreaterThan(0);
+    if (report.problems.length) expect.fail(report.problems.join('\n'));
+  });
+});

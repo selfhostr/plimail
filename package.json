@@ -19,11 +19,14 @@
     "lab:seed": "pnpm --filter @plimail/lab seed",
     "lab:other-client": "pnpm --filter @plimail/lab other-client",
     "test:lab": "pnpm --filter @plimail/lab test:lab",
+    "test:scripts": "node --test scripts/*.test.ts",
     "test:contract": "pnpm --filter @plimail/e2e-contract test:contract"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
     "turbo": "^2.11.13",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

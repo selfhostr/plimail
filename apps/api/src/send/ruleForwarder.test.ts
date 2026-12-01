@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { newMessageId, renderRaw } from '@plimail/smtp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemorySendStore } from './memoryStore.ts';
-import { createRuleForwarder, loopToken, receivedLoopTokens } from './ruleForwarder.ts';
+import {
+  createForwardLimiter,
+  createRuleForwarder,
+  isAutomated,
+  loopToken,
+  receivedLoopTokens,
+} from './ruleForwarder.ts';
 import type { AccountRow } from './store.ts';
 
 const KEY = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
@@ -30,7 +36,7 @@ async function rawMessage(extra: Record<string, unknown> = {}) {
   });
 }
 
-function setup(raw: Buffer | null) {
+function setup(raw: Buffer | null, limiter?: ReturnType<typeof createForwardLimiter>) {
   const store = new MemorySendStore(() => USER);
   const message = store.addMessage(ACCOUNT);
   const sent: Array<Record<string, unknown>> = [];
@@ -55,6 +61,7 @@ function setup(raw: Buffer | null) {
     mailbox: { fetchRaw, fetchPart } as never,
     smtp: smtp as never,
     key: KEY,
+    ...(limiter ? { limiter } : {}),
   });
   const req = {
     accountId: ACCOUNT,
@@ -117,6 +124,40 @@ describe('createRuleForwarder', () => {
     expect(t.smtp).not.toHaveBeenCalled();
   });
 
+  it('marks its forward Auto-Submitted: auto-forwarded', async () => {
+    const t = setup(await rawMessage());
+    await t.forward(t.req);
+    expect((t.sent[0] as { headers: Record<string, string> }).headers['Auto-Submitted']).toBe(
+      'auto-forwarded',
+    );
+  });
+
+  it.each([
+    { 'Auto-Submitted': 'auto-replied' },
+    { 'Auto-Submitted': 'auto-generated' },
+    { Precedence: 'bulk' },
+    { Precedence: 'list' },
+    { Precedence: 'junk' },
+  ])('answers loop, without sending, for %j', async (headers) => {
+    const t = setup(await rawMessage({ headers }));
+    await expect(t.forward(t.req)).resolves.toBe('loop');
+    expect(t.smtp).not.toHaveBeenCalled();
+  });
+
+  it('forwards a message with Auto-Submitted: no', async () => {
+    const t = setup(await rawMessage({ headers: { 'Auto-Submitted': 'no' } }));
+    await expect(t.forward(t.req)).resolves.toBe('sent');
+  });
+
+  it('stops forwarding for a rule past its hourly cap, and counts rules apart', async () => {
+    const t = setup(await rawMessage(), createForwardLimiter(2));
+    await expect(t.forward(t.req)).resolves.toBe('sent');
+    await expect(t.forward(t.req)).resolves.toBe('sent');
+    await expect(t.forward(t.req)).resolves.toBe('loop');
+    expect(t.sent).toHaveLength(2);
+    await expect(t.forward({ ...t.req, ruleId: 'rule-2' })).resolves.toBe('sent');
+  });
+
   it('throws on SMTP_DISABLED before loading the message or touching the transport', async () => {
     vi.stubEnv('SMTP_DISABLED', '1');
     const t = setup(await rawMessage());
@@ -152,5 +193,24 @@ describe('receivedLoopTokens', () => {
       `X-MailFlow-Loop: ${'a'.repeat(16)},\r\n ${'b'.repeat(16)}, nothex\r\nX-MailFlow-Loop: ${'c'.repeat(16)}\r\n\r\nX-MailFlow-Loop: ${'d'.repeat(16)}`,
     );
     expect(receivedLoopTokens(raw)).toEqual(['a'.repeat(16), 'b'.repeat(16), 'c'.repeat(16)]);
+  });
+});
+
+describe('isAutomated', () => {
+  it('reads folded headers and ignores the body', () => {
+    expect(isAutomated(Buffer.from('Auto-Submitted: auto-generated;\r\n x=y\r\n\r\nbody'))).toBe(true);
+    expect(isAutomated(Buffer.from('Auto-Submitted: no\r\nPrecedence: first-class\r\n\r\n'))).toBe(false);
+    expect(isAutomated(Buffer.from('Subject: x\r\n\r\nPrecedence: bulk'))).toBe(false);
+  });
+});
+
+describe('createForwardLimiter', () => {
+  it('lets a rule send again an hour later', () => {
+    let t = 0;
+    const l = createForwardLimiter(1, () => t);
+    expect(l.take('r')).toBe(true);
+    expect(l.take('r')).toBe(false);
+    t = 3_600_001;
+    expect(l.take('r')).toBe(true);
   });
 });

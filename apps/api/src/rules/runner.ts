@@ -40,12 +40,20 @@ export type RunnerPlan = {
   destinations: RunnerDestination[];
 };
 
+/** `RulesOptions` of the engine, as far as the routes use it. */
+export type RunnerApplyOptions = { skipBlockList?: boolean };
+
 export interface RulesRunner {
   /**
-   * Block list then rules on these INBOX rows of the account, as for new mail (`applyRulesToNewMessages` with
-   * the engine's deps). Never throws for one message. `remaining`: rows still in INBOX afterwards.
+   * The rules on these INBOX rows of the account, as for new mail (`ImapMailEngine.applyInboxRules`, #141).
+   * The block list runs first unless `skipBlockList`: "run now" skips it, as the old backend did; new
+   * mail always gets it. Never throws for one message. `remaining`: rows still in INBOX afterwards.
    */
-  applyToInbox(accountId: string, rowIds: readonly string[]): Promise<{ remaining: readonly string[] }>;
+  applyToInbox(
+    accountId: string,
+    rowIds: readonly string[],
+    options?: RunnerApplyOptions,
+  ): Promise<{ remaining: readonly string[] }>;
   /** Pure evaluation (`planMessage`). */
   plan(message: RunnerMessage, rules: readonly RunnerRule[], blocked: ReadonlySet<string>): RunnerPlan;
   /** True for a regex the engine would refuse to run (`isUnsafePattern`). */

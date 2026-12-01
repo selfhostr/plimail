@@ -1,6 +1,6 @@
 // Inbox rules and the block list: specs/api/rules.md. Contract: packages/contract/src/api/rules.ts.
 // The lists live in Postgres; running rules goes through `deps.rules` (the engine of #87), absent until wired.
-import { blockListRoutes, RuleCategory, rulesRoutes } from '@plimail/contract';
+import { blockListRoutes, MAX_RULE_CONDITIONS, RuleCategory, rulesRoutes } from '@plimail/contract';
 import { isUnsafePattern } from '@plimail/imap';
 import type { Context } from 'hono';
 import type { z } from 'zod';
@@ -19,8 +19,11 @@ export const RUN_BATCH = 500;
 
 const UNAVAILABLE = { error: 'Rules cannot run on this server yet', code: 'rules_unavailable' } as const;
 
-const badRule = (c: Context<AppEnv>, part: InputPart, _e: z.ZodError) => {
+const badRule = (c: Context<AppEnv>, part: InputPart, e: z.ZodError) => {
   if (part === 'params') return c.json({ error: 'Rule not found' }, 404);
+  if (e.issues.some((i) => i.code === 'too_big' && i.path[0] === 'conditions' && i.path.length === 1)) {
+    return c.json({ error: `A rule may have at most ${MAX_RULE_CONDITIONS} conditions` }, 400);
+  }
   return c.json({ error: 'conditions and actions must be arrays' }, 400);
 };
 
@@ -144,7 +147,8 @@ export function registerRulesRoutes(api: Api): void {
           const ids = await store.inboxBatch(accountId, after, RUN_BATCH);
           if (ids.length === 0) break;
           after = ids[ids.length - 1] as string;
-          const { remaining } = await runner.applyToInbox(accountId, ids);
+          // The rules only, as the old "run now": the block list is for new mail (rules.md, rules.run).
+          const { remaining } = await runner.applyToInbox(accountId, ids, { skipBlockList: true });
           processed += ids.length;
           matched += ids.length - remaining.length;
           if (ids.length < RUN_BATCH) break;

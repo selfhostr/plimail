@@ -481,7 +481,13 @@ All attachments in one ZIP.
   become `_`, control and bidi characters removed). Duplicate names get ` (2)`, ` (3)`... before the
   extension (the new backend compares them case-insensitively).
   Parts the server did not return are skipped.
+  The 150 MB limit is checked a second time on the bytes really read, part by part (a declared size can
+  be wrong): over it, `413` with the same message, nothing sent. Entry names (and download names) also
+  replace `:` with `_`, turn `.` and `..` into `attachment`, and get a `_` after a Windows device name
+  (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`, with or without extension: `nul.txt` becomes `nul_.txt`).
 - **400.** `{ "error": "Invalid message id" }`, `{ "error": "Too many attachments (max 100)" }`.
+- **429.** `{ "error": "A ZIP is already being prepared, try again shortly" }`: one ZIP at a time per user
+  (the ZIP is built in memory; the slot is per process and freed when the request ends).
 - **404.** `{ "error": "Message not found" }`, `{ "error": "No attachments" }`,
   `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachments" }`.
 - **413.** `{ "error": "Total attachment size exceeds the 150 MB ZIP limit." }`,

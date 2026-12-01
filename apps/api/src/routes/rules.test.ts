@@ -152,6 +152,17 @@ describe('rules CRUD', () => {
     expect(all.actions).toEqual([{ type: 'star' }]);
   });
 
+  test('a rule with too many conditions is a clear 400', async () => {
+    const conditions = Array.from({ length: 21 }, () => ({
+      field: 'subject',
+      operator: 'contains',
+      value: 'x',
+    }));
+    const res = await send('POST', '/api/rules', rule({ conditions }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'A rule may have at most 20 conditions' });
+  });
+
   test('update replaces the fields and keeps the priority; foreign or bad ids are 404', async () => {
     await createRule({ name: 'first' });
     const r = await createRule({ name: 'second' });
@@ -223,6 +234,11 @@ describe('rules.run', () => {
       [accountId, 2],
     ]);
     expect(new Set(kit.runner.applied.flatMap((a) => a.rowIds))).toEqual(new Set(ids));
+    // "Run now" applies the rules only, as the old backend: the block list is for new mail.
+    expect(kit.runner.applied.map((a) => a.options)).toEqual([
+      { skipBlockList: true },
+      { skipBlockList: true },
+    ]);
     await kit.pg.db.deleteFrom('email_accounts').where('id', '=', second).execute();
   });
 

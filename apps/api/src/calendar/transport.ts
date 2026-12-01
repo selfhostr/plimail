@@ -15,13 +15,42 @@ type Lookup = (
   cb: (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void,
 ) => void;
 
-function guardedLookup(allowPrivate: boolean): Lookup {
+type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean };
+
+const PRIVATE_REFUSED = 'Host resolves to a private or reserved IP address';
+const PLAINTEXT_REFUSED = 'Plaintext HTTP is only allowed for a private address';
+
+/**
+ * The verdict on the addresses a connection would use: any private one is refused unless the admin allowed
+ * them, and plaintext is let through only when every address is itself private (so a public host, or a name
+ * that resolves to one, needs HTTPS even when private hosts are allowed). Null means go ahead.
+ */
+export function checkAddresses(addresses: readonly string[], policy: Policy, plain: boolean): string | null {
+  if (!policy.allowPrivate && addresses.some(isPrivateAddress)) return PRIVATE_REFUSED;
+  if (plain && policy.plaintextPrivateOnly && !addresses.every(isPrivateAddress)) return PLAINTEXT_REFUSED;
+  return null;
+}
+
+type Resolve = (
+  hostname: string,
+  opts: { all: true },
+  cb: (err: Error | null, a: dns.LookupAddress[]) => void,
+) => void;
+
+export function guardedLookup(
+  policy: Policy,
+  plain: boolean,
+  resolve: Resolve = dns.lookup as Resolve,
+): Lookup {
   return (hostname, options, cb) => {
-    dns.lookup(hostname, { all: true }, (err, addresses) => {
+    resolve(hostname, { all: true }, (err, addresses) => {
       if (err) return cb(err);
-      if (!allowPrivate && addresses.some((a) => isPrivateAddress(a.address))) {
-        return cb(new Error('Host resolves to a private or reserved IP address'));
-      }
+      const refusal = checkAddresses(
+        addresses.map((a) => a.address),
+        policy,
+        plain,
+      );
+      if (refusal) return cb(new Error(refusal));
       const first = addresses[0];
       if (!first) return cb(new Error('No address'));
       if (options?.all) return cb(null, addresses);
@@ -31,11 +60,7 @@ function guardedLookup(allowPrivate: boolean): Lookup {
 }
 
 /** One request, body fully buffered, as a Response (the CalDAV client reads and caps it). */
-export function pinnedFetch(
-  url: string,
-  init: RequestInit,
-  policy: { allowPrivate: boolean; plaintextPrivateOnly: boolean },
-): Promise<Response> {
+export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Promise<Response> {
   // The network end of the point of control (CALDAV_READ_ONLY), whoever calls: before any lookup or socket.
   try {
     assertCaldavMethodAllowed(init.method ?? 'GET');
@@ -48,8 +73,9 @@ export function pinnedFetch(
     return Promise.reject(new Error('Host is a private or reserved IP address'));
   }
   const plain = target.protocol === 'http:';
-  if (plain && policy.plaintextPrivateOnly && isIP(host) && validateHostLiteral(host)) {
-    return Promise.reject(new Error('Plaintext HTTP is only allowed for a private address'));
+  // A literal is checked here; a name is checked on the addresses it resolves to, in the pinned lookup.
+  if (plain && policy.plaintextPrivateOnly && isIP(host) && !isPrivateAddress(host)) {
+    return Promise.reject(new Error(PLAINTEXT_REFUSED));
   }
   return new Promise((resolve, reject) => {
     const mod = plain ? http : https;
@@ -61,7 +87,7 @@ export function pinnedFetch(
     if (body !== undefined) headers['content-length'] = String(Buffer.byteLength(body));
     const req = mod.request(
       target,
-      { method: init.method, headers, lookup: guardedLookup(policy.allowPrivate) as never },
+      { method: init.method, headers, lookup: guardedLookup(policy, plain) as never },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));

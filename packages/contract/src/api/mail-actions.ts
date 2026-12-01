@@ -1,0 +1,301 @@
+// Routes under /api/mail that change mail. Behaviour: specs/api/mail-actions.md.
+import { z } from 'zod';
+import { defineRoutes, ErrorBody } from '../route.ts';
+
+const SPEC = 'specs/api/mail-actions.md';
+
+// The old backend accepts any 8-4-4-4-12 hex id, whatever its version nibble.
+const Id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
+/** A folder name or path: 1 to 255 characters, no control character. */
+export const MailFolderName = z
+  .string()
+  .min(1)
+  .max(255)
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+  .refine((s) => !/[\x00-\x1f\x7f]/.test(s), 'control character');
+
+const IdParams = z.object({ id: Id });
+const BulkIds = z.array(Id).min(1).max(500);
+const Ok = z.object({ ok: z.literal(true) });
+
+/** Ids whose flag actually changed. */
+export const MailBulkFlagResult = z.object({ ok: z.literal(true), updated: z.array(z.string()) });
+
+export const MailBulkDeleteFailReason = z.enum(['not_found', 'no_trash', 'changed', 'imap']);
+
+export const MailBulkDeleteResult = z.object({
+  ok: z.literal(true),
+  deleted: z.array(z.string()),
+  failed: z.array(z.object({ id: z.string(), reason: MailBulkDeleteFailReason })),
+});
+
+export const MailBulkMoveResult = z.object({ ok: z.literal(true), moved: z.array(z.string()) });
+
+export const MailBulkArchiveResult = z.object({
+  ok: z.literal(true),
+  archived: z.array(z.string()),
+  /** Account ids with no archive folder. */
+  noArchiveFolder: z.array(z.string()),
+});
+
+/** Spam and ham: moved (`newUid`), or already there (`alreadyInFolder`). */
+export const MailSpamMoveResult = z.union([
+  z.object({ ok: z.literal(true), folder: z.string(), newUid: z.number().int().nullable() }),
+  z.object({ ok: z.literal(true), alreadyInFolder: z.literal(true), folder: z.string() }),
+]);
+
+export const MailUnsubscribeResult = z.union([
+  z.object({ ok: z.literal(true), type: z.literal('one-click') }),
+  z.object({
+    ok: z.literal(true),
+    type: z.enum(['url', 'mailto']),
+    url: z.string().nullable(),
+    mailto: z.string().nullable(),
+  }),
+]);
+
+export const MailCategory = z.enum(['primary', 'newsletter', 'promotion', 'automated', 'social']);
+
+const SnoozeBody = z.object({ until: z.string() });
+
+// Every route needs a session: 401 is common to all.
+const E400 = { 400: ErrorBody, 401: ErrorBody };
+const E404 = { ...E400, 404: ErrorBody };
+
+export const mailActionsRoutes = defineRoutes([
+  {
+    id: 'mail.setRead',
+    method: 'PATCH',
+    path: '/api/mail/messages/:id/read',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ read: z.boolean() }),
+    responses: { 200: z.object({ ok: z.literal(true), is_read: z.boolean() }), ...E404 },
+    spec: `${SPEC}#mailsetread`,
+  },
+  {
+    id: 'mail.setStar',
+    method: 'PATCH',
+    path: '/api/mail/messages/:id/star',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ starred: z.boolean() }),
+    responses: { 200: z.object({ ok: z.literal(true), is_starred: z.boolean() }), ...E404 },
+    spec: `${SPEC}#mailsetstar`,
+  },
+  {
+    id: 'mail.bulkRead',
+    method: 'POST',
+    path: '/api/mail/messages/bulk-read',
+    auth: 'session',
+    body: z.object({ ids: BulkIds, read: z.boolean() }),
+    responses: { 200: MailBulkFlagResult, ...E400, 500: ErrorBody },
+    spec: `${SPEC}#mailbulkread`,
+  },
+  {
+    id: 'mail.bulkStar',
+    method: 'POST',
+    path: '/api/mail/messages/bulk-star',
+    auth: 'session',
+    body: z.object({ ids: BulkIds, starred: z.boolean() }),
+    responses: { 200: MailBulkFlagResult, ...E400, 500: ErrorBody },
+    spec: `${SPEC}#mailbulkstar`,
+  },
+  {
+    id: 'mail.markAllRead',
+    method: 'POST',
+    path: '/api/mail/mark-all-read',
+    auth: 'session',
+    body: z.object({ accountId: Id, folder: MailFolderName.optional() }),
+    responses: { 200: Ok, ...E404 },
+    spec: `${SPEC}#mailmarkallread`,
+  },
+  {
+    id: 'mail.deleteMessage',
+    method: 'DELETE',
+    path: '/api/mail/messages/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: Ok, ...E404, 409: ErrorBody, 422: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#maildeletemessage`,
+  },
+  {
+    id: 'mail.bulkDelete',
+    method: 'POST',
+    path: '/api/mail/messages/bulk-delete',
+    auth: 'session',
+    body: z.object({ ids: BulkIds }),
+    responses: { 200: MailBulkDeleteResult, ...E400, 500: ErrorBody },
+    spec: `${SPEC}#mailbulkdelete`,
+  },
+  {
+    id: 'mail.bulkMove',
+    method: 'POST',
+    path: '/api/mail/messages/bulk-move',
+    auth: 'session',
+    body: z.object({ ids: BulkIds, folder: MailFolderName }),
+    responses: { 200: MailBulkMoveResult, ...E400, 500: ErrorBody },
+    spec: `${SPEC}#mailbulkmove`,
+  },
+  {
+    id: 'mail.bulkArchive',
+    method: 'POST',
+    path: '/api/mail/messages/bulk-archive',
+    auth: 'session',
+    body: z.object({ ids: BulkIds }),
+    responses: { 200: MailBulkArchiveResult, ...E400, 500: ErrorBody },
+    spec: `${SPEC}#mailbulkarchive`,
+  },
+  {
+    id: 'mail.copyMessage',
+    method: 'POST',
+    path: '/api/mail/messages/:id/copy',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ folder: MailFolderName }),
+    responses: {
+      200: z.object({ ok: z.literal(true), uid: z.number().int().nullable() }),
+      ...E404,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#mailcopymessage`,
+  },
+  {
+    id: 'mail.markSpam',
+    method: 'POST',
+    path: '/api/mail/messages/:id/spam',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: MailSpamMoveResult, ...E404, 422: ErrorBody, 502: ErrorBody },
+    spec: `${SPEC}#mailmarkspam`,
+  },
+  {
+    id: 'mail.markHam',
+    method: 'POST',
+    path: '/api/mail/messages/:id/ham',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: MailSpamMoveResult, ...E404, 502: ErrorBody },
+    spec: `${SPEC}#mailmarkham`,
+  },
+  {
+    id: 'mail.snooze',
+    method: 'POST',
+    path: '/api/mail/messages/:id/snooze',
+    auth: 'session',
+    params: IdParams,
+    body: SnoozeBody,
+    responses: { 200: Ok, ...E404, 500: ErrorBody },
+    spec: `${SPEC}#mailsnooze`,
+  },
+  {
+    id: 'mail.changeSnooze',
+    method: 'PATCH',
+    path: '/api/mail/messages/:id/snooze',
+    auth: 'session',
+    params: IdParams,
+    body: SnoozeBody,
+    responses: { 200: z.object({ ok: z.literal(true), until: z.string() }), ...E404 },
+    spec: `${SPEC}#mailchangesnooze`,
+  },
+  {
+    id: 'mail.unsnooze',
+    method: 'POST',
+    path: '/api/mail/messages/:id/unsnooze',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ ok: z.literal(true), restored: z.number().int().positive() }),
+      ...E404,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#mailunsnooze`,
+  },
+  {
+    id: 'mail.createFolder',
+    method: 'POST',
+    path: '/api/mail/folders',
+    auth: 'session',
+    body: z.object({ accountId: Id, name: z.string(), parentPath: MailFolderName.nullish() }),
+    responses: { 200: z.object({ ok: z.literal(true), path: z.string() }), ...E404, 500: ErrorBody },
+    spec: `${SPEC}#mailcreatefolder`,
+  },
+  {
+    id: 'mail.deleteFolder',
+    method: 'POST',
+    path: '/api/mail/folders/delete',
+    auth: 'session',
+    body: z.object({ accountId: Id, path: MailFolderName }),
+    responses: { 200: Ok, ...E404, 500: ErrorBody },
+    spec: `${SPEC}#maildeletefolder`,
+  },
+  {
+    id: 'mail.renameFolder',
+    method: 'POST',
+    path: '/api/mail/folders/rename',
+    auth: 'session',
+    body: z.object({ accountId: Id, oldPath: MailFolderName, newName: z.string() }),
+    responses: { 200: z.object({ ok: z.literal(true), newPath: z.string() }), ...E404, 500: ErrorBody },
+    spec: `${SPEC}#mailrenamefolder`,
+  },
+  {
+    id: 'mail.emptyFolder',
+    method: 'POST',
+    path: '/api/mail/folders/empty',
+    auth: 'session',
+    body: z.object({ accountId: Id, path: MailFolderName }),
+    responses: {
+      202: z.object({ ok: z.literal(true), started: z.literal(true) }),
+      ...E404,
+      409: ErrorBody,
+    },
+    spec: `${SPEC}#mailemptyfolder`,
+  },
+  {
+    id: 'mail.setCategory',
+    method: 'PATCH',
+    path: '/api/mail/messages/:id/category',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ category: MailCategory }),
+    responses: { 200: z.object({ ok: z.literal(true), category: MailCategory }), ...E404 },
+    spec: `${SPEC}#mailsetcategory`,
+  },
+  {
+    id: 'mail.unsubscribe',
+    method: 'POST',
+    path: '/api/mail/messages/:id/unsubscribe',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: MailUnsubscribeResult, ...E404 },
+    spec: `${SPEC}#mailunsubscribe`,
+  },
+  {
+    id: 'mail.syncNow',
+    method: 'POST',
+    path: '/api/mail/sync',
+    auth: 'session',
+    body: z.object({ accountId: Id.optional() }),
+    responses: { 200: Ok, ...E404 },
+    spec: `${SPEC}#mailsyncnow`,
+  },
+  {
+    id: 'mail.syncFolders',
+    method: 'POST',
+    path: '/api/mail/sync-folders',
+    auth: 'session',
+    body: z.object({ accountId: Id.optional() }),
+    responses: { 200: Ok, ...E404 },
+    spec: `${SPEC}#mailsyncfolders`,
+  },
+  {
+    id: 'mail.syncFolder',
+    method: 'POST',
+    path: '/api/mail/sync-folder',
+    auth: 'session',
+    body: z.object({ accountId: Id, folder: MailFolderName }),
+    responses: { 200: Ok, ...E404 },
+    spec: `${SPEC}#mailsyncfolder`,
+  },
+]);

@@ -150,6 +150,11 @@ export interface MailEngine {
   fetchParts(ref: MessageRef, partIds: string[]): Promise<FetchedPart[]>;
   /** The whole message as stored on the server. Throws when the ref no longer names the message. */
   fetchRaw(ref: MessageRef): Promise<Uint8Array>;
+  /**
+   * The raw header block of one message, its bytes decoded as UTF-8 (a raw 8-bit byte that is not UTF-8
+   * becomes U+FFFD). Same checks as `fetchRaw`.
+   */
+  fetchHeaders(ref: MessageRef): Promise<string>;
   /** `UID SEARCH HEADER Message-ID` in one folder: the UID, or null. */
   findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null>;
   /** Searches a Drafts folder by `In-Reply-To` and `References`: the matching drafts. */
@@ -168,6 +173,18 @@ export interface MailEngine {
   emptyFolder(accountId: string, folder: string): Promise<number>;
   /** APPEND once, never retried. The new UID, or null when the server does not say (no UIDPLUS). */
   append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null>;
+  /**
+   * UID COPY to `target` in the ref's own account, without Message-ID checks (nothing is removed).
+   * One entry per copied ref; `newUid` is null when the server gives no COPYUID (a sync of the target
+   * finds the copy). Throws when the server refuses the COPY.
+   */
+  copy(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
+  /** Creates the folder (an existing one is not an error) and returns the path the server uses. */
+  createFolder(accountId: string, path: string): Promise<string>;
+  /** Renames the folder and its subfolders on the server, then refreshes the folder list. */
+  renameFolder(accountId: string, oldPath: string, newPath: string): Promise<void>;
+  /** Deletes the folder on the server, then refreshes the folder list. */
+  deleteFolder(accountId: string, path: string): Promise<void>;
   health(accountId: string): AccountHealth;
   /** Subscribes to one event type; returns the unsubscribe function. */
   on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void;

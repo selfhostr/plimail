@@ -1,5 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { ENGINE_EVENT_TYPES, type EngineEvent, type EngineEventOf } from './mailEngine.ts';
+import {
+  ENGINE_EVENT_TYPES,
+  type EngineEvent,
+  type EngineEventOf,
+  type MailEngine,
+  type MessageRef,
+} from './mailEngine.ts';
 import { WsServerEvent } from './ws.ts';
 
 describe('engine events', () => {
@@ -18,5 +24,23 @@ describe('engine events', () => {
   it('every engine event passes the wire schema', () => {
     const e: EngineEvent = { type: 'account_error', accountId: 'a', error: 'x', code: 'auth_failed' };
     expect(WsServerEvent.parse(e)).toEqual(e);
+  });
+});
+
+describe('MailEngine', () => {
+  it('declares headers, copy and folder management with the signatures of packages/imap', () => {
+    expectTypeOf<MailEngine['fetchHeaders']>().toEqualTypeOf<(ref: MessageRef) => Promise<string>>();
+    expectTypeOf<MailEngine['copy']>().toEqualTypeOf<
+      (refs: MessageRef[], target: string) => Promise<Array<{ from: MessageRef; newUid: number | null }>>
+    >();
+    expectTypeOf<MailEngine['createFolder']>().toEqualTypeOf<
+      (accountId: string, path: string) => Promise<string>
+    >();
+    expectTypeOf<MailEngine['renameFolder']>().toEqualTypeOf<
+      (accountId: string, oldPath: string, newPath: string) => Promise<void>
+    >();
+    expectTypeOf<MailEngine['deleteFolder']>().toEqualTypeOf<
+      (accountId: string, path: string) => Promise<void>
+    >();
   });
 });

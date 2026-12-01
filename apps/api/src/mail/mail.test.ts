@@ -73,6 +73,28 @@ describe('MailOps (engine adapter)', () => {
     engine.failNext('setFlags');
     expect(await new MailOps(engine).setFlag([one], 'seen', true)).toEqual({ done: [], failed: [one] });
   });
+
+  it('sends one STORE per flag change and does not retry ref by ref (the engine queues the batch)', async () => {
+    const engine = new FakeMailEngine();
+    const a = ref(engine, 'INBOX', 'a@x');
+    const b = ref(engine, 'INBOX', 'b@x');
+    engine.failNext('setFlags', new Error('connection lost'));
+    expect(await new MailOps(engine).setFlag([a, b], 'flagged', true)).toEqual({ done: [], failed: [a, b] });
+    expect(engine.calls.filter((c) => c.method === 'setFlags')).toHaveLength(1);
+  });
+
+  it('calls headers, copy and folder management on the engine without a capability check', async () => {
+    const engine = new FakeMailEngine();
+    const ops = new MailOps(engine);
+    const one = ref(engine, 'INBOX', 'a@x');
+    expect(await ops.fetchHeaders(one)).toBe('Message-ID: <a@x>');
+    expect(await ops.createFolder(A, 'Work')).toBe('Work');
+    expect(await ops.copy(one, 'Work')).toBe(1);
+    await ops.renameFolder(A, 'Work', 'Jobs');
+    expect(engine.messages(A, 'Jobs').map((m) => m.messageId)).toEqual(['a@x']);
+    await ops.deleteFolder(A, 'Jobs');
+    expect(engine.folders(A)).not.toContain('Jobs');
+  });
 });
 
 describe('search parsing', () => {

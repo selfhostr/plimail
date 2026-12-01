@@ -326,7 +326,7 @@ export class FakeMailEngine implements MailEngine {
     return () => set.delete(listener);
   }
 
-  // ── Not in MailEngine (yet): headers, copy and folder management (see apps/api/src/mail/engine.ts) ──
+  // ── Headers, copy and folder management ──
 
   async fetchHeaders(ref: MessageRef): Promise<string> {
     this.record('fetchHeaders', [ref]);

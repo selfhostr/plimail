@@ -411,8 +411,6 @@ function registerReads(api: Api, ctx: MailContext) {
         if (!part) return fail(c, 404, 'Could not fetch attachment');
         return download(part.content, att.type || 'application/octet-stream', att.filename);
       } catch (err) {
-        if ((err as Error).name === 'EngineUnsupportedError')
-          return fail(c, 404, 'Could not fetch attachment');
         ctx.log.warn({ err }, 'attachment fetch failed');
         return fail(c, 500, 'Failed to fetch attachment');
       }
@@ -443,10 +441,7 @@ function registerReads(api: Api, ctx: MailContext) {
           const part = await withTimeout(
             ctx.ops.fetchPart(refOfRow(row), att.part),
             BODY_FETCH_TIMEOUT_MS,
-          ).catch((err: unknown) => {
-            if ((err as Error).name === 'EngineUnsupportedError') throw err;
-            return null;
-          });
+          ).catch(() => null);
           if (part && part.content.byteLength <= MAX_ATTACHMENT_BYTES) {
             files.push({ filename: att.filename, content: part.content });
           }
@@ -457,8 +452,6 @@ function registerReads(api: Api, ctx: MailContext) {
         const base = (row.subject ?? '').slice(0, 100).trim() || 'attachments';
         return download(zip, 'application/zip', `${base}-attachments.zip`);
       } catch (err) {
-        if ((err as Error).name === 'EngineUnsupportedError')
-          return fail(c, 404, 'Could not fetch attachments');
         ctx.log.warn({ err }, 'zip failed');
         return fail(c, 500, 'Failed to create ZIP');
       }
@@ -477,8 +470,6 @@ function registerReads(api: Api, ctx: MailContext) {
         const base = (row.subject ?? '').slice(0, 80).trim() || 'message';
         return download(raw, 'message/rfc822', `${base}.eml`);
       } catch (err) {
-        if ((err as Error).name === 'EngineUnsupportedError')
-          return fail(c, 404, 'Could not fetch message source');
         ctx.log.warn({ err }, 'raw fetch failed');
         return fail(c, 500, 'Failed to fetch message source');
       }

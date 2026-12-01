@@ -7,8 +7,6 @@
 //   (connection lost) fails its whole batch.
 // - A message without a Message-ID is never handed to move or remove: without the engine's fallback
 //   evidence (INV-01, date + sender + subject) nothing proves the UID still holds it. It comes back failed.
-// - Capabilities MailEngine does not have (headers, copy, folder management) are called when the engine
-//   object provides them, and throw EngineUnsupportedError otherwise.
 import type { AttachmentMeta, MailEngine, MessageRef } from '@plimail/contract';
 import { parseMessage } from '@plimail/mime';
 
@@ -26,21 +24,6 @@ export type FlagReport = { done: MessageRef[]; failed: MessageRef[] };
 
 export type FetchedPart = { content: Uint8Array; contentType: string | null };
 
-/** The engine lacks this capability (not in MailEngine yet). Routes answer it like a failed fetch. */
-export class EngineUnsupportedError extends Error {
-  override name = 'EngineUnsupportedError';
-}
-
-/** Capabilities MailEngine does not declare. The fake engine has them. */
-export type EngineExtras = {
-  fetchHeaders?(ref: MessageRef): Promise<string>;
-  copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
-  /** Creates the folder (an existing one is not an error) and returns its real server path. */
-  createFolder?(accountId: string, path: string): Promise<string>;
-  renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
-  deleteFolder?(accountId: string, path: string): Promise<void>;
-};
-
 export type FlagName = 'seen' | 'flagged';
 
 const IMAP_FLAG: Record<FlagName, Flag> = { seen: '\\Seen', flagged: '\\Flagged' };
@@ -48,10 +31,10 @@ const IMAP_FLAG: Record<FlagName, Flag> = { seen: '\\Seen', flagged: '\\Flagged'
 const hasIdentity = (ref: MessageRef) => typeof ref.messageId === 'string' && ref.messageId.trim() !== '';
 
 export class MailOps {
-  private readonly engine: MailEngine & EngineExtras;
+  private readonly engine: MailEngine;
 
   constructor(engine: MailEngine) {
-    this.engine = engine as MailEngine & EngineExtras;
+    this.engine = engine;
   }
 
   start(accountId: string): Promise<void> {
@@ -111,29 +94,22 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
-  async fetchHeaders(ref: MessageRef): Promise<string> {
-    if (!this.engine.fetchHeaders) throw new EngineUnsupportedError('fetchHeaders');
+  fetchHeaders(ref: MessageRef): Promise<string> {
     return this.engine.fetchHeaders(ref);
   }
 
-  /** STORE on every ref; the answer says which ones the server took. Never throws. */
+  /**
+   * One STORE for the whole batch. When it throws, every ref is reported failed: the engine has already
+   * queued the batch and keeps pushing it until it sticks, so a ref-by-ref retry here would only repeat
+   * that work. Never throws.
+   */
   async setFlag(refs: MessageRef[], flag: FlagName, on: boolean): Promise<FlagReport> {
     if (refs.length === 0) return { done: [], failed: [] };
     try {
       await this.engine.setFlags(refs, [IMAP_FLAG[flag]], on ? 'add' : 'remove');
       return { done: refs, failed: [] };
     } catch {
-      const report: FlagReport = { done: [], failed: [] };
-      if (refs.length === 1) return { done: [], failed: refs };
-      for (const ref of refs) {
-        try {
-          await this.engine.setFlags([ref], [IMAP_FLAG[flag]], on ? 'add' : 'remove');
-          report.done.push(ref);
-        } catch {
-          report.failed.push(ref);
-        }
-      }
-      return report;
+      return { done: [], failed: refs };
     }
   }
 
@@ -179,25 +155,21 @@ export class MailOps {
 
   /** COPY to `target`; the new UID, or null when the server did not say. Throws on failure. */
   async copy(ref: MessageRef, target: string): Promise<number | null> {
-    if (!this.engine.copy) throw new EngineUnsupportedError('copy');
     const [done] = await this.engine.copy([ref], target);
     if (!done) throw new Error('copy not confirmed');
     return done.newUid;
   }
 
-  async createFolder(accountId: string, path: string): Promise<string> {
-    if (!this.engine.createFolder) throw new EngineUnsupportedError('createFolder');
+  createFolder(accountId: string, path: string): Promise<string> {
     return this.engine.createFolder(accountId, path);
   }
 
-  async renameFolder(accountId: string, oldPath: string, newPath: string): Promise<void> {
-    if (!this.engine.renameFolder) throw new EngineUnsupportedError('renameFolder');
-    await this.engine.renameFolder(accountId, oldPath, newPath);
+  renameFolder(accountId: string, oldPath: string, newPath: string): Promise<void> {
+    return this.engine.renameFolder(accountId, oldPath, newPath);
   }
 
-  async deleteFolder(accountId: string, path: string): Promise<void> {
-    if (!this.engine.deleteFolder) throw new EngineUnsupportedError('deleteFolder');
-    await this.engine.deleteFolder(accountId, path);
+  deleteFolder(accountId: string, path: string): Promise<void> {
+    return this.engine.deleteFolder(accountId, path);
   }
 
   async emptyFolder(accountId: string, path: string): Promise<void> {

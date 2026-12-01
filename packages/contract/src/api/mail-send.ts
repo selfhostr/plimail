@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, ErrorBody, NoBody } from '../common.ts';
+import { BinaryBody, ErrorBody, NoBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 // Compose and send: immediate and held sends, reactions, read receipts, drafts, scheduled send and
@@ -336,6 +336,7 @@ export const mailSendRoutes = defineRoutes([
       409: ErrorBody,
       500: SendErrorBody,
       502: ErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#mailsendsend`,
   },
@@ -354,6 +355,7 @@ export const mailSendRoutes = defineRoutes([
       422: SendErrorBody,
       500: SendErrorBody,
       502: ErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#mailsendsendreaction`,
   },
@@ -387,7 +389,11 @@ export const mailSendRoutes = defineRoutes([
     path: '/api/mail/send/:id/now',
     auth: 'session',
     params: IdParams,
-    responses: { 200: HeldSendStatus.extend({ started: z.boolean() }), 400: ErrorBody },
+    responses: {
+      200: HeldSendStatus.extend({ started: z.boolean() }),
+      400: ErrorBody,
+      503: SmtpDisabledBody,
+    },
     spec: `${SPEC}#mailsendsendheldnow`,
   },
   {
@@ -421,6 +427,7 @@ export const mailSendRoutes = defineRoutes([
       409: SendErrorBody,
       500: ErrorBody,
       502: ErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#mailsendanswerreadreceipt`,
   },
@@ -501,6 +508,7 @@ export const mailSendRoutes = defineRoutes([
       422: SendErrorBody,
       429: SendErrorBody,
       502: ErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#mailsendcreatescheduled`,
   },
@@ -612,7 +620,13 @@ export const mailSendRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     body: confirmBody.extend({ editToken: uuid.nullable().optional() }),
-    responses: { 200: SendNowAnswer, 400: ErrorBody, 404: ErrorBody, 409: SendErrorBody },
+    responses: {
+      200: SendNowAnswer,
+      400: ErrorBody,
+      404: ErrorBody,
+      409: SendErrorBody,
+      503: SmtpDisabledBody,
+    },
     spec: `${SPEC}#mailsendsendschedulednow`,
   },
   {
@@ -636,6 +650,7 @@ export const mailSendRoutes = defineRoutes([
       200: z.object({ status: z.literal('scheduled'), sendAt: isoDate }),
       404: ErrorBody,
       409: SendErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#mailsendresumescheduled`,
   },
@@ -650,6 +665,7 @@ export const mailSendRoutes = defineRoutes([
       200: z.object({ status: z.literal('scheduled'), sendAt: isoDate }),
       404: ErrorBody,
       409: SendErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#mailsendsendscheduledanyway`,
   },

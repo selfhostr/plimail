@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody } from '../common.ts';
+import { ErrorBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/calendar.md';
@@ -408,6 +408,7 @@ export const calendarRoutes = defineRoutes([
       409: CodedError,
       500: ErrorBody,
       502: ErrorBody,
+      503: SmtpDisabledBody,
     },
     spec: `${SPEC}#calendarreplyinvitation`,
   },

@@ -1,5 +1,5 @@
 import { createLogger } from '@plimail/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyDb } from '../testing.ts';
 import { SettingsMailer, SMTP_DISABLED_MESSAGE, SystemEmailNotConfigured } from './mailer.ts';
 
@@ -27,5 +27,30 @@ describe('SettingsMailer', () => {
       SMTP_DISABLED_MESSAGE,
     );
     await expect(mailer.verify()).rejects.toThrow(SMTP_DISABLED_MESSAGE);
+  });
+});
+
+describe('SettingsMailer and the SMTP_DISABLED environment variable', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('refuses at each use, without the option, before reading the settings or making a transport', async () => {
+    let made = 0;
+    const db = new Proxy(emptyDb(), {
+      get() {
+        throw new Error('the settings must not be read');
+      },
+    });
+    const mailer = new SettingsMailer(db, KEY, log, {
+      createTransport: () => {
+        made++;
+        throw new Error('no transport expected');
+      },
+    });
+    vi.stubEnv('SMTP_DISABLED', '1');
+    await expect(
+      mailer.send({ to: 'a@example.com', subject: 's', text: 't' }, { fallbackUserId: 'u1' }),
+    ).rejects.toThrow(SMTP_DISABLED_MESSAGE);
+    await expect(mailer.verify()).rejects.toThrow(SMTP_DISABLED_MESSAGE);
+    expect(made).toBe(0);
   });
 });

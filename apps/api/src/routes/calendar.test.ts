@@ -1,9 +1,10 @@
 import { encrypt } from '@plimail/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKit, ics, type Kit } from '../calendar/testKit.ts';
 
 let kit: Kit;
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await kit?.runtime().idle();
   await kit?.close();
 });
@@ -566,6 +567,25 @@ describe('creating events', () => {
     expect(mail?.icalEvent.content).not.toContain('VALARM');
   });
 
+  it('mails no REQUEST while sending is off: the event stands, the code says why', async () => {
+    kit = await createKit();
+    await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const res = await kit.call(
+      'POST',
+      '/api/calendar/events',
+      create(cal, { attendees: [{ email: 'bob@example.org' }] }),
+    );
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      ok: true,
+      inviteError: 'Sending mail is turned off on this server (SMTP_DISABLED).',
+      inviteErrorCode: 'smtp_disabled',
+    });
+    expect(kit.deps.calendar.sent).toHaveLength(0);
+  });
+
   it('leaves invitations to a scheduling server', async () => {
     kit = await createKit({ schedules: [ME] });
     await mailAccount(kit);
@@ -839,6 +859,19 @@ describe('editing and deleting events', () => {
     expect(kit.deps.calendar.sent[0]?.icalEvent.content).toContain('STATUS:CANCELLED');
   });
 
+  it('mails no CANCEL while sending is off', async () => {
+    const { eventId } = await withEvent({
+      uid: 'a',
+      organizer: ME,
+      attendees: [{ email: 'bob@example.org' }],
+    });
+    await mailAccount(kit);
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const res = await kit.call('DELETE', `/api/calendar/events/${eventId}`, { timezone: 'Europe/Zurich' });
+    expect(await json(res)).toMatchObject({ ok: true, inviteErrorCode: 'smtp_disabled' });
+    expect(kit.deps.calendar.sent).toHaveLength(0);
+  });
+
   it('treats an event already gone on the server as deleted', async () => {
     const { eventId, href } = await withEvent({ uid: 'a' });
     kit.dav.events.delete(new URL(href).pathname);
@@ -987,6 +1020,24 @@ describe('invitations', () => {
     expect(listed.invitations).toEqual([]);
     // The answer now lives on the calendar copy, which is what the list reads from.
     expect(listed.answered).toEqual([]);
+  });
+
+  it('answers a mailed invitation with 503 while sending is off, recording nothing', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await kit.seedCalendar();
+    await mailedInvite(account, meeting);
+    await opened();
+    vi.stubEnv('SMTP_DISABLED', '1');
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'ACCEPTED' });
+    expect(res.status).toBe(503);
+    expect(await json(res)).toEqual({
+      error: 'Sending mail is turned off on this server (SMTP_DISABLED).',
+      code: 'smtp_disabled',
+    });
+    expect(kit.deps.calendar.sent).toHaveLength(0);
+    expect(await kit.pg.db.selectFrom('calendar_invite_replies').selectAll().execute()).toEqual([]);
+    expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT')).toEqual([]);
   });
 
   it('a declined mailed invitation is recorded but not added to a calendar', async () => {

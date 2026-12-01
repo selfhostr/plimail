@@ -3,11 +3,12 @@
 import { randomBytes } from 'node:crypto';
 import { adminRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
+import { isSmtpDisabledError } from '@plimail/smtp';
 import { validateHost } from '../accounts/hosts.ts';
 import { type StoredSystemEmail, SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { readSetting } from '../auth/settings.ts';
 import type { Api, RouteOptions } from '../route.ts';
-import { byId, type Ctx, loose, str, UUID_RE } from './helpers.ts';
+import { byId, type Ctx, loose, sendingOff, str, UUID_RE } from './helpers.ts';
 
 const ADMIN: RouteOptions = { guard: 'admin' };
 
@@ -223,7 +224,10 @@ export function registerAdminSettingsRoutes(api: Api): void {
         );
         emailSent = true;
       } catch (err) {
-        if (!(err instanceof SystemEmailNotConfigured)) {
+        if (isSmtpDisabledError(err)) {
+          // The invite and its link stand; the admin hands the link over another way.
+          emailError = err.message;
+        } else if (!(err instanceof SystemEmailNotConfigured)) {
           deps.log.warn({ err }, 'invite email not sent');
           emailError = inviteEmailError(String((err as Error).message ?? err));
         }
@@ -311,6 +315,8 @@ export function registerAdminSettingsRoutes(api: Api): void {
   api.route(
     R['admin.testSystemEmail'],
     async (c) => {
+      const off = sendingOff(c);
+      if (off) return off;
       const { raw, cfg } = await storedSystemEmail();
       if (raw === undefined) return c.json({ error: 'No system email configured' }, 400);
       if (!cfg) return c.json({ error: 'Corrupted system email config' }, 500);

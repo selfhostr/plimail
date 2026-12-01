@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import nodemailer from 'nodemailer';
 import type Mail from 'nodemailer/lib/mailer/index.js';
+import { renderTransport } from './guard.ts';
 import type { ComposeFont, SendInput } from './input.ts';
 import { headerSafe } from './input.ts';
 
@@ -216,7 +216,5 @@ export function buildMessage(
 
 /** The raw message with CRLF line ends, Bcc kept: the copy APPENDed to Sent or Drafts. */
 export async function renderRaw(mail: Mail.Options): Promise<Buffer> {
-  const stream = nodemailer.createTransport({ streamTransport: true, newline: 'windows', buffer: true });
-  const info = await stream.sendMail(mail);
-  return info.message as Buffer;
+  return (await renderTransport().sendMail(mail)).message;
 }

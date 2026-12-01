@@ -12,6 +12,7 @@ import {
   deliverAndRecord,
   missingSendFields,
   SendError,
+  SMTP_DISABLED_CODE,
   saveDraft,
   UUID_RE,
   validateDraftInput,
@@ -47,6 +48,7 @@ import {
   receiptMode,
 } from '../send/special.ts';
 import type { MessageRow } from '../send/store.ts';
+import { sendingOff } from './helpers.ts';
 
 const byId = Object.fromEntries(mailSendRoutes.map((r) => [r.id, r])) as {
   [R in (typeof mailSendRoutes)[number] as R['id']]: R;
@@ -101,6 +103,8 @@ export function registerMailSendRoutes(api: Api): void {
   api.route(
     byId['mailSend.send'],
     async (c) => {
+      const off = sendingOff(c);
+      if (off) return off;
       const svc = svcOf(c);
       const userId = c.get('userId');
       const body = await readJson(c);
@@ -118,6 +122,8 @@ export function registerMailSendRoutes(api: Api): void {
   api.route(
     byId['mailSend.sendReaction'],
     async (c) => {
+      const off = sendingOff(c);
+      if (off) return off;
       const svc = svcOf(c);
       const userId = c.get('userId');
       const body = (await readJson(c)) ?? {};
@@ -208,7 +214,8 @@ export function registerMailSendRoutes(api: Api): void {
         return answer(c, 200, { ...result, emoji });
       } catch (err) {
         freeLock(svc, lock);
-        if (err instanceof DeliveryError) return answer(c, 500, deliveryFailure(err));
+        if (err instanceof DeliveryError)
+          return answer(c, err.publicCode === SMTP_DISABLED_CODE ? 503 : 500, deliveryFailure(err));
         return sendError(c, err);
       }
     },
@@ -233,6 +240,8 @@ export function registerMailSendRoutes(api: Api): void {
   });
 
   api.route(byId['mailSend.sendHeldNow'], async (c) => {
+    const off = sendingOff(c);
+    if (off) return off;
     const id = heldId(c);
     if (!id) return answer(c, 400, { error: 'Invalid id' });
     return answer(c, 200, svcOf(c).outbox.held.sendNow(c.get('userId'), id));
@@ -315,6 +324,9 @@ export function registerMailSendRoutes(api: Api): void {
       const action = body.action;
       if (action !== 'send' && action !== 'ignore')
         return answer(c, 400, { error: 'action must be send or ignore' });
+      // Before the lock and the $MDNSent flag: nothing is recorded for a receipt that cannot go out.
+      const off = action === 'send' ? sendingOff(c) : null;
+      if (off) return off;
       const lock = `receipt:${userId}:${id}`;
       if (!takeLock(svc, lock, 120_000)) {
         return answer(c, 409, { error: 'A read receipt for this message is already being handled.' });
@@ -554,6 +566,8 @@ export function registerMailSendRoutes(api: Api): void {
   api.route(
     byId['mailSend.createScheduled'],
     async (c) => {
+      const off = sendingOff(c);
+      if (off) return off;
       const body = await readJson(c);
       if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
       return withDb(c, async (ctx) => {
@@ -600,6 +614,12 @@ export function registerMailSendRoutes(api: Api): void {
     return answer(c, a.status, a.body);
   });
 
+  /** The scheduled actions that make a message go out now (refused while sending is off). */
+  const SENDS = new Set<string>([
+    'mailSend.sendScheduledNow',
+    'mailSend.resumeScheduled',
+    'mailSend.sendScheduledAnyway',
+  ]);
   const scheduledAction = <K extends keyof typeof byId>(
     id: K,
     fn: (
@@ -612,6 +632,8 @@ export function registerMailSendRoutes(api: Api): void {
     api.route(
       byId[id],
       async (c: C) => {
+        const off = SENDS.has(id) ? sendingOff(c) : null;
+        if (off) return off;
         const body = await bodyOf(c);
         return withDb(c, (ctx) => fn(ctx, c.get('userId'), param(c), body));
       },

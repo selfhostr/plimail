@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Starts the shadow run: a fresh read-only pg_dump of the old database restored into the shadow's own
 # postgres, the new backend on it (loopback only), then the 15-minute compare loop. Refuses, and tears
-# everything down, unless IMAP_READ_ONLY, SMTP_DISABLED and CALDAV_READ_ONLY are 1:
-#   1. in the created api container, before anything runs or any dump is taken;
-#   2. in the running process (/proc/1/environ), with the boot lines the image prints for IMAP and SMTP.
+# everything down, unless:
+#   0. OLD_DATABASE_URL's role cannot write (no superuser: a pg_read_all_data role);
+#   1. in the created containers, before anything runs or any dump is taken: IMAP_READ_ONLY,
+#      SMTP_DISABLED and CALDAV_READ_ONLY are 1, api and db sit on the project network alone and publish
+#      on [127.0.0.1] only, and the api's DATABASE_URL is the copy's;
+#   4. in the running process: the same switches in /proc/1/environ, and the boot line of each.
 # Settings: env.example. Usage: USAGE.txt.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -13,16 +16,18 @@ HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-120}
 IMAGE=plimail-ts:${PLIMAIL_TAG:-shadow}
 
 source_db
-if [ -n "${KEYS_FROM_CONTAINER:-}" ]; then
-  [ -n "${ENCRYPTION_KEY:-}" ] || ENCRYPTION_KEY=$(container_env "$KEYS_FROM_CONTAINER" ENCRYPTION_KEY)
-  [ -n "${SESSION_SECRET:-}" ] || SESSION_SECRET=$(container_env "$KEYS_FROM_CONTAINER" SESSION_SECRET)
+if [ -z "${ENCRYPTION_KEY:-}" ] && [ -n "${KEYS_FROM_CONTAINER:-}" ]; then
+  ENCRYPTION_KEY=$(container_env "$KEYS_FROM_CONTAINER" ENCRYPTION_KEY)
 fi
-[ -n "${ENCRYPTION_KEY:-}" ] && [ -n "${SESSION_SECRET:-}" ] ||
-  die "ENCRYPTION_KEY and SESSION_SECRET are needed (prod's values, or KEYS_FROM_CONTAINER)"
-export ENCRYPTION_KEY SESSION_SECRET
+[ -n "${ENCRYPTION_KEY:-}" ] || die "ENCRYPTION_KEY is needed (prod's value, or KEYS_FROM_CONTAINER)"
+# Generated for this run: nothing of prod's but the encryption key.
+SESSION_SECRET=$(random_hex) SHADOW_DB_PASSWORD=$(random_hex) HEALTH_TOKEN=$(random_hex)
+export ENCRYPTION_KEY SESSION_SECRET SHADOW_DB_PASSWORD HEALTH_TOKEN SKIP_ACCOUNTS=''
 old_database_url
 docker image inspect "$IMAGE" >/dev/null 2>&1 || die "image $IMAGE not found: docker build -t $IMAGE . (repo root)"
 [ -z "$(compose ps -a -q)" ] || die "a shadow run is already there: ./stop.sh first"
+bad=$(compare_role_problems)
+[ -z "$bad" ] || die "REFUSED, the compare role could write to the old database: $(oneline <<<"$bad")"
 
 ok=0
 teardown() {
@@ -35,10 +40,13 @@ trap teardown EXIT
 say "1/5 creating the containers (nothing runs yet)"
 out=$(compose create db api 2>&1) || die "docker compose create failed: $(tail -n 3 <<<"$out")"
 api=$(compose ps -a -q api)
-bad=$(missing_guards "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$api")")
-[ -z "$bad" ] || die "REFUSED, in the api container's configuration: $(oneline <<<"$bad")"
-bind=$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}} {{end}}{{end}}' "$api")
-for ip in $bind; do [ "$ip" = 127.0.0.1 ] || die "REFUSED, the api is published on $ip, not loopback only"; done
+db=$(compose ps -a -q db)
+env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$api")
+bad=$(missing_guards "$env"; network_problems "$api" api; network_problems "$db" db)
+want="postgres://plimail:$SHADOW_DB_PASSWORD@db:5432/plimail"
+grep -qxF "DATABASE_URL=$want" <<<"$env" ||
+  bad+=$'\n'"the api's DATABASE_URL is not the copy's [$(sed -n 's/^DATABASE_URL=//p' <<<"$env" | sed 's#//[^@]*@#//***@#')]"
+[ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, in the created containers: $(oneline <<<"$bad")"
 
 say "2/5 copying $SRC_DB from $SOURCE_CONTAINER (pg_dump, read-only session)"
 compose --progress quiet start db
@@ -48,11 +56,18 @@ docker exec -e PGOPTIONS='-c default_transaction_read_only=on' "$SOURCE_CONTAINE
   pg_dump -Fc --no-owner --no-acl -U "$SRC_USER" -d "$SRC_DB" |
   compose exec -T db pg_restore -U plimail -d plimail --no-owner --no-acl --exit-on-error --single-transaction ||
   die "dump or restore failed"
-# No SMTP server left in the copy: nothing can be sent even by mistake.
-compose exec -T db psql -q -U plimail -d plimail -v ON_ERROR_STOP=1 -c 'UPDATE email_accounts SET smtp_host = NULL' >/dev/null
-counts=$(compose exec -T db psql -At -U plimail -d plimail -c \
-  "SELECT (SELECT count(*) FROM email_accounts) || ' accounts, ' || (SELECT count(*) FROM messages) || ' messages'")
-say "    copied: $counts"
+sql() { compose exec -T db psql -XAtq -U plimail -d plimail -v ON_ERROR_STOP=1 -c "$1"; }
+# Nothing can be sent from the copy, even by mistake: no SMTP server, no system mail settings.
+sql 'UPDATE email_accounts SET smtp_host = NULL' >/dev/null
+sql "DELETE FROM system_settings WHERE key = 'system_email_config'" >/dev/null
+# OAuth accounts: the copy's access tokens expire within the hour and the shadow does not refresh them,
+# so they would only show up as errors. Left off, and out of the comparison.
+SKIP_ACCOUNTS=$(sql "SELECT string_agg(id::text, ',') FROM email_accounts WHERE oauth_provider IS NOT NULL AND enabled IS NOT FALSE")
+sql 'UPDATE email_accounts SET enabled = false WHERE oauth_provider IS NOT NULL' >/dev/null
+export SKIP_ACCOUNTS
+say "    copied: $(sql "SELECT (SELECT count(*) FROM email_accounts) || ' accounts, ' || (SELECT count(*) FROM messages) || ' messages'")"
+[ -z "$SKIP_ACCOUNTS" ] ||
+  say "    $(tr ',' '\n' <<<"$SKIP_ACCOUNTS" | grep -c .) OAuth account(s) left off and not compared: $SKIP_ACCOUNTS"
 
 say "3/5 starting the api ($IMAGE)"
 compose --progress quiet start api
@@ -67,15 +82,16 @@ done
 say "4/5 checking the guards in the running api"
 bad=$(missing_guards "$(docker exec "$api" cat /proc/1/environ | tr '\0' '\n')")
 logs=$(docker logs "$api" 2>&1)
-grep -qF "$GUARD_LOG_IMAP" <<<"$logs" || bad+=$'\n'"the api did not log \"$GUARD_LOG_IMAP\""
-grep -qF "$GUARD_LOG_SMTP" <<<"$logs" || bad+=$'\n'"the api did not log \"$GUARD_LOG_SMTP\""
-bad=$(sed '/^$/d' <<<"$bad")
-[ -z "$bad" ] || die "REFUSED, in the running api: $(oneline <<<"$bad")"
+for line in "$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV"; do
+  grep -qF "$line" <<<"$logs" || bad+=$'\n'"the api did not log \"$line\""
+done
+[ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, in the running api: $(oneline <<<"$bad")"
 
-say "5/5 starting the compare loop (every 15 min into $HERE/compare.log)"
-out=$(compose up -d compare 2>&1) || die "compare loop not started: $(tail -n 3 <<<"$out")"
+say "5/5 starting the compare loop (every 15 min into ${SHADOW_LOG_DIR:-$HERE}/compare.log)"
+out=$(compose up -d --no-recreate compare 2>&1) || die "compare loop not started: $(tail -n 3 <<<"$out")"
+[ "$(compose ps -q api)" = "$api" ] || die "the api container was replaced"
 
 ok=1
 say "shadow running: api http://127.0.0.1:$SHADOW_PORT, copy 127.0.0.1:$SHADOW_DB_PORT"
-say "guards: IMAP_READ_ONLY=1 SMTP_DISABLED=1 CALDAV_READ_ONLY=1 (checked in the running process)"
+say "checked in the running process: IMAP_READ_ONLY=1 SMTP_DISABLED=1 CALDAV_READ_ONLY=1, with their boot lines"
 say "next: ./compare.sh (one comparison now), tail -f compare.log, ./stop.sh when done"

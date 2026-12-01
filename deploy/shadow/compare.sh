@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# One comparison now, old database against the shadow's copy (scripts/shadow-compare.ts, read-only
-# sessions on both), as a readable report: account ids as addresses, then the run history of
-# compare.log. Exit 0 same, 1 differences, 2 could not compare.
+# One comparison now, old database against the shadow's copy (scripts/shadow-compare.ts, the read-only
+# role on the old side), as a readable report: account ids as addresses, the api line, then the history
+# of the 15-minute loop (compare.log). This run goes to compare-manual.log, so that runs seconds apart
+# never count as "two runs in a row". Exit 0 same, 1 differences, 2 could not compare.
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 load_env
-old_database_url
-placeholders
+run_values
 [ -n "$(compose ps -q db)" ] || die "the shadow is not running (./start.sh)"
-LOG=${SHADOW_LOG_DIR:-$HERE}/compare.log
+DIR=${SHADOW_LOG_DIR:-$HERE}
+LOG=$DIR/compare.log
 
-out=$(compose --progress quiet run --rm -T compare-once 2>&1 || true)
-printf '%s\n' "$out" >>"$LOG"
+# --no-deps: never touch the running api (the run joins its process namespace).
+out=$(compose --progress quiet run --rm --no-deps -T compare-once 2>&1 || true)
+printf '%s\n' "$out" >>"$DIR/compare-manual.log"
 # From the verdict line, not the exit status: a run that never reached its verdict is a failure.
 if grep -q '^OK: no difference' <<<"$out"; then code=0; elif grep -q '^DIFF: ' <<<"$out"; then code=1; else code=2; fi
 
@@ -30,33 +32,37 @@ case $code in
   1) say "RESULT: DIFFERENT, $(sed -n 's/^DIFF: \([0-9]*\).*/\1/p' <<<"$out") folder(s):" ;;
   *) say "RESULT: FAILED, could not compare:" ;;
 esac
-{ grep -v -e 'shadow-compare:' -e '^OK: ' -e '^DIFF: ' <<<"$out" || true; } | readable
+{ grep -v -e 'shadow-compare:' -e '^OK: ' -e '^DIFF: ' -e ' api: rss_kb=' <<<"$out" || true; } | readable
+[ -z "$SKIP_ACCOUNTS" ] || say "  not compared (OAuth, left off): $SKIP_ACCOUNTS"
 
-# History: a folder that differs in two runs in a row is a finding; one run alone is usually new mail
-# that one backend saw a few seconds before the other.
-runs=$(grep -c ' shadow-compare: ' "$LOG" || true)
-same=$(grep -c '^OK: no difference' "$LOG" || true)
-say "== history ($LOG): $runs run(s), $same without difference"
-# Folder lines are "<account>  <path>  <details>": the first two fields name the folder.
-persistent=$(awk -v last="$runs" '
-  / shadow-compare: / { n++; next }
-  n >= last - 1 && /  / && !/^ / {
-    split($0, f, "  "); key = f[1] "  " f[2]
-    if (n == last - 1) prev[key] = 1; else if (key in prev) print key
-  }' "$LOG")
-if [ "$runs" -ge 2 ] && [ -n "$persistent" ]; then
-  say "PERSISTENT (also differed in the previous run):"
-  readable <<<"$persistent"
-elif [ "$runs" -ge 2 ]; then
-  say "nothing differs in two runs in a row"
+# History of the loop: a folder that differs in two runs in a row (15 min apart) is a finding; one run
+# alone is usually new mail that one backend saw a few seconds before the other.
+runs=$(grep -c ' shadow-compare: ' "$LOG" 2>/dev/null || true)
+same=$(grep -c '^OK: no difference' "$LOG" 2>/dev/null || true)
+say "== loop history ($LOG): ${runs:-0} run(s), ${same:-0} without difference"
+if [ "${runs:-0}" -ge 2 ]; then
+  # Folder lines are "<account>  <path>  <details>": the first two fields name the folder.
+  persistent=$(awk -v last="$runs" '
+    / shadow-compare: / { n++; next }
+    n >= last - 1 && /  / && !/^ / {
+      split($0, f, "  "); key = f[1] "  " f[2]
+      if (n == last - 1) prev[key] = 1; else if (key in prev) print key
+    }' "$LOG")
+  if [ -n "$persistent" ]; then
+    say "PERSISTENT (differed in the last two loop runs):"
+    readable <<<"$persistent"
+  else
+    say "nothing differs in two loop runs in a row"
+  fi
 fi
+say "  memory over the night: $(grep -o 'rss_kb=[0-9]*' "$LOG" 2>/dev/null | cut -d= -f2 | awk 'NR == 1 { f = $1 } { l = $1; if ($1 > m) m = $1 } END { if (NR) printf "first %d MiB, last %d MiB, max %d MiB", f / 1024, l / 1024, m / 1024; else printf "no sample yet" }')"
 
-# The rest of the G3 gate: IDLE running (the engine's health check says "degraded" otherwise) and
-# stable memory.
+# The rest of the G3 gate: IDLE running and the api healthy.
 api=$(compose ps -q api)
 if [ -n "$api" ]; then
-  degraded=$(docker logs --since 15m "$api" 2>&1 | grep -c '"msg":"health check: degraded"' || true)
-  say "== api: memory $(docker stats --no-stream --format '{{.MemUsage}}' "$api"), restarts $(docker inspect -f '{{.RestartCount}}' "$api"), 'health check: degraded' in the last 15 min: $degraded"
+  logs=$(docker logs --since 15m "$api" 2>&1)
+  say "== api now: $(grep -o 'rss_kb=.*' <<<"$out" || say 'no api line'), restarts $(docker inspect -f '{{.RestartCount}}' "$api")"
+  say "  last 15 min: 'health check: degraded' $(grep -c '"msg":"health check: degraded"' <<<"$logs" || true), idle_not_running warnings $(grep -c 'idle_not_running' <<<"$logs" || true)"
 else
   say "== api: NOT RUNNING"
 fi

@@ -13,3 +13,4 @@ e2e/har/recordings/new.har.json
 e2e/diff/out/
 e2e/cutover/out/
 deploy/shadow/compare.log
+deploy/shadow/compare-manual.log

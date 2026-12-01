@@ -6,25 +6,32 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # The three switches of a shadow run. Each must be exactly "1" in the running process.
 GUARDS=(IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY)
-# What the image prints at boot when it honours a switch, so an image that ignores one is caught
-# (packages/imap/src/engine/index.ts, apps/api/src/main.ts). CALDAV_READ_ONLY prints nothing: only its
-# value in the process environment is checked.
+# What the image prints at boot when it honours each switch, so an image that ignores one is caught:
+# IMAP_READ_ONLY_BOOT_LINE (packages/imap; readOnlyEnv.test.ts keeps this copy equal),
+# SMTP_DISABLED_BOOT_LINE (packages/smtp) and CALDAV_READ_ONLY_BOOT_LINE (packages/calendar). The
+# CalDAV line came with the fix that stops one-click unsubscribe POSTs under SMTP_DISABLED (#123): an
+# image without it is too old for a shadow run.
 # shellcheck disable=SC2034 # used by the scripts that source this file
 GUARD_LOG_IMAP='IMAP_READ_ONLY: the mail engine will not change any mailbox'
 # shellcheck disable=SC2034
 GUARD_LOG_SMTP='SMTP_DISABLED: every send is refused and no SMTP server is contacted'
+# shellcheck disable=SC2034
+GUARD_LOG_CALDAV='CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 load_env() {
-  local line key
+  local line key value
   if [ -f "$HERE/.env" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in '' | '#'*) continue ;; esac
       key=${line%%=*}
+      value=${line#*=}
       [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-      [ -n "${!key+x}" ] || export "$key=${line#*=}"
+      # As compose reads .env: one pair of surrounding quotes is not part of the value.
+      if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
+      [ -n "${!key+x}" ] || export "$key=$value"
     done <"$HERE/.env"
   fi
   export SHADOW_PORT=${SHADOW_PORT:-8098} SHADOW_DB_PORT=${SHADOW_DB_PORT:-5498}
@@ -37,15 +44,30 @@ compose() {
     ${SHADOW_OVERRIDE:+-f "$SHADOW_OVERRIDE"} "$@"
 }
 
-# compose needs every required variable even to stop; placeholders are enough for that.
-placeholders() {
-  export ENCRYPTION_KEY=${ENCRYPTION_KEY:-unused} SESSION_SECRET=${SESSION_SECRET:-unused}
-  export OLD_DATABASE_URL=${OLD_DATABASE_URL:-unused}
-}
+random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 
 # One variable from a container's configured environment, empty when unset.
 container_env() {
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n "s/^$2=//p" | head -n 1
+}
+
+# The values start.sh generated for this run, read back from its containers; placeholders when
+# nothing runs (compose wants every required variable, even to stop).
+run_values() {
+  local c
+  c=$(compose ps -a -q db 2>/dev/null || true)
+  SHADOW_DB_PASSWORD=${c:+$(container_env "$c" POSTGRES_PASSWORD)}
+  # All of the api's, so that no compose call can see a changed api and recreate it.
+  c=$(compose ps -a -q api 2>/dev/null || true)
+  HEALTH_TOKEN=${c:+$(container_env "$c" HEALTH_TOKEN)}
+  SESSION_SECRET=${c:+$(container_env "$c" SESSION_SECRET)}
+  ENCRYPTION_KEY=${c:+$(container_env "$c" ENCRYPTION_KEY)}
+  c=$(compose ps -a -q compare 2>/dev/null || true)
+  SKIP_ACCOUNTS=${c:+$(container_env "$c" SKIP_ACCOUNTS)}
+  [ -n "${OLD_DATABASE_URL:-}" ] || OLD_DATABASE_URL=${c:+$(container_env "$c" OLD_DATABASE_URL)}
+  export SHADOW_DB_PASSWORD=${SHADOW_DB_PASSWORD:-unused} HEALTH_TOKEN=${HEALTH_TOKEN:-unused} SKIP_ACCOUNTS
+  export ENCRYPTION_KEY=${ENCRYPTION_KEY:-unused} SESSION_SECRET=${SESSION_SECRET:-unused}
+  export OLD_DATABASE_URL=${OLD_DATABASE_URL:-unused}
 }
 
 urlencode() {
@@ -69,18 +91,38 @@ source_db() {
   SRC_DB=${SRC_DB:-$SRC_USER}
 }
 
-# OLD_DATABASE_URL for the comparison, unless given: the source container's address, which the
-# host (and so the host-network compare container) can reach, and its POSTGRES_PASSWORD.
+# OLD_DATABASE_URL for the comparison, unless given: the read-only role COMPARE_DB_USER /
+# COMPARE_DB_PASSWORD (USAGE.txt) at the source container's address, which the host, and so the
+# host-network compare container, can reach. Never the container's own superuser.
 old_database_url() {
   [ -n "${OLD_DATABASE_URL:-}" ] && return 0
   source_db
-  local ip pass
+  [ -n "${COMPARE_DB_USER:-}" ] && [ -n "${COMPARE_DB_PASSWORD:-}" ] ||
+    die "set COMPARE_DB_USER and COMPARE_DB_PASSWORD (a pg_read_all_data role, USAGE.txt) or OLD_DATABASE_URL"
+  local ip
   ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$SOURCE_CONTAINER" | awk '{print $1}')
-  pass=$(container_env "$SOURCE_CONTAINER" POSTGRES_PASSWORD)
   [ -n "$ip" ] || die "no address for $SOURCE_CONTAINER: set OLD_DATABASE_URL"
-  [ -n "$pass" ] || die "no POSTGRES_PASSWORD on $SOURCE_CONTAINER: set OLD_DATABASE_URL"
-  OLD_DATABASE_URL="postgres://$(urlencode "$SRC_USER"):$(urlencode "$pass")@$ip:5432/$(urlencode "$SRC_DB")"
+  OLD_DATABASE_URL="postgres://$(urlencode "$COMPARE_DB_USER"):$(urlencode "$COMPARE_DB_PASSWORD")@$ip:5432/$(urlencode "$SRC_DB")"
   export OLD_DATABASE_URL
+}
+
+# Prints why the role of OLD_DATABASE_URL could change the old database; nothing when it cannot.
+COMPARE_ROLE_SQL="
+SELECT current_user || ' is a superuser or has CREATEROLE/CREATEDB/REPLICATION/BYPASSRLS'
+  FROM pg_roles WHERE rolname = current_user
+   AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+UNION ALL
+SELECT current_user || ' can write to ' || count(*) || ' table(s)'
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+   AND has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')
+HAVING count(*) > 0"
+compare_role_problems() {
+  local out
+  out=$(docker run --rm --network host -e URL="$OLD_DATABASE_URL" -e SQL="$COMPARE_ROLE_SQL" postgres:16 \
+    sh -c 'psql "$URL" -XAtq -v ON_ERROR_STOP=1 -c "$SQL"' 2>&1) ||
+    { say "cannot connect with OLD_DATABASE_URL: $(tail -n 1 <<<"$out")"; return; }
+  sed '/^$/d' <<<"$out"
 }
 
 oneline() { awk 'NF { printf "%s%s", (n++ ? "; " : ""), $0 } END { print "" }'; }
@@ -92,4 +134,18 @@ missing_guards() {
     if grep -qx "$g=1" <<<"$env"; then continue; fi
     if grep -q "^$g=" <<<"$env"; then say "$g=$(sed -n "s/^$g=//p" <<<"$env" | head -n 1), must be 1"; else say "$g is not set"; fi
   done
+}
+
+# Prints what is wrong with a created container's network: it must be on the project's own network
+# alone and publish at least one port, every one on [127.0.0.1].
+network_problems() {
+  local c=$1 name=$2 net mode nets binds b
+  net="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c")_default"
+  mode=$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$c")
+  nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}[{{$k}}]{{end}}' "$c")
+  binds=$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}[{{.HostIp}}] {{end}}{{end}}' "$c")
+  [ "$mode" = "$net" ] || say "$name network mode is [$mode], not [$net]"
+  [ "$nets" = "[$net]" ] || say "$name is on networks ${nets:-none}, not [$net] alone"
+  [ -n "$binds" ] || say "$name publishes no port on [127.0.0.1] (bindings: none)"
+  for b in $binds; do [ "$b" = '[127.0.0.1]' ] || say "$name is published on $b, not [127.0.0.1] only"; done
 }

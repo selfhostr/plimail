@@ -5,6 +5,6 @@ set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 load_env
-placeholders
+run_values
 compose down -v --remove-orphans
 say "shadow stopped, copy deleted; compare.log kept in $HERE"

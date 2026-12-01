@@ -112,18 +112,17 @@ without allowing it to change anything. Each safeguard is independent; set all t
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
 | `SMTP_DISABLED`    | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                         | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
 | `CALDAV_READ_ONLY` | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
-| `IMAP_READ_ONLY`   | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                               | off     | exactly `1` or `true`. **Any other value, including `yes` or `TRUE`, leaves the engine writable**                           | `packages/imap` (`createMailEngine`)                                  | no        |
+| `IMAP_READ_ONLY`   | Refuses every mutating IMAP command and opens mailboxes with EXAMINE. Fails closed.                                                                                    | off     | same rule as `SMTP_DISABLED`. Read once when the engine is created                                                          | `packages/imap` (`imapReadOnly`, `createMailEngine`)                  | no        |
 
 Notes:
 
-- `IMAP_READ_ONLY` fails open while the other two fail closed: write `1` and nothing else.
+- All three fail closed; `deploy/shadow/start.sh` still requires exactly `1` for each.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
-- Each of `SMTP_DISABLED` and `CALDAV_READ_ONLY` that is on logs one warn line at boot
-  (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`), exported for `deploy/shadow` to match.
-- `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
-  copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
-  calendars.
+- Each switch that is on logs one warn line at boot (`IMAP_READ_ONLY_BOOT_LINE`, `SMTP_DISABLED_BOOT_LINE`,
+  `CALDAV_READ_ONLY_BOOT_LINE`); `deploy/shadow/start.sh` refuses to run an image that does not print all three.
+- `deploy/shadow/compose.yml` sets all three to `1`; `start.sh` also clears `smtp_host` and
+  `system_settings.system_email_config` in the copied database and leaves OAuth accounts off.
 - Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
   the two engine variables below only take effect once the real engine is wired.
 
@@ -150,7 +149,7 @@ Notes:
 | Variable                       | Role                                                                                                            | Default   | Accepted values and handling of invalid values                                                                  | Reader                                        | Sensitive |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------- |
 | `IMAP_MAX_PERSISTENT_PER_HOST` | Most accounts per server that keep a permanent (IDLE) connection; the others poll. The budget is per host name. | unlimited | positive number (fractions are rounded down). Empty, `0`, negative or non-numeric means **unlimited**, silently | `packages/imap` (`parseMaxPersistentPerHost`) | no        |
-| `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                            | off       | exactly `1` or `true`                                                                                           | `packages/imap`                               | no        |
+| `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                            | off       | empty, `0`, `false` (any case): off; anything else: on                                                          | `packages/imap`                               | no        |
 | `ALLOW_PRIVATE_IMAP_HOSTS`     | See [Outbound network](#outbound-network).                                                                      | off       | exactly `1` or `true`                                                                                           | `packages/imap`, `apps/api`                   | no        |
 
 The per-user `syncInterval` preference (15 to 120 seconds, default 60) is a user setting, not an environment
@@ -198,7 +197,8 @@ None of these is read by the production backend.
 | `PLIMAIL_TEST_MAILPIT_API`             | Mailpit HTTP API for the send tests.                                                                                                                                                     | `http://127.0.0.1:8025`                                                                                  | `apps/api/test/mail-send.pg.test.ts`                                |
 | `PLIMAIL_TEST_SMTP_PORT`               | Mailpit SMTP port for the send tests.                                                                                                                                                    | `1025`                                                                                                   | same                                                                |
 | `PLIMAIL_SOAK_DATABASE_URL`            | Database of the soak run (flag `--database-url` wins).                                                                                                                                   | the lab's Postgres                                                                                       | `lab/soak`                                                          |
-| `OLD_DATABASE_URL`, `NEW_DATABASE_URL` | Read-only database URLs compared by `scripts/shadow-compare.ts`. Both required, exit code 2 otherwise. Sessions are opened read-only.                                                    | none                                                                                                     | `scripts/shadow-compare.ts` (sensitive: hold passwords)             |
+| `OLD_DATABASE_URL`, `NEW_DATABASE_URL` | Database URLs compared by `scripts/shadow-compare.ts`. Both required, exit code 2 otherwise. Use a `pg_read_all_data` role for the old one (`start.sh` refuses a role that can write).   | none                                                                                                     | `scripts/shadow-compare.ts` (sensitive: hold passwords)             |
+| `SKIP_ACCOUNTS`                        | Comma separated account ids left out of the comparison on both sides (`start.sh` passes the OAuth accounts).                                                                             | none                                                                                                     | `scripts/shadow-compare.ts`                                         |
 
 Contract tests (`e2e/contract/src/env.ts`; whole numbers are validated and a bad value throws):
 
@@ -231,16 +231,28 @@ Render comparison (`e2e/diff/src/render.ts`): `RENDER_LEGACY_URL`, `RENDER_NEW_U
 
 Deployment scripts and compose files:
 
-| Variable           | Role                                                             | Default                            | Reader                          |
-| ------------------ | ---------------------------------------------------------------- | ---------------------------------- | ------------------------------- |
-| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override. | current directory                  | `deploy/cutover/lib.sh`         |
-| `HEALTH_URL`       | Health endpoint polled after a cutover.                          | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`         |
-| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back.                  | `120`                              | `deploy/cutover/lib.sh`         |
-| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                            | `shadow`                           | `deploy/shadow/compose.yml`     |
-| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.              | `13000`                            | `e2e/legacy/docker-compose.yml` |
+| Variable           | Role                                                                            | Default                            | Reader                                            |
+| ------------------ | ------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------- |
+| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override.                | current directory                  | `deploy/cutover/lib.sh`                           |
+| `HEALTH_URL`       | Health endpoint polled after a cutover.                                         | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`                           |
+| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back (cutover) or giving up (shadow). | `120`                              | `deploy/cutover/lib.sh`, `deploy/shadow/start.sh` |
+| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                                           | `shadow`                           | `deploy/shadow/compose.yml`                       |
+| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.                             | `13000`                            | `e2e/legacy/docker-compose.yml`                   |
 
-`deploy/shadow/env.example` lists `ENCRYPTION_KEY`, `SESSION_SECRET` (both must be the production values) and
-`OLD_DATABASE_URL`. `lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only.
+Shadow run (`deploy/shadow/`, read from the environment, then `deploy/shadow/.env`; see `env.example`):
+
+| Variable                                               | Role                                                                                    | Default                                 |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------------------------- |
+| `SOURCE_CONTAINER`                                     | The old backend's postgres container: `start.sh` takes its `pg_dump`.                   | none (required)                         |
+| `SOURCE_DB_USER`, `SOURCE_DB_NAME`                     | Role and database of that dump.                                                         | the container's `POSTGRES_USER` / `_DB` |
+| `ENCRYPTION_KEY`                                       | Production's key (account passwords in the copy are encrypted with it). Sensitive.      | none                                    |
+| `KEYS_FROM_CONTAINER`                                  | Old app container to read `ENCRYPTION_KEY` from when it is not set.                     | none                                    |
+| `COMPARE_DB_USER`, `COMPARE_DB_PASSWORD`               | `pg_read_all_data` role for the comparison, at `SOURCE_CONTAINER`'s address. Sensitive. | none (or `OLD_DATABASE_URL`)            |
+| `SHADOW_PORT`, `SHADOW_DB_PORT`                        | Loopback ports of the shadow api and of the copy.                                       | `8098`, `5498`                          |
+| `SHADOW_MEM_LIMIT`, `SHADOW_CPUS`                      | Limits of the shadow api, which runs next to production.                                | `1g`, `1`                               |
+| `SHADOW_LOG_DIR`                                       | Where `compare.log` (loop) and `compare-manual.log` go.                                 | `deploy/shadow`                         |
+| `SHADOW_OVERRIDE`                                      | Extra compose file (lab rehearsal, `test.sh`).                                          | none                                    |
+| `SHADOW_DB_PASSWORD`, `SESSION_SECRET`, `HEALTH_TOKEN` | Generated by `start.sh` for each run; never production's.                               | generated                               | `lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only. |
 
 ## Boolean switches
 
@@ -249,8 +261,8 @@ switch below: it is accepted by all of them.
 
 | Variable                                                           | Off                            | On                                  |
 | ------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
-| `SMTP_DISABLED`, `CALDAV_READ_ONLY`                                | empty, `0`, `false` (any case) | anything else                       |
-| `IMAP_READ_ONLY`, `ALLOW_PRIVATE_IMAP_HOSTS`                       | anything but the two on values | exactly `1` or `true`               |
+| `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`              | empty, `0`, `false` (any case) | anything else                       |
+| `ALLOW_PRIVATE_IMAP_HOSTS`                                         | anything but the two on values | exactly `1` or `true`               |
 | `UPDATE_CHECK_DISABLED`                                            | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
 | `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED` | exactly `0`                    | anything else                       |
 

@@ -1,6 +1,6 @@
 // Compose and send against the lab: the production schema on its Postgres and Mailpit as the SMTP
 // server (no TLS, private address, port 1025, so the connection policy allows all three). Skipped
-// unless PLIMAIL_TEST_DATABASE_URL is set; CI has neither. See test/README.md.
+// unless PLIMAIL_TEST_DATABASE_URL is set; the Lab workflow sets it. See test/README.md.
 import { randomUUID } from 'node:crypto';
 import type { MessageRef } from '@plimail/contract';
 import { createDb, createLogger, encrypt } from '@plimail/core';

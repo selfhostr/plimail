@@ -51,7 +51,22 @@ export async function renameFolder(ctx: MailContext, accountId: string, oldPath:
   const newPath = cut >= 0 ? `${oldPath.slice(0, cut + delimiter.length)}${newName}` : newName;
   if (newPath === oldPath) return newPath;
   await ctx.ops.renameFolder(accountId, oldPath, newPath);
+  // The engine's folder sync sees the rename on the server too, and files the new path in a
+  // transaction of its own: a statement below can deadlock with it, or meet its new row. Each pass
+  // starts from what the sync committed, so trying again converges.
+  await retryOnConflict(() => repath(ctx, accountId, oldPath, newPath, newName, delimiter));
+  return newPath;
+}
 
+/** The database side of a rename: the folder and its subtree, their messages and snoozes. */
+async function repath(
+  ctx: MailContext,
+  accountId: string,
+  oldPath: string,
+  newPath: string,
+  newName: string,
+  delimiter: string,
+): Promise<void> {
   // The folder and its subtree. Rows a racing sync already filed under the new paths win.
   const prefix = `${oldPath}${delimiter}`;
   const moved = (col: string) =>
@@ -77,7 +92,25 @@ export async function renameFolder(ctx: MailContext, accountId: string, oldPath:
     WHERE account_id = ${accountId} AND ${moved('snoozed_folder')}`.execute(ctx.db);
   await sql`UPDATE snoozed_messages SET original_folder = ${renamed('original_folder')}
     WHERE account_id = ${accountId} AND ${moved('original_folder')}`.execute(ctx.db);
-  return newPath;
+}
+
+/** Postgres codes a concurrent writer causes: deadlock, serialization failure, unique violation. */
+const CONFLICTS = new Set(['40P01', '40001', '23505']);
+
+/**
+ * Runs `work` again (up to `attempts` times in all) while it fails on a conflict with a concurrent
+ * writer; any other error, or the last conflict, is thrown.
+ */
+export async function retryOnConflict<T>(work: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await work();
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      if (i >= attempts || typeof code !== 'string' || !CONFLICTS.has(code)) throw err;
+      await new Promise((r) => setTimeout(r, 20 * i));
+    }
+  }
 }
 
 /** Starts emptying a folder; false when it is already being emptied (INV-03). */

@@ -187,11 +187,11 @@ differential), `diff:render` exit 0, the smoke tour with 0 failed screens. The n
 merged locally (run 3: #80, #119, #122, #124, #125, #126, #132, #135, #141 and `noe/move-guard`; none of it is
 in the PRs):
 
-| Measure (unexplained)             | Run 1 (#94) | Run 2 (#120) | Run 3 (#152)     |
-| --------------------------------- | ----------- | ------------ | ---------------- |
-| HAR journey                       | green, 198  | green, 108   | green, 44        |
-| Contract differential (574 cases) | 108         | 104          | 86               |
-| Render (44 messages, 44/44 paired)| 31          | 41           | 32               |
+| Measure (unexplained)              | Run 1 (#94) | Run 2 (#120) | Run 3 (#152) |
+| ---------------------------------- | ----------- | ------------ | ------------ |
+| HAR journey                        | green, 198  | green, 108   | green, 44    |
+| Contract differential (574 cases)  | 108         | 104          | 86           |
+| Render (44 messages, 44/44 paired) | 31          | 41           | 32           |
 
 Run 3 measured the engine fixes; #152 only holds the tooling side (four commented allowlist rules: the
 `new_messages` preview, folder counts the old backend has not observed yet, `accounts.reconnect [wait]`,
@@ -370,50 +370,50 @@ Owner: rox (Theroxat) or noe (laupernoe). State as of the date at the end of thi
 ticking.
 
 - [ ] noe: fix the blocking review points of #80 (real engine in `apps/api`, open, changes requested) and merge
-  it; #149 (draft, rox) prepares the merge of `main`, the rule and invitation hooks and the lab test policy.
+      it; #149 (draft, rox) prepares the merge of `main`, the rule and invitation hooks and the lab test policy.
 - [ ] noe: fix and merge #107 (guarded shadow launcher, open, changes requested).
 - [ ] noe: fix and merge #110 (`is_deleted` NOT NULL, unique recovery email, open, changes requested); rox then
-  merges #112 (partial indexes).
+      merges #112 (partial indexes).
 - [ ] noe: fix the ReDoS in the rules engine (regex conditions); the surface only caps a rule at 20 conditions
-  and a pattern at 200 characters (#154), which does not fix the engine.
+      and a pattern at 200 characters (#154), which does not fix the engine.
 - [ ] rox: merge #154 (second audit, surface: caps, ZIP, bcrypt queue, `HEALTH_TOKEN` of 32 characters or more)
-  and #151 (reset mail through the system email only). Merged already: #99, #100, #101, #102, #123.
+      and #151 (reset mail through the system email only). Merged already: #99, #100, #101, #102, #123.
 - [ ] rox: merge #148 (`PUSH_DISABLED`) and #145 (`OAUTH_REFRESH_DISABLED`), then wire them in `main.ts` after
-  #80, so that the boot lines exist before the launcher checks them.
+      #80, so that the boot lines exist before the launcher checks them.
 - [ ] rox: land the Sieve routes (#156, draft) with `SIEVE_READ_ONLY`, after `packages/sieve` of noe, or decide
-  that the shadow runs without them (they are V1.1-empty on `main`).
+      that the shadow runs without them (they are V1.1-empty on `main`).
 - [ ] rox: merge #113 (contract job), then #147 (mail domains, draft) after #80.
 - [ ] rox: run G2 a fourth time on `main` with #80, bring the unexplained counts to 0 (HAR 44, contract 86 of
-  574, render 32 at run 3) and keep the explained rules honest.
+      574, render 32 at run 3) and keep the explained rules honest.
 - [ ] noe: set `HEALTH_TOKEN` (32 characters or more) in `deploy/shadow/.env` so the monitor reads IDLE state.
 - [ ] noe: choose the night and who reads `compare.log` and the API log the next morning.
 
 ## Before G4
 
 - [ ] rox: configure and test the system email (reset mails go through it only since #151); send one reset by
-  hand on the production configuration.
+      hand on the production configuration.
 - [ ] noe: #110 merged and the migrations timed on a restored, production-sized copy of the dump; raise
-  `HEALTH_TIMEOUT` if it comes close to 120 s; count the duplicate recovery emails beforehand.
+      `HEALTH_TIMEOUT` if it comes close to 120 s; count the duplicate recovery emails beforehand.
 - [ ] rox: the OAuth accounts of the old image keep working after the cutover (#145, open; needs the
-  `TokenProvider` of noe on `main`); check with `OAUTH_REFRESH_DISABLED` unset.
+      `TokenProvider` of noe on `main`); check with `OAUTH_REFRESH_DISABLED` unset.
 - [ ] rox: G2 green (0 unexplained).
 - [ ] noe: G3 green (one night, read only), logs read.
 - [ ] rox: `HEALTH_TOKEN` of 32 characters or more in the production environment; none of the shadow guards
-  (`SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`,
-  `SIEVE_READ_ONLY`) left over from the shadow `.env`.
+      (`SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`,
+      `SIEVE_READ_ONLY`) left over from the shadow `.env`.
 - [ ] rox: `cutover-check` 0 fail and `deploy/cutover/test.sh` green on the final image.
 - [ ] rox and noe: read the `--dry-run` of `cutover.sh` and `rollback.sh` together; rehearse the rollback.
 - [ ] rox: fix a date and write the announcement for the re-login (the Redis sessions are not reused; SSO-only
-  accounts cannot sign in on V1).
+      accounts cannot sign in on V1).
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                              | Blocking                |
-| ---- | -------------------------------------------------- | -------------------------------------------------------------- | ----------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                         | none, done              |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                     | per PR; #112 after #110 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152)   | engine gaps, #80, run 4 |
-| G3   | `deploy/shadow` (laupernoe)                        | lab proof only (#107)                                          | "Before G3", a night    |
-| G4   | `cutover-check`, `deploy/cutover`                  | forward 34 + reverse 17 green (#111)                           | "Before G4", G2, G3     |
+| Gate | Command (short)                                    | Last known result                                            | Blocking                |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------ | ----------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                       | none, done              |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                   | per PR; #112 after #110 |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152) | engine gaps, #80, run 4 |
+| G3   | `deploy/shadow` (laupernoe)                        | lab proof only (#107)                                        | "Before G3", a night    |
+| G4   | `cutover-check`, `deploy/cutover`                  | forward 34 + reverse 17 green (#111)                         | "Before G4", G2, G3     |
 
 Written on 2026-12-01 (open and merged states checked on GitHub that day). Update the "State" and "Left" paragraphs with the date of each run when a gate moves.

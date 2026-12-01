@@ -7,6 +7,10 @@ export const SEED_KEYS = [
   'html',
   'attachment',
   'reply',
+  // Asks for a read receipt (Disposition-Notification-To).
+  'receipt',
+  // A meeting request to the lab address, a week ahead: an open invitation.
+  'invitation',
   // Plain messages that write and destroy cases use up, one each: add one when a case needs it.
   'spare-move',
   'spare-archive',
@@ -25,6 +29,19 @@ export function seedSubject(runId: string, key: SeedKey): string {
 
 export function seedMessageId(runId: string, key: SeedKey): string {
   return `<${key}.${runId}@contract.plimail.test>`;
+}
+
+/** The iCalendar UID of the seeded invitation. */
+export function invitationUid(runId: string): string {
+  return `meeting.${runId}@contract.plimail.test`;
+}
+
+/** iCalendar UTC date-time, e.g. 20261208T140000Z. */
+function icalDate(date: Date): string {
+  return date
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '');
 }
 
 export function seedMessages(runId: string, to: string, now = new Date()): string[] {
@@ -71,6 +88,34 @@ export function seedMessages(runId: string, to: string, now = new Date()): strin
       `References: ${seedMessageId(runId, 'plain')}`,
       'Content-Type: text/plain; charset=utf-8',
     ])}\r\n\r\nA reply in the same thread.\r\n`,
+    `${head('receipt', ['Content-Type: text/plain; charset=utf-8', 'Disposition-Notification-To: sender@contract.plimail.test'])}\r\n\r\nPlease confirm you read this.\r\n`,
+    [
+      head('invitation', [`Content-Type: multipart/alternative; boundary="cal-${runId}"`]),
+      '',
+      `--cal-${runId}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'You are invited to the contract meeting.',
+      `--cal-${runId}`,
+      'Content-Type: text/calendar; charset=utf-8; method=REQUEST',
+      '',
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Plimail contract tests//EN',
+      'METHOD:REQUEST',
+      'BEGIN:VEVENT',
+      `UID:${invitationUid(runId)}`,
+      `DTSTAMP:${icalDate(now)}`,
+      `DTSTART:${icalDate(new Date(now.getTime() + 7 * 86400_000))}`,
+      `DTEND:${icalDate(new Date(now.getTime() + 7 * 86400_000 + 3600_000))}`,
+      `SUMMARY:Contract meeting ${runId}`,
+      'ORGANIZER;CN=Contract Sender:mailto:sender@contract.plimail.test',
+      `ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:${to}`,
+      'END:VEVENT',
+      'END:VCALENDAR',
+      `--cal-${runId}--`,
+      '',
+    ].join('\r\n'),
     ...SEED_KEYS.filter((key) => key.startsWith('spare-')).map(
       (key) => `${head(key, ['Content-Type: text/plain; charset=utf-8'])}\r\n\r\nSpare message ${key}.\r\n`,
     ),

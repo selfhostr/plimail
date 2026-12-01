@@ -7,7 +7,8 @@
     "build": "tsdown",
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -17,18 +18,32 @@
     "@plimail/imap": "workspace:*",
     "@plimail/mime": "workspace:*",
     "@plimail/smtp": "workspace:*",
+<<<<<<< HEAD
+=======
+    "@simplewebauthn/server": "^14.1.0",
+>>>>>>> origin/main
     "bcryptjs": "^3.0.3",
     "fast-xml-parser": "^5.12.1",
     "hono": "^4.13.23",
     "kysely": "^0.29.9",
+    "nodemailer": "^10.6.2",
+    "otplib": "^13.6.0",
+    "qrcode": "^1.5.4",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^22.20.7",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.2",
+<<<<<<< HEAD
     "kysely-pglite-dialect": "^1.4.0",
+=======
+    "pg": "^8.23.1",
+>>>>>>> origin/main
     "tsdown": "^0.23.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

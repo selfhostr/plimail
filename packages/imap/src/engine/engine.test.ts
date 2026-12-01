@@ -27,12 +27,17 @@ const silent = {
 } as unknown as Logger;
 
 const health = (over: Partial<ConnHealth> = {}): ConnHealth => ({
+  state: 'idle',
+  problem: null,
   mode: 'persistent',
   connected: true,
   idling: true,
   idleExpected: true,
   idleMissStreak: 0,
   lastSyncAt: null,
+  lastSyncAgeMs: 0,
+  reconnectAttempts: 0,
+  reconnectAfter: null,
   lastError: null,
   lastErrorCode: null,
   cooldownUntil: null,
@@ -350,6 +355,12 @@ describe('ImapMailEngine wiring', () => {
     t.healthOf.set('i', health());
     expect(t.engine.health('i')).toMatchObject({ connected: true, mode: 'idle', idling: true });
     expect(t.engine.health('down')).toMatchObject({ connected: false, mode: null, lastError: 'refused' });
+  });
+
+  it('a persistent connection to a server without IDLE is reported polled, not idle', async () => {
+    const t = setup();
+    t.healthOf.set('n', health({ idling: false, idleExpected: false, state: 'polling' }));
+    expect(t.engine.health('n')).toMatchObject({ connected: true, mode: 'poll', state: 'polling' });
   });
 
   it('reindexes every selectable folder once, INBOX first, between start and complete', async () => {

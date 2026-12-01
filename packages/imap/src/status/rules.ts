@@ -1,10 +1,16 @@
 /** Pure rules of SPEC section 9. Nothing here touches IMAP or the database. */
 
-export const STATUS_INTERVAL_MS = 60_000;
-export const STATUS_FOLDER_BATCH = 6;
+import {
+  folderStaleMs,
+  folderNeedsSync as planNeedsSync,
+  STATUS_FOLDER_BATCH,
+  STATUS_INTERVAL_MS,
+  STATUS_STALE_MS,
+} from '../sync/counts.ts';
+
+// The interval, batch, staleness and membership constants and the needs-sync decision live in
+// sync/counts.ts; this file adapts the folder row to them and adds the cycle rules.
 export const STATUS_TIMEOUT_MS = 10_000;
-export const STATUS_STALE_MS = 180_000;
-export const MEMBERSHIP_RECHECK_MS = 15 * 60_000;
 export const MAX_SYNCS_QUEUED_PER_CYCLE = 2;
 export const FORCED_REFRESH_DELAY_MS = 5_000;
 const MAX_ACCOUNT_BACKOFF_MS = 600_000;
@@ -62,14 +68,30 @@ export function validateStatus(raw: {
  * Rule 73. Equal counts prove nothing (an expunge and an arrival cancel out), and UIDNEXT cannot see
  * expunges or flag changes, so a checkpoint older than 15 minutes always asks for a re-check.
  */
-export function folderNeedsSync(folder: FolderState, sample: StatusSample, now: Date): boolean {
+export function folderRowNeedsSync(folder: FolderState, sample: StatusSample, now: Date): boolean {
   const c = folder.checkpoint;
-  if (!c.at) return true;
-  if (c.uidValidity !== sample.uidValidity) return true;
-  if (c.uidNext !== sample.uidNext) return true;
-  if (countsDisagree(folder, sample)) return true;
-  if (sample.highestModseq !== null && c.modseq !== sample.highestModseq) return true;
-  return now.getTime() - c.at.getTime() >= MEMBERSHIP_RECHECK_MS;
+  const at = c.at?.getTime() ?? null;
+  return (
+    planNeedsSync(
+      {
+        syncedAt: at,
+        uidValidity: c.uidValidity === null ? null : Number(c.uidValidity),
+        uidNext: c.uidNext === null ? null : Number(c.uidNext),
+        highestModSeq: c.modseq === null ? null : BigInt(c.modseq),
+        // The checkpoint is written only after a complete reconcile, so it is the membership check.
+        lastMembershipCheckAt: at,
+      },
+      { total: folder.cachedTotal ?? -1, unread: folder.cachedUnread ?? -1 },
+      {
+        messages: sample.messages,
+        unseen: sample.unseen,
+        uidNext: Number(sample.uidNext),
+        uidValidity: Number(sample.uidValidity),
+        highestModSeq: sample.highestModseq === null ? null : BigInt(sample.highestModseq),
+      },
+      now.getTime(),
+    ) !== null
+  );
 }
 
 export function countsDisagree(folder: FolderState, sample: StatusSample): boolean {
@@ -88,11 +110,9 @@ export function accountBackoffMs(failures: number): number {
   return Math.min(MAX_ACCOUNT_BACKOFF_MS, 60_000 * 2 ** Math.min(failures - 1, 4));
 }
 
-/** Rule 76: the rotation covers 5 non-INBOX folders a cycle, so a big account needs a longer allowance. */
-export function staleAfterMs(path: string, selectableCount: number): number {
-  if (isInbox(path)) return STATUS_STALE_MS;
-  return Math.max(STATUS_STALE_MS, Math.ceil((selectableCount - 1) / 5) * 60_000 * 1.5);
-}
+/** Rule 76. */
+export const staleAfterMs = (path: string, selectableCount: number): number =>
+  isInbox(path) ? STATUS_STALE_MS : folderStaleMs(selectableCount);
 
 export type PublicFolderCounts = {
   total_count: number | null;

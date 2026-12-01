@@ -1,15 +1,15 @@
 import type { Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
 import { type WsEvent, ws } from '../events/index.ts';
+import { STATUS_INTERVAL_MS } from '../sync/counts.ts';
 import {
   accountBackoffMs,
   FORCED_REFRESH_DELAY_MS,
   type FolderState,
-  folderNeedsSync,
+  folderRowNeedsSync,
   MAX_SYNCS_QUEUED_PER_CYCLE,
   orderSyncCandidates,
   pickCycleFolders,
-  STATUS_INTERVAL_MS,
   STATUS_TIMEOUT_MS,
   type StatusSample,
   validateStatus,
@@ -215,7 +215,7 @@ export class StatusScheduler {
       const stored = await store.recordSample(folder.id, revision, sample);
       if (!stored) continue; // a newer sample is already there
       result.observed += 1;
-      if (folderNeedsSync(folder, sample, new Date(this.now()))) candidates.push({ folder, sample });
+      if (folderRowNeedsSync(folder, sample, new Date(this.now()))) candidates.push({ folder, sample });
     }
 
     // Folders the cycle never reached are noted again for the next one.

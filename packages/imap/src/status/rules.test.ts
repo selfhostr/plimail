@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   accountBackoffMs,
   type FolderState,
-  folderNeedsSync,
   folderRetryBackoffMs,
+  folderRowNeedsSync,
   orderSyncCandidates,
   pickCycleFolders,
   publicFolderCounts,
@@ -58,13 +58,13 @@ describe('validateStatus', () => {
   });
 });
 
-describe('folderNeedsSync', () => {
+describe('folderRowNeedsSync', () => {
   it('is false when everything matches and the checkpoint is fresh', () => {
-    expect(folderNeedsSync(folder(), sample, now)).toBe(false);
+    expect(folderRowNeedsSync(folder(), sample, now)).toBe(false);
   });
   it('is true without a checkpoint', () => {
     expect(
-      folderNeedsSync(
+      folderRowNeedsSync(
         folder({ checkpoint: { uidNext: null, uidValidity: null, modseq: null, at: null } }),
         sample,
         now,
@@ -72,22 +72,22 @@ describe('folderNeedsSync', () => {
     ).toBe(true);
   });
   it('is true when UIDVALIDITY, UIDNEXT or cached counts differ', () => {
-    expect(folderNeedsSync(folder(), { ...sample, uidValidity: '8' }, now)).toBe(true);
-    expect(folderNeedsSync(folder(), { ...sample, uidNext: '12' }, now)).toBe(true);
-    expect(folderNeedsSync(folder({ cachedTotal: 9 }), sample, now)).toBe(true);
-    expect(folderNeedsSync(folder({ cachedUnread: 1 }), sample, now)).toBe(true);
+    expect(folderRowNeedsSync(folder(), { ...sample, uidValidity: '8' }, now)).toBe(true);
+    expect(folderRowNeedsSync(folder(), { ...sample, uidNext: '12' }, now)).toBe(true);
+    expect(folderRowNeedsSync(folder({ cachedTotal: 9 }), sample, now)).toBe(true);
+    expect(folderRowNeedsSync(folder({ cachedUnread: 1 }), sample, now)).toBe(true);
   });
   it('compares HIGHESTMODSEQ only when the server sent one', () => {
-    expect(folderNeedsSync(folder(), { ...sample, highestModseq: '5' }, now)).toBe(true);
+    expect(folderRowNeedsSync(folder(), { ...sample, highestModseq: '5' }, now)).toBe(true);
     const withModseq = folder({ checkpoint: { uidNext: '11', uidValidity: '7', modseq: '5', at: ago(min) } });
-    expect(folderNeedsSync(withModseq, { ...sample, highestModseq: '5' }, now)).toBe(false);
-    expect(folderNeedsSync(withModseq, sample, now)).toBe(false);
+    expect(folderRowNeedsSync(withModseq, { ...sample, highestModseq: '5' }, now)).toBe(false);
+    expect(folderRowNeedsSync(withModseq, sample, now)).toBe(false);
   });
   it('re-checks membership once the checkpoint is 15 minutes old, even with equal counts', () => {
     const f = (age: number) =>
       folder({ checkpoint: { uidNext: '11', uidValidity: '7', modseq: null, at: ago(age) } });
-    expect(folderNeedsSync(f(15 * min - 1), sample, now)).toBe(false);
-    expect(folderNeedsSync(f(15 * min), sample, now)).toBe(true);
+    expect(folderRowNeedsSync(f(15 * min - 1), sample, now)).toBe(false);
+    expect(folderRowNeedsSync(f(15 * min), sample, now)).toBe(true);
   });
 });
 

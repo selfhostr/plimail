@@ -2,7 +2,7 @@
 
 Self-hosted unified webmail. TypeScript backend, MIT licensed.
 
-Work in progress: the backend is being written. See `docs/PLAN.md`.
+Work in progress: the backend is being written. See `docs/PLAN.md`. Configuration reference: [`docs/CONFIG.md`](docs/CONFIG.md).
 
 ```bash
 pnpm install

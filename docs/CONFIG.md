@@ -1,0 +1,289 @@
+# Configuration and operations reference
+
+Every environment variable the new backend reads, taken from the code (`apps/api`, `packages/*`, `deploy/`,
+`e2e/`, `lab/`, `scripts/`). Variables are read once at start-up unless the table says "every call".
+
+Conventions used below:
+
+- "Empty" means set to an empty string. Where a table says "treated as unset", `FOO=` in a compose file
+  behaves like no `FOO` at all.
+- "Sensitive" means the value is a secret or gives access to one: keep it out of logs, tickets and images.
+- "Reader" is the code that reads the variable.
+- Switches are not read the same way everywhere; see [Boolean switches](#boolean-switches).
+
+## Contents
+
+1. [Quick start](#quick-start)
+2. [Database and encryption](#database-and-encryption)
+3. [HTTP, proxy and URLs](#http-proxy-and-urls)
+4. [Sessions and cookies](#sessions-and-cookies)
+5. [Shadow run safeguards](#shadow-run-safeguards)
+6. [Outbound network](#outbound-network)
+7. [IMAP engine](#imap-engine)
+8. [Web Push](#web-push)
+9. [Logs](#logs)
+10. [System information and update check](#system-information-and-update-check)
+11. [Tests, lab and tooling](#tests-lab-and-tooling)
+12. [Boolean switches](#boolean-switches)
+13. [Differences from the old backend](#differences-from-the-old-backend)
+
+## Quick start
+
+Four values are required, everything else has a default:
+
+```
+SESSION_SECRET=<openssl rand -hex 32>
+ENCRYPTION_KEY=<64 hex characters, the old backend's key if you migrate>
+DB_PASSWORD=<password>            # or DATABASE_URL
+APP_URL=https://mail.example.com  # required when NODE_ENV=production
+```
+
+The backend refuses to start (exit code 1, message on stderr, values never printed) when a variable of the
+database, secret or port group is invalid. The container image sets `NODE_ENV=production` and `PORT=3000`.
+
+## Database and encryption
+
+Read by `loadConfig` in `packages/core/src/config.ts`, called from `apps/api/src/main.ts`. All errors are
+collected and reported together; an invalid value is a fatal start-up error, never a silent fallback.
+
+| Variable         | Role                                                                              | Default    | Accepted values                                                   | Sensitive                |
+| ---------------- | --------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- | ------------------------ |
+| `DATABASE_URL`   | Full PostgreSQL connection URL. Wins over the `DB_*` variables.                   | none       | non-empty string                                                  | yes (holds the password) |
+| `DB_HOST`        | PostgreSQL host, used when `DATABASE_URL` is unset.                               | `postgres` | non-empty string                                                  | no                       |
+| `DB_PORT`        | PostgreSQL port.                                                                  | `5432`     | integer 1 to 65535                                                | no                       |
+| `DB_USER`        | PostgreSQL user.                                                                  | `mailflow` | non-empty string                                                  | no                       |
+| `DB_PASSWORD`    | PostgreSQL password. Required when `DATABASE_URL` is unset.                       | none       | non-empty string                                                  | yes                      |
+| `DB_NAME`        | PostgreSQL database.                                                              | `mailflow` | non-empty string                                                  | no                       |
+| `SESSION_SECRET` | Signs session cookies. Required.                                                  | none       | at least 32 characters                                            | yes                      |
+| `ENCRYPTION_KEY` | AES-256-GCM key for stored mail passwords, OAuth tokens, SMTP settings. Required. | none       | exactly 64 hexadecimal characters (either case, stored lowercase) | yes                      |
+
+Reader of all of the above: `packages/core` (`parseConfig`). `ENCRYPTION_KEY` and `SESSION_SECRET` are then
+passed to `apps/api`, `packages/smtp` and the mail engine.
+
+Notes:
+
+- The database defaults are those of the old backend, so a compose file written for it keeps working.
+- When the URL is built from `DB_*`, user, password and name are percent-encoded.
+- Migrations run at every start (`applyMigrations`); a failure is fatal.
+- **`ENCRYPTION_KEY` compatibility.** The format is the old backend's: the key is 64 hex characters and
+  values are stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, per-purpose keys derived with HKDF-SHA256
+  and the `mailflow:<purpose>` info string, kept on purpose). Use the same key as the old backend and
+  every stored account password and token stays readable. Values without the `enc:v1:` prefix are legacy
+  plaintext and are returned unchanged. If the key is lost or changed, accounts must be signed in again.
+- `SESSION_SECRET` may differ from the old one: the only effect is that existing sessions are dropped.
+
+## HTTP, proxy and URLs
+
+Read by `apiConfigFromEnv` (`apps/api/src/config.ts`) and `main.ts`.
+
+| Variable             | Role                                                                                                                                                                                      | Default                                  | Accepted values and handling of invalid values                                                                                         | Reader                                       | Sensitive |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------- |
+| `PORT`               | HTTP listen port.                                                                                                                                                                         | `3000`                                   | integer 1 to 65535; invalid is fatal at start                                                                                          | `packages/core`                              | no        |
+| `APP_URL`            | Public URL people open, no trailing slash. The WebSocket accepts browsers from this origin only. Also the default CORS origin, the default VAPID subject and the fallback SMTP EHLO name. | none                                     | any URL; not validated here. Empty is treated as unset. **Required when `NODE_ENV=production`**: the process exits at start without it | `apps/api`, `packages/push`, `packages/smtp` | no        |
+| `FRONTEND_URL`       | Origin allowed by CORS when the frontend is served elsewhere (development).                                                                                                               | `APP_URL`, else `http://localhost:5173`  | any URL; empty is treated as unset                                                                                                     | `apps/api`                                   | no        |
+| `TRUST_PROXY_HOPS`   | Number of reverse proxies in front of the API, used for the client address and to decide whether the request is HTTPS (`Secure` cookie flag, CSP).                                        | `1`                                      | whole number, `0` for none. Unset or empty means 1. Anything else (`true`, `-1`, `1.5`, `loopback`) is refused and the process exits   | `apps/api`                                   | no        |
+| `NODE_ENV`           | Only the value `production` matters: it makes `APP_URL` mandatory.                                                                                                                        | unset (set to `production` in the image) | any string; anything but `production` is development                                                                                   | `apps/api`                                   | no        |
+| `PLIMAIL_STATIC_DIR` | Directory with the built frontend, relative to the working directory. Unknown paths fall back to its `index.html`.                                                                        | `public`                                 | any path; a missing directory means the SPA routes answer 404                                                                          | `apps/api/src/static.ts`                     | no        |
+
+Notes:
+
+- With `TRUST_PROXY_HOPS=1` (default) only your proxy may reach the port: otherwise a client can forge its
+  address and the `Secure` decision. Use `0` when browsers connect directly.
+- The old backend also served HTTPS on a second port (`TLS_PORT`, `TLS_CERT_DIR`). The new backend serves
+  plain HTTP only; terminate TLS in a reverse proxy.
+
+## Sessions and cookies
+
+There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `NODE_ENV` and
+`TRUST_PROXY_HOPS`. The fixed behaviour (`apps/api/src/session.ts`):
+
+- Cookie name `connect.sid`, value signed with `SESSION_SECRET`, as in the old backend.
+- Sessions are stored in PostgreSQL and expire after 7 days without use; expired rows are pruned every 15
+  minutes.
+- The `Secure` flag follows the request: set when the proxy says the browser used HTTPS (see
+  `TRUST_PROXY_HOPS`).
+
+## Shadow run safeguards
+
+The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
+without allowing it to change anything. Each safeguard is independent; set all three.
+
+| Variable           | Role                                                                                                                                                                   | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
+| `SMTP_DISABLED`    | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                         | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
+| `CALDAV_READ_ONLY` | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
+| `IMAP_READ_ONLY`   | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                               | off     | exactly `1` or `true`. **Any other value, including `yes` or `TRUE`, leaves the engine writable**                           | `packages/imap` (`createMailEngine`)                                  | no        |
+
+Notes:
+
+- `IMAP_READ_ONLY` fails open while the other two fail closed: write `1` and nothing else.
+- `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
+  copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
+  calendars.
+- Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
+  the two engine variables below only take effect once the real engine is wired.
+
+## Outbound network
+
+| Variable                   | Role                                                                                                                                                                                    | Default                                                                                                  | Accepted values                                       | Reader                                                                                          | Sensitive |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------- |
+| `ALLOW_PRIVATE_IMAP_HOSTS` | Lets people add mail servers on local, private or reserved addresses, and lets the account forms use non-standard ports (a mail host other than 143/993 for IMAP and 465/587 for SMTP). | off                                                                                                      | exactly `1` or `true`; any other value is off         | `apps/api` (`main.ts`, ports), `packages/imap` (`createMailEngine`, host policy of connections) | no        |
+| `SMTP_EHLO_NAME`           | Name announced in the SMTP `EHLO`.                                                                                                                                                      | host name of `APP_URL` if it is a dotted name and not an IPv4 literal, else the mailer library's default | any non-empty string (trimmed); blank counts as unset | `packages/smtp` (`ehloName`), `apps/api/src/send/sending.ts`                                    | no        |
+
+Notes:
+
+- Host policy, private addresses and TLS strictness are mostly **instance settings stored in the database**
+  and changed by an admin, not environment variables: `allow_private_hosts`, `allow_nonstandard_ports`,
+  `allow_insecure_tls` (cached 30 s). The environment switch is an extra, as in the old backend. See
+  `specs/api/accounts.md`, "Ports and hosts policy".
+- The mail engine currently connects with `allowInsecureTls: true`: the account's own TLS setting decides, as
+  in the old backend. There is no environment variable for TLS verification.
+- HTTP fetches the backend makes itself (autoconfig, CalDAV discovery) use a fetch that refuses private
+  targets unless the instance allows them (`apps/api/src/accounts/safeFetch.ts`).
+
+## IMAP engine
+
+| Variable                       | Role                                                                                                            | Default   | Accepted values and handling of invalid values                                                                  | Reader                                        | Sensitive |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------- |
+| `IMAP_MAX_PERSISTENT_PER_HOST` | Most accounts per server that keep a permanent (IDLE) connection; the others poll. The budget is per host name. | unlimited | positive number (fractions are rounded down). Empty, `0`, negative or non-numeric means **unlimited**, silently | `packages/imap` (`parseMaxPersistentPerHost`) | no        |
+| `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                            | off       | exactly `1` or `true`                                                                                           | `packages/imap`                               | no        |
+| `ALLOW_PRIVATE_IMAP_HOSTS`     | See [Outbound network](#outbound-network).                                                                      | off       | exactly `1` or `true`                                                                                           | `packages/imap`, `apps/api`                   | no        |
+
+The per-user `syncInterval` preference (15 to 120 seconds, default 60) is a user setting, not an environment
+variable. Provider profiles may add their own tighter cap; the engine uses the lower of the two.
+
+## Web Push
+
+| Variable            | Role                                             | Default                                       | Accepted values and handling of invalid values        | Reader                                                                 | Sensitive |
+| ------------------- | ------------------------------------------------ | --------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- | --------- |
+| `VAPID_PUBLIC_KEY`  | Public application server key given to browsers. | none                                          | string, trimmed. Push is off unless both keys are set | `apps/api` (`/api/auth/push/vapid-key`), `packages/push` (`loadVapid`) | no        |
+| `VAPID_PRIVATE_KEY` | Signs push requests.                             | none                                          | string, trimmed                                       | `packages/push` (`loadVapid`), presence checked by `apps/api`          | yes       |
+| `VAPID_SUBJECT`     | Contact claim in the VAPID token.                | `APP_URL`, else `mailto:admin@mailflow.local` | URL or `mailto:` string                               | `packages/push` (`loadVapid`)                                          | no        |
+
+The names are the old backend's: keep the same key pair, because subscriptions already stored in browsers are
+bound to the public key they were created with. Changing the pair silently drops every subscription.
+
+## Logs
+
+| Variable    | Role                   | Default | Accepted values and handling of invalid values                                                                                   | Reader          | Sensitive |
+| ----------- | ---------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------- | --------- |
+| `LOG_LEVEL` | Minimum level written. | `info`  | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` (lowercase). **Anything else, including `INFO`, is fatal at start** | `packages/core` | no        |
+
+Logs are JSON lines on stdout (pino) with `service: "plimail"` and plain-text level names. Secrets and
+passwords are not logged. Start-up failures (`ConfigError`, migrations, missing `APP_URL`) are logged at
+`fatal`, or printed to stderr for configuration errors, before exit code 1.
+
+## System information and update check
+
+Read by `systemInfoFromEnv` (`apps/api/src/systemInfo.ts`) for the admin "about" data.
+
+| Variable                | Role                                                                             | Default                      | Accepted values                                                 | Sensitive |
+| ----------------------- | -------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------- | --------- |
+| `APP_VERSION`           | Version shown and compared with the latest release.                              | `0.1.0`                      | any string; empty means default                                 | no        |
+| `BUILD_SHA`             | Build identifier shown next to the version.                                      | none                         | any string                                                      | no        |
+| `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours. | the project's own repository | `owner/name`                                                    | no        |
+| `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                               | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off | no        |
+
+## Tests, lab and tooling
+
+None of these is read by the production backend.
+
+| Variable                               | Role                                                                                                                                                                                     | Default                                                                                                  | Reader                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `PLIMAIL_TEST_DATABASE_URL`            | Enables every `*.pg.test.ts`, `*.lab.test.ts` and the API tests that need Postgres. Unset: those tests are skipped. Lab value: `postgres://plimail:plimail@localhost:5433/plimail_test`. | unset (`apps/api/vitest.db.config.ts` falls back to `postgres://plimail:plimail@localhost:5433/plimail`) | `apps/api`, `packages/imap`, `packages/mime`, `packages/push` tests |
+| `PLIMAIL_TEST_MAILPIT_API`             | Mailpit HTTP API for the send tests.                                                                                                                                                     | `http://127.0.0.1:8025`                                                                                  | `apps/api/test/mail-send.pg.test.ts`                                |
+| `PLIMAIL_TEST_SMTP_PORT`               | Mailpit SMTP port for the send tests.                                                                                                                                                    | `1025`                                                                                                   | same                                                                |
+| `PLIMAIL_SOAK_DATABASE_URL`            | Database of the soak run (flag `--database-url` wins).                                                                                                                                   | the lab's Postgres                                                                                       | `lab/soak`                                                          |
+| `OLD_DATABASE_URL`, `NEW_DATABASE_URL` | Read-only database URLs compared by `scripts/shadow-compare.ts`. Both required, exit code 2 otherwise. Sessions are opened read-only.                                                    | none                                                                                                     | `scripts/shadow-compare.ts` (sensitive: hold passwords)             |
+
+Contract tests (`e2e/contract/src/env.ts`; whole numbers are validated and a bad value throws):
+
+| Variable                                                                                                                                          | Role                                                                                                 | Default                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `CONTRACT_BASE_URL` (or `BASE_URL`)                                                                                                               | Backend under test.                                                                                  | `http://localhost:13000`                           |
+| `CONTRACT_TARGET`                                                                                                                                 | `legacy` or `new` (anything else throws).                                                            | `legacy`                                           |
+| `CONTRACT_ADMIN_USER`, `CONTRACT_ADMIN_PASSWORD`                                                                                                  | Admin account created for the run.                                                                   | `contract-admin`, `contract-admin-password`        |
+| `CONTRACT_MAIL_HOST`, `CONTRACT_IMAP_PORT`, `CONTRACT_SMTP_PORT`                                                                                  | Lab mail server as seen by the backend.                                                              | `host.docker.internal`, lab ports                  |
+| `CONTRACT_MAIL_USER`, `CONTRACT_MAIL_ADDRESS`, `CONTRACT_MAIL_PASSWORD`                                                                           | Lab mailbox.                                                                                         | `u5`, `<user>@lab.test`, lab password              |
+| `CONTRACT_CALDAV_URL`, `CONTRACT_CALDAV_HOST_URL`                                                                                                 | Radicale as seen by the backend and by the host.                                                     | `http://radicale:5232/`, `http://localhost:15232/` |
+| `CONTRACT_SEED`                                                                                                                                   | `0` skips seeding the mailbox.                                                                       | on                                                 |
+| `CONTRACT_AUTH_PROBE`                                                                                                                             | `0` skips the authentication probes.                                                                 | on                                                 |
+| `CONTRACT_SYNC_TIMEOUT_MS`                                                                                                                        | Wait for the first sync.                                                                             | `90000`                                            |
+| `CONTRACT_REPORT`, `CONTRACT_DOMAINS`                                                                                                             | JSON report file; comma separated list of domains to run.                                            | all                                                |
+| `CONTRACT_NEW_BASE_URL` (required for the diff), `CONTRACT_NEW_SEED`, `CONTRACT_NEW_MAIL_HOST`, `CONTRACT_NEW_CALDAV_URL`, `CONTRACT_DIFF_REPORT` | The new backend of a differential run; the three `NEW_` options default to the old backend's values. | none                                               |
+
+HAR journey and G2 differential (`e2e/har`, `e2e/diff`): `BASE_URL`, `E2E_USERNAME`, `E2E_PASSWORD`,
+`E2E_TOTP_SECRET` (sensitive), `LAB_USER`, `LAB_PASSWORD`, `LAB_ADDRESS`, `LAB_IMAP_HOST`, `LAB_IMAP_PORT`,
+`LAB_BACKEND_IMAP_HOST`, `LAB_BACKEND_IMAP_PORT`, `LAB_BACKEND_SMTP_HOST`, `LAB_BACKEND_SMTP_PORT`,
+`LAB_MAILPIT_URL`, `LAB_CALDAV_USER`, `LAB_CALDAV_PASSWORD`, `LAB_CALDAV_URL`, `LAB_CALDAV_HOST_URL`,
+`LAB_RESET` (`0` keeps the mailbox), `HAR_RAW_DIR`, `RECORDING_NAME`, `G2_STEPS`, `G2_OUT`, `G2_ALIASES`,
+`NEW_BASE_URL`, `NEW_CONTRACT_BASE_URL`, `LEGACY_BASE_URL`. Defaults are in `e2e/har/src/config.ts` and
+`e2e/diff/src/g2.ts`.
+
+Render comparison (`e2e/diff/src/render.ts`): `RENDER_LEGACY_URL`, `RENDER_NEW_URL`, `RENDER_MAIL_PASSWORD`,
+`RENDER_{LEGACY,NEW}_MAILBOX`, `RENDER_{LEGACY,NEW}_MAIL_HOST`, `RENDER_{LEGACY,NEW}_IMAP_PORT`,
+`RENDER_IMAP_HOST`, `RENDER_IMAP_PORT`, `RENDER_ADMIN_USER`, `RENDER_ADMIN_PASSWORD`, `RENDER_OUT`,
+`RENDER_SEED` (`0` skips seeding), `RENDER_SYNC_TIMEOUT_MS`.
+
+Deployment scripts and compose files:
+
+| Variable           | Role                                                             | Default                            | Reader                          |
+| ------------------ | ---------------------------------------------------------------- | ---------------------------------- | ------------------------------- |
+| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override. | current directory                  | `deploy/cutover/lib.sh`         |
+| `HEALTH_URL`       | Health endpoint polled after a cutover.                          | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`         |
+| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back.                  | `120`                              | `deploy/cutover/lib.sh`         |
+| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                            | `shadow`                           | `deploy/shadow/compose.yml`     |
+| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.              | `13000`                            | `e2e/legacy/docker-compose.yml` |
+
+`deploy/shadow/env.example` lists `ENCRYPTION_KEY`, `SESSION_SECRET` (both must be the production values) and
+`OLD_DATABASE_URL`. `lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only.
+
+## Boolean switches
+
+The same kind of variable is not parsed the same way everywhere. Until they are unified, write `1` for every
+switch below: it is accepted by all of them.
+
+| Variable                                                           | Off                            | On                                  |
+| ------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
+| `SMTP_DISABLED`, `CALDAV_READ_ONLY`                                | empty, `0`, `false` (any case) | anything else                       |
+| `IMAP_READ_ONLY`, `ALLOW_PRIVATE_IMAP_HOSTS`                       | anything but the two on values | exactly `1` or `true`               |
+| `UPDATE_CHECK_DISABLED`                                            | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
+| `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED` | exactly `0`                    | anything else                       |
+
+## Differences from the old backend
+
+Compared with `.env.example` and the `process.env` reads of the old backend.
+
+Unchanged (same name, same meaning): `SESSION_SECRET`, `ENCRYPTION_KEY`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`,
+`DB_USER`, `DB_NAME`, `APP_URL`, `FRONTEND_URL`, `TRUST_PROXY_HOPS`, `PORT`, `LOG_LEVEL`, `NODE_ENV`,
+`APP_VERSION`, `BUILD_SHA`, `UPDATE_CHECK_REPO`, `UPDATE_CHECK_DISABLED`, `VAPID_PUBLIC_KEY`,
+`VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `IMAP_MAX_PERSISTENT_PER_HOST`, `ALLOW_PRIVATE_IMAP_HOSTS`.
+
+Stricter than before:
+
+- `LOG_LEVEL`: the old logger fell back to `info` on an unknown value (and accepted any case); the new one
+  refuses to start. The level names are pino's (`fatal`, `trace`, `silent` are new).
+- `SESSION_SECRET` must be 32 characters or more and `PORT`/`DB_PORT` are range checked at start.
+- `APP_URL` is mandatory with `NODE_ENV=production`.
+- `ALLOW_PRIVATE_IMAP_HOSTS` also accepts `1`.
+- `IMAP_MAX_PERSISTENT_PER_HOST` fractions are rounded down (the old backend parsed an integer prefix).
+
+Removed:
+
+- `REDIS_URL`: no Redis. Sessions live in PostgreSQL; rate limits and the event bus are in memory;
+  drop the `redis` service from compose.
+- `TLS_PORT`, `TLS_CERT_DIR` and the compose variables `HTTP_PORT`, `HTTPS_PORT`: no built-in HTTPS server.
+- `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID`, `MS_REDIRECT_URI`, `MS_BUILTIN_APP`, `GOOGLE_CLIENT_ID`,
+  `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`: OAuth is V1.1 and not read yet (the OAuth routes answer
+  empty).
+- `MAIL_IMPORT_MAX_MB`, `IMAGE_CACHE_DIR`, `IMAGE_CACHE_MAX_MB`: mail import/export and the image cache are not
+  part of V1.
+- `MAILFLOW_TEST_DATABASE_URL`: replaced by `PLIMAIL_TEST_DATABASE_URL`.
+
+New:
+
+- `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`: shadow run safeguards.
+- `DATABASE_URL`: alternative to the `DB_*` group (used by the shadow compose file).
+- `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`.
+- Test and tooling variables (`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_DATABASE_URL`, `CONTRACT_*`, `LAB_*`,
+  `RENDER_*`, `OLD_DATABASE_URL`, `NEW_DATABASE_URL`, and the `deploy/` ones).

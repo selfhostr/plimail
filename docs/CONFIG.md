@@ -121,6 +121,10 @@ Notes:
 - `IMAP_READ_ONLY` fails open while the others fail closed: write `1` and nothing else.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
+- The password reset link and the email sign-in code leave **only** through the system email (admin
+  settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
+  log says `system email not configured`): configure it, or password reset by email does not work. Only
+  admin invites still fall back to the admin's own account with SMTP.
 - Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY` and `OAUTH_REFRESH_DISABLED` that is on logs one warn line at
   boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`), exported
   for `deploy/shadow` to match.
@@ -220,12 +224,13 @@ passwords are not logged. Start-up failures (`ConfigError`, migrations, missing 
 
 Read by `systemInfoFromEnv` (`apps/api/src/systemInfo.ts`) for the admin "about" data.
 
-| Variable                | Role                                                                             | Default                      | Accepted values                                                 | Sensitive |
-| ----------------------- | -------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------- | --------- |
-| `APP_VERSION`           | Version shown and compared with the latest release.                              | `0.1.0`                      | any string; empty means default                                 | no        |
-| `BUILD_SHA`             | Build identifier shown next to the version.                                      | none                         | any string                                                      | no        |
-| `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours. | the project's own repository | `owner/name`                                                    | no        |
-| `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                               | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off | no        |
+| Variable                | Role                                                                                                                                                  | Default                      | Accepted values                                                                                                                         | Sensitive |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `APP_VERSION`           | Version shown and compared with the latest release.                                                                                                   | `0.1.0`                      | any string; empty means default                                                                                                         | no        |
+| `BUILD_SHA`             | Build identifier shown next to the version.                                                                                                           | none                         | any string                                                                                                                              | no        |
+| `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours.                                                                      | the project's own repository | `owner/name`                                                                                                                            | no        |
+| `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                                                                                                    | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off                                                                         | no        |
+| `HEALTH_TOKEN`          | Bearer token that unlocks the per-account detail of `GET /api/health` for a monitor. Failed attempts are limited to 10 per minute per client address. | off                          | at least 32 characters (`openssl rand -hex 32`); a shorter one stops the process at start with an explicit error; unset or blank is off | yes       |
 
 ## Tests, lab and tooling
 

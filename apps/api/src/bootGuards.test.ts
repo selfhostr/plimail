@@ -35,6 +35,7 @@ describe('shadow run boot lines', () => {
   it('logs the push line for PUSH_DISABLED and for IMAP_READ_ONLY', () => {
     expect(lines({ PUSH_DISABLED: '1' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
     expect(lines({ IMAP_READ_ONLY: '1' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
-    expect(lines({ IMAP_READ_ONLY: 'yes' })).toEqual([]);
+    expect(lines({ IMAP_READ_ONLY: 'yes' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
+    expect(lines({ IMAP_READ_ONLY: '0' })).toEqual([]);
   });
 });

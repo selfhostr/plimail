@@ -119,12 +119,15 @@ describe('startBusPush', () => {
 });
 
 describe('pushDisabled', () => {
-  it('fails closed on PUSH_DISABLED, exact on IMAP_READ_ONLY', () => {
+  it('fails closed on PUSH_DISABLED and IMAP_READ_ONLY', () => {
     expect(pushDisabled({})).toBe(false);
     expect(pushDisabled({ PUSH_DISABLED: ' 0 ' })).toBe(false);
     expect(pushDisabled({ PUSH_DISABLED: 'FALSE' })).toBe(false);
     expect(pushDisabled({ PUSH_DISABLED: 'on' })).toBe(true);
     expect(pushDisabled({ IMAP_READ_ONLY: 'true' })).toBe(true);
-    expect(pushDisabled({ IMAP_READ_ONLY: 'yes' })).toBe(false);
+    expect(pushDisabled({ IMAP_READ_ONLY: 'yes' })).toBe(true);
+    expect(pushDisabled({ IMAP_READ_ONLY: 'TRUE' })).toBe(true);
+    expect(pushDisabled({ IMAP_READ_ONLY: '0' })).toBe(false);
+    expect(pushDisabled({ IMAP_READ_ONLY: 'False' })).toBe(false);
   });
 });

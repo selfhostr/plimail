@@ -62,6 +62,8 @@ const ENVELOPE_QUERY: FetchQueryObject = { uid: true, flags: true, envelope: tru
 const MEMBERSHIP_ATTEMPTS = 2;
 /** `backfill_progress` every this many batches (rule 52). */
 const PROGRESS_EVERY = 10;
+/** A first INBOX sync announces the unread among this many newest messages, as a connect did before. */
+const FIRST_SYNC_ANNOUNCED = 20;
 
 class Incomplete extends Error {}
 
@@ -201,6 +203,8 @@ type FetchState = {
   /** For `backfill_progress`: rows cached before this sync, and the server's count. */
   progressBase: number;
   progressTotal: number;
+  /** `backfill_progress` was sent at the start: `backfill_complete` closes it. */
+  reportsProgress: boolean;
   inserted: Array<{ id: string; row: MessageRow }>;
   omitted: number;
   /** Set when a UID was skipped: the plan is then not fully applied. */
@@ -411,11 +415,14 @@ async function runFolderSync(
           totalBatches: Math.ceil(queue.length / backfill.batchSize),
           progressBase: plan.resetCache ? 0 : made.cached.messages.size - plan.deleteUids.length,
           progressTotal: server.exists,
+          reportsProgress: false,
           inserted: [],
           omitted: 0,
           skipped: 0,
         };
-        if (state.totalBatches > 1) {
+        state.reportsProgress =
+          state.totalBatches > 1 || (options.reportBackfill === true && queue.length > 0);
+        if (state.reportsProgress) {
           deps.emit(accountId, ws.backfillProgress(accountId, state.progressBase, state.progressTotal));
         }
         await fetchRound(deps, client, accountId, path, server.uidValidity, state, {
@@ -488,7 +495,7 @@ async function runFolderSync(
     p.plan.mode === 'incremental'
       ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
       : [];
-  await announce(deps, accountId, path, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
+  await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
 
   return {
     folder: path,
@@ -544,10 +551,26 @@ async function repairReadStateIfNeeded(
   );
 }
 
+/**
+ * A first sync fills the cache, so most of it is not news; but the unread among the newest messages
+ * of a new account's INBOX are, as they were when the old engine's connect synced the newest 20.
+ * A resumed or reset first sync announces nothing: its newest rows were cached before.
+ */
+function firstInboxNews(path: string, p: Planned, st: FetchState): FetchState['inserted'] {
+  if (path !== 'INBOX' || p.plan.mode !== 'initial' || p.plan.resetCache || p.cached.messages.size > 0)
+    return [];
+  return [...st.inserted]
+    .sort((a, b) => b.row.uid - a.row.uid)
+    .slice(0, FIRST_SYNC_ANNOUNCED)
+    .filter((m) => !m.row.isRead)
+    .reverse();
+}
+
 async function announce(
   deps: SyncDeps,
   accountId: string,
   path: string,
+  p: Planned,
   st: FetchState,
   insertedIds: readonly string[],
   deleted: number,
@@ -556,7 +579,7 @@ async function announce(
 ): Promise<void> {
   const emit = (e: Parameters<SyncDeps['emit']>[1]) => deps.emit(accountId, e);
   const inserted = st.inserted.length;
-  if (st.totalBatches > 1) emit(ws.backfillComplete(accountId));
+  if (st.reportsProgress) emit(ws.backfillComplete(accountId));
 
   const byId = new Map(st.inserted.map((m) => [m.id, m]));
   const unread = insertedIds.flatMap((id) => {
@@ -570,9 +593,13 @@ async function announce(
   // Mail a rule filed away or a blocked sender wrote is not announced; mail a rule silenced is listed, not alerted.
   const fresh = screen ? unread.filter((m) => screen.remaining.has(m.id)) : unread;
   // A muted row was marked read by its rule.
-  const messages = fresh.map((m) =>
-    summary(accountId, path, m.id, screen?.muted.has(m.id) ? { ...m.row, isRead: true } : m.row),
-  );
+  const messages = [
+    ...fresh.map((m) =>
+      summary(accountId, path, m.id, screen?.muted.has(m.id) ? { ...m.row, isRead: true } : m.row),
+    ),
+    // A first sync is not screened: its rows are not new mail, no rule files them.
+    ...firstInboxNews(path, p, st).map((m) => summary(accountId, path, m.id, m.row)),
+  ];
   const alerts =
     path === 'INBOX'
       ? [

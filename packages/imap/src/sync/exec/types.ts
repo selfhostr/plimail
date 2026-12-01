@@ -50,6 +50,11 @@ export type FolderSyncOptions = {
    * repaired from UID SEARCH UNSEEN, unless this matches the cached unread count.
    */
   serverUnseen?: number;
+  /**
+   * Part of a walk of every folder (`backfill_all_start` .. `backfill_all_complete`): any fetch, not
+   * only a multi-batch one, is reported with `backfill_progress` and `backfill_complete`.
+   */
+  reportBackfill?: boolean;
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
   /**

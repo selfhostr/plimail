@@ -184,6 +184,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly drains = new Map<string, Promise<void>>();
   private readonly prefetching = new Set<string>();
   private readonly reindexes = new Map<string, Promise<void>>();
+  /** Accounts whose first INBOX fill already started the walk of the other folders (once per process). */
+  private readonly walked = new Set<string>();
   private backgroundStarted = false;
 
   constructor(deps: ImapMailEngineDeps) {
@@ -694,7 +696,14 @@ export class ImapMailEngine implements MailEngine {
     if (reason === 'initial' || mode === 'poll-only') await this.sync.syncFolderList(deps, accountId);
     // Counts of every folder right after a connect, on a pooled client, alongside the INBOX sync.
     if (reason === 'initial' && mode === 'persistent') this.scheduler.fullPass(accountId);
-    await this.runFolderSync(deps, accountId, 'INBOX');
+    const inbox = await this.runFolderSync(deps, accountId, 'INBOX');
+    // A new account: fill every other folder now, as a reindex, instead of waiting for STATUS to ask.
+    // Not in poll-only mode: the walk borrows pool clients, past that account's connection budget.
+    const isNew = inbox.mode === 'initial' && inbox.resetReason === null;
+    if (isNew && mode === 'persistent' && !this.walked.has(accountId)) {
+      this.walked.add(accountId);
+      void this.reindex(accountId);
+    }
     // Poll-only: the scheduler never opens a client for this account, so its STATUS rides this tick,
     // and the folders it finds changed are synced right below, on the same connection.
     if (mode === 'poll-only')
@@ -723,6 +732,8 @@ export class ImapMailEngine implements MailEngine {
     if (backfill) options.backfill = backfill;
     if (profile?.labelStore) options.labelStore = true;
     if (profile?.ignoresChangedSince) options.trustChangedSince = false;
+    // inside backfill_all_start .. backfill_all_complete, every fetch shows on the progress bar
+    if (this.reindexes.has(accountId)) options.reportBackfill = true;
     return options;
   }
 

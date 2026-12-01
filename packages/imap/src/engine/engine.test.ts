@@ -69,7 +69,8 @@ function setup(
       options?: FolderSyncOptions,
     ) => Promise<void> | void;
     snippets?: ImapMailEngineDeps['snippets'];
-    syncResult?: Partial<FolderSyncResult>;
+    /** What each folder sync answers; incremental when left out. */
+    syncResult?: (folder: string) => Partial<FolderSyncResult>;
     bodies?: BodyService;
     inboxReader?: InboxReader;
     statusStore?: StatusStore;
@@ -142,9 +143,9 @@ function setup(
   const syncs: string[] = [];
   const sync: SyncOps = {
     syncFolder: async (deps, accountId, folder, options) => {
-      syncs.push(`${accountId}:${folder}`);
+      syncs.push(`${accountId}:${folder}${options?.reportBackfill ? ' (walk)' : ''}`);
       await opts.onSync?.(deps, accountId, folder, options);
-      return { ...result(folder), ...opts.syncResult };
+      return { ...result(folder), ...opts.syncResult?.(folder) };
     },
     syncFolderList: async (_deps, accountId) => {
       syncs.push(`${accountId}:LIST`);
@@ -157,6 +158,7 @@ function setup(
           noSelect: f.noSelect ?? false,
         })),
         pruned: [],
+        changed: false,
         roles: {} as never,
       };
     },
@@ -208,6 +210,9 @@ function setup(
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 100 && !done(); i++) await flush();
+};
 
 describe('ImapMailEngine wiring', () => {
   it('syncs the folder list and INBOX on connect, INBOX alone on later ticks, everything in poll-only mode', async () => {
@@ -236,6 +241,52 @@ describe('ImapMailEngine wiring', () => {
     await t.tick('a', 'poll', 'poll-only');
     expect(fullPass).toHaveBeenCalledTimes(1);
     await t.engine.shutdown();
+  });
+
+  it('walks every folder once when a first INBOX fill shows a new account, reporting it as a backfill', async () => {
+    let inboxMode: 'initial' | 'incremental' = 'initial';
+    const t = setup({
+      folders: [{ path: 'INBOX' }, { path: 'Archive' }],
+      syncResult: (folder) => (folder === 'INBOX' ? { mode: inboxMode } : {}),
+    });
+    t.listen('backfill_all_start', 'backfill_all_complete');
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    await until(() => t.events.length === 2);
+    expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start', 'backfill_all_complete']);
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:LIST', 'a:INBOX (walk)', 'a:Archive (walk)']);
+
+    // an INBOX still filling on the next tick does not start another walk
+    await t.tick('a', 'interval');
+    inboxMode = 'incremental';
+    await t.tick('a', 'interval');
+    await flush();
+    expect(t.events).toHaveLength(2);
+    await t.engine.shutdown();
+  });
+
+  it('starts no walk for a filled INBOX, after a reset, or in poll-only mode', async () => {
+    const t = setup({
+      syncResult: (folder) =>
+        folder === 'INBOX' ? { mode: 'initial', resetReason: 'uidvalidity-changed' } : {},
+    });
+    t.listen('backfill_all_start');
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    const u = setup();
+    u.listen('backfill_all_start');
+    await u.engine.start('a');
+    await u.tick('a', 'initial');
+    // poll-only: the walk would borrow pool clients past the account's budget
+    const p = setup({ syncResult: (folder) => (folder === 'INBOX' ? { mode: 'initial' } : {}) });
+    p.listen('backfill_all_start');
+    await p.engine.start('a');
+    await p.tick('a', 'poll', 'poll-only');
+    await flush();
+    expect([...t.events, ...u.events, ...p.events]).toEqual([]);
+    await t.engine.shutdown();
+    await u.engine.shutdown();
+    await p.engine.shutdown();
   });
 
   it('a poll-only tick syncs on the tick client, never on the pool', async () => {
@@ -383,7 +434,7 @@ describe('ImapMailEngine wiring', () => {
     ).requestSync.bind(t.engine);
     expect(requestSync('a', 'Sent')).toBe(false);
     await run;
-    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Archive', 'a:Sent']);
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX (walk)', 'a:Archive (walk)', 'a:Sent (walk)']);
     expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start', 'backfill_all_complete']);
     expect(t.engine.reindexRunning('a')).toBe(false);
     await t.engine.shutdown();
@@ -606,7 +657,7 @@ describe('ImapMailEngine snippet indexer', () => {
         return run();
       }) as never,
     };
-    const backfill = setup({ snippets, syncResult: { mode: 'initial', inserted: 5 } });
+    const backfill = setup({ snippets, syncResult: () => ({ mode: 'initial', inserted: 5 }) });
     await backfill.engine.start('a');
     await backfill.tick('a', 'initial');
     await flush();
@@ -614,7 +665,7 @@ describe('ImapMailEngine snippet indexer', () => {
     await backfill.engine.shutdown();
 
     calls.length = 0;
-    const incremental = setup({ snippets, syncResult: { mode: 'incremental', inserted: 5 } });
+    const incremental = setup({ snippets, syncResult: () => ({ mode: 'incremental', inserted: 5 }) });
     await incremental.engine.start('a');
     await incremental.tick('a', 'new_mail');
     await flush();
@@ -628,7 +679,7 @@ describe('ImapMailEngine snippet indexer', () => {
     const t = setup({
       client: raw,
       readOnly: true,
-      syncResult: { mode: 'initial', inserted: 1 },
+      syncResult: () => ({ mode: 'initial', inserted: 1 }),
       snippets: {
         backlog: async () => true,
         index: (async (deps: {

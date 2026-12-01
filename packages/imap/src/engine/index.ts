@@ -1,6 +1,7 @@
 import type { Config, Database, EventBus, Logger } from '@plimail/core';
 import type { Timings } from '../conn/constants.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
+import type { TokenProvider } from '../conn/oauth.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
 import { createEngineStore } from './store.ts';
@@ -40,6 +41,11 @@ export type CreateMailEngineOptions = {
   timings?: Partial<Timings>;
   /** Backfill pacing for every account instead of the provider profile's. */
   backfill?: BackfillTuning;
+  /**
+   * Access tokens of OAuth (Gmail, Microsoft 365) accounts, refreshed by the caller with the stored
+   * refresh token. Without it OAuth accounts log in with the stored access token and never refresh.
+   */
+  tokens?: TokenProvider;
 };
 
 const truthy = (v: string | undefined) => v === '1' || v === 'true';
@@ -64,6 +70,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
         policy: { allowInsecureTls: true, allowPrivateHosts: truthy(env.ALLOW_PRIVATE_IMAP_HOSTS) },
         maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
         ...(opts.timings ? { timings: opts.timings } : {}),
+        ...(opts.tokens ? { tokens: opts.tokens } : {}),
         logger: opts.log,
       }),
   });

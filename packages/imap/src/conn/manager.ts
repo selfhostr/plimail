@@ -8,6 +8,7 @@ import { Cooldowns } from './backoff.ts';
 import { Connector, forceClose, type Lookup } from './connect.ts';
 import { defaultTimings, type Timings } from './constants.ts';
 import { extractImapError, failureClass, isThrottled, ProviderRefusingError } from './errors.ts';
+import { oauthTerminal, type TokenProvider } from './oauth.ts';
 import { AccountPool, type LeaseOptions, withTimeout } from './pool.ts';
 import { effectivePoolSize, type ProviderProfile, providerProfile } from './profiles.ts';
 import { KeyedSemaphore } from './semaphore.ts';
@@ -33,6 +34,8 @@ export type ConnectionManagerOptions = {
   timings?: Partial<Timings>;
   logger?: Logger;
   lookup?: Lookup;
+  /** Access tokens of OAuth accounts; without it they log in with the stored token and never refresh. */
+  tokens?: TokenProvider;
 };
 
 type Mode = 'persistent' | 'poll-only';
@@ -112,6 +115,7 @@ export class ConnectionManager {
       ...(opts.policy ? { policy: opts.policy } : {}),
       ...(opts.lookup ? { lookup: opts.lookup } : {}),
       ...(opts.logger ? { logger: opts.logger } : {}),
+      ...(opts.tokens ? { tokens: opts.tokens } : {}),
     });
   }
 
@@ -366,7 +370,7 @@ export class ConnectionManager {
       pool: undefined as unknown as AccountPool,
     };
     a.pool = new AccountPool({
-      open: () => this.connector.open(a.creds, 'pool', a.profile),
+      open: () => this.connector.open(a.creds, 'pool', a.profile, { accountId: a.id }),
       cap: () => effectivePoolSize(a.profile, this.t.poolSize),
       blockedUntil: () => this.cooldowns.blockedUntil(a.id),
       onGrowError: (err) => this.secondaryFailed(a, err),
@@ -463,7 +467,7 @@ export class ConnectionManager {
     const gen = a.generation;
     a.connecting = true;
     try {
-      const client = await this.connector.open(a.creds, 'persistent', a.profile);
+      const client = await this.connector.open(a.creds, 'persistent', a.profile, { accountId: a.id });
       try {
         await withTimeout(client.mailboxOpen('INBOX'), this.t.connectTimeoutMs, 'SELECT INBOX timed out');
       } catch (err) {
@@ -590,7 +594,7 @@ export class ConnectionManager {
         const cls = failureClass(text);
         if (cls === 'auth') this.cooldowns.auth(a.id);
         if (cls === 'refusal') this.cooldowns.refusal(a.id);
-        if (cls !== 'other') this.recordError(a, text);
+        if (cls !== 'other') this.recordError(a, text, err);
         // a wedged or dead session: the next tick or the health check reconnects
         this.dropPersistent(a, client, text);
       }
@@ -638,7 +642,7 @@ export class ConnectionManager {
       await this.background.run(
         a.host,
         async () => {
-          const client = await this.connector.open(a.creds, 'fresh', a.profile);
+          const client = await this.connector.open(a.creds, 'fresh', a.profile, { accountId: a.id });
           try {
             if (gen !== a.generation || !this.tick) return;
             await withTimeout(
@@ -664,7 +668,7 @@ export class ConnectionManager {
       const cls = failureClass(text);
       if (cls === 'auth') this.cooldowns.auth(a.id);
       if (cls === 'refusal') this.cooldowns.refusal(a.id);
-      if (cls !== 'other') this.recordError(a, text);
+      if (cls !== 'other') this.recordError(a, text, err);
     } finally {
       a.syncing = false;
     }
@@ -696,7 +700,10 @@ export class ConnectionManager {
       if (until) throw new ProviderRefusingError(until);
     }
     try {
-      const client = await this.connector.open(a.creds, 'fresh', a.profile, timeoutMs ? { timeoutMs } : {});
+      const client = await this.connector.open(a.creds, 'fresh', a.profile, {
+        accountId: a.id,
+        ...(timeoutMs ? { timeoutMs } : {}),
+      });
       if (background) this.cooldowns.clearSecondary(a.id);
       return client;
     } catch (err) {
@@ -715,14 +722,15 @@ export class ConnectionManager {
     if (cls === 'auth') this.cooldowns.auth(a.id);
     if (cls === 'refusal') this.cooldowns.refusal(a.id);
     this.log?.warn({ accountId: a.id, err: text }, 'IMAP connect failed');
-    this.recordError(a, text);
+    this.recordError(a, text, err);
   }
 
-  private recordError(a: Account, text: string): void {
+  private recordError(a: Account, text: string, err?: unknown): void {
     const change = this.errors.record(a.id, text, {
       oauthProvider: a.creds.oauthProvider ?? null,
       oauthTenant: a.creds.oauthTenant ?? null,
       email: a.creds.email ?? null,
+      terminalRefresh: oauthTerminal(err),
     });
     if (change?.kind === 'error') {
       this.emit({ type: 'account_error', accountId: a.id, error: change.text, code: change.code });

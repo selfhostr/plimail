@@ -1,4 +1,4 @@
-// The contract run: every route of @plimail/contract against BASE_URL, then the WebSocket events
+// The contract run: every route of @plimail/contract against CONTRACT_BASE_URL, then the WebSocket events
 // seen meanwhile. `pnpm test:contract` from the root. Needs a backend and the mail lab: e2e/README.md.
 import { writeFileSync } from 'node:fs';
 import * as contract from '@plimail/contract';

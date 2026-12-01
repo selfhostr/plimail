@@ -165,4 +165,25 @@ describe('accounts contract', () => {
   it('accepts the reindex answer', () => {
     expect(ReindexResult.parse({ ok: true, alreadyRunning: false })).toBeTruthy();
   });
+
+  it('reads ports sent as decimal strings, as the account form does', () => {
+    const base = { name: 'a', email_address: 'a@b.test' };
+    expect(CreateAccountBody.parse({ ...base, imap_port: '1143', smtp_port: '1025' })).toMatchObject({
+      imap_port: 1143,
+      smtp_port: 1025,
+    });
+    expect(CreateAccountBody.parse({ ...base, imap_port: 993 }).imap_port).toBe(993);
+    expect(UpdateAccountBody.parse({ imap_port: '143', smtp_port: 587 })).toEqual({
+      imap_port: 143,
+      smtp_port: 587,
+    });
+  });
+
+  it('refuses ports that are not integers', () => {
+    const base = { name: 'a', email_address: 'a@b.test' };
+    for (const bad of ['', 'abc', '14.3', '-1', ' 143', 1.5, null, true]) {
+      expect(CreateAccountBody.safeParse({ ...base, imap_port: bad }).success, String(bad)).toBe(false);
+      expect(UpdateAccountBody.safeParse({ smtp_port: bad }).success, String(bad)).toBe(false);
+    }
+  });
 });

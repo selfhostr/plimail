@@ -14,6 +14,20 @@ export const PasswordRequiredForHostError = ErrorBody.extend({
   code: z.literal('password_required_for_host'),
 });
 
+/**
+ * A port as the frontend sends it: the account form keeps `<input>` values as strings (`"1143"`), the
+ * old backend took `Number(port)`. A number or a decimal string is accepted and read as a number; `""`,
+ * `"abc"` and floats are refused. The 1 to 65535 range and the 143/993 and 465/587 policy are checked by the
+ * route, which keeps the old `IMAP: Port <p> is not a valid port number` message.
+ */
+export const PortInput = z.union([
+  z.number().int(),
+  z
+    .string()
+    .regex(/^\d{1,9}$/)
+    .transform(Number),
+]);
+
 export const AccountIdParams = z.object({ id: z.uuid() });
 export const AccountAliasParams = z.object({ id: z.uuid(), aliasId: z.uuid() });
 
@@ -77,10 +91,10 @@ export const CreateAccountBody = z.object({
   icon: z.string().nullish(),
   protocol: z.string().optional(),
   imap_host: z.string().optional(),
-  imap_port: z.number().int().optional(),
+  imap_port: PortInput.optional(),
   imap_skip_tls_verify: z.boolean().optional(),
   smtp_host: z.string().optional(),
-  smtp_port: z.number().int().optional(),
+  smtp_port: PortInput.optional(),
   smtp_tls: z.string().optional(),
   auth_user: z.string().optional(),
   auth_pass: z.string().optional(),
@@ -105,11 +119,11 @@ export const UpdateAccountBody = z
     auth_pass: z.string(),
     sort_order: z.number().int(),
     imap_host: z.string().nullable(),
-    imap_port: z.number().int(),
+    imap_port: PortInput,
     imap_tls: z.boolean(),
     imap_skip_tls_verify: z.boolean(),
     smtp_host: z.string().nullable(),
-    smtp_port: z.number().int(),
+    smtp_port: PortInput,
     smtp_tls: z.string(),
     smtp_auth_user: z.string().nullable(),
     /** Write-only. Required again when `smtp_host` changes and the account has its own SMTP password. */

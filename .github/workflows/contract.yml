@@ -27,6 +27,14 @@ jobs:
         image: tomsquest/docker-radicale:latest
         ports:
           - 15232:5232
+      # The SMTP side of admin.testSystemEmail (lab/compose.yml runs the same image with these two options).
+      mailpit:
+        image: axllent/mailpit:latest
+        env:
+          MP_SMTP_AUTH_ACCEPT_ANY: "true"
+          MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+        ports:
+          - 1025:1025
     env:
       DATABASE_URL: postgres://plimail:plimail@localhost:5433/plimail_contract
       PORT: "13100"

@@ -135,7 +135,8 @@ export function accountsOf(store: AccountStore): SendAccounts {
   const account = async (userId: string, accountId: string): Promise<AccountRow | null> => {
     if (!UUID.test(accountId)) return null;
     const a = await store.find(userId, accountId);
-    // OAuth sending is V1.1: the access token is not read here, so an OAuth account answers 502.
+    // The stored access token is never used to send: an OAuth account gets a fresh one from the
+    // TokenProvider (oauth/tokens.ts) in smtpConnector, or answers 502 when none is wired.
     return a ? { ...a, enabled: a.enabled !== false, oauth_access_token: null } : null;
   };
   return {

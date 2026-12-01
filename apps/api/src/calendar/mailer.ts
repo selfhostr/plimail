@@ -3,13 +3,17 @@ import type { InviteMailer } from '@plimail/calendar';
 import { decrypt } from '@plimail/core';
 import {
   accountTransportOptions,
+  isOAuthProvider,
   isSmtpDisabledError,
+  type OAuthTokenSource,
   SmtpDisabledError,
+  sendWithOAuthRetry,
   sendWithRetry,
   smtpDisabled,
   userSmtpMessage,
 } from '@plimail/smtp';
 import type { AccountStore } from '../accounts/store.ts';
+import { sendAccessToken } from '../oauth/sendToken.ts';
 
 type Policy = { get(): Promise<{ allowInsecureTls: boolean }> };
 type Log = { warn(obj: object, msg: string): void };
@@ -20,6 +24,8 @@ export function smtpInviteMailer(opts: {
   encryptionKey: string;
   log: Log;
   resolveHost: (host: string) => Promise<string[]>;
+  /** Access tokens of OAuth accounts (oauth/tokens.ts); without it an OAuth account cannot send invitations. */
+  tokens?: OAuthTokenSource;
 }): InviteMailer {
   return {
     async sendItip(mail) {
@@ -28,10 +34,15 @@ export function smtpInviteMailer(opts: {
       const account = await opts.store.find(mail.userId, mail.accountId);
       if (!account) throw new Error('The mail account is gone');
       const { allowInsecureTls } = await opts.policy.get();
+      const tokens = isOAuthProvider(account.oauth_provider) ? opts.tokens : undefined;
+      const accessToken = tokens ? await sendAccessToken(tokens, account.id) : undefined;
       const options = accountTransportOptions(
         { ...account, oauth_access_token: null, imap_skip_tls_verify: account.imap_skip_tls_verify },
         { allowInsecureTls },
         (v) => decrypt(v, opts.encryptionKey, opts.log as never),
+        {},
+        undefined,
+        accessToken,
       );
       const host = account.smtp_host ?? '';
       const addresses = await opts.resolveHost(host).catch(() => []);
@@ -53,7 +64,10 @@ export function smtpInviteMailer(opts: {
         envelope: { from: mail.from.address, to: mail.to },
       };
       try {
-        const info = await sendWithRetry(message, { addresses, host, options: { ...options, host } });
+        const failover = { addresses, host, options: { ...options, host } };
+        const info = tokens
+          ? await sendWithOAuthRetry(message, failover, () => sendAccessToken(tokens, account.id, true))
+          : await sendWithRetry(message, failover);
         return {
           rejected: (info.rejected ?? []).map((r) =>
             String(typeof r === 'string' ? r : (r as { address: string }).address),

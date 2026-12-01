@@ -79,6 +79,12 @@ export function classify(err: unknown, phase: 'prepare' | 'send'): Outcome {
     if (e.hostRefused) return { outcome: 'failed', code: 'config' };
     return { outcome: 'retry', code: 'transient' };
   }
+  // A token refresh that failed for good while retrying an OAuth login: nothing went out.
+  const refreshCode =
+    e.accountErrorCode ?? (e.cause !== undefined ? fields(e.cause).accountErrorCode : undefined);
+  if (refreshCode && REAUTH.has(refreshCode)) {
+    return { outcome: 'paused', pauseReason: 'needs_reauth', code: refreshCode };
+  }
   const smtp = e.cause !== undefined ? fields(e.cause) : e;
   const status = Number(smtp.responseCode) || 0;
   const code = String(smtp.code ?? '');

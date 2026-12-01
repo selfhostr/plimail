@@ -1,0 +1,526 @@
+# API: calendar (CalDAV client, events, invitations)
+
+Scope: everything under `/api/calendar`, V1. Contacts and CardDAV are in `contacts.md`. No WebSocket
+event is emitted by any calendar route or service (see "WebSocket" below).
+
+Source root of the old backend: `backend/src/` of the reference clone. Line numbers below are from
+`routes/calendar.js` unless another file is named.
+
+## Conventions
+
+- Auth: session cookie. Every route is behind `requireAuth`; without a session, or if the user row is gone:
+  `401 { "error": "Not authenticated" }` (`middleware/auth.js` 4-23).
+- Errors are `{ "error": string }`, sometimes with a machine `code` the front switches on:
+  `conflict`, `read_only`, `no_sender`, `not_organizer`, `not_organizer_time`, `no_caldav`,
+  `mail_password_host`, `gone`, `busy`, `bad_attendee` (front: `components/calendar/*`, `invitations.js`).
+- `:id` and `:eventId` must be UUIDs, else `404 { "error": "Not found" }` before the handler runs (l. 39-41).
+  A well-formed id that is not the user's gives `404` too (never 403).
+- Ids in bodies (`calendarId`, `accountId`, `mailAccountId`) are checked with the same UUID regex.
+- Calendar data lives on a remote CalDAV server. Plimail keeps a local copy (the raw iCalendar text plus
+  `etag`, `uid`, `range_start`, `range_end`) refreshed by a background sync. Reads come from the local copy;
+  writes go to the server first (guarded by the stored etag) and are stored locally only once it accepted them.
+
+### Date, time and time zone formats returned to the front
+
+All produced by expansion (`services/icalEvents.js` 334-353, 355-441):
+
+| Field          | Timed event                                                                                                | All-day event                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `start`, `end` | UTC instant, ISO 8601 with `Z` and milliseconds (`2026-03-04T09:00:00.000Z`)                               | plain date `YYYY-MM-DD`; `end` is exclusive (a one-day event ends the next day) |
+| `timezone`     | the event's own IANA name (or the VTIMEZONE id) it was written in, else `null` for a floating or UTC event | `null`                                                                          |
+| `allDay`       | `false`                                                                                                    | `true`                                                                          |
+
+- Floating times (no zone) are read in the `tz` query parameter's zone when given and valid, else as UTC.
+- The server never converts to the viewer's zone: the front formats the UTC instant itself and uses
+  `timezone` only to show or edit the event in its own zone.
+- On input (POST/PATCH): timed `start`/`end` are anything `Date.parse` accepts (the front sends ISO UTC);
+  all-day `start`/`end` must match `YYYY-MM-DD`. `timezone` must be a name `Intl` knows (max 100 chars).
+- `recurrence.until` is a plain date `YYYY-MM-DD` in both directions (day of the last occurrence, in the
+  event's zone).
+- `recurrenceId` (an occurrence's id): `YYYY-MM-DD` for all-day; for timed, the occurrence's wall clock in
+  the series' zone as `YYYY-MM-DDTHH:mm:ss`, or UTC with a trailing `Z` when its zone differs from the series'
+  or there is no series. Accepted shape on input: `^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z?)?$`.
+
+### Recurrence: expanded on the server
+
+`GET /events` returns **occurrences, not series**. The server parses each stored iCalendar object with ical.js,
+expands RRULE, RDATE, EXDATE and RECURRENCE-ID overrides over the requested window, and returns one entry per
+occurrence. The front never expands anything. Details:
+
+- Overrides (exceptions) come first, then the series' own occurrences in order. A CANCELLED override removes
+  its occurrence. An override carries the series' `recurrence` rule so editing "all" from it shows the rule.
+- Occurrence entry: `id = "<eventId>:<recurrenceId or ''>"`, `eventId`, `recurrenceId` (null for a single
+  event), `isRecurring`, `recurrence` (`{freq, interval, until, count}` or null), `recurrenceCustom` (true when
+  the rule is one the form cannot express: several RRULEs, RDATE, BYDAY other than the start's weekday, a
+  freq outside DAILY/WEEKLY/MONTHLY/YEARLY, any other rule part).
+- Safety budgets: at most 20000 iterations per series, 60000 steps per resource and window, 400 days maximum
+  window. A series that exceeds its budget returns what it had, or is skipped with a warning (the response
+  is never a 500 for one bad event).
+- Reproducing the limits and the "custom" rule is part of the contract: the front hides the recurrence form
+  when `recurrenceCustom` is true.
+
+### iMIP (invitations by mail)
+
+Two paths deliver invitations, chosen per CalDAV account by probing the server once an hour
+(`services/calendarInvites.js` 21-31, `caldavClient.js` `schedulingInfo`):
+
+- **Server schedules** (RFC 6638 `calendar-auto-schedule`): the event is saved with an ORGANIZER the server
+  knows and the server mails attendees. `mode = 'server'`. Plimail sends nothing; on an answer it asks the
+  server not to also reply (`Schedule-Reply: F`) because Plimail mails the REPLY.
+- **Server does not schedule**: Plimail mails an RFC 6047 message itself, `mode = 'mail'`, from the user's own
+  mail account (SMTP) for the organizer address. Content-Type `text/calendar; method=...` via nodemailer
+  `icalEvent`, plus an `invite.ics` attachment; plain-text body with title, when, where, description.
+- Methods: `REQUEST` (new invitation `kind:'invite'`, or `kind:'update'` when the event already had
+  attendees and its content changed), `CANCEL` (to removed attendees, or to all when deleting), `REPLY`
+  (attendee answer to the organizer). `CANCEL` sets STATUS:CANCELLED and increments SEQUENCE. Alarms are
+  stripped from every outgoing object. An edit that changes nothing attendees see (reminder only, same time
+  written another way) sends no update (`inviteContent`).
+- Subject labels come from the request (`mailLabels`, keys `invite update cancel accepted declined tentative
+  when where`, `{title}` placeholder, max 200 chars, no CR/LF), falling back to English. `lang` (`^[a-zA-Z-]{2,20}$`,
+  default `en`) and `timezone` (default `UTC`) format the "when" line.
+- A mail failure does not fail the write: the HTTP status is still 200 and the body carries
+  `inviteError` (+ `inviteErrorCode`, e.g. `no_sender`) next to `invitesSent`.
+- **Reading an invitation from a mail**: see `calendar.listInvitations`. The message list does not carry the
+  invitation: sync only records where a `text/calendar` or `application/ics` part is (`inviteParts.js`
+  detectInviteParts, max 256 KiB per part, max 2 parts, `text/calendar` first); the object is fetched from IMAP
+  on demand by `calendar.listInvitations`. The message detail route of the mail package also exposes the
+  `invite` field produced by the parser (mail-read spec); this spec only covers the calendar side.
+- **Answering from a mail** is `calendar.replyInvitation` (same route whether the invite came from mail or
+  from the calendar). The mail bar in the reader (`MailInviteBar.jsx`) finds its invitation in the list
+  `GET /invitations` by `messageIds`, so opening a mail triggers no extra request.
+
+### CalDAV sync (client only)
+
+Plimail is a CalDAV **client** of external servers (Nextcloud, MDaemon, etc.). Details in
+`services/caldavSync.js`, `services/caldavClient.js`:
+
+- A timer ticks every 60 s and syncs accounts whose `last_sync_at` is older than `interval_min` (5..1440,
+  default 15), three at a time. First sync is started in the background after an account is added.
+- Per calendar: skip when the server's `ctag` is unchanged; otherwise list etags, fetch only changed events
+  by multiget (batches of 100), delete local rows the server no longer lists (only rows older than the sync's
+  start), write `ctag` last. Events removed by the user in the last hour are tombstoned so a concurrent sync
+  does not resurrect them.
+- Calendar home discovery (up to a dozen requests) is cached per account for 24 h, redone on manual sync or
+  when the cached home fails (404/410).
+- A calendar the server stops listing is deleted locally only if its own URL answers 404/410; otherwise it is
+  kept and an error is recorded. Calendars on another origin are not synced (the password is only sent to the
+  origin of the account's server URL) and produce an error message.
+- Errors are joined with `; ` into `caldav_accounts.last_error`, shown as `lastError`.
+- Auth schemes: Basic and Digest are handled (`caldavClient.js` `digestHeader`). Redirects max 5, response
+  size limits 10 MiB per response, 50 MiB per listing, 25 MiB per event data.
+- SSRF: the server URL host is validated (`hostValidation`, admin policy `allowPrivateHosts`); plaintext http
+  is only accepted for a private address when private hosts are allowed. Rechecked on every connection.
+
+### CardDAV
+
+There is no CardDAV client in the old code (the `0027` migration columns `source`, `external_url` exist but no
+route or service uses them). CardDAV is **server only**: see `contacts.md`.
+
+### WebSocket
+
+None of the calendar routes or services emit a WebSocket event. The front refreshes by polling and by
+re-fetching: the invitation list every 5 minutes, on tab visibility, and 15 s after the mail `sync_complete`
+window event (`hooks/useInvitationWatch.js`); events after every write and after a `conflict`.
+
+## Port notes for issue #20 (phase 1, "portés depuis le code existant de laupernoe")
+
+Logic to port as it is (algorithms, same inputs and outputs, then retested against the examples here):
+
+- `services/icalEvents.js` (1236 lines): expansion, `buildEvent`, `applyEdit` (scope this/all, series shift,
+  exceptions kept), `seriesMarkers`, `occurrenceOnly`, `removeOccurrence`, `itipObjects`, `setReply`,
+  `setInviteReply`, `replyMessage`, `mergeInvite`, `itipMessage`, `resourceInfo`, `vtimezoneBlock`, step budgets.
+  Uses `ical.js` (already named in PLAN.md). Pure, no I/O: port first.
+- `services/calendarInbox.js` (`invitations`, `publicInvitation`): pure, port as is.
+- `services/calendarSearch.js`: fold, candidate selection, `searchOccurrence`, `bySearchOrder`. The SQL
+  fragment (`SQL_SEARCHABLE`, `translate` with accent table, `ILIKE ... ESCAPE`) depends on Postgres; keep the
+  behaviour (case and accent insensitive, unfolded lines, unescaped `\,`), rewrite the query with Kysely.
+- `services/inviteParts.js`: pure, port as is.
+- `services/caldavClient.js`: WebDAV/CalDAV client (PROPFIND, REPORT, PUT, MOVE, DELETE, Digest, discovery,
+  scheduling probe, redirect and origin checks). Port as is; it has no DB access.
+- `services/caldavSync.js`: port the algorithm; replace `query()` with Kysely and the globals (`homes`,
+  `syncing`, `removed`) with an object owned by the package.
+- `services/calendarInvites.js`: `planInvites`, `mailLabels`, `mailItip`, `whenText` port as is; SMTP goes
+  through `packages/smtp` instead of `smtpTransport.js` / `outgoingMail.js`.
+- `services/mailInvites.js`: rewrite the engine seam: the old code calls `engine.fetchMultipleAttachments`
+  of the IMAP manager; the new code needs a `MailEngine` method for "fetch parts of one message" (decision
+  for laupernoe, `mailEngine.ts` is frozen; see open questions).
+- Routes: re-implement in Hono with zod; the per-route SQL is small. Keep the read-then-write ordering
+  (server first, local second) and the 409/sync-on-conflict behaviour.
+
+Needs adaptation, not a straight port: `services/ownership.js` (`findOwnedAccount`), `encryption.js` (same
+AES-256-GCM format), `connectionPolicy.js`, `hostValidation.js`, `accountAutodiscover.js`,
+`mailPasswordHosts.js`, `rateLimiter.js` (`consume`): owned by other packages.
+
+Tables used: `caldav_accounts`, `calendars`, `calendar_events`, `calendar_invite_replies`, `mail_invites`,
+plus `email_accounts`, `account_aliases`, `messages`, `folders` (migrations 0076, 0077, 0078, 0106).
+
+---
+
+## calendar.listAccounts
+
+`GET /api/calendar/accounts`. Auth: session.
+
+Response 200: array, ordered by creation, one per CalDAV account:
+
+```json
+[
+  {
+    "id": "uuid",
+    "name": "Work",
+    "serverUrl": "https://cal.example.org/dav/",
+    "username": "ann",
+    "intervalMin": 15,
+    "lastSyncAt": "2026-03-01T10:00:00.000Z",
+    "lastError": null,
+    "calendarCount": 3,
+    "eventCount": 120
+  }
+]
+```
+
+`lastSyncAt` and `lastError` are null before the first sync / when the last sync was clean. The password is
+never returned.
+
+Side effects: none. Source: `routes/calendar.js` 43-58, 98-101.
+
+## calendar.addAccount
+
+`POST /api/calendar/accounts`. Auth: session.
+
+Body: `serverUrl` (string, required), `username`, `password` (strings, required unless `mailAccountId`),
+`name` (string, optional, trimmed, max 100, default the server's host name), `intervalMin` (optional, clamped
+5..1440, default 15), `mailAccountId` (uuid, optional).
+
+With `mailAccountId`: `password` must be absent (else 400 "Send either a password or a mail account, not
+both"); the mail account's stored password and, if `username` is missing or empty, its `auth_user` are used.
+The mail account must be the user's, with a password and without OAuth: unknown or not owned 404 `Not found`;
+OAuth or no password 400 "This mail account has no password to connect with". The password is only used when the
+server URL is the mail account's own IMAP or SMTP host, or the CalDAV host that the address's autodiscovery
+names (looked up server-side); else 400 with `code: "mail_password_host"`.
+
+Response 200: the account object of `calendar.listAccounts` (same shape; counts are 0).
+Errors 400 `Server URL, username, and password are required`, `Invalid name`, `Invalid server URL`,
+`Server URL must be http(s).`, `Server URL must use HTTPS.`, host validation message, or the server's own
+failure message from the discovery probe (bad credentials, no calendar found).
+
+Side effects: probes the server (`discoverCalendars`) before saving; upserts on `(user_id, server_url,
+username)` (same account added again updates the password and name and clears `last_error`); stores the
+password encrypted; starts a background sync (failure only logged). Sharp edge: the response is 200 (not 201),
+and adding again is an update, not a conflict.
+
+Source: `routes/calendar.js` 61-96, 103-163; `services/caldavClient.js` `discoverCalendars`.
+
+## calendar.listMailAccounts
+
+`GET /api/calendar/mail-accounts`. Auth: session.
+
+Response 200: array of the user's enabled IMAP mail accounts that have a stored password and no OAuth, ordered
+by `sort_order`, then address:
+`[{ "id": "uuid", "email": "ann@example.org", "host": "imap.example.org", "username": "ann", "connected": false }]`.
+`connected` is true when a CalDAV account with the same username on `https://<imap_host>/` or
+`https://<smtp_host>/` exists.
+
+Source: `routes/calendar.js` 164-178.
+
+## calendar.addAccountFromMail
+
+`POST /api/calendar/accounts/from-mail`. Auth: session.
+
+Body: `accountId` (uuid, required, the mail account), `serverUrl` (string, optional: a CalDAV server the front
+found by autoconfig or DNS, tried first).
+
+Behaviour: the mail account's own password is used; `serverUrl` is honoured only if a server-side lookup finds
+the same host for the address or it is the account's own mail host, otherwise it is silently dropped (warning
+logged) and the mail hosts are tried (`findCalDavServer([imap_host, smtp_host])`). The saved account's name is
+the mail address.
+
+Response 200: account object. Errors: 404 `Not found` (bad uuid, unknown or not owned mail account);
+400 `Invalid server URL`, `This mail account has no password to connect with`, URL validation messages;
+400 `{ error, code: "no_caldav" }` when no server answers (front shows its own message with the host).
+
+Side effects as `calendar.addAccount`. Source: `routes/calendar.js` 180-215.
+
+## calendar.updateAccount
+
+`PATCH /api/calendar/accounts/:id`. Auth: session. This is also how the **CalDAV password is changed**.
+
+Body (all optional): `name` (non-empty string, trimmed, max 100; anything else ignored), `intervalMin` (clamped
+5..1440), `password` (non-empty string; stored encrypted; anything else ignored). Unknown fields ignored. The
+server URL and username cannot be changed.
+
+Response 200: account object (fresh counts). 404 `Not found`.
+Side effects: none beyond the update; no sync is triggered (the next tick or a manual sync uses the new
+password). The new password is not tested against the server. Source: `routes/calendar.js` 217-230.
+
+## calendar.syncAccount
+
+`POST /api/calendar/accounts/:id/sync`. Auth: session. No body.
+
+Awaits a full sync with rediscovery of the calendar home. Response 200:
+`{ "ok": boolean, "error": string | undefined, "account": <account object> }`. A failing sync is still HTTP 200
+with `ok:false` and the joined error text. If a sync of this account is already running: 409
+`{ "error": "A sync is already in progress" }`. 404 `Not found`.
+Side effects: clears the scheduling probe cache for the account. Source: `routes/calendar.js` 232-239;
+`services/caldavSync.js` 118-187.
+
+## calendar.removeAccount
+
+`DELETE /api/calendar/accounts/:id`. Auth: session. Response 200 `{ "ok": true }`; 404 `Not found`.
+Deletes the account; calendars and events cascade. Clears the scheduling and discovery caches. Nothing is sent
+to the server. Source: `routes/calendar.js` 241-247.
+
+## calendar.listCalendars
+
+`GET /api/calendar/calendars`. Auth: session. Query: `all=1` also lists ignored calendars (the front's
+`allCalendars`, used only by account settings); any other value or absent leaves them out.
+
+Response 200: array ordered by account creation then display name (or server name):
+
+```json
+[
+  {
+    "id": "uuid",
+    "accountId": "uuid",
+    "accountName": "Work",
+    "name": "Team",
+    "serverName": "team",
+    "displayName": "Team",
+    "ignored": false,
+    "color": "#6366f1",
+    "visible": true,
+    "readOnly": false
+  }
+]
+```
+
+`name` is `displayName` when set, else `serverName`. `displayName` is null when unset. `color` falls back from
+the user's colour to the server's, then `#6366f1`. Source: `routes/calendar.js` 66-72, 249-260.
+
+## calendar.updateCalendar
+
+`PATCH /api/calendar/calendars/:id`. Auth: session. These are the calendar settings.
+
+Body (all optional): `visible` (boolean, non-boolean ignored), `color` (`#RRGGBB`, else 400 `Invalid color`),
+`displayName` (string max 200 or null; CR/LF turned into spaces, trimmed; empty string or null clears it),
+`ignored` (boolean, else 400 `Invalid value`). Name too long or not a string: 400 `Invalid name`.
+
+Response 200: the calendar object. 404 `Not found`.
+Side effects: `ignored: true` on a calendar that was not ignored deletes its local events (the server is
+untouched); `ignored: false` on an ignored one clears its `ctag` and starts a background sync of the account.
+Source: `routes/calendar.js` 262-298.
+
+## calendar.listEvents
+
+`GET /api/calendar/events?from=<ISO>&to=<ISO>&tz=<IANA>`. Auth: session.
+
+Query: `from`, `to` (anything `Date.parse` accepts, required, `to > from`, at most 400 days apart), `tz`
+(optional, max 100 chars, the viewer's zone for floating events; not validated here, an unknown zone is
+ignored while expanding). Only visible, non-ignored calendars are read.
+
+Response 200 `{ "events": [Occurrence] }`. Order: by resource, not globally sorted: the front sorts.
+
+```json
+{
+  "id": "9f...:2026-03-04T09:00:00",
+  "eventId": "9f...",
+  "calendarId": "uuid",
+  "readOnly": false,
+  "summary": "Standup",
+  "location": null,
+  "description": null,
+  "url": null,
+  "allDay": false,
+  "start": "2026-03-04T08:00:00.000Z",
+  "end": "2026-03-04T08:30:00.000Z",
+  "timezone": "Europe/Zurich",
+  "status": "CONFIRMED",
+  "organizer": { "name": "Ann", "email": "ann@example.org" },
+  "attendees": [{ "name": "Bob", "email": "bob@example.org", "status": "NEEDS-ACTION" }],
+  "reminderMinutes": 10,
+  "recurrenceId": "2026-03-04T09:00:00",
+  "isRecurring": true,
+  "recurrence": { "freq": "DAILY", "interval": 1, "until": null, "count": null },
+  "recurrenceCustom": false,
+  "organizerIsMe": true,
+  "myStatus": null
+}
+```
+
+- `organizerIsMe`: organizer address is one of the user's addresses (mail accounts and aliases, CalDAV logins
+  that are addresses, addresses the CalDAV server lists for the user). `myStatus`: when someone else organizes,
+  the user's own PARTSTAT (`NEEDS-ACTION` when none), else null.
+- `status` is the raw STATUS (`CONFIRMED`, `TENTATIVE`, `CANCELLED`) or null. `attendees[].status` raw
+  PARTSTAT or null. `reminderMinutes`: minutes before start of the first relative VALARM, else null.
+- A resource that cannot be parsed or exceeds its budget is skipped (logged), never a 500.
+
+Errors: 400 `Invalid date range`, `Date range too large`. Source: `routes/calendar.js` 294-331;
+`services/icalEvents.js` 334-441.
+
+## calendar.searchEvents
+
+`GET /api/calendar/events/search?q=<text>&tz=<IANA>`. Auth: session. Rate limit: 60 per minute per user.
+
+`q` trimmed, 2..200 chars, else 400 `Invalid search`. Over the limit: 429 `{ "error": "Too many searches, try again in a
+minute" }` with `Retry-After` (seconds). `tz` unknown to `Intl` is ignored.
+
+Matches case- and accent-insensitively in summary, location, description, organizer and attendees (name and
+address), over visible non-ignored calendars. Up to 500 candidate resources (ordered by end date, open-ended
+series first) are expanded; one entry per matching resource: its next (or current) occurrence looking 731 days
+ahead, else its latest past occurrence (looking back 31 days, then 366, then 731). Upcoming first, soonest
+first; then past, most recent first. At most 50 results.
+
+Response 200 `{ "events": [Occurrence + { "upcoming": boolean }], "truncated": boolean }`; `truncated` is true
+when more than 50 matched or 500 candidates were hit. Source: `routes/calendar.js` 333-381, 383-388;
+`services/calendarSearch.js`.
+
+## calendar.createEvent
+
+`POST /api/calendar/events`. Auth: session.
+
+Body: `calendarId` (uuid, required), `summary` (string max 1000), `location`, `description` (string or null,
+max 100000), `allDay` (true only if literally `true`), `start`, `end` (required strings; see formats; timed:
+`end >= start`; all-day: `end > start`, exclusive), `timezone` (IANA, optional), `recurrence` (null or
+`{ freq: DAILY|WEEKLY|MONTHLY|YEARLY, interval?: 1..1000, until?: YYYY-MM-DD, count?: 1..10000 }`; `count`
+wins over `until`), `attendees` (array max 200 of `{ email, name? }`; email trimmed, lowercased, matched
+against a simple address regexp, max 320; duplicates dropped; name max 200, CR/LF turned to spaces),
+`reminderMinutes` (integer 0..100000 or null). Mail options: `lang`, `timezone`, `mailLabels` (see iMIP).
+
+Response 200 `{ "ok": true, "eventId": "uuid", "invitesSent"?: number, "inviteError"?: string,
+"inviteErrorCode"?: string }`.
+
+Errors: 404 `Calendar not found` (unknown, not owned, ignored or malformed id); 403 `{ error: "This calendar is
+read-only", code: "read_only" }`; 400 `Invalid title`, `Invalid location`, `Invalid description`, `Invalid dates`,
+`The end must be after the start`, `Invalid time zone`, `Invalid recurrence`, `Invalid attendees`,
+`Invalid attendee address` (`code: "bad_attendee"`), `Invalid reminder`; 400 `{ code: "no_sender" }` when attendees
+are given on a non-scheduling server and no mail account matches the organizer; 409 `{ code: "conflict" }`;
+502 `{ error }` with the CalDAV server's refusal text.
+
+Side effects: creates the object on the CalDAV server (`PUT` with `If-None-Match: *`, href
+`<calendar url>/<uid>.ics`), re-reads it and stores what the server holds; with attendees, sets the organizer
+and mails a `REQUEST` (mode mail only). A new UID is a random UUID. A timed event with a `timezone` gets a
+generated VTIMEZONE block. Sharp edge: with no `timezone`, a timed event is written in UTC.
+
+Source: `routes/calendar.js` 389-458 (validation), 621-647; `services/icalEvents.js` 749-772.
+
+## calendar.updateEvent
+
+`PATCH /api/calendar/events/:eventId`. Auth: session. Partial update: only sent fields change.
+
+Body: the fields of `calendar.createEvent` (all optional; `start` and `end` go together, via `allDay`), plus
+`scope` (`this` or `all`, anything else is `all`), `recurrenceId` (required for scope `this`, with `start`/`end`),
+`calendarId` (move to another calendar of the same account).
+
+- Scope `this`: edits one occurrence by writing or updating a RECURRENCE-ID override. Without `recurrenceId` or
+  `start`: 400 `Editing one occurrence needs its id and dates`. Cannot be combined with a move: 400.
+- Scope `all`: edits the series; moving the start shifts the series and keeps its exceptions and exclusions
+  (re-sent if the server dropped them, `putKeepingMarkers`).
+- Move: 404 `Calendar not found`; 403 read-only target; 400 `An event cannot move to a calendar on another
+  account`. Done with WebDAV `MOVE` (never in both or neither); a server that refuses MOVE gets a copy then a
+  guarded delete.
+- Attendees: only the organizer can change the list (403 `not_organizer`). An attendee editing their copy
+  cannot change the time (403 `not_organizer_time`); other edits are kept locally on the copy.
+
+Response 200 `{ "ok": true, ...mail result }` as in create. Mails: `CANCEL` to removed attendees, `REQUEST` to
+all current ones if the invitation content changed (kind `invite` if there were none before, else `update`).
+Errors: 404 `Event not found`; 403 `read_only`; 400 `Invalid occurrence` (recurrenceId shape) and the validation
+messages of create; 409 `conflict`; 502.
+
+Conflict: the edit is made against the stored etag (`If-Match`); a row stored without etag is re-read and used
+only if the server still holds identical text, else it is a conflict. On conflict the account is synced before
+answering, so the front's refetch shows the server's version. Source: `routes/calendar.js` 460-619 (helpers),
+649-713; `services/icalEvents.js` 809-1103.
+
+## calendar.deleteEvent
+
+`DELETE /api/calendar/events/:eventId?scope=all|this&recurrenceId=<id>`. Auth: session.
+
+`scope` other than `this` is treated as `all`. Scope `this` needs `recurrenceId` matching the shape above, else
+400 `Invalid occurrence`; it adds an EXDATE (or marks the override CANCELLED) and keeps the series; if that
+leaves no occurrence the resource is deleted. The **body is optional JSON** (the front sends it on DELETE):
+`timezone`, `lang`, `mailLabels` for the cancellation mail; an invalid `timezone` gives 400 `Invalid time zone`.
+
+Response 200 `{ "ok": true, ...mail result }`. The organizer's attendees get a `CANCEL` (for scope `this`, only
+that occurrence's cancel object). Errors: 404 `Event not found`; 403 `read_only`; 409 `conflict`; 502.
+The deletion is guarded by `If-Match`; a 404/410 from the server is treated as already deleted.
+Source: `routes/calendar.js` 715-768.
+
+## calendar.replyEvent
+
+`POST /api/calendar/events/:eventId/reply`. Auth: session. Answers an invitation present in a calendar.
+
+Body: `status` (`ACCEPTED`, `DECLINED`, `TENTATIVE`, else 400 `Invalid answer`), `timezone`, `lang`, `mailLabels`
+(mail options). Not an invitation from someone else (no organizer, or the user is the organizer): 400
+`This is not an invitation from someone else`. The user's address not among the attendees: 404 `You are not
+invited to this event`.
+
+Writes PARTSTAT (and removes RSVP) on every VEVENT that invites one of the user's addresses, PUTs it, stores it,
+then mails a `REPLY` to the organizer (mode mail only). Response 200 `{ "ok": true, ...mail result }`. Errors as
+`calendar.updateEvent` (`read_only`, `conflict`, 404, 502). Source: `routes/calendar.js` 770-787 and 752-768
+(`answerEvent`).
+
+## calendar.listInvitations
+
+`GET /api/calendar/invitations`. Auth: session. Polled by the front; no query.
+
+First reads up to 15 not-yet-read mail invitation objects (`mail_invites` rows with `ical IS NULL`, messages
+newer than 120 days) from IMAP, for at most 4 s total (the rest on a later call); a fetch that failed is not
+retried for 10 minutes, concurrent fetches of one message are shared. Then merges two sources into one entry
+per meeting (key `uid + recurrenceId`): mail (iMIP REQUEST/CANCEL in the user's non-hidden folders; Trash,
+Junk and Spam copies do not count) and the calendars' copies (PARTSTAT NEEDS-ACTION from a scheduling server).
+Rules: higher SEQUENCE wins, then DTSTAMP; at equal revision CANCEL beats REQUEST; a cancelled meeting is
+dropped when it is at least as new as the calendar's copy; own organized meetings, read-only copies, past
+meetings and meetings with the user not invited are dropped.
+
+Response 200:
+
+```json
+{ "invitations": [Invitation + { "conflicts": [{ "summary": "x", "start": "ISO", "end": "ISO" }] }],
+  "answered": [Invitation] }
+```
+
+`invitations` are those still `NEEDS-ACTION`, soonest first; `conflicts` lists up to 3 of the user's own timed
+events overlapping (declined and the meeting's own copy excluded), computed for the first 30 only, `[]` after.
+`answered` are answers given in the last 7 days, newest first. Invitation fields:
+`key`, `uid`, `recurrenceId`, `sequence`, `source` (`mail` | `calendar`), `status` (`NEEDS-ACTION` |
+`ACCEPTED` | `DECLINED` | `TENTATIVE`), `answeredAt` (ISO or null), `summary`, `location`, `description`,
+`allDay`, `start`, `end`, `timezone`, `isRecurring`, `organizer` (`{name,email}`), `invitedAs`, `messageId`
+(uuid or null), `messageIds` (every visible copy), `accountId`, `accountEmail`, `accountName` (of the mail
+account the message is in, null for calendar-only), `eventId`, `calendarId` (the calendar copy, null if none),
+`readOnly`. The raw objects (`ical`, `calendarIcal`) are removed before sending.
+
+Errors: 500 `{ "error": "Could not load invitations" }`. Source: `routes/calendar.js` 789-870 (`loadInvitations` 792, `conflictsOf` 811);
+`services/calendarInbox.js`; `services/mailInvites.js`; `services/inviteParts.js`.
+
+## calendar.replyInvitation
+
+`POST /api/calendar/invitations/reply`. Auth: session. Answers an entry of `calendar.listInvitations`, whether it
+came from a mail or from a calendar.
+
+Body: `uid` (string, 1..1000), `recurrenceId` (string max 40 or null, default null), `status`
+(`ACCEPTED`|`DECLINED`|`TENTATIVE`), `calendarId` (uuid, optional: where to put a mail-only invitation),
+`timezone`, `lang`, `mailLabels`. Errors 400: `Invalid invitation`, `Invalid occurrence`, `Invalid answer`,
+`Invalid calendar`, `Invalid time zone`.
+
+Behaviour:
+
+- One answer per invitation at a time (in-memory lock per user, uid and occurrence): a second concurrent call
+  gets 409 `{ error, code: "busy" }`.
+- The invitation is looked up again server-side; absent: 404 `{ error: "This invitation is no longer open",
+  code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent.
+- Source `calendar`: same as `calendar.replyEvent` (the calendar copy is answered, REPLY mailed in mail mode),
+  for the occurrence if `recurrenceId` is given.
+- Source `mail`: the REPLY is mailed **first** (the organizer waits for it), from the invited address if it is
+  one of the user's accounts or aliases, else from the account the invitation arrived in; no such sender: 400
+  `{ code: "no_sender" }`. Then the answer is recorded (`calendar_invite_replies`, per sequence, so a later
+  revision asks again), then the event is written into a calendar: over the existing copy brought up to the
+  mailed revision, else a new event in `calendarId`, else the first writable calendar (preferring the account
+  whose login or calendar addresses match the invited address, then visible, then oldest). A DECLINED invitation
+  with no copy is not added. Calendar failure leaves the mailed answer standing.
+
+Response 200 `{ "ok": true, "invitesSent"?: number, "eventId"?: uuid, "calendarId"?: uuid,
+"noCalendar"?: true, "calendarError"?: string, "unchanged"?: true, "inviteError"?: string }`.
+Other errors: 502 `{ error }` (organizer address refused, answer could not be sent); 500 `{ "error": "Could not
+answer the invitation" }`; for calendar source also the write errors (`conflict`, `read_only`).
+
+Front: `afterAnswer` moves the entry into `answered` locally, so the response body is not read beyond errors.
+Source: `routes/calendar.js` 872-980 (`writeInvite` 882, `answerMail` 914); `services/calendarInvites.js`; `services/icalEvents.js` 1106-1236.

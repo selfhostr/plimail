@@ -40,24 +40,35 @@ class FakeImap {
     let mailbox: unknown = false;
     const self = this;
     const uids = () => [...self.msgs.keys()].sort((a, b) => a - b);
+    const select = (path: string) => {
+      mailbox = {
+        path,
+        delimiter: '/',
+        uidValidity: BigInt(self.uidValidity),
+        uidNext: self.uidNext,
+        exists: self.msgs.size,
+        flags: new Set(),
+      };
+      return mailbox;
+    };
     return {
       enabled: new Set<string>(),
       usable: true,
       get mailbox() {
         return mailbox;
       },
+      // As imapflow: a lock on the selected mailbox does not SELECT it again, and NOOP updates EXISTS only.
       async getMailboxLock(path: string) {
-        mailbox = {
-          path,
-          delimiter: '/',
-          uidValidity: BigInt(self.uidValidity),
-          uidNext: self.uidNext,
-          exists: self.msgs.size,
-          flags: new Set(),
-        };
+        const current = mailbox as { path: string } | false;
+        if (current === false || current.path !== path) select(path);
         return { path, release() {} };
       },
-      async noop() {},
+      async mailboxOpen(path: string) {
+        return select(path);
+      },
+      async noop() {
+        if (mailbox) (mailbox as { exists: number }).exists = self.msgs.size;
+      },
       async search(q: { all?: boolean; uid?: string; seen?: boolean }) {
         if (q.all) return self.searchAllOverride ? self.searchAllOverride() : uids();
         if (q.uid) {
@@ -155,6 +166,17 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
   });
   afterAll(async () => {
     await pool.end();
+  });
+
+  it('sees new mail on a pooled session that still has the folder selected', async () => {
+    const client = box.client();
+    deps.withClient = async (_a, fn) => fn(client);
+    box.add('one');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    const uid = box.add('two');
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res.complete).toBe(true);
+    expect((await rows()).map((r) => r.uid)).toContain(uid);
   });
 
   it('writes a UID off after three refused syncs, and only then checkpoints', async () => {

@@ -4,6 +4,17 @@ import { type FetchedIdentity, fetchIdentities } from './types.ts';
 /** A stored Message-ID cut at this many characters (as the old backend stored header fields) matches the full one by prefix. */
 export const STORED_ID_LIMIT = 500;
 
+/**
+ * The ref was read under another UIDVALIDITY than the selected mailbox has now: its UID may name another
+ * message. Checked under the action's own mailbox lock. A ref without one, or a server that does not say,
+ * is not refused here (the Message-ID check still runs).
+ */
+export function uidValidityChanged(client: ImapFlow, ref: { uidValidity?: number | undefined }): boolean {
+  const current = client.mailbox ? client.mailbox.uidValidity : undefined;
+  if (ref.uidValidity === undefined || current === undefined || current === null) return false;
+  return Number(current) !== ref.uidValidity;
+}
+
 export function normalizeMessageId(id: string | null | undefined): string | null {
   if (!id) return null;
   const trimmed = id.replace(/\s+/g, '').replace(/^</, '').replace(/>$/, '');

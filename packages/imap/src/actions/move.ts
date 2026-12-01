@@ -1,7 +1,7 @@
 import type { MessageRef } from '@plimail/contract';
 import type { ImapFlow } from 'imapflow';
 import { guardedExpunge } from './expunge.ts';
-import { type ExpectedFallback, normalizeMessageId, verifyIdentity } from './identity.ts';
+import { type ExpectedFallback, normalizeMessageId, uidValidityChanged, verifyIdentity } from './identity.ts';
 import {
   type ActionLogger,
   type FetchedIdentity,
@@ -15,7 +15,13 @@ import {
 
 export type MoveTarget = MessageRef & { fallback?: ExpectedFallback };
 
-export type MoveFailureReason = 'mismatch' | 'unprovable' | 'stale' | 'not_moved' | 'same_folder';
+export type MoveFailureReason =
+  | 'mismatch'
+  | 'unprovable'
+  | 'uidvalidity_changed'
+  | 'stale'
+  | 'not_moved'
+  | 'same_folder';
 
 export type MoveOutcome = {
   moved: Array<{ from: MessageRef; newUid: number | null }>;
@@ -170,6 +176,10 @@ async function moveGroup(
     );
     const verified: MoveTarget[] = [];
     for (const ref of group) {
+      if (uidValidityChanged(client, ref)) {
+        out.failed.push({ ref, reason: 'uidvalidity_changed' });
+        continue;
+      }
       const verdict = await verifyIdentity(
         client,
         ref.uid,

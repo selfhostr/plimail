@@ -1,6 +1,6 @@
 import type { MessageRef } from '@plimail/contract';
 import { guardedExpunge } from './expunge.ts';
-import { type ExpectedFallback, verifyIdentity } from './identity.ts';
+import { type ExpectedFallback, uidValidityChanged, verifyIdentity } from './identity.ts';
 import {
   type ActionLogger,
   fetchIdentities,
@@ -16,8 +16,10 @@ export type DeleteTarget = MessageRef & { fallback?: ExpectedFallback };
 export type DeleteReport = {
   /** Gone from the server after this call (including UIDs that were already gone). */
   deleted: MessageRef[];
+  /** The part of `deleted` that was already gone before this call. */
+  gone: MessageRef[];
   /** The server holds another message (or one we cannot prove) under that UID: left untouched. */
-  refused: Array<{ ref: MessageRef; reason: 'mismatch' | 'unprovable' }>;
+  refused: Array<{ ref: MessageRef; reason: 'mismatch' | 'unprovable' | 'uidvalidity_changed' }>;
   /** The expunge was not confirmed. */
   failed: MessageRef[];
 };
@@ -31,7 +33,7 @@ export async function removeMessages(
   targets: readonly DeleteTarget[],
   log: ActionLogger = silentLogger,
 ): Promise<DeleteReport> {
-  const report: DeleteReport = { deleted: [], refused: [], failed: [] };
+  const report: DeleteReport = { deleted: [], gone: [], refused: [], failed: [] };
   const groups = groupBy(targets, (t) => `${t.accountId}\u0000${t.folder}`);
   for (const group of groups.values()) {
     const [first] = group;
@@ -45,6 +47,10 @@ export async function removeMessages(
         );
         const verified: DeleteTarget[] = [];
         for (const target of group) {
+          if (uidValidityChanged(client, target)) {
+            report.refused.push({ ref: target, reason: 'uidvalidity_changed' });
+            continue;
+          }
           const verdict = await verifyIdentity(
             client,
             target.uid,
@@ -52,8 +58,10 @@ export async function removeMessages(
             target.messageId,
             target.fallback,
           );
-          if (verdict === 'absent') report.deleted.push(target);
-          else if (verdict === 'match') verified.push(target);
+          if (verdict === 'absent') {
+            report.deleted.push(target);
+            report.gone.push(target);
+          } else if (verdict === 'match') verified.push(target);
           else {
             log.warn('refusing to delete: server message is not the expected one', {
               folder: target.folder,

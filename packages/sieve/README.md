@@ -1,15 +1,12 @@
 # @plimail/sieve
 
-ManageSieve client (RFC 5804) and Plimail's section of a Sieve script (rules and out-of-office reply). No routes.
+ManageSieve client (RFC 5804) and Plimail's own Sieve script (rules and out-of-office reply). No routes.
 
 ```ts
 await withManageSieve({ host, port: 4190, user, pass, policy, skipTlsVerify }, async (s) => {
-  const read = readManaged(current); // current: getScript('plimail'), or null on NONEXISTENT
-  const rules = validateRules(body.rules); // { ok: true, value } | { ok: false, error, index }
-  const next = writeManaged(current, state, { extensions: s.capabilities.sieve, trashFolder, force });
-  await s.checkScript(next); // { warnings } or SieveError 'rejected', the server's error as message
-  await s.putScript('plimail', next);
-  await s.setActive('plimail'); // null deactivates
+  const now = await readFilters(s); // { status, filters, active, placement, canInclude }
+  const checked = validateFilters(body); // { ok: true, value } | { ok: false, error, index }
+  await saveFilters(s, checked.value, { force }); // { placement: 'active' | 'included', active }
 });
 ```
 
@@ -18,13 +15,18 @@ await withManageSieve({ host, port: 4190, user, pass, policy, skipTlsVerify }, a
   `openManageSieve(opts)` returns a session to `close()` yourself.
 - TLS: STARTTLS by default, `tls: 'implicit'` otherwise. `policy` is the IMAP `HostPolicy`: plain text and skipped
   certificate checks need `allowInsecureTls`, private addresses `allowPrivateHosts`. The password is sent only over TLS.
-- `SieveError.code`: those in `UNAVAILABLE_CODES` (unreachable, timeout, host_refused, no_starttls, tls_failed,
-  no_plain, closed, protocol) mean `{ supported: false, reason }`; also `auth_failed`, `rejected` (with `serverCode`
-  such as `NONEXISTENT`, `ACTIVE`, `QUOTA/MAXSIZE`) and `invalid_argument` (nothing was sent).
-- `readManaged().status`: `absent`, `managed`, `edited` (changed by hand: `writeManaged` throws
-  `SieveScriptError('managed_edited')` unless `force`, the old 409 `plimail_edited`), `legacy` (the old backend's
-  whole-script format, replaced whole), `broken` (BEGIN without END, always refused). `extension_missing` and
-  `no_trash` are the other `SieveScriptError` codes (400).
-- Only the `# BEGIN PLIMAIL` … `# END PLIMAIL` section is rewritten; everything else is kept byte for byte.
+- `SieveError.code`: those in `UNAVAILABLE_CODES` mean `{ supported: false, reason }`; also `auth_failed`, `rejected`
+  (with `serverCode` such as `NONEXISTENT`, `ACTIVE`, `QUOTA/MAXSIZE`) and `invalid_argument` (nothing was sent).
+- Rules (`SieveRule`): conditions on `from`, `to`, `recipient` (To or Cc), `subject` or a named `header`, operators
+  `contains`, `not_contains`, `equals`, `starts_with`, `ends_with`; actions `fileinto`, `addflag`, `discard`,
+  `redirect` (`copy`); `stop`. Plus one `Vacation`. `fromInboxRule` converts a Plimail inbox rule (and says what it
+  cannot carry), `fromFilterRules` / `toFilterRules` the rules of the existing Server filters screen.
+- Plimail writes only the script `plimail` (`generateScript`); `readScript` parses it back and regenerates it to tell
+  `managed` from `edited` (hand edit: `saveFilters` throws `managed_edited` unless `force`). `legacy` is the old
+  backend's format (`legacyRules`), replaced on save.
+- A user's script is never rewritten: when it is active, `saveFilters` adds `require "include"; include :personal
+  "plimail";` after its `require`s (RFC 6609), and nothing else. Without `include` on the server it throws
+  `SieveScriptError('active_conflict')` with `active`, before writing anything. With no active script, `plimail`
+  is activated. Other `SieveScriptError` codes: `extension_missing` (`missing`), `no_trash`.
 - Callers: one session per account at a time, and no retry with the same password soon after `auth_failed` (fail2ban).
-- Lab: `pnpm --filter @plimail/sieve test:lab` (Dovecot Pigeonhole on port 4190, no STARTTLS).
+- Lab: `pnpm --filter @plimail/sieve test:lab` (Dovecot Pigeonhole: ManageSieve 4190, LMTP 2424, Sieve on u1..u3).

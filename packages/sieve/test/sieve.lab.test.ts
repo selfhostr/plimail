@@ -1,92 +1,182 @@
-import { lab } from '@plimail/lab';
-import { afterAll, describe, expect, it } from 'vitest';
+import { connect, deliver, lab, messageCount } from '@plimail/lab';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  type ManagedState,
+  addInclude,
+  generateScript,
   type ManageSieveOptions,
   openManageSieve,
-  readManaged,
+  PLIMAIL_SCRIPT,
+  readFilters,
   SieveError,
+  type SieveFilters,
+  saveFilters,
   withManageSieve,
-  writeManaged,
 } from '../src/index.ts';
 
-// Against the lab's Dovecot Pigeonhole. Scripts only: nothing delivers mail through them here, and
-// no other test uses Sieve, so u1's scripts are this file's. PLIMAIL_LAB_SIEVE_PORT points it at
-// another Dovecot.
+// Against the lab's Dovecot Pigeonhole, as u1: Sieve is on for u1..u3 only. Mail is delivered over
+// LMTP and every message lands in "Sieve lab/...", never in INBOX, so other lab tests see nothing.
+// PLIMAIL_LAB_SIEVE_PORT, _LMTP_PORT and _IMAP_PORT point it at another Dovecot.
+const USER = 'u1';
+const env = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
 const opts: ManageSieveOptions = {
   host: lab.host,
-  port: Number(process.env.PLIMAIL_LAB_SIEVE_PORT ?? lab.managesieve.port),
-  user: 'u1',
+  port: env('PLIMAIL_LAB_SIEVE_PORT', lab.managesieve.port),
+  user: USER,
   pass: lab.password,
   // the lab has no TLS
   policy: { allowPrivateHosts: true, allowInsecureTls: true },
   timeoutMs: 5000,
 };
-const NAMES = ['plimail', 'mine "été"', 'big'];
+const lmtpPort = env('PLIMAIL_LAB_LMTP_PORT', lab.lmtp.port);
+const imapPort = env('PLIMAIL_LAB_IMAP_PORT', lab.imap.port);
+const NAMES = [PLIMAIL_SCRIPT, 'mine', 'mine "été"', 'big'];
+const PARENT = 'Sieve lab';
+const FILED = `${PARENT}/Rangé "q"`;
+const MINE_FOLDER = `${PARENT}/Mine`;
 
-afterAll(async () => {
-  await withManageSieve(opts, async (s) => {
-    await s.setActive(null);
-    for (const { name } of await s.listScripts()) if (NAMES.includes(name)) await s.deleteScript(name);
-  });
-});
-
-const HAND_WRITTEN = [
-  'require ["fileinto", "envelope"];',
+const MINE = [
+  'require ["fileinto"];',
   '# hand written',
-  'if envelope :is "from" "a@example.org" {',
-  '  fileinto "Été";',
+  'if header :contains "subject" "[mine-lab]" {',
+  `  fileinto "${MINE_FOLDER}";`,
+  '  stop;',
   '}',
   '',
 ].join('\r\n');
 
-const state: ManagedState = {
+const filters: SieveFilters = {
   rules: [
-    { field: 'subject', contains: 'a "quoted" \\ back\\slash', action: 'move', folder: 'Dossier "été"' },
-    { field: 'from', contains: 'news@', action: 'markRead' },
-    { field: 'recipient', contains: '"; discard; "', action: 'delete' },
-    { field: 'from', contains: 'x@example.org', action: 'redirect', address: 'y@example.org' },
+    {
+      name: 'Lab "rule" \\',
+      logic: 'all',
+      conditions: [
+        { field: 'subject', operator: 'contains', value: '[sieve-lab] "q" \\ *' },
+        { field: 'from', operator: 'ends_with', value: '@ext.test' },
+      ],
+      actions: [
+        { type: 'addflag', flag: '\\Seen' },
+        { type: 'addflag', flag: '\\Flagged' },
+        { type: 'fileinto', folder: FILED },
+      ],
+      stop: true,
+    },
+    {
+      name: '',
+      logic: 'any',
+      conditions: [{ field: 'subject', operator: 'contains', value: '"; discard; "' }],
+      actions: [{ type: 'discard' }],
+      stop: false,
+    },
   ],
+  // in the future, so nothing is sent from the lab
   vacation: {
     enabled: true,
     subject: 'Absent "for real"',
-    body: 'Back soon.\n# END PLIMAIL\n.\n"; discard; "\\',
-    start: '2026-12-20',
-    end: '2027-01-03',
+    body: 'Back soon.\n.\n"; discard; "\\',
+    start: '2030-01-01',
+    end: '2030-01-03',
     days: 5,
     addresses: ['u1@lab.test'],
   },
 };
 
+let imap: Awaited<ReturnType<typeof connect>>;
+
+async function cleanScripts() {
+  await withManageSieve(opts, async (s) => {
+    await s.setActive(null);
+    for (const { name } of await s.listScripts()) if (NAMES.includes(name)) await s.deleteScript(name);
+  });
+}
+
+async function removeFolders() {
+  for (const path of [FILED, MINE_FOLDER, PARENT]) await imap.mailboxDelete(path).catch(() => null);
+}
+
+beforeAll(async () => {
+  await cleanScripts();
+  imap = await connect({ user: USER, port: imapPort });
+  await removeFolders();
+  await imap.mailboxCreate(FILED);
+  await imap.mailboxCreate(MINE_FOLDER);
+});
+
+afterAll(async () => {
+  await cleanScripts();
+  await removeFolders();
+  await imap.logout();
+});
+
+async function flagsOfLast(path: string): Promise<string[]> {
+  const lock = await imap.getMailboxLock(path);
+  try {
+    const msg = await imap.fetchOne('*', { flags: true });
+    return msg ? [...(msg.flags ?? [])].filter((f) => f !== '\\Recent').sort() : [];
+  } finally {
+    lock.release();
+    // STATUS on the selected mailbox would answer from imapflow's state, not the server's
+    await imap.mailboxClose();
+  }
+}
+
+const mail = (subject: string, from = 'someone@ext.test') =>
+  `From: ${from}\r\nTo: u1@lab.test\r\nSubject: ${subject}\r\nMessage-ID: <${Math.random().toString(36).slice(2)}@ext.test>\r\n\r\nHello.\r\n`;
+
 describe('ManageSieve against Dovecot Pigeonhole', () => {
-  // A wrong password is covered by the unit tests only: Dovecot's auth penalty would slow every
-  // other lab login from this address.
   it('refuses plain text without the policy, before any password is sent', async () => {
     await expect(openManageSieve({ ...opts, policy: { allowPrivateHosts: true } })).rejects.toMatchObject({
       code: 'no_starttls',
     });
   });
 
-  it('stores Plimail rules next to a hand-written script, byte for byte, and activates it', async () => {
+  it("includes Plimail's script in the user's active one, and a delivered mail is filed by it", async () => {
+    const inboxBefore = await messageCount(imap, 'INBOX');
     await withManageSieve(opts, async (s) => {
       expect(s.capabilities.implementation).toMatch(/Pigeonhole/);
-      expect(s.capabilities.sieve).toEqual(
-        expect.arrayContaining(['fileinto', 'vacation', 'date', 'relational']),
+      expect(s.capabilities.sieve).toEqual(expect.arrayContaining(['include', 'imap4flags', 'vacation']));
+      await s.putScript('mine', MINE);
+      await s.setActive('mine');
+
+      expect(await saveFilters(s, filters)).toEqual({ placement: 'included', active: 'mine' });
+      expect(await s.getScript('mine')).toBe(addInclude(MINE));
+      expect(await s.getScript(PLIMAIL_SCRIPT)).toBe(
+        generateScript(filters, { extensions: s.capabilities.sieve }),
       );
-      const script = writeManaged(HAND_WRITTEN, state, {
-        extensions: s.capabilities.sieve,
-        trashFolder: 'Trash',
+      expect(await readFilters(s)).toEqual({
+        status: 'managed',
+        filters,
+        active: 'mine',
+        placement: 'included',
+        canInclude: true,
       });
-      expect(await s.checkScript(script)).toEqual({ warnings: null });
-      await s.putScript('plimail', script);
-      await s.setActive('plimail');
-      expect(await s.listScripts()).toContainEqual({ name: 'plimail', active: true });
-      const back = await s.getScript('plimail');
-      expect(back).toBe(script);
-      expect(readManaged(back)).toMatchObject({ status: 'managed', state });
-      expect(back.startsWith(HAND_WRITTEN.split('\r\n')[0] as string)).toBe(true);
-      expect(back).toContain('# hand written\r\nif envelope :is "from" "a@example.org"');
+      // saving again leaves the user's script alone
+      await saveFilters(s, filters);
+      expect(await s.getScript('mine')).toBe(addInclude(MINE));
     });
+
+    expect(await deliver(USER, mail('[sieve-lab] "q" \\ * hello'), { port: lmtpPort })).toMatch(/^250 /);
+    expect(await messageCount(imap, FILED)).toBe(1);
+    expect(await flagsOfLast(FILED)).toEqual(['\\Flagged', '\\Seen']);
+    // the user's own rule still runs after Plimail's
+    await deliver(USER, mail('[mine-lab] hi'), { port: lmtpPort });
+    expect(await messageCount(imap, MINE_FOLDER)).toBe(1);
+    // a sender Plimail's rule does not match: only the user's rule files it
+    await deliver(USER, mail('[mine-lab] [sieve-lab] "q" \\ * x', 'other@elsewhere.test'), {
+      port: lmtpPort,
+    });
+    expect(await messageCount(imap, FILED)).toBe(1);
+    expect(await messageCount(imap, MINE_FOLDER)).toBe(2);
+    expect(await messageCount(imap, 'INBOX')).toBe(inboxBefore);
+  });
+
+  it('activates its own script when none is active', async () => {
+    await withManageSieve(opts, async (s) => {
+      await s.setActive(null);
+      expect(await saveFilters(s, filters)).toEqual({ placement: 'active', active: PLIMAIL_SCRIPT });
+      expect(await s.listScripts()).toContainEqual({ name: PLIMAIL_SCRIPT, active: true });
+    });
+    await deliver(USER, mail('[sieve-lab] "q" \\ * again'), { port: lmtpPort });
+    expect(await messageCount(imap, FILED)).toBe(2);
   });
 
   it('turns refusals into typed errors', async () => {
@@ -95,7 +185,7 @@ describe('ManageSieve against Dovecot Pigeonhole', () => {
       expect(bad).toBeInstanceOf(SieveError);
       expect(bad).toMatchObject({ code: 'rejected', message: expect.stringMatching(/frobnicate/) });
       await expect(s.getScript('nope')).rejects.toMatchObject({ serverCode: 'NONEXISTENT' });
-      await expect(s.deleteScript('plimail')).rejects.toMatchObject({ serverCode: 'ACTIVE' });
+      await expect(s.deleteScript(PLIMAIL_SCRIPT)).rejects.toMatchObject({ serverCode: 'ACTIVE' });
       expect(await s.haveSpace('big', 10_000)).toBe(true);
       // the session survives refusals
       expect((await s.listScripts()).length).toBeGreaterThan(0);

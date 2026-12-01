@@ -1,4 +1,6 @@
-import { CaldavReadOnlyError } from '@plimail/calendar';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { CaldavReadOnlyError, ResponseTooLargeError } from '@plimail/calendar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { caldavTransport, checkAddresses, guardedLookup, pinnedFetch } from './transport.ts';
 
@@ -96,5 +98,52 @@ describe('checkAddresses (names resolved to addresses)', () => {
     expect(await run('172.17.0.5', true)).toBeNull();
     expect((await run('93.184.216.34', true))?.message).toMatch(/private address/);
     expect(await run('93.184.216.34', false)).toBeNull();
+  });
+});
+
+describe('pinnedFetch response cap', () => {
+  const serve = async (handler: http.RequestListener) => {
+    const server = http.createServer(handler);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    return { url, close: () => new Promise<void>((r) => server.close(() => r())) };
+  };
+
+  it('returns a normal answer unchanged', async () => {
+    const s = await serve((_q, res) => res.end('hello'));
+    const res = await pinnedFetch(s.url, { method: 'GET' }, { ...policy, maxBytes: 100 });
+    expect(await res.text()).toBe('hello');
+    await s.close();
+  });
+
+  it('cuts an endless chunked stream at the cap without buffering it', async () => {
+    let sent = 0;
+    const s = await serve((_q, res) => {
+      res.writeHead(200);
+      const pump = () => {
+        while (!res.destroyed) {
+          sent += 64 * 1024;
+          if (!res.write(Buffer.alloc(64 * 1024))) return void res.once('drain', pump);
+        }
+      };
+      pump();
+    });
+    const before = process.memoryUsage().rss;
+    const err = await pinnedFetch(s.url, { method: 'GET' }, { ...policy, maxBytes: 1024 * 1024 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ResponseTooLargeError);
+    expect(sent).toBeLessThan(64 * 1024 * 1024);
+    expect(process.memoryUsage().rss - before).toBeLessThan(200 * 1024 * 1024);
+    await s.close();
+  });
+
+  it('refuses a declared length over the cap and defaults to 50 MB', async () => {
+    const s = await serve((_q, res) => {
+      res.setHeader('content-length', String(60 * 1024 * 1024));
+      res.flushHeaders();
+    });
+    await expect(pinnedFetch(s.url, { method: 'GET' }, policy)).rejects.toBeInstanceOf(ResponseTooLargeError);
+    await s.close();
   });
 });

@@ -342,17 +342,17 @@ export class ImapMailEngine implements MailEngine {
   }
 
   async stop(accountId: string): Promise<void> {
-    this.forget(accountId);
+    await this.forget(accountId);
     await this.conn.stop(accountId);
   }
 
   /** Ends the engine's own loops for the account (status refreshes, queued syncs, staleness probe). */
-  private forget(accountId: string): void {
+  private forget(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
-    await this.snippets.stop(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
+    return this.snippets.stop(accountId);
   }
 
   /** Stops every account and background job; the engine can be dropped afterwards. */
@@ -849,7 +849,7 @@ export class ImapMailEngine implements MailEngine {
     const account = await this.store.account(accountId);
     // removed or disabled: the connection manager stops the account, the engine's loops stop with it
     if (!account) {
-      this.forget(accountId);
+      void this.forget(accountId);
       return null;
     }
     this.owners.set(accountId, account.userId);

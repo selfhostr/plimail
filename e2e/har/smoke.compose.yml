@@ -11,7 +11,7 @@ services:
     image: dovecot/dovecot:latest
     pull_policy: missing
     ports:
-      - "${SMOKE_IMAP_PORT:-21243}:143"
+      - "127.0.0.1:${SMOKE_IMAP_PORT:-21243}:143"
     volumes:
       - ../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ../../lab/dovecot/users:/etc/dovecot/users:ro
@@ -27,7 +27,7 @@ services:
     image: tomsquest/docker-radicale:${RADICALE_TAG:-latest}
     pull_policy: missing
     ports:
-      - "${SMOKE_CALDAV_PORT:-25332}:5232"
+      - "127.0.0.1:${SMOKE_CALDAV_PORT:-25332}:5232"
     tmpfs:
       - /data
 
@@ -39,7 +39,7 @@ services:
       POSTGRES_PASSWORD: plimail
       POSTGRES_DB: plimail
     ports:
-      - "${SMOKE_DB_PORT:-15535}:5432"
+      - "127.0.0.1:${SMOKE_DB_PORT:-15535}:5432"
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:

@@ -602,6 +602,49 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
     });
 
+    it('counts the bytes really read for the ZIP total, and builds one ZIP per user at a time', async () => {
+      // Declared sizes are 1 byte each; the parts are 50 MiB each, 200 MiB together.
+      const chunk = new Uint8Array(50 * 1024 * 1024);
+      const m = await msg('INBOX', {
+        attachments: ['2', '3', '4', '5'].map((part) => ({ part, filename: part, type: 'x/y', size: 1 })),
+      });
+      const parts = fakeAt('INBOX', m.uid, acc).parts;
+      for (const partId of ['2', '3', '4', '5']) {
+        parts.set(partId, { partId, data: chunk, contentType: 'x/y', filename: partId });
+      }
+      expect((await get(`/api/mail/messages/${m.id}/attachments.zip`)).data).toEqual({
+        error: 'Total attachment size exceeds the 150 MB ZIP limit.',
+      });
+      // The slot of a refused ZIP is given back.
+      expect((await get(`/api/mail/messages/${m.id}/attachments.zip`)).status).toBe(413);
+
+      const small = await msg('INBOX', {
+        attachments: [{ part: '2', filename: 'a', type: 'x/y', size: 3 }],
+      });
+      fakeAt('INBOX', small.uid, acc).parts.set('2', {
+        partId: '2',
+        data: enc('abc'),
+        contentType: 'x/y',
+        filename: 'a',
+      });
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const real = deps.engine.fetchParts.bind(deps.engine);
+      const spy = vi.spyOn(deps.engine, 'fetchParts').mockImplementation(async (ref, ids) => {
+        await gate;
+        return real(ref, ids);
+      });
+      const first = get(`/api/mail/messages/${small.id}/attachments.zip`);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      expect((await get(`/api/mail/messages/${small.id}/attachments.zip`)).status).toBe(429);
+      release();
+      expect((await first).status).toBe(200);
+      spy.mockRestore();
+      expect((await get(`/api/mail/messages/${small.id}/attachments.zip`)).status).toBe(200);
+    });
+
     it('lists the reactions to a message', async () => {
       const target = await msg('INBOX', { message_id: 'target@x' });
       await msg('INBOX', { in_reply_to: 'target@x', reaction_parts: '{}', reaction_emoji: '👍' });

@@ -31,7 +31,11 @@ account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem? }
 - the session is unlocked and its user is an admin (re-read from the database), or
 - the request carries `Authorization: Bearer <token>` equal to the `HEALTH_TOKEN` environment variable
   (compared in constant time; the token is off when the variable is unset or empty). This lets a monitor
-  read the detail without a session.
+  read the detail without a session. The token must have at least 32 characters: a shorter one makes the
+  process refuse to start with an explicit error (unset it to turn the feature off). Failed Bearer attempts
+  are limited to 10 per minute per client address (`clientAddress()`, in memory); past that, the address gets
+  the plain `{ "status" }` answer even with the right token, until the window ends. A right token is not
+  counted.
 
 Neither the front nor `deploy/` reads anything but the HTTP code.
 

@@ -372,6 +372,11 @@ Order:
 
 A full sign-in stores `userId`, `username`, `isAdmin`, starts the user's mail connections, logs
 `login_success` and answers `200 { "user": AuthUser }`. Any unexpected error: `500 "Login failed"`.
+Password hashing runs in a pool of worker threads that takes at most 100 jobs at a time and gives a job
+30 s (then the worker is replaced). When the queue is full or a job timed out, the answer is
+`429 { "error": "Too many requests, try again shortly" }` with `Retry-After: 5`, never `401` (the user
+did not give a wrong password). The contract allows `503` nowhere on login, hence `429`. Other routes
+that hash catch their own errors and answer their usual `500` in that case.
 
 `emailHint` masks the local part: first character, then `*` repeated `min(len - 2, 4)` times, then
 the last character; a local part of 1-2 characters gives first character + `*`. Example:

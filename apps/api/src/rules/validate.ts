@@ -1,4 +1,5 @@
 // The checks a rule goes through before it is stored or dry-run: specs/api/rules.md#validation.
+import { MAX_RULE_CONDITIONS, MAX_RULE_PATTERN_LENGTH } from '@plimail/contract';
 
 export const RULE_CATEGORIES: ReadonlySet<string> = new Set([
   'primary',
@@ -21,6 +22,9 @@ export function conditionProblem(
   conditions: readonly unknown[],
   unsafe: (p: string) => boolean,
 ): string | null {
+  if (conditions.length > MAX_RULE_CONDITIONS) {
+    return `A rule may have at most ${MAX_RULE_CONDITIONS} conditions`;
+  }
   for (const raw of conditions) {
     if (raw === null || typeof raw !== 'object') return 'Each condition must have a valid field';
     const c = raw as Record<string, unknown>;
@@ -29,6 +33,9 @@ export function conditionProblem(
     if (c.field === 'header' && blank(c.headerName)) return 'Header name is required for header conditions';
     if (c.field === 'read_status' && c.value !== 'read' && c.value !== 'unread') {
       return 'Read status condition must be "read" or "unread"';
+    }
+    if (c.operator === 'regex' && String(c.value ?? '').length > MAX_RULE_PATTERN_LENGTH) {
+      return `A regex pattern may have at most ${MAX_RULE_PATTERN_LENGTH} characters`;
     }
     if (c.operator === 'regex' && unsafe(typeof c.value === 'string' ? c.value : String(c.value ?? ''))) {
       return 'Regex pattern is invalid or too complex (possible catastrophic backtracking)';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSystemInfo, isNewer } from './systemInfo.ts';
+import { createSystemInfo, isNewer, systemInfoFromEnv } from './systemInfo.ts';
 
 const release = (tag: string) =>
   (async () =>
@@ -89,5 +89,19 @@ describe('update status', () => {
       disabled: false,
       url: 'https://github.com/selfhostr/plimail/releases',
     });
+  });
+});
+
+describe('HEALTH_TOKEN', () => {
+  it('refuses a token under 32 characters with a clear error', () => {
+    expect(() => systemInfoFromEnv({ HEALTH_TOKEN: 'a'.repeat(31) })).toThrow(
+      /HEALTH_TOKEN is too short.*32/,
+    );
+    expect(systemInfoFromEnv({ HEALTH_TOKEN: 'a'.repeat(32) }).healthToken).toBe('a'.repeat(32));
+  });
+
+  it('stays off when unset or blank', () => {
+    expect(systemInfoFromEnv({}).healthToken).toBeUndefined();
+    expect(systemInfoFromEnv({ HEALTH_TOKEN: '  ' }).healthToken).toBeUndefined();
   });
 });

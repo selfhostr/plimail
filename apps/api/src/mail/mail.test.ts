@@ -10,6 +10,7 @@ import {
   headersFromRow,
   imagesBlocked,
   messageIdFromHeaders,
+  safeFilename,
   sameMessageId,
   uniqueNames,
 } from './body.ts';
@@ -184,6 +185,18 @@ describe('small rules', () => {
       `attachment; filename="r_sum_ _1_.pdf"; filename*=UTF-8''r%C3%A9sum%C3%A9%20%221%22.pdf`,
     );
     expect(contentDisposition('')).toMatch(/^attachment; filename="attachment"/);
+  });
+
+  it('makes names safe on Windows too', () => {
+    expect(safeFilename('.')).toBe('attachment');
+    expect(safeFilename('..')).toBe('attachment');
+    expect(safeFilename('a:b.txt')).toBe('a_b.txt');
+    expect(safeFilename('CON')).toBe('CON_');
+    expect(safeFilename('nul.txt')).toBe('nul_.txt');
+    expect(safeFilename('Lpt9.tar.gz')).toBe('Lpt9_.tar.gz');
+    expect(safeFilename('COM0')).toBe('COM0');
+    expect(safeFilename('console.txt')).toBe('console.txt');
+    expect(uniqueNames(['aux', 'aux'].map(safeFilename))).toEqual(['aux_', 'aux_ (2)']);
   });
 
   it('numbers duplicate names in a ZIP', () => {

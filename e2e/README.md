@@ -23,6 +23,8 @@ docker compose -f e2e/legacy/docker-compose.yml up -d --wait
 docker compose -f e2e/legacy/docker-compose.yml down -v
 ```
 
+- Every compose file under `e2e/` publishes its ports on `127.0.0.1` only (a test checks it): these stacks have
+  throwaway credentials and must not be reachable from the network.
 - Image `ghcr.io/laupernoe/plimail:latest` (`PLIMAIL_TAG` picks another tag). Nothing is built here.
 - HTTP on host port 13000 (`LEGACY_HTTP_PORT`); the HTTPS port is not published. `APP_URL` follows the
   port, so the WebSocket accepts the origin `http://localhost:13000`.

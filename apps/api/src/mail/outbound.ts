@@ -1,0 +1,238 @@
+// Outbound HTTPS to third parties named by an email: the remote image proxy (mail.getImage) and the
+// one-click unsubscribe POST (mail.unsubscribe). The sender of an email chooses these URLs, so every
+// connection is guarded the same way, whatever the instance allows for mail servers:
+// - https only, on every hop;
+// - the host as written is checked first (reserved names, IP literals in any spelling the resolver
+//   accepts: inet_aton forms, IPv4-mapped, 6to4, NAT64, Teredo; policy of accounts/hosts.ts);
+// - the name is then resolved here, every address must be public, and the socket is opened to the
+//   address that was checked (no second lookup, so DNS rebinding cannot swap it); TLS still verifies
+//   the certificate against the host name;
+// - each redirect goes through the same checks, at most MAX_REDIRECTS of them;
+// - no cookie, no referrer, a deadline for the answer to start and one for the whole exchange, and
+//   a byte cap on the body.
+// DNS and the transport are injected: tests never touch the network.
+import { promises as dnsPromises } from 'node:dns';
+import { request } from 'node:https';
+import { isIP } from 'node:net';
+import { isPrivateAddress, validateHostLiteral } from '../accounts/hosts.ts';
+
+export type ResolvedAddress = { address: string; family: 4 | 6 };
+
+/** Every address a name resolves to (as the connection would see them). */
+export type Resolve = (host: string) => Promise<ResolvedAddress[]>;
+
+export type TransportRequest = {
+  url: URL;
+  /** The checked address the socket must connect to. */
+  address: ResolvedAddress;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+  signal: AbortSignal;
+};
+
+export type TransportResponse = {
+  status: number;
+  headers: Headers;
+  body: AsyncIterable<Uint8Array>;
+  /** Stops reading and releases the connection. */
+  cancel(): void;
+};
+
+/** One HTTP exchange, no redirect handling. */
+export type Transport = (req: TransportRequest) => Promise<TransportResponse>;
+
+export type Outbound = { resolve: Resolve; transport: Transport };
+
+export class OutboundError extends Error {
+  override name = 'OutboundError';
+  readonly reason: 'blocked' | 'protocol' | 'redirects' | 'timeout' | 'network' | 'too_large';
+
+  constructor(reason: OutboundError['reason'], message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+export const MAX_REDIRECTS = 5;
+
+export type GuardedRequest = {
+  method: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  body?: string;
+  /** The answer (status line and headers) must arrive within this time. */
+  headersTimeoutMs: number;
+  /** The whole exchange, body included, must end within this time. */
+  timeoutMs: number;
+};
+
+export type GuardedResponse = {
+  status: number;
+  headers: Headers;
+  /** The final URL, after redirects. */
+  url: string;
+  /** Reads the body, at most `maxBytes`; throws OutboundError('too_large') past it. */
+  read(maxBytes: number): Promise<Uint8Array>;
+  cancel(): void;
+};
+
+/** The host checks: literal form first, then every resolved address. Returns the address to use. */
+export async function checkedAddress(url: URL, resolve: Resolve): Promise<ResolvedAddress> {
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (validateHostLiteral(host)) throw new OutboundError('blocked', 'host not allowed');
+  const family = isIP(host);
+  if (family === 4 || family === 6) {
+    if (isPrivateAddress(host)) throw new OutboundError('blocked', 'host not allowed');
+    return { address: host, family };
+  }
+  let addresses: ResolvedAddress[];
+  try {
+    addresses = await resolve(host);
+  } catch {
+    throw new OutboundError('network', 'host not found');
+  }
+  const first = addresses[0];
+  if (!first) throw new OutboundError('network', 'host not found');
+  if (addresses.some((a) => isPrivateAddress(a.address))) {
+    throw new OutboundError('blocked', 'host resolves to a private or reserved address');
+  }
+  return first;
+}
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/** An HTTPS request that refuses private and reserved addresses on every hop. */
+export async function guardedFetch(
+  outbound: Outbound,
+  target: string,
+  opts: GuardedRequest,
+): Promise<GuardedResponse> {
+  const deadline = AbortSignal.timeout(opts.timeoutMs);
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    throw new OutboundError('protocol', 'invalid URL');
+  }
+  let method = opts.method;
+  let body = opts.body;
+  for (let hop = 0; ; hop++) {
+    if (url.protocol !== 'https:') throw new OutboundError('protocol', 'only https is fetched');
+    if (url.username || url.password) throw new OutboundError('protocol', 'credentials in URL');
+    const address = await checkedAddress(url, outbound.resolve);
+    if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
+    const headersDeadline = AbortSignal.timeout(opts.headersTimeoutMs);
+    let res: TransportResponse;
+    try {
+      res = await outbound.transport({
+        url,
+        address,
+        method,
+        headers: opts.headers ?? {},
+        body,
+        signal: AbortSignal.any([deadline, headersDeadline]),
+      });
+    } catch (err) {
+      if (deadline.aborted || headersDeadline.aborted) throw new OutboundError('timeout', 'timed out');
+      throw err instanceof OutboundError ? err : new OutboundError('network', 'request failed');
+    }
+    const location = res.headers.get('location');
+    if (REDIRECTS.has(res.status) && location) {
+      res.cancel();
+      if (hop >= MAX_REDIRECTS) throw new OutboundError('redirects', 'too many redirects');
+      try {
+        url = new URL(location, url);
+      } catch {
+        throw new OutboundError('protocol', 'invalid redirect');
+      }
+      // As browsers do: 307 and 308 repeat the request, the others turn it into a GET.
+      if (res.status !== 307 && res.status !== 308) {
+        method = 'GET';
+        body = undefined;
+      }
+      continue;
+    }
+    return {
+      status: res.status,
+      headers: res.headers,
+      url: url.toString(),
+      cancel: () => res.cancel(),
+      read: (maxBytes) => readLimited(res, maxBytes, deadline),
+    };
+  }
+}
+
+async function readLimited(
+  res: TransportResponse,
+  maxBytes: number,
+  deadline: AbortSignal,
+): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of res.body) {
+      if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
+      size += chunk.byteLength;
+      if (size > maxBytes) throw new OutboundError('too_large', 'body too large');
+      chunks.push(chunk);
+    }
+  } catch (err) {
+    res.cancel();
+    if (err instanceof OutboundError) throw err;
+    throw new OutboundError(deadline.aborted ? 'timeout' : 'network', 'body failed');
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
+// ── The real network ─────────────────────────────────────────────────────────
+
+/** getaddrinfo, every address: what a plain connection would use (it reads /etc/hosts too). */
+export const systemResolve: Resolve = async (host) => {
+  const found = await dnsPromises.lookup(host, { all: true, verbatim: true });
+  return found.map((a) => ({ address: a.address, family: a.family === 6 ? 6 : 4 }));
+};
+
+/** node:https, connected to the checked address (TLS SNI and certificate still use the host name). */
+export const httpsTransport: Transport = (req) =>
+  new Promise((resolve, reject) => {
+    const r = request(
+      req.url,
+      {
+        method: req.method,
+        headers:
+          req.body !== undefined
+            ? { ...req.headers, 'Content-Length': String(Buffer.byteLength(req.body)) }
+            : req.headers,
+        signal: req.signal,
+        // The socket goes to the address that was checked, never to a second answer of the resolver.
+        lookup: ((_host: string, options: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+          if (options?.all) cb(null, [{ address: req.address.address, family: req.address.family }]);
+          else cb(null, req.address.address, req.address.family);
+        }) as never,
+        agent: false,
+      },
+      (res) => {
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (Array.isArray(v)) for (const one of v) headers.append(k, one);
+          else if (v !== undefined) headers.set(k, v);
+        }
+        resolve({
+          status: res.statusCode ?? 0,
+          headers,
+          body: res as AsyncIterable<Uint8Array>,
+          cancel: () => res.destroy(),
+        });
+      },
+    );
+    r.on('error', reject);
+    r.end(req.body);
+  });
+
+export const systemOutbound = (): Outbound => ({ resolve: systemResolve, transport: httpsTransport });

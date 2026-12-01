@@ -317,7 +317,9 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   blocking and rewriting happen per response.
 - **Inline (cid) images.** There is no cid route: when the body is fetched, `cid:` references are
   replaced in the HTML by `data:` URIs of the parts. Unless `original=1`, data images over 256 KiB are
-  shrunk for reading (`inlineImagesFitted: true` when any was).
+  shrunk for reading (`inlineImagesFitted: true` when any was). New backend: no shrinking yet (no image
+  library), so `inlineImagesFitted` is always `false`; inline images over 10 MiB (30 MiB per body) and
+  non-raster parts (SVG included) are not embedded and keep their `cid:` reference.
 - **Dark mode.** Dark-scheme CSS found in the email is split out of the HTML into `darkCss`;
   `lightOnly` is true when the email declares itself light only (then `darkCss` is null).
 - **Where the body comes from.**
@@ -367,6 +369,8 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   server may decline with `204`, no body, and header `X-Prefetch` set to `later` (the provider is
   being backed off), `never` (prefetches are off for this account) or `repair` (the stored body is
   due a repair, which the real click does). A prefetch never counts as user activity.
+  New backend: `later` is answered while the engine's health reports a connection cooldown
+  (`cooldownUntil`); `never` is not answered (no per-provider prefetch profile).
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`. Deleted rows are still served if they belong to the user.
 - **503.** `{ "error": string, "throttled": true }` (the server says THROTTLED),
@@ -497,6 +501,9 @@ server never sees the reader.
 - **Errors have no body.** `400` (bad id, missing or too long `u`), `404` (message or reference not
   found, or upstream 404/410), `413` (too large), `415` (not a raster image), `502` (upstream failed).
   Fetch failures carry `Cache-Control: private, max-age=600` and are remembered for that time.
+
+New backend: images are not resized yet (no image library in the workspace), `w` only takes part in
+the cache key and the ETag. Recent images are kept in memory (32 MiB); the old backend kept a disk cache.
 
 Source: `backend/src/routes/mail.js:958-1034`, `backend/src/services/imageProxy.js:1-120`.
 

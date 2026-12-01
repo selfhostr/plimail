@@ -18,7 +18,14 @@ const silent = {
   child: () => silent,
 } as never;
 
-type Msg = { flags: string[]; subject: string; refuse?: boolean; headerless?: boolean; from?: string };
+type Msg = {
+  flags: string[];
+  subject: string;
+  refuse?: boolean;
+  headerless?: boolean;
+  from?: string;
+  text?: string;
+};
 
 /** Just enough of imapflow for the executor, over an in-memory mailbox without CONDSTORE. */
 class FakeImap {
@@ -29,6 +36,7 @@ class FakeImap {
   /** Replaces UID SEARCH ALL answers, to play a server that disagrees with itself. */
   searchAllOverride: (() => number[]) | null = null;
   fetches = 0;
+  downloads: number[] = [];
 
   add(subject: string, flags: string[] = [], extra: Partial<Msg> = {}): number {
     const uid = this.uidNext++;
@@ -78,7 +86,20 @@ class FakeImap {
         if (q.seen === false) return uids().filter((u) => !self.msgs.get(u)?.flags.includes('\\Seen'));
         throw new Error('unsupported search');
       },
-      async fetchAll(range: string, query: { headers?: boolean; envelope?: boolean }) {
+      async download(uid: string) {
+        self.downloads.push(Number(uid));
+        const text = self.msgs.get(Number(uid))?.text ?? '';
+        return {
+          meta: {},
+          content: (async function* () {
+            yield Buffer.from(text);
+          })(),
+        };
+      },
+      async fetchAll(
+        range: string,
+        query: { headers?: boolean; envelope?: boolean; bodyStructure?: boolean },
+      ) {
         self.fetches++;
         const r = parseUidSet(range);
         const out = [];
@@ -97,6 +118,10 @@ class FakeImap {
                 )
               : undefined,
             envelope: query.envelope ? { subject: m.subject, messageId: `<${uid}@t>` } : undefined,
+            bodyStructure:
+              query.bodyStructure && m.text !== undefined
+                ? { type: 'text/plain', parameters: { charset: 'utf-8' }, size: m.text.length }
+                : undefined,
           });
         }
         return out;
@@ -375,6 +400,38 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     const second = await syncFolder(deps, accountId, 'INBOX', opts());
     expect(second.complete).toBe(false);
     expect(await lastSync()).toEqual(before);
+  });
+
+  it("reads the previews of a first sync's newest rows on its own client, then leaves the rest to the indexer", async () => {
+    const snippets = async () =>
+      (
+        await pool.query(
+          `SELECT uid, snippet, snippet_attempted_at IS NOT NULL AS tried FROM messages
+            WHERE account_id = $1 ORDER BY uid`,
+          [accountId],
+        )
+      ).rows.map((r) => [Number(r.uid), r.snippet, r.tried]);
+    for (let i = 1; i <= 22; i++) box.add(`m${i}`, [], { text: `Hello number ${i}` });
+    await syncFolder(deps, accountId, 'INBOX', opts({ previews: true }));
+    const got = await snippets();
+    expect(got.slice(0, 2)).toEqual([
+      [1, null, false],
+      [2, null, false],
+    ]);
+    expect(got.slice(2).every(([uid, snippet]) => snippet === `Hello number ${uid}`)).toBe(true);
+    expect(box.downloads.length).toBe(20);
+
+    // incremental syncs leave previews to the indexer and the body prefetch
+    box.add('later', [], { text: 'Later' });
+    await syncFolder(deps, accountId, 'INBOX', opts({ previews: true }));
+    expect((await snippets()).at(-1)).toEqual([23, null, false]);
+    expect(box.downloads.length).toBe(20);
+  });
+
+  it('reads no preview when the profile does not ask for them', async () => {
+    box.add('m', [], { text: 'Hello' });
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(box.downloads).toEqual([]);
   });
 
   it('refuses a checkpoint for another epoch', async () => {

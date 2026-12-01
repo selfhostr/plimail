@@ -690,6 +690,7 @@ export class ImapMailEngine implements MailEngine {
     if (backfill) options.backfill = backfill;
     if (profile?.labelStore) options.labelStore = true;
     if (profile?.ignoresChangedSince) options.trustChangedSince = false;
+    if (profile?.snippetIndex) options.previews = true;
     return options;
   }
 

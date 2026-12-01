@@ -36,6 +36,11 @@ export class EngineUnsupportedError extends Error {
 export type EngineExtras = {
   fetchRaw?(ref: MessageRef): Promise<Uint8Array>;
   fetchPart?(ref: MessageRef, partId: string): Promise<FetchedPart | null>;
+  /** The #54 shape of the same capability. */
+  fetchParts?(
+    ref: MessageRef,
+    partIds: string[],
+  ): Promise<Array<{ content: Uint8Array; contentType?: string | null }>>;
   fetchHeaders?(ref: MessageRef): Promise<string>;
   copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
   /** Creates the folder (an existing one is not an error) and returns its real server path. */
@@ -97,8 +102,12 @@ export class MailOps {
   }
 
   async fetchPart(ref: MessageRef, partId: string): Promise<FetchedPart | null> {
-    if (!this.engine.fetchPart) throw new EngineUnsupportedError('fetchPart');
-    return this.engine.fetchPart(ref, partId);
+    if (this.engine.fetchPart) return this.engine.fetchPart(ref, partId);
+    if (this.engine.fetchParts) {
+      const [part] = await this.engine.fetchParts(ref, [partId]);
+      return part ? { content: part.content, contentType: part.contentType ?? null } : null;
+    }
+    throw new EngineUnsupportedError('fetchPart');
   }
 
   async fetchHeaders(ref: MessageRef): Promise<string> {
@@ -165,8 +174,7 @@ export class MailOps {
     });
     for (const group of groupByFolder(ready)) {
       try {
-        await this.engine.remove(group);
-        report.deleted.push(...group);
+        this.collectRemoves(group, await this.engine.remove(group), report);
       } catch (err) {
         if (group.length === 1 || !(isMismatch(err) || isGone(err))) {
           this.classifyRemove(group, err, report);
@@ -174,8 +182,7 @@ export class MailOps {
         }
         for (const ref of group) {
           try {
-            await this.engine.remove([ref]);
-            report.deleted.push(ref);
+            this.collectRemoves([ref], await this.engine.remove([ref]), report);
           } catch (one) {
             this.classifyRemove([ref], one, report);
           }
@@ -219,12 +226,35 @@ export class MailOps {
     report: MoveReport,
   ): void {
     const byUid = new Map(result.moved.map((m) => [m.from.uid, m.newUid]));
+    // #54 adds `failed: [{ ref, reason }]`; a refusal on identity must not read as a plain failure.
+    const failed = (result as { failed?: Array<{ ref: MessageRef; reason: string }> }).failed ?? [];
+    const refusedUids = new Set(failed.filter((f) => REFUSALS.has(f.reason)).map((f) => f.ref.uid));
     for (const ref of group) {
       if (!byUid.has(ref.uid)) {
-        report.failed.push(ref);
+        (refusedUids.has(ref.uid) ? report.refused : report.failed).push(ref);
         continue;
       }
       report.moved.push({ ref, newUid: byUid.get(ref.uid) ?? null });
+    }
+  }
+
+  /**
+   * Today `remove` resolves with nothing when every ref was handled; #54 makes it answer one outcome per
+   * ref. Read both, so the change cannot turn a refused expunge into a deleted row.
+   */
+  private collectRemoves(group: MessageRef[], result: unknown, report: RemoveReport): void {
+    if (!Array.isArray(result)) {
+      report.deleted.push(...group);
+      return;
+    }
+    const outcomes = new Map(
+      (result as Array<{ ref: MessageRef; outcome: string }>).map((r) => [r.ref.uid, r.outcome]),
+    );
+    for (const ref of group) {
+      const outcome = outcomes.get(ref.uid);
+      if (outcome === 'removed' || outcome === 'gone') report.deleted.push(ref);
+      else if (outcome && REFUSALS.has(outcome)) report.refused.push(ref);
+      else report.failed.push(ref);
     }
   }
 
@@ -234,6 +264,9 @@ export class MailOps {
     else report.failed.push(...group);
   }
 }
+
+/** Engine answers that mean "the server holds another message at that UID" (INV-01, INV-02). */
+const REFUSALS = new Set(['mismatch', 'unprovable', 'uidvalidity_changed']);
 
 function groupByFolder(refs: MessageRef[]): MessageRef[][] {
   const groups = new Map<string, MessageRef[]>();

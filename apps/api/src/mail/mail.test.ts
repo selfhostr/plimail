@@ -217,3 +217,36 @@ describe('small rules', () => {
     expect(parseListUnsubscribe('nothing')).toEqual({ url: null, mailto: null });
   });
 });
+
+describe('MailOps with the per-ref answers of #54', () => {
+  const ref = (uid: number): MessageRef => ({ accountId: A, folder: 'Trash', uid, messageId: `m${uid}@x` });
+
+  it('INV-01: reads per-ref remove outcomes, so a refused expunge never counts as deleted', async () => {
+    const engine = new FakeMailEngine();
+    engine.remove = (async () => [
+      { ref: ref(1), outcome: 'removed' },
+      { ref: ref(2), outcome: 'mismatch' },
+      { ref: ref(3), outcome: 'gone' },
+      { ref: ref(4), outcome: 'uidvalidity_changed' },
+    ]) as never;
+    const report = await new MailOps(engine).remove([ref(1), ref(2), ref(3), ref(4), ref(5)]);
+    expect(report.deleted.map((r) => r.uid)).toEqual([1, 3]);
+    expect(report.refused.map((r) => r.uid)).toEqual([2, 4]);
+    expect(report.failed.map((r) => r.uid)).toEqual([5]);
+  });
+
+  it('INV-02: tells a refused move from a failed one', async () => {
+    const engine = new FakeMailEngine();
+    engine.move = (async () => ({
+      moved: [{ from: ref(1), newUid: 7 }],
+      failed: [
+        { ref: ref(2), reason: 'mismatch' },
+        { ref: ref(3), reason: 'not_moved' },
+      ],
+    })) as never;
+    const report = await new MailOps(engine).move([ref(1), ref(2), ref(3)], 'INBOX');
+    expect(report.moved).toEqual([{ ref: ref(1), newUid: 7 }]);
+    expect(report.refused).toEqual([ref(2)]);
+    expect(report.failed).toEqual([ref(3)]);
+  });
+});

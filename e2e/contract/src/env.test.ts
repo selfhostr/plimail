@@ -14,6 +14,11 @@ describe('readEnv', () => {
     expect(env.seed).toBe(true);
     expect(env.authProbe).toBe(true);
     expect(env.target).toBe('legacy');
+    expect(env.caldav).toMatchObject({
+      url: 'http://radicale:5232/',
+      hostUrl: 'http://localhost:15232/',
+      user: 'u5@lab.test',
+    });
   });
 
   it('reads overrides', () => {

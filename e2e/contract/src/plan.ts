@@ -1,13 +1,12 @@
-import type { RouteContract } from '@plimail/contract';
 import type { DomainFixtures, FixtureCase, Phase } from './fixtures/types.ts';
 import type { DomainRoutes } from './routes.ts';
-import { pathParams } from './routes.ts';
+import { type AnyRoute, pathParams } from './routes.ts';
 
 export const PHASES: readonly Phase[] = ['read', 'write', 'destroy', 'last'];
 
 export type PlannedCase = {
   domain: string;
-  route: RouteContract;
+  route: AnyRoute;
   phase: Phase;
   /** `route.id`, plus ` [case name]` when named. */
   title: string;
@@ -17,16 +16,17 @@ export type PlannedCase = {
   auto: boolean;
 };
 
-export function defaultPhase(route: RouteContract): Phase {
-  if (route.method === 'GET') return 'read';
+export function defaultPhase(route: AnyRoute): Phase {
+  if (['GET', 'PROPFIND', 'REPORT', 'OPTIONS'].includes(route.method)) return 'read';
   if (route.method === 'DELETE') return 'destroy';
   return 'write';
 }
 
 /** A GET with no path param and no required query can be called as is, without a fixture. */
-export function canRunBare(route: RouteContract): boolean {
+export function canRunBare(route: AnyRoute): boolean {
   if (route.method !== 'GET' || pathParams(route.path).length > 0) return false;
-  return !route.query || route.query.safeParse({}).success;
+  const query = 'query' in route ? route.query : undefined;
+  return !query || query.safeParse({}).success;
 }
 
 /** Merges per-domain fixture files; a route id given twice is an error. */

@@ -2,7 +2,7 @@
 // headers, Bcc, reactions, attachments, raw source, the image proxy, and search.
 // Behaviour: specs/api/mail-read.md. Objects are not strict: they hold what the frontend reads.
 import { z } from 'zod';
-import { BinaryBody, ErrorBody } from '../common.ts';
+import { BinaryBody, ErrorBody, NoBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/mail-read.md';
@@ -22,9 +22,6 @@ export const MailAddressList = z.array(MailAddress).nullable();
 
 /** V1.1 (categories): the new backend always sends `null`; the old one sent the stored category. */
 export const V11Category = z.string().nullable();
-
-/** A response with no body (204, 304, image proxy errors). */
-export const NoBody = z.undefined();
 
 const MessageIdParams = z.object({ id: z.uuid() });
 

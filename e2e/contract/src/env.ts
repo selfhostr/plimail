@@ -18,6 +18,11 @@ export type ContractEnv = {
     password: string;
     address: string;
   };
+  /**
+   * The CalDAV server of e2e/legacy (Radicale): `url` as the backend reaches it, `hostUrl` as this
+   * process reaches it (to create the test calendar). Radicale there accepts any password.
+   */
+  caldav: { url: string; hostUrl: string; user: string; password: string };
   /** Append this run's messages to the lab INBOX first (through @plimail/lab, on the host ports). */
   seed: boolean;
   /** Send each session route once without a cookie and expect a 401. */
@@ -47,6 +52,7 @@ function target(raw: string | undefined): 'legacy' | 'new' {
 export function readEnv(source: Source = process.env): ContractEnv {
   // u5: the lab mailbox nothing else uses (lab:seed fills u1, the lab's own tests use u2 to u4).
   const mailUser = source.CONTRACT_MAIL_USER || 'u5';
+  const address = source.CONTRACT_MAIL_ADDRESS || `${mailUser}@lab.test`;
   return {
     baseUrl: (source.CONTRACT_BASE_URL || 'http://localhost:13000').replace(/\/+$/, ''),
     target: target(source.CONTRACT_TARGET),
@@ -58,7 +64,14 @@ export function readEnv(source: Source = process.env): ContractEnv {
       smtpPort: int(source, 'CONTRACT_SMTP_PORT', lab.smtp.port),
       user: mailUser,
       password: source.CONTRACT_MAIL_PASSWORD || lab.password,
-      address: source.CONTRACT_MAIL_ADDRESS || `${mailUser}@lab.test`,
+      address,
+    },
+    caldav: {
+      url: source.CONTRACT_CALDAV_URL || 'http://radicale:5232/',
+      hostUrl: source.CONTRACT_CALDAV_HOST_URL || 'http://localhost:15232/',
+      // The mail address as the CalDAV login: the old backend then sends invitations from that account.
+      user: address,
+      password: source.CONTRACT_MAIL_PASSWORD || lab.password,
     },
     seed: source.CONTRACT_SEED !== '0',
     authProbe: source.CONTRACT_AUTH_PROBE !== '0',

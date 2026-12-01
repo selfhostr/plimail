@@ -15,6 +15,7 @@ export {
   type BodyRef,
   type BodyService,
   type BodyServiceDeps,
+  BodyUidValidityError,
   createBodyService,
   isTransientImapError,
 } from './service.ts';

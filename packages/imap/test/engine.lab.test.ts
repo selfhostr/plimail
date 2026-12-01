@@ -51,13 +51,14 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
   let other: OtherClient;
   let reader: ImapFlow;
 
-  const newEngine = (env: Record<string, string> = {}) =>
+  const newEngine = (env: Record<string, string> = {}, timings?: { maxTickJitterMs: number }) =>
     createMailEngine({
       db,
       config: { encryptionKey: KEY },
       log: silent,
       env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true', ...env },
       backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
+      ...(timings ? { timings } : {}),
     });
 
   async function server(path: string) {
@@ -223,6 +224,127 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
     } finally {
       await engine.shutdown();
       await other.expunge('INBOX', uid);
+    }
+  }, 120_000);
+
+  it('setFlags refuses a ref read under another UIDVALIDITY or naming another message, and flags the right one', async () => {
+    const id = unique();
+    const uid = await other.add('INBOX', mail(id, `flags ${id}`));
+    const engine = newEngine();
+    try {
+      await engine.start(accountId);
+      await engine.syncFolder(accountId, 'INBOX');
+      const ref = await refOf(id);
+      expect((await server('INBOX')).seen).not.toContain(uid);
+
+      const renumbered = { ...ref, uidValidity: (ref.uidValidity ?? 0) + 1 };
+      await expect(engine.setFlags([renumbered], ['\\Seen'], 'add')).rejects.toMatchObject({
+        name: 'MessageMismatchError',
+        code: 'uidvalidity_changed',
+      });
+      const someoneElse = { ...ref, messageId: `<${unique()}>` };
+      expect(await engine.setFlagsReport([someoneElse], ['\\Seen'], 'add')).toEqual({
+        applied: [],
+        gone: [],
+        refused: [{ ref: someoneElse, reason: 'mismatch' }],
+      });
+      expect((await server('INBOX')).seen).not.toContain(uid);
+
+      await engine.setFlags([ref], ['\\Seen'], 'add');
+      expect((await server('INBOX')).seen).toContain(uid);
+    } finally {
+      await engine.shutdown();
+      await other.expunge('INBOX', uid);
+    }
+  }, 120_000);
+
+  it('past IMAP_MAX_PERSISTENT_PER_HOST=1 the second account polls, and still gets new mail and folder counts', async () => {
+    // u2 is created after u1, so it is the one over the budget; a 15 s interval keeps the test short
+    const u = await pool.query(
+      `INSERT INTO users (username, password_hash, preferences)
+       VALUES ('engine-lab-poll-' || gen_random_uuid(), 'x', '{"syncInterval":15}') RETURNING id`,
+    );
+    const a = await pool.query(
+      `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
+       VALUES ($1, 'u2', 'u2@lab.test', $2, $3, false, 'u2', $4) RETURNING id`,
+      [u.rows[0].id, lab.host, lab.imap.port, encrypt(lab.password, KEY)],
+    );
+    const polled: string = a.rows[0].id;
+    const other2 = await OtherClient.open({ user: 'u2' });
+    const engine = newEngine({ IMAP_MAX_PERSISTENT_PER_HOST: '1' }, { maxTickJitterMs: 1_000 });
+    const events: EngineEvent[] = [];
+    engine.on('new_messages', (e) => events.push(e));
+    engine.on('folder_counts', (e) => events.push(e));
+    engine.on('account_error', (e) => events.push(e));
+    const added: Array<[string, number]> = [];
+    const archiveRow = () =>
+      db
+        .selectFrom('folders')
+        .select(['server_total_count', 'server_counts_at'])
+        .where('account_id', '=', polled)
+        .where('path', '=', 'Archive')
+        .executeTakeFirst();
+    try {
+      await engine.start(accountId);
+      await engine.start(polled);
+      expect(engine.health(accountId)).toMatchObject({ connected: true, mode: 'idle' });
+      expect(engine.health(polled)).toMatchObject({ connected: true, mode: 'poll', idling: false });
+
+      // the first tick already asked STATUS on its own connection
+      await until(
+        () => events.some((e) => e.type === 'folder_counts' && e.accountId === polled),
+        20_000,
+        'folder_counts for the poll-only account',
+      );
+
+      const inboxId = unique();
+      added.push(['INBOX', await other2.add('INBOX', mail(inboxId, `poll ${inboxId}`))]);
+      const archiveId = unique();
+      added.push(['Archive', await other2.add('Archive', mail(archiveId, `archived ${archiveId}`))]);
+      const look = await connect({ user: 'u2' });
+      const status = await look.status('Archive', { messages: true });
+      const archiveTotal = status ? status.messages : undefined;
+      await look.logout();
+
+      await until(
+        () =>
+          events.find(
+            (e) =>
+              e.type === 'new_messages' &&
+              e.accountId === polled &&
+              e.messages.some((m) => m.subject === `poll ${inboxId}`),
+          ),
+        40_000,
+        'new mail on the poll-only account',
+      );
+      // Archive is not INBOX: only its STATUS on the tick can tell it changed, and the same tick syncs it
+      const synced = async () => {
+        const row = await db
+          .selectFrom('messages')
+          .select('id')
+          .where('account_id', '=', polled)
+          .where('folder', '=', 'Archive')
+          .where('message_id', '=', `<${archiveId}>`)
+          .executeTakeFirst();
+        const counts = await archiveRow();
+        return row && Number(counts?.server_total_count) === archiveTotal ? counts : undefined;
+      };
+      const deadline = Date.now() + 40_000;
+      let done = await synced();
+      while (!done && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 250));
+        done = await synced();
+      }
+      expect(Number(done?.server_total_count)).toBe(archiveTotal);
+
+      // nothing but the tick's own connection served it: no pool was opened past the host budget
+      const conn = (engine as unknown as { conn: { health(id: string): { pool: { size: number } } } }).conn;
+      expect(conn.health(polled).pool.size).toBe(0);
+      expect(events.filter((e) => e.type === 'account_error')).toEqual([]);
+    } finally {
+      await engine.shutdown();
+      for (const [folder, uid] of added) await other2.expunge(folder, uid);
+      await other2.close();
     }
   }, 120_000);
 });

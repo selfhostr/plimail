@@ -45,6 +45,83 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // Decision on #49 (option A): `messages.is_deleted` was nullable, so every read wrote
+    // `coalesce(is_deleted, false) = false` and the partial indexes declared `WHERE is_deleted = false`
+    // (idx_messages_list, ...) were never used. NULL is false, then the column cannot hold NULL again.
+    // Both statements are no-ops once the column is NOT NULL (this file has no applied-versions table: each
+    // statement must be safe on every start). Two statements so the bulk of the work holds only row locks:
+    // the first rewrites the NULL rows in one pass without a table lock; the second takes the table lock
+    // for the final sweep (rows written meanwhile) and the ALTER, which scans the table once (milliseconds
+    // on 50k rows). If a NULL still gets in, SET NOT NULL fails and startup stops: loud, nothing is lost.
+    name: '0003_messages_is_deleted_not_null',
+    statements: [
+      `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                   AND table_name = 'messages' AND column_name = 'is_deleted' AND is_nullable = 'YES') THEN
+          UPDATE messages SET is_deleted = false WHERE is_deleted IS NULL;
+        END IF;
+      END $$`,
+      `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                   AND table_name = 'messages' AND column_name = 'is_deleted' AND is_nullable = 'YES') THEN
+          LOCK TABLE messages IN SHARE ROW EXCLUSIVE MODE;
+          UPDATE messages SET is_deleted = false WHERE is_deleted IS NULL;
+          ALTER TABLE messages ALTER COLUMN is_deleted SET DEFAULT false, ALTER COLUMN is_deleted SET NOT NULL;
+        END IF;
+      END $$`,
+    ],
+  },
+  {
+    // Decision on #49: one account per recovery address (#102 already refuses a second holder with a 409
+    // and sends no reset link while several share one). Addresses that are already shared are resolved
+    // here: the OLDEST account (created_at, then id) keeps it, the others lose it, and every address taken
+    // away is recorded with the account that kept it in `recovery_email_displaced`, so an admin can tell
+    // the users and nothing is unrecoverable. Their pending reset links and sign-in codes are dropped, as
+    // when an address is changed. All in one transaction (one DO block): if the index still cannot be
+    // built, nothing is changed and startup stops with the database error. Skipped once the index exists.
+    // The old backend ignores the extra table; after a rollback to it, saving an already used address
+    // fails on the index (a 500 there) instead of silently sharing it.
+    name: '0004_users_recovery_email_unique',
+    statements: [
+      `DO $$
+      DECLARE moved integer;
+      BEGIN
+        IF to_regclass('users_recovery_email_lower_key') IS NOT NULL THEN RETURN; END IF;
+        LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;
+        CREATE TABLE IF NOT EXISTS recovery_email_displaced (
+          user_id       UUID NOT NULL,
+          email         TEXT NOT NULL,
+          kept_user_id  UUID NOT NULL,
+          displaced_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        WITH ranked AS (
+          SELECT id, recovery_email,
+                 first_value(id) OVER w AS kept_id,
+                 row_number() OVER w AS rn
+          FROM users
+          WHERE recovery_email IS NOT NULL
+          WINDOW w AS (PARTITION BY lower(recovery_email) ORDER BY created_at NULLS LAST, id)
+        ), gone AS (
+          UPDATE users u SET recovery_email = NULL
+          FROM ranked r WHERE u.id = r.id AND r.rn > 1
+          RETURNING r.id, r.recovery_email AS email, r.kept_id
+        ), logged AS (
+          INSERT INTO recovery_email_displaced (user_id, email, kept_user_id)
+          SELECT id, email, kept_id FROM gone RETURNING user_id
+        ), t1 AS (
+          DELETE FROM password_reset_tokens WHERE user_id IN (SELECT user_id FROM logged)
+        ), t2 AS (
+          DELETE FROM email_otp_tokens WHERE user_id IN (SELECT user_id FROM logged)
+        )
+        SELECT count(*) INTO moved FROM logged;
+        IF moved > 0 THEN
+          RAISE WARNING 'recovery_email: % duplicate address(es) removed from the newer accounts, see table recovery_email_displaced', moved;
+        END IF;
+        CREATE UNIQUE INDEX users_recovery_email_lower_key ON users (lower(recovery_email)) WHERE recovery_email IS NOT NULL;
+      END $$`,
+    ],
+  },
+  {
     // specs/api/auth.md#authupdaterecoveryemail: a new recovery address waits here until the link mailed
     // to it is opened. Beside `users`, so a pending address is not under the unique index on
     // lower(users.recovery_email); the old backend ignores the table after a rollback.

@@ -58,6 +58,11 @@ export type FolderSyncOptions = {
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
   /**
+   * Profile `snippetIndex`: a first sync reads the previews of its newest new rows on the same client,
+   * so they show before the snippet indexer gets to them.
+   */
+  previews?: boolean;
+  /**
    * INBOX: the inbox rules, run once on the rows an incremental sync inserted, before they are announced.
    * `new_messages` then names only mail left in INBOX, alerts for none a rule silenced, and alerts for mail
    * a notify rule filed elsewhere. When it throws, the new mail is announced as without rules.

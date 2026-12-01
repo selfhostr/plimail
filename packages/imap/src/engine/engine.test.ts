@@ -110,6 +110,7 @@ function setup(
   let tick: TickHandler = async () => {};
   const client = opts.client ?? fakeClient({ folders: {} }).client;
   const running = new Set<string>();
+  const connecting = new Set<string>();
   const conn: ConnLike & { emit(e: ConnEvent): void; calls: string[] } = {
     calls: [],
     emit: (e) => {
@@ -150,6 +151,7 @@ function setup(
       this.calls.push(`forget ${id}`);
       this.emit({ type: 'account_connected', accountId: id });
     },
+    connectRunning: (id) => connecting.has(id),
   };
   const syncs: string[] = [];
   const sync: SyncOps = {
@@ -209,6 +211,7 @@ function setup(
     events,
     healthOf,
     probeOf,
+    connecting,
     client,
     tick: (
       accountId: string,
@@ -365,6 +368,19 @@ describe('ImapMailEngine wiring', () => {
     await flush();
     expect(t.conn.calls.slice(-3)).toEqual(['stop a', 'forget a', 'start a']);
     expect(t.log).toEqual(['store clear a', 'event connected']);
+    await t.engine.shutdown();
+  });
+
+  it('a reconnect joins a connect under way instead of restarting it', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    t.connecting.add('a');
+    t.conn.calls.length = 0;
+    await t.engine.reconnect('a');
+    expect(t.conn.calls).toEqual(['forget a']);
+    t.connecting.delete('a');
+    await t.engine.reconnect('a');
+    expect(t.conn.calls).toEqual(['forget a', 'stop a', 'forget a', 'start a']);
     await t.engine.shutdown();
   });
 

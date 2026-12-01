@@ -423,3 +423,16 @@ export async function recordCheckpoint(
     return true;
   });
 }
+
+/**
+ * An account that never synced gets its `last_sync` as soon as the first rows land, as the old engine
+ * stamped it once the newest INBOX mail of a connect was in. Later stamps wait for a checkpoint.
+ */
+export async function stampFirstSync(db: Database, accountId: string): Promise<void> {
+  await db
+    .updateTable('email_accounts')
+    .set({ last_sync: sql`now()` })
+    .where('id', '=', accountId)
+    .where('last_sync', 'is', null)
+    .execute();
+}

@@ -7,8 +7,10 @@
 // the next sync picks up, and no checkpoint.
 
 import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
+import type { StructNode } from '../../body/structure.ts';
 import { type NewMessagePayload, ws } from '../../events/index.ts';
 import { collectAutoContacts } from '../../readmodel/contacts.ts';
+import { readSnippet, storeSnippets } from '../../readmodel/snippets.ts';
 import {
   type CachedFolder,
   DEFAULT_SYNC_OPTIONS,
@@ -35,6 +37,7 @@ import {
   recordCheckpoint,
   recordUnfetchable,
   repairReadState,
+  stampFirstSync,
   upsertMessages,
   writtenOffUids,
 } from './store.ts';
@@ -62,8 +65,12 @@ const ENVELOPE_QUERY: FetchQueryObject = { uid: true, flags: true, envelope: tru
 const MEMBERSHIP_ATTEMPTS = 2;
 /** `backfill_progress` every this many batches (rule 52). */
 const PROGRESS_EVERY = 10;
-/** A first INBOX sync announces the unread among this many newest messages, as a connect did before. */
+/** A first INBOX sync treats the unread among this many newest messages as new, as a connect did before. */
 const FIRST_SYNC_ANNOUNCED = 20;
+/** A first sync reads the preview of this many of its newest messages, so lists show text at once. */
+const FIRST_SYNC_PREVIEWS = 20;
+/** The start of a text part read for such a preview. */
+const FIRST_SYNC_PREVIEW_BYTES = 64 * 1024;
 
 class Incomplete extends Error {}
 
@@ -209,18 +216,22 @@ type FetchState = {
   omitted: number;
   /** Set when a UID was skipped: the plan is then not fully applied. */
   skipped: number;
+  /** Previews still to read from the next written batch (a first sync's newest messages). */
+  previews: number;
 };
 
 async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boolean) {
   const wanted = new Set(uids);
   const rows = new Map<Uid, MessageRow>();
   const calendar = new Map<Uid, NewCalendarPart[]>();
+  const structures = new Map<Uid, StructNode>();
   const full = await client.fetchAll(formatUidSet(uids), HEADER_QUERY, { uid: true });
   for (const m of full) {
     if (!wanted.has(m.uid)) continue;
     rows.set(m.uid, m.headers ? rowFromHeaders(m, labelStore) : rowFromEnvelope(m, labelStore));
     const parts = calendarPartsOf(m.bodyStructure);
     if (parts.length > 0) calendar.set(m.uid, parts);
+    if (m.bodyStructure) structures.set(m.uid, m.bodyStructure as unknown as StructNode);
   }
   const left = uids.filter((u) => !rows.has(u));
   if (left.length > 0) {
@@ -228,7 +239,42 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
     for (const m of thin)
       if (wanted.has(m.uid) && !rows.has(m.uid)) rows.set(m.uid, rowFromEnvelope(m, labelStore));
   }
-  return { rows: [...rows.values()], missing: uids.filter((u) => !rows.has(u)), calendar };
+  return { rows: [...rows.values()], structures, calendar, missing: uids.filter((u) => !rows.has(u)) };
+}
+
+/**
+ * The previews of a first sync's newest new rows, read on the client that fetched them. A preview is a
+ * convenience: a failure leaves the rows to the snippet indexer and never fails the sync.
+ */
+async function readFirstPreviews(
+  deps: SyncDeps,
+  client: ImapFlow,
+  accountId: string,
+  path: string,
+  uids: readonly Uid[],
+  structures: ReadonlyMap<Uid, StructNode>,
+): Promise<void> {
+  const snippets = new Map<number, string>();
+  const tried: number[] = [];
+  try {
+    for (const uid of uids) {
+      const structure = structures.get(uid);
+      if (!structure) continue;
+      const snippet = await readSnippet(client, uid, structure, FIRST_SYNC_PREVIEW_BYTES);
+      tried.push(uid);
+      if (snippet) snippets.set(uid, snippet.replaceAll('\u0000', ''));
+    }
+  } catch (err) {
+    deps.log.warn(
+      { accountId, folder: path, err: imapErrorText(err) },
+      'sync: previews of new rows not read',
+    );
+  }
+  try {
+    if (tried.length > 0) await storeSnippets(deps.db, accountId, path, snippets, tried);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: previews of new rows not stored');
+  }
 }
 
 /** Runs up to `batchesPerConn` header batches on one lent client. */
@@ -251,19 +297,26 @@ async function fetchRound(
     if (options.signal?.aborted) throw new Incomplete('aborted');
     const batch = state.queue.slice(0, state.ladder.batchSize);
     try {
-      const { rows, missing, calendar } = await fetchRows(client, batch, options.labelStore);
+      const { rows, structures, missing, calendar } = await fetchRows(client, batch, options.labelStore);
       const written = await upsertMessages(deps.db, accountId, path, rows);
       const byUid = new Map(rows.map((r) => [r.uid, r]));
       const invites: NewMessagesEvent['messages'] = [];
+      const fresh: Uid[] = [];
       for (const w of written) {
         const row = byUid.get(w.uid);
         if (!w.isNew || !row) continue;
         state.inserted.push({ id: w.id, row });
+        fresh.push(row.uid);
         const calendarParts = calendar.get(w.uid);
         if (calendarParts) {
           const ref = { accountId, folder: path, uid: w.uid, uidValidity, messageId: row.messageId };
           invites.push({ rowId: w.id, ref, calendarParts });
         }
+      }
+      if (state.previews > 0 && fresh.length > 0) {
+        const newest = fresh.sort((a, b) => b - a).slice(0, state.previews);
+        state.previews = 0;
+        await readFirstPreviews(deps, client, accountId, path, newest, structures);
       }
       if (invites.length > 0) notifyNewMessages(deps, { accountId, folder: path, messages: invites });
       // Usually expunged since the plan; a message the server cannot serve also lands here and
@@ -275,6 +328,7 @@ async function fetchRound(
       state.ladder.succeeded();
       state.queue.splice(0, batch.length);
       state.batchesDone++;
+      if (state.batchesDone === 1) await stampFirstSync(deps.db, accountId);
       if (state.totalBatches > 1 && state.batchesDone % PROGRESS_EVERY === 0) {
         const synced = state.progressBase + state.inserted.length;
         deps.emit(accountId, ws.backfillProgress(accountId, synced, state.progressTotal));
@@ -419,6 +473,7 @@ async function runFolderSync(
           inserted: [],
           omitted: 0,
           skipped: 0,
+          previews: plan.mode === 'initial' && options.previews === true ? FIRST_SYNC_PREVIEWS : 0,
         };
         state.reportsProgress =
           state.totalBatches > 1 || (options.reportBackfill === true && queue.length > 0);
@@ -554,7 +609,7 @@ async function repairReadStateIfNeeded(
 /**
  * A first sync fills the cache, so most of it is not news; but the unread among the newest messages
  * of a new account's INBOX are, as they were when the old engine's connect synced the newest 20.
- * A resumed or reset first sync announces nothing: its newest rows were cached before.
+ * A resumed or reset first sync adds nothing: its newest rows were cached before.
  */
 function firstInboxNews(path: string, p: Planned, st: FetchState): FetchState['inserted'] {
   if (path !== 'INBOX' || p.plan.mode !== 'initial' || p.plan.resetCache || p.cached.messages.size > 0)
@@ -624,13 +679,14 @@ async function announce(
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));
-  if (path === 'INBOX' && fresh.length > 0) {
+  const writers = fresh.length > 0 ? fresh : firstInboxNews(path, p, st);
+  if (path === 'INBOX' && writers.length > 0) {
     // Remembering who wrote is a convenience: it must never fail the sync.
     try {
       await collectAutoContacts(
         deps.db,
         accountId,
-        fresh.map((m) => m.row),
+        writers.map((m) => m.row),
       );
     } catch (err) {
       deps.log.warn({ accountId, err }, 'sync: auto-contacts not collected');

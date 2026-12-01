@@ -26,6 +26,7 @@ type Msg = {
   headerless?: boolean;
   from?: string;
   structure?: object;
+  text?: string;
 };
 
 /** Just enough of imapflow for the executor, over an in-memory mailbox without CONDSTORE. */
@@ -37,6 +38,7 @@ class FakeImap {
   /** Replaces UID SEARCH ALL answers, to play a server that disagrees with itself. */
   searchAllOverride: (() => number[]) | null = null;
   fetches = 0;
+  downloads: number[] = [];
 
   add(subject: string, flags: string[] = [], extra: Partial<Msg> = {}): number {
     const uid = this.uidNext++;
@@ -86,7 +88,20 @@ class FakeImap {
         if (q.seen === false) return uids().filter((u) => !self.msgs.get(u)?.flags.includes('\\Seen'));
         throw new Error('unsupported search');
       },
-      async fetchAll(range: string, query: { headers?: boolean; envelope?: boolean }) {
+      async download(uid: string) {
+        self.downloads.push(Number(uid));
+        const text = self.msgs.get(Number(uid))?.text ?? '';
+        return {
+          meta: {},
+          content: (async function* () {
+            yield Buffer.from(text);
+          })(),
+        };
+      },
+      async fetchAll(
+        range: string,
+        query: { headers?: boolean; envelope?: boolean; bodyStructure?: boolean },
+      ) {
         self.fetches++;
         const r = parseUidSet(range);
         const out = [];
@@ -105,7 +120,11 @@ class FakeImap {
                 )
               : undefined,
             envelope: query.envelope ? { subject: m.subject, messageId: `<${uid}@t>` } : undefined,
-            bodyStructure: m.structure,
+            bodyStructure:
+              m.structure ??
+              (query.bodyStructure && m.text !== undefined
+                ? { type: 'text/plain', parameters: { charset: 'utf-8' }, size: m.text.length }
+                : undefined),
           });
         }
         return out;
@@ -549,7 +568,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect((await rows())[0]).toMatchObject({ is_read: true, is_starred: true });
   });
 
-  it('remembers who wrote new unread INBOX mail, not the senders of the first sync', async () => {
+  it('remembers who wrote the newest unread INBOX mail of the first sync, then of new mail', async () => {
     const contacts = async () =>
       (
         await pool.query(
@@ -562,12 +581,78 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
       'DELETE FROM contacts WHERE user_id = (SELECT user_id FROM email_accounts WHERE id = $1)',
       [accountId],
     );
+    // older than the newest 20: backfill, not news
     box.add('old', [], { from: 'Old <old@p.example>' });
+    box.add('recent', [], { from: 'Bob <bob@p.example>' });
+    box.add('read', ['\\Seen'], { from: 'read@p.example' });
+    box.add('robot', [], { from: 'noreply@p.example' });
+    for (let i = 0; i < 17; i++) box.add(`filler ${i}`, ['\\Seen']);
     await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(await contacts()).toEqual(['bob@p.example']);
+
     box.add('fresh', [], { from: 'Anna <anna@p.example>' });
     box.add('seen', ['\\Seen'], { from: 'seen@p.example' });
     await syncFolder(deps, accountId, 'INBOX', opts());
-    expect(await contacts()).toEqual(['anna@p.example']);
+    expect(await contacts()).toEqual(['anna@p.example', 'bob@p.example']);
+  });
+
+  it("stamps a never-synced account's last_sync once its newest rows land, before any checkpoint", async () => {
+    const lastSync = async () =>
+      (await pool.query('SELECT last_sync FROM email_accounts WHERE id = $1', [accountId])).rows[0]
+        .last_sync as Date | null;
+    await pool.query('UPDATE email_accounts SET last_sync = NULL WHERE id = $1', [accountId]);
+    for (let i = 1; i <= 5; i++) box.add(`m${i}`, [], i === 1 ? { refuse: true, headerless: true } : {});
+    const first = await syncFolder(
+      deps,
+      accountId,
+      'INBOX',
+      opts({ backfill: { batchSize: 2, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 15 } }),
+    );
+    expect(first.complete).toBe(false);
+    const stamped = await lastSync();
+    expect(stamped).not.toBeNull();
+
+    // once set, only a checkpoint moves it
+    await pool.query(`UPDATE email_accounts SET last_sync = now() - interval '1 hour' WHERE id = $1`, [
+      accountId,
+    ]);
+    const before = await lastSync();
+    box.add('m6');
+    const second = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(second.complete).toBe(false);
+    expect(await lastSync()).toEqual(before);
+  });
+
+  it("reads the previews of a first sync's newest rows on its own client, then leaves the rest to the indexer", async () => {
+    const snippets = async () =>
+      (
+        await pool.query(
+          `SELECT uid, snippet, snippet_attempted_at IS NOT NULL AS tried FROM messages
+            WHERE account_id = $1 ORDER BY uid`,
+          [accountId],
+        )
+      ).rows.map((r) => [Number(r.uid), r.snippet, r.tried]);
+    for (let i = 1; i <= 22; i++) box.add(`m${i}`, [], { text: `Hello number ${i}` });
+    await syncFolder(deps, accountId, 'INBOX', opts({ previews: true }));
+    const got = await snippets();
+    expect(got.slice(0, 2)).toEqual([
+      [1, null, false],
+      [2, null, false],
+    ]);
+    expect(got.slice(2).every(([uid, snippet]) => snippet === `Hello number ${uid}`)).toBe(true);
+    expect(box.downloads.length).toBe(20);
+
+    // incremental syncs leave previews to the indexer and the body prefetch
+    box.add('later', [], { text: 'Later' });
+    await syncFolder(deps, accountId, 'INBOX', opts({ previews: true }));
+    expect((await snippets()).at(-1)).toEqual([23, null, false]);
+    expect(box.downloads.length).toBe(20);
+  });
+
+  it('reads no preview when the profile does not ask for them', async () => {
+    box.add('m', [], { text: 'Hello' });
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(box.downloads).toEqual([]);
   });
 
   it('refuses a checkpoint for another epoch', async () => {

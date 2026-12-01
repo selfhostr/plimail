@@ -72,12 +72,17 @@ export async function hasSnippetBacklog(db: Database, accountId: string): Promis
 }
 
 /** The preview of one message, from its first text/plain and first text/html part. */
-export async function readSnippet(client: ImapFlow, uid: number, structure: StructNode): Promise<string> {
+export async function readSnippet(
+  client: ImapFlow,
+  uid: number,
+  structure: StructNode,
+  maxBytes = SNIPPET_PART_MAX_BYTES,
+): Promise<string> {
   const { bodyParts } = analyzeStructure(structure);
   const plain = bodyParts.find((p) => p.type === 'text/plain');
   const html = bodyParts.find((p) => p.type === 'text/html');
   const read = async (part: string | undefined) =>
-    part ? (await downloadPart(client, uid, part, SNIPPET_PART_MAX_BYTES)).toString('utf8') : null;
+    part ? (await downloadPart(client, uid, part, maxBytes)).toString('utf8') : null;
   // Both parts when there are both: a degenerate plain part ("view it in your browser") defers to the HTML.
   const text = await read(plain?.part);
   return snippetFromBody(text, await read(html?.part));
@@ -110,8 +115,22 @@ async function indexBatch(
     }
   });
 
+  return storeSnippets(deps.db, accountId, folder, snippets, uids);
+}
+
+/**
+ * Writes the previews read for `uids` of one folder (never over one already there) and marks every
+ * one of them attempted, so the indexer does not read them again. Returns how many rows got one.
+ */
+export async function storeSnippets(
+  db: Database,
+  accountId: string,
+  folder: string,
+  snippets: ReadonlyMap<number, string>,
+  uids: readonly number[],
+): Promise<number> {
   let indexed = 0;
-  await deps.db.transaction().execute(async (tx) => {
+  await db.transaction().execute(async (tx) => {
     for (const [uid, snippet] of snippets) {
       const res = await tx
         .updateTable('messages')

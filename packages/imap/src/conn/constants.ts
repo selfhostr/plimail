@@ -1,0 +1,48 @@
+// Timings of the connection layer (SPEC.md sections 1-4). All in milliseconds.
+// Every value can be overridden through ConnectionManagerOptions.timings, which the lab tests use
+// to shrink minutes into seconds; production keeps these.
+export const defaultTimings = {
+  /** Persistent, reconnect, fresh-login, poll-only and pool connects. */
+  connectTimeoutMs: 30_000,
+  /** Per-host concurrent handshakes (bounds the open rate, not open connections). */
+  connectConcurrencyPerHost: 3,
+  /** Per-host connections for background work (poll-only ticks, backfill, STATUS). */
+  backgroundConnMaxPerHost: 2,
+  backgroundAdmissionTimeoutMs: 30_000,
+  poolSize: 4,
+  poolRefreshTimeoutMs: 10_000,
+  poolStallTimeoutMs: 45_000,
+  /** Kept below the body route's 40 s deadline. */
+  acquireTimeoutMs: 35_000,
+  /** Arms IDLE after this much quiet. MUST stay below minSyncIntervalMs, see idleOptions(). */
+  autoIdleDelayMs: 3_000,
+  defaultIdleKeepaliveMs: 25 * 60_000,
+  minSyncIntervalMs: 15_000,
+  defaultSyncIntervalMs: 60_000,
+  /** First tick after a random jitter in [0, min(interval, this)). */
+  maxTickJitterMs: 30_000,
+  /** Wall clock of one INBOX tick on the persistent connection. */
+  tickTimeoutMs: 55_000,
+  /** Initial folder sync (20 s) plus initial INBOX sync (40 s). */
+  initialSyncTimeoutMs: 60_000,
+  /** Poll-only tick: folder sync (20 s) plus INBOX sync (40 s). */
+  pollTickTimeoutMs: 60_000,
+  persistentCommandTimeoutMs: 5_000,
+  throttleSkipTicks: 4,
+  healthCheckMs: 90_000,
+  staleSyncWarnMs: 5 * 60_000,
+  idleMissWarnStreak: 3,
+  flagsDebounceMs: 500,
+  expungeDebounceMs: 1_500,
+  defaultConnectStaggerMs: 200,
+  /** Refusal and secondary ladders: 30 s * 2^(n-1), at most 15 min. */
+  refusalBaseMs: 30_000,
+  refusalMaxMs: 15 * 60_000,
+  /** Auth ladder: 5 min * 2^(n-1), exponent capped at 10, at most 6 h. */
+  authBaseMs: 5 * 60_000,
+  authMaxMs: 6 * 60 * 60_000,
+  /** Consecutive refusals before an account error is shown. */
+  accountErrorMinStreak: 2,
+};
+
+export type Timings = typeof defaultTimings;

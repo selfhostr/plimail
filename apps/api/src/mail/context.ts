@@ -3,6 +3,8 @@
 import type { WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import type { MailOps } from './engine.ts';
+import { ImageProxyState } from './imageProxy.ts';
+import type { Outbound } from './outbound.ts';
 import { SearchLimiter } from './search.ts';
 
 export type MailContext = {
@@ -11,6 +13,8 @@ export type MailContext = {
   log: Logger;
   notify(userId: string, event: WsServerEvent): void;
   runtime: MailRuntime;
+  /** HTTPS to third parties named by an email (image proxy, one-click unsubscribe). */
+  outbound: Outbound;
 };
 
 /** State that lives as long as the app: guards, the search limiter, background tasks. */
@@ -20,10 +24,17 @@ export class MailRuntime {
   /** `account:folder` of folders being emptied (INV-03). */
   readonly emptying = new Set<string>();
   readonly searchLimiter: SearchLimiter;
+  /** Remote image proxy: reference lists, images, failures, per-user limiter. */
+  readonly images: ImageProxyState;
+  /** Message id to the time a body repair last failed: not tried again for REPAIR_RETRY_MS. */
+  readonly repairFailed = new Map<string, number>();
+  readonly now: () => number;
   private readonly pending = new Set<Promise<unknown>>();
 
   constructor(now: () => number = Date.now) {
+    this.now = now;
     this.searchLimiter = new SearchLimiter(now);
+    this.images = new ImageProxyState(now);
   }
 
   /** Runs `task` after the answer; a failure is logged, never thrown. */

@@ -1,17 +1,23 @@
 // The reading pane: body, headers, Bcc, attachments, ZIP and raw source (specs/api/mail-read.md).
 // The body comes from Postgres when stored, else from the engine, then is sanitized and stored.
 import { deflateRawSync } from 'node:zlib';
+import type { MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
+  keepBodySettled,
+  needsCidRefetch,
+  needsImageRefetch,
   proxyRemoteImages,
   sanitizeEmail,
   splitDarkScheme,
   storeBody,
   withoutCidMarker,
 } from '@plimail/mime';
+import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
-import { refOf } from './store.ts';
+import { sniffImageType } from './imageProxy.ts';
+import { IS_DRAFT, refOf } from './store.ts';
 
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -54,6 +60,8 @@ export type BodyRow = {
   date: Date | null;
   in_reply_to: string | null;
   thread_references: string | null;
+  /** Drafts are never repaired. */
+  is_draft: boolean;
 };
 
 /** The user's message (deleted rows included: a deleted row that is still the user's is served). */
@@ -86,6 +94,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.in_reply_to',
       'm.thread_references',
     ])
+    .select(sql<boolean>`${IS_DRAFT}`.as('is_draft'))
     .where('m.id', '=', id)
     .where('a.user_id', '=', userId)
     .executeTakeFirst();
@@ -165,26 +174,154 @@ export function imagesBlocked(prefs: ImagePrefs, sender: string | null, forceSho
 
 export type BodyOptions = { remoteImages: boolean; original: boolean };
 
-/** Fetches the body from the engine when none is stored, then stores it. Throws engine errors. */
-export async function loadBody(db: Database, ops: MailOps, row: BodyRow): Promise<BodyRow> {
-  if (row.body_html !== null || row.body_text !== null) return row;
-  const fetched = await withTimeout(ops.fetchBody(refOf(row)), BODY_FETCH_TIMEOUT_MS);
-  const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: () => {} }) : null;
-  const attachments = fetched.attachments.map((a) => ({
-    part: a.partId,
-    filename: a.filename ?? '',
-    type: a.contentType,
-    size: a.size,
-  }));
+export const BODY_REPAIR_TIMEOUT_MS = 8_000;
+export const REPAIR_RETRY_MS = 10 * 60_000;
+/** Inline images larger than this are left as they are (no data: URI). */
+export const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
+/** All the inline images of one body together. */
+export const MAX_INLINE_TOTAL_BYTES = 30 * 1024 * 1024;
+
+const HTTP_IMAGE = /<img\b[^>]*\bsrc\s*=\s*["']?\s*http:\/\//i;
+
+/** A stored body worth fetching again: unresolved cid: images, http images from before, image parts. */
+export function needsRepair(row: BodyRow): boolean {
+  if (row.is_draft || row.body_html === null) return false;
+  return (
+    needsCidRefetch(row.body_html) ||
+    HTTP_IMAGE.test(row.body_html) ||
+    needsImageRefetch(row.body_html, attachmentsOf(row.attachments))
+  );
+}
+
+export const hasStoredBody = (row: BodyRow) => row.body_html !== null || row.body_text !== null;
+
+const CID_REF = /(["'(]\s*)cid:([^"'()\s>]+)/gi;
+
+const normCid = (cid: string) => {
+  let out = cid.trim().replace(/^<|>$/g, '');
+  try {
+    out = decodeURIComponent(out);
+  } catch {
+    // kept as written
+  }
+  return out.toLowerCase();
+};
+
+/** The Content-IDs an HTML body references, normalized. */
+export function referencedCids(html: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of html.matchAll(CID_REF)) out.add(normCid(m[2] ?? ''));
+  return out;
+}
+
+/**
+ * Replaces the cid: references of `html` by data: URIs of the parts they name. Only raster images
+ * recognized by their bytes are embedded. `complete` says every reference was settled: embedded, or
+ * named no part of the message (nothing to wait for). `parts` are the part ids embedded.
+ */
+export async function inlineCids(
+  ops: MailOps,
+  ref: MessageRef,
+  html: string,
+  attachments: Array<{ partId: string; contentType: string; contentId?: string | null }>,
+): Promise<{ html: string; complete: boolean; parts: Set<string> }> {
+  const wanted = referencedCids(html);
+  const parts = new Set<string>();
+  if (wanted.size === 0) return { html, complete: true, parts };
+  let byCid: Map<string, { partId: string }>;
+  try {
+    byCid = await ops.contentIds(ref, attachments);
+  } catch {
+    return { html, complete: false, parts };
+  }
+  const uris = new Map<string, string>();
+  let complete = true;
+  let budget = MAX_INLINE_TOTAL_BYTES;
+  for (const cid of wanted) {
+    const part = byCid.get(cid);
+    if (!part) continue;
+    let fetched: Awaited<ReturnType<MailOps['fetchPart']>>;
+    try {
+      fetched = await ops.fetchPart(ref, part.partId);
+    } catch {
+      complete = false;
+      continue;
+    }
+    if (!fetched) {
+      complete = false;
+      continue;
+    }
+    const size = fetched.content.byteLength;
+    const type = sniffImageType(fetched.content);
+    if (!type || type === 'image/x-icon' || size > MAX_INLINE_IMAGE_BYTES || size > budget) continue;
+    budget -= size;
+    uris.set(cid, `data:${type};base64,${Buffer.from(fetched.content).toString('base64')}`);
+    parts.add(part.partId);
+  }
+  const out = html.replace(CID_REF, (all, before: string, cid: string) => {
+    const uri = uris.get(normCid(cid));
+    return uri ? `${before}${uri}` : all;
+  });
+  return { html: out, complete, parts };
+}
+
+/**
+ * Fetches the body from the engine, embeds its inline images, sanitizes and stores it (only over the
+ * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors.
+ */
+export async function fetchBodyInto(
+  db: Database,
+  ops: MailOps,
+  row: BodyRow,
+  timeoutMs: number,
+): Promise<BodyRow> {
+  const ref = refOf(row);
+  const fetched = await withTimeout(ops.fetchBody(ref), timeoutMs);
+  let html: string | null = null;
+  let complete = true;
+  let inlined = new Set<string>();
+  if (fetched.html) {
+    const inline = await inlineCids(ops, ref, fetched.html, fetched.attachments);
+    complete = inline.complete;
+    inlined = inline.parts;
+    html = sanitizeEmail(inline.html, { onWarning: () => {} });
+  }
+  const attachments = fetched.attachments
+    .filter((a) => !inlined.has(a.partId))
+    .map((a) => ({
+      part: a.partId,
+      filename: a.filename ?? '',
+      type: a.contentType,
+      size: a.size,
+    }));
   const text = fetched.text;
+  const over = { html: row.body_html, text: row.body_text, uid: row.uid, folder: row.folder };
+  if (!html && !text && attachments.length === 0) {
+    // An empty answer never replaces a stored body; a repair that found nothing settles it.
+    if (row.body_html !== null) {
+      const kept = await keepBodySettled(db, row.id, over).catch(() => null);
+      return kept ? { ...row, body_html: kept } : row;
+    }
+    return { ...row, body_html: null, body_text: null, attachments: [] };
+  }
   const snippet = (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  await storeBody(
-    db,
-    row.id,
-    { html, text, attachments, snippet },
-    { over: { html: row.body_html, text: row.body_text, uid: row.uid, folder: row.folder } },
-  ).catch(() => false);
+  await storeBody(db, row.id, { html, text, attachments, snippet, cidsComplete: complete }, { over }).catch(
+    () => false,
+  );
   return { ...row, body_html: html, body_text: text, attachments };
+}
+
+/**
+ * The proxy URL of a reference as written. Encoded beyond encodeURIComponent (which keeps ! ' ( ) *)
+ * so it is safe in an attribute, an inline style or a <style> block.
+ */
+export function imageProxyPath(messageId: string, raw: string, width: number | null): string {
+  const u = encodeURIComponent(raw).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  const w = width !== null && Number.isInteger(width) && width >= 1 && width <= 4000 ? `&w=${width}` : '';
+  return `/api/mail/messages/${messageId}/image?u=${u}${w}`;
 }
 
 /** The served body: dark CSS split out, remote images blocked or proxied for this response only. */
@@ -205,12 +342,7 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
       hasBlocked = html !== parts.html;
     } else {
       const stats: { trackers?: number } = {};
-      html = proxyRemoteImages(
-        parts.html,
-        (raw, width) =>
-          `/api/mail/messages/${row.id}/image?u=${encodeURIComponent(raw)}${width ? `&w=${width}` : ''}`,
-        stats,
-      );
+      html = proxyRemoteImages(parts.html, (raw, width) => imageProxyPath(row.id, raw, width), stats);
       trackers = stats.trackers ?? 0;
     }
   }

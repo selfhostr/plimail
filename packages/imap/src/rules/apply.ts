@@ -2,6 +2,7 @@ import type { MessageRef } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { setFlags } from '../actions/flags.ts';
 import { type MoveTarget, moveMessages } from '../actions/move.ts';
+import { holdDestinations, type MoveGuards } from '../actions/moveGuard.ts';
 import type { ActionLogger, WithClient } from '../actions/types.ts';
 import type { FolderRoles } from '../sync/exec/roles.ts';
 import {
@@ -39,6 +40,8 @@ export type RulesDeps = {
   queueFlagPush?: (ref: MessageRef, flag: '\\Seen' | '\\Flagged') => Promise<void> | void;
   /** Folders a rule moved mail out of or into: refresh their counts; sync a destination left without a UID. */
   onFoldersChanged?: (accountId: string, folders: string[]) => void;
+  /** I6: held from before the MOVE until the row is updated. */
+  moveGuard?: Pick<MoveGuards, 'hold'>;
 };
 
 /** A row the sync just inserted; `headers` (lower-cased names) adds to what the row itself holds. */
@@ -246,8 +249,11 @@ class Applier {
     const target = await this.target(dest);
     if (!target || target === c.folder) return null;
     const changed = (folders: string[]) => this.deps.onFoldersChanged?.(this.accountId, folders);
+    const ref = this.ref(c);
+    const hold = this.deps.moveGuard?.hold([ref]);
     try {
-      const out = await moveMessages(this.deps.withClient, [this.ref(c)], target, this.actionLog);
+      const out = await moveMessages(this.deps.withClient, [ref], target, this.actionLog);
+      if (hold) holdDestinations(hold, out.moved, target);
       const moved = out.moved[0];
       if (!moved) {
         this.deps.log.warn(
@@ -266,6 +272,8 @@ class Applier {
       this.deps.log.warn({ err, accountId: this.accountId, messageRowId: c.id }, 'inbox rules: move failed');
       changed([c.folder, target]);
       return null;
+    } finally {
+      hold?.release();
     }
   }
 

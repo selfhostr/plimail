@@ -282,6 +282,38 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect((await folderRow()).status_synced_uid_validity).toBeNull();
   });
 
+  it('neither deletes nor inserts a UID a move holds, and checkpoints only once it is free (I6)', async () => {
+    const leaving = box.add('moved away');
+    box.add('stays');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    const checkpoint = (await folderRow()).status_synced_uid_next;
+    // The MOVE took `leaving` out and filed another message here; neither row is updated yet.
+    box.msgs.delete(leaving);
+    const arriving = box.add('moved in');
+    const other = box.add('new mail');
+    await pool.query(
+      `UPDATE folders SET status_synced_at = now() - interval '1 hour' WHERE account_id = $1`,
+      [accountId],
+    );
+    const held = new Set([leaving, arriving]);
+    const spared: number[] = [];
+    deps.moveGuard = {
+      isHeld: (a, f, uid) => a === accountId && f === 'INBOX' && held.has(uid),
+      spared: (_a, _f, uids) => spared.push(...uids),
+    };
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res).toMatchObject({ complete: false, deleted: 0, inserted: 1 });
+    expect(res.incompleteReason).toMatch(/held by a move/);
+    expect((await rows()).map((r) => r.uid)).toEqual([leaving, 2, other]);
+    expect(spared.sort((a, b) => a - b)).toEqual([leaving, arriving]);
+    expect((await folderRow()).status_synced_uid_next).toBe(checkpoint);
+
+    held.clear();
+    const after = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(after).toMatchObject({ complete: true, deleted: 1, inserted: 1 });
+    expect((await rows()).map((r) => r.uid)).toEqual([2, arriving, other]);
+  });
+
   it('writes nothing when the UID set keeps disagreeing with EXISTS', async () => {
     box.add('a');
     box.add('b');

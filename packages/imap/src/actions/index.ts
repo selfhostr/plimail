@@ -20,4 +20,12 @@ export {
   moveMessages,
   pairByContent,
 } from './move.ts';
+export {
+  type GuardKey,
+  holdDestinations,
+  MOVE_HOLD_TTL_MS,
+  MoveGuards,
+  type MoveGuardsOptions,
+  type MoveHold,
+} from './moveGuard.ts';
 export { ActionError, type ActionLogger } from './types.ts';

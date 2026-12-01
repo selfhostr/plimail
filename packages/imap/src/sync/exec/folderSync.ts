@@ -205,7 +205,20 @@ type FetchState = {
   omitted: number;
   /** Set when a UID was skipped: the plan is then not fully applied. */
   skipped: number;
+  /** UIDs a move held (I6): not written, so the plan is not fully applied either. */
+  held: number;
 };
+
+/** Splits `uids` into those a move holds and the others, and tells the guard which ones were left. */
+function spareHeld(deps: SyncDeps, accountId: string, path: string, uids: readonly Uid[]) {
+  const guard = deps.moveGuard;
+  if (!guard || uids.length === 0) return { free: [...uids], held: [] as Uid[] };
+  const held = uids.filter((uid) => guard.isHeld(accountId, path, uid));
+  if (held.length === 0) return { free: [...uids], held };
+  guard.spared(accountId, path, held);
+  const h = new Set(held);
+  return { free: uids.filter((uid) => !h.has(uid)), held };
+}
 
 async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boolean) {
   const wanted = new Set(uids);
@@ -247,7 +260,18 @@ async function fetchRound(
     if (options.signal?.aborted) throw new Incomplete('aborted');
     const batch = state.queue.slice(0, state.ladder.batchSize);
     try {
-      const { rows, missing, calendar } = await fetchRows(client, batch, options.labelStore);
+      const fetched = await fetchRows(client, batch, options.labelStore);
+      const { missing, calendar } = fetched;
+      // A UID a move just filed here: the moved row is about to take it, a second row would be a duplicate.
+      const spared = spareHeld(
+        deps,
+        accountId,
+        path,
+        fetched.rows.map((r) => r.uid),
+      );
+      const free = new Set(spared.free);
+      const rows = fetched.rows.filter((r) => free.has(r.uid));
+      state.held += spared.held.length;
       const written = await upsertMessages(deps.db, accountId, path, rows);
       const byUid = new Map(rows.map((r) => [r.uid, r]));
       const invites: NewMessagesEvent['messages'] = [];
@@ -390,13 +414,18 @@ async function runFolderSync(
             'sync: cached rows of this folder are void, resyncing it from scratch',
           );
         }
+        // A row whose UID a move has in flight is about to be repointed, not gone (I6). A new epoch
+        // voids every UID, held or not.
+        const kept = plan.resetCache
+          ? { free: plan.deleteUids, held: [] }
+          : spareHeld(deps, accountId, path, plan.deleteUids);
         const applied = await prepareFolder(deps.db, {
           accountId,
           path,
           delimiter: client.mailbox === false ? null : client.mailbox.delimiter || null,
           uidValidity: server.uidValidity,
           reset: plan.resetCache,
-          deleteUids: plan.deleteUids,
+          deleteUids: kept.free,
           flagUpdates: plan.flagUpdates,
         });
         deleted = applied.deleted;
@@ -414,6 +443,7 @@ async function runFolderSync(
           inserted: [],
           omitted: 0,
           skipped: 0,
+          held: kept.held.length,
         };
         if (state.totalBatches > 1) {
           deps.emit(accountId, ws.backfillProgress(accountId, state.progressBase, state.progressTotal));
@@ -441,6 +471,8 @@ async function runFolderSync(
         );
       }
       if (st.skipped > 0) throw new Incomplete(`${st.skipped} UID(s) could not be fetched`);
+      // No checkpoint: the next sync asks again about the UIDs the move held.
+      if (st.held > 0) throw new Incomplete(`${st.held} UID(s) held by a move in flight`);
       if (!p.queries.condstore && !p.plan.resetCache && p.cached.messages.size > 0) {
         flagsChanged += await repairReadStateIfNeeded(deps, accountId, path, p, options.serverUnseen);
       }

@@ -441,6 +441,41 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.shutdown();
   });
 
+  it("a caller's move guard keeps the source and the new UID from the sync until it is released (I6)", async () => {
+    const { client } = fakeClient({
+      capabilities: ['MOVE', 'UIDPLUS'],
+      folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },
+      uidValidity: { INBOX: 7 },
+      onMove: (uids) => ({
+        path: 'INBOX',
+        destination: 'Archive',
+        uidMap: new Map(uids.map((u) => [u, u + 100])),
+      }),
+    });
+    let syncDeps: SyncDeps | null = null;
+    const t = setup({
+      client,
+      onSync: (deps) => {
+        syncDeps = deps;
+      },
+    });
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    const guard = (syncDeps as SyncDeps | null)?.moveGuard;
+    if (!guard) throw new Error('the sync was given no move guard');
+
+    const moving = ref(1, '<a@x>', 7);
+    const hold = t.engine.guardMove([moving]);
+    const res = await t.engine.move([moving], 'Archive');
+    expect(res.moved).toEqual([{ from: moving, newUid: 101 }]);
+    expect(guard.isHeld('a', 'INBOX', 1)).toBe(true);
+    expect(guard.isHeld('a', 'Archive', 101)).toBe(true);
+    hold.release();
+    expect(guard.isHeld('a', 'INBOX', 1)).toBe(false);
+    expect(guard.isHeld('a', 'Archive', 101)).toBe(false);
+    await t.engine.shutdown();
+  });
+
   it('tells removed from gone and refuses a mismatched ref', async () => {
     const { client, folders } = fakeClient({
       capabilities: ['UIDPLUS'],

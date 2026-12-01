@@ -377,7 +377,7 @@ Source: `backend/src/routes/pgp.js` l. 55-63.
 
 **V1 route, not empty.** `200` `{ "ok": true, "hasPassword": true }`.
 
-Front: **Not empty, V1 must implement it.** Body `{ password: string }` (1 to 1024 chars, else `400 password is required`). Answers `{ ok, hasPassword }`: `ok` is whether the password is the signed-in user's account password; `hasPassword` is false (and `ok` false) for an SSO-only user with no local password. A wrong password counts as a failed sign-in against the login limiter, same budget as the login form (keyed by lowercase username and IP), `429 { error, code: "rate_limited" }` with `Retry-After` when exhausted; a right one resets it. The password change screen (`PasswordChangeSection.jsx` l. 94) calls it first and aborts with "wrong password" if `ok` is false: a 404 here would make changing the password impossible.
+Front: **Not empty, V1 must implement it.** Body `{ password: string }` (1 to 1024 chars, else `400 password is required`; the contract lists `400` and `429`). Answers `{ ok, hasPassword }`: `ok` is whether the password is the signed-in user's account password; `hasPassword` is false (and `ok` false) for an SSO-only user with no local password. A wrong password counts as a failed sign-in against the login limiter, same budget as the login form (keyed by lowercase username and IP), `429 { error, code: "rate_limited" }` with `Retry-After` when exhausted; a right one resets it. The password change screen (`PasswordChangeSection.jsx` l. 94) calls it first and aborts with "wrong password" if `ok` is false: a 404 here would make changing the password impossible.
 
 Source: `backend/src/routes/pgp.js` l. 71-86.
 

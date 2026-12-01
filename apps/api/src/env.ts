@@ -1,7 +1,11 @@
 // What every route and middleware can reach: the request variables and the app's dependencies.
 import type { MailEngine } from '@plimail/contract';
 import type { EventBus, Logger } from '@plimail/core';
+import type { AccountsDeps } from './accounts/deps.ts';
+import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { Session, SessionStore } from './session.ts';
+import type { SignatureStore } from './signatureStore.ts';
+import type { SystemInfo } from './systemInfo.ts';
 import type { WsHub } from './ws/hub.ts';
 
 /** Settings of apps/api that are not in @plimail/core's Config (they are web concerns). */
@@ -26,6 +30,12 @@ export interface UserDirectory {
   touchLastSeen(userId: string): void;
 }
 
+/** The accounts the health check watches. The Postgres implementation sits in main.ts; tests use an array. */
+export interface AccountDirectory {
+  /** Ids of every enabled account of every user. */
+  listEnabledIds(): Promise<string[]>;
+}
+
 export type AppDeps = {
   config: ApiConfig;
   log: Logger;
@@ -34,6 +44,12 @@ export type AppDeps = {
   bus: EventBus;
   hub: WsHub;
   engine: MailEngine;
+  mailAccounts: AccountsDeps;
+  signatures: SignatureStore;
+  pgp: PgpDirectory;
+  passwords: PasswordVerifier;
+  accounts: AccountDirectory;
+  system: SystemInfo;
 };
 
 export type AppEnv = {

@@ -16,8 +16,13 @@ generic `500 { "error": string }`.
 Front: `BackupSettings.jsx` polls `/api/health?_=<timestamp>` after a restore and reads only `response.ok`
 (a refused connection or a non-2xx answer means "down"); the body is ignored. Any query string is ignored.
 
-Rewrite note: `invariants.md` INV-12 asks for a richer health report (per account sync state). Whatever it
-adds, `200` with `status: "ok"` stays the healthy answer and the route stays session-free.
+Rewrite (INV-12): the body also carries `accounts`, one entry per enabled account
+`{ accountId, connected, idling, mode, lastSyncAt, lastError, problem? }` read from `MailEngine.health`, and
+`status` is `"degraded"` instead of `"ok"` when any account has a `problem`: it is not connected, it has a
+`lastError`, it is IDLE-capable and persistent (`mode: "idle"`) but not idling, or it has had no successful
+sync for 10 minutes (an account that never synced counts from the start of the process). `mode` is `null`
+until the engine reports it. The answer stays `200` and the route stays session-free: the restore screen
+polls `response.ok`, so a monitor must read `status`. Every degraded answer is also logged as a warning.
 
 Source: `backend/src/index.js` l. 219.
 

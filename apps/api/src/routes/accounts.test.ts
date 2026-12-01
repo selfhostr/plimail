@@ -1,0 +1,709 @@
+import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { decrypt } from '@plimail/core';
+import { describe, expect, it } from 'vitest';
+import type { DiscoveryDns } from '../accounts/autodiscover.ts';
+import { createTestApp, createTestDeps, loginCookie, TEST_ENCRYPTION_KEY } from '../testing.ts';
+
+const XRW = { 'X-Requested-With': 'Plimail' };
+const JSON_H = { ...XRW, 'Content-Type': 'application/json' };
+
+async function setup() {
+  const deps = createTestDeps();
+  const { app } = createTestApp(deps);
+  deps.users.add('u1');
+  deps.users.add('u2');
+  const cookie = await loginCookie(deps, { userId: 'u1' });
+  const other = await loginCookie(deps, { userId: 'u2' });
+  const call = async (method: string, path: string, body?: unknown, as = cookie) => {
+    const res = await app.request(path, {
+      method,
+      headers: { ...JSON_H, cookie: as },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    return { res, status: res.status, json: text ? JSON.parse(text) : null };
+  };
+  const add = async (extra: Record<string, unknown> = {}) => {
+    const r = await call('POST', '/api/accounts', {
+      name: 'Work',
+      email_address: 'me@example.org',
+      imap_host: 'imap.example.org',
+      smtp_host: 'smtp.example.org',
+      auth_user: 'me',
+      auth_pass: 'secret',
+      ...extra,
+    });
+    expect(r.status).toBe(200);
+    return r.json as Record<string, any>;
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+  return { deps, app, cookie, other, call, add, tick };
+}
+
+describe('accounts', () => {
+  it('needs a session', async () => {
+    const { app } = await setup();
+    const res = await app.request('/api/accounts');
+    expect(res.status).toBe(401);
+  });
+
+  it('creates an account: encrypted password, derived TLS, last in the sidebar, engine started', async () => {
+    const { deps, call, add, tick } = await setup();
+    const first = await add();
+    const second = await add({
+      name: 'Second',
+      imap_port: 143,
+      smtp_tls: 'SSL',
+      smtp_auth_pass: 'smtp-secret',
+    });
+    expect(first).toMatchObject({
+      sort_order: 0,
+      imap_port: 993,
+      imap_tls: true,
+      smtp_port: 587,
+      smtp_tls: 'STARTTLS',
+      enabled: true,
+    });
+    expect(second).toMatchObject({ sort_order: 1, imap_port: 143, imap_tls: false, smtp_tls: 'SSL' });
+    expect(first).not.toHaveProperty('auth_pass');
+    expect(first).not.toHaveProperty('smtp_auth_pass');
+
+    const stored = deps.mailAccounts.store.accounts.get(second.id);
+    expect(stored?.auth_pass).toMatch(/^enc:v1:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
+    expect(decrypt(stored?.auth_pass, TEST_ENCRYPTION_KEY)).toBe('secret');
+    expect(decrypt(stored?.smtp_auth_pass, TEST_ENCRYPTION_KEY)).toBe('smtp-secret');
+
+    await tick();
+    expect(deps.engine.calls.filter((c) => c.method === 'start').map((c) => c.args[0])).toEqual([
+      first.id,
+      second.id,
+    ]);
+    const list = await call('GET', '/api/accounts');
+    expect(list.json.map((a: any) => a.id)).toEqual([first.id, second.id]);
+    expect(list.json[0].aliases).toEqual([]);
+  });
+
+  it('records a failed first connection on the account without failing the request', async () => {
+    const { deps, call, add, tick } = await setup();
+    deps.engine.start = async () => {
+      throw new Error('AUTHENTICATIONFAILED invalid credentials');
+    };
+    const a = await add();
+    await tick();
+    const list = await call('GET', '/api/accounts');
+    expect(list.json[0]).toMatchObject({
+      id: a.id,
+      sync_error: 'AUTHENTICATIONFAILED invalid credentials',
+      sync_error_code: 'auth_failed',
+    });
+  });
+
+  it('refuses an account when the encryption key is invalid: no clear text fallback', async () => {
+    const { deps, call } = await setup();
+    deps.mailAccounts.encryptionKey = 'nope';
+    const r = await call('POST', '/api/accounts', { name: 'A', email_address: 'a@b.co', auth_pass: 'x' });
+    expect(r.status).toBe(500);
+    expect(r.json).toEqual({ error: 'Failed to add account' });
+    expect(deps.mailAccounts.store.accounts.size).toBe(0);
+  });
+
+  it('validates the create body with the old messages', async () => {
+    const { call } = await setup();
+    const err = async (body: object) => (await call('POST', '/api/accounts', body)).json.error;
+    expect(await err({ name: '', email_address: 'a@b.co' })).toBe('Name and email required');
+    expect(await err({ name: 'A' })).toBe('Name and email required');
+    expect(await err({ name: 'A', email_address: 'a@b.co', icon: 5 })).toBe('icon must be a string');
+    expect(await err({ name: 'A', email_address: 'a@b.co', icon: 'ab' })).toBe('icon must be a single emoji');
+    expect(await err({ name: 'A', email_address: 'a@b.co', signature_enabled: 'yes' })).toBe(
+      'signature_enabled must be a boolean',
+    );
+    expect(await err({ name: 'A\nB', email_address: 'a@b.co' })).toBe(
+      'Name and email address cannot contain control characters',
+    );
+    expect(await err({ name: 'A', email_address: 'a@b.co', sender_name: 'x\r\nBcc: y' })).toBe(
+      'Sender name cannot contain control characters',
+    );
+  });
+
+  it('applies the host and port policy, and the admin settings relax it', async () => {
+    const { deps, call } = await setup();
+    const err = async (body: object) =>
+      (await call('POST', '/api/accounts', { name: 'A', email_address: 'a@b.co', ...body })).json.error;
+    expect(await err({ imap_host: 'localhost' })).toBe('IMAP: Host cannot be a local address');
+    expect(await err({ imap_host: '10.0.0.5' })).toBe(
+      'IMAP: Host cannot be a private or reserved IP address',
+    );
+    expect(await err({ smtp_host: '0x7f.1' })).toBe('SMTP: Host cannot be a private or reserved IP address');
+    expect(await err({ imap_host: 'imap.example.org', imap_port: 1143 })).toBe(
+      'IMAP: Port 1143 is not allowed. Allowed: 143, 993',
+    );
+    expect(await err({ smtp_host: 'smtp.example.org', smtp_port: 25 })).toBe(
+      'SMTP: Port 25 is not allowed. Allowed: 465, 587',
+    );
+    deps.mailAccounts.resolveHost = async () => ['192.168.1.2'];
+    expect(await err({ imap_host: 'sneaky.example.org' })).toBe(
+      'IMAP: Host resolves to a private or reserved IP address',
+    );
+
+    deps.mailAccounts.store.settings = {
+      allowPrivateHosts: true,
+      allowInsecureTls: false,
+      allowNonstandardPorts: true,
+    };
+    deps.mailAccounts.policy.invalidate();
+    const ok = await call('POST', '/api/accounts', {
+      name: 'Lab',
+      email_address: 'u5@lab.test',
+      imap_host: 'localhost',
+      imap_port: 1143,
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.json).toMatchObject({ imap_port: 1143, imap_tls: false });
+  });
+
+  it('adopts a sent signature into the library, sanitized', async () => {
+    const { deps, add } = await setup();
+    const a = await add({ signature: '<p>Hi <script>alert(1)</script><b>there</b></p>' });
+    expect(a.signature_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(a.signature).not.toContain('script');
+    expect(deps.mailAccounts.store.library[0]).toMatchObject({
+      name: 'Work (me@example.org)',
+      id: a.signature_id,
+    });
+  });
+
+  it('keeps the account when the library refuses the signature', async () => {
+    const { deps, add } = await setup();
+    deps.mailAccounts.store.adoptSignature = async () => {
+      throw new Error('full');
+    };
+    const a = await add({ signature: '<p>Hi</p>' });
+    expect(a.signature).toContain('Hi');
+    expect(a.signature_id).toBeNull();
+  });
+
+  it('shows only your accounts and answers 404 for another user, never 403', async () => {
+    const { call, add, other } = await setup();
+    const a = await add();
+    expect((await call('GET', '/api/accounts', undefined, other)).json).toEqual([]);
+    for (const [m, p, b] of [
+      ['PUT', `/api/accounts/${a.id}`, { name: 'x' }],
+      ['DELETE', `/api/accounts/${a.id}`, undefined],
+      ['POST', `/api/accounts/${a.id}/reconnect`, undefined],
+      ['GET', `/api/accounts/${a.id}/aliases`, undefined],
+      ['POST', `/api/accounts/${a.id}/aliases`, { name: 'n', email: 'e@x.co' }],
+      ['POST', `/api/accounts/${a.id}/reindex`, undefined],
+    ] as const) {
+      const r = await call(m, p, b, other);
+      expect([m, p, r.status, r.json]).toEqual([m, p, 404, { error: 'Account not found' }]);
+    }
+  });
+
+  it('answers 400 Invalid id for a malformed id', async () => {
+    const { call } = await setup();
+    expect((await call('DELETE', '/api/accounts/nope')).json).toEqual({ error: 'Invalid id' });
+    expect((await call('DELETE', `/api/accounts/${randomUUID()}/aliases/nope`)).json).toEqual({
+      error: 'Invalid aliasId',
+    });
+    expect((await call('PUT', '/api/accounts/nope', { name: 'x' })).status).toBe(400);
+  });
+
+  describe('update', () => {
+    it('writes only the keys present, ignores others, recomputes imap_tls and encrypts passwords', async () => {
+      const { deps, call, add } = await setup();
+      const a = await add();
+      const r = await call('PUT', `/api/accounts/${a.id}`, {
+        name: 'Renamed',
+        imap_port: 143,
+        auth_pass: 'new-secret',
+        smtp_auth_user: '',
+        bogus: 1,
+        notifications_muted: true,
+        icon: ' 🦊 ',
+        auto_cc_addresses: ['A@b.co', 'a@B.co', ' c@d.fr '],
+      });
+      expect(r.status).toBe(200);
+      expect(r.json).toMatchObject({
+        name: 'Renamed',
+        imap_port: 143,
+        imap_tls: false,
+        smtp_auth_user: null,
+        notifications_muted: true,
+        icon: '🦊',
+        auto_cc_addresses: ['A@b.co', 'c@d.fr'],
+        sort_order: 0,
+      });
+      expect(r.json).not.toHaveProperty('bogus');
+      expect(decrypt(deps.mailAccounts.store.accounts.get(a.id)?.auth_pass, TEST_ENCRYPTION_KEY)).toBe(
+        'new-secret',
+      );
+    });
+
+    it('refuses an empty update, a bad icon, control characters and bad address lists', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      const put = async (b: object) => (await call('PUT', `/api/accounts/${a.id}`, b)).json.error;
+      expect(await put({ bogus: 1 })).toBe('No valid fields to update');
+      expect(await put({ icon: 'x' })).toBe('icon must be a single emoji');
+      expect(await put({ name: 'a\nb' })).toBe('Name cannot contain control characters');
+      expect(await put({ sender_name: 'a\0b' })).toBe('Sender name cannot contain control characters');
+      expect(await put({ signature_enabled: 'x' })).toBe('signature_enabled must be a boolean');
+      expect(await put({ auto_cc_addresses: ['Bob <b@x.co>'] })).toBe(
+        'Automatic Cc: "Bob <b@x.co>" is not a single email address (use name@example.com)',
+      );
+      expect(await put({ auto_cc_addresses: ['a@x.co'], auto_bcc_addresses: ['A@X.co'] })).toBe(
+        '"a@x.co" cannot be in both Automatic Cc and Automatic Bcc',
+      );
+      expect(await put({ auto_bcc_addresses: Array.from({ length: 11 }, (_, i) => `a${i}@x.co`) })).toBe(
+        'Automatic Bcc: at most 10 addresses are allowed',
+      );
+    });
+
+    it('needs the password again to move the server', async () => {
+      const { call, add } = await setup();
+      const a = await add({ smtp_auth_pass: 'own-smtp' });
+      const url = `/api/accounts/${a.id}`;
+      const imap = await call('PUT', url, { imap_host: 'imap.evil.example' });
+      expect(imap.status).toBe(400);
+      expect(imap.json).toEqual({
+        error: 'Type the password again to change the server: the stored one is not sent to a new host',
+        code: 'password_required_for_host',
+      });
+      // Same host, other spelling: not a change.
+      expect((await call('PUT', url, { imap_host: ' IMAP.Example.org. ' })).status).toBe(200);
+      // The account has its own SMTP password: that is the one that must be typed.
+      const smtp = await call('PUT', url, { smtp_host: 'smtp.other.example', auth_pass: 'secret' });
+      expect(smtp.json.code).toBe('password_required_for_host');
+      expect(smtp.json.error).toMatch(/^Type the SMTP password again/);
+      expect((await call('PUT', url, { smtp_host: 'smtp.other.example', smtp_auth_pass: 'x' })).status).toBe(
+        200,
+      );
+      expect((await call('PUT', url, { imap_host: 'imap.other.example', auth_pass: 'secret' })).status).toBe(
+        200,
+      );
+    });
+
+    it('ignores an unchanged signature and refuses a changed one with signature_moved', async () => {
+      const { call, add } = await setup();
+      const a = await add({ signature: '<p>Hi</p>' });
+      const same = await call('PUT', `/api/accounts/${a.id}`, { name: 'N', signature: a.signature });
+      expect(same.status).toBe(200);
+      const changed = await call('PUT', `/api/accounts/${a.id}`, { name: 'N2', signature: '<p>Other</p>' });
+      expect(changed.status).toBe(409);
+      expect(changed.json.code).toBe('signature_moved');
+      expect((await call('GET', '/api/accounts')).json[0].name).toBe('N');
+    });
+
+    it('drops the server and password fields of an OAuth account', async () => {
+      const { deps, call, add } = await setup();
+      const a = await add();
+      const row = deps.mailAccounts.store.accounts.get(a.id)!;
+      row.oauth_provider = 'google';
+      const r = await call('PUT', `/api/accounts/${a.id}`, {
+        imap_host: 'evil.example',
+        auth_pass: 'x',
+        auth_user: '  ',
+        name: 'G',
+      });
+      expect(r.status).toBe(200);
+      expect(r.json).toMatchObject({ imap_host: 'imap.example.org', auth_user: 'me', name: 'G' });
+      expect((await call('PUT', `/api/accounts/${a.id}`, { imap_host: 'evil.example' })).json.error).toBe(
+        'No valid fields to update',
+      );
+    });
+
+    it('reconnects on a credential change, stops on disable, leaves cosmetic edits alone', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      await tick();
+      deps.engine.calls.length = 0;
+      await call('PUT', `/api/accounts/${a.id}`, { color: '#ff0000', smtp_port: 465 });
+      await tick();
+      expect(deps.engine.calls).toEqual([]);
+      await call('PUT', `/api/accounts/${a.id}`, { auth_pass: 'fixed' });
+      await tick();
+      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'start']);
+      deps.engine.calls.length = 0;
+      await call('PUT', `/api/accounts/${a.id}`, { enabled: false });
+      await tick();
+      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop']);
+      // Disabled: a credential edit neither stops nor starts it.
+      deps.engine.calls.length = 0;
+      await call('PUT', `/api/accounts/${a.id}`, { auth_pass: 'again' });
+      await tick();
+      expect(deps.engine.calls).toEqual([]);
+    });
+  });
+
+  it('deletes the row first, then stops the engine, and removes its aliases', async () => {
+    const { deps, call, add, tick } = await setup();
+    const a = await add();
+    await call('POST', `/api/accounts/${a.id}/aliases`, { name: 'A', email: 'a@x.co' });
+    await tick();
+    deps.engine.calls.length = 0;
+    const r = await call('DELETE', `/api/accounts/${a.id}`);
+    expect(r.json).toEqual({ ok: true });
+    await tick();
+    expect(deps.engine.calls).toEqual([{ method: 'stop', args: [a.id] }]);
+    expect(deps.mailAccounts.store.accounts.size).toBe(0);
+    expect(deps.mailAccounts.store.aliases.size).toBe(0);
+    expect((await call('DELETE', `/api/accounts/${a.id}`)).status).toBe(404);
+  });
+
+  describe('reorder', () => {
+    it('rewrites sort_order, 409 when the list is not exactly the accounts, 400 when malformed', async () => {
+      const { call, add } = await setup();
+      const [a, b, c] = [await add(), await add({ name: 'B' }), await add({ name: 'C' })];
+      expect((await call('PATCH', '/api/accounts/order', { ids: [c.id, a.id, b.id] })).json).toEqual({
+        ok: true,
+      });
+      expect((await call('GET', '/api/accounts')).json.map((x: any) => [x.id, x.sort_order])).toEqual([
+        [c.id, 0],
+        [a.id, 1],
+        [b.id, 2],
+      ]);
+      for (const ids of [
+        [a.id, b.id],
+        [a.id, a.id, b.id, c.id],
+        [a.id, b.id, randomUUID()],
+      ]) {
+        const r = await call('PATCH', '/api/accounts/order', { ids });
+        expect([r.status, r.json]).toEqual([409, { error: 'ids must list each of your accounts once' }]);
+      }
+      for (const body of [{}, { ids: [] }, { ids: ['x'] }, { ids: 'a' }]) {
+        const r = await call('PATCH', '/api/accounts/order', body);
+        expect([r.status, r.json]).toEqual([400, { error: 'ids must list your accounts' }]);
+      }
+      expect((await call('GET', '/api/accounts')).json[0].id).toBe(c.id);
+    });
+  });
+
+  describe('reconnect', () => {
+    it('without wait answers ok at once and restarts the engine in the background', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      await tick();
+      deps.engine.calls.length = 0;
+      const r = await call('POST', `/api/accounts/${a.id}/reconnect`);
+      expect(r.json).toEqual({ ok: true });
+      await tick();
+      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'start']);
+    });
+
+    it('with wait reports connected', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      const r = await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`);
+      expect(r.json).toEqual({ ok: true, connection: 'connected' });
+    });
+
+    it('with wait reports the recorded failure, forgetting the old error first', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      await tick();
+      await deps.mailAccounts.store.setSyncError(a.id, 'old failure', 'connection');
+      deps.engine.start = async () => {
+        throw new Error('Command failed: AUTHENTICATIONFAILED');
+      };
+      const r = await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`);
+      expect(r.json).toEqual({
+        ok: true,
+        connection: 'failed',
+        code: 'auth_failed',
+        error: 'Command failed: AUTHENTICATIONFAILED',
+      });
+    });
+
+    it('with wait reports connecting when the attempt ends without an error or the wait runs out', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      await tick();
+      deps.engine.start = async () => {}; // returns, never connects, records nothing
+      deps.engine.health = () => ({ connected: false, idling: false, lastSyncAt: null, lastError: null });
+      expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
+        ok: true,
+        connection: 'connecting',
+      });
+      deps.engine.start = () => new Promise(() => {}); // hangs: the wait runs out
+      deps.mailAccounts.reconnect = { waitMs: 30, pollMs: 5 };
+      expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
+        ok: true,
+        connection: 'connecting',
+      });
+    });
+  });
+
+  describe('aliases', () => {
+    it('creates, lists oldest first, updates, and deletes', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      const base = `/api/accounts/${a.id}/aliases`;
+      const one = await call('POST', base, { name: 'Alias', email: 'al@x.co', reply_to: '' });
+      expect(one.json).toMatchObject({
+        account_id: a.id,
+        name: 'Alias',
+        email: 'al@x.co',
+        reply_to: null,
+        signature: null,
+      });
+      const two = await call('POST', base, {
+        name: 'Two',
+        email: 'two@x.co',
+        reply_to: 'r@x.co',
+        signature: '<p>Sig</p>',
+      });
+      expect(two.json.signature_id).toMatch(/^[0-9a-f-]{36}$/);
+      expect((await call('GET', base)).json.map((x: any) => x.id)).toEqual([one.json.id, two.json.id]);
+      expect((await call('GET', '/api/accounts')).json[0].aliases).toHaveLength(2);
+
+      const put = await call('PUT', `${base}/${one.json.id}`, { name: 'Renamed', email: 'new@x.co' });
+      expect(put.json).toMatchObject({ name: 'Renamed', email: 'new@x.co', reply_to: null });
+      const moved = await call('PUT', `${base}/${two.json.id}`, {
+        name: 'Two',
+        email: 'two@x.co',
+        signature: '<p>Else</p>',
+      });
+      expect([moved.status, moved.json.code]).toEqual([409, 'signature_moved']);
+      const same = await call('PUT', `${base}/${two.json.id}`, {
+        name: 'Two!',
+        email: 'two@x.co',
+        signature: two.json.signature,
+      });
+      expect(same.status).toBe(200);
+
+      expect((await call('DELETE', `${base}/${one.json.id}`)).json).toEqual({ ok: true });
+      expect((await call('DELETE', `${base}/${one.json.id}`)).json).toEqual({ error: 'Alias not found' });
+    });
+
+    it('validates before checking ownership, and hides aliases of other accounts', async () => {
+      const { call, add, other } = await setup();
+      const a = await add();
+      const base = `/api/accounts/${a.id}/aliases`;
+      expect((await call('POST', base, { name: '', email: 'x' }, other)).json).toEqual({
+        error: 'Name and email required',
+      });
+      expect((await call('POST', base, { name: 'a\nb', email: 'x@y.co' }, other)).json).toEqual({
+        error: 'Fields cannot contain control characters',
+      });
+      const al = await call('POST', base, { name: 'A', email: 'a@x.co' });
+      expect((await call('PUT', `${base}/${al.json.id}`, { name: 'x', email: 'y' }, other)).json).toEqual({
+        error: 'Alias not found',
+      });
+      expect((await call('DELETE', `${base}/${al.json.id}`, undefined, other)).status).toBe(404);
+      // Under another account of the same user: not found either.
+      const b = await add({ name: 'B' });
+      expect(
+        (await call('PUT', `/api/accounts/${b.id}/aliases/${al.json.id}`, { name: 'x', email: 'y' })).status,
+      ).toBe(404);
+    });
+  });
+
+  describe('reindex', () => {
+    it('syncs every selectable folder once and reports alreadyRunning', async () => {
+      const { deps, call, add } = await setup();
+      const a = await add();
+      deps.mailAccounts.store.folders.set(a.id, ['INBOX', 'Sent']);
+      let release: () => void = () => {};
+      deps.engine.syncFolder = (_id, _f) => new Promise<void>((r) => (release = r));
+      expect((await call('POST', `/api/accounts/${a.id}/reindex`)).json).toEqual({
+        ok: true,
+        alreadyRunning: false,
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      expect((await call('POST', `/api/accounts/${a.id}/reindex`)).json).toEqual({
+        ok: true,
+        alreadyRunning: true,
+      });
+      release();
+    });
+
+    it('is 404 for a disabled account', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      await call('PUT', `/api/accounts/${a.id}`, { enabled: false });
+      expect((await call('POST', `/api/accounts/${a.id}/reindex`)).status).toBe(404);
+    });
+  });
+
+  describe('autodiscover', () => {
+    const dns = (over: Partial<DiscoveryDns> = {}): DiscoveryDns => ({
+      resolveSrv: async () => [],
+      resolveMx: async () => [],
+      resolveTxt: async () => [],
+      resolve4: async () => [],
+      resolve6: async () => [],
+      ...over,
+    });
+
+    it('answers from an injected autoconfig document, no network', async () => {
+      const { deps, call } = await setup();
+      const urls: string[] = [];
+      deps.mailAccounts.discoveryDns = dns();
+      deps.mailAccounts.fetchText = async (url) => {
+        urls.push(url);
+        return url.startsWith('https://autoconfig.example.org/')
+          ? `<clientConfig><emailProvider id="x">
+              <incomingServer type="imap"><hostname>imap.example.org</hostname><port>143</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></incomingServer>
+              <incomingServer type="imap"><hostname>imap.example.org</hostname><port>993</port><socketType>SSL</socketType><authentication>password-cleartext</authentication><username>%EMAILLOCALPART%</username></incomingServer>
+              <outgoingServer type="smtp"><hostname>smtp.example.org</hostname><port>587</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication><username>%EMAILADDRESS%</username></outgoingServer>
+            </emailProvider></clientConfig>`
+          : null;
+      };
+      const r = await call('POST', '/api/accounts/autodiscover', {
+        email: 'Jo@Example.org',
+        password: 'ignored',
+      });
+      expect(r.status).toBe(200);
+      expect(r.json).toEqual({
+        source: 'autoconfig',
+        domain: 'example.org',
+        imap: { host: 'imap.example.org', port: 993, tls: 'SSL' },
+        smtp: { host: 'smtp.example.org', port: 587, tls: 'STARTTLS' },
+        username: 'Jo',
+        smtpUsername: 'Jo@example.org',
+        oauth: null,
+        caldavUrl: null,
+      });
+      expect(urls).toEqual(
+        expect.arrayContaining([
+          'https://autoconfig.thunderbird.net/v1.1/example.org',
+          'https://autoconfig.example.org/mail/config-v1.1.xml',
+          'https://example.org/.well-known/autoconfig/mail/config-v1.1.xml',
+        ]),
+      );
+      expect(urls.every((u) => u.startsWith('https://'))).toBe(true);
+    });
+
+    it('falls back to a guess, and to Google by MX', async () => {
+      const { deps, call } = await setup();
+      deps.mailAccounts.fetchText = async () => null;
+      deps.mailAccounts.discoveryDns = dns({
+        resolve4: async (h) => (h === 'mail.example.net' ? ['203.0.113.9'] : []),
+      });
+      const guessed = await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' });
+      expect(guessed.json).toMatchObject({
+        source: 'guess',
+        imap: { host: 'mail.example.net', port: 993, tls: 'SSL' },
+        smtp: { host: 'mail.example.net', port: 587, tls: 'STARTTLS' },
+        username: 'a@example.net',
+        smtpUsername: null,
+      });
+      deps.mailAccounts.discoveryDns = dns({
+        resolveMx: async () => [{ exchange: 'aspmx.l.google.com', priority: 1 }],
+      });
+      const google = await call('POST', '/api/accounts/autodiscover', { email: 'a@corp.example' });
+      expect(google.json).toMatchObject({
+        source: 'mx',
+        oauth: 'google',
+        imap: { host: 'imap.gmail.com' },
+        caldavUrl: null,
+      });
+    });
+
+    it('drops servers the instance could not use', async () => {
+      const { deps, call } = await setup();
+      deps.mailAccounts.discoveryDns = dns();
+      deps.mailAccounts.fetchText = async (url) =>
+        url.includes('autoconfig.thunderbird.net')
+          ? `<clientConfig><emailProvider id="x">
+              <incomingServer type="imap"><hostname>127.0.0.1</hostname><port>993</port><socketType>SSL</socketType></incomingServer>
+              <incomingServer type="imap"><hostname>imap.ok.example</hostname><port>143</port><socketType>SSL</socketType></incomingServer>
+              <incomingServer type="imap"><hostname>imap.ok.example</hostname><port>993</port><socketType>SSL</socketType><authentication>OAuth2</authentication></incomingServer>
+              <incomingServer type="imap"><hostname>imap.ok.example</hostname><port>143</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication></incomingServer>
+            </emailProvider></clientConfig>`
+          : null;
+      const r = await call('POST', '/api/accounts/autodiscover', { email: 'a@ok.example' });
+      expect(r.json).toMatchObject({
+        source: 'ispdb',
+        imap: { host: 'imap.ok.example', port: 143, tls: 'STARTTLS' },
+      });
+    });
+
+    it('rejects bad addresses with 400 and never reads the network', async () => {
+      const { call } = await setup();
+      for (const email of [
+        '',
+        '   ',
+        'no-at',
+        '@x.co',
+        'a b@x.co',
+        'a@localhost',
+        '<a>@x.co',
+        `${'a'.repeat(250)}@x.co`,
+      ]) {
+        const r = await call('POST', '/api/accounts/autodiscover', { email });
+        expect([email, r.status, r.json]).toEqual([
+          email,
+          400,
+          { error: 'A valid email address is required' },
+        ]);
+      }
+      expect((await call('POST', '/api/accounts/autodiscover', { email: 5 })).json).toEqual({
+        error: 'A valid email address is required',
+      });
+    });
+
+    it('limits to 20 lookups a minute per user with Retry-After', async () => {
+      const { deps, call, other } = await setup();
+      deps.mailAccounts.discoveryDns = dns();
+      deps.mailAccounts.fetchText = async () => null;
+      for (let i = 0; i < 20; i++)
+        expect((await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' })).status).toBe(
+          200,
+        );
+      const r = await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' });
+      expect(r.status).toBe(429);
+      expect(r.json).toEqual({ error: 'Too many lookups, try again in a minute' });
+      expect(Number(r.res.headers.get('retry-after'))).toBeGreaterThan(0);
+      expect(
+        (await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' }, other)).status,
+      ).toBe(200);
+    });
+
+    it('answers 502 when the lookup itself breaks', async () => {
+      const { deps, call } = await setup();
+      deps.mailAccounts.policy.get = async () => {
+        throw new Error('db down');
+      };
+      const r = await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' });
+      expect(r.status).toBe(502);
+    });
+  });
+});
+
+describe('password storage compatibility', () => {
+  // Produced by the old backend's services/encryption.js with ENCRYPTION_KEY = TEST_ENCRYPTION_KEY.
+  const OLD = 'enc:v1:46813ecee39db728ede9e611:33d5ae1fc0280eff6ac9ef46f459fb48:55493fc37c953715f9d0a36963';
+
+  it('reads a value written by the old backend', () => {
+    expect(decrypt(OLD, TEST_ENCRYPTION_KEY)).toBe('Pässw0rd!old');
+  });
+
+  it('writes a value the old algorithm reads: same layout, AES-256-GCM, 12-byte IV, 16-byte tag', async () => {
+    const { deps, call, add } = await setup();
+    const a = await add({ auth_pass: 'Pässw0rd!old' });
+    void call;
+    const [, , iv, tag, ct] = (deps.mailAccounts.store.accounts.get(a.id)?.auth_pass ?? '').split(
+      ':',
+    ) as string[];
+    expect([iv?.length, tag?.length]).toEqual([24, 32]);
+    // The decryption written independently of @plimail/core, as the old service did it.
+    const { createDecipheriv } = await import('node:crypto');
+    const d = createDecipheriv(
+      'aes-256-gcm',
+      Buffer.from(TEST_ENCRYPTION_KEY, 'hex'),
+      Buffer.from(iv as string, 'hex'),
+    );
+    d.setAuthTag(Buffer.from(tag as string, 'hex'));
+    expect(Buffer.concat([d.update(Buffer.from(ct as string, 'hex')), d.final()]).toString('utf8')).toBe(
+      'Pässw0rd!old',
+    );
+    // And the reverse: a value made with the old layout by hand reads through core.
+    const key = Buffer.from(TEST_ENCRYPTION_KEY, 'hex');
+    const nonce = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', key, nonce);
+    const enc = Buffer.concat([c.update('x y z', 'utf8'), c.final()]);
+    const manual = `enc:v1:${nonce.toString('hex')}:${c.getAuthTag().toString('hex')}:${enc.toString('hex')}`;
+    expect(decrypt(manual, TEST_ENCRYPTION_KEY)).toBe('x y z');
+  });
+});

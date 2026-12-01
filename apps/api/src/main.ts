@@ -2,12 +2,18 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
+import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createApp } from './app.ts';
 import { apiConfigFromEnv } from './config.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { NoPasswordVerifier, PgPgpDirectory } from './pgpDirectory.ts';
+import { engineMailbox } from './send/engineMailbox.ts';
+import { PgSendStore } from './send/pgStore.ts';
+import { scheduledMailer } from './send/scheduled.ts';
+import { createSendServices, smtpConnector } from './send/sending.ts';
+import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { MemorySessionStore } from './session.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
@@ -37,6 +43,34 @@ const hub = new WsHub({
   log,
 });
 hub.relay(bus);
+const engine = new FakeMailEngine();
+const mailAccounts = createAccountsDeps({
+  store: new PgAccountStore(db),
+  encryptionKey: config.encryptionKey,
+  allowAnyPort: process.env.ALLOW_PRIVATE_IMAP_HOSTS === 'true',
+});
+const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
+const send = createSendServices({
+  store: sendStore,
+  mailbox: engineMailbox(engine),
+  smtp: smtpConnector(sendStore, config.encryptionKey, process.env, log),
+  key: config.encryptionKey,
+  push: (userId, event) => hub.send(userId, event),
+  log,
+  db,
+});
+// The scheduled sender: recovers what a previous process left, then sends what falls due.
+send.scheduler = new ScheduledSender({
+  ...send.deliver,
+  db,
+  key: config.encryptionKey,
+  mailer: scheduledMailer(send, log),
+  changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
+  // Web Push is not wired yet: the tab still gets scheduled_changed.
+  push: async () => {},
+  log,
+});
+send.scheduler.start();
 const app = createApp({
   config: api,
   log,
@@ -44,12 +78,9 @@ const app = createApp({
   users: new PgUserDirectory(db, log),
   bus,
   hub,
-  engine: new FakeMailEngine(),
-  mailAccounts: createAccountsDeps({
-    store: new PgAccountStore(db),
-    encryptionKey: config.encryptionKey,
-    allowAnyPort: process.env.ALLOW_PRIVATE_IMAP_HOSTS === 'true',
-  }),
+  engine,
+  send,
+  mailAccounts,
   signatures: new PgSignatureStore(db, sanitizeSignatureHtml),
   pgp: new PgPgpDirectory(db),
   // Until the auth domain (#15) provides the bcrypt check and the login limiter.
@@ -73,12 +104,23 @@ const server = serve({ fetch: app.fetch, port: config.port }, () =>
 );
 hub.attach(server as Server);
 
+// Graceful stop (specs/api/mail-send.md, "Undo send"): held sends go out at once, the scheduled
+// sender stops claiming and lets its sends finish, the HTTP server closes, held sends a request made
+// meanwhile are flushed once more, and the process exits at 28 s at the latest.
+let stopping = false;
 function shutdown(): void {
+  if (stopping) return;
+  stopping = true;
+  const started = Date.now();
+  setTimeout(() => process.exit(0), FORCE_EXIT_MS).unref();
   hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown);
-  server.close(() => {
-    pool.end().finally(() => process.exit(0));
-  });
-  setTimeout(() => process.exit(0), 5000).unref();
+  void (async () => {
+    await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await flushHeld(send.outbox.held, FORCE_EXIT_MS - 1_000 - (Date.now() - started));
+    await pool.end().catch(() => {});
+    process.exit(0);
+  })();
 }
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);

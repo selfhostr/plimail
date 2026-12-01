@@ -55,6 +55,11 @@ export type FixtureCase = {
   after?: (ctx: Ctx, body: unknown) => Promise<void> | void;
   /** Do not call this route, and say why (e.g. it would talk to the outside world). */
   skip?: string;
+  /**
+   * Skip only against the old backend (`CONTRACT_TARGET=legacy`, the default), and say why: the
+   * contract has the new backend's answer on purpose (a V1.1-empty route the old one implements).
+   */
+  legacySkip?: string;
 };
 
 /** The cases of one domain, by route id. */

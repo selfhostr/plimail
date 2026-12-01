@@ -50,17 +50,37 @@ export function unknownFixtureIds(
   return [...fixtures.keys()].filter((id) => !ids.has(id)).sort();
 }
 
+/** Turns `legacySkip` into `skip` when the target is the old backend. */
+export function forTarget(fixture: FixtureCase, target: 'legacy' | 'new'): FixtureCase {
+  return target === 'legacy' && fixture.legacySkip && !fixture.skip
+    ? { ...fixture, skip: fixture.legacySkip }
+    : fixture;
+}
+
+/** Routes whose every case is skipped against the target: no unauthenticated probe either. */
+export function skippedRoutes(
+  fixtures: Map<string, readonly FixtureCase[]>,
+  target: 'legacy' | 'new',
+): Set<string> {
+  const skipped = new Set<string>();
+  for (const [id, cases] of fixtures) {
+    if (cases.length > 0 && cases.every((c) => forTarget(c, target).skip)) skipped.add(id);
+  }
+  return skipped;
+}
+
 /** Every case of the run, in the order it runs: by phase, then domain, then contract order. */
 export function plan(
   domains: readonly DomainRoutes[],
   fixtures: Map<string, readonly FixtureCase[]>,
+  target: 'legacy' | 'new' = 'legacy',
 ): PlannedCase[] {
   const cases: PlannedCase[] = [];
   for (const { domain, routes } of domains) {
     for (const route of routes) {
       const given = fixtures.get(route.id);
       if (given && given.length > 0) {
-        for (const fixture of given) {
+        for (const fixture of given.map((f) => forTarget(f, target))) {
           cases.push({
             domain,
             route,

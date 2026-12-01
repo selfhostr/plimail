@@ -13,6 +13,7 @@ describe('readEnv', () => {
     });
     expect(env.seed).toBe(true);
     expect(env.authProbe).toBe(true);
+    expect(env.target).toBe('legacy');
   });
 
   it('reads overrides', () => {
@@ -27,5 +28,7 @@ describe('readEnv', () => {
     expect(env.seed).toBe(false);
     expect(env.authProbe).toBe(false);
     expect(() => readEnv({ CONTRACT_IMAP_PORT: 'abc' })).toThrow(/whole number/);
+    expect(readEnv({ CONTRACT_TARGET: 'new' }).target).toBe('new');
+    expect(() => readEnv({ CONTRACT_TARGET: 'old' })).toThrow(/legacy or new/);
   });
 });

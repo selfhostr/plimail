@@ -1,7 +1,7 @@
 import type { RouteContract } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { mergeFixtures, plan, unknownFixtureIds } from './plan.ts';
+import { mergeFixtures, plan, skippedRoutes, unknownFixtureIds } from './plan.ts';
 
 const r = (id: string, method: RouteContract['method'], path: string): RouteContract => ({
   id,
@@ -55,6 +55,16 @@ describe('plan', () => {
 
   it('reports fixtures that name no route', () => {
     expect(unknownFixtureIds(domains, mergeFixtures([{ 'mail.typo': {} }]))).toEqual(['mail.typo']);
+  });
+
+  it('skips legacySkip cases only against the old backend', () => {
+    const own = mergeFixtures([{ 'mail.move': { legacySkip: 'V1.1-empty' } }]);
+    expect(plan(domains, own, 'legacy').find((c) => c.route.id === 'mail.move')?.fixture?.skip).toBe(
+      'V1.1-empty',
+    );
+    expect(plan(domains, own, 'new').find((c) => c.route.id === 'mail.move')?.fixture?.skip).toBeUndefined();
+    expect([...skippedRoutes(own, 'legacy')]).toEqual(['mail.move']);
+    expect([...skippedRoutes(own, 'new')]).toEqual([]);
   });
 
   it('refuses the same route in two fixture files', () => {

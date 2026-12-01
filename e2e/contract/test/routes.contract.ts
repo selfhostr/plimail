@@ -8,7 +8,7 @@ import { readEnv } from '../src/env.ts';
 import { type CaseResult, probeUnauthenticated, runCase } from '../src/execute.ts';
 import { fixtureFiles } from '../src/fixtures/index.ts';
 import type { Ctx } from '../src/fixtures/types.ts';
-import { mergeFixtures, PHASES, plan, unknownFixtureIds } from '../src/plan.ts';
+import { mergeFixtures, PHASES, plan, skippedRoutes, unknownFixtureIds } from '../src/plan.ts';
 import { summaryTable } from '../src/report.ts';
 import { collectRoutes } from '../src/routes.ts';
 import { findWsValidator, validateFrames, WsCapture } from '../src/ws.ts';
@@ -17,7 +17,8 @@ const env = readEnv();
 const exports = contract as Record<string, unknown>;
 const domains = collectRoutes(exports);
 const fixtures = mergeFixtures(fixtureFiles);
-const cases = plan(domains, fixtures);
+const cases = plan(domains, fixtures, env.target);
+const skipped = skippedRoutes(fixtures, env.target);
 const wsValidator = findWsValidator(exports);
 const results: CaseResult[] = [];
 const ws = new WsCapture();
@@ -53,7 +54,9 @@ it('every fixture names a route of the contract', () => {
   expect(unknownFixtureIds(domains, fixtures)).toEqual([]);
 });
 
-const sessionRoutes = domains.flatMap((d) => d.routes.filter((r) => r.auth === 'session'));
+const sessionRoutes = domains.flatMap((d) =>
+  d.routes.filter((r) => r.auth === 'session' && !skipped.has(r.id)),
+);
 if (env.authProbe && sessionRoutes.length > 0) {
   describe('without a session', () => {
     for (const route of sessionRoutes) {

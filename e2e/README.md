@@ -3,9 +3,9 @@
 Tests that need a running backend and the mail lab. They are not part of `pnpm test` nor of CI: they
 run at the validation gates (`docs/PLAN.md`).
 
-| Path | What |
-| --- | --- |
-| `legacy/` | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab |
+| Path        | What                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab       |
 | `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`) |
 
 ## The old backend (`legacy/`)
@@ -58,17 +58,17 @@ Bodies as the schemas see them: JSON is parsed, any other body is a `Uint8Array`
 Results: `pass`, `fail`, `skip` (the fixture says why) or `todo` (no fixture). A summary table per
 domain is printed at the end, and written with every result to `CONTRACT_REPORT` when set.
 
-| Variable | Default | |
-| --- | --- | --- |
-| `BASE_URL` | `http://localhost:13000` | backend under test |
-| `CONTRACT_ADMIN_USER` / `CONTRACT_ADMIN_PASSWORD` | `contract-admin` / `contract-admin-password` | |
-| `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD` | `u5` / `test` | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests |
-| `CONTRACT_MAIL_HOST` | `host.docker.internal` | the lab as the backend reaches it |
-| `CONTRACT_IMAP_PORT` / `CONTRACT_SMTP_PORT` | `1143` / `1025` | idem |
-| `CONTRACT_SEED` | `1` | `0`: append nothing (cases that need the seeded messages fail) |
-| `CONTRACT_AUTH_PROBE` | `1` | `0`: skip the "without a session" calls |
-| `CONTRACT_SYNC_TIMEOUT_MS` | `90000` | wait for the seeded messages |
-| `CONTRACT_REPORT` | | JSON report path |
+| Variable                                          | Default                                      |                                                                |
+| ------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------- |
+| `BASE_URL`                                        | `http://localhost:13000`                     | backend under test                                             |
+| `CONTRACT_ADMIN_USER` / `CONTRACT_ADMIN_PASSWORD` | `contract-admin` / `contract-admin-password` |                                                                |
+| `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD`   | `u5` / `test`                                | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests |
+| `CONTRACT_MAIL_HOST`                              | `host.docker.internal`                       | the lab as the backend reaches it                              |
+| `CONTRACT_IMAP_PORT` / `CONTRACT_SMTP_PORT`       | `1143` / `1025`                              | idem                                                           |
+| `CONTRACT_SEED`                                   | `1`                                          | `0`: append nothing (cases that need the seeded messages fail) |
+| `CONTRACT_AUTH_PROBE`                             | `1`                                          | `0`: skip the "without a session" calls                        |
+| `CONTRACT_SYNC_TIMEOUT_MS`                        | `90000`                                      | wait for the seeded messages                                   |
+| `CONTRACT_REPORT`                                 |                                              | JSON report path                                               |
 
 ### Fixtures
 
@@ -79,7 +79,11 @@ route without a fixture is `todo`.
 ```ts
 export default defineFixtures({
   'mail.setStar': [
-    { name: 'star', params: async (ctx) => ({ id: (await seeded(ctx, 'plain')).id }), body: { starred: true } },
+    {
+      name: 'star',
+      params: async (ctx) => ({ id: (await seeded(ctx, 'plain')).id }),
+      body: { starred: true },
+    },
   ],
   'mail.createFolder': {
     body: (ctx) => ({ accountId: ctx.account.id, name: `Contract-${ctx.runId}` }),

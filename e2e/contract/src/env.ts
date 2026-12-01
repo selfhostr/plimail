@@ -4,6 +4,8 @@ import { lab } from '@plimail/lab';
 export type ContractEnv = {
   /** The backend under test, without a trailing slash. */
   baseUrl: string;
+  /** `legacy`: the old backend, where fixtures marked `legacySkip` are skipped. */
+  target: 'legacy' | 'new';
   /** Admin of the backend under test: registered as its first user, or signed in if it exists. */
   adminUser: string;
   adminPassword: string;
@@ -36,11 +38,18 @@ function int(source: Source, key: string, fallback: number): number {
   return value;
 }
 
+function target(raw: string | undefined): 'legacy' | 'new' {
+  if (raw === undefined || raw === '' || raw === 'legacy') return 'legacy';
+  if (raw === 'new') return 'new';
+  throw new Error(`CONTRACT_TARGET must be legacy or new, got "${raw}"`);
+}
+
 export function readEnv(source: Source = process.env): ContractEnv {
   // u5: the lab mailbox nothing else uses (lab:seed fills u1, the lab's own tests use u2 to u4).
   const mailUser = source.CONTRACT_MAIL_USER || 'u5';
   return {
     baseUrl: (source.CONTRACT_BASE_URL || 'http://localhost:13000').replace(/\/+$/, ''),
+    target: target(source.CONTRACT_TARGET),
     adminUser: source.CONTRACT_ADMIN_USER || 'contract-admin',
     adminPassword: source.CONTRACT_ADMIN_PASSWORD || 'contract-admin-password',
     mail: {

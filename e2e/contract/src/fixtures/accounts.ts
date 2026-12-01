@@ -1,4 +1,50 @@
-import { defineFixtures } from './types.ts';
+import { stored } from './helpers.ts';
+import { type Ctx, defineFixtures } from './types.ts';
 
-/** Fixtures of the accounts routes, by route id. See e2e/README.md. */
-export default defineFixtures({});
+const account2 = (ctx: Ctx) => ({ id: stored<string>(ctx, 'account2') });
+const alias = (ctx: Ctx) => ({ id: ctx.account.id, aliasId: stored<string>(ctx, 'alias') });
+
+/**
+ * Fixtures of the accounts routes, by route id. See e2e/README.md. A second account on the same
+ * lab mailbox takes the changes; the bootstrap account only gets an alias.
+ */
+export default defineFixtures({
+  'accounts.create': {
+    body: (ctx) => ({
+      name: 'Lab second',
+      email_address: `second.${ctx.runId}@lab.test`,
+      imap_host: ctx.env.mail.host,
+      imap_port: ctx.env.mail.imapPort,
+      smtp_host: ctx.env.mail.host,
+      smtp_port: ctx.env.mail.smtpPort,
+      smtp_tls: 'none',
+      auth_user: ctx.env.mail.user,
+      auth_pass: ctx.env.mail.password,
+    }),
+    after: (ctx, body) => {
+      ctx.store.set('account2', (body as { id: string }).id);
+    },
+  },
+  'accounts.reorder': { body: (ctx) => ({ ids: [ctx.account.id, stored<string>(ctx, 'account2')] }) },
+  'accounts.autodiscover': { skip: 'looks the domain up on the internet (DNS, ISPDB)' },
+  'accounts.update': { params: account2, body: { name: 'Lab second, renamed', color: '#10b981' } },
+  'accounts.reconnect': [
+    { name: 'background', params: account2 },
+    { name: 'wait', params: account2, query: { wait: '1' } },
+  ],
+  'accounts.listAliases': { params: (ctx) => ({ id: ctx.account.id }) },
+  'accounts.createAlias': {
+    params: (ctx) => ({ id: ctx.account.id }),
+    body: (ctx) => ({ name: 'Contract alias', email: `alias.${ctx.runId}@lab.test` }),
+    after: (ctx, body) => {
+      ctx.store.set('alias', (body as { id: string }).id);
+    },
+  },
+  'accounts.updateAlias': {
+    params: alias,
+    body: (ctx) => ({ name: 'Contract alias, renamed', email: `alias.${ctx.runId}@lab.test` }),
+  },
+  'accounts.deleteAlias': { params: alias },
+  'accounts.reindex': { params: account2 },
+  'accounts.delete': { params: account2 },
+});

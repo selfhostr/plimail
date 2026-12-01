@@ -1,0 +1,138 @@
+# API index and common conventions
+
+The HTTP API the new backend must serve so the existing frontend works unchanged. This file is the entry
+point: it lists the domain specs, states the rules every route shares, and maps each route file of the old
+backend to the spec that covers it. Each domain spec has a matching zod contract in
+`packages/contract/src/api/`; the WebSocket is in [ws.md](ws.md) (`packages/contract/src/ws.ts`) and the
+cross-cutting rules in [invariants.md](invariants.md).
+
+`packages/contract/src/contract.test.ts` keeps the contract honest: no two routes share an id or a
+method and path, every `spec` field points at an existing file and heading, and no two modules export the
+same name.
+
+## Domains
+
+Every route has a `## <route id>` heading in its spec and one entry in the contract.
+
+| Spec                                       | Contract              | Scope                                                                               | Level      |
+| ------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------- | ---------- |
+| [api/auth.md](api/auth.md)                 | `api/auth.ts`         | `/api/auth`, `/api/totp`, `/api/passkeys`, OIDC read routes, session, request chain | V1         |
+| [api/accounts.md](api/accounts.md)         | `api/accounts.ts`     | `/api/accounts`: mail account CRUD, aliases, reconnect, order                       | V1         |
+| [api/mail-read.md](api/mail-read.md)       | `api/mail-read.ts`    | folders, counts, message lists, threads, bodies, attachments, search                | V1         |
+| [api/mail-actions.md](api/mail-actions.md) | `api/mail-actions.ts` | flags, move, delete, spam, snooze, folders, sync                                    | V1         |
+| [api/mail-send.md](api/mail-send.md)       | `api/mail-send.ts`    | send, drafts, scheduled sends, read receipts, signature images                      | V1         |
+| [api/signatures.md](api/signatures.md)     | `api/signatures.ts`   | the signature library                                                               | V1         |
+| [api/calendar.md](api/calendar.md)         | `api/calendar.ts`     | `/api/calendar`                                                                     | V1         |
+| [api/contacts.md](api/contacts.md)         | `api/contacts.ts`     | `/api/contacts` and the CardDAV server                                              | V1         |
+| [api/admin.md](api/admin.md)               | `api/admin.ts`        | `/api/admin`: users, invites, sign-in settings, backup, system email                | V1         |
+| [api/system.md](api/system.md)             | `api/system.ts`       | `/api/health`, `/api/version`, `/api/update`                                        | V1         |
+| [api/v1-1-empty.md](api/v1-1-empty.md)     | `api/v1-1-empty.ts`   | routes of V1.1 and removed features the frontend still calls                        | V1.1-empty |
+| [ws.md](ws.md)                             | `ws.ts`               | the `/ws` socket and its events                                                     | V1         |
+| [invariants.md](invariants.md)             | none                  | rules the engine and API must hold                                                  | V1         |
+
+Shared schemas (`ErrorBody`, `CodedErrorBody`, `OkBody`, `BinaryBody`) live in `packages/contract/src/common.ts`.
+
+## Conventions
+
+- **Format.** JSON in, JSON out, UTF-8. A handful of routes answer binary (attachments, ZIP, `.eml`,
+  images, backup) or no body (`204`, `302`); each says so.
+- **Errors.** Every `4xx` and `5xx` is `{ "error": string }`. Some routes add a machine-readable `code`
+  (`{ "error", "code" }`) that the frontend branches on; those codes are listed per route. The text is
+  shown to the user as is on several screens, so keep it. The frontend turns any non-OK answer into an
+  `Error` carrying `status` and `code`.
+- **Auth.** A route is `session` (cookie, `401 { "error": "Not authenticated" }` without one) or `none`.
+  Admin routes also check `is_admin` in the database (`403 { "error": "Admin access required" }`). A
+  session in screen-lock state gets `423 { "error": "Locked", "locked": true }` everywhere except a few
+  paths. Details and the request chain are in [api/auth.md](api/auth.md#request-chain). API tokens
+  (`Authorization: Bearer`) are V1.1.
+- **CSRF.** Every `POST`, `PUT`, `PATCH` and `DELETE` needs an `X-Requested-With` header (any value; the
+  frontend sends `Plimail`), otherwise `403 { "error": "Missing required X-Requested-With header" }`.
+  `GET`, `HEAD` and `OPTIONS` pass. Browser navigations (OAuth and OIDC redirects, downloads opened with a
+  link) are `GET`s.
+- **Identifiers.** Entity ids are uuids; a malformed one is a `400` before any lookup (or a `404`, as
+  each route says).
+- **`uid` is a string.** IMAP uids and other `BIGINT` columns arrive as decimal strings (`"4211"`, not
+  `4211`). Counts computed in SQL (`::int`) are numbers. Timestamps are ISO 8601 UTC strings with
+  milliseconds, or `null`. `JSONB` columns arrive parsed.
+- **`null` versus absent.** The contract reproduces the old backend exactly: a nullable column is sent as
+  `null`, never dropped; an optional field is omitted when the old code omitted it. Contract objects are not
+  strict (`z.object`): they validate what the frontend reads, and extra fields are tolerated. Do not
+  "tidy" a `null` into an absent field or an empty string; the screens test for it.
+- **Limits.** JSON bodies are capped at 1 MB on auth routes; the larger limits for send and import are
+  per route (`413 { "error": ... }`).
+
+### V1.1 convention: reads are empty, writes are refused
+
+The frontend ships unchanged and keeps calling features that are not in V1. Those routes exist and never
+answer `500` or a framework `404`. The full rules and the per-route answers are in
+[api/v1-1-empty.md](api/v1-1-empty.md); in short:
+
+- **Reads answer empty**, in the old shape with nothing in it (`[]`, `{ "providers": [] }`, ...), because
+  screens map over the fields without a guard.
+- **Writes answer `404 { "error": "Not available in this version", "code": "not_available" }`.**
+- **Exceptions**, each marked in its route: `409` for `pgp.addKey`, `403` for `apiTokens.create`, `302`
+  redirects for the browser navigations (`/oauth/*`, `/auth/oidc/*`), `200` empty for the two real PGP
+  routes, and `401` for `apiTokens.self`.
+- Nothing is stored: no table, no event, no job.
+
+Removed features (`ai`, `secure-messages`, `diagnostics`) follow the same convention.
+
+## Coverage of the old backend
+
+Route files mounted in the old `backend/src/index.js` (l. 177-212) and the spec that covers each. "Routes"
+counts the `router.<method>` handlers of the file; all of them have a spec section and a contract entry,
+checked against the contract when this table was written.
+
+| Mount                                        | Old file                                       | Routes             | Covered by                                                                                                                                                |
+| -------------------------------------------- | ---------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/auth`                                  | `auth.js`                                      | 29                 | [auth.md](api/auth.md)                                                                                                                                    |
+| `/api/auth/oidc`, `/auth/oidc`               | `oidc.js`                                      | 6                  | [auth.md](api/auth.md) (`oidc.*` read routes), [v1-1-empty.md](api/v1-1-empty.md) (`oidc.start`, `oidc.callback`)                                         |
+| `/oauth`                                     | `oauth.js`                                     | 7                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/integrations`                          | `integrations.js`                              | 5                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/accounts`                              | `accounts.js`                                  | 13                 | [accounts.md](api/accounts.md) (12), [mail-read.md](api/mail-read.md) (1)                                                                                 |
+| `/api/mail`                                  | `mail.js`                                      | 39                 | [mail-read.md](api/mail-read.md) (15), [mail-actions.md](api/mail-actions.md) (24)                                                                        |
+| `/api/mail-transfer`                         | `mailTransfer.js`                              | 3                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/mail`                                  | `send.js`                                      | 5                  | [mail-send.md](api/mail-send.md)                                                                                                                          |
+| `/api/mail`                                  | `readReceipts.js`                              | 2                  | [mail-send.md](api/mail-send.md)                                                                                                                          |
+| `/api/mail`                                  | `draft.js`                                     | 4                  | [mail-send.md](api/mail-send.md)                                                                                                                          |
+| `/api/mail`                                  | `scheduled.js`                                 | 17                 | [mail-send.md](api/mail-send.md)                                                                                                                          |
+| `/api/search`                                | `search.js`                                    | 2                  | [mail-read.md](api/mail-read.md)                                                                                                                          |
+| `/api/admin/backup`                          | `backup.js`                                    | 5                  | [admin.md](api/admin.md) (4), [v1-1-empty.md](api/v1-1-empty.md) (`backup.download`)                                                                      |
+| `/api/admin`                                 | `admin.js`                                     | 21                 | [admin.md](api/admin.md)                                                                                                                                  |
+| `/api/totp`                                  | `totp.js`                                      | 4                  | [auth.md](api/auth.md)                                                                                                                                    |
+| `/api/passkeys`                              | `passkeys.js`                                  | 8                  | [auth.md](api/auth.md)                                                                                                                                    |
+| `/api/api-tokens`                            | `apiTokens.js`                                 | 4                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/rules`                                 | `rules.js`                                     | 7                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/block-list`                            | `blockList.js`                                 | 3                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/contacts`                              | `contacts.js`                                  | 7                  | [contacts.md](api/contacts.md)                                                                                                                            |
+| `/api/contact-groups`                        | `contactGroups.js`                             | 8                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/calendar`                              | `calendar.js`                                  | 17                 | [calendar.md](api/calendar.md)                                                                                                                            |
+| `/api`                                       | `ai.js`, `aiMessages.js`, `aiWritingStyle.js`  | 17                 | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                              |
+| `/api`                                       | `categories.js`                                | 7                  | [v1-1-empty.md](api/v1-1-empty.md), [mail-read.md](api/mail-read.md) (`mail.categoryCounts`), [mail-actions.md](api/mail-actions.md) (`mail.setCategory`) |
+| `/api/sender-favicons`                       | `senderFavicons.js`                            | 1                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/signature-images`                      | `signatureImages.js`                           | 2                  | [mail-send.md](api/mail-send.md)                                                                                                                          |
+| `/api/signatures`                            | `signatures.js`                                | 5                  | [signatures.md](api/signatures.md)                                                                                                                        |
+| `/api/secure-messages`, `/api/s`             | `secureMessages.js`, `secureMessagesPublic.js` | 9                  | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                              |
+| `/api/pgp`                                   | `pgp.js`                                       | 12                 | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/sieve`                                 | `sieve.js`                                     | 7                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                        |
+| `/api/diagnostics`                           | `diagnostics.js`                               | 1                  | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                              |
+| `/carddav`, `/.well-known/carddav`           | `carddav.js`                                   | 3 + WebDAV methods | [contacts.md](api/contacts.md) (spec only, see gaps)                                                                                                      |
+| `/api/health`, `/api/version`, `/api/update` | `index.js` (inline)                            | 3                  | [system.md](api/system.md)                                                                                                                                |
+| `/ws`                                        | `services/websocket.js`                        | 22 events          | [ws.md](ws.md)                                                                                                                                            |
+
+### Gaps found and how they were closed
+
+- `/api/health`, `/api/version`, `/api/update`: called by the frontend, defined inline in `index.js`, and
+  in no spec (the V1.1 file said "other specs"). Closed: [api/system.md](api/system.md) and `api/system.ts`.
+- `GET /auth/oidc/:slug/start` and `/callback`: described in prose in `auth.md` only. Closed: `oidc.start`
+  and `oidc.callback` in `v1-1-empty.md` and its contract.
+- `GET /api/api-tokens/self`: not called by the frontend, and in no spec. Closed: `apiTokens.self` in
+  `v1-1-empty.md` and its contract (always `401` in V1).
+- CardDAV (`/carddav/...`): specified in `contacts.md` (`carddav.*` sections) but **not in the contract**.
+  `RouteContract.method` is limited to the five REST verbs and the server speaks `PROPFIND`, `REPORT` and
+  `OPTIONS` with XML bodies, so it does not fit the route type. Open: decide whether to widen `HttpMethod`
+  or to cover CardDAV with its own module.
+- Every path the frontend calls through `utils/api.js` (245 `request()` calls) and its raw `fetch()` calls
+  matches a contract route (checked by comparing method and path, ignoring parameter names).
+- Every event the old backend broadcasts, and every `case` in `useWebSocket.js`, has a section in
+  [ws.md](ws.md) and a schema in `ws.ts`.

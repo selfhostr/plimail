@@ -1,0 +1,13 @@
+import { z } from 'zod';
+
+/** The error body every route returns on a 4xx or 5xx. */
+export const ErrorBody = z.object({ error: z.string() });
+
+/** An error the frontend tells apart by its `code` (`err.code` in `utils/api.js`). */
+export const CodedErrorBody = ErrorBody.extend({ code: z.string() });
+
+/** `{ ok: true }`, the answer of most writes. */
+export const OkBody = z.object({ ok: z.literal(true) });
+
+/** A binary response (attachment, ZIP, .eml, image). */
+export const BinaryBody = z.instanceof(Uint8Array);

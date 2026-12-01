@@ -10,7 +10,8 @@ justifies it), and how to test it. "Unit" means a `*.test.ts` next to the code; 
 
 Sources are the old repository (github.com/laupernoe/plimail): `CLAUDE.md` (sharp edges),
 `backend/src/services/imapManager.js`, `messageParser.js`, `emailSanitizer.js`, `folderStatus.js` and
-their tests, plus this repository's `AGENTS.md`. Issue numbers (`#454`) are issues of the old
+their tests, plus this repository's `AGENTS.md`. The engine's own behaviour spec, `packages/imap/SPEC.md`, describes how;
+this file states what must hold, and the engine spec should cite these ids. Issue numbers (`#454`) are issues of the old
 repository.
 
 ## Summary

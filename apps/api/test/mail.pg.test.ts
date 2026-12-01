@@ -3,21 +3,23 @@
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
 import type { WsServerEvent } from '@plimail/contract';
-import { createDb, createLogger } from '@plimail/core';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
+import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
 
-const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const url = testDatabaseUrl();
+// Top-level await: the database is needed while the suites are being declared. Skipped without a server.
+const testDb: TestDb = url ? await createTestDb() : ({} as TestDb);
 const XRW = { 'X-Requested-With': 'Plimail' };
 const enc = (s: string) => new TextEncoder().encode(s);
 
 type Row = Record<string, unknown>;
 
 describe.skipIf(!url)('mail routes (postgres)', () => {
-  const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, createLogger({ logLevel: 'silent' }));
+  const { db, pool, close } = testDb;
   let deps: TestDeps;
   let runtime: MailRuntime;
   let net: FakeNet;
@@ -135,7 +137,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
   });
 
   afterAll(async () => {
-    await db.destroy();
+    await close();
   });
 
   // ── Reads ──
@@ -170,10 +172,11 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
       expect(list.find((f) => f.path === 'Trash')).toMatchObject({ total_count: null, counts_stale: true });
       const other = await account('Other');
-      await q(
-        'UPDATE email_accounts SET user_id = (SELECT id FROM users WHERE id <> $1 LIMIT 1) WHERE id = $2',
-        [userId, other],
+      const [stranger] = await q(
+        `INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`,
+        [`mail-other-${Date.now()}`],
       );
+      await q('UPDATE email_accounts SET user_id = $1 WHERE id = $2', [stranger?.id, other]);
       expect((await get(`/api/accounts/${other}/folders`)).status).toBe(404);
     });
 

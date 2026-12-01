@@ -1,0 +1,47 @@
+name: Lab
+on:
+  push:
+    branches: [main]
+    paths: ['packages/**', 'apps/**', 'lab/**', 'scripts/lab-testdb.sh', '.github/workflows/lab.yml']
+  pull_request:
+    paths: ['packages/**', 'apps/**', 'lab/**', 'scripts/lab-testdb.sh', '.github/workflows/lab.yml']
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PLIMAIL_TEST_DATABASE_URL: postgres://plimail:plimail@localhost:5433/plimail_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lab:up
+      - run: pnpm lab:testdb
+      # The 10 000-message Bulk folder is seeded once per mailbox that needs it (u1: lab tests, u3: imap sync/actions).
+      # u4 and u5 belong to the contract harness; u2 is seeded by its own tests.
+      - run: |
+          pnpm lab:seed & a=$!
+          pnpm --filter @plimail/lab seed u3 & b=$!
+          wait $a
+          wait $b
+      - run: pnpm turbo run test --concurrency=1 # unit tests plus every *.pg.test.ts
+      - run: pnpm test:lab
+      - run: pnpm --filter @plimail/imap test:lab
+      - run: pnpm --filter @plimail/smtp test:lab
+      - run: pnpm --filter @plimail/api test:db
+      - if: failure()
+        run: |
+          mkdir -p lab-logs
+          docker compose -f lab/compose.yml logs --no-color > lab-logs/compose.log 2>&1 || true
+          docker compose -f lab/compose.yml ps -a > lab-logs/ps.txt 2>&1 || true
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-logs
+          path: lab-logs
+          if-no-files-found: ignore

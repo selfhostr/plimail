@@ -1018,6 +1018,9 @@ function registerActions(api: Api, ctx: MailContext) {
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
+      // A disabled account of the user is found, so 200 like the old backend's ownership check, but it
+      // is not synced (the old backend's check did not filter on `enabled`; nothing reads the account).
+      if (ids.length === 0) return c.json({ ok: true as const });
       // One `sync_complete` after a successful on-demand sync (none after a failed one, as the old
       // backend): the list reloads on it. The engine sends it itself (MailEngine.syncFolder); ours only
       // stands in when the engine's did not reach the user.

@@ -433,6 +433,10 @@ export class FakeMailEngine implements MailEngine {
     }
   }
 
+  async reloadSyncSelection(accountId: string): Promise<void> {
+    this.record('reloadSyncSelection', [accountId]);
+  }
+
   async deleteFolder(accountId: string, path: string): Promise<void> {
     this.record('deleteFolder', [accountId, path]);
     this.folder(accountId, path, false);

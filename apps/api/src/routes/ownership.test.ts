@@ -372,6 +372,10 @@ const CASES: Record<string, Case> = {
   'accounts.delete': { error: ACCOUNT, req: (v) => del(`/api/accounts/${v.accountId}`) },
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },
+  'accounts.setSyncedFolders': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/accounts/${v.accountId}/synced-folders`, { paths: ['INBOX'] }),
+  },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
     error: ACCOUNT,

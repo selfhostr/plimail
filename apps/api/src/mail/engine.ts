@@ -43,6 +43,8 @@ export type EngineExtras = {
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
+  /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
+  reloadSyncSelection?(accountId: string): Promise<void>;
 };
 
 export type FlagName = 'seen' | 'flagged';

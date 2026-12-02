@@ -2,6 +2,7 @@
 // resolve, reactions. Lists are in lists.ts, search in search.ts.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { excludedPaths, isInbox } from '../accounts/syncedFolders.ts';
 import { LIST_EXTRA, ROW_COLUMNS } from './lists.ts';
 import { enabledAccounts, IN_TRASH, IS_DRAFT, LIVE_SNOOZE, LOOSE_UUID, unifiedIds } from './store.ts';
 
@@ -32,6 +33,7 @@ export async function listFolders(db: Database, userId: string, accountId: strin
     .orderBy('path')
     .execute();
   const selectable = rows.filter((r) => !r.no_select).length;
+  const excluded = await excludedPaths(db, account.id);
   return rows.map((r) => {
     const known =
       r.server_counts_at !== null && r.server_total_count !== null && r.server_unread_count !== null;
@@ -52,6 +54,7 @@ export async function listFolders(db: Database, userId: string, accountId: strin
       counts_stale: !known || r.status_error !== null || age > staleAllowanceMs(r.path, selectable),
       server_counts_at: r.server_counts_at,
       status_attempt_revision: r.status_attempt_revision,
+      synced: isInbox(r.path) || !excluded.has(r.path),
     };
   });
 }

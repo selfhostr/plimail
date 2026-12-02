@@ -48,5 +48,25 @@ export default defineFixtures({
   },
   'accounts.deleteAlias': { params: alias },
   'accounts.reindex': { params: account2 },
+  'accounts.setSyncedFolders': [
+    {
+      name: 'every folder',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: async (ctx) => {
+        const folders = (await ctx.http.get(`/api/accounts/${ctx.account.id}/folders`)).body as Array<{
+          path: string;
+        }>;
+        return { paths: folders.map((f) => f.path) };
+      },
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'unknown folder',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: { paths: ['INBOX', 'No such folder, contract'] },
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'accounts.delete': { params: account2 },
 });

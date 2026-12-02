@@ -1,4 +1,5 @@
-// Accounts (specs/api/accounts.md): CRUD, autodiscovery, sidebar order, aliases, reconnect and reindex.
+// Accounts (specs/api/accounts.md): CRUD, autodiscovery, sidebar order, aliases, reconnect, reindex and the
+// choice of synced folders.
 // The password is encrypted here (`enc:v1:` of @plimail/core) and never leaves the API; the mail connection
 // itself belongs to the MailEngine, which this module starts, stops and asks about.
 import { accountsRoutes } from '@plimail/contract';
@@ -10,6 +11,7 @@ import { classifyAccountError } from '../accounts/errorCodes.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
 import type { AccountPatch, AccountRow, AliasRow, NewAccount } from '../accounts/store.ts';
 import { createKeyedSerializer, ReconnectQueue } from '../accounts/support.ts';
+import { setSyncedFolders } from '../accounts/syncedFolders.ts';
 import {
   hasHeaderInjectionChars,
   normalizeAccountIcon,
@@ -18,6 +20,7 @@ import {
   ValidationError,
 } from '../accounts/validation.ts';
 import type { AppEnv } from '../env.ts';
+import type { EngineExtras } from '../mail/engine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
@@ -34,6 +37,7 @@ const [
   updateAlias,
   deleteAlias,
   reindex,
+  setSynced,
 ] = accountsRoutes;
 
 const AUTODISCOVER_PER_MINUTE = 20;
@@ -678,6 +682,32 @@ export const registerAccountRoutes: RouteModule = (api) => {
       }
     },
     { onInvalid: badId },
+  );
+
+  api.route(
+    setSynced,
+    async (c, { params, body }) => {
+      const result = await setSyncedFolders(deps.db, ownerId(c), params.id, body.paths);
+      if (!result.ok) {
+        return 'notFound' in result
+          ? notFound(c)
+          : c.json({ error: `Unknown folder: ${result.unknown}` }, 400);
+      }
+      // Saved: the engine takes it now. If it cannot, the choice still holds from the account's next start.
+      const reload = (engine as typeof engine & EngineExtras).reloadSyncSelection;
+      if (typeof reload === 'function') {
+        await reload.call(engine, params.id).catch((err: unknown) => {
+          log.warn({ err, accountId: params.id }, 'engine did not take the new folder sync selection');
+        });
+      }
+      return c.json({ ok: true as const }, 200);
+    },
+    {
+      onInvalid: (c, part, error) =>
+        part === 'params'
+          ? badId(c, part, error)
+          : c.json({ error: 'paths must be a list of 1 to 2000 folder paths' }, 400),
+    },
   );
 
   function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {

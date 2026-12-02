@@ -203,6 +203,8 @@ type FetchState = {
   progressTotal: number;
   /** `backfill_progress` was sent at the start: `backfill_complete` closes it. */
   reportsProgress: boolean;
+  /** The sync threw: the rows it wrote are settled, but it filled nothing. */
+  failed: boolean;
   inserted: Array<{ id: string; row: MessageRow }>;
   /** INBOX only: invitations held back until the inbox rules ran, so their refs name where the mail ended up. */
   invites: NewMessagesEvent['messages'];
@@ -585,6 +587,7 @@ async function runFolderSync(
           progressBase: plan.resetCache ? 0 : made.cached.messages.size - plan.deleteUids.length,
           progressTotal: server.exists,
           reportsProgress: false,
+          failed: false,
           inserted: [],
           invites: [],
           omitted: 0,
@@ -636,6 +639,9 @@ async function runFolderSync(
       const p = planned as Planned | null;
       const st = state as FetchState | null;
       if (p && st && st.inserted.length > 0) {
+        // It did not fill the folder: no backfill_complete, which would read as the end of the backfill.
+        st.reportsProgress = false;
+        st.failed = true;
         try {
           await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, {
             ...options,
@@ -795,7 +801,7 @@ async function announce(
   // A first sync is the folder's backfill: its backfill_complete comes after its new_messages, as the old
   // engine's connect sent them, and stands for the sync_complete, as in the old walk of the folders; a
   // sync_complete as well would reload the lists and the counts once more.
-  const filled = p.plan.mode === 'initial' && inserted > 0;
+  const filled = p.plan.mode === 'initial' && inserted > 0 && !st.failed;
   if (st.reportsProgress && !filled) emit(ws.backfillComplete(accountId));
 
   const byId = new Map(st.inserted.map((m) => [m.id, m]));

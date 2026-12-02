@@ -662,3 +662,22 @@ describe('shipped allowlist, G2 run 5 (issue #49): ManageSieve without STARTTLS 
     expect(unexplained([diff('sieve.saveRules', 'status', 'status', 200, 502)])).toBe(1);
   });
 });
+
+describe('shipped allowlist, malformed JSON body', () => {
+  it('explains the 400 `Invalid JSON body` where the old backend answered 500', () => {
+    const post = (status: number, error: string): Entry => ({
+      method: 'POST',
+      url: '/api/mail/messages/bulk-move',
+      status,
+      responseBody: { error },
+      responseType: 'application/json',
+    });
+    const result = diffRecordings([post(500, 'Internal server error')], [post(400, 'Invalid JSON body')], {
+      rules: explained,
+      matcher,
+    });
+    expect(result.differences.map((d) => d.kind)).toEqual(['status']);
+    expect(result.unexplained).toBe(0);
+    expect(result.differences[0]?.explainedBy).toContain('Invalid JSON body');
+  });
+});

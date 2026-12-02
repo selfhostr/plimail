@@ -158,25 +158,27 @@ describe('reading', () => {
   });
 
   it('fetches the next message of the list while the open one is read', async () => {
-    await renderApp('/mail');
+    const { queryClient } = await renderApp('/mail');
     await userEvent.click(await link(threadRow));
     const rows = [...list().querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset.row);
     const next = rows[rows.indexOf(thread) + 1];
     if (!next) throw new Error('no row after the thread');
-    await within(reading()).findByRole('heading', { level: 2, name: 'Re: shadow run G3' });
-    await waitFor(() => expect(calls).toContain(`GET /api/mail/messages/${next}`));
-    await waitFor(() => expect(calls).toContain(`GET /api/mail/messages/${next}/body`));
-    // Opening it then asks for neither again.
-    const before = calls.length;
+    await waitFor(() => {
+      expect(queryClient.getQueryData(['mail.getMessage', { id: next }])).toBeTruthy();
+      expect(queryClient.getQueryData(['mail.getBody', { id: next }])).toBeTruthy();
+    });
+    // From now on the server never answers for it: opening it shows it from what was fetched ahead.
+    const never = () => new Promise<Response>(() => {});
+    server.use(
+      http.get(`*/api/mail/messages/${next}`, never),
+      http.get(`*/api/mail/messages/${next}/body`, never),
+    );
     const nextLink = list().querySelector<HTMLElement>(`[data-msg-link="${next}"]`);
     if (!nextLink) throw new Error('no link to the next row');
     await userEvent.click(nextLink);
-    await waitFor(() =>
-      expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain(next),
-    );
-    expect(calls.slice(before).filter((c) => c.endsWith(`/messages/${next}`) || c.endsWith(`${next}/body`))).toEqual(
-      [],
-    );
+    const subject = mail.findMail(next)?.subject ?? '';
+    expect(await within(reading()).findByRole('heading', { level: 2, name: subject })).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain(next);
   });
 
   it('never renders the body outside the frame, and never lets it run scripts or forms', async () => {

@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
+import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -65,9 +66,9 @@ const mailFolder = createRoute({
 const calendar = createRoute({
   getParentRoute: () => root,
   path: '/calendar',
-  // `week` is any day of the week to show, as YYYY-MM-DD; anything else means this week.
-  validateSearch: (search: Record<string, unknown>): { week?: string } =>
-    typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
+  // `week` is any day of the period to show, as YYYY-MM-DD (today when absent); `view` is `day` or `month`
+  // (the week when absent); `new` asks for the new event form.
+  validateSearch: parseAgendaSearch,
   component: () => <CalendarScreen />,
 });
 

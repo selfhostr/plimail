@@ -65,10 +65,15 @@ export function daySegments(occurrences: Occurrence[], day: Date, zone: string):
   return out;
 }
 
-/** The range to ask the API for: the week from Monday 00:00 to the next Monday 00:00 in `zone`. */
-export function weekRange(monday: Date, zone: string): { from: string; to: string } {
+/** The range to ask the API for: `days` whole days from `first` at 00:00, in `zone`. */
+export function rangeOf(first: Date, days: number, zone: string): { from: string; to: string } {
   return {
-    from: instantAt(monday, 0, zone).toISOString(),
-    to: instantAt(addDays(monday, 7), 0, zone).toISOString(),
+    from: instantAt(first, 0, zone).toISOString(),
+    to: instantAt(addDays(first, days), 0, zone).toISOString(),
   };
+}
+
+/** The week from Monday 00:00 to the next Monday 00:00. */
+export function weekRange(monday: Date, zone: string): { from: string; to: string } {
+  return rangeOf(monday, 7, zone);
 }

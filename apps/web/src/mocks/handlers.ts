@@ -52,7 +52,35 @@ function tasksHandlers() {
   ];
 }
 
+/** Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. */
+function calendarWriteHandlers() {
+  const path = (id: RouteId) => `*${contractRoute(id).path}`;
+  return [
+    http.post(path('calendar.createEvent'), () => HttpResponse.json({ ok: true, eventId: fx.id(6900) })),
+    http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
+    http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
+    http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),
+    http.get(path('search.contacts'), ({ request }) => {
+      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
+      const contacts = [
+        { name: 'Sophie Martin', email: 'sophie@example.org' },
+        { name: 'Marc Dubois', email: 'marc@example.org' },
+      ].filter((c) => c.name.toLowerCase().includes(q) || c.email.includes(q));
+      return HttpResponse.json({ contacts });
+    }),
+    http.get(path('calendar.searchEvents'), ({ request }) => {
+      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
+      const events = fx
+        .mockupWeekEvents()
+        .filter((e) => e.summary.toLowerCase().includes(q))
+        .map((e) => ({ ...e, upcoming: true }));
+      return HttpResponse.json({ events, truncated: false });
+    }),
+  ];
+}
+
 export const handlers = [
+  ...calendarWriteHandlers(),
   ...tasksHandlers(),
   live.addEventListener('connection', () => {}),
   mock('auth.me', () => ({ user: fx.me })),

@@ -159,8 +159,9 @@ const more: Record<string, readonly Rejection[]> = {
 
 export const REJECTIONS: Record<string, readonly Rejection[]> = (() => {
   const merged: Record<string, Rejection[]> = {};
-  for (const table of [plain, more])
-    for (const [id, list] of Object.entries(table)) (merged[id] ??= []).push(...list);
+  for (const table of [plain, more]) {
+    for (const [id, list] of Object.entries(table)) merged[id] = [...(merged[id] ?? []), ...list];
+  }
   return merged;
 })();
 

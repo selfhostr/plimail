@@ -15,6 +15,7 @@ import type { MailEngine, MessageRef } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 import { sql } from 'kysely';
+import { FOLDER_UID_VALIDITY } from '../mail/store.ts';
 
 /** One `text/calendar` (or `.ics`) part of a stored message, as BODYSTRUCTURE shows it. */
 export type CalendarPartInfo = {
@@ -116,8 +117,26 @@ type Candidate = {
   folder: string;
   uid: string;
   message_id: string | null;
+  /** UIDVALIDITY of the row's folder as last synced (BIGINT as a string), null when unknown. */
+  uid_validity: string | number | null;
   attachments: unknown;
+  /** Characters of the stored bodies (null when absent). */
+  text_len: string | number | null;
+  html_len: string | number | null;
 };
+
+/**
+ * What the database knows of a message's size: its stored attachment sizes plus its stored body text. There is
+ * no `messages.size` column; this is a lower bound of the raw size, enough to skip the obvious big ones.
+ */
+export function knownSize(row: Pick<Candidate, 'attachments' | 'text_len' | 'html_len'>): number {
+  const list = Array.isArray(row.attachments) ? row.attachments : [];
+  const files = list.reduce<number>((n, a) => {
+    const size = (a as { size?: unknown } | null)?.size;
+    return n + (typeof size === 'number' && size > 0 ? size : 0);
+  }, 0);
+  return files + Number(row.text_len ?? 0) + Number(row.html_len ?? 0);
+}
 
 const CALENDAR_TYPES = new Set(['text/calendar', 'application/ics']);
 
@@ -153,11 +172,17 @@ export async function catchUpInvites(
   try {
     const days = opts.days ?? 30;
     const maxProbes = opts.maxProbes ?? 100;
+    const maxRawBytes = opts.maxRawBytes ?? 2 * 1024 * 1024;
     const rows = (await deps.db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
       .leftJoin('mail_invites as i', 'i.message_id', 'm.id')
       .select(['m.id', 'm.account_id', 'm.folder', 'm.uid', 'm.message_id', 'm.attachments'])
+      .select([
+        sql<number | null>`length(m.body_text)`.as('text_len'),
+        sql<number | null>`length(m.body_html)`.as('html_len'),
+        FOLDER_UID_VALIDITY.as('uid_validity'),
+      ])
       .where('i.message_id', 'is', null)
       .where('a.enabled', '=', true)
       .where('m.is_deleted', '=', false)
@@ -173,17 +198,25 @@ export async function catchUpInvites(
         result.recorded++;
         continue;
       }
+      if (knownSize(row) > maxRawBytes) {
+        // Too big to read: not fetched at all (a message of tens of MB would be loaded whole).
+        await markNotAnInvite(deps.db, row);
+        continue;
+      }
       if (result.probed >= maxProbes) continue;
       result.probed++;
       const ref: MessageRef = {
         accountId: row.account_id,
         folder: row.folder,
         uid: Number(row.uid),
+        // Without it a message that has no Message-ID cannot be told from another one at the same UID: the
+        // engine refuses it (`unprovable`) and the catch-up failed on every such message, at every start.
+        ...(row.uid_validity == null ? {} : { uidValidity: Number(row.uid_validity) }),
         messageId: row.message_id,
       };
       try {
         const raw = await deps.engine.fetchRaw(ref);
-        if (raw.byteLength > (opts.maxRawBytes ?? 2 * 1024 * 1024)) {
+        if (raw.byteLength > maxRawBytes) {
           await markNotAnInvite(deps.db, row);
           continue;
         }

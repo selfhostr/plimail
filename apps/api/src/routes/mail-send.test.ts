@@ -40,11 +40,11 @@ function withPlannedCalls(deps: TestDeps) {
     fetchHeaders: async (ref: MessageRef) => {
       const m = find(ref);
       if (!m) throw new Error('gone');
-      return (
+      const text =
         Buffer.from(m.raw)
           .toString('latin1')
-          .split(/\r?\n\r?\n/)[0] ?? ''
-      );
+          .split(/\r?\n\r?\n/)[0] ?? '';
+      return new Uint8Array(Buffer.from(text, 'latin1'));
     },
     fetchParts: async (_ref: MessageRef, ids: string[]) =>
       ids.map((partId) => ({
@@ -270,6 +270,13 @@ describe('mailSend.send', () => {
       }>
     )[0];
     expect(att).toMatchObject({ filename: 'Old news.eml', contentType: 'message/rfc822' });
+    // The same message asked twice is attached once.
+    expect(
+      (await call('POST', '/api/mail/send', { ...body, forwardedMessages: [row.id, row.id] })).status,
+    ).toBe(200);
+    expect(
+      ((deps.smtp.sent[1] as (typeof deps.smtp.sent)[number]).mail.attachments as unknown[]).length,
+    ).toBe(1);
     const missing = await call('POST', '/api/mail/send', { ...body, forwardedMessages: [randomUUID()] });
     expect(await missing.json()).toEqual({ error: 'Forwarded message not found' });
   });
@@ -322,7 +329,11 @@ describe('drafts', () => {
     const inbox = deps.sendTables.addMessage(accountId, { message_id: '<orig@x>' });
     const uid = deps.engine.seed(accountId, 'Drafts', {
       messageId: '<re@x>',
-      body: { html: '<p>Draft</p>', text: 'Draft' },
+      body: {
+        html: '<p>Draft</p>',
+        text: 'Draft',
+        attachments: [{ partId: '2', filename: 'a.pdf', contentType: 'application/pdf', size: 3 }],
+      },
     });
     deps.sendTables.addMessage(accountId, {
       folder: 'Drafts',
@@ -337,7 +348,18 @@ describe('drafts', () => {
     const open = await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft?open=true`));
     expect(open.draft).toMatchObject({ folder: 'Drafts', uid, message_id: '<re@x>' });
     expect(open.body.html).toContain('Draft');
-    expect((await call('POST', '/api/mail/reply-drafts/indicators', { ids: [] })).status).toBe(400);
+    // The draft's files come with the body, as the message body route lists them.
+    expect(open.body.attachments).toEqual([
+      { part: '2', filename: 'a.pdf', type: 'application/pdf', size: 3 },
+    ]);
+    // An empty list answers no indicators; a non-UUID id refuses the whole list (old draft.js l. 173).
+    expect(await json(call('POST', '/api/mail/reply-drafts/indicators', { ids: [] }))).toEqual({
+      indicators: {},
+    });
+    expect((await call('POST', '/api/mail/reply-drafts/indicators', { ids: ['nope'] })).status).toBe(400);
+    const bad = await call('GET', `/api/mail/messages/${inbox.id}/reply-draft?accountId=nope`);
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'Could not check reply drafts' });
   });
 });
 
@@ -360,6 +382,30 @@ describe('mailSend.sendReaction', () => {
     ).toEqual(['bob@example.org']);
     const again = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
     expect(again.status).toBe(409);
+  });
+
+  it('appends no Sent copy when the server files it itself (Gmail through its own SMTP)', async () => {
+    await deps.mailAccounts.store.update(USER, accountId, {
+      imap_host: 'imap.gmail.com',
+      smtp_host: 'smtp.gmail.com',
+    } as never);
+    const target = deps.sendTables.addMessage(accountId, { thread_references: '<a@x>' });
+    const sentBefore = deps.engine.messages(accountId, 'Sent').length;
+    const res = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
+    expect(res.status).toBe(200);
+    await vi.waitFor(() => expect(deps.smtp.sent).toHaveLength(1));
+    expect(deps.engine.calls.filter((c) => c.method === 'append')).toEqual([]);
+    expect(deps.engine.messages(accountId, 'Sent')).toHaveLength(sentBefore);
+  });
+
+  it('frees the reaction when the send fails, so the same emoji can be sent again', async () => {
+    const target = deps.sendTables.addMessage(accountId, { thread_references: '<a@x>' });
+    deps.smtp.failWith = new Error('connection refused');
+    const failed = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
+    expect(failed.status).toBe(500);
+    deps.smtp.failWith = null;
+    const again = await call('POST', '/api/mail/send/reaction', { messageId: target.id, emoji: '👍' });
+    expect(again.status).toBe(200);
   });
 
   it('checks the emoji and who may react', async () => {
@@ -433,6 +479,63 @@ describe('read receipts', () => {
       status: 'blocked',
     });
     expect((await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'nope' })).status).toBe(400);
+  });
+
+  it('stores $MDNSent first: if the server refuses it nothing is sent', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    deps.engine.failNext('setFlags');
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(res.status).toBe(502);
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('takes $MDNSent back when the send fails, so the user can try again', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    deps.smtp.failWith = new Error('connection refused');
+    const flags = () => deps.engine.messages(accountId, 'INBOX').find((m) => m.uid === row.uid)?.flags;
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Could not send the read receipt.' });
+    expect(flags()?.has('$MDNSent')).toBe(false);
+    deps.smtp.failWith = null;
+    const again = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(await again.json()).toEqual({ status: 'sent' });
+  });
+
+  it('says done, and sends nothing, for a message the row already has flagged $MDNSent', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    row.flags = ['$MDNSent'];
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(await res.json()).toEqual({ status: 'done' });
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  // Known gap: the spec reads the flags from the mail server ("answered here or in another client"),
+  // the code reads them from the synced row, so a second answer before the next sync goes out again.
+  // `it.fails` turns this into a failure the day the engine can read flags and the route uses it.
+  it.fails('never answers twice, even before the synced row shows $MDNSent', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    deps.smtp.sent.length = 0;
+    const again = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(await again.json()).toEqual({ status: 'done' });
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('answers 409 when the message on the server is not the one the row describes', async () => {
+    withPlannedCalls(deps);
+    const row = seed(asking());
+    row.message_id = '<someone-else@x>';
+    const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'This message changed on the mail server. Refresh the folder and try again.',
+    });
+    expect(deps.smtp.sent).toHaveLength(0);
   });
 });
 
@@ -519,6 +622,36 @@ describe('SMTP_DISABLED: every send refused, the transport never called', () => 
     expect(
       await (await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'ignore' })).json(),
     ).toEqual({ status: 'ignored' });
+  });
+
+  it('scheduled: a malformed id is 404 before any check, even while sending is off', async () => {
+    off();
+    for (const [method, path] of [
+      ['POST', '/api/mail/scheduled/nope/hold'],
+      ['PUT', '/api/mail/scheduled/nope'],
+      ['POST', '/api/mail/scheduled/nope/send-now'],
+    ] as const) {
+      const res = await call(method, path, {});
+      expect(res.status, path).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Scheduled message not found' });
+    }
+  });
+
+  it('scheduled: an update without its fields is refused before any lookup', async () => {
+    const { updateScheduled } = await import('../send/scheduled.ts');
+    const db = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error('no lookup expected');
+        },
+      },
+    );
+    const a = await updateScheduled({ db } as never, USER, randomUUID(), {
+      editToken: randomUUID(),
+      version: 1,
+    });
+    expect(a).toMatchObject({ status: 400, body: { error: 'accountId and to required' } });
   });
 
   it('scheduled: create, send now, resume and send anyway', async () => {

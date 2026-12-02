@@ -1,0 +1,182 @@
+// Every configuration rule the server enforces before it starts, in one place: `main.ts` runs it at boot
+// and `--check-config` runs it alone, so the two cannot drift. Nothing here opens the database, the
+// network or the mail engine.
+import { type Config, ConfigError, parseConfig } from '@plimail/core';
+import { loadPushRelay, loadVapid, type PushRelay } from '@plimail/push';
+import { shadowGuardLines } from './bootGuards.ts';
+import { apiConfigFromEnv, envFlag } from './config.ts';
+import type { ApiConfig } from './env.ts';
+import { type OAuthClients, oauthClientsFromEnv } from './oauth/tokens.ts';
+import { type SystemInfo, systemInfoFromEnv } from './systemInfo.ts';
+
+export type BootConfig = {
+  config: Config;
+  api: ApiConfig;
+  system: SystemInfo;
+  /** OAuth clients from the environment (the Settings page values in the database come later). */
+  oauth: OAuthClients;
+  /**
+   * The push relay, validated: null when push is off (no VAPID pair) or no relay is set. The engine wiring
+   * takes it from here instead of calling `loadPushRelay` again.
+   */
+  pushRelay: PushRelay | null;
+  /** One boot line per shadow-run safeguard that is on. */
+  shadowGuards: string[];
+};
+
+/** Thrown by `readBootConfig` with every problem found, never with a value. */
+export class BootConfigError extends Error {
+  override name = 'BootConfigError';
+  readonly issues: string[];
+  constructor(issues: string[]) {
+    super(`Invalid configuration:\n${issues.map((l) => `  - ${l}`).join('\n')}`);
+    this.issues = issues;
+  }
+}
+
+export const APP_URL_REQUIRED =
+  'APP_URL must be set in production: the WebSocket refuses browsers without it';
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Reads and validates the whole configuration. Every rule runs even when an earlier one failed, so one
+ * run lists every problem. Throws a BootConfigError; messages name variables, never their values.
+ */
+export function readBootConfig(env: Record<string, string | undefined>): BootConfig {
+  const issues: string[] = [];
+  let config: Config | undefined;
+  try {
+    config = parseConfig(env);
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    // parseConfig lists its problems as "  - VAR: message" lines under a heading.
+    for (const line of err.message.split('\n').slice(1)) issues.push(line.replace(/^\s*-\s*/, ''));
+  }
+  let api: ApiConfig | undefined;
+  try {
+    api = apiConfigFromEnv(env, config?.sessionSecret ?? '', config?.encryptionKey ?? '');
+  } catch (err) {
+    issues.push(message(err));
+  }
+  // Read from the environment the way apiConfigFromEnv does, so it is reported even when that one threw.
+  if (env.NODE_ENV === 'production' && !env.APP_URL) issues.push(APP_URL_REQUIRED);
+  let system: SystemInfo | undefined;
+  try {
+    system = systemInfoFromEnv(env);
+  } catch (err) {
+    issues.push(message(err));
+  }
+  // The relay is read only when push is on, like the boot: a relay without VAPID keys is never used.
+  let pushRelay: PushRelay | null = null;
+  if (loadVapid(env)) {
+    try {
+      pushRelay = loadPushRelay(env);
+    } catch (err) {
+      // `new URL` would put the value in its message: name the variable instead.
+      issues.push(err instanceof TypeError ? 'PUSH_RELAY_URL must be a valid https URL' : message(err));
+    }
+  }
+  const oauth = oauthClientsFromEnv(env);
+  const shadowGuards = shadowGuardLines(env);
+  if (issues.length > 0 || !config || !api || !system) throw new BootConfigError(issues);
+  return { config, api, system, oauth, pushRelay, shadowGuards };
+}
+
+/** The shadow-run safeguards, in the order of `docs/GATES.md`. Every one fails closed. */
+export const SHADOW_GUARD_VARIABLES = [
+  'IMAP_READ_ONLY',
+  'SMTP_DISABLED',
+  'CALDAV_READ_ONLY',
+  'PUSH_DISABLED',
+  'OAUTH_REFRESH_DISABLED',
+  'SIEVE_READ_ONLY',
+  'CARDDAV_READ_ONLY',
+] as const;
+
+/** The rule every guard uses: on for any value but empty, `0` or `false` (case and spaces ignored). */
+const guardOn = (raw: string | undefined) => {
+  const v = raw?.trim().toLowerCase();
+  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+};
+
+export const HEALTH_TOKEN_MISSING =
+  'HEALTH_TOKEN is not set: the switch reads the /api/health detail with it (e.g. `openssl rand -hex 32`)';
+
+/**
+ * What a valid configuration may still have that must not reach the switch to production: a shadow guard
+ * left on, or no `HEALTH_TOKEN`. The boot lines of `shadowGuardLines` come first; a guard that is on without a
+ * line of its own (`IMAP_READ_ONLY`, logged by the engine, or one this image has no code for yet) is named.
+ * Values are never printed.
+ */
+export function cutoverIssues(env: Record<string, string | undefined>): string[] {
+  const unset = 'shadow guard, unset it before the switch';
+  const lines = shadowGuardLines(env);
+  const issues = lines.map((line) => `${line} (${unset})`);
+  for (const name of SHADOW_GUARD_VARIABLES) {
+    if (guardOn(env[name]) && !lines.some((line) => line.startsWith(`${name}:`))) {
+      issues.push(`${name} is on (${unset})`);
+    }
+  }
+  if (!env.HEALTH_TOKEN?.trim()) issues.push(HEALTH_TOKEN_MISSING);
+  return issues;
+}
+
+/**
+ * `start`: the checks of a start, the cutover items as warnings. `cutover`: the cutover items fail too.
+ * `invalid`: an unknown `--check-config=` value, refused rather than read as a normal start.
+ */
+export type ConfigCheckMode = 'start' | 'cutover' | 'invalid';
+
+/**
+ * `--check-config` or `--check-config=cutover` on the command line, or `PLIMAIL_CHECK_CONFIG` set to `1`,
+ * `true` or `cutover`. Null for a normal start.
+ */
+export function configCheckRequested(
+  argv: readonly string[],
+  env: Record<string, string | undefined>,
+): ConfigCheckMode | null {
+  for (const arg of argv.slice(2)) {
+    if (arg === '--check-config') return 'start';
+    if (arg === '--check-config=cutover') return 'cutover';
+    if (arg.startsWith('--check-config=')) return 'invalid';
+  }
+  if (env.PLIMAIL_CHECK_CONFIG?.trim().toLowerCase() === 'cutover') return 'cutover';
+  return envFlag(env.PLIMAIL_CHECK_CONFIG) ? 'start' : null;
+}
+
+export const CHECK_CONFIG_USAGE = 'Unknown --check-config mode: use --check-config or --check-config=cutover';
+
+/**
+ * The config check. `config ok` as the last line on stdout and 0, or the problems on stderr and 1. In
+ * `start` mode a shadow guard left on or a missing `HEALTH_TOKEN` is a `warning:` line on stderr; in
+ * `cutover` mode it fails the check. Opens nothing.
+ */
+export function runConfigCheck(
+  env: Record<string, string | undefined>,
+  out: { stdout(line: string): void; stderr(line: string): void },
+  mode: ConfigCheckMode = 'start',
+): 0 | 1 {
+  if (mode === 'invalid') {
+    out.stderr(CHECK_CONFIG_USAGE);
+    return 1;
+  }
+  let failed = false;
+  try {
+    readBootConfig(env);
+  } catch (err) {
+    if (!(err instanceof BootConfigError)) throw err;
+    out.stderr(err.message);
+    failed = true;
+  }
+  const cutover = cutoverIssues(env);
+  if (mode === 'cutover' && cutover.length > 0) {
+    out.stderr(`Not ready for the cutover:\n${cutover.map((l) => `  - ${l}`).join('\n')}`);
+    failed = true;
+  } else {
+    for (const line of cutover) out.stderr(`warning: ${line}`);
+  }
+  if (failed) return 1;
+  out.stdout('config ok');
+  return 0;
+}

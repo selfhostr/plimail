@@ -1,0 +1,152 @@
+// Calendar dates and times through `Intl` only. A calendar day is a `Date` at UTC midnight (arithmetic on
+// it never meets a DST change); an instant is read in a zone with `Intl.DateTimeFormat`.
+
+export const LOCALE = 'fr';
+export const DAY_MS = 86_400_000;
+export const DAY_MINUTES = 1440;
+
+export function browserZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+const wallFormats = new Map<string, Intl.DateTimeFormat>();
+
+function wallFormat(zone: string): Intl.DateTimeFormat {
+  let f = wallFormats.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+    });
+    wallFormats.set(zone, f);
+  }
+  return f;
+}
+
+/** The wall clock of `instant` in `zone`: its calendar day (UTC midnight) and minutes since midnight. */
+export function wall(instant: Date, zone: string): { day: Date; minutes: number } {
+  const p: Record<string, number> = {};
+  for (const part of wallFormat(zone).formatToParts(instant)) {
+    if (part.type !== 'literal') p[part.type] = Number(part.value);
+  }
+  return {
+    day: new Date(Date.UTC(p.year ?? 1970, (p.month ?? 1) - 1, p.day ?? 1)),
+    minutes: (p.hour ?? 0) * 60 + (p.minute ?? 0),
+  };
+}
+
+/** The instant at which the wall clock of `zone` reads `minutes` on `day`. */
+export function instantAt(day: Date, minutes: number, zone: string): Date {
+  const wallAsUtc = day.getTime() + minutes * 60_000;
+  let guess = wallAsUtc;
+  for (let i = 0; i < 2; i++) {
+    const w = wall(new Date(guess), zone);
+    guess += wallAsUtc - (w.day.getTime() + w.minutes * 60_000);
+  }
+  return new Date(guess);
+}
+
+export function addDays(day: Date, n: number): Date {
+  return new Date(day.getTime() + n * DAY_MS);
+}
+
+export function sameDay(a: Date, b: Date): boolean {
+  return a.getTime() === b.getTime();
+}
+
+/** `YYYY-MM-DD`. */
+export function isoDay(day: Date): string {
+  return day.toISOString().slice(0, 10);
+}
+
+export function parseIsoDay(value: string | undefined): Date | null {
+  const m = value ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return isoDay(d) === value ? d : null;
+}
+
+/** The Monday of the week holding `day`. */
+export function mondayOf(day: Date): Date {
+  return startOfWeek(day, 1);
+}
+
+/** The first day of the week holding `day`, the week starting on `firstDay` (0 Sunday, 1 Monday, 6 Saturday). */
+export function startOfWeek(day: Date, firstDay: number): Date {
+  return addDays(day, -((day.getUTCDay() - firstDay + 7) % 7));
+}
+
+export function startOfMonth(day: Date): Date {
+  return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
+}
+
+export function addMonths(month: Date, n: number): Date {
+  return new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + n, 1));
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+const utc = { timeZone: 'UTC' } as const;
+
+export function monthTitle(month: Date): string {
+  return capitalize(
+    new Intl.DateTimeFormat(LOCALE, { ...utc, month: 'long', year: 'numeric' }).format(month),
+  );
+}
+
+/** "30 nov. – 6 déc. 2026". */
+export function weekTitle(monday: Date): string {
+  const sunday = addDays(monday, 6);
+  const dm = new Intl.DateTimeFormat(LOCALE, { ...utc, day: 'numeric', month: 'short' });
+  const y = new Intl.DateTimeFormat(LOCALE, { ...utc, year: 'numeric' });
+  const startYear = y.format(monday);
+  const endYear = y.format(sunday);
+  const start = startYear === endYear ? dm.format(monday) : `${dm.format(monday)} ${startYear}`;
+  return `${start} – ${dm.format(sunday)} ${endYear}`;
+}
+
+export function weekdayShort(day: Date): string {
+  return new Intl.DateTimeFormat(LOCALE, { ...utc, weekday: 'short' }).format(day);
+}
+
+export function weekdayNarrow(day: Date): string {
+  return new Intl.DateTimeFormat(LOCALE, { ...utc, weekday: 'narrow' }).format(day).toUpperCase();
+}
+
+export function dayNumber(day: Date): string {
+  return new Intl.DateTimeFormat(LOCALE, { ...utc, day: 'numeric' }).format(day);
+}
+
+/** "mardi 1 décembre 2026". */
+export function dayLong(day: Date): string {
+  return new Intl.DateTimeFormat(LOCALE, {
+    ...utc,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(day);
+}
+
+export function timeLabel(instant: Date, zone: string): string {
+  return new Intl.DateTimeFormat(LOCALE, { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(
+    instant,
+  );
+}
+
+/** "09:00 – 10:00". */
+export function timeRange(start: Date, end: Date, zone: string): string {
+  return `${timeLabel(start, zone)} – ${timeLabel(end, zone)}`;
+}
+
+/** "08:00" for the label of an hour row. */
+export function hourLabel(hour: number): string {
+  return `${String(hour).padStart(2, '0')}:00`;
+}

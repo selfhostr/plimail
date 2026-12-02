@@ -491,6 +491,12 @@ describe('listing and searching events', () => {
       expect(res.status).toBe(400);
       expect(await json(res)).toEqual({ error: 'Invalid search' });
     }
+    // Trimmed before the length check: padding does not count.
+    const padded = await kit.call(
+      'GET',
+      `/api/calendar/events/search?q=${encodeURIComponent(`zz${' '.repeat(250)}`)}`,
+    );
+    expect(padded.status).toBe(200);
     let last: Response | undefined;
     for (let i = 0; i < 61; i++) last = await kit.call('GET', '/api/calendar/events/search?q=zzzz');
     expect(last?.status).toBe(429);
@@ -833,12 +839,32 @@ describe('editing and deleting events', () => {
     expect(this_.status).toBe(400);
   });
 
+  it('takes any scope but this as the whole series', async () => {
+    const { eventId } = await withEvent({ uid: 'scope' });
+    const res = await kit.call('PATCH', `/api/calendar/events/${eventId}`, {
+      scope: 'series',
+      summary: 'Renamed',
+    });
+    expect(res.status).toBe(200);
+    const del = await kit.call('DELETE', `/api/calendar/events/${eventId}?scope=everything`);
+    expect(del.status).toBe(200);
+  });
+
   it('404s for an unknown event and 403s for a read-only calendar', async () => {
     const { cal, eventId } = await withEvent({ uid: 'a' });
     expect(
       await json(await kit.call('PATCH', '/api/calendar/events/00000000-0000-4000-8000-000000000000', {})),
     ).toEqual({ error: 'Event not found' });
     expect((await kit.call('DELETE', '/api/calendar/events/nope')).status).toBe(404);
+    // A malformed id is the generic 404 (a body of the wrong type is a 400 first, see the spec's decision).
+    for (const method of ['PATCH', 'DELETE'] as const) {
+      expect(await json(await kit.call(method, '/api/calendar/events/nope', {}))).toEqual({
+        error: 'Not found',
+      });
+    }
+    expect(
+      await json(await kit.call('POST', '/api/calendar/events/nope/reply', { status: 'ACCEPTED' })),
+    ).toEqual({ error: 'Not found' });
     await kit.pg.db
       .updateTable('calendars')
       .set({ read_only: true })

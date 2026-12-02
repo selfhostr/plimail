@@ -1,17 +1,37 @@
-# Plimail mail lab: Dovecot, Mailpit, Toxiproxy, Postgres. No TLS, throwaway data, never real mail.
+# Plimail mail lab: Dovecot, Mailpit, Toxiproxy, Postgres, Radicale. No TLS, throwaway data, never real mail.
+# Dovecot also takes XOAUTH2 / OAUTHBEARER: a token `good:<user>:<anything>` logs <user> in, any other is refused.
 #   pnpm lab:up            start and wait until healthy      pnpm lab:down   stop and delete everything
 #   pnpm lab:seed          APPEND the .eml corpus (+ 10000-message folder) to u1
 #   pnpm lab:other-client  second IMAP session helper (add, flag, move, expunge)
 #   pnpm test:lab          integration tests (need the lab up)
-# Ports: IMAP 1143, IMAP via Toxiproxy 1144, Toxiproxy API 8474, SMTP 1025, Mailpit API 8025, Postgres 5433.
-# Logins: u1..u5 / test.  Postgres: plimail / plimail / plimail.
+# Ports: IMAP 1143, ManageSieve 4190 (no STARTTLS), LMTP 2424 (Sieve runs for u1..u3, u5 and test users), IMAP via
+# Toxiproxy 1144, Toxiproxy API 8474, test proxies 1150-1199, SMTP 1025, Mailpit API 8025 (PLIMAIL_LAB_SMTP_PORT, _MAILPIT_PORT), Postgres 5433, CardDAV 5232.
+# A PLIMAIL_LAB_* variable (see src/constants.ts) moves one, for a second lab beside the shared one.
+# Logins: any user / test (a test file takes a user of its own: src/isolation.ts).  Postgres: plimail / plimail / plimail.
 name: plimail-lab
 
 services:
+  # Fake OAuth2 token introspection for Dovecot's XOAUTH2 / OAUTHBEARER (see introspect/server.mjs).
+  introspect:
+    image: node:22-alpine
+    command: ["node", "/app/server.mjs"]
+    volumes:
+      - ./introspect:/app:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   dovecot:
     image: dovecot/dovecot:latest
+    depends_on:
+      introspect:
+        condition: service_healthy
     ports:
-      - "1143:143"
+      - "${PLIMAIL_LAB_IMAP_PORT:-1143}:143"
+      - "${PLIMAIL_LAB_MANAGESIEVE_PORT:-4190}:4190"
+      - "${PLIMAIL_LAB_LMTP_PORT:-2424}:24"
     volumes:
       - ./dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ./dovecot/users:/etc/dovecot/users:ro
@@ -29,8 +49,8 @@ services:
     environment:
       MP_ENABLE_CHAOS: "true"
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "${PLIMAIL_LAB_SMTP_PORT:-1025}:1025"
+      - "${PLIMAIL_LAB_MAILPIT_PORT:-8025}:8025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 2s
@@ -46,8 +66,10 @@ services:
     volumes:
       - ./toxiproxy.json:/config/toxiproxy.json:ro
     ports:
-      - "1144:1144"
-      - "8474:8474"
+      - "${PLIMAIL_LAB_PROXIED_PORT:-1144}:1144"
+      - "${PLIMAIL_LAB_TOXIPROXY_PORT:-8474}:8474"
+      # a range for the proxies a test file creates for itself (src/toxiproxy.ts, createProxy)
+      - "${PLIMAIL_LAB_PROXY_FROM:-1150}-${PLIMAIL_LAB_PROXY_TO:-1199}:${PLIMAIL_LAB_PROXY_FROM:-1150}-${PLIMAIL_LAB_PROXY_TO:-1199}"
     healthcheck:
       test: ["CMD", "/toxiproxy-cli", "list"]
       interval: 2s
@@ -61,11 +83,27 @@ services:
       POSTGRES_PASSWORD: plimail
       POSTGRES_DB: plimail
     ports:
-      - "5433:5432"
+      - "${PLIMAIL_LAB_PG_PORT:-5433}:5432"
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U plimail -d plimail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # CardDAV server for packages/carddav. Radicale is GPL: a test image only, never a dependency.
+  radicale:
+    image: tomsquest/docker-radicale:latest
+    ports:
+      - "${PLIMAIL_LAB_RADICALE_PORT:-5232}:5232"
+    volumes:
+      - ./radicale/config:/config/config:ro
+      - ./radicale/users:/config/users:ro
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5232/.web/ >/dev/null || exit 1"]
       interval: 2s
       timeout: 3s
       retries: 30

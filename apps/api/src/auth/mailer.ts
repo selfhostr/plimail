@@ -2,6 +2,7 @@
 // system email configuration (`system_settings.system_email_config`, password encrypted). Tests swap
 // the SystemMailer for a recorder, or give SettingsMailer a fake transport; nothing here is ever
 // pointed at a real server from the tests.
+import { isIP } from 'node:net';
 import { type Database, decrypt, type Logger } from '@plimail/core';
 import {
   accountTransportOptions,
@@ -12,7 +13,7 @@ import {
 } from '@plimail/smtp';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
-import { isPublicHost } from './hosts.ts';
+import { publicAddresses, type Resolver } from './hosts.ts';
 import { readSettings } from './settings.ts';
 
 export type SystemMail = { to: string; subject: string; text: string; html?: string };
@@ -20,7 +21,8 @@ export type SystemMail = { to: string; subject: string; text: string; html?: str
 export type SendOptions = {
   /**
    * When the system email is not usable, send from this user's first enabled account with SMTP
-   * instead (invites: the admin's own account, as the old backend did).
+   * instead (invites only: the admin's own account, as the old backend did). Never for the reset link or
+   * a sign-in code: a personal account keeps a copy of each mail in its Sent folder.
    */
   fallbackUserId?: string;
 };
@@ -65,13 +67,15 @@ type Prepared = { options: SMTPTransport.Options; from: string };
 
 const TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 };
 
+const PRIVATE_HOST = 'Host resolves to a private or reserved IP address';
+
 /** Reads the configuration at each use, so an admin change applies at once. */
 export class SettingsMailer implements SystemMailer {
   private readonly db: Database;
   private readonly encryptionKey: string;
   private readonly log: Logger;
   private readonly createTransport: CreateTransport;
-  private readonly checkHost: (host: string) => Promise<boolean>;
+  private readonly resolve: Resolver | undefined;
   private readonly disabled: boolean;
 
   constructor(
@@ -80,7 +84,8 @@ export class SettingsMailer implements SystemMailer {
     log: Logger,
     opts: {
       createTransport?: CreateTransport;
-      isPublicHost?: (host: string) => Promise<boolean>;
+      /** Resolves the SMTP host's A and AAAA records; tests inject it so they never touch the network. */
+      resolve?: Resolver;
       /** `SMTP_DISABLED=1`: every send and test fails before any connection. */
       disabled?: boolean;
     } = {},
@@ -89,7 +94,7 @@ export class SettingsMailer implements SystemMailer {
     this.encryptionKey = encryptionKey;
     this.log = log;
     this.createTransport = opts.createTransport ?? createSmtpTransport;
-    this.checkHost = opts.isPublicHost ?? ((host) => isPublicHost(host));
+    this.resolve = opts.resolve;
     this.disabled = opts.disabled ?? false;
   }
 
@@ -102,6 +107,21 @@ export class SettingsMailer implements SystemMailer {
     return value ? decrypt(value, this.encryptionKey, this.log) : null;
   }
 
+  /**
+   * Where to connect: unless the admin allows private hosts, the host is resolved once, every address is
+   * checked, and the connection goes to the first checked address with the name as TLS servername, so a
+   * DNS answer that changes after the check is never followed. With private hosts allowed, the name as is.
+   */
+  private async target(host: string, allowPrivate: boolean): Promise<{ host: string; servername?: string }> {
+    if (allowPrivate) return { host };
+    const addresses = await publicAddresses(host, this.resolve);
+    if (addresses === null) throw new Error(PRIVATE_HOST);
+    const [address] = addresses;
+    if (address === undefined) throw new Error(`SMTP host ${host} did not resolve`);
+    const name = host.trim().replace(/^\[|\]$/g, '');
+    return isIP(name) ? { host: address } : { host: address, servername: name };
+  }
+
   /** The system email transport, or SystemEmailNotConfigured / a host refusal. */
   private async systemTransport(): Promise<Prepared> {
     const s = await readSettings(this.db, ['system_email_config', 'allow_private_hosts']);
@@ -109,18 +129,16 @@ export class SettingsMailer implements SystemMailer {
     const cfg = JSON.parse(s.system_email_config) as StoredSystemEmail;
     const pass = this.decrypt(cfg.pass);
     if (!cfg.host || !cfg.user || !pass) throw new SystemEmailNotConfigured();
-    if (s.allow_private_hosts !== 'true' && !(await this.checkHost(cfg.host))) {
-      throw new Error('Host resolves to a private or reserved IP address');
-    }
+    const target = await this.target(cfg.host, s.allow_private_hosts === 'true');
     const port = cfg.port || 587;
     return {
       // Implicit TLS on 465, else STARTTLS when the server offers it; certificates always verified.
       options: {
-        host: cfg.host,
+        host: target.host,
         port,
         secure: port === 465,
         auth: { user: cfg.user, pass },
-        tls: { rejectUnauthorized: true },
+        tls: { rejectUnauthorized: true, ...(target.servername ? { servername: target.servername } : {}) },
         ...TIMEOUTS,
       },
       from: `${cfg.fromName || 'Plimail'} <${cfg.fromEmail || cfg.user}>`,
@@ -130,26 +148,26 @@ export class SettingsMailer implements SystemMailer {
   /** The user's first enabled account with SMTP, or null. */
   private async accountTransport(userId: string): Promise<Prepared | null> {
     const account = await this.db
-      .selectFrom('email_accounts')
-      .selectAll()
-      .where('user_id', '=', userId)
-      .where('enabled', '=', true)
-      .where('smtp_host', 'is not', null)
-      .orderBy('created_at')
+      .selectFrom('email_accounts as ea')
+      .selectAll('ea')
+      .where('ea.enabled', '=', true)
+      .where('ea.smtp_host', 'is not', null)
+      .where('ea.user_id', '=', userId)
+      .orderBy('ea.created_at')
       .limit(1)
       .executeTakeFirst();
     if (!account?.smtp_host) return null;
     const s = await readSettings(this.db, ['allow_private_hosts', 'allow_insecure_tls']);
-    if (s.allow_private_hosts !== 'true' && !(await this.checkHost(account.smtp_host))) {
-      throw new Error('Host resolves to a private or reserved IP address');
-    }
+    const target = await this.target(account.smtp_host, s.allow_private_hosts === 'true');
     const options = accountTransportOptions(
       account,
       { allowInsecureTls: s.allow_insecure_tls === 'true' },
       (v) => this.decrypt(v),
+      {},
+      target.servername,
     );
     return {
-      options: { ...options, host: account.smtp_host, ...TIMEOUTS },
+      options: { ...options, host: target.host, ...TIMEOUTS },
       from: `${account.name} <${account.email_address}>`,
     };
   }

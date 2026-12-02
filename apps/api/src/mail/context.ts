@@ -1,17 +1,23 @@
 // What the mail routes share: the database, the engine adapter, the per-user WebSocket sender, the
 // in-flight guards, and the background work started after an answer (awaitable in tests).
-import type { WsServerEvent } from '@plimail/contract';
+import type { EngineEvent, WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import type { MailOps } from './engine.ts';
 import { ImageProxyState } from './imageProxy.ts';
 import type { Outbound } from './outbound.ts';
-import { SearchLimiter } from './search.ts';
+import { SEARCH_TIMEOUT_MS, SearchLimiter } from './search.ts';
 
 export type MailContext = {
   db: Database;
   ops: MailOps;
   log: Logger;
   notify(userId: string, event: WsServerEvent): void;
+  /**
+   * Engine events as they reach the user (the bus the engine publishes on, directly or through
+   * bridgeEngineToBus), until the returned function is called. Nothing arrives from an engine that is
+   * not on the bus (the fake engine of main.ts in phase 1).
+   */
+  listen(userId: string, fn: (event: EngineEvent) => void): () => void;
   runtime: MailRuntime;
   /** HTTPS to third parties named by an email (image proxy, one-click unsubscribe). */
   outbound: Outbound;
@@ -24,6 +30,8 @@ export class MailRuntime {
   /** `account:folder` of folders being emptied (INV-03). */
   readonly emptying = new Set<string>();
   readonly searchLimiter: SearchLimiter;
+  /** Postgres timeout of one message search; tests lower it. */
+  searchTimeoutMs = SEARCH_TIMEOUT_MS;
   /** Remote image proxy: reference lists, images, failures, per-user limiter. */
   readonly images: ImageProxyState;
   /** Message id to the time a body repair last failed: not tried again for REPAIR_RETRY_MS. */

@@ -2,7 +2,7 @@ import { connect } from '@plimail/lab';
 import type { ContractEnv } from './env.ts';
 import type { Ctx } from './fixtures/types.ts';
 import { HttpClient, type HttpResponse } from './http.ts';
-import { SEED_KEYS, seedMessageId, seedMessages } from './seed.ts';
+import { SEED_KEYS, type SeedKey, seedDate, seedMessageId, seedMessages } from './seed.ts';
 import { describeBody } from './validate.ts';
 
 function fail(step: string, response: HttpResponse): never {
@@ -93,7 +93,36 @@ async function waitForSeed(
   throw new Error(`bootstrap: after ${env.syncTimeoutMs} ms the API still misses ${missing.join(', ')}`);
 }
 
-export async function bootstrap(env: ContractEnv): Promise<Ctx> {
+export type BootstrapHooks = {
+  /**
+   * Runs once the admin is signed in and the lab account exists, before this run's messages are appended:
+   * the place to open the WebSocket, so that the announcement of the seeded messages is received whatever
+   * the pace of the backend's sync.
+   */
+  beforeSeed?: (http: HttpClient) => Promise<void>;
+  /**
+   * Return before the messages are appended: the caller seeds later with `seedRun`. The G2 differential
+   * adds both backends' accounts first, so neither connects to a mailbox the other side already filled.
+   */
+  deferSeed?: boolean;
+};
+
+/** Appends this run's messages to the lab mailbox and waits until the backend lists them all. */
+export async function seedRun(ctx: Pick<Ctx, 'env' | 'http' | 'account' | 'runId'>): Promise<void> {
+  if (!ctx.env.seed) return;
+  const imap = await connect({ user: ctx.env.mail.user });
+  try {
+    const now = new Date();
+    const raws = seedMessages(ctx.runId, ctx.env.mail.address, now);
+    for (const [i, raw] of raws.entries())
+      await imap.append('INBOX', raw, [], seedDate(SEED_KEYS[i] as SeedKey, now));
+  } finally {
+    await imap.logout();
+  }
+  await waitForSeed(ctx.http, ctx.env, ctx.account.id, ctx.runId);
+}
+
+export async function bootstrap(env: ContractEnv, hooks: BootstrapHooks = {}): Promise<Ctx> {
   const http = new HttpClient(env.baseUrl);
   const health = await http.get('/api/health').catch((error: unknown) => {
     throw new Error(`bootstrap: ${env.baseUrl} is not reachable (${String(error)}). See e2e/README.md.`);
@@ -103,15 +132,9 @@ export async function bootstrap(env: ContractEnv): Promise<Ctx> {
   const adminId = await signIn(http, env);
   const accountId = await ensureAccount(http, env);
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  if (env.seed) {
-    const imap = await connect({ user: env.mail.user });
-    try {
-      for (const raw of seedMessages(runId, env.mail.address)) await imap.append('INBOX', raw);
-    } finally {
-      await imap.logout();
-    }
-    await waitForSeed(http, env, accountId, runId);
-  }
+  await hooks.beforeSeed?.(http);
+  if (!hooks.deferSeed)
+    await seedRun({ env, http, account: { id: accountId, email: env.mail.address }, runId });
   return {
     env,
     http,

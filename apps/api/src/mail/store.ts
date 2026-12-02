@@ -61,8 +61,14 @@ export type OwnedMessage = {
   thread_id: string | null;
   in_reply_to: string | null;
   thread_references: string | null;
+  /** The UIDVALIDITY of the row's folder as last synced (a decimal string, BIGINT), null when unknown. */
+  uid_validity: string | null;
   account_enabled: boolean;
 };
+
+/** The UIDVALIDITY of the folder of `m`, as a column of a message query. */
+export const FOLDER_UID_VALIDITY = sql<string | null>`(SELECT f.uid_validity FROM folders f
+  WHERE f.account_id = m.account_id AND f.path = m.folder)`;
 
 /** The user's message rows among `ids` (any account of theirs, deleted rows included). */
 export async function ownedMessages(db: Database, userId: string, ids: string[]): Promise<OwnedMessage[]> {
@@ -84,8 +90,9 @@ export async function ownedMessages(db: Database, userId: string, ids: string[])
     .select((eb) => [
       eb.fn.coalesce('m.is_read', sql<boolean>`false`).as('is_read'),
       eb.fn.coalesce('m.is_starred', sql<boolean>`false`).as('is_starred'),
-      eb.fn.coalesce('m.is_deleted', sql<boolean>`false`).as('is_deleted'),
+      'm.is_deleted',
       eb.fn.coalesce('a.enabled', sql<boolean>`true`).as('account_enabled'),
+      FOLDER_UID_VALIDITY.as('uid_validity'),
     ])
     .where('a.user_id', '=', userId)
     .where('m.id', 'in', ids)
@@ -103,12 +110,21 @@ export async function ownedMessage(
   return row && !row.is_deleted ? row : undefined;
 }
 
+/**
+ * The engine ref of a row. With the folder's UIDVALIDITY when the row carries it, so the engine refuses a
+ * UID read before the folder was renumbered (`uidvalidity_changed`) instead of acting on another message.
+ */
 export const refOf = (
-  row: Pick<OwnedMessage, 'account_id' | 'folder' | 'uid' | 'message_id'>,
+  row: Pick<OwnedMessage, 'account_id' | 'folder' | 'uid' | 'message_id'> & {
+    uid_validity?: string | number | null;
+  },
 ): MessageRef => ({
   accountId: row.account_id,
   folder: row.folder,
   uid: Number(row.uid),
+  ...(row.uid_validity !== null && row.uid_validity !== undefined
+    ? { uidValidity: Number(row.uid_validity) }
+    : {}),
   messageId: row.message_id,
 });
 

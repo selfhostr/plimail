@@ -24,6 +24,40 @@ x`),
     expect(m2.headers.subject).toBe('Привет');
   });
 
+  it('decodes a UTF-8 character split across adjacent encoded words, B or Q, whatever the charset case', () => {
+    const subject = (s: string) => parseHeadersOnly(eml(`Subject: ${s}\n\nx`)).subject;
+    // A broken word elsewhere in the header must not undo the join.
+    expect(
+      subject('=?UTF-8?Q?caf=C3?= =?UTF-8?Q?=A9_cr=C3=A8me?= and =?UTF-8?B?not base64!?= =?utf-8?q?end?='),
+    ).toMatch(/^café crème and /);
+    expect(subject('=?UTF-8?B?UHJpeCAxMCDi?=\n =?utf-8?B?gqwgbmV0?=')).toBe('Prix 10 € net');
+    expect(subject('=?utf-8?Q?caf=C3?= =?UTF-8*fr?B?qQ==?=')).toBe('café');
+    // Different charsets, or text between the words, stay apart.
+    expect(subject('=?iso-8859-1?Q?caf=E9?= =?utf-8?Q?_=C3=A9?=')).toBe('café é');
+    expect(subject('=?utf-8?Q?a?= b =?UTF-8?Q?c?=')).toBe('a b c');
+    expect(parseHeadersOnly(eml('To: =?UTF-8?Q?Jos=C3?= =?utf-8?Q?=A9?= <j@x.test>\n\nx')).to).toEqual([
+      { name: 'José', email: 'j@x.test' },
+    ]);
+  });
+
+  it("keeps the sender's own U+E000 in a subject and a display name", () => {
+    const h = parseHeadersOnly(
+      new TextEncoder().encode('Subject: a\u{E000}b\nFrom: "x\u{E000}y" <a@b.c>\n\nx'),
+    );
+    expect(h.subject).toBe('a\u{E000}b');
+    expect(h.from[0]?.name).toBe('x\u{E000}y');
+  });
+
+  it('still keeps an invalid-base64 word as written when the sender used U+E000 too', () => {
+    const h = parseHeadersOnly(
+      new TextEncoder().encode(
+        'Subject: \u{E000} =?UTF-8?B?!!!?= \u{E000}\nFrom: "\u{E000} =?UTF-8?B?!!!?=" <a@b.c>\n\nx',
+      ),
+    );
+    expect(h.subject).toBe('\u{E000} =?UTF-8?B?!!!?= \u{E000}');
+    expect(h.from[0]?.name).toBe('\u{E000} =?UTF-8?B?!!!?=');
+  });
+
   it('reads a raw 8-bit Latin-1 subject instead of producing U+FFFD', () => {
     const h = parseHeadersOnly(
       latin1('Subject: Caf\xe9 cr\xe8me\nFrom: =?UTF-8?Q?Andr=C3=A9?= <a@b.c>\n\nx'),

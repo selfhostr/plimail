@@ -123,3 +123,124 @@ describe('render diff', () => {
     expect(diffSnapshots(corpus.slice(0, 1), legacy, neu, 'u7=u6').differences).toEqual([]);
   });
 });
+
+describe('render rules "better on purpose" (issue #49)', () => {
+  const run = (name: string, legacy: Snapshot, neu: Snapshot) => {
+    const corpus = [{ name, messageId: '<1@x>' }];
+    const result = diffSnapshots(corpus, new Map([['<1@x>', legacy]]), new Map([['<1@x>', neu]]));
+    return renderReport(corpus, result, [...renderExplained, ...explained], { legacy: 'old', new: 'new' });
+  };
+  const withBody = (s: Snapshot, text: string, html: string, snippet: string): Snapshot => ({
+    ...s,
+    listAfter: { ...(s.listAfter as object), snippet },
+    bodies: { default: { status: 200, body: { html, text, attachments: [], pgp: null } } },
+  });
+
+  it('explains the invalid encoded word of encoded-words-edge, and only that subject', () => {
+    const old = 'café crème and ��[jǺend';
+    const wanted = 'café crème and =?UTF-8?B?not base64!?= end';
+    expect(run('encoded-words-edge', snap(old, '<p>x</p>'), snap(wanted, '<p>x</p>')).unexplained).toBe(0);
+    // a neighbouring real difference stays reported: another subject, another message
+    expect(
+      run('encoded-words-edge', snap(old, '<p>x</p>'), snap('café crème', '<p>x</p>')).unexplained,
+    ).toBeGreaterThan(0);
+    expect(run('encoded-words', snap(old, '<p>x</p>'), snap(wanted, '<p>x</p>')).unexplained).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('explains the concatenated inline parts of cjk-mixed, and only those values', () => {
+    const old = withBody(snap('s', '<p>日本</p>'), '한국', '<p>日本</p>', '한국');
+    const neu = withBody(snap('s', '<p>日本</p>'), '日本\n\n한국', '<p>日本</p><div>한국</div>', '日本 한국');
+    expect(run('cjk-mixed', old, neu).unexplained).toBe(0);
+    // the text of the new side is something else: still reported
+    const other = withBody(snap('s', '<p>日本</p>'), '中文', '<p>日本</p><div>한국</div>', '日本 한국');
+    expect(run('cjk-mixed', old, other).unexplained).toBeGreaterThan(0);
+    // another message with the same shape of difference is not explained
+    expect(run('cjk-plain', old, neu).unexplained).toBeGreaterThan(0);
+  });
+});
+
+describe('render allowlist, G2 run 5 (issue #49)', () => {
+  const att = (part: string, filename: string, type: string, encoding: string, size: number) => ({
+    part,
+    filename,
+    type,
+    encoding,
+    size,
+    disposition: 'inline',
+  });
+  const png = att('6', 'unreferenced.png', 'image/png', 'base64', 98);
+  const svg = att('4', 'vector.svg', 'image/svg+xml', '7bit', 92);
+  const withAttachments = (attachments: unknown[]): Snapshot => {
+    const s = snap('cid images', '<p>x</p>');
+    return {
+      ...s,
+      bodies: { default: { status: 200, body: { html: '<p>x</p>', text: null, attachments, pgp: null } } },
+    };
+  };
+  const run = (name: string, legacy: unknown[], neu: unknown[]) => {
+    const corpus = [{ name, messageId: '<c@x>' }];
+    const result = diffSnapshots(
+      corpus,
+      new Map([['<c@x>', withAttachments(legacy)]]),
+      new Map([['<c@x>', withAttachments(neu)]]),
+    );
+    return renderReport(corpus, result, [...renderExplained, ...explained], { legacy: 'old', new: 'new' })
+      .unexplained;
+  };
+
+  it('the SVG of cid-related listed with the attachments, since it is not embedded', () => {
+    expect(run('cid-related', [png], [svg, png])).toBe(0);
+  });
+
+  it('not another part, nor another message, nor a lost attachment', () => {
+    expect(
+      run('cid-related', [png], [att('4', 'other.bin', 'application/octet-stream', 'base64', 5), png]),
+    ).toBeGreaterThan(0);
+    expect(run('cid-other', [png], [svg, png])).toBeGreaterThan(0);
+    expect(run('cid-related', [png], [])).toBeGreaterThan(0);
+  });
+});
+
+describe('render allowlist, G2 run 8: local references (#233)', () => {
+  const withHtml = (name: 'default' | 'remoteImages', html: string): Snapshot => {
+    const s = snap('s', '<p>x</p>');
+    return {
+      ...s,
+      bodies: { [name]: { status: 200, body: { html, text: null, attachments: [], pgp: null } } },
+    };
+  };
+  const run = (msg: string, legacy: Snapshot, neu: Snapshot) => {
+    const corpus = [{ name: msg, messageId: '<r@x>' }];
+    const result = diffSnapshots(corpus, new Map([['<r@x>', legacy]]), new Map([['<r@x>', neu]]));
+    return renderReport(corpus, result, [...renderExplained, ...explained], { legacy: 'old', new: 'new' })
+      .unexplained;
+  };
+  // html-trap's two relative images, with the other attributes of its body (sorted, compared by index).
+  const page = '<p style="a"><a href="https://x.example/" rel="noopener">l</a></p>';
+  const trapOld = `${page}<img src="x" loading="lazy" decoding="async"><img src=x loading="lazy">`;
+  const trapNew = `${page}<img loading="lazy" decoding="async"><img loading="lazy">`;
+
+  it('the relative <img src=x> of html-trap, removed by the new sanitizer', () => {
+    expect(run('html-trap', withHtml('default', trapOld), withHtml('default', trapNew))).toBe(0);
+  });
+
+  it('not in another message, nor a remote image lost', () => {
+    expect(run('newsletter', withHtml('default', trapOld), withHtml('default', trapNew))).toBeGreaterThan(0);
+    const remote = `${page}<img src="https://x.example/a.png" loading="lazy" decoding="async">`;
+    expect(run('html-trap', withHtml('default', remote), withHtml('default', trapNew))).toBeGreaterThan(0);
+  });
+
+  it('a protocol-relative image proxied as https in newsletter-trackers, and only as https', () => {
+    const img = (u: string) =>
+      `<img src="/api/mail/messages/a/image?u=${encodeURIComponent(u)}" decoding="async">`;
+    const old = withHtml('remoteImages', img('//cdn.news.example/p.png'));
+    expect(
+      run('newsletter-trackers', old, withHtml('remoteImages', img('https://cdn.news.example/p.png'))),
+    ).toBe(0);
+    expect(
+      run('newsletter-trackers', old, withHtml('remoteImages', img('http://cdn.news.example/p.png'))),
+    ).toBeGreaterThan(0);
+  });
+});

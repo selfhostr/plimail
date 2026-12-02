@@ -3,7 +3,7 @@ import type { ImapFlow } from 'imapflow';
 import { forceClose } from './connect.ts';
 import { PoolExhaustedError, ProviderRefusingError, StallError, TimeoutError } from './errors.ts';
 
-type Entry = { client: ImapFlow; busy: boolean };
+type Entry = { client: ImapFlow; busy: boolean; idleTimer?: ReturnType<typeof setTimeout> };
 type Waiter = { wake: () => void; fail: (err: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 export type PoolDeps = {
@@ -18,7 +18,15 @@ export type PoolDeps = {
   acquireTimeoutMs: number;
   refreshTimeoutMs: number;
   stallTimeoutMs: number;
+  /**
+   * An unused session is closed cleanly after this long, before the socket idle timeout (imapflow:
+   * 5 min) or the server's own limit cuts it with a "Socket timeout" error. Must stay below both.
+   */
+  idleTtlMs: number;
 };
+
+/** How long a retiring session gets to answer LOGOUT before its socket is cut. */
+const LOGOUT_GRACE_MS = 2_000;
 
 export type LeaseOptions = {
   /** Body prefetch and the like: leave the last idle session to the user. */
@@ -117,6 +125,7 @@ export class AccountPool {
     if (broken || !client.usable) this.remove(client);
     else {
       entry.busy = false;
+      this.armIdle(entry);
       this.wakeOne();
     }
   }
@@ -126,7 +135,10 @@ export class AccountPool {
     this.generation++;
     const entries = this.entries;
     this.entries = [];
-    for (const e of entries) forceClose(e.client);
+    for (const e of entries) {
+      clearTimeout(e.idleTimer);
+      forceClose(e.client);
+    }
     for (const w of this.waiters.splice(0)) {
       clearTimeout(w.timer);
       w.fail(new Error(reason));
@@ -143,6 +155,7 @@ export class AccountPool {
       else if (idle.length === 1 && (!canGrow || blockedUntil > 0)) pick = idle[0];
       if (pick) {
         pick.busy = true;
+        clearTimeout(pick.idleTimer);
         if (await this.refresh(pick)) return pick.client;
         continue;
       }
@@ -155,13 +168,17 @@ export class AccountPool {
 
   /**
    * Some servers (Yahoo) report no change to a selected mailbox until poked, so STATUS and STORE
-   * would act on a frozen view. A session that fails the NOOP is dropped.
+   * would act on a frozen view. A session that fails the NOOP is dropped. imapflow's noop() resolves
+   * even when the server answers BYE and closes (Dovecot does, once another session renamed or deleted
+   * the selected mailbox): only `usable` says the session survived.
    */
   private async refresh(entry: Entry): Promise<boolean> {
     if (!entry.client.mailbox) return true;
     try {
       await withTimeout(entry.client.noop(), this.d.refreshTimeoutMs, 'Pool NOOP refresh timed out');
-      return true;
+      if (entry.client.usable) return true;
+      this.remove(entry.client);
+      return false;
     } catch {
       this.remove(entry.client);
       return false;
@@ -195,9 +212,35 @@ export class AccountPool {
   private remove(client: ImapFlow): void {
     const i = this.entries.findIndex((e) => e.client === client);
     if (i < 0) return;
+    clearTimeout(this.entries[i]?.idleTimer);
     this.entries.splice(i, 1);
     forceClose(client);
     this.wakeOne();
+  }
+
+  private armIdle(entry: Entry): void {
+    clearTimeout(entry.idleTimer);
+    if (this.d.idleTtlMs <= 0) return;
+    entry.idleTimer = setTimeout(() => this.retire(entry), this.d.idleTtlMs);
+    entry.idleTimer.unref?.();
+  }
+
+  /** Idle too long: leave the pool and close with a LOGOUT, cutting the socket if it does not answer. */
+  private retire(entry: Entry): void {
+    if (entry.busy) return;
+    const i = this.entries.indexOf(entry);
+    if (i < 0) return;
+    this.entries.splice(i, 1);
+    const client = entry.client;
+    const cut = setTimeout(() => forceClose(client), LOGOUT_GRACE_MS);
+    cut.unref?.();
+    client
+      .logout()
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(cut);
+        forceClose(client);
+      });
   }
 
   private wakeOne(): void {

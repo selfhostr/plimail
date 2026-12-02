@@ -1,13 +1,21 @@
 // Inbox rules and the block list: specs/api/rules.md. Contract: packages/contract/src/api/rules.ts.
 // The lists live in Postgres; running rules goes through `deps.rules` (the engine of #87), absent until wired.
-import { blockListRoutes, RuleCategory, rulesRoutes } from '@plimail/contract';
+import {
+  blockListRoutes,
+  MAX_RULE_CONDITIONS,
+  MAX_RULE_REGEX_PATTERNS,
+  RuleCategory,
+  rulesRoutes,
+} from '@plimail/contract';
+import { isUnsafePattern } from '@plimail/imap';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { AppEnv } from '../env.ts';
 import type { Api, InputPart } from '../route.ts';
 import type { RunnerRule } from '../rules/runner.ts';
 import { createRulesStore, isUuid, type RuleFields } from '../rules/store.ts';
-import { basicUnsafePattern, checkRule } from '../rules/validate.ts';
+import { checkRule, regexPatterns } from '../rules/validate.ts';
+import { loose } from './helpers.ts';
 
 const [list, create, update, remove, reorder, run, test, senderCategory] = rulesRoutes;
 const [blockedList, block, unblock] = blockListRoutes;
@@ -17,8 +25,11 @@ export const RUN_BATCH = 500;
 
 const UNAVAILABLE = { error: 'Rules cannot run on this server yet', code: 'rules_unavailable' } as const;
 
-const badRule = (c: Context<AppEnv>, part: InputPart, _e: z.ZodError) => {
+const badRule = (c: Context<AppEnv>, part: InputPart, e: z.ZodError) => {
   if (part === 'params') return c.json({ error: 'Rule not found' }, 404);
+  if (e.issues.some((i) => i.code === 'too_big' && i.path[0] === 'conditions' && i.path.length === 1)) {
+    return c.json({ error: `A rule may have at most ${MAX_RULE_CONDITIONS} conditions` }, 400);
+  }
   return c.json({ error: 'conditions and actions must be arrays' }, 400);
 };
 
@@ -27,7 +38,8 @@ export function registerRulesRoutes(api: Api): void {
   const store = createRulesStore(db);
   /** Users with a "run now" going on. */
   const running = new Set<string>();
-  const unsafe = (p: string) => (api.deps.rules ? api.deps.rules.isUnsafePattern(p) : basicUnsafePattern(p));
+  // Without the engine wired, its own guard still refuses a pattern that could backtrack exponentially.
+  const unsafe = (p: string) => (api.deps.rules ? api.deps.rules.isUnsafePattern(p) : isUnsafePattern(p));
 
   const failed = (c: Context<AppEnv>, err: unknown, what: string, message: string) => {
     log.error({ err }, `rules: ${what} failed`);
@@ -38,10 +50,30 @@ export function registerRulesRoutes(api: Api): void {
   async function fieldsOf(
     c: Context<AppEnv>,
     body: z.output<typeof create.body>,
+    exceptId: string | null,
   ): Promise<{ fields: RuleFields } | { refusal: Response }> {
     const accountId = body.accountId ? body.accountId : null;
     const checked = checkRule(body.conditions, body.actions, accountId !== null, unsafe);
     if ('error' in checked) return { refusal: c.json({ error: checked.error }, 400) };
+    // Only an enabled rule counts: turning rules off or deleting them is always allowed.
+    if (body.enabled !== false) {
+      const patterns = regexPatterns(body.conditions);
+      if (patterns.size > 0) {
+        for (const others of await store.enabledConditions(c.get('userId'), exceptId)) {
+          for (const p of regexPatterns(others)) patterns.add(p);
+        }
+        if (patterns.size > MAX_RULE_REGEX_PATTERNS) {
+          return {
+            refusal: c.json(
+              {
+                error: `A user may have at most ${MAX_RULE_REGEX_PATTERNS} regex conditions across enabled rules`,
+              },
+              400,
+            ),
+          };
+        }
+      }
+    }
     if (accountId !== null) {
       if (!(await store.ownsAccount(c.get('userId'), accountId))) {
         return { refusal: c.json({ error: 'Account not found' }, 403) };
@@ -76,7 +108,7 @@ export function registerRulesRoutes(api: Api): void {
     create,
     async (c, { body }) => {
       try {
-        const checked = await fieldsOf(c, body);
+        const checked = await fieldsOf(c, body, null);
         if ('refusal' in checked) return checked.refusal;
         return c.json(await store.insertRule(c.get('userId'), checked.fields), 201);
       } catch (err) {
@@ -90,7 +122,7 @@ export function registerRulesRoutes(api: Api): void {
     update,
     async (c, { params, body }) => {
       try {
-        const checked = await fieldsOf(c, body);
+        const checked = await fieldsOf(c, body, params.id);
         if ('refusal' in checked) return checked.refusal;
         const row = await store.updateRule(c.get('userId'), params.id, checked.fields);
         if (!row) return c.json({ error: 'Rule not found' }, 404);
@@ -141,7 +173,8 @@ export function registerRulesRoutes(api: Api): void {
           const ids = await store.inboxBatch(accountId, after, RUN_BATCH);
           if (ids.length === 0) break;
           after = ids[ids.length - 1] as string;
-          const { remaining } = await runner.applyToInbox(accountId, ids);
+          // The rules only, as the old "run now": the block list is for new mail (rules.md, rules.run).
+          const { remaining } = await runner.applyToInbox(accountId, ids, { skipBlockList: true });
           processed += ids.length;
           matched += ids.length - remaining.length;
           if (ids.length < RUN_BATCH) break;
@@ -224,24 +257,27 @@ export function registerRulesRoutes(api: Api): void {
   });
 
   api.route(
-    senderCategory,
+    // Loose body: each field answers its own message, in the old order, and a non-string `name` is ignored.
+    loose(senderCategory),
     async (c, { body }) => {
-      if (!isUuid(body.messageId)) return c.json({ error: 'Invalid message id' }, 400);
-      if (body.scope !== 'sender' && body.scope !== 'domain') {
+      if (typeof body.messageId !== 'string' || !isUuid(body.messageId)) {
+        return c.json({ error: 'Invalid message id' }, 400);
+      }
+      const scope = body.scope;
+      if (scope !== 'sender' && scope !== 'domain') {
         return c.json({ error: 'scope must be sender or domain' }, 400);
       }
       const category = RuleCategory.safeParse(body.category);
       if (!category.success) return c.json({ error: 'Invalid category' }, 400);
       const userId = c.get('userId');
       try {
-        const msg = await store.senderOf(userId, body.messageId);
+        const msg = await store.senderOf(userId, body.messageId as string);
         if (!msg) return c.json({ error: 'Message not found' }, 404);
         const email = (msg.fromEmail ?? '').trim().toLowerCase();
         const at = email.lastIndexOf('@');
         if (at <= 0 || at === email.length - 1 || /\s/.test(email)) {
           return c.json({ error: 'This message has no sender address to match' }, 422);
         }
-        const scope = body.scope;
         const value = scope === 'sender' ? email : email.slice(at);
         const given = typeof body.name === 'string' ? body.name.trim() : '';
         const name = given ? given.slice(0, 200) : `${value} → ${category.data}`;
@@ -251,7 +287,6 @@ export function registerRulesRoutes(api: Api): void {
         return failed(c, err, 'sender category', 'Failed to save the sender category');
       }
     },
-    { onInvalid: (c) => c.json({ error: 'Invalid message id' }, 400) },
   );
 
   api.route(blockedList, async (c) => {

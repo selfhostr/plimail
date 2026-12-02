@@ -1,3 +1,4 @@
 export * from './parse/index.ts';
+export * from './pgp/index.ts';
 export * from './sanitize/index.ts';
 export * from './store/index.ts';

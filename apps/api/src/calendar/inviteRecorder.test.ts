@@ -37,10 +37,18 @@ async function setup() {
 
 async function seedMail(
   accountId: string,
-  opts: { ical: string; partId?: string; attachments?: unknown; raw?: string; date?: Date },
+  opts: {
+    ical: string;
+    partId?: string;
+    attachments?: unknown;
+    raw?: string;
+    date?: Date;
+    messageId?: string | null;
+  },
 ) {
   const partId = opts.partId ?? '1.2';
-  const messageId = `<m${Math.random().toString(36).slice(2)}@example.org>`;
+  const messageId =
+    opts.messageId === undefined ? `<m${Math.random().toString(36).slice(2)}@example.org>` : opts.messageId;
   const uid = kit.deps.engine.seed(accountId, FOLDER, {
     messageId,
     raw: opts.raw ? enc(opts.raw) : undefined,
@@ -248,6 +256,33 @@ describe('catch-up', () => {
     expect(kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw').length).toBe(raws);
   });
 
+  it('does not fetch a message whose known size is over 2 MB, and marks it as read', async () => {
+    const acc = await setup();
+    const big = await seedMail(acc, {
+      ical: invite('REQUEST', 'big-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'big-1')),
+      attachments: [{ part: '3', type: 'application/zip', filename: 'big.zip', size: 3 * 1024 * 1024 }],
+    });
+    const small = await seedMail(acc, {
+      ical: invite('REQUEST', 'small-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'small-1')),
+    });
+    expect(await catchUpInvites(deps())).toEqual({ recorded: 1, probed: 1, failed: 0 });
+    const fetched = kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw');
+    expect(fetched).toHaveLength(1);
+    expect((fetched[0]!.args[0] as { uid: number }).uid).toBe(small.uid);
+    expect(
+      await kit.pg.db
+        .selectFrom('mail_invites')
+        .select('message_id')
+        .where('message_id', '=', big.rowId)
+        .execute(),
+    ).toHaveLength(1);
+    expect((await list()).map((i) => i.uid)).toEqual(['small-1']);
+  });
+
   it('leaves a message the engine cannot read for the next run', async () => {
     const acc = await setup();
     const m = await seedMail(acc, { ical: invite('REQUEST') });
@@ -261,5 +296,37 @@ describe('catch-up', () => {
         .where('message_id', '=', m.rowId)
         .execute(),
     ).toHaveLength(0);
+  });
+
+  it('names a message without a Message-ID by its folder UIDVALIDITY, for the probe and the part read', async () => {
+    // The real engine refuses a ref with no Message-ID and no UIDVALIDITY (`unprovable`): on the preview,
+    // every such message failed the catch-up at every start.
+    const acc = await setup();
+    const m = await seedMail(acc, {
+      ical: invite('REQUEST', 'no-id-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'no-id-1')),
+      messageId: null,
+    });
+    const uidValidity = m.ref.uidValidity;
+    expect(uidValidity).toBeTypeOf('number');
+    await kit.pg.db
+      .insertInto('folders')
+      .values({ account_id: acc, name: FOLDER, path: FOLDER, uid_validity: String(uidValidity) } as never)
+      .execute();
+
+    expect(await catchUpInvites(deps())).toEqual({ recorded: 1, probed: 1, failed: 0 });
+    const probe = kit.deps.engine.calls.find((c) => c.method === 'fetchRaw');
+    expect(probe?.args[0]).toEqual({
+      accountId: acc,
+      folder: FOLDER,
+      uid: m.uid,
+      uidValidity,
+      messageId: null,
+    });
+
+    expect((await list()).map((i) => i.uid)).toEqual(['no-id-1']);
+    const read = kit.deps.engine.calls.find((c) => c.method === 'fetchParts');
+    expect(read?.args[0]).toMatchObject({ uid: m.uid, uidValidity, messageId: null });
   });
 });

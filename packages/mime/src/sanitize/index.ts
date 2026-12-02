@@ -4,7 +4,8 @@
 //
 // Store time, sanitizeEmail, once per body before it is stored:
 // - The HTML is first rebuilt as a browser would (parse5), within a budget proportional to its
-//   size, a depth cap of 512 and a 128 KiB size cap; past any of them it is sanitized as received.
+//   size, a depth cap of 512 and a 128 KiB size cap; past any of them it is sanitized as received,
+//   except markup with over 20 000 start tags, which is always rebuilt or else reduced to its text.
 // - <head> goes with its text; its <style> elements stay, minus Outlook-only <!--[if mso]> blocks.
 // - Allowed tags: text blocks, lists, tables, a, img, figure, inline formatting, font, center,
 //   strike, and <style>. Everything else is discarded but its text kept; the text of script,
@@ -28,11 +29,24 @@
 //   every http(s) url() is emptied at store time. IE expression(), behavior, -moz-binding and
 //   javascript:/vbscript: in CSS are neutralized. <style> text is sealed: `</style` and `<style`
 //   inside it become `<\/style` and `<\style`.
+// - Local URLs (./localUrls.ts): in <img src>, srcset, background attributes, inline styles and
+//   <style> text only absolute http(s), cid: and data: stay. A relative or otherwise local
+//   reference (`image?u=…`, `/\host`, `#x`) goes, since the page showing the body is Plimail
+//   itself; a protocol-relative one is written as https. CSS that would still load a local URL
+//   once its escapes are decoded and comments skipped is dropped whole. The composer's
+//   `/api/signature-images/<uuid>` path stays (a draft shows its signature images by it).
 // - Dark mode: @media (prefers-color-scheme: dark) blocks move into one switched-off
 //   <style data-mf-dark-scheme media="not all"> at the end; [data-og*] Outlook rules,
 //   color-scheme declarations and filter: invert() are removed; a message asking to stay light
 //   (meta color-scheme or CSS "only light") is marked <!--mf-light-only--> with no dark CSS.
 // - Draft mode (preserveDraftSignature): <div data-mailflow-signature> is kept, <style> is not.
+//
+// - Remote is decided as the browser decides (stricter than the old backend, which matched text as
+//   written): CSS escapes are decoded and comments skipped before url(), image-set(), @import and
+//   function names are recognized (./cssTokens.ts), a url( closed by the end of the text counts,
+//   and every URL is classified by WHATWG parsing (./remoteUrl.ts: `\` as `/` for http(s), tabs and
+//   line breaks dropped, C0 and spaces trimmed, any case, `//host`, `http:host`). In <style> text,
+//   an http(s) url() that is remote only once decoded or parsed is emptied at store time too.
 //
 // Serve time, on the stored body, never written back:
 // - blockRemoteImages: remote <img src> becomes a gray SVG placeholder sized from the image's
@@ -43,6 +57,9 @@
 // - proxyRemoteImages: every remote reference goes through the image proxy (the caller builds the
 //   URL from the reference as written), except open-tracking images (2x2 px or less, or a known
 //   tracking address), which become a transparent GIF and are counted.
+// - dropLocalImageRefs: the local-URL rule above applied to a body stored before it (a
+//   protocol-relative reference stays, for blocking or proxying). The body routes run it before
+//   either pass above, on the whole stored body, dark-scheme CSS included.
 // - splitDarkScheme: the stored body back as { html, darkCss, lightOnly }.
 //
 // Composed bodies and signatures (sanitizeComposeBody, sanitizeSignature): a smaller tag set, no
@@ -57,6 +74,7 @@ export {
   withoutDarkScheme,
 } from './darkScheme.ts';
 export { normalizeHref, type SanitizeEmailOptions, sanitizeEmail, stripEmailHead } from './email.ts';
+export { dropLocalImageRefs } from './localUrls.ts';
 export {
   blockedImagePlaceholder,
   blockRemoteImages,

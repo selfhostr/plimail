@@ -1,6 +1,9 @@
 import type { Database, Logger } from '@plimail/core';
+import type { CarriedState } from '../../categories/carry.ts';
+import type { Classifier } from '../../categories/store.ts';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
+import type { NewMessagesHook } from './calendarParts.ts';
 
 /** Same shape as a provider profile's `backfill` entry (SPEC rule 84). */
 export type BackfillTuning = {
@@ -28,8 +31,28 @@ export type SyncDeps = {
   withClient: WithClient;
   log: Logger;
   emit: (accountId: string, event: WsEvent) => void;
+  /** New messages with invitation parts, per written batch and folder; never awaited. */
+  onNewMessages?: NewMessagesHook;
   /** Waits between batches; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** I6: UIDs a move has in flight. Without it nothing is held. */
+  moveGuard?: MoveGuardView;
+  /** The categorizer and the state of moved rows the destination files again. Without it, neither. */
+  categories?: SyncCategories;
+};
+
+/** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */
+export type MoveGuardView = {
+  isHeld(accountId: string, folder: string, uid: number): boolean;
+  /** The sync left these UIDs alone: sync the folder again once nothing holds them. */
+  spared(accountId: string, folder: string, uids: readonly number[]): void;
+};
+
+export type SyncCategories = {
+  /** Null when categorization is off for the account. */
+  classifier(accountId: string): Promise<Classifier | null>;
+  /** The state a move left for this message (taken once), or null when it is new mail. */
+  take(accountId: string, folder: string, messageId: string | null, date: Date | null): CarriedState | null;
 };
 
 export type FolderSyncOptions = {
@@ -47,8 +70,40 @@ export type FolderSyncOptions = {
    * repaired from UID SEARCH UNSEEN, unless this matches the cached unread count.
    */
   serverUnseen?: number;
+  /**
+   * Part of a walk of every folder (`backfill_all_start` .. `backfill_all_complete`): any fetch, not
+   * only a multi-batch one, is reported with `backfill_progress` and `backfill_complete`.
+   */
+  reportBackfill?: boolean;
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
+  /**
+   * Profile `snippetIndex`: a sync reads the previews of its newest new rows on the same client, first
+   * sync or new mail, so they show in the list it reloads rather than after the snippet indexer.
+   */
+  previews?: boolean;
+  /**
+   * INBOX: the inbox rules, run once on the rows an incremental sync inserted, before they are announced.
+   * `new_messages` then names only mail left in INBOX, alerts for none a rule silenced, and alerts for mail
+   * a notify rule filed elsewhere. When it throws, the new mail is announced as without rules.
+   */
+  screenNewMail?: (insertedIds: string[]) => Promise<NewMailScreen>;
+  /**
+   * Someone asked for this folder (`MailEngine.syncFolder`: the open folder, the Sent copy after a send, a
+   * deleted draft): a run that ends normally sends `sync_complete` even when nothing changed, as the old
+   * `syncFolderOnDemand` did (specs/ws.md#sync_complete), so the view that asked refetches once.
+   */
+  onDemand?: boolean;
+};
+
+/** What the inbox rules did with new INBOX rows. */
+export type NewMailScreen = {
+  /** Rows still in the folder. */
+  remaining: readonly string[];
+  /** Part of `remaining` that must not alert (a mark_read rule). */
+  muted: readonly string[];
+  /** Rows filed elsewhere that still alert (a notify rule), with the folder they are in now. */
+  notify: ReadonlyArray<{ id: string; folder: string }>;
 };
 
 export type FolderSyncResult = {
@@ -60,6 +115,8 @@ export type FolderSyncResult = {
   mode: 'initial' | 'incremental';
   resetReason: string | null;
   inserted: number;
+  /** `messages.id` of the rows an incremental sync inserted, oldest UID first. Empty after an initial sync. */
+  insertedIds: string[];
   deleted: number;
   flagsChanged: number;
   /** UIDs the server did not hand out when asked for their headers. */

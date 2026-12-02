@@ -39,7 +39,6 @@ const redirect =
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
   'categories.listSources': json({ sources: [], builtinSets: [] }),
-  'sieve.status': json({ supported: false, reason: 'unreachable' }),
   'pgp.listKeys': json({ keys: [] }),
   'pgp.listKeyring': json({ keys: [] }),
   'pgp.lookup': (c, body) => {
@@ -76,8 +75,6 @@ const SPECIAL: Record<string, Answer> = {
   'oidc.callback': redirect(OIDC_REDIRECT),
   // 409, not 404: the browser reads it as "a key for this address exists elsewhere" and stops generating keys.
   'pgp.addKey': (c) => c.json(NOT_AVAILABLE, 409),
-  // An empty 404, as the old backend answered for a domain with no usable icon.
-  'senderFavicons.get': (c) => c.body(null, 404),
   // The only AI route that answers 200: every AI control reads `enabled`.
   'ai.status': json({
     enabled: false,
@@ -87,8 +84,24 @@ const SPECIAL: Record<string, Answer> = {
   }),
 };
 
-/** Admin only, like the real route. */
-const ADMIN = new Set(['integrations.list']);
+/** Admin only, like the real route (old `requireAdmin`): a signed-in non-admin gets 403. */
+const ADMIN = new Set([
+  'integrations.list',
+  'integrations.save',
+  'integrations.delete',
+  'integrations.setMicrosoftBuiltinApp',
+  'ai.adminGetConfig',
+  'ai.adminSaveConfig',
+  'ai.adminDeleteConfig',
+  'ai.adminTest',
+  'ai.adminOpenrouterModels',
+  'ai.codexStart',
+  'ai.codexPoll',
+  'ai.codexStatus',
+  'ai.codexCancel',
+  'ai.codexDisconnect',
+  'backup.download',
+]);
 
 /**
  * Registers every route of `v11EmptyRoutes` except `skip` (default: the PGP routes V1 implements).
@@ -97,8 +110,13 @@ const ADMIN = new Set(['integrations.list']);
 export function registerV11EmptyRoutes(api: Api, skip: ReadonlySet<string> = PGP_IMPLEMENTED_IDS): void {
   for (const contract of v11EmptyRoutes as readonly RouteContract[]) {
     if (skip.has(contract.id)) continue;
-    const answer: Answer = SPECIAL[contract.id] ?? ((c) => c.json(NOT_AVAILABLE, 404));
+    const special = SPECIAL[contract.id];
+    const answer: Answer = special ?? ((c) => c.json(NOT_AVAILABLE, 404));
     const handler: RouteHandler<RouteContract> = (c, input) => answer(c, input.body);
-    api.route(contract, handler, ADMIN.has(contract.id) ? { guard: 'admin' } : {});
+    api.route(contract, handler, {
+      ...(ADMIN.has(contract.id) ? { guard: 'admin' as const } : {}),
+      // The fixed answer reads no body: an upload or a malformed body gets it too.
+      ...(special ? {} : { rawBody: true }),
+    });
   }
 }

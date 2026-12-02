@@ -2,11 +2,18 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { systemRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
+import { rateLimitAddress } from '../auth/limits.ts';
+import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
+import { sessionUser } from '../guards.ts';
 import { aggregateHealth, type ReportedHealth } from '../health.ts';
 import type { Api } from '../route.ts';
 
 const [health, version, update] = systemRoutes;
+
+/** Failed Bearer attempts one address may make per window, then even the right token is refused. */
+export const HEALTH_TOKEN_MAX_FAILURES = 10;
+export const HEALTH_TOKEN_WINDOW_MS = 60_000;
 
 const digest = (v: string) => createHash('sha256').update(v).digest();
 
@@ -19,13 +26,24 @@ function hasHealthToken(c: Context<AppEnv>, token: string | undefined): boolean 
 
 export function registerSystemRoutes(api: Api, now: () => number = Date.now): void {
   const { engine, accounts, log, system, users } = api.deps;
+  const limiter = api.deps.auth.limiter;
 
   /** Per-account detail is for a monitor holding the token or an unlocked admin session; never for anyone else. */
   async function mayReadDetail(c: Context<AppEnv>): Promise<boolean> {
-    if (hasHealthToken(c, system.healthToken)) return true;
+    if (system.healthToken && c.req.header('authorization')) {
+      // Counted per address like a login: a hit per attempt, handed back when the token is right.
+      const key = `health-token:${rateLimitAddress(clientAddress(c))}`;
+      const { limited } = limiter.consume(key, HEALTH_TOKEN_MAX_FAILURES, HEALTH_TOKEN_WINDOW_MS);
+      if (limited) {
+        log.warn('health check: too many failed token attempts from one address');
+      } else if (hasHealthToken(c, system.healthToken)) {
+        limiter.release(key);
+        return true;
+      }
+    }
     const session = c.get('session');
     if (!session.userId || session.data.locked) return false;
-    return (await users.find(session.userId))?.isAdmin === true;
+    return (await sessionUser(users, session))?.isAdmin === true;
   }
   const startedAt = now();
 

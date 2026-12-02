@@ -2,7 +2,8 @@ import { defineConfig } from 'tsdown';
 
 // One self-contained file: workspace packages and npm deps are all inlined.
 export default defineConfig({
-  entry: { server: 'src/main.ts' },
+  // bcryptWorker is a second file next to server.mjs: worker threads load a file, not a function.
+  entry: { server: 'src/main.ts', bcryptWorker: 'src/auth/bcryptWorker.ts' },
   format: 'esm',
   platform: 'node',
   target: 'node22',
@@ -10,4 +11,6 @@ export default defineConfig({
   noExternal: [/.*/],
   minify: true,
   clean: true,
+  // The base schema of a fresh install (src/baseline.ts), read next to server.mjs at startup.
+  copy: [{ from: '../../packages/core/test/schema.sql', to: 'dist', rename: 'baseline.sql' }],
 });

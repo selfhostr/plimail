@@ -105,9 +105,28 @@ export type SearchOptions = {
   folder?: string;
   limit: number;
   offset: number;
+  /** Postgres cancels the query past this (default SEARCH_TIMEOUT_MS) and SearchTimeoutError is thrown. */
+  timeoutMs?: number;
 };
 
-/** `null`: the user has no account in scope. `[]` with no condition: nothing to search for. */
+/** A search left unbounded would hold a pool connection for as long as it runs. */
+export const SEARCH_TIMEOUT_MS = 10_000;
+
+/** The search query ran past its timeout; the route answers 503. Same name as the engine's. */
+export class SearchTimeoutError extends Error {
+  constructor() {
+    super('search took too long');
+    this.name = 'SearchTimeoutError';
+  }
+}
+
+/** Postgres `query_canceled`, which `statement_timeout` raises. */
+const QUERY_CANCELED = '57014';
+
+/**
+ * `null`: the user has no account in scope. `[]` with no condition: nothing to search for. Throws
+ * SearchTimeoutError when Postgres takes longer than `timeoutMs`.
+ */
 export async function searchMessages(
   db: Database,
   o: SearchOptions,
@@ -122,12 +141,13 @@ export async function searchMessages(
     const c = filterCondition(f);
     if (c) conds.push(c);
   }
-  for (const t of terms.filter((w) => w.value.length > 1).slice(0, 10)) conds.push(termCondition(t));
+  // The first 10 words, then the 1-character ones skipped (not 10 words of 2 characters or more).
+  for (const t of terms.slice(0, 10).filter((w) => w.value.length > 1)) conds.push(termCondition(t));
   if (conds.length === 0) return [];
 
   const where: RawBuilder<unknown>[] = [
     sql`m.account_id = ANY(${ids}::uuid[])`,
-    sql`coalesce(m.is_deleted, false) = false`,
+    sql`m.is_deleted = false`,
     ...conds,
   ];
   const { scope, fuzzy } = folderScope(filters, o.folder);
@@ -139,13 +159,23 @@ export async function searchMessages(
   } else {
     where.push(sql`m.folder = ${scope}`);
   }
-  const { rows } = await sql<Record<string, unknown>>`
-    SELECT ${ROW_COLUMNS}, m.thread_id
-    FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE ${sql.join(where, sql` AND `)}
-    ORDER BY m.date DESC NULLS LAST, m.id
-    LIMIT ${o.limit} OFFSET ${o.offset}`.execute(db);
-  return rows;
+  const timeout = Math.max(1, Math.trunc(o.timeoutMs ?? SEARCH_TIMEOUT_MS));
+  try {
+    return await db.transaction().execute(async (trx) => {
+      // `true`: local to this transaction, so the pooled connection goes back without the setting.
+      await sql`SELECT set_config('statement_timeout', ${String(timeout)}, true)`.execute(trx);
+      const { rows } = await sql<Record<string, unknown>>`
+        SELECT ${ROW_COLUMNS}, m.thread_id
+        FROM messages m JOIN email_accounts a ON a.id = m.account_id
+        WHERE ${sql.join(where, sql` AND `)}
+        ORDER BY m.date DESC NULLS LAST, m.id
+        LIMIT ${o.limit} OFFSET ${o.offset}`.execute(trx);
+      return rows;
+    });
+  } catch (err) {
+    if ((err as { code?: unknown }).code === QUERY_CANCELED) throw new SearchTimeoutError();
+    throw err;
+  }
 }
 
 const MACHINE_SENDER = /(^|[._+-])(no-?reply|donotreply|mailer-daemon|notifications?|bounces?[^@]*)@/i;
@@ -170,7 +200,7 @@ export async function suggestContacts(db: Database, userId: string, q: string) {
       FROM messages m
       WHERE m.account_id = ANY(${ids}::uuid[]) AND m.from_email IS NOT NULL
         AND (m.from_email ILIKE ${like} OR m.from_name ILIKE ${like})
-        AND coalesce(m.is_bulk, false) = false AND coalesce(m.is_deleted, false) = false
+        AND coalesce(m.is_bulk, false) = false AND m.is_deleted = false
       ORDER BY lower(m.from_email), m.date DESC NULLS LAST
       LIMIT 200
     ),

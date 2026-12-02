@@ -47,7 +47,14 @@ export class MemoryUserDirectory implements UserDirectory {
   readonly users = new Map<string, UserRecord>();
   readonly seen: string[] = [];
   add(id: string, isAdmin = false): void {
-    this.users.set(id, { id, isAdmin });
+    this.users.set(id, { id, isAdmin, sessionEpoch: 0 });
+  }
+  /** Revokes every session of the user, as a password change does (auth/sessionEpoch.ts). */
+  bumpEpoch(id: string): number {
+    const u = this.users.get(id);
+    if (!u) return 0;
+    u.sessionEpoch++;
+    return u.sessionEpoch;
   }
   async find(userId: string): Promise<UserRecord | null> {
     return this.users.get(userId) ?? null;
@@ -101,8 +108,13 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     vapidPublicKey: null,
     ...config,
   };
+  const users = new MemoryUserDirectory();
+  // The hub reads `deps.users` at each check, so a test that swaps the directory (for PgUserDirectory)
+  // swaps it for the sockets too: a socket of a user the hub cannot find is closed as unauthorized.
+  let deps: TestDeps | undefined;
   const hub = new WsHub({
     sessions,
+    users: { find: (userId) => (deps?.users ?? users).find(userId) },
     sessionSecret: full.sessionSecret,
     appUrl: full.appUrl,
     production: full.production,
@@ -123,12 +135,12 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     // Bookkeeping that would wait (Sent syncs and lookups) is dropped in tests.
     later: () => {},
   });
-  return {
+  deps = {
     config: full,
     log,
     auth: createTestAuthServices(),
     sessions,
-    users: new MemoryUserDirectory(),
+    users,
     bus: new EventBus(),
     hub,
     engine,
@@ -149,6 +161,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),
     db,
   };
+  return deps;
 }
 
 /**
@@ -173,6 +186,7 @@ export function testAccountsDeps(): AccountsDeps & { store: MemoryAccountStore }
     },
     fetchText: refuse,
     reconnect: { waitMs: 500, pollMs: 5 },
+    prober: { imap: refuse, smtp: refuse },
   };
 }
 
@@ -201,7 +215,7 @@ export async function loginCookie(
   data: SessionData,
   id = `s-${Math.random()}`,
 ): Promise<string> {
-  await deps.sessions.set(id, data, new Date(Date.now() + SESSION_IDLE_MS));
+  await deps.sessions.create(id, data, new Date(Date.now() + SESSION_IDLE_MS));
   return `connect.sid=${encodeURIComponent(signSessionId(id, deps.config.sessionSecret))}`;
 }
 

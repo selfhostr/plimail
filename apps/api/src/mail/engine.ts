@@ -9,7 +9,8 @@
 //   evidence (INV-01, date + sender + subject) nothing proves the UID still holds it. It comes back failed.
 // - Capabilities MailEngine does not have (headers, copy, folder management) are called when the engine
 //   object provides them, and throw EngineUnsupportedError otherwise.
-import type { AttachmentMeta, MailEngine, MessageRef } from '@plimail/contract';
+import type { AttachmentMeta, MailEngine, MessageRef, MoveGuard } from '@plimail/contract';
+import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 
 type Flag = Parameters<MailEngine['setFlags']>[1][number];
@@ -33,9 +34,13 @@ export class EngineUnsupportedError extends Error {
 
 /** Capabilities MailEngine does not declare. The fake engine has them. */
 export type EngineExtras = {
-  fetchHeaders?(ref: MessageRef): Promise<string>;
+  /** The raw header block, as the server sent it (packages/imap): mail headers are not UTF-8. */
+  fetchHeaders?(ref: MessageRef): Promise<Uint8Array>;
   copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
-  /** Creates the folder (an existing one is not an error) and returns its real server path. */
+  /**
+   * Creates the folder (an existing one is not an error) and returns its real server path. `path` names
+   * its levels with `/` (or the server delimiter); the engine joins them with the server delimiter.
+   */
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
@@ -45,13 +50,27 @@ export type FlagName = 'seen' | 'flagged';
 
 const IMAP_FLAG: Record<FlagName, Flag> = { seen: '\\Seen', flagged: '\\Flagged' };
 
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
+
+/** A header block as text: UTF-8 when it is valid UTF-8, else Latin-1 (one character per byte). */
+function headerText(block: Uint8Array): string {
+  try {
+    return strictUtf8.decode(block);
+  } catch {
+    return Buffer.from(block).toString('latin1');
+  }
+}
+
 const hasIdentity = (ref: MessageRef) => typeof ref.messageId === 'string' && ref.messageId.trim() !== '';
 
 export class MailOps {
   private readonly engine: MailEngine & EngineExtras;
+  private readonly log: Logger | undefined;
 
-  constructor(engine: MailEngine) {
+  /** `log` records the calls that threw (connection lost): the report only says "failed". */
+  constructor(engine: MailEngine, log?: Logger) {
     this.engine = engine as MailEngine & EngineExtras;
+    this.log = log;
   }
 
   start(accountId: string): Promise<void> {
@@ -111,9 +130,10 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
+  /** The raw header block as text: UTF-8 when the bytes are, else Latin-1, so no byte becomes U+FFFD (INV-13). */
   async fetchHeaders(ref: MessageRef): Promise<string> {
     if (!this.engine.fetchHeaders) throw new EngineUnsupportedError('fetchHeaders');
-    return this.engine.fetchHeaders(ref);
+    return headerText(await this.engine.fetchHeaders(ref));
   }
 
   /** STORE on every ref; the answer says which ones the server took. Never throws. */
@@ -122,7 +142,8 @@ export class MailOps {
     try {
       await this.engine.setFlags(refs, [IMAP_FLAG[flag]], on ? 'add' : 'remove');
       return { done: refs, failed: [] };
-    } catch {
+    } catch (err) {
+      this.logFailure('setFlags', refs, err);
       const report: FlagReport = { done: [], failed: [] };
       if (refs.length === 1) return { done: [], failed: refs };
       for (const ref of refs) {
@@ -150,11 +171,25 @@ export class MailOps {
           if (newUids.has(ref.uid)) report.moved.push({ ref, newUid: newUids.get(ref.uid) ?? null });
           else (REFUSALS.has(reasons.get(ref.uid) ?? '') ? report.refused : report.failed).push(ref);
         }
-      } catch {
+      } catch (err) {
+        this.logFailure('move', group, err);
         report.failed.push(...group);
       }
     }
     return report;
+  }
+
+  /**
+   * I6: holds `refs` against sync from before `fn` (the move and the row update) until it settles, even
+   * when it throws. Moves go through here; `remove` does not need it.
+   */
+  async guarded<T>(refs: MessageRef[], fn: () => Promise<T>): Promise<T> {
+    const guard: MoveGuard = this.engine.guardMove(refs);
+    try {
+      return await fn();
+    } finally {
+      guard.release();
+    }
   }
 
   /** Permanent delete, checked by the engine (INV-01). A UID already gone counts as deleted. Never throws. */
@@ -170,7 +205,8 @@ export class MailOps {
           else if (REFUSALS.has(outcome)) report.refused.push(ref);
           else report.failed.push(ref);
         }
-      } catch {
+      } catch (err) {
+        this.logFailure('remove', group, err);
         report.failed.push(...group);
       }
     }
@@ -202,6 +238,15 @@ export class MailOps {
 
   async emptyFolder(accountId: string, path: string): Promise<void> {
     await this.engine.emptyFolder(accountId, path);
+  }
+
+  /** One line per failed engine call: the error and where, never the message content or a credential. */
+  private logFailure(call: string, refs: MessageRef[], err: unknown) {
+    const first = refs[0];
+    this.log?.warn(
+      { err, call, accountId: first?.accountId, folder: first?.folder, count: refs.length },
+      `engine ${call} threw; the refs count as failed`,
+    );
   }
 
   /** The refs that carry a Message-ID; the others go to `failed`. */

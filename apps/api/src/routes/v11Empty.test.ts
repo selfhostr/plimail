@@ -12,7 +12,6 @@ const EXPECTED_STATUS: Record<string, number> = {
   'apiTokens.self': 401,
   'apiTokens.create': 403,
   'pgp.addKey': 409,
-  'senderFavicons.get': 404,
   'oauth.microsoftStart': 302,
   'oauth.googleStart': 302,
   'oauth.microsoftCallback': 302,
@@ -55,8 +54,7 @@ describe('every route of v11EmptyRoutes', () => {
       const status = expectedStatus(route);
       expect(res.status, `${route.id} status`).toBe(status);
       // validateResponses is on: a body that does not match the contract would have thrown above.
-      if (status === 404 && route.id !== 'senderFavicons.get')
-        expect(await res.json(), route.id).toEqual(NOT_AVAILABLE);
+      if (status === 404) expect(await res.json(), route.id).toEqual(NOT_AVAILABLE);
     }
   });
 
@@ -91,6 +89,33 @@ describe('every route of v11EmptyRoutes', () => {
     const { app, cookie } = await build();
     const oauth = await app.request('/oauth/google', { headers: { cookie }, redirect: 'manual' });
     expect(oauth.headers.get('location')).toBe('/?oauth_error=not_available');
+    // The front's raw fetch of the device flow sends no X-Requested-With: /oauth is not behind the CSRF guard.
+    const device = await app.request('/oauth/microsoft/device', {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(device.status).toBe(404);
+    expect(await device.json()).toMatchObject({ code: 'not_available' });
+  });
+
+  it('answers the removed upload routes without a body limit', async () => {
+    const { app, cookie } = await build();
+    const big = new Uint8Array(2 * 1024 * 1024);
+    for (const path of ['/api/mail-transfer/import', '/api/secure-messages', '/api/s/tok/reply']) {
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: {
+          cookie,
+          'X-Requested-With': 'Plimail',
+          'content-type': 'application/octet-stream',
+          'content-length': String(big.length),
+        },
+        body: big,
+      });
+      expect(res.status, path).toBe(404);
+      expect(await res.json()).toMatchObject({ code: 'not_available' });
+    }
     const oidc = await app.request('/auth/oidc/acme/start', { redirect: 'manual' });
     expect(oidc.headers.get('location')).toBe('/login?oidc_error=Single%20sign-on%20is%20not%20available');
   });
@@ -117,6 +142,18 @@ describe('every route of v11EmptyRoutes', () => {
     const cookie = await loginCookie(deps, { userId: 'u2' });
     const res = await app.request('/api/integrations', { headers: { cookie } });
     expect(res.status).toBe(403);
+    // The other routes that were admin only.
+    for (const [method, path] of [
+      ['POST', '/api/integrations/google'],
+      ['PUT', '/api/integrations/microsoft/builtin-app'],
+      ['GET', '/api/admin/ai'],
+      ['POST', '/api/admin/ai/codex/device'],
+      ['GET', '/api/admin/backup'],
+    ] as const) {
+      const r = await app.request(path, { method, headers: { ...H, cookie } });
+      expect(r.status, path).toBe(403);
+      expect(await r.json()).toEqual({ error: 'Admin access required' });
+    }
   });
 
   it('does not register a skipped route twice', async () => {

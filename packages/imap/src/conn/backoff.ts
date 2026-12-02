@@ -13,6 +13,15 @@ export function authDelayMs(failures: number, t: Pick<Timings, 'authBaseMs' | 'a
   return Math.min(t.authBaseMs * 2 ** Math.min(n - 1, 10), t.authMaxMs);
 }
 
+/** Wait after the n-th persistent connect attempt since the last stable session. */
+export function reconnectDelayMs(
+  attempts: number,
+  t: Pick<Timings, 'reconnectBaseMs' | 'reconnectMaxMs'>,
+): number {
+  if (!(attempts >= 2)) return 0;
+  return Math.min(t.reconnectBaseMs * 2 ** Math.min(attempts - 2, 20), t.reconnectMaxMs);
+}
+
 /**
  * Per account: the live ladder (refusal or auth, sharing one slot) and the secondary ladder
  * (pool grow, background logins), kept apart so a good sync tick does not reset the secondary one.

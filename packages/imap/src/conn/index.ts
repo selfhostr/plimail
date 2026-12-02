@@ -1,6 +1,6 @@
 export { AccountErrors } from './accountErrors.ts';
 export { authDelayMs, Cooldowns, refusalDelayMs } from './backoff.ts';
-export { forceClose, idleOptions, isPrivateAddress } from './connect.ts';
+export { forceClose, idleOptions } from './connect.ts';
 export { defaultTimings, type Timings } from './constants.ts';
 export {
   classifyAccountError,
@@ -19,6 +19,13 @@ export {
   parseMaxPersistentPerHost,
   parseSyncIntervalSeconds,
 } from './manager.ts';
+export {
+  isOAuthAccount,
+  isTokenRejection,
+  OAuthAuthError,
+  type OAuthFailureCode,
+  type TokenProvider,
+} from './oauth.ts';
 export type { LeaseOptions } from './pool.ts';
 export { type ProviderProfile, providerProfile } from './profiles.ts';
 export {

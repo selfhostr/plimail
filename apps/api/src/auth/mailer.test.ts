@@ -1,5 +1,6 @@
-import { createLogger } from '@plimail/core';
+import { createLogger, encrypt } from '@plimail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTestDb } from '../testing/db.ts';
 import { emptyDb } from '../testing.ts';
 import { SettingsMailer, SMTP_DISABLED_MESSAGE, SystemEmailNotConfigured } from './mailer.ts';
 
@@ -52,5 +53,192 @@ describe('SettingsMailer and the SMTP_DISABLED environment variable', () => {
     ).rejects.toThrow(SMTP_DISABLED_MESSAGE);
     await expect(mailer.verify()).rejects.toThrow(SMTP_DISABLED_MESSAGE);
     expect(made).toBe(0);
+  });
+});
+
+describe('SettingsMailer: the system SMTP connects to the address it checked', () => {
+  async function setup(opts: {
+    answers: string[][];
+    config?: Record<string, unknown>;
+    allowPrivate?: boolean;
+  }) {
+    const t = await createTestDb();
+    await t.db
+      .insertInto('system_settings')
+      .values([
+        {
+          key: 'system_email_config',
+          value: JSON.stringify({
+            host: 'smtp.rebind.example',
+            user: 'sys',
+            pass: encrypt('pw', KEY),
+            ...opts.config,
+          }),
+        },
+        ...(opts.allowPrivate ? [{ key: 'allow_private_hosts', value: 'true' }] : []),
+      ])
+      .onConflict((oc) => oc.column('key').doUpdateSet((eb) => ({ value: eb.ref('excluded.value') })))
+      .execute();
+    const resolve = vi.fn(async () => opts.answers.shift() ?? []);
+    const connections: Array<{ host?: string; servername?: string }> = [];
+    const mailer = new SettingsMailer(t.db, KEY, log, {
+      resolve,
+      createTransport: (options) => {
+        connections.push({ host: options.host, servername: options.tls?.servername });
+        return { sendMail: async () => {}, verify: async () => {}, close: () => {} };
+      },
+    });
+    return { t, mailer, resolve, connections };
+  }
+  const mail = { to: 'a@example.com', subject: 's', text: 't' };
+
+  it('DNS rebinding: public at the check, private afterwards, the connection goes to the checked address', async () => {
+    const { t, mailer, resolve, connections } = await setup({ answers: [['93.184.216.34'], ['127.0.0.1']] });
+    try {
+      await mailer.send(mail);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(connections).toEqual([{ host: '93.184.216.34', servername: 'smtp.rebind.example' }]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('refuses a name that resolves to a private address, before any connection', async () => {
+    const { t, mailer, connections } = await setup({ answers: [['93.184.216.34', '169.254.169.254']] });
+    try {
+      await expect(mailer.verify()).rejects.toThrow('private or reserved');
+      expect(connections).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('a name that does not resolve is not handed to nodemailer to resolve again', async () => {
+    const { t, mailer, connections } = await setup({ answers: [[]] });
+    try {
+      await expect(mailer.verify()).rejects.toThrow('did not resolve');
+      expect(connections).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('a public literal is used as is, without a servername', async () => {
+    const { t, mailer, resolve, connections } = await setup({
+      answers: [],
+      config: { host: '93.184.216.34' },
+    });
+    try {
+      await mailer.verify();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(connections).toEqual([{ host: '93.184.216.34', servername: undefined }]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('allow_private_hosts keeps the name: the admin opt-out works as before', async () => {
+    const { t, mailer, resolve, connections } = await setup({
+      answers: [['10.0.0.5']],
+      config: { host: 'mail.lan' },
+      allowPrivate: true,
+    });
+    try {
+      await mailer.verify();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(connections).toEqual([{ host: 'mail.lan', servername: undefined }]);
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+describe('SettingsMailer fallback accounts (forgot-password)', () => {
+  async function setup() {
+    const t = await createTestDb();
+    const user = async (username: string, isAdmin: boolean) =>
+      (
+        await t.db
+          .insertInto('users')
+          .values({ username, password_hash: 'x', is_admin: isAdmin })
+          .returning('id')
+          .executeTakeFirstOrThrow()
+      ).id;
+    const account = (userId: string, email: string) =>
+      t.db
+        .insertInto('email_accounts')
+        .values({
+          user_id: userId,
+          name: email,
+          email_address: email,
+          imap_host: 'imap.example.org',
+          smtp_host: 'smtp.example.org',
+          auth_user: email,
+          auth_pass: encrypt('secret', KEY),
+        })
+        .execute();
+    const froms: string[] = [];
+    const mailer = new SettingsMailer(t.db, KEY, log, {
+      resolve: async () => ['93.184.216.34'],
+      createTransport: () =>
+        ({
+          sendMail: async (m: { from: string }) => {
+            froms.push(m.from);
+          },
+          close: () => {},
+        }) as never,
+    });
+    return { t, user, account, froms, mailer };
+  }
+  const mail = { to: 'a@example.com', subject: 's', text: 't' };
+
+  it("never sends from a personal account unless an invite asks for the sender's own", async () => {
+    const { t, user, account, froms, mailer } = await setup();
+    try {
+      const alice = await user('alice', false);
+      const admin = await user('admin', true);
+      await account(admin, 'admin@example.org');
+      await account(alice, 'alice@example.org');
+      // Reset link and sign-in code: no option, system email only.
+      await expect(mailer.send(mail)).rejects.toBeInstanceOf(SystemEmailNotConfigured);
+      // Another user's account is never borrowed, admin or not.
+      const bob = await user('bob', false);
+      await expect(mailer.send(mail, { fallbackUserId: bob })).rejects.toBeInstanceOf(
+        SystemEmailNotConfigured,
+      );
+      expect(froms).toEqual([]);
+      // Invites: the admin's own account.
+      await mailer.send(mail, { fallbackUserId: admin });
+      expect(froms).toEqual(['admin@example.org <admin@example.org>']);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('does not fall back to a personal account when the system email is set but fails', async () => {
+    const { t, user, account, froms, mailer } = await setup();
+    try {
+      const admin = await user('admin', true);
+      await account(admin, 'admin@example.org');
+      await t.db
+        .insertInto('system_settings')
+        .values({
+          key: 'system_email_config',
+          value: JSON.stringify({ host: 'smtp.system.example', user: 'sys', pass: encrypt('pw', KEY) }),
+        })
+        .execute();
+      // The system transport is built by the same stub, so make it fail for this host only.
+      const failing = new SettingsMailer(t.db, KEY, log, {
+        resolve: async (host) => (host === 'smtp.system.example' ? ['10.0.0.1'] : ['93.184.216.34']),
+        createTransport: () => {
+          froms.push('personal transport made');
+          return { sendMail: async () => {}, close: () => {} } as never;
+        },
+      });
+      await expect(failing.send(mail)).rejects.toThrow('private or reserved');
+      expect(froms).toEqual([]);
+    } finally {
+      await t.close();
+    }
   });
 });

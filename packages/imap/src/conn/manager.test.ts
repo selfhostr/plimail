@@ -30,7 +30,7 @@ function setup(
   const m = new ConnectionManager({
     credentials: async (id) => accounts[id] ?? null,
     createClient: f.factory,
-    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    lookup: async () => [{ address: '93.184.216.10', family: 4 }],
     tick,
     ...(opts.maxPersistentPerHost !== undefined ? { maxPersistentPerHost: opts.maxPersistentPerHost } : {}),
   });
@@ -90,6 +90,50 @@ describe('ConnectionManager', () => {
     expect(persistent(created)).toHaveLength(2);
     expect(m.health('a1').connected).toBe(true);
     expect(ofType('account_connected')).toHaveLength(2);
+    await m.shutdown();
+  });
+
+  it('joinableConnect covers a connect from login to the end of its first tick, and says how it ended', async () => {
+    let release = () => {};
+    let seen: Promise<boolean> | null = null;
+    const { m } = setup({
+      tick: async () => {
+        seen = m.joinableConnect('a1');
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      },
+    });
+    expect(m.joinableConnect('a1')).toBeNull();
+    const started = m.start('a1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).not.toBeNull();
+    expect(m.health('a1').connected).toBe(true);
+    const joined = m.joinableConnect('a1');
+    expect(joined).not.toBeNull();
+    release();
+    await expect(started).resolves.toBe(true);
+    await expect(joined).resolves.toBe(true);
+    expect(m.joinableConnect('a1')).toBeNull();
+    await m.shutdown();
+  });
+
+  it('a first tick going on over a dropped connection is not worth joining', async () => {
+    let release = () => {};
+    const { m, created } = setup({
+      tick: () =>
+        new Promise<void>((r) => {
+          release = r;
+        }),
+    });
+    const started = m.start('a1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.joinableConnect('a1')).not.toBeNull();
+    persistent(created)[0]?.close();
+    // the tick still runs (until its timeout): a retry must not wait for it
+    expect(m.joinableConnect('a1')).toBeNull();
+    release();
+    await started;
     await m.shutdown();
   });
 

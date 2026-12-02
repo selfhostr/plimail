@@ -54,6 +54,7 @@ ever sends a ping.
 | socket already closed while the lookup ran  | nothing (no frame parsed, no account reconnect)          |
 | session store error                         | close `1011` `Session unavailable` (the browser retries) |
 | no `userId` in the session                  | close `1008` `Unauthorized`                              |
+| user row gone, or session revoked (new)     | close `1008` `Unauthorized`                              |
 | session is screen-locked (`session.locked`) | close `1008` `Locked`                                    |
 | otherwise                                   | authenticated                                            |
 
@@ -118,18 +119,22 @@ Source: `frontend/src/hooks/useWebSocket.js:15-27,61-118`.
 
 ## Server-initiated close
 
-| Trigger                                                              | Sockets closed                                                                    | Code and reason        |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
-| `POST /api/auth/logout`                                              | sockets of that session                                                           | `1008` `Unauthorized`  |
-| `POST /api/auth/lock` (session saved as locked first)                | sockets of that session                                                           | `1008` `Locked`        |
-| all sessions of a user destroyed (password change, admin reset, ...) | all sockets of the user, except the session that made the change when it keeps it | `1008` `Unauthorized`  |
-| process shutdown                                                     | all                                                                               | `1001` `Shutting down` |
-| restart after a backup restore                                       | all                                                                               | `1012` `Restarting`    |
+| Trigger                                                              | Sockets closed                                                                    | Code and reason                   |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------- |
+| `POST /api/auth/logout`                                              | sockets of that session                                                           | `1008` `Unauthorized`             |
+| `POST /api/auth/lock` (session saved as locked first)                | sockets of that session                                                           | `1008` `Locked`                   |
+| all sessions of a user destroyed (password change, admin reset, ...) | all sockets of the user, except the session that made the change when it keeps it | `1008` `Unauthorized`             |
+| re-check every 60 s (new): session expired, gone, revoked, locked    | the sockets of that session                                                       | `1008` `Unauthorized` or `Locked` |
+| process shutdown                                                     | all                                                                               | `1001` `Shutting down`            |
+| restart after a backup restore                                       | all                                                                               | `1012` `Restarting`               |
 
 Details that matter:
 
-- A socket is authenticated once, at upgrade: ending its session does not stop broadcasts, so the
-  sockets must be closed explicitly. The close runs one event-loop turn later (`setImmediate`) so a
+- A socket is authenticated at upgrade: ending its session does not stop broadcasts, so the
+  sockets must be closed explicitly. New: the hub also re-reads each open socket's session every 60
+  seconds and closes the socket when the session expired (7 idle days with no request to roll it),
+  was deleted, was revoked by its epoch (specs/api/auth.md#session-epoch) or was locked. A store error
+  during that re-check keeps the sockets until the next round. The old backend never re-checked. The close runs one event-loop turn later (`setImmediate`) so a
   socket whose upgrade was authenticated in the same tick as the session write is not missed.
 - On shutdown, a client that does not answer the close handshake within 2 s is terminated, so the HTTP
   server can finish closing.
@@ -217,6 +222,12 @@ alert (a "Notify me" rule filed mail elsewhere).
   account is muted. The mute flag is read fresh from the database, not from the cached account.
 - Also emitted for non-INBOX folders (on-demand folder sync, spam poll, backfill-driven syncs), with
   the same shape. Rules, block list and mute only apply in INBOX.
+- **First sync of a new account's INBOX** (#122): with an empty cache, the unread among the 20 newest
+  messages are announced, as the old connect sync of the newest 20 did, before `backfill_all_start` (the
+  walk of the other folders that follows). A resumed or reset first sync, and the first sync of any
+  other folder, announce nothing. The block list runs on these rows, the inbox rules do not: a blocked
+  sender's mail is not announced and is not moved (INV-23). The previews (`snippet`) of a first sync are
+  read in INBOX and Sent only; new mail of a later sync carries its preview in any folder.
 
 Frontend:
 
@@ -310,6 +321,11 @@ Source: `backend/src/services/imapManager.js:213,3772-3808`, `backend/src/servic
 Who: the engine, after the folder list was re-listed (periodic folder sync every 30 min by default, at
 connect, poll-only tick, spam poll, "Sync folders now").
 
+New backend: only when the list **changed** (a folder added or pruned, or another name, delimiter, role or
+selectability), as `MailEngine.syncFolders` documents (#122). A LIST that changed nothing sends nothing, so
+a poll-only tick or a reindex no longer reloads the folder tree. The first LIST of a new account does send
+it (its folders appear), which the old backend did not.
+
 Frontend: `GET /api/mail/folders/:accountId` and replaces that account's folder tree.
 
 Source: `backend/src/services/imapManager.js:3611,4004,6613,7994`, `frontend/src/hooks/useWebSocket.js:200-207`.
@@ -332,6 +348,13 @@ Who and when:
 
 No `folder` field.
 
+New backend: `MailEngine.syncFolder` ends each run that ends normally with one `sync_complete`, even when
+nothing changed (the old `syncFolderOnDemand`). So the API sends its own only when the engine's did not
+reach the user (engine not bridged to the bus yet, or an engine that announces only changes), and the old
+count is kept: `POST /api/mail/sync-folder`, one after a successful sync, none after a failed one;
+`POST /api/mail/sync` with an `accountId`, exactly one whatever happened (failed sync, disabled account);
+without `accountId`, the engine's per account then always the API's null one.
+
 Frontend: `mailflow:refresh`, `mailflow:sync_done`, `GET /api/mail/unread-counts`, and
 `GET /api/mail/folders/:accountId` when `accountId` is set and that account's folders are loaded.
 Because the open folder triggers an on-demand sync that ends with `sync_complete`, which refreshes the
@@ -350,6 +373,10 @@ Source: `backend/src/services/imapManager.js:3623-3625,3985-3987,6553,7966,8399-
 Who: the engine, when a sync pulled at least one flag change from the server (another client read or
 starred mail): CONDSTORE delta, sequence flag scan, range flag sync, observed-folder refresh. No
 `folder` field, so the count refresh side effect gets `undefined` as folder.
+
+New backend: only when a row's **read or starred state** changed (#122), as the old `_applyFlagUpdates`.
+`\Recent`, a keyword, or the server catching up with a read made through the API change no row the
+frontend shows, so they send nothing.
 
 Frontend: `mailflow:refresh`, `mailflow:sync_done`, `GET /api/mail/unread-counts`.
 
@@ -424,8 +451,9 @@ Source: `backend/src/services/imapManager.js:2717-2732`, `backend/src/services/d
 
 `{ "type": "snooze_wakeup", "accountId": "<uuid>" }`
 
-Who: the snooze scheduler (engine side in the old code), when a snoozed message was moved back to its
-original folder.
+Who: the snooze wake-up of `apps/api` (engine side in the old code), when a snoozed message was moved
+back to its original folder, one event per message (specs/api/mail-actions.md#snooze-wake-up); also
+`mail.unsnooze`, once per request.
 
 Frontend: `mailflow:refresh` and unread counts.
 
@@ -449,7 +477,9 @@ Source: `backend/src/routes/scheduled.js:87-93`, `backend/src/services/scheduled
 
 `{ "type": "backfill_all_start", "accountId": "<uuid>" }`
 
-Who: the engine, when a full backfill of every folder of an account starts. Frontend: progress
+Who: the engine, when a full backfill of every folder of an account starts: `POST
+/api/accounts/:id/reindex`, and by itself after the first INBOX fill of a new account (#122, once per
+process; the reindex route then answers `alreadyRunning: true`). Frontend: progress
 `{ synced: 0, total: null }` for that account (settings UI).
 
 Source: `backend/src/services/imapManager.js:5843-5850`, `frontend/src/hooks/useWebSocket.js:214-217`.
@@ -474,6 +504,13 @@ Source: `backend/src/services/imapManager.js:5352-5359,5408-5411,5648-5651`,
 
 Who: the engine, at the end of the backfill of one folder (after recounting its rows). Frontend:
 cancels the debounced refresh and refreshes now.
+
+Only a backfill that found UIDs missing sends it: one with nothing to fetch says nothing. The old
+connect synced the 20 newest INBOX messages of a new account and announced them, so the INBOX backfill
+that followed sent `backfill_complete` only when INBOX held more. The engine's first INBOX sync stands
+for both: within the 20 newest it sends `new_messages` alone, beyond them `new_messages` then
+`backfill_complete`, never `sync_complete` as well. The first sync of a folder in the walk that fetched
+rows ends with `backfill_complete` alone.
 
 Source: `backend/src/services/imapManager.js:5703-5707`, `frontend/src/hooks/useWebSocket.js:231-235`.
 
@@ -536,15 +573,15 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 
 ## Scope in V1
 
-| Event                                                                                                                                                    | Emitted by the new backend                      | Producer                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------- |
-| `connected`, `pong`                                                                                                                                      | yes                                             | hub                                 |
-| `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                             | engine events, mapped by `apps/api` |
-| `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                             | `apps/api` routes and schedulers    |
-| `exists_hint`                                                                                                                                            | optional (the frontend ignores it)              | engine                              |
-| `mail_import_progress`                                                                                                                                   | to decide (mail-transfer is not in the V1 list) | `apps/api`                          |
-| `rules_run_complete`                                                                                                                                     | no (V1.1)                                       |                                     |
-| `secure_message_reply`                                                                                                                                   | no (removed)                                    |                                     |
+| Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------- |
+| `connected`, `pong`                                                                                                                                      | yes                                      | hub                                 |
+| `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                      | engine events, mapped by `apps/api` |
+| `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                      | `apps/api` routes and schedulers    |
+| `exists_hint`                                                                                                                                            | optional (the frontend ignores it)       | engine                              |
+| `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
+| `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |
+| `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).
@@ -628,8 +665,8 @@ inserted or removed) the API can derive it by comparing `folder` with the accoun
 Without G2, it cannot.
 
 **G8. Snooze.** The wake-up moves the message back (`MailEngine.move`) and is scheduled from the
-database, so it can live in `apps/api`. To decide who owns the scheduler; no engine event is needed if
-the API owns it.
+database, so it lives in `apps/api` (`apps/api/src/mail/snoozeWaker.ts`, specs/api/mail-actions.md#snooze-wake-up);
+no engine event is needed.
 
 **Other gaps found while reading, outside events.**
 

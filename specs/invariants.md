@@ -41,6 +41,7 @@ repository.
 | INV-21 | Error listeners on long-lived emitters are never removed                | core + imap + api |
 | INV-22 | No live mail on a socket without a valid, unlocked session              | api               |
 | INV-23 | New-mail alerts only for new unread mail, never for backfill            | imap + api        |
+| INV-24 | Every id of a request is resolved from rows of the session's user       | api               |
 
 ## INV-01
 
@@ -124,6 +125,14 @@ snooze) and making the message vanish until the destination synced. Code: `imapM
 
 **Test.** Unit: guard twice, release once, the UID is still guarded. Lab: Toxiproxy latency on a bulk
 move while reconcile runs; no row of the moved set is deleted by reconcile.
+
+**New backend (I6).** `MailEngine.guardMove(refs): MoveGuard` (contract, `{ release() }`, idempotent). Until
+release, a sync deletes none of the rows of `refs` and inserts none for the UIDs `move` gives them in the
+destination. The API takes it before `move` and releases it in a `finally` after the row update, through
+`MailOps.guarded` (`apps/api/src/mail/engine.ts`), for bulk move, archive, Trash moves, spam and ham, snooze
+and unsnooze. `remove` is not guarded. A guard never released expires after 10 minutes. `relocate` still
+handles "a sync already placed this UID" for the window where the destination UID is not yet known.
+Tests: `apps/api/src/mail/mail.test.ts` (`MailOps.guarded`), `apps/api/test/mail.pg.test.ts` (I6).
 
 ## INV-05
 
@@ -329,6 +338,12 @@ counts, rows of the same account with the same Message-ID (Gmail "All Mail", the
 message also in INBOX) are shown once, preferring the INBOX copy. The same Message-ID in two different
 accounts (one mail delivered to two connected accounts) is two items, both visible.
 
+A thread is keyed by its thread key alone, across the accounts of the scope: the threaded list, the
+thread route and `message_count` put the copies of every account in one conversation, each copy listed
+(the Thunderbird model the old backend chose). This is kept on purpose: grouping by (account, thread
+key) would change the meaning of `thread_id`, which the frontend matches across routes
+(specs/api/mail-read.md#maillistmessages).
+
 **Why.** #476: a dedup key on the bare Message-ID dropped one account's copy, which vanished from the
 conversation and the grouped list and was not reachable anywhere in the UI. Tests:
 `backend/src/services/messageService.test.js:213,231`, `backend/src/routes/mail.threadAccountScope.test.js:32`.
@@ -499,6 +514,14 @@ and unread; a message re-filed by a move, a read message, flag-only changes and 
 Toasts and sounds are for INBOX only (or mail a "Notify me" rule filed elsewhere, V1.1), and nothing
 alerts for a muted account (mute read fresh from the database, so it applies without reconnect).
 
+The one exception is the **first sync of a new account's INBOX** (#122): the unread among its 20
+newest messages are announced, as the old connect sync of the newest 20 did; the backfill that follows
+announces nothing. Those rows go through the **block list only**: a blocked sender's mail is left out of
+the announcement and stays where it is. No inbox rule runs on them: they are old mail, and a rule moving
+or deleting them the moment an account is added was a side effect of the old engine, not a feature.
+With `snippetIndex`, a first sync reads the previews of its 20 newest rows in **INBOX and Sent only**;
+new mail of a later sync has its preview in any folder (same in `specs/ws.md`, `new_messages`).
+
 **Why.** Alerts for old mail on backfill or on another device's moves were noise; #762 (mute not
 applied until reconnect). Tests: `backend/src/services/inboxRules.test.js:970-1017`. Code:
 `imapManager.js:4911-4920,5132-5175`, `inboxRules.js:342-349`.
@@ -506,3 +529,33 @@ applied until reconnect). Tests: `backend/src/services/inboxRules.test.js:970-10
 **Test.** Lab: backfill a 10 000-message folder: no `new_messages` with alerts; append one unread
 message to INBOX: one alert; append one `\Seen` message: `sync_complete`, no alert; mute the account,
 append: listed, `alertCount` 0.
+
+## INV-24
+
+**Every id of a request is resolved from rows of the session's user before anything acts on it.**
+`MailEngine`, the SMTP side, the CalDAV client and the rules runner trust what they are handed: they take
+an `accountId` or a `MessageRef` and never check who owns it. So a route never passes on an id read from
+the request. It looks the id up in a query filtered on the session's `user_id` (`ownedAccount`,
+`ownedMessages`, `bodyRow` in `apps/api/src/mail/`, `store.find` of the accounts and send stores, the
+`user_id` filters of the calendar, contacts, rules and scheduled stores), answers the route's "not found"
+when there is no row, and builds what it hands on (`accountId`, `refOf(row)`, folder paths of that
+account) from the row it found. This covers background work a route starts (sync after a move, mark all
+read, rules run, recategorize, draft replacement, scheduled sends): it only receives ids resolved that
+way. Admin routes act on any user by design, behind the admin guard.
+
+An id that is not the user's gets the same answer as an id that does not exist (404 with the route's
+message, or what its spec gives: a bulk route lists it as `not_found`, a list falls back to the user's
+own scope), so ids of other users cannot be told apart from unknown ones.
+
+**Why.** Security audit of the engine side (issue #49, 2026-12-02): the engine has no notion of a user,
+so the API is the only trust boundary. The old backend wrote these lookups once
+(`backend/src/services/ownership.js`) and tested them: `backend/src/routes/mail.ownership.test.js`,
+`ownership.routes.test.js`, `send.ownership.test.js`, `carddav.ownership.test.js` (another user's id is
+refused with the usual status and body, before anything is written or sent to IMAP).
+
+**Test.** Unit (API), `apps/api/src/routes/ownership.test.ts`: one case per route that takes an id. A
+user sends the id of another user's account, message, draft, folder, calendar, event, contact, rule,
+scheduled message or signature: the answer is the documented one (checked against the contract), and
+the fake engine, SMTP, CalDAV and the rules runner record no call; the owner's own request is the
+control. A coverage test lists every registered route that takes an id (path parameter, or an `...Id`,
+`...Ids` or `ids` field) and fails while one is neither a case nor an exemption with its reason.

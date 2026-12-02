@@ -1,0 +1,343 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { accounts, id } from '../../mocks/fixtures.ts';
+import * as mail from '../../mocks/mailFixtures.ts';
+import { server } from '../../mocks/server.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { resetFaviconCache } from './Favicon.tsx';
+
+const thread = id(7001);
+const bank = id(7101);
+const selfhostr = accounts[1]?.id as string;
+
+/** Every request the app sends, as "METHOD /path". */
+let calls: string[] = [];
+
+// jsdom lays nothing out: give the list's scroll box a height so that the virtualizer draws its rows.
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
+  Element.prototype.scrollTo ??= () => {};
+});
+afterAll(() => {
+  if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 10, 30, 12, 0)); // Monday 30 November 2026, noon
+  calls = [];
+  server.events.on('request:start', ({ request }) => {
+    calls.push(`${request.method} ${new URL(request.url).pathname}`);
+  });
+});
+afterEach(() => {
+  server.events.removeAllListeners();
+  resetFaviconCache();
+  vi.useRealTimers();
+});
+
+function list() {
+  return screen.getByRole('region', { name: 'Liste des mails' });
+}
+
+function reading() {
+  return screen.getByRole('region', { name: 'Lecture' });
+}
+
+function link(name: RegExp) {
+  return within(list()).findByRole('link', { name });
+}
+
+function rowOf(el: HTMLElement): HTMLElement {
+  const row = el.closest<HTMLElement>('[data-row]');
+  if (!row) throw new Error('not in a row');
+  return row;
+}
+
+const threadRow = /^Mathieu \(3\), Re: shadow run G3, 09:52/;
+const bankRow = /^Banque Raiffeisen, Calendrier de l'Avent, 11:17/;
+
+describe('message list', () => {
+  it('lists every inbox by day, with sender, time and subject, and no snippet', async () => {
+    await renderApp('/mail');
+    expect((await link(threadRow)).getAttribute('aria-label')).toBe(
+      'Mathieu (3), Re: shadow run G3, 09:52, non lu',
+    );
+    expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
+    expect(within(list()).getByText('Hier')).toBeTruthy();
+    expect(within(list()).getByText('Distribution effectuée : colis de Digitec')).toBeTruthy();
+    expect(within(list()).queryByText(/Votre envoi a été distribué/)).toBeNull();
+    expect(rowOf(await link(bankRow)).hasAttribute('data-unread')).toBe(true);
+    expect(rowOf(await link(/^Recraft,/)).hasAttribute('data-unread')).toBe(false);
+    expect(calls).toContain('GET /api/mail/messages');
+  });
+
+  it('shows the sender’s favicon, or a person when there is none', async () => {
+    await renderApp('/mail');
+    const bankImg = rowOf(await link(bankRow)).querySelector('img');
+    expect(bankImg?.getAttribute('src')).toBe('/api/sender-favicons/raiffeisen.ch');
+    // A person on a mail provider: no favicon asked.
+    const sophie = rowOf(await link(/^Sophie Martin,/));
+    expect(sophie.querySelector('img')).toBeNull();
+    expect(sophie.querySelector('svg circle')).toBeTruthy();
+    // A domain without favicon: the person once the image fails.
+    const mathieu = rowOf(await link(threadRow));
+    const img = mathieu.querySelector('img');
+    expect(img).toBeTruthy();
+    fireEvent.error(img as HTMLImageElement);
+    expect(mathieu.querySelector('img')).toBeNull();
+  });
+
+  it('opens a thread under its row, newest first', async () => {
+    await renderApp('/mail');
+    await link(threadRow);
+    const toggle = within(list()).getByRole('button', { name: 'Afficher les mails du fil' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const me = await link(/^Moi, Re: shadow run G3, 08:15$/);
+    const first = await link(/^Mathieu, shadow run G3, Hier$/);
+    expect(me.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(calls).toContain('GET /api/mail/thread');
+  });
+
+  it('says when the list cannot be loaded, and loads it again on demand', async () => {
+    let fail = true;
+    server.use(
+      http.get('*/api/mail/messages', () =>
+        fail ? HttpResponse.json({ error: 'boom' }, { status: 500 }) : undefined,
+      ),
+    );
+    await renderApp('/mail');
+    expect(await within(list()).findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Impossible de charger les mails.',
+    );
+    fail = false;
+    await userEvent.click(within(list()).getByRole('button', { name: 'Réessayer' }));
+    expect(await link(threadRow)).toBeTruthy();
+  });
+});
+
+describe('reading', () => {
+  it('opens a message with its sender, recipients, date, attachments and sandboxed body, and marks it read', async () => {
+    const { router } = await renderApp('/mail');
+    await userEvent.click(await link(threadRow));
+    expect(router.state.location.search).toEqual({ m: thread });
+    const pane = reading();
+    expect(await within(pane).findByRole('heading', { level: 2, name: 'Re: shadow run G3' })).toBeTruthy();
+    expect(within(pane).getByText('Mathieu')).toBeTruthy();
+    expect(within(pane).getByText('à noe@selfhostr.ch, 3 messages')).toBeTruthy();
+    expect(within(pane).getByText('09:52')).toBeTruthy();
+
+    const files = await within(pane).findByRole('list', { name: 'Pièces jointes' });
+    expect(
+      within(files)
+        .getByRole('link', { name: /rapport-shadow-run\.pdf/ })
+        .getAttribute('href'),
+    ).toBe(`/api/mail/messages/${thread}/attachments/2`);
+    expect(within(files).getByRole('link', { name: /capture\.png ?1,2 Mo/ })).toBeTruthy();
+    expect(within(files).getByRole('link', { name: 'Tout télécharger' }).getAttribute('href')).toBe(
+      `/api/mail/messages/${thread}/attachments.zip`,
+    );
+
+    const frame = within(pane).getByTitle('Contenu du mail');
+    expect(frame.getAttribute('sandbox')).toBe(
+      'allow-same-origin allow-popups allow-popups-to-escape-sandbox',
+    );
+    expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark`);
+
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
+    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52$/));
+    expect(row.hasAttribute('data-unread')).toBe(false);
+    expect(row.hasAttribute('data-selected')).toBe(true);
+    expect(within(row).getByRole('link').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('never renders the body outside the frame, and never lets it run scripts or forms', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    const frame = await within(reading()).findByTitle('Contenu du mail');
+    const sandbox = frame.getAttribute('sandbox') ?? '';
+    expect(sandbox).not.toMatch(/allow-scripts|allow-forms|allow-top-navigation/);
+    expect(within(reading()).queryByText(/J'ai relu la PR/)).toBeNull();
+  });
+
+  it('switches the body between dark and light', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    await within(reading()).findByTitle('Contenu du mail');
+    const toggle = within(reading()).getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
+      `/api/mail/messages/${thread}/render?theme=light`,
+    );
+  });
+
+  it('puts the message back to unread and says so when marking it read fails', async () => {
+    server.use(
+      http.patch('*/api/mail/messages/:id/read', () => HttpResponse.json({ error: 'boom' }, { status: 500 })),
+    );
+    await renderApp(`/mail?m=${bank}`);
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      "Le mail n'a pas pu être marqué comme lu.",
+    );
+    expect(rowOf(await link(bankRow)).hasAttribute('data-unread')).toBe(true);
+  });
+
+  it('marks the open message unread from the menu, and it stays unread', async () => {
+    await renderApp(`/mail?m=${bank}`);
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${bank}/read`));
+    await userEvent.click(await within(reading()).findByRole('button', { name: "Plus d'actions" }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Marquer comme non lu' }));
+    await waitFor(() =>
+      expect(rowOf(screen.getByRole('link', { name: bankRow })).hasAttribute('data-unread')).toBe(true),
+    );
+    expect(calls.filter((c) => c === `PATCH /api/mail/messages/${bank}/read`)).toHaveLength(2);
+  });
+
+  it('says so when the open message no longer exists', async () => {
+    await renderApp(`/mail?m=${id(7999)}`);
+    expect(await within(reading()).findByRole('alert')).toHaveProperty(
+      'textContent',
+      "Ce mail n'existe plus. Il a peut-être été déplacé ou supprimé.",
+    );
+  });
+});
+
+describe('actions', () => {
+  it('stars from the list, and takes the star back when the server refuses', async () => {
+    await renderApp('/mail');
+    const recraft = rowOf(await link(/^Recraft,/));
+    const star = within(recraft).getByRole('button', { name: 'Suivre ce mail' });
+    await userEvent.click(star);
+    expect(star.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${id(7103)}/star`));
+
+    server.use(
+      http.patch('*/api/mail/messages/:id/star', () => HttpResponse.json({ error: 'boom' }, { status: 500 })),
+    );
+    const poste = rowOf(await link(/^La Poste,/));
+    await userEvent.click(within(poste).getByRole('button', { name: 'Suivre ce mail' }));
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      "L'étoile n'a pas pu être changée.",
+    );
+    expect(
+      within(rowOf(await link(/^La Poste,/)))
+        .getByRole('button', { name: 'Suivre ce mail' })
+        .getAttribute('aria-pressed'),
+    ).toBe('false');
+  });
+
+  it('archives the open message and closes it', async () => {
+    const { router } = await renderApp(`/mail?m=${bank}`);
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    expect(router.state.location.search).toEqual({});
+    expect(await within(reading()).findByText('Aucun mail ouvert')).toBeTruthy();
+    await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
+    expect(mail.findMail(bank)).toBeUndefined();
+  });
+
+  it('brings the message back and says why when the account has no archive folder', async () => {
+    server.use(
+      http.post('*/api/mail/messages/bulk-archive', () =>
+        HttpResponse.json({ ok: true, archived: [], noArchiveFolder: [accounts[0]?.id] }),
+      ),
+    );
+    await renderApp(`/mail?m=${bank}`);
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      "Ce compte n'a pas de dossier d'archives : le mail n'a pas été archivé.",
+    );
+    expect(await link(bankRow)).toBeTruthy();
+  });
+
+  it('brings a deleted message back when the server says it changed', async () => {
+    server.use(
+      http.delete('*/api/mail/messages/:id', () =>
+        HttpResponse.json(
+          { error: 'This message changed on the server and was not deleted. Refresh and try again.' },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderApp(`/mail?m=${bank}`);
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Supprimer' }));
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      "Ce mail a changé sur le serveur et n'a pas été supprimé. La liste a été rechargée.",
+    );
+    expect(await link(bankRow)).toBeTruthy();
+  });
+});
+
+describe('keyboard', () => {
+  it('moves with j and k, opens with Enter, stars with s, archives with e and deletes with #', async () => {
+    const { router } = await renderApp('/mail');
+    await link(threadRow);
+    const user = userEvent.setup();
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
+    await user.keyboard('k');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
+    await user.keyboard('{Enter}');
+    expect(router.state.location.search).toEqual({ m: thread });
+
+    await user.keyboard('s');
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/star`));
+
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
+    await user.keyboard('e');
+    await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
+    // The cursor moves on to the next message, which # sends to the trash.
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^La Poste,/));
+    await user.keyboard('#');
+    await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
+  });
+
+  it('ignores the shortcuts while typing in the search field', async () => {
+    await renderApp('/mail');
+    await link(threadRow);
+    await userEvent.type(within(list()).getByRole('searchbox', { name: 'Rechercher' }), 'jes#');
+    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
+  });
+
+  it('asks before deleting for good in the trash', async () => {
+    server.use(
+      http.get('*/api/mail/messages', () => {
+        const page = mail.threadedList(new Date(), {});
+        return HttpResponse.json({
+          ...page,
+          messages: page.messages.slice(0, 1).map((m) => ({ ...m, folder: 'Trash' })),
+        });
+      }),
+    );
+    await renderApp(`/mail/${selfhostr}/Trash`);
+    await link(threadRow);
+    const user = userEvent.setup();
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
+    await user.keyboard('#');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Supprimer définitivement ?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+
+    await user.keyboard('#');
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Supprimer définitivement',
+      }),
+    );
+    await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${thread}`));
+  });
+});

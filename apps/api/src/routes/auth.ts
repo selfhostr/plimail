@@ -6,6 +6,7 @@ import { authRoutes } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
+import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
@@ -20,7 +21,13 @@ import {
   trustedDevice,
   USER_COLUMNS,
 } from '../auth/http.ts';
-import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
+import {
+  consumeLoginAttempt,
+  EMAIL_CODE_SEND_LIMIT,
+  RECOVERY_EMAIL_LINK_LIMIT,
+  SECOND_FACTOR_LIMIT,
+} from '../auth/limits.ts';
+import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import {
   equalizeTiming,
   hashPassword,
@@ -30,9 +37,29 @@ import {
   passwordProblem,
   verifyPassword,
 } from '../auth/password.ts';
-import { normalizePreferencesPatch } from '../auth/preferences.ts';
+import { effectivePreferences, normalizePreferencesPatch } from '../auth/preferences.ts';
+import {
+  dropPendingRecoveryEmail,
+  findRecoveryChange,
+  newRecoveryToken,
+  pendingRecoveryEmail,
+  RECOVERY_CONFIRM_PATH,
+  RECOVERY_LINK_MS,
+  RECOVERY_TOKEN_RE,
+  recoveryPage,
+  storePendingRecoveryEmail,
+  takeRecoveryChange,
+} from '../auth/recoveryEmail.ts';
+import {
+  bumpSessionEpoch,
+  markReauthenticated,
+  reauthenticatedRecently,
+  sessionEpochSql,
+} from '../auth/sessionEpoch.ts';
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import { background } from '../background.ts';
+import { retimeUserAccounts, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
@@ -50,6 +77,8 @@ const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
 const RECOVERY_EMAIL_LOCK = 7936353;
 export const RECOVERY_EMAIL_TAKEN = 'This recovery email is already used by another account.';
+const RECOVERY_LINK_INVALID =
+  'This confirmation link is not valid: it was already used, it expired, or a newer one was sent. Nothing was changed.';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -78,9 +107,25 @@ async function selectUser(c: Ctx, userId: string) {
   return c
     .get('deps')
     .db.selectFrom('users')
-    .select([...USER_COLUMNS, 'totp_secret', 'recovery_email', 'password_hash'])
+    .select([
+      ...USER_COLUMNS,
+      'totp_secret',
+      'recovery_email',
+      'password_hash',
+      sessionEpochSql.as('session_epoch'),
+    ])
     .where('id', '=', userId)
     .executeTakeFirst();
+}
+
+/**
+ * The epoch a second factor completes under: the one read with the password hash at login, so a
+ * password changed in between leaves this sign-in revoked. A pending sign-in from before the field
+ * (a deploy in the middle of it) falls back to the current one.
+ */
+function pendingEpoch(c: Ctx, user: { session_epoch: number }): number {
+  const e = c.get('session').data.pendingSessionEpoch;
+  return typeof e === 'number' ? e : user.session_epoch;
 }
 
 /** Six digits, stored as SHA-256 for 10 minutes after the user's unused codes are dropped, then mailed. */
@@ -140,6 +185,53 @@ function secondFactorHit(c: Ctx, userId: string): Response | null {
   const { limiter } = c.get('deps').auth;
   const r = limiter.consume(`totp:${userId}`, SECOND_FACTOR_LIMIT.max, SECOND_FACTOR_LIMIT.windowMs);
   return r.limited ? tooMany(c, r.resetMs, { error: 'Too many attempts. Please log in again.' }) : null;
+}
+
+/**
+ * The re-authentication a recovery email change needs: `currentPassword` when given (checked as
+ * auth.changePassword checks it, same answers), else a sign-in or password check of the last
+ * REAUTH_FRESH_MS. Null when it passes; a correct password also counts as a fresh re-authentication.
+ */
+async function recoveryReauth(
+  c: Ctx,
+  user: { username: string; hash: string | null },
+  body: { currentPassword?: unknown },
+): Promise<Response | null> {
+  const deps = c.get('deps');
+  const session = c.get('session');
+  const given = body.currentPassword;
+  if (given === undefined || given === null || given === '') {
+    if (reauthenticatedRecently(session.data, deps.auth.now())) return null;
+    return c.json(
+      {
+        error: user.hash
+          ? 'Enter your current password to change the recovery email.'
+          : 'Sign out and sign in again, then change the recovery email within 10 minutes.',
+        code: 'reauth_required',
+      },
+      403,
+    );
+  }
+  if (typeof given !== 'string' || given.length > 1024) {
+    return c.json({ error: 'currentPassword is required' }, 400);
+  }
+  if (!user.hash) {
+    return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
+  }
+  const ip = clientIp(c);
+  const attempt = consumeLoginAttempt(deps.auth.limiter, user.username.toLowerCase().trim(), ip);
+  if (attempt.limited) {
+    return tooMany(c, attempt.resetMs, {
+      error: 'Too many attempts. Try again later.',
+      code: 'rate_limited',
+    });
+  }
+  if (!(await verifyPassword(given, user.hash))) {
+    return c.json({ error: 'The current password is wrong', code: 'wrong_password' }, 403);
+  }
+  attempt.succeeded();
+  markReauthenticated(session.data, deps.auth.now());
+  return null;
 }
 
 export function registerAuthRoutes(api: Api): void {
@@ -220,7 +312,13 @@ export function registerAuthRoutes(api: Api): void {
         }
         return trx
           .selectFrom('users')
-          .select([...USER_COLUMNS, 'totp_secret', 'recovery_email', 'password_hash'])
+          .select([
+            ...USER_COLUMNS,
+            'totp_secret',
+            'recovery_email',
+            'password_hash',
+            sessionEpochSql.as('session_epoch'),
+          ])
           .where('id', '=', created.id)
           .executeTakeFirst();
       });
@@ -233,7 +331,12 @@ export function registerAuthRoutes(api: Api): void {
     }
     if (!user) return c.json({ error: 'Registration failed' }, 500);
     return c.json(
-      completeSignIn(c, { ...user, display_name: null, avatar: null, totp_enabled: false }, null),
+      await completeSignIn(
+        c,
+        { ...user, display_name: null, avatar: null, totp_enabled: false },
+        null,
+        user.session_epoch,
+      ),
     );
   });
 
@@ -255,7 +358,8 @@ export function registerAuthRoutes(api: Api): void {
 
       const user = await deps.db
         .selectFrom('users')
-        .select([...USER_COLUMNS, 'password_hash', 'recovery_email'])
+        // The epoch is read with the hash: a password change committed while bcrypt runs revokes this.
+        .select([...USER_COLUMNS, 'password_hash', 'recovery_email', sessionEpochSql.as('session_epoch')])
         .where('username', '=', name)
         .executeTakeFirst();
       const fail = (error: string) => {
@@ -287,9 +391,12 @@ export function registerAuthRoutes(api: Api): void {
       const trustMs = deviceTrustMs(policy.mfa_device_trust);
       const deviceTrustAvailable = trustMs > 0;
       if (await trustedDevice(c, user.id, trustMs)) {
-        return c.json(completeSignIn(c, user, 'login_success'));
+        return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
       }
       const now = deps.auth.now();
+      if (user.totp_enabled || (policy.mfa_enforcement ?? 'off') === 'required') {
+        session.data.pendingSessionEpoch = user.session_epoch;
+      }
       if (user.totp_enabled) {
         session.data.pendingUserId = user.id;
         session.data.pendingTOTPExpiry = now + SECOND_FACTOR_MS;
@@ -315,8 +422,9 @@ export function registerAuthRoutes(api: Api): void {
         session.data.pendingMFAEnrollment = true;
         return c.json({ requiresMFAEnrollment: true as const });
       }
-      return c.json(completeSignIn(c, user, 'login_success'));
+      return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
     } catch (err) {
+      if (err instanceof BcryptBusyError) throw err; // the error handler answers 429 + Retry-After
       deps.log.error({ err }, 'login failed');
       return c.json({ error: 'Login failed' }, 500);
     }
@@ -348,7 +456,7 @@ export function registerAuthRoutes(api: Api): void {
     if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('Invalid code');
     if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS)) return fail('Invalid code');
 
-    const answer = completeSignIn(c, user, 'totp_success');
+    const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     if (body.rememberDevice === true) await rememberDevice(c, user.id);
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
@@ -415,7 +523,7 @@ export function registerAuthRoutes(api: Api): void {
     }
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
-    const answer = completeSignIn(c, user, 'totp_success');
+    const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     if (body.rememberDevice === true) await rememberDevice(c, user.id);
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
@@ -456,7 +564,7 @@ export function registerAuthRoutes(api: Api): void {
       .execute();
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
-    const answer = completeSignIn(c, user, 'totp_success');
+    const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
     return c.json(answer);
@@ -534,7 +642,8 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'Incorrect PIN' }, 401);
     }
     deps.auth.limiter.reset(failKey);
-    c.get('session').data.locked = false;
+    // The dedicated path: a plain `locked = false` is not saved over a stored lock.
+    c.get('session').unlock();
     return c.json({ ok: true as const });
   });
 
@@ -624,8 +733,11 @@ export function registerAuthRoutes(api: Api): void {
       readSetting(deps.db, 'custom_css'),
     ]);
     const stored = row?.preferences;
-    const prefs: Record<string, unknown> =
-      stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...stored } : {};
+    const prefs = effectivePreferences(
+      stored && typeof stored === 'object' && !Array.isArray(stored)
+        ? (stored as Record<string, unknown>)
+        : {},
+    );
     if (css) prefs.customCss = css;
     return c.json(prefs);
   });
@@ -633,15 +745,27 @@ export function registerAuthRoutes(api: Api): void {
   api.route(loose(R['auth.patchPreferences']), async (c, { body }) => {
     const result = normalizePreferencesPatch(body);
     if ('error' in result) return c.json({ error: result.error }, 400);
+    const userId = c.get('userId');
+    let retime = false;
     if (Object.keys(result.set).length > 0) {
+      if ('syncInterval' in result.set) {
+        const before = await deps.db
+          .selectFrom('users')
+          .select(sql<unknown>`preferences->'syncInterval'`.as('v'))
+          .where('id', '=', userId)
+          .executeTakeFirst();
+        retime = syncIntervalChanged(before?.v, result.set.syncInterval);
+      }
       await deps.db
         .updateTable('users')
         .set({ preferences: sql`preferences || ${JSON.stringify(result.set)}::jsonb` })
-        .where('id', '=', c.get('userId'))
+        .where('id', '=', userId)
         .execute();
     }
-    // syncInterval and folderSyncInterval also retimed the user's IMAP polling in the old backend;
-    // MailEngine has no per-user interval yet, so the stored value is all that changes for now.
+    // The engine reads syncInterval when it connects an account: connect the user's accounts again so
+    // the new interval applies now, as the old backend retimed its pollers. folderSyncInterval is read
+    // the same way and only applies on the next connect.
+    if (retime) void retimeUserAccounts(deps.db, deps.engine, deps.log, userId);
     return c.json({ ok: true as const });
   });
 
@@ -684,7 +808,9 @@ export function registerAuthRoutes(api: Api): void {
       .select('recovery_email')
       .where('id', '=', c.get('userId'))
       .executeTakeFirst();
-    return c.json({ email: row?.recovery_email || null });
+    const pendingEmail = await pendingRecoveryEmail(deps.db, c.get('userId'), new Date(deps.auth.now()));
+    // `email` stays the active address, the one reset links and sign-in codes go to.
+    return c.json({ email: row?.recovery_email || null, pendingEmail });
   });
 
   api.route(loose(R['auth.updateRecoveryEmail']), async (c, { body }) => {
@@ -692,11 +818,131 @@ export function registerAuthRoutes(api: Api): void {
     const email = body.email ? String(body.email).trim().toLowerCase() || null : null;
     if (email && !looksLikeEmail(email)) return c.json({ error: 'Invalid email address' }, 400);
     const userId = c.get('userId');
-    const applied = await deps.db.transaction().execute((trx) => applyRecoveryEmail(trx, userId, email));
-    if (applied === 'taken') return c.json({ error: RECOVERY_EMAIL_TAKEN }, 409);
-    notifyRecoveryEmailChange(c, applied);
+    const user = await deps.db
+      .selectFrom('users')
+      .select(['username', 'recovery_email', 'password_hash'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!user) return c.json({ error: 'Not authenticated' }, 401);
+    const active = user.recovery_email?.trim().toLowerCase() || null;
+    // Pointing reset links elsewhere, or removing them, takes the current password or a sign-in of the
+    // last minutes (specs/api/auth.md#authupdaterecoveryemail): a stolen session alone is not enough.
+    if (email !== active) {
+      const refused = await recoveryReauth(c, { username: user.username, hash: user.password_hash }, body);
+      if (refused) return refused;
+    }
+    if (!email || email === active) {
+      // Keeping the active address hands nothing to anyone; removing it was re-authenticated above.
+      // Either way a change still waiting for its link is dropped.
+      const applied = await deps.db.transaction().execute((trx) => applyRecoveryEmail(trx, userId, email));
+      if (applied === 'taken') return c.json({ error: RECOVERY_EMAIL_TAKEN }, 409);
+      notifyRecoveryEmailChange(c, applied);
+      return c.json({ ok: true as const });
+    }
+    // A new address only becomes active from the link mailed to it. Whether another account holds it
+    // is not looked at here (no answer or timing tells it): the link fails then.
+    const off = sendingOff(c);
+    if (off) return off;
+    const { max, windowMs } = RECOVERY_EMAIL_LINK_LIMIT;
+    const limit = deps.auth.limiter.consume(`recovery-email:${userId}`, max, windowMs);
+    if (limit.limited) {
+      return tooMany(c, limit.resetMs, { error: 'Too many recovery email changes. Try again later.' });
+    }
+    const token = newRecoveryToken();
+    const link = `${deps.config.appUrl ?? ''}${RECOVERY_CONFIRM_PATH}?token=${token}`;
+    try {
+      await deps.auth.mailer.send({
+        to: email,
+        subject: 'Confirm your Plimail recovery email',
+        text: `This address was entered as the recovery email of the Plimail account "${user.username}". Password reset links and sign-in codes will come here once you confirm it.\n\nOpen the link below to confirm. It expires in 24 hours.\n\n${link}\n\nIf you did not ask for this, ignore this email: the address will not be used.`,
+      });
+    } catch (err) {
+      deps.log.error({ err }, 'recovery email confirmation not sent');
+      return c.json(
+        { error: 'The confirmation email could not be sent. Check the system email configuration.' },
+        500,
+      );
+    }
+    // Only once the mail is out: a failed send leaves the earlier link working.
+    await storePendingRecoveryEmail(deps.db, {
+      userId,
+      email,
+      previous: active,
+      token,
+      expiresAt: new Date(deps.auth.now() + RECOVERY_LINK_MS),
+    });
     return c.json({ ok: true as const });
   });
+
+  api.route(
+    R['auth.recoveryEmailConfirmPage'],
+    async (c, { query }) => {
+      const token = typeof query.token === 'string' ? query.token.trim() : '';
+      const change = RECOVERY_TOKEN_RE.test(token)
+        ? await findRecoveryChange(deps.db, token, new Date(deps.auth.now()))
+        : undefined;
+      if (!change) return c.html(recoveryPage('Link not valid', RECOVERY_LINK_INVALID), 400);
+      return c.html(
+        recoveryPage(
+          'Confirm your recovery email',
+          `Use ${change.email} as the recovery email of the Plimail account "${change.username}"? Password reset links and sign-in codes will then go to this address.`,
+          { token },
+        ),
+      );
+    },
+    { rawBody: true },
+  );
+
+  api.route(
+    R['auth.confirmRecoveryEmail'],
+    async (c, { query }) => {
+      const token = typeof query.token === 'string' ? query.token.trim() : '';
+      if (!RECOVERY_TOKEN_RE.test(token)) {
+        return c.html(recoveryPage('Link not valid', RECOVERY_LINK_INVALID), 400);
+      }
+      const now = new Date(deps.auth.now());
+      let outcome: RecoveryEmailChange | 'taken' | 'invalid';
+      try {
+        outcome = await deps.db.transaction().execute(async (trx) => {
+          const change = await takeRecoveryChange(trx, token, now);
+          if (!change) return 'invalid' as const;
+          const user = await trx
+            .selectFrom('users')
+            .select('recovery_email')
+            .where('id', '=', change.user_id)
+            .forUpdate()
+            .executeTakeFirst();
+          // The address changed another way since the link was sent (an older backend after a rollback).
+          const current = user?.recovery_email?.trim().toLowerCase() || null;
+          if (!user || current !== (change.previous_email ?? null)) return 'invalid' as const;
+          return applyRecoveryEmail(trx, change.user_id, change.email);
+        });
+      } catch (err) {
+        // The unique index on lower(users.recovery_email) caught a holder the check did not see.
+        if ((err as { code?: string }).code !== '23505') throw err;
+        await deps.db.transaction().execute(async (trx) => void (await takeRecoveryChange(trx, token, now)));
+        outcome = 'taken';
+      }
+      if (outcome === 'invalid') return c.html(recoveryPage('Link not valid', RECOVERY_LINK_INVALID), 400);
+      if (outcome === 'taken') {
+        return c.html(
+          recoveryPage(
+            'Address already in use',
+            'This address is already the recovery email of another Plimail account, so it was not set. Nothing was changed.',
+          ),
+          409,
+        );
+      }
+      notifyRecoveryEmailChange(c, outcome);
+      return c.html(
+        recoveryPage(
+          'Recovery email confirmed',
+          `${outcome.email} is now the recovery email of the Plimail account "${outcome.username}".`,
+        ),
+      );
+    },
+    { rawBody: true },
+  );
 
   api.route(loose(R['auth.changePassword']), async (c, { body }) => {
     const userId = c.get('userId');
@@ -746,10 +992,18 @@ export function registerAuthRoutes(api: Api): void {
       await trx.updateTable('users').set({ password_hash: hash }).where('id', '=', userId).execute();
       await trx.deleteFrom('password_reset_tokens').where('user_id', '=', userId).execute();
       await trx.deleteFrom('email_otp_tokens').where('user_id', '=', userId).execute();
-      return true;
+      // A device an intruder had marked as trusted must not keep skipping the second factor.
+      await trx.deleteFrom('trusted_devices').where('user_id', '=', userId).execute();
+      // A recovery address still waiting for its link may be an intruder's: the new password voids it.
+      await dropPendingRecoveryEmail(trx, userId);
+      return { epoch: await bumpSessionEpoch(trx, userId) };
     });
     if (!changed) return c.json({ error: 'The password changed meanwhile', code: 'password_changed' }, 409);
-    const keep = c.get('session').id ?? undefined;
+    // Every other session is revoked by the new epoch; this one moves to it and stays signed in.
+    const session = c.get('session');
+    session.data.sessionEpoch = changed.epoch;
+    markReauthenticated(session.data, deps.auth.now());
+    const keep = session.id ?? undefined;
     await deps.sessions.destroyUser(userId, keep);
     deps.hub.closeUser(userId, keep);
     void logAuthEvent(deps.db, deps.log, 'password_changed', {
@@ -775,7 +1029,7 @@ export function registerAuthRoutes(api: Api): void {
     const address = email.trim().toLowerCase();
     if (!looksLikeEmail(address)) return c.json({ error: 'Invalid email address' }, 400);
     // Looked up and mailed after the answer: its timing says nothing about the address either.
-    void sendResetLink(c, address);
+    void background(sendResetLink(c, address));
     return c.json({ ok: true as const });
   });
 
@@ -812,6 +1066,8 @@ export function registerAuthRoutes(api: Api): void {
           ? await trx.deleteFrom('user_identities').where('user_id', '=', id).returning('id').execute()
           : [];
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        await dropPendingRecoveryEmail(trx, id);
+        await bumpSessionEpoch(trx, id);
         return { id, username: user?.username ?? null, unlinked: unlinked.length };
       });
       if (!reset) return c.json({ error: 'Invalid or expired reset link' }, 400);
@@ -898,8 +1154,9 @@ export function registerAuthRoutes(api: Api): void {
 
 /**
  * The forgot-password mail, run after the answer. Only an address held by exactly one account with a
- * password gets a link: `recovery_email` has no unique index, and with several holders there is no right
- * account to pick, so none is mailed and the admin is told in the log.
+ * password gets a link. A unique index on `lower(recovery_email)` now prevents duplicates; the several-holders
+ * check stays as a guard for a database that has not been migrated yet, where there is no right account to
+ * pick, so none is mailed and the admin is told in the log.
  */
 async function sendResetLink(c: Ctx, address: string): Promise<void> {
   const { db, auth, config, log } = c.get('deps');
@@ -918,6 +1175,7 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
     if (!user?.password_hash) return;
     const token = randomBytes(32).toString('hex');
     const link = `${config.appUrl ?? ''}/?reset_token=${token}`;
+    // System email only, no fallback option: a personal account would keep the link in its Sent folder.
     await auth.mailer.send({
       to: address,
       subject: 'Reset your Plimail password',
@@ -936,7 +1194,9 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
         .execute();
     });
   } catch (err) {
-    log.error({ err }, 'forgot-password mail not sent');
+    // The answer is already out and identical either way; the log is the only trace.
+    if (err instanceof SystemEmailNotConfigured) log.warn('forgot-password: system email not configured');
+    else log.error({ err }, 'forgot-password mail not sent');
   }
 }
 
@@ -971,6 +1231,8 @@ export async function applyRecoveryEmail(
     .executeTakeFirst();
   const previous = current?.recovery_email ?? null;
   await trx.updateTable('users').set({ recovery_email: email }).where('id', '=', userId).execute();
+  // Whatever set the address, a change still waiting for its link no longer applies.
+  await dropPendingRecoveryEmail(trx, userId);
   if (previous !== email) {
     await trx.deleteFrom('password_reset_tokens').where('user_id', '=', userId).execute();
     await trx.deleteFrom('email_otp_tokens').where('user_id', '=', userId).execute();

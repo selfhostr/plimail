@@ -110,6 +110,14 @@ export const MessageDetail = MessageRowBase.extend({
 /** `GET /api/mail/resolve-message`. */
 export const ResolvedMessage = MessageDetail.extend({ thread_id: z.string().nullable() });
 
+/** `GET /api/mail/messages/by-message-id`: where a synced message is, for a link from a task (#49). */
+export const MessageLocation = z.object({
+  id: z.uuid(),
+  accountId: z.uuid(),
+  folder: z.string(),
+  subject: z.string().nullable(),
+});
+
 /** A row of `GET /api/search`. */
 export const SearchResult = MessageRowBase.extend({ thread_id: z.string().nullable() });
 
@@ -224,7 +232,7 @@ export const MessageBody = z.object({
   inlineImagesFitted: z.boolean(),
   text: z.string().nullable(),
   attachments: z.array(AttachmentInfo),
-  /** V1.1: the new backend always sends `null`. */
+  /** OpenPGP mail recognized without a key (decrypt and verify happen in the browser). */
   pgp: z.enum(['encrypted', 'signed']).nullable(),
   hasBlockedRemoteImages: z.boolean(),
   remoteImagesBlocked: z.boolean(),
@@ -239,10 +247,30 @@ export const MessageBody = z.object({
 });
 
 /** The body route's 503 and 504 carry one flag saying why. */
+/** Query of `mail.renderBody`: the page theme, and `remoteImages=1` as in `mail.getBody`. */
+export const RenderBodyQuery = z.object({
+  theme: z.enum(['dark', 'light']).optional(),
+  remoteImages: z.literal('1').optional(),
+});
+
+/** The Content-Security-Policy of `mail.renderBody`, word for word (FRONTEND-PLAN D3). */
+export const RENDER_BODY_CSP =
+  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; frame-ancestors 'self'";
+
+/**
+ * Same-origin URL of the body font that `mail.renderBody` declares (`Inter Variable`, latin, woff2). The
+ * web app serves the file there; without it the page falls back to the system sans-serif stack.
+ */
+export const RENDER_BODY_FONT_PATH = '/fonts/inter-latin-wght-normal.woff2';
+
+/** A whole HTML document (`text/html; charset=utf-8`). */
+export const HtmlDocument = z.string();
+
 export const BodyFetchError = ErrorBody.extend({
   throttled: z.literal(true).optional(),
   providerLimited: z.literal(true).optional(),
   busy: z.literal(true).optional(),
+  unreachable: z.literal(true).optional(),
   timeout: z.literal(true).optional(),
 });
 
@@ -294,6 +322,9 @@ export const ContactSuggestionsResponse = z.object({ contacts: z.array(ContactSu
 // ── Routes ──────────────────────────────────────────────────────────────────
 
 const binary = { 200: BinaryBody };
+
+/** `inline=1`: shown in the reading pane, for a PDF or a raster image only (spec: mail.getAttachment). */
+export const AttachmentQuery = z.object({ inline: z.literal('1').optional() });
 
 export const mailReadRoutes = defineRoutes([
   {
@@ -351,6 +382,16 @@ export const mailReadRoutes = defineRoutes([
     spec: `${SPEC}#mailgetthreadbypath`,
   },
   {
+    // Before `mail.getMessage`: the static segment must win over `:id`.
+    id: 'mail.messageByMessageId',
+    method: 'GET',
+    path: '/api/mail/messages/by-message-id',
+    auth: 'session',
+    query: z.object({ messageId: z.string().min(1).max(1000) }),
+    responses: { 200: MessageLocation, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailmessagebymessageid`,
+  },
+  {
     id: 'mail.getMessage',
     method: 'GET',
     path: '/api/mail/messages/:id',
@@ -386,6 +427,25 @@ export const mailReadRoutes = defineRoutes([
       504: BodyFetchError,
     },
     spec: `${SPEC}#mailgetbody`,
+  },
+  {
+    // New (no old-backend route): the body as a sandboxed page of its own, for the reading pane iframe.
+    id: 'mail.renderBody',
+    method: 'GET',
+    path: '/api/mail/messages/:id/render',
+    auth: 'session',
+    params: MessageIdParams,
+    query: RenderBodyQuery,
+    responses: {
+      200: HtmlDocument,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      500: ErrorBody,
+      503: BodyFetchError,
+      504: BodyFetchError,
+    },
+    spec: `${SPEC}#mailrenderbody`,
   },
   {
     id: 'mail.getHeaders',
@@ -427,7 +487,16 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/mail/messages/:id/attachments/:part',
     auth: 'session',
     params: z.object({ id: z.uuid(), part: z.string().min(1) }),
-    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 413: ErrorBody, 500: ErrorBody },
+    query: AttachmentQuery,
+    responses: {
+      ...binary,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      413: ErrorBody,
+      415: ErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#mailgetattachment`,
   },
   {
@@ -436,7 +505,15 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/mail/messages/:id/attachments.zip',
     auth: 'session',
     params: MessageIdParams,
-    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 413: ErrorBody, 500: ErrorBody },
+    responses: {
+      ...binary,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      413: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#mailgetattachmentszip`,
   },
   {
@@ -473,7 +550,14 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/search',
     auth: 'session',
     query: SearchQuery,
-    responses: { 200: SearchResponse, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody, 500: ErrorBody },
+    responses: {
+      200: SearchResponse,
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+      503: ErrorBody,
+    },
     spec: `${SPEC}#searchmessages`,
   },
   {

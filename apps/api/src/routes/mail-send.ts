@@ -14,17 +14,20 @@ import {
   SendError,
   SMTP_DISABLED_CODE,
   saveDraft,
+  serverAutoSavesSent,
   UUID_RE,
   validateDraftInput,
 } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
+import { attachmentSafetyHeaders, servedAttachmentType } from '../mail/body.ts';
 import type { Api } from '../route.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
 import * as scheduled from '../send/scheduled.ts';
 import {
   draftDeps,
   freeLock,
+  googleImap,
   type Push,
   prepareDelivery,
   refOf,
@@ -188,7 +191,8 @@ export function registerMailSendRoutes(api: Api): void {
           accountId: target.account_id,
           built,
           send: await svc.smtp(resolved.account),
-          serverAutoSaves: false,
+          // Sent copy as for any send: a server that files it itself (Gmail SMTP) gets no APPEND.
+          serverAutoSaves: serverAutoSavesSent(resolved.account, googleImap(resolved.account)),
           sentMeta: {
             messageId: built.messageId,
             subject: reactionSubject(target.subject),
@@ -396,17 +400,20 @@ export function registerMailSendRoutes(api: Api): void {
       const svc = svcOf(c);
       const body = (await readJson(c)) ?? {};
       const ids = body.ids;
-      if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100) {
+      // 0 to 100 UUID strings (an empty list answers no indicators); anything else is refused whole.
+      if (
+        !Array.isArray(ids) ||
+        ids.length > 100 ||
+        ids.some((i) => typeof i !== 'string' || !UUID_RE.test(i))
+      ) {
         return answer(c, 400, { error: 'At most 100 message IDs required' });
       }
-      const accountId = body.accountId;
-      if (
-        accountId !== undefined &&
-        accountId !== null &&
-        (typeof accountId !== 'string' || !UUID_RE.test(accountId))
-      ) {
+      // A falsy accountId means every account, as the old `accountId || null`.
+      const accountId = body.accountId || undefined;
+      if (accountId !== undefined && (typeof accountId !== 'string' || !UUID_RE.test(accountId))) {
         return answer(c, 400, { error: 'Could not check reply drafts' });
       }
+      if (ids.length === 0) return answer(c, 200, { indicators: {} });
       try {
         const found = await svc.store.replyDrafts({
           userId: c.get('userId'),
@@ -436,7 +443,9 @@ export function registerMailSendRoutes(api: Api): void {
     const id = c.req.param('id') ?? '';
     if (!UUID_RE.test(id)) return answer(c, 400, { error: 'Invalid message ID' });
     const unavailable = () => answer(c, 503, { error: 'Could not check reply drafts' });
-    if (query.accountId && !UUID_RE.test(query.accountId)) return unavailable();
+    if (query.accountId && !UUID_RE.test(query.accountId)) {
+      return answer(c, 400, { error: 'Could not check reply drafts' });
+    }
     const lookup = () =>
       svc.store.replyDrafts({
         userId,
@@ -491,7 +500,14 @@ export function registerMailSendRoutes(api: Api): void {
             proxied,
           )
         : null;
-      return answer(c, 200, { draft: row, body: { html, text: body.text } });
+      // The attachments too: compose forwards the draft's files from these parts (openSavedDraft.js).
+      const attachments = body.attachments.map((a) => ({
+        part: a.partId,
+        filename: a.filename ?? '',
+        type: a.contentType,
+        size: a.size,
+      }));
+      return answer(c, 200, { draft: row, body: { html, text: body.text, attachments } });
     } catch (err) {
       log.warn({ err }, 'reply draft lookup failed');
       return unavailable();
@@ -605,9 +621,9 @@ export function registerMailSendRoutes(api: Api): void {
     );
     if ('bytes' in a) {
       return c.body(new Uint8Array(a.bytes), 200, {
-        'Content-Type': a.contentType,
+        'Content-Type': servedAttachmentType(a.contentType),
         'Content-Disposition': attachmentDisposition(a.filename),
-        'X-Content-Type-Options': 'nosniff',
+        ...attachmentSafetyHeaders,
         'Cache-Control': 'no-store',
       });
     }
@@ -632,6 +648,8 @@ export function registerMailSendRoutes(api: Api): void {
     api.route(
       byId[id],
       async (c: C) => {
+        // A malformed id is 404 before anything else (the old `validId` middleware).
+        if (!UUID_RE.test(param(c))) return answer(c, 404, { error: 'Scheduled message not found' });
         const off = SENDS.has(id) ? sendingOff(c) : null;
         if (off) return off;
         const body = await bodyOf(c);

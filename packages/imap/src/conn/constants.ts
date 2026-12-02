@@ -12,6 +12,10 @@ export const defaultTimings = {
   poolSize: 4,
   poolRefreshTimeoutMs: 10_000,
   poolStallTimeoutMs: 45_000,
+  /** imapflow's own socket idle timeout, set explicitly so the TTL below is provably under it. */
+  socketTimeoutMs: 5 * 60_000,
+  /** An unused pooled session is closed cleanly this long after its last use (below socketTimeoutMs). */
+  poolIdleTtlMs: 4 * 60_000,
   /** Kept below the body route's 40 s deadline. */
   acquireTimeoutMs: 35_000,
   /** Arms IDLE after this much quiet. MUST stay below minSyncIntervalMs, see idleOptions(). */
@@ -41,6 +45,17 @@ export const defaultTimings = {
   /** Auth ladder: 5 min * 2^(n-1), exponent capped at 10, at most 6 h. */
   authBaseMs: 5 * 60_000,
   authMaxMs: 6 * 60 * 60_000,
+  /**
+   * Reconnect ladder of the persistent connection, whatever the failure: the attempt after the n-th
+   * waits reconnectBaseMs * 2^(n-2) (the second is immediate), at most reconnectMaxMs. Only a session
+   * that stayed up stableConnectionMs with a good sync resets it, so a connection that drops right
+   * after every login is bounded too.
+   */
+  reconnectBaseMs: 30_000,
+  reconnectMaxMs: 15 * 60_000,
+  stableConnectionMs: 5 * 60_000,
+  /** Attempts without a stable session before the account is reported failed (error log, account_error). */
+  reconnectFailAfter: 5,
   /** Consecutive refusals before an account error is shown. */
   accountErrorMinStreak: 2,
 };

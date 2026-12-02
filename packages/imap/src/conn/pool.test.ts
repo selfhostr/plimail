@@ -21,6 +21,7 @@ function pool(over: Partial<PoolDeps> = {}, plan: ConnectBehaviour[] = []) {
     acquireTimeoutMs: 35_000,
     refreshTimeoutMs: 10_000,
     stallTimeoutMs: 45_000,
+    idleTtlMs: 240_000,
     ...over,
   });
   return { p, created: f.created, growErrors, block: (until: number) => (blockedUntil = until) };
@@ -42,6 +43,37 @@ function hold(p: AccountPool, opts = {}) {
 describe('AccountPool', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it('closes an unused session cleanly after the idle TTL, and opens a new one after', async () => {
+    const { p, created } = pool({ idleTtlMs: 240_000 });
+    await p.lease(async () => {});
+    const first = created[0];
+    expect(p.stats().idle).toBe(1);
+    await vi.advanceTimersByTimeAsync(239_000);
+    expect(p.stats().size).toBe(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(p.stats().size).toBe(0);
+    expect(first?.logoutCalls).toBe(1);
+    // the fake never answers LOGOUT: the socket is cut after the grace period
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(first?.closeCalls).toBeGreaterThan(0);
+    await p.lease(async () => {});
+    expect(created).toHaveLength(2);
+  });
+
+  it('does not expire a session that is in use or was reused', async () => {
+    const { p, created } = pool({ idleTtlMs: 1_000 });
+    await p.lease(async () => {});
+    await vi.advanceTimersByTimeAsync(900);
+    const h = hold(p);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(p.stats().size).toBe(1);
+    expect(created[0]?.logoutCalls).toBe(0);
+    h.release();
+    await h.lease;
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(p.stats().size).toBe(0);
+  });
 
   it('grows up to the cap and reuses idle sessions', async () => {
     const { p, created } = pool();
@@ -117,6 +149,25 @@ describe('AccountPool', () => {
     const c = await lease;
     expect(first.closed).toBe(true);
     expect(asFake(c)).toBe(created[1]);
+  });
+
+  it('never hands out a session the server closed in answer to the refresh NOOP', async () => {
+    // Dovecot, to a session whose selected mailbox another session renamed or deleted:
+    //   C: 7 NOOP
+    //   S: * BYE IMAP session state is inconsistent, please relogin.
+    // and the socket closes. imapflow's noop() swallows that and resolves: only `usable` tells.
+    const { p, created } = pool();
+    await p.lease(async (c) => asFake(c).mailboxOpen('INBOX'));
+    const first = created[0] as FakeImap;
+    first.noop = async () => {
+      first.noopCalls++;
+      first.close();
+    };
+    const c = await p.lease(async (c) => c);
+    expect(first.noopCalls).toBe(1);
+    expect(asFake(c)).toBe(created[1]);
+    expect(asFake(c).usable).toBe(true);
+    expect(p.stats().size).toBe(1);
   });
 
   it('cuts a lease after 45 s of silence and force-closes the session', async () => {

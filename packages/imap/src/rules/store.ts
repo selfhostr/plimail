@@ -1,5 +1,6 @@
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import type { DroppedRow } from '../categories/carry.ts';
 import { loadFolderRoles } from '../sync/exec/folderList.ts';
 import { type InboxRule, type RuleMessage, ruleFromRow } from './evaluate.ts';
 
@@ -32,6 +33,9 @@ function safeJson(value: string): unknown {
 }
 
 /** The database side of the rules: what they read and the few columns they write. */
+/** A body rule reads this much of the stored text: enough for any rule, bounded for every message. */
+export const RULE_BODY_MAX = 100_000;
+
 export function createRulesStore(db: Database) {
   return {
     async ownerOf(accountId: string): Promise<string | null> {
@@ -105,7 +109,9 @@ export function createRulesStore(db: Database) {
           'm.in_reply_to',
           'm.thread_references',
         ])
-        .$if(withBody, (q) => q.select('m.body_text'))
+        .$if(withBody, (q) =>
+          q.select(sql<string | null>`left(m.body_text, ${RULE_BODY_MAX})`.as('body_text')),
+        )
         .where('m.account_id', '=', accountId)
         .where('m.folder', '=', folder)
         .where('m.id', '=', sql<string>`ANY(${[...ids]}::uuid[])`)
@@ -167,6 +173,7 @@ export function createRulesStore(db: Database) {
     /**
      * The row follows its message to `dest`. Without a new UID (or into All Mail, which no sync keeps) the row
      * is dropped: the source UID may belong to another message there, and a sync of `dest` finds the real one.
+     * Returns the dropped row's state, for that sync to give back.
      */
     async moved(
       accountId: string,
@@ -174,11 +181,23 @@ export function createRulesStore(db: Database) {
       dest: string,
       newUid: number | null,
       keep: boolean,
-    ): Promise<void> {
-      await db.transaction().execute(async (trx) => {
+    ): Promise<DroppedRow | null> {
+      return db.transaction().execute(async (trx) => {
         if (newUid === null || !keep) {
-          await trx.deleteFrom('messages').where('id', '=', id).execute();
-          return;
+          const r = await trx
+            .deleteFrom('messages')
+            .where('id', '=', id)
+            .returning(['message_id', 'date', 'category', 'unsubscribed_at', 'bcc_addresses'])
+            .executeTakeFirst();
+          if (!r) return null;
+          return {
+            accountId,
+            messageId: r.message_id,
+            date: r.date === null ? null : new Date(r.date),
+            category: r.category,
+            unsubscribedAt: r.unsubscribed_at === null ? null : new Date(r.unsubscribed_at),
+            bccAddresses: r.bcc_addresses,
+          };
         }
         await trx
           .deleteFrom('messages')
@@ -192,6 +211,7 @@ export function createRulesStore(db: Database) {
           .set({ folder: dest, uid: String(newUid) })
           .where('id', '=', id)
           .execute();
+        return null;
       });
     },
 

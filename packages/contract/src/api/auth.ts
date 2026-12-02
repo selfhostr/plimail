@@ -63,7 +63,23 @@ export const Preferences = z.object({
   autoLockMinutes: z.union([z.string(), z.number()]).optional(),
   folderSyncInterval: z.union([z.string(), z.number()]).optional(),
   threadedView: z.boolean().optional(),
+  /**
+   * Kept in step with `remoteImages`: `false` exactly when it is `always`. The new backend always
+   * returns both (default `true` / `ask`); the old one returns what is stored.
+   */
   blockRemoteImages: z.boolean().optional(),
+  /** New key. `ask` (default) and `never` block (`blockRemoteImages: true`), `always` loads. */
+  remoteImages: z.enum(['ask', 'always', 'never']).optional(),
+  /** Old key, default `reply`. */
+  replyDefault: z.enum(['reply', 'replyAll']).optional(),
+  /** Old key, default `immediate`; `markReadDelay` (seconds 1-10, stored as a string, default `"1"`) applies to `delay`. */
+  markReadBehavior: z.enum(['immediate', 'delay', 'manual']).optional(),
+  /** Old key, the old frontend's on/off for the undo window (default `true`); `false` exactly when `undoSendDelay` is 0. */
+  undoSend: z.boolean().optional(),
+  /** New key, seconds; default 10 (the old frontend's fixed window) or 0 when `undoSend` is `false`. */
+  undoSendDelay: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30)]).optional(),
+  /** New key, default `true`. The old key `shortcuts` (the user's key overrides) is left as it is. */
+  shortcutsEnabled: z.boolean().optional(),
   imageWhitelist: z
     .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
     .optional(),
@@ -71,6 +87,10 @@ export const Preferences = z.object({
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   customCss: z.string().optional(),
+  /** New key: the calendar's time zone, an IANA name (`Europe/Zurich`). Absent: the browser's zone. */
+  calendarTimezone: z.string().optional(),
+  /** New key: the first day of the calendar week. Absent: `monday`. */
+  weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */
@@ -96,8 +116,33 @@ export const ReauthErrorBody = ErrorBody.extend({ reauth: z.string() });
 const PasskeyUnavailable = CodedErrorBody.extend({ reason: z.string() });
 const PasswordConfirm = z.object({ password: z.string() });
 /** A WebAuthn JSON object from `@simplewebauthn/browser`; checked by the WebAuthn library, not here. */
-const WebAuthnJson = z.object({ id: z.string() });
-const WebAuthnOptions = z.object({ options: z.object({ challenge: z.string() }) });
+/**
+ * Loose objects: a client that parses with these schemas must keep every key (`rawId`, `response`, `rp`,
+ * `user`, `pubKeyCredParams`...), which the browser and the server need; a plain `z.object` would strip them.
+ */
+const WebAuthnJson = z.looseObject({ id: z.string() });
+const WebAuthnOptions = z.object({ options: z.looseObject({ challenge: z.string() }) });
+
+/** One signed-in session of the user (`auth.sessions`). */
+export const AuthSession = z.object({
+  /** An opaque handle (a hash of the session id), never the session id itself. */
+  id: z.string(),
+  current: z.boolean(),
+  createdAt: z.string(),
+  lastSeenAt: z.string(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+});
+
+/** One row of the user's own security log (`auth.events`). */
+export const UserAuthEvent = z.object({
+  id: z.string(),
+  type: z.string(),
+  at: z.string(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  success: z.boolean(),
+});
 
 export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
 
@@ -199,6 +244,40 @@ export const authRoutes = defineRoutes([
     auth: 'session',
     responses: { 200: z.object({ user: MeUser }), 401: ErrorBody },
     spec: `${SPEC}#authme`,
+  },
+  {
+    id: 'auth.sessions',
+    method: 'GET',
+    path: '/api/auth/sessions',
+    auth: 'session',
+    responses: { 200: z.object({ sessions: z.array(AuthSession) }), 401: ErrorBody },
+    spec: `${SPEC}#authsessions`,
+  },
+  {
+    id: 'auth.revokeOtherSessions',
+    method: 'POST',
+    path: '/api/auth/sessions/revoke-others',
+    auth: 'session',
+    responses: { 200: z.object({ ok: z.literal(true), revoked: z.number() }), 401: ErrorBody },
+    spec: `${SPEC}#authrevokeothersessions`,
+  },
+  {
+    id: 'auth.revokeSession',
+    method: 'DELETE',
+    path: '/api/auth/sessions/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#authrevokesession`,
+  },
+  {
+    id: 'auth.events',
+    method: 'GET',
+    path: '/api/auth/events',
+    auth: 'session',
+    query: z.object({ limit: z.string().optional(), before: z.string().optional() }),
+    responses: { 200: z.object({ events: z.array(UserAuthEvent) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#authevents`,
   },
   {
     id: 'auth.lock',
@@ -317,7 +396,11 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/auth/profile/recovery-email',
     auth: 'session',
-    responses: { 200: z.object({ email: z.string().nullable() }), 401: ErrorBody },
+    responses: {
+      // `email` is the active address; `pendingEmail` (new, the frontend ignores it) waits for its link.
+      200: z.object({ email: z.string().nullable(), pendingEmail: z.string().nullable().optional() }),
+      401: ErrorBody,
+    },
     spec: `${SPEC}#authgetrecoveryemail`,
   },
   {
@@ -325,9 +408,38 @@ export const authRoutes = defineRoutes([
     method: 'PATCH',
     path: '/api/auth/profile/recovery-email',
     auth: 'session',
-    body: z.object({ email: z.string().nullable() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody },
+    body: z.object({ email: z.string().nullable(), currentPassword: z.string().optional() }),
+    responses: {
+      200: OkBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      409: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+      503: SmtpDisabledBody,
+    },
     spec: `${SPEC}#authupdaterecoveryemail`,
+  },
+  {
+    // New: the page the confirmation link opens (HTML, outside /api, no session needed).
+    id: 'auth.recoveryEmailConfirmPage',
+    method: 'GET',
+    path: '/recovery-email/confirm',
+    auth: 'none',
+    query: z.object({ token: z.string().optional() }),
+    responses: { 200: z.string(), 400: z.string() },
+    spec: `${SPEC}#authrecoveryemailconfirmpage`,
+  },
+  {
+    // New: the button of that page; activates the address (HTML).
+    id: 'auth.confirmRecoveryEmail',
+    method: 'POST',
+    path: '/recovery-email/confirm',
+    auth: 'none',
+    query: z.object({ token: z.string().optional() }),
+    responses: { 200: z.string(), 400: z.string(), 409: z.string() },
+    spec: `${SPEC}#authconfirmrecoveryemail`,
   },
   {
     id: 'auth.changePassword',
@@ -398,7 +510,7 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/totp/setup',
     auth: 'session',
-    responses: { 200: TotpSetupBody, 401: ErrorBody },
+    responses: { 200: TotpSetupBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpsetup`,
   },
   {

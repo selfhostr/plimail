@@ -163,6 +163,52 @@ describe('contacts.list', () => {
   });
 });
 
+describe('contacts: old backend edge cases', () => {
+  test('create: an address made only of spaces is no address', async () => {
+    const res = await post({ emails: [{ value: '   ' }] });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'A name or email address is required' });
+  });
+
+  test('photo: an empty email is a 400 with no body', async () => {
+    const res = await call('/api/contacts/photo?email=');
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('');
+  });
+
+  test('update: CATEGORIES keep only category groups, in case-insensitive order', async () => {
+    const c = await create({ displayName: 'Ann', emails: [{ value: 'ann@example.org' }] });
+    const book = await kit.pg.db
+      .selectFrom('address_books')
+      .select('id')
+      .where('user_id', '=', kit.userId)
+      .executeTakeFirstOrThrow();
+    for (const [name, source] of [
+      ['zeta', 'category'],
+      ['Alpha', 'category'],
+      ['Team', 'local'],
+    ] as const) {
+      const g = await kit.pg.db
+        .insertInto('contact_groups')
+        .values({ user_id: kit.userId, address_book_id: book.id, name, source, uid: `g-${name}` })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await kit.pg.db
+        .insertInto('contact_group_members')
+        .values({ group_id: g.id, contact_id: c.id })
+        .execute();
+    }
+    expect((await patch(c.id, { notes: 'x' })).status).toBe(200);
+    const { vcard } = await kit.pg.db
+      .selectFrom('contacts')
+      .select('vcard')
+      .where('id', '=', c.id)
+      .executeTakeFirstOrThrow();
+    expect(vcard).toMatch(/CATEGORIES:Alpha,zeta\r\n/);
+    expect(vcard).not.toContain('Team');
+  });
+});
+
 describe('contacts.get, update, delete', () => {
   test('get returns photo_data and vcard; unknown and non-UUID ids are 404', async () => {
     const c = await create({ displayName: 'Ann', emails: [{ value: 'ann@example.org' }] });

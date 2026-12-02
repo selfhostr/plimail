@@ -48,10 +48,39 @@ export function ensureLegacyEnv(): string | null {
   return envFile;
 }
 
-/** Starts the whole private stack from scratch. */
+/** The address of a service's container on the stack's network (reachable from the host on Linux). */
+function serviceAddress(cfg: CutoverConfig, service: string): string {
+  const id = execFileSync(
+    'docker',
+    [
+      'compose',
+      '-f',
+      path.join(LEGACY_DIR, 'docker-compose.yml'),
+      '-f',
+      path.join(REPO_ROOT, 'e2e/cutover/compose.yml'),
+      'ps',
+      '-q',
+      service,
+    ],
+    { env: composeEnv(cfg), encoding: 'utf8' },
+  ).trim();
+  const ip = execFileSync(
+    'docker',
+    ['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}', id],
+    { encoding: 'utf8' },
+  )
+    .trim()
+    .split(/\s+/)[0];
+  if (!ip) throw new Error(`no address for the ${service} container`);
+  return ip;
+}
+
+/** Starts the whole private stack from scratch, then records where both backends reach Dovecot and Radicale. */
 export function stackUp(cfg: CutoverConfig): void {
   compose(cfg, 'down', '-v');
   compose(cfg, 'up', '-d', '--wait');
+  cfg.imapServer = { host: serviceAddress(cfg, 'dovecot'), port: 143 };
+  cfg.caldavServer = { host: serviceAddress(cfg, 'radicale'), port: 5232 };
 }
 
 export function stackDown(cfg: CutoverConfig): void {
@@ -71,6 +100,79 @@ export async function startLegacy(cfg: CutoverConfig): Promise<void> {
   await waitForHealth(legacyUrl(cfg));
 }
 
+/** `HEALTH_TOKEN` of the new backend: it refuses to start with one shorter than 32 characters (#154). */
+export const NEW_BACKEND_HEALTH_TOKEN = 'cutover-health-token-at-least-32-characters';
+
+/** The environment the new backend runs with: the same database and ENCRYPTION_KEY as the old one. */
+export function newBackendEnv(cfg: CutoverConfig): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    DATABASE_URL: `postgres://mailflow:${encodeURIComponent(cfg.dbPassword)}@127.0.0.1:${cfg.pgPort}/mailflow`,
+    ENCRYPTION_KEY: cfg.encryptionKey,
+    SESSION_SECRET: cfg.sessionSecret,
+    PORT: String(cfg.newPort),
+    APP_URL: newUrl(cfg),
+    TRUST_PROXY_HOPS: '0',
+    ALLOW_PRIVATE_IMAP_HOSTS: 'true',
+    HEALTH_TOKEN: NEW_BACKEND_HEALTH_TOKEN,
+    LOG_LEVEL: 'info',
+  };
+}
+
+export type ConfigCheck = { exitCode: number | null; output: string };
+
+/**
+ * Runs `--check-config` of the new backend with `env`, as deploy/cutover does before it stops the old
+ * one. It opens nothing; a backend without the flag would start a server instead, so it is killed after
+ * `timeoutMs` (exitCode null).
+ */
+export async function checkNewConfig(
+  cfg: CutoverConfig,
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 30_000,
+): Promise<ConfigCheck> {
+  const child = spawn(process.execPath, ['src/main.ts', '--check-config'], {
+    cwd: cfg.newApiDir,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout?.on('data', (d: Buffer) => {
+    output += d.toString();
+  });
+  child.stderr?.on('data', (d: Buffer) => {
+    output += d.toString();
+  });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill('SIGKILL');
+  }, timeoutMs);
+  const code = await new Promise<number | null>((resolve) => child.once('exit', (c) => resolve(c)));
+  clearTimeout(timer);
+  return { exitCode: timedOut ? null : code, output };
+}
+
+/**
+ * Reads a `--check-config` run the way deploy/cutover does: accepted only on exit 0 with `config ok` as
+ * the last line. `secrets` are values that must never appear in the output.
+ */
+export function judgeConfigCheck(
+  run: ConfigCheck,
+  secrets: readonly string[] = [],
+): { accepted: boolean; leaked: boolean; detail: string } {
+  const lines = run.output.trim().split('\n');
+  const accepted = run.exitCode === 0 && lines.at(-1)?.trim() === 'config ok';
+  const leaked = secrets.some((s) => s.length > 0 && run.output.includes(s));
+  const problems = lines.filter((l) => /^\s*-\s/.test(l)).map((l) => l.replace(/^\s*-\s*/, ''));
+  const detail =
+    run.exitCode === null
+      ? 'no answer: the backend has no --check-config and started a server'
+      : `exit ${run.exitCode}${problems.length ? `: ${problems.join('; ')}` : ''}`;
+  return { accepted, leaked, detail };
+}
+
 export type NewBackend = { process: ChildProcess; stop: () => Promise<void> };
 
 /** Runs `node src/main.ts` of the new backend on the same database, with the same ENCRYPTION_KEY. */
@@ -79,19 +181,7 @@ export async function startNew(cfg: CutoverConfig, logFile: string): Promise<New
   const log = createWriteStream(logFile, { flags: 'a' });
   const child = spawn(process.execPath, ['src/main.ts'], {
     cwd: cfg.newApiDir,
-    env: {
-      PATH: process.env.PATH,
-      HOME: process.env.HOME,
-      DATABASE_URL: `postgres://mailflow:${encodeURIComponent(cfg.dbPassword)}@127.0.0.1:${cfg.pgPort}/mailflow`,
-      ENCRYPTION_KEY: cfg.encryptionKey,
-      SESSION_SECRET: cfg.sessionSecret,
-      PORT: String(cfg.newPort),
-      APP_URL: newUrl(cfg),
-      TRUST_PROXY_HOPS: '0',
-      ALLOW_PRIVATE_IMAP_HOSTS: 'true',
-      HEALTH_TOKEN: 'cutover-health-token',
-      LOG_LEVEL: 'info',
-    },
+    env: newBackendEnv(cfg),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout?.pipe(log);

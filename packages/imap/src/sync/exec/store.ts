@@ -3,7 +3,7 @@
 
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import { adoptProvisionalRoots, assignThreadIds } from '../../readmodel/threading.ts';
+import { applyThreadMerges, assignThreadIds } from '../../readmodel/threading.ts';
 import type { CachedFolder, CachedMessage, FlagUpdate, SyncCheckpointState } from '../plan.ts';
 import type { Uid } from '../uidSet.ts';
 import type { MessageRow } from './rows.ts';
@@ -214,22 +214,30 @@ export async function prepareFolder(
       group.uids.push(String(u.uid));
       bySet.set(key, group);
     }
+    // Counted: rows whose read or starred state changed. A flag the user does not see (\Recent, the
+    // \Seen of a local change the queue just pushed) is stored but is no reason to reload the list.
     let flagsChanged = 0;
     for (const { flags, uids } of bySet.values()) {
       const res = await tx
-        .updateTable('messages')
+        .updateTable('messages as m')
+        .from('messages as prev')
         .set({
           flags: JSON.stringify(flags),
-          is_read: sql`CASE WHEN read_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
-                            THEN is_read ELSE ${flags.includes(SEEN)}::boolean END`,
-          is_starred: sql`CASE WHEN star_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
-                               THEN is_starred ELSE ${flags.includes('\\Flagged')}::boolean END`,
+          is_read: sql`CASE WHEN m.read_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
+                            THEN m.is_read ELSE ${flags.includes(SEEN)}::boolean END`,
+          is_starred: sql`CASE WHEN m.star_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
+                               THEN m.is_starred ELSE ${flags.includes('\\Flagged')}::boolean END`,
         })
-        .where('account_id', '=', accountId)
-        .where('folder', '=', path)
-        .where('uid', '=', sql<string>`ANY(${uids}::bigint[])`)
-        .executeTakeFirst();
-      flagsChanged += Number(res.numUpdatedRows);
+        .whereRef('prev.id', '=', 'm.id')
+        .where('m.account_id', '=', accountId)
+        .where('m.folder', '=', path)
+        .where('m.uid', '=', sql<string>`ANY(${uids}::bigint[])`)
+        .returning(
+          sql<boolean>`m.is_read IS DISTINCT FROM prev.is_read
+                       OR m.is_starred IS DISTINCT FROM prev.is_starred`.as('visible'),
+        )
+        .execute();
+      flagsChanged += res.filter((r) => r.visible).length;
     }
     return { deleted, flagsChanged };
   });
@@ -250,7 +258,9 @@ export async function upsertMessages(
 ): Promise<InsertedRow[]> {
   if (rows.length === 0) return [];
   return db.transaction().execute(async (tx) => {
-    const threadIds = await assignThreadIds(tx, accountId, rows);
+    const { threadIds, merges } = await assignThreadIds(tx, accountId, rows);
+    // Rows that waited for one of these messages, and threads one of them links, join first.
+    await applyThreadMerges(tx, accountId, merges);
 
     const values = rows.map((r, i) => ({
       account_id: accountId,
@@ -278,6 +288,7 @@ export async function upsertMessages(
       sender_name: r.senderName,
       sender_email: r.senderEmail,
       delivery_addresses: JSON.stringify(r.deliveryAddresses),
+      category: r.category ?? null,
       synced_at: sql<Date>`now()`,
     }));
 
@@ -312,6 +323,7 @@ export async function upsertMessages(
                               THEN excluded.thread_id
                               ELSE COALESCE(messages.thread_id, excluded.thread_id) END`,
           is_bulk: sql`COALESCE(messages.is_bulk, excluded.is_bulk)`,
+          category: sql`COALESCE(messages.category, excluded.category)`,
           list_unsubscribe: sql`COALESCE(messages.list_unsubscribe, excluded.list_unsubscribe)`,
           list_unsubscribe_post: sql`COALESCE(messages.list_unsubscribe_post, excluded.list_unsubscribe_post)`,
           delivery_addresses: sql`COALESCE(messages.delivery_addresses, excluded.delivery_addresses)`,
@@ -322,13 +334,6 @@ export async function upsertMessages(
       )
       .returning(['id', 'uid', sql<boolean>`(xmax = 0)`.as('is_new')])
       .execute();
-
-    // Replies synced before the message they answer follow it into its thread.
-    await adoptProvisionalRoots(
-      tx,
-      accountId,
-      rows.map((r, i) => ({ messageId: r.messageId, threadId: threadIds[i] ?? null })),
-    );
 
     await tx
       .deleteFrom('unfetchable_uids')
@@ -374,6 +379,28 @@ export async function repairReadState(
   return Number(res.numUpdatedRows);
 }
 
+/** The folder's cached counts, from its rows: what list totals and the old badges read, never proof of a sync. */
+function countsFromRows(accountId: string, path: string) {
+  const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
+  return {
+    total_count: sql<number>`(SELECT COUNT(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
+    unread_count: sql<number>`(SELECT COUNT(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
+  };
+}
+
+/**
+ * Recomputes the cached counts of a folder whose sync is still under way or ended without a checkpoint, as
+ * the old engine did after every pass: a large first sync shows its total as it fills, not 0 until its end.
+ */
+export async function refreshCachedCounts(db: Database, accountId: string, path: string): Promise<void> {
+  await db
+    .updateTable('folders')
+    .set(countsFromRows(accountId, path))
+    .where('account_id', '=', accountId)
+    .where('path', '=', path)
+    .execute();
+}
+
 /**
  * Last step, only after the whole plan was applied: record the checkpoint, recompute the cached
  * counts and stamp the account. Refused (false) when the folder's epoch changed meanwhile.
@@ -389,7 +416,6 @@ export async function recordCheckpoint(
   observedModSeq: bigint | null,
 ): Promise<boolean> {
   return db.transaction().execute(async (tx) => {
-    const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
     const res = await tx
       .updateTable('folders')
       .set({
@@ -398,8 +424,7 @@ export async function recordCheckpoint(
         status_synced_uid_validity: next.uidValidity,
         status_synced_modseq: observedModSeq === null ? null : observedModSeq.toString(),
         status_synced_at: next.lastMembershipCheckAt === null ? null : new Date(next.lastMembershipCheckAt),
-        total_count: sql`(SELECT COUNT(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
-        unread_count: sql`(SELECT COUNT(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
+        ...countsFromRows(accountId, path),
         updated_at: sql`now()`,
       })
       .where('account_id', '=', accountId)
@@ -414,4 +439,17 @@ export async function recordCheckpoint(
       .execute();
     return true;
   });
+}
+
+/**
+ * An account that never synced gets its `last_sync` as soon as the first rows land, as the old engine
+ * stamped it once the newest INBOX mail of a connect was in. Later stamps wait for a checkpoint.
+ */
+export async function stampFirstSync(db: Database, accountId: string): Promise<void> {
+  await db
+    .updateTable('email_accounts')
+    .set({ last_sync: sql`now()` })
+    .where('id', '=', accountId)
+    .where('last_sync', 'is', null)
+    .execute();
 }

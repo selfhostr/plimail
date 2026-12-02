@@ -4,10 +4,11 @@
 import type { Logger } from '@plimail/core';
 import { type ExistsEvent, ImapFlow } from 'imapflow';
 import { AccountErrors } from './accountErrors.ts';
-import { Cooldowns } from './backoff.ts';
+import { Cooldowns, reconnectDelayMs } from './backoff.ts';
 import { Connector, forceClose, type Lookup } from './connect.ts';
 import { defaultTimings, type Timings } from './constants.ts';
 import { extractImapError, failureClass, isThrottled, ProviderRefusingError } from './errors.ts';
+import { oauthTerminal, type TokenProvider } from './oauth.ts';
 import { AccountPool, type LeaseOptions, withTimeout } from './pool.ts';
 import { effectivePoolSize, type ProviderProfile, providerProfile } from './profiles.ts';
 import { KeyedSemaphore } from './semaphore.ts';
@@ -15,8 +16,9 @@ import type {
   ClientFactory,
   ConnEvent,
   ConnHealth,
+  ConnState,
   CredentialsProvider,
-  HostPolicy,
+  HostPolicySource,
   ImapCredentials,
   TickHandler,
   TickReason,
@@ -27,12 +29,14 @@ export type ConnectionManagerOptions = {
   /** The sync layer. Without it the manager still connects, idles and checks health. */
   tick?: TickHandler;
   createClient?: ClientFactory;
-  policy?: HostPolicy;
+  policy?: HostPolicySource;
   /** IMAP_MAX_PERSISTENT_PER_HOST, see parseMaxPersistentPerHost. Unlimited by default. */
   maxPersistentPerHost?: number;
   timings?: Partial<Timings>;
   logger?: Logger;
   lookup?: Lookup;
+  /** Access tokens of OAuth accounts; without it they log in with the stored token and never refresh. */
+  tokens?: TokenProvider;
 };
 
 type Mode = 'persistent' | 'poll-only';
@@ -48,14 +52,26 @@ type Account = {
   generation: number;
   client: ImapFlow | null;
   connecting: boolean;
+  /** The persistent connect under way, from login to the end of its first tick. */
+  connectRun: Promise<boolean> | null;
   syncing: boolean;
   /** When the running persistent tick started; null when none runs. */
   syncStartedAt: number | null;
   pendingNewMail: boolean;
   throttleSkips: number;
   connectedAt: number | null;
+  /** When the account was started: the staleness of an account that never synced counts from here. */
+  startedAt: number;
+  /** Kept across reconnects and mode switches: its age is how stale the account really is. */
   lastSyncOkAt: number | null;
   staleWarned: boolean;
+  /** Persistent connect attempts since the last stable session, and when the next one may run. */
+  reconnectAttempts: number;
+  retryAt: number;
+  /** reconnectFailAfter attempts without a stable session: reported failed until one holds. */
+  reconnectFailing: boolean;
+  /** Poll-only ticks failed in a row; reconnectFailAfter of them are reported like a failing reconnect. */
+  pollFailures: number;
   idleMissStreak: number;
   tickTimer: Timer | null;
   flagsTimer: Timer | null;
@@ -74,6 +90,9 @@ export function parseSyncIntervalSeconds(seconds: unknown): number {
   const n = Number(seconds);
   return Number.isFinite(n) && n >= 15 && n <= 120 ? n * 1000 : defaultTimings.defaultSyncIntervalMs;
 }
+
+/** Rule 77: a token refreshed this recently that is still refused is not a re-login. */
+const FRESH_TOKEN_MS = 15 * 60_000;
 
 const unref = <T extends Timer | ReturnType<typeof setInterval>>(t: T): T => {
   (t as { unref?: () => void }).unref?.();
@@ -112,6 +131,7 @@ export class ConnectionManager {
       ...(opts.policy ? { policy: opts.policy } : {}),
       ...(opts.lookup ? { lookup: opts.lookup } : {}),
       ...(opts.logger ? { logger: opts.logger } : {}),
+      ...(opts.tokens ? { tokens: opts.tokens } : {}),
     });
   }
 
@@ -249,9 +269,24 @@ export class ConnectionManager {
     else await this.runTick(a, 'manual');
   }
 
+  /**
+   * The persistent connect under way, when it is worth waiting for: logging in, or running its first tick on
+   * a connection that still works. Resolves to whether the account is connected once it ends. Null when none
+   * runs, or when its first tick goes on over a dropped connection, which would hold a retry until it times out.
+   */
+  joinableConnect(accountId: string): Promise<boolean> | null {
+    const a = this.accounts.get(accountId);
+    const run = a?.connectRun;
+    if (!a || !run) return null;
+    if (!a.connecting && !a.client?.usable) return null;
+    return run.then(() => this.accounts.get(accountId) === a && this.live(a));
+  }
+
   /** The user edited credentials or signed in again: clear ladders and the shown error. */
   forgetAccountError(accountId: string): void {
     this.cooldowns.clear(accountId);
+    const a = this.accounts.get(accountId);
+    if (a) this.resetReconnects(a, false);
     this.errors.forget(accountId);
     this.emit({ type: 'account_connected', accountId });
   }
@@ -294,13 +329,21 @@ export class ConnectionManager {
     const a = this.accounts.get(accountId);
     const shown = this.errors.shown(accountId);
     const until = this.cooldowns.blockedUntil(accountId);
+    const now = Date.now();
+    const lastSyncAgeMs = a ? now - (a.lastSyncOkAt ?? a.startedAt) : 0;
+    const { state, problem } = this.assess(a, shown?.text ?? null, lastSyncAgeMs);
     return {
+      state,
+      problem,
       mode: a?.mode ?? 'stopped',
       connected: a ? this.live(a) : false,
       idling: Boolean(a?.client?.idling),
       idleExpected: a ? this.idleExpected(a) : false,
       idleMissStreak: a?.idleMissStreak ?? 0,
-      lastSyncAt: a?.lastSyncOkAt ? new Date(a.lastSyncOkAt).toISOString() : null,
+      lastSyncAt: a?.lastSyncOkAt != null ? new Date(a.lastSyncOkAt).toISOString() : null,
+      lastSyncAgeMs,
+      reconnectAttempts: a?.reconnectAttempts ?? 0,
+      reconnectAfter: a && a.retryAt > now ? new Date(a.retryAt).toISOString() : null,
       lastError: shown?.text ?? null,
       lastErrorCode: shown?.code ?? null,
       cooldownUntil: until ? new Date(until).toISOString() : null,
@@ -312,19 +355,21 @@ export class ConnectionManager {
   checkHealth(): void {
     const now = Date.now();
     for (const a of this.accounts.values()) {
+      // every mode, connected or not: an account that cannot reconnect is the stalest of all
+      const since = a.lastSyncOkAt ?? a.startedAt;
+      if (now - since > this.t.staleSyncWarnMs && !a.staleWarned) {
+        a.staleWarned = true;
+        this.warn(a, 'sync_stale', `no successful sync for ${Math.round((now - since) / 60_000)} min`);
+      }
       if (a.mode === 'poll-only') {
         if (!a.tickTimer) this.schedule(a, () => this.pollTick(a));
         continue;
       }
       if (!a.client) {
-        if (!a.connecting && !this.cooldowns.liveUntil(a.id)) void this.reconnect(a);
+        if (!a.connecting && !this.cooldowns.liveUntil(a.id) && now >= a.retryAt) void this.reconnect(a);
         continue;
       }
-      const since = a.lastSyncOkAt ?? a.connectedAt ?? now;
-      if (now - since > this.t.staleSyncWarnMs && !a.staleWarned) {
-        a.staleWarned = true;
-        this.warn(a, 'sync_stale', `no successful sync for ${Math.round((now - since) / 60_000)} min`);
-      }
+      if (this.stable(a, now)) this.resetReconnects(a, true);
       if (this.idleExpected(a) && !a.client.idling) {
         a.idleMissStreak++;
         if (a.idleMissStreak === this.t.idleMissWarnStreak) {
@@ -352,13 +397,19 @@ export class ConnectionManager {
       generation: 0,
       client: null,
       connecting: false,
+      connectRun: null,
       syncing: false,
       syncStartedAt: null,
       pendingNewMail: false,
       throttleSkips: 0,
       connectedAt: null,
+      startedAt: Date.now(),
       lastSyncOkAt: null,
       staleWarned: false,
+      reconnectAttempts: 0,
+      retryAt: 0,
+      reconnectFailing: false,
+      pollFailures: 0,
       idleMissStreak: 0,
       tickTimer: null,
       flagsTimer: null,
@@ -366,7 +417,7 @@ export class ConnectionManager {
       pool: undefined as unknown as AccountPool,
     };
     a.pool = new AccountPool({
-      open: () => this.connector.open(a.creds, 'pool', a.profile),
+      open: () => this.connector.open(a.creds, 'pool', a.profile, { accountId: a.id }),
       cap: () => effectivePoolSize(a.profile, this.t.poolSize),
       blockedUntil: () => this.cooldowns.blockedUntil(a.id),
       onGrowError: (err) => this.secondaryFailed(a, err),
@@ -374,6 +425,7 @@ export class ConnectionManager {
       acquireTimeoutMs: this.t.acquireTimeoutMs,
       refreshTimeoutMs: this.t.poolRefreshTimeoutMs,
       stallTimeoutMs: this.t.poolStallTimeoutMs,
+      idleTtlMs: this.t.poolIdleTtlMs,
     });
     return a;
   }
@@ -416,10 +468,10 @@ export class ConnectionManager {
     for (const t of [a.tickTimer, a.flagsTimer, a.expungeTimer]) if (t) clearTimeout(t);
     a.tickTimer = a.flagsTimer = a.expungeTimer = null;
     a.throttleSkips = 0;
+    a.pollFailures = 0;
     a.pendingNewMail = false;
     a.idleMissStreak = 0;
-    a.lastSyncOkAt = null;
-    a.staleWarned = false;
+    this.sessionEnded(a);
     const c = a.client;
     a.client = null;
     a.connectedAt = null;
@@ -430,13 +482,21 @@ export class ConnectionManager {
     a.pool.evict();
   }
 
-  private async connectPersistent(a: Account): Promise<boolean> {
-    if (this.cooldowns.liveUntil(a.id) || a.connecting) return false;
+  private connectPersistent(a: Account): Promise<boolean> {
+    if (this.cooldowns.liveUntil(a.id) || a.connecting) return Promise.resolve(false);
+    const run = this.runConnect(a).finally(() => {
+      if (a.connectRun === run) a.connectRun = null;
+    });
+    a.connectRun = run;
+    return run;
+  }
+
+  private async runConnect(a: Account): Promise<boolean> {
     const gen = a.generation;
     try {
       const client = await this.openPersistent(a);
       if (!client || gen !== a.generation) return false;
-      this.errors.clear(a.id);
+      if (!a.reconnectFailing) this.errors.clear(a.id);
       await this.runTick(a, 'initial');
       if (gen !== a.generation) return false;
       if (a.profile.preferFreshBodyFetch !== true && a.profile.poolPrewarm !== false) {
@@ -461,9 +521,10 @@ export class ConnectionManager {
   /** Opens, selects INBOX (IDLE needs a selected mailbox) and registers the persistent connection. */
   private async openPersistent(a: Account): Promise<ImapFlow | null> {
     const gen = a.generation;
+    if (!this.admitReconnect(a)) return null;
     a.connecting = true;
     try {
-      const client = await this.connector.open(a.creds, 'persistent', a.profile);
+      const client = await this.connector.open(a.creds, 'persistent', a.profile, { accountId: a.id });
       try {
         await withTimeout(client.mailboxOpen('INBOX'), this.t.connectTimeoutMs, 'SELECT INBOX timed out');
       } catch (err) {
@@ -487,6 +548,7 @@ export class ConnectionManager {
   private attachListeners(a: Account, client: ImapFlow): void {
     client.on('close', () => {
       if (a.client !== client) return;
+      this.sessionEnded(a);
       a.client = null;
       a.connectedAt = null;
       this.log?.warn({ accountId: a.id }, 'persistent IMAP connection closed');
@@ -555,7 +617,7 @@ export class ConnectionManager {
           return;
         }
         if (!client) return;
-        this.errors.clear(a.id);
+        if (!a.reconnectFailing) this.errors.clear(a.id);
         this.emit({ type: 'account_connected', accountId: a.id });
       } else if (reason !== 'initial') {
         const creds = await this.credentials(a.id);
@@ -590,7 +652,7 @@ export class ConnectionManager {
         const cls = failureClass(text);
         if (cls === 'auth') this.cooldowns.auth(a.id);
         if (cls === 'refusal') this.cooldowns.refusal(a.id);
-        if (cls !== 'other') this.recordError(a, text);
+        if (cls !== 'other') this.recordError(a, text, err);
         // a wedged or dead session: the next tick or the health check reconnects
         this.dropPersistent(a, client, text);
       }
@@ -609,6 +671,7 @@ export class ConnectionManager {
 
   private dropPersistent(a: Account, client: ImapFlow, reason: string): void {
     if (a.client === client) {
+      this.sessionEnded(a);
       a.client = null;
       a.connectedAt = null;
       this.emit({ type: 'disconnected', accountId: a.id, reason });
@@ -638,7 +701,7 @@ export class ConnectionManager {
       await this.background.run(
         a.host,
         async () => {
-          const client = await this.connector.open(a.creds, 'fresh', a.profile);
+          const client = await this.connector.open(a.creds, 'fresh', a.profile, { accountId: a.id });
           try {
             if (gen !== a.generation || !this.tick) return;
             await withTimeout(
@@ -655,6 +718,8 @@ export class ConnectionManager {
       );
       if (gen !== a.generation) return;
       a.lastSyncOkAt = Date.now();
+      a.staleWarned = false;
+      a.pollFailures = 0;
       this.cooldowns.clearLive(a.id);
       this.clearError(a);
     } catch (err) {
@@ -664,7 +729,16 @@ export class ConnectionManager {
       const cls = failureClass(text);
       if (cls === 'auth') this.cooldowns.auth(a.id);
       if (cls === 'refusal') this.cooldowns.refusal(a.id);
-      if (cls !== 'other') this.recordError(a, text);
+      if (cls !== 'other') this.recordError(a, text, err);
+      // One slow poll must not paint the account red, but polls that never succeed again are an
+      // account that stopped syncing, whatever the class of the failure.
+      a.pollFailures++;
+      if (a.pollFailures === this.t.reconnectFailAfter && !this.errors.shown(a.id)) {
+        const failing = `IMAP sync keeps failing: ${a.pollFailures} polls in a row failed (last: ${text})`;
+        this.log?.error({ accountId: a.id, failures: a.pollFailures }, failing);
+        this.emit({ type: 'warning', accountId: a.id, kind: 'reconnect_failing', message: failing });
+        this.recordError(a, failing);
+      }
     } finally {
       a.syncing = false;
     }
@@ -696,7 +770,10 @@ export class ConnectionManager {
       if (until) throw new ProviderRefusingError(until);
     }
     try {
-      const client = await this.connector.open(a.creds, 'fresh', a.profile, timeoutMs ? { timeoutMs } : {});
+      const client = await this.connector.open(a.creds, 'fresh', a.profile, {
+        accountId: a.id,
+        ...(timeoutMs ? { timeoutMs } : {}),
+      });
       if (background) this.cooldowns.clearSecondary(a.id);
       return client;
     } catch (err) {
@@ -715,14 +792,16 @@ export class ConnectionManager {
     if (cls === 'auth') this.cooldowns.auth(a.id);
     if (cls === 'refusal') this.cooldowns.refusal(a.id);
     this.log?.warn({ accountId: a.id, err: text }, 'IMAP connect failed');
-    this.recordError(a, text);
+    this.recordError(a, text, err);
   }
 
-  private recordError(a: Account, text: string): void {
+  private recordError(a: Account, text: string, err?: unknown): void {
     const change = this.errors.record(a.id, text, {
       oauthProvider: a.creds.oauthProvider ?? null,
       oauthTenant: a.creds.oauthTenant ?? null,
       email: a.creds.email ?? null,
+      terminalRefresh: oauthTerminal(err),
+      freshToken: this.connector.tokenRefreshedWithin(a.id, FRESH_TOKEN_MS),
     });
     if (change?.kind === 'error') {
       this.emit({ type: 'account_error', accountId: a.id, error: change.text, code: change.code });
@@ -730,8 +809,88 @@ export class ConnectionManager {
   }
 
   private clearError(a: Account): void {
+    // a session that drops again right away does not clear "keeps failing"; only a stable one does
+    if (a.reconnectFailing) return;
     if (this.errors.clear(a.id)?.kind === 'cleared')
       this.emit({ type: 'account_connected', accountId: a.id });
+  }
+
+  /**
+   * The reconnect ladder (invariant: no endless reconnect in silence). Counts this persistent connect
+   * attempt and sets when the next may run; false while the previous attempt's wait has not passed.
+   * Reaching reconnectFailAfter is logged as an error and shown as an account error.
+   */
+  private admitReconnect(a: Account): boolean {
+    const now = Date.now();
+    if (now < a.retryAt) return false;
+    a.reconnectAttempts++;
+    a.retryAt = now + reconnectDelayMs(a.reconnectAttempts, this.t);
+    if (a.reconnectAttempts >= this.t.reconnectFailAfter && !a.reconnectFailing) {
+      a.reconnectFailing = true;
+      const text = `IMAP connection keeps failing: ${a.reconnectAttempts} connection attempts without a stable session`;
+      this.log?.error(
+        { accountId: a.id, attempts: a.reconnectAttempts, nextAttempt: new Date(a.retryAt).toISOString() },
+        text,
+      );
+      this.emit({ type: 'warning', accountId: a.id, kind: 'reconnect_failing', message: text });
+      this.recordError(a, text);
+    }
+    return true;
+  }
+
+  /** The current session held stableConnectionMs with a good sync on it. */
+  private stable(a: Account, now: number): boolean {
+    return (
+      a.reconnectAttempts > 0 &&
+      a.connectedAt !== null &&
+      now - a.connectedAt >= this.t.stableConnectionMs &&
+      (a.lastSyncOkAt ?? 0) >= a.connectedAt
+    );
+  }
+
+  /** Called whenever the persistent session goes away, before connectedAt is cleared. */
+  private sessionEnded(a: Account): void {
+    if (this.stable(a, Date.now())) this.resetReconnects(a, true);
+  }
+
+  private resetReconnects(a: Account, announce: boolean): void {
+    const wasFailing = a.reconnectFailing;
+    a.reconnectAttempts = 0;
+    a.retryAt = 0;
+    a.reconnectFailing = false;
+    if (wasFailing && announce) {
+      this.log?.info({ accountId: a.id }, 'IMAP connection stable again');
+      this.clearError(a);
+    }
+  }
+
+  /** The health check's verdict: the state, and the first broken invariant in words. */
+  private assess(
+    a: Account | undefined,
+    lastError: string | null,
+    lastSyncAgeMs: number,
+  ): { state: ConnState; problem: string | null } {
+    if (!a) return { state: 'stopped', problem: null };
+    const stale = lastSyncAgeMs > this.t.staleSyncWarnMs;
+    const idleMissed =
+      this.idleExpected(a) && !a.client?.idling && a.idleMissStreak >= this.t.idleMissWarnStreak;
+    const problem = a.reconnectFailing
+      ? `reconnects keep failing: ${a.reconnectAttempts} attempts without a stable session`
+      : lastError
+        ? `error: ${lastError}`
+        : stale
+          ? `no successful sync for ${Math.round(lastSyncAgeMs / 60_000)} min`
+          : idleMissed
+            ? `IDLE-capable account not idling for ${a.idleMissStreak} health checks`
+            : null;
+    let state: ConnState;
+    if (a.reconnectFailing || lastError || stale) state = 'failed';
+    else if (a.mode === 'poll-only') state = 'polling';
+    else if (!a.client) state = 'reconnecting';
+    else if (a.client.idling) state = 'idle';
+    else if (this.idleExpected(a)) state = idleMissed ? 'polling' : 'syncing';
+    else state = 'polling';
+    return { state, problem };
   }
 
   private live(a: Account): boolean {

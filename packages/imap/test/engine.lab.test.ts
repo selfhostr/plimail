@@ -1,13 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { createServer as createTlsServer } from 'node:tls';
 import type { EngineEvent, MessageRef } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
+import {
+  createMailEngine,
+  type HostPolicy,
+  type HostPolicySource,
+  type ImapMailEngine,
+} from '../src/index.ts';
 
-// u1 (shared with conn.lab.test.ts; lab files run one at a time). The database is a disposable
-// PostgreSQL loaded with the schema; the account row carries the lab password encrypted with a test key.
-const USER = 'u1';
+// A mailbox of this file's own (and a second one for the poll-only account). The database is the run's
+// disposable PostgreSQL (labSetup.ts); the account row carries the lab password encrypted with a test key.
+const lease = labUser('engine');
+const USER = lease.user;
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -51,12 +59,19 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
   let other: OtherClient;
   let reader: ImapFlow;
 
-  const newEngine = (env: Record<string, string> = {}, timings?: { maxTickJitterMs: number }) =>
+  // The lab serves plain text on a private address: both need the admin policy.
+  const labPolicy: HostPolicy = { allowInsecureTls: true, allowPrivateHosts: true };
+  const newEngine = (
+    env: Record<string, string> = {},
+    timings?: { maxTickJitterMs: number },
+    policy: HostPolicySource = labPolicy,
+  ) =>
     createMailEngine({
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true', ...env },
+      policy,
+      env,
       backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
       ...(timings ? { timings } : {}),
     });
@@ -116,6 +131,7 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
   afterAll(async () => {
     await other?.close();
     await reader?.logout().catch(() => {});
+    await lease.dispose();
     await pool.end();
   });
 
@@ -201,6 +217,84 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
     expect(engine.health(accountId)).toMatchObject({ connected: false, mode: null });
   }, 120_000);
 
+  it('applies the admin policy read before each connect: STARTTLS required, private hosts refused', async () => {
+    let policy: HostPolicy = { allowInsecureTls: false, allowPrivateHosts: true };
+    const engine = newEngine({}, undefined, async () => policy);
+    try {
+      // The lab offers no STARTTLS: without the insecure-TLS policy the engine must not log in in clear.
+      await engine.start(accountId);
+      expect(engine.health(accountId).connected).toBe(false);
+      await engine.stop(accountId);
+      policy = { allowInsecureTls: true, allowPrivateHosts: false };
+      await engine.reconnect(accountId);
+      expect(engine.health(accountId).connected).toBe(false);
+      await engine.stop(accountId);
+      policy = labPolicy;
+      await engine.reconnect(accountId);
+      expect(engine.health(accountId).connected).toBe(true);
+    } finally {
+      await engine.stop(accountId);
+      await engine.shutdown();
+    }
+  }, 120_000);
+
+  it('checks the certificate unless the admin allows insecure TLS, whatever the account asks', async () => {
+    // A local IMAP server with a self-signed certificate; the account asks to skip the check.
+    const commands: string[] = [];
+    const tlsServer = createTlsServer(
+      {
+        cert: readFileSync(new URL('../src/conn/fixtures/test-cert.pem', import.meta.url)),
+        key: readFileSync(new URL('../src/conn/fixtures/test-key.pem', import.meta.url)),
+      },
+      (sock) => {
+        sock.on('error', () => {});
+        sock.write('* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n');
+        let buf = '';
+        sock.on('data', (d) => {
+          buf += d.toString('latin1');
+          for (let i = buf.indexOf('\r\n'); i >= 0; i = buf.indexOf('\r\n')) {
+            const line = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            commands.push(line);
+            // Refuses the login: the test only needs to see whether the password was sent.
+            sock.end(`${line.split(' ')[0]} NO no\r\n`);
+          }
+        });
+      },
+    );
+    tlsServer.on('tlsClientError', () => {});
+    await new Promise<void>((r) => tlsServer.listen(0, '127.0.0.1', r));
+    const port = (tlsServer.address() as { port: number }).port;
+    const u = await pool.query(
+      `INSERT INTO users (username, password_hash) VALUES ('engine-tls-' || gen_random_uuid(), 'x') RETURNING id`,
+    );
+    const a = await pool.query(
+      `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, imap_skip_tls_verify, auth_user, auth_pass)
+       VALUES ($1, 'tls', 'tls@lab.test', '127.0.0.1', $2, true, true, 'u', $3) RETURNING id`,
+      [u.rows[0].id, port, encrypt('secret-password', KEY)],
+    );
+    const tlsAccount: string = a.rows[0].id;
+    let policy: HostPolicy = { allowPrivateHosts: true };
+    const engine = newEngine({}, undefined, async () => policy);
+    const loggedIn = () => commands.some((c) => /\b(LOGIN|AUTHENTICATE)\b/i.test(c));
+    try {
+      await engine.start(tlsAccount);
+      await new Promise((r) => setTimeout(r, 1_000));
+      expect(commands).toEqual([]);
+      expect(engine.health(tlsAccount).connected).toBe(false);
+      await engine.stop(tlsAccount);
+      policy = { allowPrivateHosts: true, allowInsecureTls: true };
+      await engine.reconnect(tlsAccount);
+      for (let i = 0; i < 100 && !loggedIn(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(loggedIn()).toBe(true);
+    } finally {
+      await engine.stop(tlsAccount);
+      await engine.shutdown();
+      tlsServer.close();
+      await pool.query('DELETE FROM email_accounts WHERE id = $1', [tlsAccount]);
+    }
+  }, 120_000);
+
   it('in read-only mode leaves the INBOX untouched by move, remove and setFlags', async () => {
     const id = unique();
     const uid = await other.add('INBOX', mail(id, `read-only ${id}`));
@@ -259,18 +353,19 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
   }, 120_000);
 
   it('past IMAP_MAX_PERSISTENT_PER_HOST=1 the second account polls, and still gets new mail and folder counts', async () => {
-    // u2 is created after u1, so it is the one over the budget; a 15 s interval keeps the test short
+    // this account is created after the first one, so it is the one over the budget; a 15 s interval keeps the test short
+    const lease2 = labUser('engine-poll');
     const u = await pool.query(
       `INSERT INTO users (username, password_hash, preferences)
        VALUES ('engine-lab-poll-' || gen_random_uuid(), 'x', '{"syncInterval":15}') RETURNING id`,
     );
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
-       VALUES ($1, 'u2', 'u2@lab.test', $2, $3, false, 'u2', $4) RETURNING id`,
-      [u.rows[0].id, lab.host, lab.imap.port, encrypt(lab.password, KEY)],
+       VALUES ($1, 'u2', 'u2@lab.test', $2, $3, false, $5, $4) RETURNING id`,
+      [u.rows[0].id, lab.host, lab.imap.port, encrypt(lab.password, KEY), lease2.user],
     );
     const polled: string = a.rows[0].id;
-    const other2 = await OtherClient.open({ user: 'u2' });
+    const other2 = await OtherClient.open({ user: lease2.user });
     const engine = newEngine({ IMAP_MAX_PERSISTENT_PER_HOST: '1' }, { maxTickJitterMs: 1_000 });
     const events: EngineEvent[] = [];
     engine.on('new_messages', (e) => events.push(e));
@@ -301,7 +396,7 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
       added.push(['INBOX', await other2.add('INBOX', mail(inboxId, `poll ${inboxId}`))]);
       const archiveId = unique();
       added.push(['Archive', await other2.add('Archive', mail(archiveId, `archived ${archiveId}`))]);
-      const look = await connect({ user: 'u2' });
+      const look = await connect({ user: lease2.user });
       const status = await look.status('Archive', { messages: true });
       const archiveTotal = status ? status.messages : undefined;
       await look.logout();
@@ -345,6 +440,38 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
       await engine.shutdown();
       for (const [folder, uid] of added) await other2.expunge(folder, uid);
       await other2.close();
+      await lease2.dispose();
+    }
+  }, 120_000);
+
+  it('gives INBOX rows a snippet after the backfill without anyone opening the message', async () => {
+    const id = unique();
+    // read mail: the body prefetch only warms unread INBOX mail, so only the indexer can fill the preview
+    const uid = await other.add('INBOX', mail(id, `snippet ${id}`), ['\\Seen']);
+    const engine = newEngine();
+    try {
+      await engine.start(accountId);
+      await engine.syncFolder(accountId, 'INBOX');
+      const row = () =>
+        db
+          .selectFrom('messages')
+          .select(['snippet', 'body_html'])
+          .where('account_id', '=', accountId)
+          .where('message_id', '=', `<${id}>`)
+          .executeTakeFirst();
+      await engine.reindex(accountId);
+      const deadline = Date.now() + 60_000;
+      let snippet = '';
+      while (Date.now() < deadline && !snippet) {
+        snippet = (await row())?.snippet ?? '';
+        if (!snippet) await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(snippet).toContain('Hello');
+      // no body was fetched: the message was never opened
+      expect((await row())?.body_html ?? null).toBeNull();
+    } finally {
+      await engine.shutdown();
+      await other.expunge('INBOX', uid);
     }
   }, 120_000);
 });

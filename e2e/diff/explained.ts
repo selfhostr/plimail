@@ -8,17 +8,71 @@
 // Kinds: status, content-type, missing-call, extra-call, missing-key, extra-key, null-vs-absent, type,
 // value, length (src/types.ts). Paths: `response.accounts[].category`, `request.query.limit`,
 // `frame.folders[].path`; `*` is one segment, `**` any number.
-import { v11EmptyRoutes } from '@plimail/contract';
+import { v11EmptyRoutes, WsNewMessagePreview } from '@plimail/contract';
 import type { Rule } from './src/allowlist.ts';
 
 const v11 = v11EmptyRoutes.map((r) => r.id);
+
+/**
+ * The fields of the old backend's `new_messages` items that the frontend never reads (specs/ws.md#new_messages).
+ * The ones it reads are the keys of `WsNewMessagePreview` and stay compared (a unit test checks both lists).
+ */
+export const droppedNewMessageFields = [
+  'uid',
+  'providerMsgid',
+  'messageId',
+  'senderName',
+  'senderEmail',
+  'forwardedFromName',
+  'forwardedFromEmail',
+  'forwardedVia',
+  'to',
+  'cc',
+  'replyTo',
+  'inReplyTo',
+  'references',
+  'parsedHeaders',
+  'deliveryAddresses',
+  'date',
+  'snippet',
+  'isRead',
+  'isStarred',
+  'hasAttachments',
+  'flags',
+  'isBulk',
+  'reaction',
+  'invite',
+].filter((k) => !(k in WsNewMessagePreview.shape));
+
+/** Folder counts as a backend lists them before its first STATUS of that folder. */
+const countsRoutes = [
+  'mail.listFolders*',
+  'mail.unreadCounts*',
+  'GET /api/accounts/:id/folders',
+  'GET /api/mail/unread-counts',
+];
+const isNumber = (v: unknown) => typeof v === 'number';
+const isCounter = (v: unknown) => typeof v === 'string' && /^[1-9]\d*$/.test(v);
+const notYetCounted =
+  'the old backend has not run STATUS on the folder yet (its monitor visits a few folders a minute after the account connects), the new engine counts every folder at connect (#119). Only this direction is explained: the new side not knowing a count the old one knows is still reported';
+
+/** A CalDAV server that refused the connection, at any host and port. */
+const CALDAV_REFUSED = /^Could not reach the CalDAV server: connect ECONNREFUSED \S+$/;
+
+/** The calls of the login page, which the journey leaves at once after logging out. */
+const loginPageCalls = [
+  'passkeys.status',
+  'auth.registrationStatus',
+  'oidc.providers',
+  'passkeys.loginOptions',
+];
 
 export const explained: readonly Rule[] = [
   // ---- Scope of V1 (docs/PLAN.md) ------------------------------------------------------------
   {
     route: v11,
     reason:
-      'V1.1-empty: sieve, categories, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
+      'V1.1-empty: categories, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
   },
   {
     route: 'rules.run',
@@ -36,12 +90,6 @@ export const explained: readonly Rule[] = [
     path: ['response.**.category', 'response.**.category_*'],
     new: (v) => v === null || v === undefined,
     reason: 'V1.1-empty: no categories in V1, a message has `category: null`',
-  },
-  {
-    route: '*',
-    path: ['response.**.pgp', 'response.**.pgp_*', 'response.**.pgpStatus', 'response.**.encrypted'],
-    new: (v) => v === null || v === undefined || v === false,
-    reason: 'V1.1-empty: no PGP in V1, `pgp` is null and nothing is encrypted',
   },
 
   {
@@ -104,9 +152,69 @@ export const explained: readonly Rule[] = [
       'V1.1-empty: no categories in V1, the category tabs get `{ counts: {}, totals: {} }` (specs/api/mail-read.md)',
   },
   {
+    route: ['addressBooks.*', 'tasks.*'],
+    reason:
+      'new V1.1 routes (remote CardDAV address books, CalDAV tasks): the old backend has no CardDAV client and no tasks, and answers its HTML 404 page',
+  },
+  {
     route: 'rules.test*',
     reason:
       'a new route (the dry run of an inbox rule, #93): the old backend has none and answers its HTML 404 page',
+  },
+  {
+    route: 'auth.getPreferences*',
+    path: [
+      'response.remoteImages',
+      'response.blockRemoteImages',
+      'response.undoSendDelay',
+      'response.undoSend',
+      'response.shortcutsEnabled',
+      'response.replyDefault',
+      'response.markReadBehavior',
+      'response.markReadDelay',
+    ],
+    kind: 'extra-key',
+    legacy: '(absent)',
+    reason:
+      'specs/api/auth.md#authgetpreferences: the new backend fills the effective value of these keys (the old defaults when unset) for the new frontend (#49); the old frontend reads the same defaults',
+  },
+  {
+    route: 'auth.getRecoveryEmail*',
+    path: 'response.pendingEmail',
+    kind: ['null-vs-absent', 'extra-key'],
+    legacy: '(absent)',
+    reason:
+      'specs/api/auth.md#authgetrecoveryemail: `pendingEmail` is new (#153), the address that waits for its confirmation link; the frontend does not read it',
+  },
+  {
+    route: 'auth.recoveryEmailConfirmPage*',
+    kind: 'status',
+    legacy: 200,
+    reason:
+      'a new route (#153, the link mailed to a new recovery address): the old backend has none and serves its single-page app for any GET',
+  },
+  {
+    route: 'auth.confirmRecoveryEmail*',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'a new route (#153, the confirmation of a new recovery address): the old backend has none and answers 404',
+  },
+  {
+    route: 'mail.renderBody*',
+    source: 'contract',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'a new route (#233, specs/api/mail-read.md#mailrenderbody: the body as a sandboxed page for the new frontend): the old backend has none and answers 404',
+  },
+  {
+    route: 'mail.messageByMessageId*',
+    source: 'contract',
+    kind: 'status',
+    legacy: 400,
+    reason:
+      'a new route (#232, specs/api/mail-read.md#mailmessagebymessageid): the old backend has none and takes `by-message-id` for the `:id` of `GET /api/mail/messages/:id`, which is not a UUID: 400 "Invalid message ID"',
   },
 
   {
@@ -191,15 +299,13 @@ export const explained: readonly Rule[] = [
       "a CalDAV account is named after its server's host: the old backend reaches Radicale in Docker as `radicale`, the new one runs on the host and reaches it as `localhost`",
   },
   {
-    route: 'calendar.addAccountFromMail*',
+    route: ['calendar.addAccountFromMail*', 'calendar.addAccount [not CalDAV]'],
     path: 'response.error',
     kind: 'value',
-    legacy: (v) =>
-      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
-    new: (v) =>
-      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
+    legacy: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
+    new: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
     reason:
-      'the same refusal; the message ends with the address tried, which is the Docker gateway for the old backend and the host for the new one',
+      'the same refusal; the message ends with the address tried, which is the Docker gateway (an IP) for the old backend and the host name for the new one, on whatever port the lab gives the server',
   },
   {
     route: ['mailSend.send', 'mailSend.send *'],
@@ -224,6 +330,39 @@ export const explained: readonly Rule[] = [
       'each side reads its own copy of the seeded message, appended a few seconds apart: their Date headers differ',
   },
   {
+    route: ['mail.listMessages*', 'search.messages*'],
+    source: 'contract',
+    path: 'response.messages[]',
+    kind: ['missing-item', 'extra-item'],
+    legacy: (v) => v === undefined || (typeof v === 'string' && !v.includes('<run>')),
+    new: (v) => v === undefined || (typeof v === 'string' && !v.includes('<run>')),
+    reason:
+      "the edge of a page in the shared mailbox u5: messages of earlier runs carry one Date per run, and both backends break equal dates by a random row id, so the last rows of a page are other messages of the same earlier run. This run's messages are still compared",
+  },
+  {
+    route: 'mailSend.getReplyDraft*',
+    source: 'contract',
+    kind: 'status',
+    legacy: 503,
+    new: 200,
+    reason:
+      'the old backend looks for the reply draft over a fresh IMAP connection and refuses with 503 ("Mail server is limiting connections for this account") while its own sync of the freshly seeded u5 holds the connections it allows itself per account (a timing of the old backend, seen on two fresh stacks out of two)',
+  },
+  {
+    route: ['mail.listFolders*', 'mail.unreadCounts*'],
+    source: 'contract',
+    path: [
+      'response[].status_attempt_revision',
+      'response.snapshots.*.revision',
+      'response.snapshots.*.attemptRevision',
+    ],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && /^[1-9]\d*$/.test(v),
+    new: (v) => typeof v === 'string' && /^[1-9]\d*$/.test(v),
+    reason:
+      'how many STATUS refreshes each backend has made of a folder it has observed: a counter that follows the pace of the run (shared u5, other runs before). "0" (never observed) is still compared',
+  },
+  {
     route: 'rules.setSenderCategory*',
     path: 'response.updated',
     kind: 'value',
@@ -236,6 +375,164 @@ export const explained: readonly Rule[] = [
     kind: 'value',
     reason:
       'the old backend runs in Docker and sees the bridge gateway, the new one runs on the host and sees ::1',
+  },
+
+  {
+    route: countsRoutes,
+    path: [
+      'response[].total_count',
+      'response[].unread_count',
+      'response.byAccount.*',
+      'response.snapshots.*.totalCount',
+    ],
+    kind: 'type',
+    legacy: null,
+    new: isNumber,
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: ['response[].server_counts_at', 'response.snapshots.*.observedAt'],
+    kind: 'type',
+    legacy: null,
+    new: '<date>',
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: [
+      'response[].status_attempt_revision',
+      'response.snapshots.*.revision',
+      'response.snapshots.*.attemptRevision',
+    ],
+    kind: ['type', 'value'],
+    legacy: (v) => v === null || v === '0',
+    new: isCounter,
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: ['response[].counts_known', 'response.snapshots.*.known', 'response.complete'],
+    kind: 'value',
+    legacy: false,
+    new: true,
+    reason: notYetCounted,
+  },
+  {
+    route: countsRoutes,
+    path: ['response[].counts_stale', 'response.snapshots.*.stale'],
+    kind: 'value',
+    legacy: true,
+    new: false,
+    reason: notYetCounted,
+  },
+
+  // ---- Timing of the journey and of the shared mailbox (not the engine: G2 run 4, issue #49) ----
+  {
+    route: loginPageCalls,
+    source: 'har',
+    path: 'response',
+    kind: ['missing-key', 'extra-key'],
+    reason:
+      'the login page shown after the logout fires these calls and the journey navigates away at once: the browser records the answer of a call cut there without its body, on one side or the other. A body on both sides is still compared',
+  },
+  {
+    route: 'passkeys.loginOptions',
+    source: 'har',
+    kind: ['missing-call', 'extra-call'],
+    times: 1,
+    reason:
+      'the passkey autofill request of the same login page (above): on the side where the navigation came first it was never sent. Once only',
+  },
+  {
+    route: 'mail.unreadCounts',
+    source: 'har',
+    path: 'response.total',
+    kind: 'value',
+    legacy: 0,
+    new: (v) => typeof v === 'number' && Number.isInteger(v) && v > 0,
+    reason:
+      'the first badge after the account is added: the new engine has already synced INBOX and counts its unread mail, the old one has not yet (0). The other direction, a count the new side lost, is still reported',
+  },
+  {
+    route: 'mail.listMessages',
+    source: 'har',
+    path: 'response.messages[].is_read',
+    kind: 'value',
+    legacy: true,
+    new: false,
+    reason:
+      'the list reload that follows `backfill_all_complete`: the new engine sends it before the journey opens the message, so its reload lists it unread, the old one reloads after the open. A message the new side shows read and the old one unread is still reported',
+  },
+  {
+    route: 'mail.listFolders',
+    source: 'har',
+    path: 'response[].cached_total_count',
+    kind: 'value',
+    legacy: 0,
+    new: 1,
+    reason:
+      'Sent after the journey sends its mail: the new backend lists the folders after its sync of Sent (one row cached), the old one before its own. Only 0 against 1 is explained',
+  },
+  {
+    route: 'calendar.listInvitations',
+    source: 'har',
+    kind: 'extra-call',
+    times: 1,
+    reason:
+      "the frontend asks for invitations again 15 s after a `sync_done`: the new backend's syncs end earlier, so one more of these falls inside the journey. Once only",
+  },
+  {
+    route: 'calendar.listInvitations [auto]',
+    source: 'contract',
+    path: 'response.invitations[]',
+    kind: 'extra-item',
+    times: 1,
+    reason:
+      "the shared box u5: the old side seeds its invitation, then the new side seeds its own, and each backend lists both. The case can run before the old backend has synced the new side's invitation (1 run in 4), never the other way: the new one synced both before its seed wait ended. Once only; an invitation the new side lacks is still reported",
+  },
+  {
+    route: 'accounts.reindex*',
+    source: 'contract',
+    path: 'response.alreadyRunning',
+    kind: 'value',
+    legacy: false,
+    new: true,
+    reason:
+      'the new engine may still be on the first pass of the account the contract run just added (seen once in four runs): the reindex joins it. Only false against true is explained',
+  },
+  {
+    route: 'accounts.reindex*',
+    path: 'response.alreadyRunning',
+    kind: 'value',
+    legacy: true,
+    new: false,
+    reason:
+      'the old backend may still be on its own first pass of the account the contract run just added (two runs out of two in G2 run 5, its sync is slower): its reindex joins that pass, the new engine has finished its own',
+  },
+
+  // ---- Engine choices -------------------------------------------------------------------------
+  {
+    route: 'WS receive new_messages',
+    path: droppedNewMessageFields.flatMap((k) => [`frame.messages[].${k}`, `frame.alertMessages[].${k}`]),
+    kind: 'missing-key',
+    reason:
+      'specs/ws.md#new_messages: an item is a preview (id, accountId, folder, subject, fromName, fromEmail), the only fields the frontend reads; the old backend sent the whole parsed message, every raw header included',
+  },
+  {
+    route: 'WS receive exists_hint',
+    kind: 'missing-call',
+    reason:
+      'specs/ws.md#exists_hint: the frontend ignores it and the new backend may stop sending it; the hub drops it (apps/api/src/ws/mapEvent.ts)',
+  },
+  {
+    route: 'accounts.reconnect [wait]',
+    path: 'response.connection',
+    kind: 'value',
+    legacy: 'connecting',
+    new: 'connected',
+    reason:
+      'the case runs right after a background reconnect: the old backend answers "connecting" while that attempt is in flight, the new engine joins it and waits for its login (#132, specs/api/accounts.md#accountsreconnect allows both)',
   },
 
   // ---- Errors ---------------------------------------------------------------------------------
@@ -251,7 +548,16 @@ export const explained: readonly Rule[] = [
 // ---- Render differential (`pnpm diff:render`, src/render.ts) -------------------------------------
 // Matched on the cases `<message> <part>` (`lab/latin1-body body:default`) and on paths under
 // `response.`; the HTML is compared by its features (`response.html.text`, `.images`, `.unsafe`...).
-// The G2 rules above apply too (V1.1 `pgp` and `category` are null in the new backend).
+// The G2 rules above apply too (V1.1 `category` is null in the new backend; `pgp` is filled and compared).
+/** The SVG part of the render corpus's `cid-related` message, as the new backend lists it. */
+const SVG_PART = { part: '4', filename: 'vector.svg', type: 'image/svg+xml', encoding: '7bit', size: 92 };
+const svgListed =
+  'specs/api/mail-read.md#mailgetbody: the SVG part is not embedded, so it stays in the attachments where the reader can still open it; the old backend embedded it (its script included) and left it out of the list';
+
+/** `<img src=x onerror=...>` of html-trap: a relative reference, removed by the new sanitizer. */
+const relativeImgDropped =
+  'specs/api/mail-read.md#mailgetbody (Local references, #233): a relative `<img src=x>` would load from Plimail itself, so the new backend removes the reference (`x` names a Plimail path, no image either way); the old backend kept it';
+
 export const renderExplained: readonly Rule[] = [
   // ---- Better on purpose ----------------------------------------------------------------------
   {
@@ -293,12 +599,75 @@ export const renderExplained: readonly Rule[] = [
       'an S/MIME encrypted message has no readable text: no snippet, where the old backend showed its base64',
   },
 
-  // ---- V1.1 (PGP) -----------------------------------------------------------------------------
   {
-    route: ['pgp-mime-encrypted *', 'pgp-inline *'],
-    path: 'response.snippet',
+    route: 'encoded-words-edge *',
+    path: 'response.subject',
+    kind: 'value',
+    legacy: 'café crème and ��[jǺend',
+    new: 'café crème and =?UTF-8?B?not base64!?= end',
     reason:
-      'V1.1-empty: the old backend cut the snippet of PGP mail at the armor line (`-----BEGIN PGP MESSAGE-----`); PGP is V1.1',
+      'an encoded word whose base64 is invalid (`=?UTF-8?B?not base64!?=`) is kept as written, where the old backend decoded it into noise (mime/src/parse/headers.ts); wanted, agreed in issue #49',
+  },
+  {
+    route: 'cjk-mixed *',
+    path: ['response.snippet', 'response.html.text'],
+    kind: 'value',
+    legacy: (v) => v === '한국' || v === '日本',
+    new: (v) => v === '日本 한국',
+    reason:
+      'multipart/mixed: the inline parts are concatenated in order (RFC 2046, postal-mime), the HTML part and the euc-kr text part here; the old backend kept the HTML alone for `html` and the last text part for `text` and the snippet. Wanted, agreed in issue #49',
+  },
+  {
+    route: 'cjk-mixed body:*',
+    path: 'response.text',
+    kind: 'value',
+    legacy: '한국',
+    new: '日本\n\n한국',
+    reason:
+      'multipart/mixed: the inline text parts are concatenated (the HTML part converted to text, then the euc-kr part), where the old backend kept the last one only (RFC 2046). Wanted, agreed in issue #49',
+  },
+  {
+    route: 'cjk-mixed body:*',
+    path: 'response.html.tags.div',
+    kind: 'extra-key',
+    new: 1,
+    reason:
+      'follows from the concatenation of the inline parts (above): the euc-kr text part joins the HTML in one `<div>`',
+  },
+
+  {
+    route: 'html-trap body:*',
+    path: 'response.html.images',
+    kind: 'length',
+    legacy: 2,
+    new: 0,
+    reason: relativeImgDropped,
+  },
+  {
+    route: 'html-trap body:*',
+    path: 'response.html.attributes',
+    kind: 'length',
+    legacy: 6,
+    new: 5,
+    reason: relativeImgDropped,
+  },
+  {
+    // The attribute names are compared by index: without `src`, the next name takes its place.
+    route: 'html-trap body:*',
+    path: 'response.html.attributes[]',
+    kind: 'value',
+    legacy: 'src',
+    new: 'style',
+    reason: relativeImgDropped,
+  },
+  {
+    route: 'newsletter-trackers body:remoteImages',
+    path: 'response.html.images[]',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.startsWith('proxy://'),
+    new: (v) => typeof v === 'string' && v.startsWith('proxy:https://'),
+    reason:
+      'specs/api/mail-read.md#mailgetbody (Local references, #233): a protocol-relative image (`//host/x`) is stored as https, so the proxy gets the https URL the frame would load; the old backend proxied it as written',
   },
 
   // ---- Same reader, different bytes ------------------------------------------------------------
@@ -318,5 +687,21 @@ export const renderExplained: readonly Rule[] = [
     new: 'cid:vector@render.test',
     reason:
       'specs/api/mail-read.md#mailgetbody: non-raster inline parts (SVG included) are not embedded in the new backend and keep their cid: reference',
+  },
+  {
+    route: 'cid-related body:*',
+    path: 'response.attachments',
+    kind: 'length',
+    legacy: 1,
+    new: 2,
+    reason: svgListed,
+  },
+  {
+    // The arrays are compared by index: the SVG comes first in the new list, before the PNG both list.
+    route: 'cid-related body:*',
+    path: 'response.attachments[].*',
+    kind: 'value',
+    new: (v) => Object.values(SVG_PART).includes(v as string | number),
+    reason: svgListed,
   },
 ];

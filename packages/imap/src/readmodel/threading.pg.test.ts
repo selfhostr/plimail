@@ -276,6 +276,7 @@ describe.skipIf(!url)('read-model columns on the sync insert path (postgres)', (
       });
     });
 
+    // <z4> shows that <z2> answers <z1>: the two threads become one.
     it('prefers the first reference, else the newest known one, else the root id', async () => {
       await sync(
         [
@@ -289,8 +290,8 @@ describe.skipIf(!url)('read-model columns on the sync insert path (postgres)', (
       );
       expect(await threads()).toEqual({
         '<z1>': '<z1>',
-        '<z2>': '<z2>',
-        '<z3>': '<z2>',
+        '<z2>': '<z1>',
+        '<z3>': '<z1>',
         '<z4>': '<z1>',
         '<z5>': '<gone>',
       });

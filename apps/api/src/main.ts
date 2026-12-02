@@ -25,6 +25,7 @@ import { envFlag } from './config.ts';
 import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { createApiLogger } from './logging.ts';
+import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
@@ -160,6 +161,7 @@ const deps: AppDeps = {
 };
 const app = createApp(deps);
 calendarRuntime(deps).sync.start();
+const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
 const housekeeping = [
@@ -196,6 +198,7 @@ function shutdown(): void {
     await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await flushHeld(send.outbox.held, FORCE_EXIT_MS - 1_000 - (Date.now() - started));
+    await snoozeWaker.stop();
     await pool.end().catch(() => {});
     process.exit(0);
   })();

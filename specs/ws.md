@@ -451,8 +451,9 @@ Source: `backend/src/services/imapManager.js:2717-2732`, `backend/src/services/d
 
 `{ "type": "snooze_wakeup", "accountId": "<uuid>" }`
 
-Who: the snooze scheduler (engine side in the old code), when a snoozed message was moved back to its
-original folder.
+Who: the snooze wake-up of `apps/api` (engine side in the old code), when a snoozed message was moved
+back to its original folder, one event per message (specs/api/mail-actions.md#snooze-wake-up); also
+`mail.unsnooze`, once per request.
 
 Frontend: `mailflow:refresh` and unread counts.
 
@@ -664,8 +665,8 @@ inserted or removed) the API can derive it by comparing `folder` with the accoun
 Without G2, it cannot.
 
 **G8. Snooze.** The wake-up moves the message back (`MailEngine.move`) and is scheduled from the
-database, so it can live in `apps/api`. To decide who owns the scheduler; no engine event is needed if
-the API owns it.
+database, so it lives in `apps/api` (`apps/api/src/mail/snoozeWaker.ts`, specs/api/mail-actions.md#snooze-wake-up);
+no engine event is needed.
 
 **Other gaps found while reading, outside events.**
 

@@ -17,7 +17,7 @@ const json = (body: unknown, status = 200) => ({
 async function stubApi(page: Page, seen: { subscribe: unknown[]; cached: string[] }) {
   await page.route('**/api/**', (route) => {
     const { pathname } = new URL(route.request().url());
-    if (pathname === '/api/auth/me') return route.fulfill(json(fx.me));
+    if (pathname === '/api/auth/me') return route.fulfill(json({ user: fx.me }));
     if (pathname === '/api/accounts') return route.fulfill(json(fx.accounts));
     if (pathname === '/api/mail/unread-counts') return route.fulfill(json(fx.unreadCounts));
     if (pathname === '/api/auth/push/vapid-key')

@@ -20,6 +20,7 @@ import {
 } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
+import { attachmentSafetyHeaders, servedAttachmentType } from '../mail/body.ts';
 import type { Api } from '../route.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
 import * as scheduled from '../send/scheduled.ts';
@@ -620,9 +621,9 @@ export function registerMailSendRoutes(api: Api): void {
     );
     if ('bytes' in a) {
       return c.body(new Uint8Array(a.bytes), 200, {
-        'Content-Type': a.contentType,
+        'Content-Type': servedAttachmentType(a.contentType),
         'Content-Disposition': attachmentDisposition(a.filename),
-        'X-Content-Type-Options': 'nosniff',
+        ...attachmentSafetyHeaders,
         'Cache-Control': 'no-store',
       });
     }

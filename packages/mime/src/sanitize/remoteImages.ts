@@ -1,6 +1,7 @@
 // Serve time, on a stored (sanitized) body: remote images blocked, or routed through the image
 // proxy. Never written back: the stored body keeps its images. See ./index.ts for the rules.
 import { blockCssUrls, type CssUrlRewrite, REMOTE_URL, rewriteCssUrls } from './css.ts';
+import { remoteUrl } from './remoteUrl.ts';
 import { type AttrEdit, editTag, type ScannedAttr, type ScannedTag, scanTags } from './tags.ts';
 import { decodeAttr, encodeAttr } from './text.ts';
 
@@ -15,11 +16,24 @@ export function blockedImagePlaceholder(width: number, height: number): string {
 export const TRACKER_REPLACEMENT =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
-const isRemote = (value: string): boolean => REMOTE_URL.test(value);
-// The URL a remote reference loads: protocol-relative is https, as the frame resolves it.
+// Remote: written as an http(s) or protocol-relative URL, or read as one by the browser's URL
+// parser (`https:\\host\p.gif`, `/\host/p.gif`, `HTTPS:host`, control characters around it).
+const isRemote = (value: string): boolean => REMOTE_URL.test(value) || remoteUrl(value) !== null;
+// The URL a remote reference loads: protocol-relative is https, as the frame resolves it. One
+// written plainly is passed on as written (as before); any other is the parser's absolute URL.
 const loadedUrl = (value: string): string => {
   const url = value.trim();
+  if (!REMOTE_URL.test(url)) return remoteUrl(url) ?? url;
   return url.startsWith('//') ? `https:${url}` : url;
+};
+const hasRemoteCandidate = (srcset: string): boolean => {
+  if (/(?:^|[\s,])(?:https?:)?\/\//i.test(srcset)) return true;
+  let remote = false;
+  mapSrcset(srcset, (url) => {
+    remote ||= isRemote(url);
+    return url;
+  });
+  return remote;
 };
 const attrOf = (tag: ScannedTag, name: string): ScannedAttr | undefined =>
   tag.attrs.find((a) => a.name === name);
@@ -80,11 +94,7 @@ export function blockRemoteImages(html: string): string {
             leadingInt(attrOf(tag, 'height'), 200),
           );
           edits.push({ attr, value: placeholder });
-        } else if (
-          tag.name === 'img' &&
-          attr.name === 'srcset' &&
-          /(?:^|[\s,])(?:https?:)?\/\//i.test(value)
-        ) {
+        } else if (tag.name === 'img' && attr.name === 'srcset' && hasRemoteCandidate(value)) {
           edits.push({ attr, raw: null });
         } else if (attr.name === 'background' && isRemote(value)) {
           edits.push({ attr, value: '' });

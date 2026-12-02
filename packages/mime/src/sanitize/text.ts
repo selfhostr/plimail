@@ -53,14 +53,32 @@ export function asBrowserUrl(value: string): string {
 export const upgradeHttp = (url: string): string =>
   url.startsWith('http://') ? `https://${url.slice(7)}` : url;
 
+// The named references sanitize-html writes, and those a URL can be spelled with.
+const NAMED: Record<string, string> = {
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+  amp: '&',
+  tab: '\t',
+  newline: '\n',
+  bsol: '\\',
+  sol: '/',
+  colon: ':',
+};
+
 // Attribute text as sanitize-html writes it (double quotes, `"` `&` `<` `>` escaped), and back.
+// Decoding reads every numeric reference too, as the HTML parser does (`&#x5c;` is a `\` to the
+// browser, the `;` is optional), in one pass so `&amp;quot;` stays `&quot;`.
 export function decodeAttr(value: string): string {
-  return value
-    .replace(/&quot;|&#0*34;|&#x0*22;/gi, '"')
-    .replace(/&apos;|&#0*39;|&#x0*27;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&amp;/gi, '&');
+  return value.replace(
+    /&(?:#(?:x0*([0-9a-f]{1,6})|0*([0-9]{1,7}));?|(quot|apos|lt|gt|amp|tab|newline|bsol|sol|colon);)/gi,
+    (m, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
+      if (name !== undefined) return NAMED[name.toLowerCase()] ?? m;
+      const cp = hex === undefined ? Number(dec) : Number.parseInt(hex, 16);
+      return cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff) ? String.fromCodePoint(cp) : '\uFFFD';
+    },
+  );
 }
 
 export function encodeAttr(value: string): string {

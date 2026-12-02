@@ -9,7 +9,7 @@ import {
   IconTrash,
   Skeleton,
 } from '@plimail/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
@@ -17,6 +17,8 @@ import { Marked } from '../../search/Highlight.tsx';
 import { SoonTag } from '../../soon/Soon.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
+import { InvitationCard } from '../calendar/InvitationCard.tsx';
+import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
 import type { Detail } from './cache.ts';
 import { extLabel, fileSize, fullDate, initial, readingDate, recipients, senderLabel } from './format.ts';
@@ -46,14 +48,8 @@ export function ReadingPane(props: Props) {
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
 
-  // Opening a message marks it read, once: marking it unread again from the menu sticks.
-  const autoRead = useRef<string | null>(null);
-  const { actions } = props;
-  useEffect(() => {
-    if (!detail || autoRead.current === detail.id) return;
-    autoRead.current = detail.id;
-    if (!detail.is_read) actions.setRead(detail.id, true);
-  }, [detail, actions]);
+  // Opening a message marks it read as the user's setting says (Réglages > Général).
+  useAutoRead(detail, props.actions.setRead);
 
   // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
   const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined);
@@ -232,6 +228,7 @@ function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detai
         </ul>
       ) : null}
       {ai}
+      <InvitationCard messageId={detail.id} />
       {content}
       <ReactionList state={reactions} own={ownAddresses} />
     </article>

@@ -37,6 +37,7 @@ import {
   prepareFolder,
   recordCheckpoint,
   recordUnfetchable,
+  refreshCachedCounts,
   repairReadState,
   stampFirstSync,
   upsertMessages,
@@ -357,6 +358,7 @@ async function fetchRound(
       state.queue.splice(0, batch.length);
       state.batchesDone++;
       if (state.batchesDone === 1) await stampFirstSync(deps.db, accountId);
+      if (written.length > 0) await countsAfter(deps, accountId, path);
       if (state.totalBatches > 1 && state.batchesDone % PROGRESS_EVERY === 0) {
         const synced = state.progressBase + state.inserted.length;
         deps.emit(accountId, ws.backfillProgress(accountId, synced, state.progressTotal));
@@ -380,6 +382,15 @@ async function fetchRound(
       }
       await sleep(verdict.delayMs);
     }
+  }
+}
+
+/** The cached counts are a convenience: failing to refresh them never fails the sync. */
+async function countsAfter(deps: SyncDeps, accountId: string, path: string): Promise<void> {
+  try {
+    await refreshCachedCounts(deps.db, accountId, path);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: cached folder counts not refreshed');
   }
 }
 
@@ -618,6 +629,8 @@ async function runFolderSync(
       { accountId, folder: path, reason: incompleteReason },
       'sync: incomplete, no checkpoint recorded',
     );
+    // what this run deleted, flagged or wrote shows in the counts all the same
+    await countsAfter(deps, accountId, path);
   }
 
   // A first sync fills the cache: none of it is news to the user, and no rule files it.

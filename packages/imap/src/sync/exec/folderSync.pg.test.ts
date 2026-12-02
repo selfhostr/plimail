@@ -283,6 +283,35 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect((await folderRow()).total_count).toBe(6);
   });
 
+  it('keeps the cached folder counts current batch by batch, and after an incomplete run', async () => {
+    for (let i = 1; i <= 6; i++) box.add(`m${i}`, i === 6 ? ['\\Seen'] : []);
+    const between: Array<[number, number]> = [];
+    deps.sleep = async () => {
+      const f = await folderRow();
+      between.push([f.total_count ?? 0, f.unread_count ?? 0]);
+    };
+    await syncFolder(
+      deps,
+      accountId,
+      'INBOX',
+      opts({ backfill: { batchSize: 2, batchDelayMs: 1, errorDelayMs: 0, batchesPerConn: 15 } }),
+    );
+    // newest first: m6 (read) and m5, then m4 and m3, before the checkpoint
+    expect(between).toEqual([
+      [2, 1],
+      [4, 3],
+    ]);
+    expect(await folderRow()).toMatchObject({ total_count: 6, unread_count: 5 });
+
+    // read elsewhere, then a UID the server will not serve: no checkpoint, yet the counts follow
+    deps.sleep = async () => {};
+    (box.msgs.get(5) as { flags: string[] }).flags = ['\\Seen'];
+    box.add('refused', [], { refuse: true, headerless: true });
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res.complete).toBe(false);
+    expect(await folderRow()).toMatchObject({ total_count: 6, unread_count: 4 });
+  });
+
   it('stops without a checkpoint when UIDVALIDITY changes between client loans', async () => {
     for (let i = 1; i <= 4; i++) box.add(`m${i}`);
     let loans = 0;

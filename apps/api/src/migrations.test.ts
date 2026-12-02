@@ -7,6 +7,28 @@ import { ensureBaseSchema } from './baseline.ts';
 import { applyMigrations, buildIndexesInBackground, MIGRATIONS } from './migrations.ts';
 import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
 
+/**
+ * Functions only under our own prefix, so CREATE OR REPLACE never replaces one of the old backend.
+ * A DO block is allowed only for what plain SQL cannot say (a function body that depends on where an
+ * extension lives): its dollar-quoted body must create or replace `public.plimail_*` functions and nothing else.
+ */
+const PLAIN_OK =
+  /^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
+const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
+
+function isAllowedStatement(sql: string): boolean {
+  const text = sql.trim();
+  const open = /^DO\s+(\$\w*\$)/.exec(text);
+  if (!open) return PLAIN_OK.test(text);
+  const tag = open[1] as string;
+  if (!text.endsWith(tag)) return false;
+  const body = text.slice(open[0].length, text.length - tag.length);
+  if (body.includes(tag)) return false;
+  if (/\b(DROP|ALTER|UPDATE|DELETE|TRUNCATE|INSERT|GRANT|REVOKE)\b/i.test(body)) return false;
+  const creates = body.match(/\bCREATE\b/gi) ?? [];
+  return creates.length > 0 && creates.length === (body.match(OUR_FUNCTION) ?? []).length;
+}
+
 const EXPECTED: Record<string, string> = {
   registration_open: 'true',
   internal_auth_disabled: 'false',
@@ -135,13 +157,39 @@ describe('MIGRATIONS', () => {
   it('only creates objects or inserts, never alters or drops an existing table', () => {
     // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent.
     for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
-      for (const s of m.statements) {
-        // functions only under our own prefix, so CREATE OR REPLACE never replaces one of the old backend
-        expect(s.trimStart()).toMatch(
-          /^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/,
-        );
-      }
+      for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
+  });
+});
+
+describe('isAllowedStatement', () => {
+  const fold = `DO $do$
+    DECLARE s text := 'public';
+    BEGIN
+      EXECUTE format($f$CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
+        LANGUAGE sql IMMUTABLE AS $b$ SELECT lower(%1$s.unaccent(t)) $b$ $f$, s);
+    END $do$`;
+
+  it('accepts a DO block that only replaces our own functions', () => {
+    expect(isAllowedStatement(fold)).toBe(true);
+  });
+  it('rejects a DO block that drops, alters or writes', () => {
+    for (const bad of ['DROP TABLE users', 'ALTER TABLE users ADD x int', 'UPDATE users SET a = 1']) {
+      expect(isAllowedStatement(`DO $do$ BEGIN ${bad}; END $do$`)).toBe(false);
+    }
+    expect(isAllowedStatement(fold.replace('END $do$', 'DELETE FROM t; END $do$'))).toBe(false);
+    expect(isAllowedStatement(fold.replace('END $do$', 'TRUNCATE t; END $do$'))).toBe(false);
+  });
+  it('rejects a DO block that creates anything else', () => {
+    expect(isAllowedStatement(fold.replace('plimail_fold', 'other_fold'))).toBe(false);
+    expect(isAllowedStatement(fold.replace('END $do$', 'CREATE TABLE t (a int); END $do$'))).toBe(false);
+    expect(isAllowedStatement(`DO $do$ BEGIN PERFORM 1; END $do$`)).toBe(false);
+    expect(isAllowedStatement('DO $do$ BEGIN CREATE OR REPLACE FUNCTION public.plimail_x() ...')).toBe(false);
+  });
+  it('still holds the plain statements to the allow list', () => {
+    expect(isAllowedStatement('CREATE TABLE IF NOT EXISTS t (a int)')).toBe(true);
+    expect(isAllowedStatement('DROP TABLE t')).toBe(false);
+    expect(isAllowedStatement('CREATE OR REPLACE FUNCTION public.other() RETURNS int')).toBe(false);
   });
 });
 

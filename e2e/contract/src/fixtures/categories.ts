@@ -28,6 +28,7 @@ export default defineFixtures({
   'categories.toggleSource': [
     { params: source, body: { enabled: false } },
     { name: 'unknown source', params: { id: NO_ID }, body: { enabled: true }, expectStatus: 404 },
+    { name: 'enabled not a boolean', params: { id: NO_ID }, body: { enabled: 'yes' }, expectStatus: 400 },
   ],
   'categories.refreshSource': [
     { name: 'manual source', params: source, expectStatus: 400 },

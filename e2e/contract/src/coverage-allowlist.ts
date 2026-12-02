@@ -66,6 +66,22 @@ const justified: readonly Exemption[] = [
   },
   { route: 'contacts.gravatar', want: 'success', reason: 'calls gravatar.com' },
   {
+    route: 'categories.refreshSource',
+    want: 'success',
+    reason: 'only a URL source can be refreshed, and it fetches its list from the internet',
+  },
+  {
+    route: 'categories.recategorize',
+    want: 'success',
+    reason: "rewrites the categories of the lab account's mail, which other fixtures read",
+  },
+  {
+    route: 'categories.addSource',
+    want: 409,
+    reason:
+      'a duplicate is turned back on by ON CONFLICT (201); the 409 is a defensive answer no request provokes',
+  },
+  {
     route: 'auth.register',
     want: 'success',
     reason: 'registration closes after the first user, which the run signs in as (or registers) at bootstrap',

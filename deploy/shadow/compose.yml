@@ -7,7 +7,9 @@
 #     pg_dump -Fc -h <prod-db> -U <user> mailflow | docker compose exec -T db pg_restore -U plimail -d plimail --no-owner
 #     docker compose exec -T db psql -U plimail -d plimail -c "UPDATE email_accounts SET smtp_host = NULL"
 #     (the UPDATE removes every SMTP server from the copy, so nothing can be sent even by mistake)
-#  4. docker compose up -d api compare          (api on :8098; the old backend keeps running and syncing)
+#  4. docker compose run --rm --no-deps -T api node dist/server.mjs --check-config=shadow   (must print
+#     "config ok": every guard below is on), then
+#     docker compose up -d api compare          (api on :8098; the old backend keeps running and syncing)
 #  5. tail -f compare.log: "OK: no difference" is good, DIFF lines list UIDs per folder. One run with an
 #     exit code (0 same, 1 diff, 2 failure): docker compose run --rm compare-once
 #  6. docker compose down -v when done: the copy holds real mail headers. Short diffs right after new mail
@@ -17,6 +19,7 @@ name: plimail-shadow
 services:
   db:
     image: postgres:16
+    shm_size: 256mb
     environment:
       POSTGRES_USER: plimail
       POSTGRES_PASSWORD: plimail
@@ -39,8 +42,17 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?copy it from prod}
       # Every mutating IMAP command is refused (readOnlyWithClient, packages/imap/src/readonly.ts).
       IMAP_READ_ONLY: "1"
-      # Sending off, on top of the NULL smtp_host above.
+      # Sending off (one-click unsubscribe POSTs too), on top of the NULL smtp_host above.
       SMTP_DISABLED: "1"
+      # No calendar write leaves (packages/calendar/src/readOnly.ts).
+      CALDAV_READ_ONLY: "1"
+      # No Web Push to the copy's real browser subscriptions (IMAP_READ_ONLY implies it; set anyway).
+      PUSH_DISABLED: "1"
+      # No OAuth refresh reaches Google or Microsoft.
+      OAUTH_REFRESH_DISABLED: "1"
+      # No ManageSieve script write and no CardDAV write.
+      SIEVE_READ_ONLY: "1"
+      CARDDAV_READ_ONLY: "1"
     restart: unless-stopped
 
   compare: &compare

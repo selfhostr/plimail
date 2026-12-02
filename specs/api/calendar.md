@@ -23,6 +23,9 @@ Source root of the old backend: `backend/src/` of the reference clone. Line numb
   `updateCalendar { visible: null }`, a numeric `lang`), and a body error wins over the 404 of an unknown
   calendar or event and over the 503 of `CALDAV_READ_ONLY`. The front always sends the documented types.
   Exceptions kept lenient on purpose: `scope` (any string) and the search `q` (length checked after the trim).
+  A malformed `:id` or `:eventId` is still the `404 Not found` of the old router, answered before any body
+  error. An attendee that is not an object with a string `email` is `400 Invalid attendee address` (code
+  `bad_attendee`), as in the old route, not `Invalid attendees`.
 - Calendar data lives on a remote CalDAV server. Plimail keeps a local copy (the raw iCalendar text plus
   `etag`, `uid`, `range_start`, `range_end`) refreshed by a background sync. Reads come from the local copy;
   writes go to the server first (guarded by the stored etag) and are stored locally only once it accepted them.
@@ -246,7 +249,10 @@ compared case-insensitively and without a trailing dot.
 Response 200: the account object of `calendar.listAccounts` (same shape; counts are 0).
 Errors 400 `Server URL, username, and password are required`, `Invalid name`, `Invalid server URL`,
 `Server URL must be http(s).`, `Server URL must use HTTPS.`, host validation message, or the server's own
-failure message from the discovery probe (bad credentials, no calendar found).
+failure message from the discovery probe (bad credentials, no calendar found). A server that cannot be reached
+(refused, reset, timed out) is always `Could not reach the CalDAV server`, without the socket reason the old
+backend appended (`: connect ECONNREFUSED <address>`): the URL may name any public host and port, and the
+reason would tell which ports are open. The reason is logged.
 
 Side effects: probes the server (`discoverCalendars`) before saving; upserts on `(user_id, server_url,
 username)` (same account added again updates the password and name and clears `last_error`); stores the

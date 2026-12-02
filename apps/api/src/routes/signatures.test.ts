@@ -207,6 +207,36 @@ describe('signatures.assign', () => {
     }
   });
 
+  it('names the entry before the alias before the account when several are missing', async () => {
+    const { id } = await make();
+    const cases: Array<[unknown, string]> = [
+      [{ accountId: OTHER_ACCOUNT, signatureId: MISSING }, 'Signature not found'],
+      [{ accountId: MISSING, signatureId: MISSING }, 'Signature not found'],
+      [{ accountId: MISSING, aliasId: ALIAS, signatureId: id }, 'Alias not found'],
+      [{ accountId: OTHER_ACCOUNT, aliasId: ALIAS }, 'Alias not found'],
+    ];
+    for (const [body, error] of cases) {
+      const res = await call('PUT', '/api/signatures/assignment', body);
+      expect(res.status, JSON.stringify(body)).toBe(404);
+      expect(await jsonOf(res)).toEqual({ error });
+    }
+  });
+
+  it('reports a bad name before a non-string html, as the old library did', async () => {
+    const { id } = await make();
+    const long = 'x'.repeat(201);
+    for (const [method, path] of [
+      ['POST', '/api/signatures'],
+      ['PUT', `/api/signatures/${id}`],
+    ] as const) {
+      const res = await call(method, path, { name: long, html: 3 });
+      expect(res.status).toBe(400);
+      expect(await jsonOf(res)).toEqual({ error: 'A signature name may be at most 200 characters' });
+    }
+    const blank = await call('PUT', `/api/signatures/${id}`, { name: ' ', html: 3 });
+    expect(await jsonOf(blank)).toEqual({ error: 'A signature needs a name' });
+  });
+
   it('is not read as an id by PUT /:id', async () => {
     const res = await call('PUT', '/api/signatures/assignment', { accountId: ACCOUNT });
     expect(res.status).toBe(200);
@@ -240,5 +270,16 @@ describe('signatures.delete', () => {
       expect(res.status).toBe(404);
       expect(await jsonOf(res)).toEqual({ error: 'Signature not found' });
     }
+  });
+});
+
+describe('ids the old backend accepted', () => {
+  it('assigns to an account whose id is a UUID shape without a version nibble', async () => {
+    const odd = '11111111-1111-1111-1111-111111111111';
+    deps.signatures.addAccount('u1', odd);
+    const made = await jsonOf(await call('POST', '/api/signatures', { name: 'Work', html: '<b>x</b>' }));
+    const res = await call('PUT', '/api/signatures/assignment', { accountId: odd, signatureId: made.id });
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toMatchObject({ accountId: odd, signatureId: made.id });
   });
 });

@@ -165,6 +165,7 @@ function tasksHandlers() {
 /**
  * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Creating is
  * `aiHandlers`', which keeps the bodies for the assistant's tests: a second handler here would answer first.
+ * Contact suggestions are the fixture contacts' handler below, shared with the mail search.
  */
 function calendarWriteHandlers() {
   const path = (id: RouteId) => `*${contractRoute(id).path}`;
@@ -172,14 +173,6 @@ function calendarWriteHandlers() {
     http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
     http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
     http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),
-    http.get(path('search.contacts'), ({ request }) => {
-      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
-      const contacts = [
-        { name: 'Sophie Martin', email: 'sophie@example.org' },
-        { name: 'Marc Dubois', email: 'marc@example.org' },
-      ].filter((c) => c.name.toLowerCase().includes(q) || c.email.includes(q));
-      return HttpResponse.json({ contacts });
-    }),
     http.get(path('calendar.searchEvents'), ({ request }) => {
       const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
       const events = fx
@@ -246,6 +239,22 @@ export const handlers = [
     if (Number(hour) !== 0) return HttpResponse.json({ events: fx.upcomingEvents(new Date()) });
     const events = fx.mockupWeekEvents().filter((e) => new Date(e.start) < to && new Date(e.end) > from);
     return HttpResponse.json({ events });
+  }),
+  http.get(`*${contractRoute('calendar.searchEvents').path}`, ({ request }) => {
+    const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
+    const events = fx
+      .mockupWeekEvents()
+      .filter((e) => `${e.summary} ${e.location ?? ''}`.toLowerCase().includes(q))
+      .map((e) => ({ ...e, upcoming: true }));
+    return HttpResponse.json({ events, truncated: false });
+  }),
+  http.get(`*${contractRoute('search.contacts').path}`, ({ request }) => {
+    const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
+    const found = cx.contacts
+      .filter((c) => `${c.formattedName} ${c.emails[0]?.value ?? ''}`.toLowerCase().includes(q))
+      .slice(0, 10)
+      .map((c) => ({ email: c.emails[0]?.value ?? '', name: c.formattedName }));
+    return HttpResponse.json({ contacts: q.length >= 2 ? found : [] });
   }),
   mockLocal(bookRoutes.list, () => cx.books),
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),

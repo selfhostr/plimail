@@ -40,7 +40,8 @@ accept and ignore `KIND:group` cards without failing (see `carddav.putCard`).
 Query: `q` (optional; trimmed; case-insensitive substring over display name, primary email, organization, any
 email value, any phone value; `%` and `_` in `q` match themselves, where the old code let them act as LIKE
 wildcards), `limit` (integer, default 50, max 500; non-numeric or 0 gives 50), `offset`
-(integer >= 0, default 0), `is_auto` (`true` or `false`; anything else, including empty, means no filter).
+(integer >= 0, default 0); a `limit` or `offset` sent twice (`?limit=1&limit=2`) reads as the old route read it,
+`parseInt` of its text (`1`), not a 400 (`routes/contacts.js` l. 52-55), `is_auto` (`true` or `false`; anything else, including empty, means no filter).
 
 Response 200 `{ "contacts": [Contact], "total": number }`; `total` ignores `limit`/`offset`. Order: manual
 contacts first (`is_auto` false), then by `send_count` descending, then name or email case-insensitively.
@@ -122,7 +123,9 @@ Source: `routes/contacts.js` 216-232.
 
 Body (camelCase): `displayName`, `firstName`, `lastName`, `organization`, `notes` (strings, all optional, empty
 becomes null), `emails` (array, default `[]`), `phones` (array, default `[]`). No length limits beyond the
-global body limit. `primary_email` is `emails[0].value` trimmed and lowercased (null if none).
+global body limit. `primary_email` is `emails[0].value` trimmed and lowercased (null if none). A body that is a
+JSON list reads as `{}` (the old route destructured it), so `[]` answers `A name or email address is required`;
+on `contacts.update` it changes nothing and answers 200.
 
 Rules: `emails` or `phones` present and not an array: 400 `emails must be an array` / `phones must be an array`;
 neither `displayName` nor a first email (trimmed, so blanks do not count): 400 `A name or email address is required`; same primary email already in

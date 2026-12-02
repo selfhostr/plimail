@@ -13,6 +13,10 @@ export type ListProps = {
   items: Item[];
   status: 'pending' | 'error' | 'success';
   onRetry: () => void;
+  /** Replaces the generic failure text (a search says why it failed). */
+  errorText?: string;
+  /** Replaces the empty folder text (a search says that nothing matched). */
+  emptyText?: { title: string; hint: string };
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   nextPageError: boolean;
@@ -88,14 +92,20 @@ export function MessageList(props: ListProps) {
     return (
       <div className={s.state}>
         <p role="alert" className={s.stateText}>
-          {t.messages.listError}
+          {props.errorText ?? t.messages.listError}
         </p>
         <Button onPress={props.onRetry}>{t.retry}</Button>
       </div>
     );
   }
   if (items.length === 0) {
-    return <EmptyState level={2} title={t.messages.empty} description={t.messages.emptyHint} />;
+    return (
+      <EmptyState
+        level={2}
+        title={props.emptyText?.title ?? t.messages.empty}
+        description={props.emptyText?.hint ?? t.messages.emptyHint}
+      />
+    );
   }
 
   return (

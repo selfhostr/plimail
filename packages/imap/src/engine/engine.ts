@@ -74,6 +74,7 @@ import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.t
 import {
   applyRulesToNewMessages,
   type RuleForwarder,
+  type RuleProblem,
   type RulesOptions,
   type RulesOutcome,
 } from '../rules/index.ts';
@@ -183,6 +184,8 @@ export type ImapMailEngineDeps = {
   snippets?: Partial<Pick<SnippetSchedulerDeps, 'index' | 'backlog' | 'now' | 'sweepMs'>>;
   /** Sends the forwards of inbox rules. Without it a forward rule fails, and its message stays in INBOX. */
   ruleForwarder?: RuleForwarder;
+  /** A stored rule could not do its work (refused regex, failed move, no forward sender). */
+  onRuleProblem?: (problem: RuleProblem) => void;
   /** New messages carrying invitation parts, per written batch and folder (initial syncs too); never awaited. */
   onNewMessages?: NewMessagesHook;
   /** Tests hand in their own. */
@@ -256,6 +259,7 @@ export class ImapMailEngine implements MailEngine {
   private readonly backfill: BackfillTuning | undefined;
   private readonly prefetchBodies: boolean;
   private readonly ruleForwarder: RuleForwarder | undefined;
+  private readonly onRuleProblem: ((problem: RuleProblem) => void) | undefined;
   private readonly onNewMessages: NewMessagesHook | undefined;
   private readonly emitter: EngineEmitter;
   private readonly withClient: WithClient;
@@ -303,6 +307,7 @@ export class ImapMailEngine implements MailEngine {
     this.backfill = deps.backfill;
     this.prefetchBodies = deps.prefetchBodies ?? true;
     this.ruleForwarder = deps.ruleForwarder;
+    this.onRuleProblem = deps.onRuleProblem;
     this.onNewMessages = deps.onNewMessages;
     this.actionLog = { warn: (message, fields) => this.log.warn(fields ?? {}, message) };
     this.emitter = new EngineEmitter((err, event) =>
@@ -1167,6 +1172,7 @@ export class ImapMailEngine implements MailEngine {
         readOnly: this.readOnly,
         moveGuard: this.moveGuards,
         ...(this.ruleForwarder ? { forward: this.ruleForwarder } : {}),
+        ...(this.onRuleProblem ? { onRuleProblem: this.onRuleProblem } : {}),
         queueFlagPush: (ref, flag) => this.queueFlagPush([ref], [flag], true),
         carry: this.carry,
         onFoldersChanged: (id, folders) => {

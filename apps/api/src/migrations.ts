@@ -217,6 +217,25 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/notifications.md: server notifications per user (an inbox rule that failed during a sync, an
+    // AI quota). New table, new feature: the old backend ignores it after a rollback.
+    name: '0013_user_notifications',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_notifications (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        title       TEXT NOT NULL,
+        detail      TEXT,
+        account_id  UUID,
+        ref         TEXT,
+        read        BOOLEAN NOT NULL DEFAULT FALSE
+      )`,
+      'CREATE INDEX IF NOT EXISTS user_notifications_user_at_idx ON user_notifications (user_id, at DESC)',
+    ],
+  },
 ];
 
 /**

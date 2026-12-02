@@ -172,6 +172,7 @@ describe('applying to a database in each state', () => {
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',
+      'user_notifications',
       'user_session_epochs',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);

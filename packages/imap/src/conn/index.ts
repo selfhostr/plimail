@@ -9,8 +9,11 @@ export {
   isAuthFailure,
   isConnectionRefusal,
   isServerLimitFailure,
+  isServerUnreachable,
+  normalizeUnreachable,
   PoolExhaustedError,
   ProviderRefusingError,
+  ServerUnreachableError,
   StallError,
 } from './errors.ts';
 export {

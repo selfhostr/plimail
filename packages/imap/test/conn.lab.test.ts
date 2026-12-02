@@ -6,6 +6,7 @@ import {
   ConnectionManager,
   type ImapCredentials,
   PoolExhaustedError,
+  ServerUnreachableError,
   StallError,
   type Timings,
 } from '../src/index.ts';
@@ -119,6 +120,21 @@ describe('ConnectionManager on Dovecot', () => {
       3_000,
       'push after reconnect',
     );
+  });
+
+  it('on-demand paths throw ServerUnreachableError while Toxiproxy cuts the connection', async () => {
+    const { m } = manager(proxied, { connectTimeoutMs: 3_000 });
+    current = m;
+    expect(await m.start(USER)).toBe(true);
+    await proxy.cut();
+    // a fresh login and a pool grow both have to open a new connection through the cut proxy
+    const fresh = await m.withFreshLogin(USER, async () => {}).catch((e: unknown) => e);
+    expect(fresh).toBeInstanceOf(ServerUnreachableError);
+    expect(fresh).toMatchObject({ unreachable: true });
+    expect((fresh as ServerUnreachableError).cause).toBeInstanceOf(Error);
+    const pooled = await m.withClient(USER, async (c) => c.noop()).catch((e: unknown) => e);
+    expect(pooled).toBeInstanceOf(ServerUnreachableError);
+    await proxy.heal();
   });
 
   it('a frozen transport is force-closed (no LOGOUT wait) and the account recovers', async () => {

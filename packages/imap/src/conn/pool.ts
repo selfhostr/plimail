@@ -1,7 +1,13 @@
 // The bounded per-account command pool (SPEC.md section 2).
 import type { ImapFlow } from 'imapflow';
 import { forceClose } from './connect.ts';
-import { PoolExhaustedError, ProviderRefusingError, StallError, TimeoutError } from './errors.ts';
+import {
+  normalizeUnreachable,
+  PoolExhaustedError,
+  ProviderRefusingError,
+  StallError,
+  TimeoutError,
+} from './errors.ts';
 
 type Entry = { client: ImapFlow; busy: boolean; idleTimer?: ReturnType<typeof setTimeout> };
 type Waiter = { wake: () => void; fail: (err: Error) => void; timer: ReturnType<typeof setTimeout> };
@@ -74,7 +80,7 @@ export class AccountPool {
     } catch (err) {
       // never hand a session that failed a command to the next caller
       this.release(client, true);
-      throw stalled ? new StallError(ms) : err;
+      throw stalled ? new StallError(ms) : normalizeUnreachable(err);
     } finally {
       stop();
     }
@@ -195,7 +201,7 @@ export class AccountPool {
       this.d.onGrowError(err);
       // the slot this grow reserved is free again for a waiter
       this.wakeOne();
-      throw err;
+      throw normalizeUnreachable(err);
     } finally {
       this.pending--;
     }

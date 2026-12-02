@@ -16,6 +16,8 @@ export default defineFixtures({
     expectStatus: 404,
     legacySkip: NEW,
   },
+  'tasks.renameList': { params: UNKNOWN, body: { name: 'Contract' }, expectStatus: 404, legacySkip: NEW },
+  'tasks.deleteList': { params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
   'tasks.listTasks': { params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
   'tasks.createTask': { params: UNKNOWN, body: { summary: 'Contract' }, expectStatus: 404, legacySkip: NEW },
   'tasks.updateTask': { params: UNKNOWN, body: ETAG, expectStatus: 404, legacySkip: NEW },

@@ -6,7 +6,7 @@
 // kept failing, an abort, the epoch changing underneath) leaves the rows written so far, which
 // the next sync picks up, and no checkpoint.
 
-import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
+import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import { sql } from 'kysely';
 import type { StructNode } from '../../body/structure.ts';
 import { applyCarried } from '../../categories/store.ts';
@@ -31,7 +31,7 @@ import { formatUidSet, type Uid } from '../uidSet.ts';
 import { calendarPartsOf, type NewCalendarPart, type NewMessagesEvent } from './calendarParts.ts';
 import { FetchLadder, imapErrorText } from './fetchLadder.ts';
 import { loadFolderRoles } from './folderList.ts';
-import { flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
+import { fetchQueries, flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
 import {
   dbNow,
   loadFolder,
@@ -51,18 +51,6 @@ import {
   type NewMailScreen,
   type SyncDeps,
 } from './types.ts';
-
-const HEADER_QUERY: FetchQueryObject = {
-  uid: true,
-  flags: true,
-  envelope: true,
-  bodyStructure: true,
-  internalDate: true,
-  size: true,
-  headers: true,
-};
-/** Rule 52: what is asked again for a UID the full query left out. */
-const ENVELOPE_QUERY: FetchQueryObject = { uid: true, flags: true, envelope: true, internalDate: true };
 
 /** A full UID set read while the mailbox moved is retried this many times before giving up. */
 const MEMBERSHIP_ATTEMPTS = 2;
@@ -249,7 +237,8 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
   const rows = new Map<Uid, MessageRow>();
   const calendar = new Map<Uid, NewCalendarPart[]>();
   const structures = new Map<Uid, StructNode>();
-  const full = await client.fetchAll(formatUidSet(uids), HEADER_QUERY, { uid: true });
+  const queries = fetchQueries(labelStore);
+  const full = await client.fetchAll(formatUidSet(uids), queries.headers, { uid: true });
   for (const m of full) {
     if (!wanted.has(m.uid)) continue;
     rows.set(m.uid, m.headers ? rowFromHeaders(m, labelStore) : rowFromEnvelope(m, labelStore));
@@ -259,7 +248,7 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
   }
   const left = uids.filter((u) => !rows.has(u));
   if (left.length > 0) {
-    const thin = await client.fetchAll(formatUidSet(left), ENVELOPE_QUERY, { uid: true });
+    const thin = await client.fetchAll(formatUidSet(left), queries.envelope, { uid: true });
     for (const m of thin)
       if (wanted.has(m.uid) && !rows.has(m.uid)) rows.set(m.uid, rowFromEnvelope(m, labelStore));
   }

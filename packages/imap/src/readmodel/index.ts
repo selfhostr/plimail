@@ -4,8 +4,9 @@
 // Gap list (old imapManager.js + migrations against sync/exec as merged):
 //   done here, wired into sync/exec:
 //   - thread_id: subject fallback for header-less replies (#468, #649 rules, 90 days, 200
-//     candidates, aliases are "own"), rows earlier in the same batch counted as stored, and the
-//     re-pointing of rows that used a just-arrived message as provisional root (threading.ts).
+//     candidates, aliases are "own"), rows earlier in the same batch counted as stored, Gmail's
+//     X-GM-THRID, copies of one message kept together, and the merges a message reveals: rows
+//     that waited for it, threads it links (threading.ts).
 //   - sender_name / sender_email (distinct envelope Sender) and delivery_addresses
 //     (Delivered-To & co.) (derive.ts).
 //   - auto-contacts from new unread INBOX mail (contacts.ts).
@@ -35,11 +36,17 @@ export {
   type SnippetRunResult,
 } from './snippets.ts';
 export {
-  adoptProvisionalRoots,
+  accountLookups,
+  applyThreadMerges,
   assignThreadIds,
+  canonicalMessageId,
   normalizeSubject,
   ownAddresses,
+  planThreads,
   storedNormalizedSubject,
   type ThreadInput,
+  type ThreadLookups,
+  type ThreadMerge,
+  type ThreadPlan,
   threadCandidates,
 } from './threading.ts';

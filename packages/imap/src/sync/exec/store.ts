@@ -3,7 +3,7 @@
 
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import { adoptProvisionalRoots, assignThreadIds } from '../../readmodel/threading.ts';
+import { applyThreadMerges, assignThreadIds } from '../../readmodel/threading.ts';
 import type { CachedFolder, CachedMessage, FlagUpdate, SyncCheckpointState } from '../plan.ts';
 import type { Uid } from '../uidSet.ts';
 import type { MessageRow } from './rows.ts';
@@ -258,7 +258,9 @@ export async function upsertMessages(
 ): Promise<InsertedRow[]> {
   if (rows.length === 0) return [];
   return db.transaction().execute(async (tx) => {
-    const threadIds = await assignThreadIds(tx, accountId, rows);
+    const { threadIds, merges } = await assignThreadIds(tx, accountId, rows);
+    // Rows that waited for one of these messages, and threads one of them links, join first.
+    await applyThreadMerges(tx, accountId, merges);
 
     const values = rows.map((r, i) => ({
       account_id: accountId,
@@ -332,13 +334,6 @@ export async function upsertMessages(
       )
       .returning(['id', 'uid', sql<boolean>`(xmax = 0)`.as('is_new')])
       .execute();
-
-    // Replies synced before the message they answer follow it into its thread.
-    await adoptProvisionalRoots(
-      tx,
-      accountId,
-      rows.map((r, i) => ({ messageId: r.messageId, threadId: threadIds[i] ?? null })),
-    );
 
     await tx
       .deleteFrom('unfetchable_uids')

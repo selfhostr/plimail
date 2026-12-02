@@ -2,6 +2,7 @@
 // and `--check-config` runs it alone, so the two cannot drift. Nothing here opens the database, the
 // network or the mail engine.
 import { type Config, ConfigError, parseConfig } from '@plimail/core';
+import { type AiConfig, aiConfigFromEnv } from './ai/config.ts';
 import { shadowGuardLines } from './bootGuards.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { ApiConfig } from './env.ts';
@@ -16,6 +17,8 @@ export type BootConfig = {
   oauth: OAuthClients;
   /** One boot line per shadow-run safeguard that is on. */
   shadowGuards: string[];
+  /** The AI assistant's providers and limits (`AI_*`); no provider: off. */
+  ai: AiConfig;
 };
 
 /** Thrown by `readBootConfig` with every problem found, never with a value. */
@@ -60,10 +63,16 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   } catch (err) {
     issues.push(message(err));
   }
+  let ai: AiConfig | undefined;
+  try {
+    ai = aiConfigFromEnv(env);
+  } catch (err) {
+    issues.push(message(err));
+  }
   const oauth = oauthClientsFromEnv(env);
   const shadowGuards = shadowGuardLines(env);
-  if (issues.length > 0 || !config || !api || !system) throw new BootConfigError(issues);
-  return { config, api, system, oauth, shadowGuards };
+  if (issues.length > 0 || !config || !api || !system || !ai) throw new BootConfigError(issues);
+  return { config, api, system, oauth, shadowGuards, ai };
 }
 
 /** `--check-config` on the command line, or `PLIMAIL_CHECK_CONFIG` set to `1` or `true`. */

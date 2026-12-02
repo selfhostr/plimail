@@ -22,11 +22,12 @@ Conventions used below:
 7. [IMAP engine](#imap-engine)
 8. [OAuth accounts](#oauth-accounts)
 9. [Web Push](#web-push)
-10. [Logs](#logs)
-11. [System information and update check](#system-information-and-update-check)
-12. [Tests, lab and tooling](#tests-lab-and-tooling)
-13. [Boolean switches](#boolean-switches)
-14. [Differences from the old backend](#differences-from-the-old-backend)
+10. [AI assistant](#ai-assistant)
+11. [Logs](#logs)
+12. [System information and update check](#system-information-and-update-check)
+13. [Tests, lab and tooling](#tests-lab-and-tooling)
+14. [Boolean switches](#boolean-switches)
+15. [Differences from the old backend](#differences-from-the-old-backend)
 
 ## Quick start
 
@@ -253,6 +254,33 @@ mode. `PUSH_DISABLED` and `IMAP_READ_ONLY` turn sending off, see
 The names are the old backend's: keep the same key pair, because subscriptions already stored in browsers are
 bound to the public key they were created with. Changing the pair silently drops every subscription.
 
+## AI assistant
+
+**Off unless `AI_PROVIDERS` lists a provider.** With it, each user still turns the assistant on in
+Settings > AI assistant and picks a provider; until then nothing is sent anywhere. Users bring their own
+key; it is stored encrypted with `ENCRYPTION_KEY`, like the mail passwords. Behaviour and limits:
+[specs/api/ai.md](../specs/api/ai.md). An admin can still turn AI off for one user (the user toggle in
+Admin > Users, the old backend's `ai_enabled`).
+
+All read at start by `apps/api` (`src/ai/config.ts`); an invalid value stops the start (and fails
+`--check-config`) with the variable named.
+
+| Variable                                                                                  | Role                                                                                                                                                                                             | Default                                                                                           | Accepted values and handling of invalid values                                            | Sensitive |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------- |
+| `AI_PROVIDERS`                                                                            | Providers offered to users, in this order: `ollama`, `openai-compatible`, `mistral`, `anthropic`.                                                                                                | none: the assistant is off                                                                        | comma-separated ids, any case, spaces ignored, duplicates dropped; an unknown id is fatal | no        |
+| `AI_OLLAMA_URL`                                                                           | Your own Ollama (e.g. `http://ollama:11434`). Users then give no address, the provider is shown as local (mail stays with you). Without it, each user gives an `https` address on a public host. | none                                                                                              | `http` or `https` URL without credentials, query or fragment; anything else is fatal      | no        |
+| `AI_OPENAI_COMPATIBLE_URL`                                                                | Your own OpenAI-compatible server (vLLM, LiteLLM, a gateway), up to the path before `/chat/completions` (e.g. `http://vllm:8000/v1`). Without it, each user gives one.                           | none                                                                                              | same as `AI_OLLAMA_URL`                                                                   | no        |
+| `AI_OPENAI_COMPATIBLE_LOCAL`                                                              | Shows that server as local (it runs on your side and keeps the mail).                                                                                                                            | off                                                                                               | `1` or `true` (any case); only with `AI_OPENAI_COMPATIBLE_URL`                            | no        |
+| `AI_OLLAMA_MODEL`, `AI_OPENAI_COMPATIBLE_MODEL`, `AI_MISTRAL_MODEL`, `AI_ANTHROPIC_MODEL` | Model used when a user leaves the model empty.                                                                                                                                                   | Mistral: `mistral-small-latest`; Anthropic: `claude-opus-5-5`; others: none (users must name one) | any string, trimmed, 200 characters at most                                               | no        |
+| `AI_TIMEOUT_SECONDS`                                                                      | Longest provider call, from the request to the last byte of the answer.                                                                                                                          | `120`                                                                                             | whole number 5 to 600; anything else is fatal                                             | no        |
+| `AI_RUNS_PER_HOUR`                                                                        | Assistant requests per user per hour (then `429`). Two at the same time per user at most.                                                                                                        | `60`                                                                                              | whole number 1 to 100000; anything else is fatal                                          | no        |
+
+Network: Mistral (`https://api.mistral.ai`), Anthropic (`https://api.anthropic.com`) and every address a user
+types are reached through the same outbound guard as the image proxy: `https` only, public addresses only,
+no redirect followed. The two operator URLs above are trusted: plain `http` and private addresses are fine
+there, which is how a local model is reached. Nothing is logged of a request but the provider, the action,
+the status and the time.
+
 ## Logs
 
 | Variable    | Role                   | Default | Accepted values and handling of invalid values                                                                                   | Reader          | Sensitive |
@@ -378,5 +406,8 @@ New:
 - `DATABASE_URL`: alternative to the `DB_*` group (used by the shadow compose file).
 - `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`, `INVITE_CATCHUP`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`, `PLIMAIL_CHECK_CONFIG`,
   `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`, `HEALTH_TOKEN`.
+- `AI_PROVIDERS`, `AI_OLLAMA_URL`, `AI_OPENAI_COMPATIBLE_URL`, `AI_OPENAI_COMPATIBLE_LOCAL`, `AI_*_MODEL`,
+  `AI_TIMEOUT_SECONDS`, `AI_RUNS_PER_HOUR`: the AI assistant of the new frontend. The old backend configured
+  its AI in the admin page (`system_settings`), not in the environment.
 - Test and tooling variables (`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_DATABASE_URL`, `CONTRACT_*`, `LAB_*`,
   `RENDER_*`, `OLD_DATABASE_URL`, `NEW_DATABASE_URL`, and the `deploy/` ones).

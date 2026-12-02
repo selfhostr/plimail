@@ -533,7 +533,8 @@ the request. It looks the id up in a query filtered on the session's `user_id` (
 when there is no row, and builds what it hands on (`accountId`, `refOf(row)`, folder paths of that
 account) from the row it found. This covers background work a route starts (sync after a move, mark all
 read, rules run, recategorize, draft replacement, scheduled sends): it only receives ids resolved that
-way. Admin routes act on any user by design, behind the admin guard.
+way. It also covers what leaves for a third party: `ai.run` reads the text of a message and its thread
+through `bodyRow` and never sends anything to an AI provider for a message that is not the user's. Admin routes act on any user by design, behind the admin guard.
 
 An id that is not the user's gets the same answer as an id that does not exist (404 with the route's
 message, or what its spec gives: a bulk route lists it as `not_found`, a list falls back to the user's
@@ -548,6 +549,6 @@ refused with the usual status and body, before anything is written or sent to IM
 **Test.** Unit (API), `apps/api/src/routes/ownership.test.ts`: one case per route that takes an id. A
 user sends the id of another user's account, message, draft, folder, calendar, event, contact, rule,
 scheduled message or signature: the answer is the documented one (checked against the contract), and
-the fake engine, SMTP, CalDAV and the rules runner record no call; the owner's own request is the
-control. A coverage test lists every registered route that takes an id (path parameter, or an `...Id`,
+the fake engine, SMTP, CalDAV, the rules runner and the fake AI provider record no call; the owner's
+own request is the control. A coverage test lists every registered route that takes an id (path parameter, or an `...Id`,
 `...Ids` or `ids` field) and fails while one is neither a case nor an exemption with its reason.

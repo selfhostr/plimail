@@ -74,6 +74,37 @@ describe('recovery_email_changes', () => {
   });
 });
 
+describe('user_ai_settings', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('is created off by default, and goes with its user', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'user_ai_settings' ORDER BY column_name",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      'api_key',
+      'base_url',
+      'enabled',
+      'model',
+      'provider',
+      'translate_to',
+      'updated_at',
+      'user_id',
+    ]);
+    const user = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('ai', 'x') RETURNING id",
+    );
+    const id = user.rows[0]?.id;
+    await t.pool.query('INSERT INTO user_ai_settings (user_id) VALUES ($1)', [id]);
+    expect((await t.pool.query('SELECT enabled FROM user_ai_settings')).rows).toEqual([{ enabled: false }]);
+    await t.pool.query('DELETE FROM users WHERE id = $1', [id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM user_ai_settings')).rows).toEqual([{ n: 0 }]);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -148,6 +179,7 @@ describe('applying to a database in each state', () => {
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',
+      'user_ai_settings',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);
     expect((await client.query('SELECT username FROM users')).rows).toEqual([{ username: 'alice' }]);

@@ -5,6 +5,7 @@ import { createDb, EventBus } from '@plimail/core';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
+import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
@@ -143,12 +144,22 @@ const deps: AppDeps = {
   },
   system,
   db,
+  ai: createAiServices(boot.ai),
 };
+if (boot.ai.providers.length > 0) {
+  log.info({ providers: boot.ai.providers.map((p) => p.id) }, 'AI assistant offered (each user turns it on)');
+}
 const app = createApp(deps);
 calendarRuntime(deps).sync.start();
 
 const housekeeping = [
-  setInterval(() => auth.prune(), 5 * 60 * 1000),
+  setInterval(
+    () => {
+      auth.prune();
+      deps.ai?.limiter.prune?.();
+    },
+    5 * 60 * 1000,
+  ),
   setInterval(
     () => sessions.prune().catch((err) => log.error({ err }, 'expired sessions not pruned')),
     15 * 60 * 1000,

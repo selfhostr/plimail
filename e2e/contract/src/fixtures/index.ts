@@ -1,5 +1,6 @@
 import accounts from './accounts.ts';
 import admin from './admin.ts';
+import ai from './ai.ts';
 import auth from './auth.ts';
 import calendar from './calendar.ts';
 import contacts from './contacts.ts';
@@ -16,6 +17,7 @@ import v11Empty from './v1-1-empty.ts';
 export const fixtureFiles: readonly DomainFixtures[] = [
   accounts,
   admin,
+  ai,
   auth,
   calendar,
   contacts,

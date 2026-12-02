@@ -60,6 +60,24 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/ai.md#storage: per-user settings of the AI assistant (new: the old backend had one
+    // instance-wide configuration in system_settings). Off by default; `api_key` is encrypted like the IMAP
+    // passwords. The old backend ignores the table after a rollback.
+    name: '0005_user_ai_settings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_ai_settings (
+        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        enabled       BOOLEAN NOT NULL DEFAULT FALSE,
+        provider      TEXT,
+        model         TEXT,
+        base_url      TEXT,
+        api_key       TEXT,
+        translate_to  TEXT,
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
   // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
   ...CORE_MIGRATIONS,
 ];

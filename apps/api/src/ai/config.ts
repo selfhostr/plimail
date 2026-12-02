@@ -1,0 +1,166 @@
+// What the operator allows for the AI assistant (specs/api/ai.md#operator-configuration, docs/CONFIG.md).
+// Nothing set means the assistant is off on the instance: no provider is offered and `ai.run` answers
+// 403 without sending anything. The environment is read once at boot (bootConfig.ts).
+
+export type AiProviderId = 'ollama' | 'openai-compatible' | 'mistral' | 'anthropic';
+
+export const AI_PROVIDER_IDS: readonly AiProviderId[] = [
+  'ollama',
+  'openai-compatible',
+  'mistral',
+  'anthropic',
+];
+
+/** The wire protocol a provider speaks. */
+export type AiProtocol = 'ollama' | 'openai' | 'anthropic';
+
+export type AiProviderConfig = {
+  id: AiProviderId;
+  label: string;
+  protocol: AiProtocol;
+  /** The vendor's or the operator's address, without a trailing slash; null when each user gives one. */
+  baseUrl: string | null;
+  /**
+   * The operator wrote `baseUrl` in the environment: requests to it skip the outbound guard (plain http
+   * and private addresses allowed, as for any service the operator runs). Vendor addresses and addresses
+   * a user typed always go through the guard.
+   */
+  trusted: boolean;
+  /** Mail stays with the operator (shown to the user next to every action). */
+  local: boolean;
+  needsKey: boolean;
+  /** Used when the user leaves the model empty; null: the user must name one. */
+  defaultModel: string | null;
+};
+
+export type AiConfig = {
+  /** In the order of `AI_PROVIDERS`. Empty: the assistant is off on this instance. */
+  providers: AiProviderConfig[];
+  /** One provider call, from the request to the last byte of the answer. */
+  timeoutMs: number;
+  /** Runs per user per hour (the instance's own quota, `429 ai_quota` past it). */
+  runsPerHour: number;
+  /** Runs of one user at the same time. */
+  maxConcurrent: number;
+};
+
+export const AI_DEFAULT_TIMEOUT_SECONDS = 120;
+export const AI_DEFAULT_RUNS_PER_HOUR = 60;
+export const AI_MAX_CONCURRENT = 2;
+
+/** The assistant off: what tests and an empty environment get. */
+export const AI_OFF: AiConfig = {
+  providers: [],
+  timeoutMs: AI_DEFAULT_TIMEOUT_SECONDS * 1000,
+  runsPerHour: AI_DEFAULT_RUNS_PER_HOUR,
+  maxConcurrent: AI_MAX_CONCURRENT,
+};
+
+const trimmed = (v: string | undefined) => (v ?? '').trim();
+
+/** An operator URL: http or https, no credentials, no query. Returned without a trailing slash. */
+function operatorUrl(name: string, raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${name} must be an http or https URL`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`${name} must be an http or https URL`);
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error(`${name} must not carry credentials, a query or a fragment`);
+  }
+  return url.toString().replace(/\/+$/, '');
+}
+
+function wholeNumber(name: string, raw: string, min: number, max: number, fallback: number): number {
+  if (raw === '') return fallback;
+  if (!/^\d+$/.test(raw)) throw new Error(`${name} must be a whole number from ${min} to ${max}`);
+  const n = Number(raw);
+  if (n < min || n > max) throw new Error(`${name} must be a whole number from ${min} to ${max}`);
+  return n;
+}
+
+const flag = (raw: string) => raw === '1' || raw.toLowerCase() === 'true';
+
+/**
+ * Reads `AI_*`. Throws one Error naming the first bad variable (never its value): the boot refuses a
+ * configuration it would otherwise half apply.
+ */
+export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConfig {
+  const ids: AiProviderId[] = [];
+  for (const part of trimmed(env.AI_PROVIDERS).split(',')) {
+    const id = part.trim().toLowerCase();
+    if (!id) continue;
+    if (!(AI_PROVIDER_IDS as readonly string[]).includes(id)) {
+      throw new Error(`AI_PROVIDERS lists an unknown provider (known: ${AI_PROVIDER_IDS.join(', ')})`);
+    }
+    if (!ids.includes(id as AiProviderId)) ids.push(id as AiProviderId);
+  }
+  const ollamaUrl = trimmed(env.AI_OLLAMA_URL);
+  const compatibleUrl = trimmed(env.AI_OPENAI_COMPATIBLE_URL);
+  const model = (name: string) => trimmed(env[name]).slice(0, 200) || null;
+
+  const build: Record<AiProviderId, () => AiProviderConfig> = {
+    ollama: () => ({
+      id: 'ollama',
+      label: 'Ollama',
+      protocol: 'ollama',
+      baseUrl: ollamaUrl ? operatorUrl('AI_OLLAMA_URL', ollamaUrl) : null,
+      trusted: Boolean(ollamaUrl),
+      local: Boolean(ollamaUrl),
+      needsKey: false,
+      defaultModel: model('AI_OLLAMA_MODEL'),
+    }),
+    'openai-compatible': () => ({
+      id: 'openai-compatible',
+      label: 'OpenAI-compatible',
+      protocol: 'openai',
+      baseUrl: compatibleUrl ? operatorUrl('AI_OPENAI_COMPATIBLE_URL', compatibleUrl) : null,
+      trusted: Boolean(compatibleUrl),
+      local: Boolean(compatibleUrl) && flag(trimmed(env.AI_OPENAI_COMPATIBLE_LOCAL)),
+      needsKey: true,
+      defaultModel: model('AI_OPENAI_COMPATIBLE_MODEL'),
+    }),
+    mistral: () => ({
+      id: 'mistral',
+      label: 'Mistral AI',
+      protocol: 'openai',
+      baseUrl: 'https://api.mistral.ai/v1',
+      trusted: false,
+      local: false,
+      needsKey: true,
+      defaultModel: model('AI_MISTRAL_MODEL') ?? 'mistral-small-latest',
+    }),
+    anthropic: () => ({
+      id: 'anthropic',
+      label: 'Anthropic',
+      protocol: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      trusted: false,
+      local: false,
+      needsKey: true,
+      defaultModel: model('AI_ANTHROPIC_MODEL') ?? 'claude-opus-5-5',
+    }),
+  };
+  // A URL for a provider that is not listed is still checked: a typo should not wait for the day it is listed.
+  if (ollamaUrl) operatorUrl('AI_OLLAMA_URL', ollamaUrl);
+  if (compatibleUrl) operatorUrl('AI_OPENAI_COMPATIBLE_URL', compatibleUrl);
+
+  return {
+    providers: ids.map((id) => build[id]()),
+    timeoutMs:
+      wholeNumber('AI_TIMEOUT_SECONDS', trimmed(env.AI_TIMEOUT_SECONDS), 5, 600, AI_DEFAULT_TIMEOUT_SECONDS) *
+      1000,
+    runsPerHour: wholeNumber(
+      'AI_RUNS_PER_HOUR',
+      trimmed(env.AI_RUNS_PER_HOUR),
+      1,
+      100_000,
+      AI_DEFAULT_RUNS_PER_HOUR,
+    ),
+    maxConcurrent: AI_MAX_CONCURRENT,
+  };
+}

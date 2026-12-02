@@ -15,6 +15,7 @@ import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
+import { InvitationCard } from '../calendar/InvitationCard.tsx';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
 import type { Detail } from './cache.ts';
 import { extLabel, fileSize, fullDate, initial, readingDate, recipients, senderLabel } from './format.ts';
@@ -225,6 +226,7 @@ function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detai
         </ul>
       ) : null}
       {ai}
+      <InvitationCard messageId={detail.id} />
       {content}
       <ReactionList state={reactions} own={ownAddresses} />
     </article>

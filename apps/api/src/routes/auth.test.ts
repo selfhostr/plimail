@@ -173,6 +173,29 @@ describe('session routes', () => {
     expect(res.status).toBe(200);
   });
 
+  it('answers the effective frontend preferences and checks the new keys (#49)', async () => {
+    const { app, deps } = build();
+    const Cookie = await loginCookie(deps, { userId: USER });
+    const res = await app.request('/api/auth/preferences', { headers: { Cookie } });
+    expect(await res.json()).toEqual({
+      blockRemoteImages: true,
+      remoteImages: 'ask',
+      undoSend: true,
+      undoSendDelay: 10,
+      shortcutsEnabled: true,
+      replyDefault: 'reply',
+      markReadBehavior: 'immediate',
+      markReadDelay: '1',
+    });
+    const patch = await app.request('/api/auth/preferences', {
+      method: 'PATCH',
+      headers: { ...XRW, Cookie },
+      body: JSON.stringify({ undoSendDelay: 15 }),
+    });
+    expect(patch.status).toBe(400);
+    expect(await patch.json()).toEqual({ error: 'undoSendDelay must be 0, 5, 10 or 30' });
+  });
+
   it('checks the profile, avatar, PIN and preference bodies with the spec messages', async () => {
     const { app, deps } = build();
     const Cookie = await loginCookie(deps, { userId: USER });
@@ -245,6 +268,18 @@ describe('totp settings', () => {
     for (let i = 0; i < 5; i++) await app.request('/api/totp/disable', post({}, { Cookie }));
     const res = await app.request('/api/totp/disable', post({}, { Cookie }));
     expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'Too many attempts. Try again later.' });
+  });
+
+  it('allows 10 new secrets per 15 minutes (each rewrites the session)', async () => {
+    const { app, deps } = build();
+    const Cookie = await loginCookie(deps, { userId: USER });
+    for (let i = 0; i < 10; i++) {
+      expect((await app.request('/api/totp/setup', { headers: { Cookie } })).status).toBe(200);
+    }
+    const res = await app.request('/api/totp/setup', { headers: { Cookie } });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toMatch(/^\d+$/);
     expect(await res.json()).toEqual({ error: 'Too many attempts. Try again later.' });
   });
 });

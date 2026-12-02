@@ -38,7 +38,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The first load of the production build against apps/web/bundle-budget.json (+10 % at most).
       - run: pnpm --filter @plimail/web build && pnpm --filter @plimail/web budget
-      - run: pnpm --filter @plimail/web exec playwright install --with-deps chromium
+      - id: pw
+        run: echo "version=$(pnpm --filter @plimail/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pwcache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      # Browser binaries come from the cache; the system libraries are always installed.
+      - if: steps.pwcache.outputs.cache-hit != 'true'
+        run: pnpm --filter @plimail/web exec playwright install --with-deps chromium
+      - if: steps.pwcache.outputs.cache-hit == 'true'
+        run: pnpm --filter @plimail/web exec playwright install-deps chromium
       # Screens against docs/design, axe on every screen, and the large-mailbox scenarios (perf.spec.ts),
       # against the MSW fixtures.
       - run: pnpm --filter @plimail/web e2e

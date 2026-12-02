@@ -1,6 +1,7 @@
 import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type MouseEvent, useEffect, useMemo, useRef } from 'react';
+import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import type { Row, ThreadMsg } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
@@ -296,7 +297,7 @@ function MessageRow(
               props.onOpen(entry.id);
             }}
           >
-            {from}
+            <Marked text={from} />
             {countSuffix}
           </a>
           <button
@@ -310,7 +311,9 @@ function MessageRow(
           </button>
           <span className={s.time}>{time}</span>
         </span>
-        <span className={s.subject}>{subject}</span>
+        <span className={s.subject}>
+          <Marked text={subject} />
+        </span>
       </span>
     </div>
   );

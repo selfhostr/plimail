@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeOutbound } from './fakeOutbound.ts';
 import { guardedFetch } from './outbound.ts';
-import { iconLinks, normalizeSenderDomain, parentDomain } from './senderFavicon.ts';
+import { iconLinks, normalizeSenderDomain, registrableDomain } from './senderFavicon.ts';
 
 describe('sender favicon helpers', () => {
   it('normalizes a domain to lowercase ASCII and refuses anything else', () => {
@@ -22,11 +22,20 @@ describe('sender favicon helpers', () => {
       expect(normalizeSenderDomain(bad), bad).toBeNull();
   });
 
-  it('walks one label up, never into a listed public suffix', () => {
-    expect(parentDomain('a.b.example.com')).toBe('b.example.com');
-    expect(parentDomain('example.com')).toBeNull();
-    expect(parentDomain('shop.co.uk')).toBeNull();
-    expect(parentDomain('x.shop.co.uk')).toBe('shop.co.uk');
+  it('reduces a domain to its registrable domain by the ICANN public suffix rules', () => {
+    expect(registrableDomain('victim42.track.evil.com')).toBe('evil.com');
+    expect(registrableDomain('example.com')).toBe('example.com');
+    expect(registrableDomain('mail.shop.co.uk')).toBe('shop.co.uk');
+    expect(registrableDomain('a.b.unknowntld')).toBe('b.unknowntld');
+    // Wildcard `*.kawasaki.jp` with the exception `!city.kawasaki.jp`.
+    expect(registrableDomain('x.foo.kawasaki.jp')).toBe('x.foo.kawasaki.jp');
+    expect(registrableDomain('www.city.kawasaki.jp')).toBe('city.kawasaki.jp');
+    // IDN rule (`公司.cn`) matches its ASCII form.
+    expect(registrableDomain('a.b.xn--55qx5d.cn')).toBe('b.xn--55qx5d.cn');
+    // Private section left out: a free per-recipient host collapses to the platform.
+    expect(registrableDomain('victim42.github.io')).toBe('github.io');
+    expect(registrableDomain('co.uk')).toBeNull();
+    expect(registrableDomain('foo.kawasaki.jp')).toBeNull();
   });
 
   it('lists raster https icon links, sized near 32 px first, touch icons last, SVG and data: out', () => {

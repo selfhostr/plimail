@@ -22,16 +22,34 @@ Checks, in this order (as the old backend):
    `home.arpa`).
 3. Rate limit, per user: 300 requests a minute (cache hits count). Past it: `429`, empty, with
    `Retry-After` in seconds.
-4. The icon (below). Found: `200` with the bytes, `Content-Type` the type sniffed from the bytes,
+4. The domain is reduced to its **registrable domain** (below). A domain that is itself a public suffix
+   (`co.uk`, `foo.kawasaki.jp`): `404`, empty, nothing fetched.
+5. The icon of the registrable domain (below). Found: `200` with the bytes, `Content-Type` the type sniffed from the bytes,
    `Content-Length`, `Cache-Control: private, max-age=604800`, `X-Content-Type-Options: nosniff`,
    `Content-Security-Policy: default-src 'none'; sandbox`, `Cross-Origin-Resource-Policy: same-origin`,
    `Referrer-Policy: no-referrer`. Not found, or a failure of any kind: `404`, empty. Never a 5xx for an
    upstream failure.
 
-**Resolving a domain.** Every request goes through the outbound guard (`mail/outbound.ts`): https only,
+**Only the registrable domain is fetched, never the sender's host.** The domain is reduced to its
+registrable domain (public suffix plus one label, "eTLD+1") before the cache and before any fetch:
+`victim42.track.evil.com` -> `evil.com`, `mail.shop.co.uk` -> `shop.co.uk`. Why: the sender writes the
+From domain. With a per-recipient host (`victim42.track.evil.com`), a fetch of that exact host would tell
+the sender when the user's message list was shown, a read receipt the user never agreed to. Reduced, every
+recipient's request for any host under `evil.com` is the same request to `evil.com`, and it is cached for
+all users (7 days for an image, 6 hours for a miss), so the sender learns at most that some user of this
+instance saw some message of theirs, once per cache period. Remaining limit: a sender who registers one
+registrable domain per recipient still gets a receipt; that costs a domain per target.
+
+The suffixes are the ICANN section of the Public Suffix List (MPL-2.0, `apps/api/src/mail/publicSuffixList.ts`,
+no dependency), applied with the list's algorithm: the longest matching rule wins, an exception rule
+(`!city.kawasaki.jp`) beats a wildcard (`*.kawasaki.jp`), an unlisted TLD is a one-label suffix, IDN rules
+are compared in their ASCII form. The PRIVATE section is left out on purpose: with it, `victim42.github.io`
+would be a registrable domain of its own, a free per-recipient host; without it, it is `github.io`. There is
+no walk from one domain to another: the registrable domain is the only one ever fetched.
+
+**Resolving the registrable domain.** Every request goes through the outbound guard (`mail/outbound.ts`): https only,
 public addresses only on every hop (redirects re-checked, at most 5), socket pinned to the checked address,
-no cookie, no referrer. Each fetch must answer within 4 s and end within 5 s; one requested domain, parents
-included, has 12 s in all. For the domain:
+no cookie, no referrer. Each fetch must answer within 4 s and end within 5 s; one domain has 12 s in all. For the domain:
 
 - `https://<domain>/favicon.ico`;
 - unless the name does not resolve: the home page `https://<domain>/` (`text/html` or XHTML only, first
@@ -46,12 +64,9 @@ bytes are served as fetched, not re-encoded (no image library in the workspace);
 sniffed type make them inert.
 
 A miss is **transient** after a timeout, a network error other than an unknown name, an upstream `429` or
-5xx; otherwise it is **not found**. After a not-found, the parent domain is tried (one label less, two
-labels at least, never a listed multi-label public suffix such as `co.uk`): `news.shop.example.com` ->
-`shop.example.com` -> `example.com`. A parent image answers for the child; a transient parent makes the child
-transient.
+5xx; otherwise (unknown name, refused address, 4xx, no usable image) it is **not found**.
 
-**Cache.** In memory, shared by every user (a domain's icon is public), per domain: image 7 days, not
+**Cache.** In memory, shared by every user (a domain's icon is public), keyed by registrable domain: image 7 days, not
 found 6 hours, transient 5 minutes; at most 5000 domains and 16 MiB of images, oldest first out. One
 resolution per domain runs at a time (concurrent requests share it), and at most 4 cache misses per user
 are fetched at once. A restart empties the cache.
@@ -66,9 +81,11 @@ Gravatar candidates.
 sent every correspondent's domain to a third party; the new backend asks the domain itself, accepts the
 raster types above, and caches in memory. The old answer was `Cache-Control: private, no-store` even for
 the image; the image is now cacheable for 7 days by the browser. Reserved names are refused with `400`
-instead of being looked up.
+instead of being looked up. The old backend asked for the exact domain and walked up one label at a time on
+a miss (with a short list of multi-label suffixes); the new one asks for the registrable domain only, so
+there is no walk.
 
 Source: `backend/src/routes/senderFavicons.js` l. 7-47 (preference, 400, rate limit 300/min, 429 with
 `Retry-After`, empty 404, `image/png`); `backend/src/services/senderFavicon.js` l. 7-41 (limits, TTLs,
-normalization), l. 77-86 (parent walk and public suffixes), l. 122-149 (definitive vs transient misses),
-l. 185-197 (parent outcome); `frontend/src/utils/senderAvatar.js` l. 1-31.
+normalization), l. 77-86 (parent walk, replaced here by the registrable domain), l. 122-149 (definitive vs
+transient misses); `frontend/src/utils/senderAvatar.js` l. 1-31.

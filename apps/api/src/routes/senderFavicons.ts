@@ -10,6 +10,7 @@ import {
   FAVICON_TTL_MS,
   FaviconCache,
   normalizeSenderDomain,
+  registrableDomain,
   resolveFavicon,
 } from '../mail/senderFavicon.ts';
 import type { RouteModule } from '../route.ts';
@@ -43,8 +44,8 @@ export function senderFaviconRoutes(opts: SenderFaviconOptions = {}): RouteModul
         const prefs = (row?.preferences ?? {}) as Record<string, unknown>;
         if (prefs.senderFavicons === false) return empty(c, 404);
 
-        const domain = normalizeSenderDomain(params.domain);
-        if (!domain) return empty(c, 400);
+        const normalized = normalizeSenderDomain(params.domain);
+        if (!normalized) return empty(c, 400);
 
         const limit = auth.limiter.consume(
           `sender-favicon:${userId}`,
@@ -54,6 +55,9 @@ export function senderFaviconRoutes(opts: SenderFaviconOptions = {}): RouteModul
         if (limit.limited)
           return empty(c, 429, { 'Retry-After': String(Math.max(1, Math.ceil(limit.resetMs / 1000))) });
 
+        // Never the sender's own subdomain: a per-recipient host would turn our fetch into a read receipt.
+        const domain = registrableDomain(normalized);
+        if (!domain) return empty(c, 404);
         const cached = cache.get(domain);
         const result =
           cached ??

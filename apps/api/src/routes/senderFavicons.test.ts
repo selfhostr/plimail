@@ -78,49 +78,51 @@ describe('senderFavicons.get', () => {
 
   it('answers an empty 404 for SVG, oversized or missing icons, and remembers it', async () => {
     const { net, get } = await build();
-    net.dns.set('svg.example.org', ['93.184.216.34']);
-    net.replies.set('https://svg.example.org/favicon.ico', {
+    net.dns.set('svgicons.org', ['93.184.216.34']);
+    net.replies.set('https://svgicons.org/favicon.ico', {
       status: 200,
       headers: { 'content-type': 'image/png' },
       body: SVG,
     });
-    net.replies.set('https://svg.example.org/', html('<link rel=icon href=/big.png>'));
-    net.replies.set('https://svg.example.org/big.png', { status: 200, body: new Uint8Array(200 * 1024) });
-    net.dns.set('example.org', ['93.184.216.34']);
-    net.replies.set('https://example.org/favicon.ico', { status: 404 });
-    net.replies.set('https://example.org/', { status: 404 });
-    const res = await get('svg.example.org');
+    net.replies.set('https://svgicons.org/', html('<link rel=icon href=/big.png>'));
+    net.replies.set('https://svgicons.org/big.png', { status: 200, body: new Uint8Array(200 * 1024) });
+    const res = await get('svgicons.org');
     expect(res.status).toBe(404);
     expect(await res.text()).toBe('');
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     const seen = net.requests.length;
-    expect((await get('svg.example.org')).status).toBe(404);
+    expect((await get('svgicons.org')).status).toBe(404);
     expect(net.requests.length).toBe(seen);
   });
 
-  it('walks to the parent domain when a mail subdomain does not resolve, never into a public suffix', async () => {
+  it('fetches only the registrable domain: two subdomains make one fetch, never to the subdomain', async () => {
     const { net, get } = await build();
     net.dns.set('acme.co.uk', ['93.184.216.34']);
     net.replies.set('https://acme.co.uk/favicon.ico', { status: 200, body: PNG });
-    expect((await get('news.mail.acme.co.uk')).status).toBe(200);
-    const hosts = net.requests.map((r) => r.url.hostname);
-    expect(hosts).toEqual(['acme.co.uk']);
-    expect((await get('nobody.co.uk')).status).toBe(404);
-    expect(net.requests.map((r) => r.url.hostname)).not.toContain('co.uk');
+    expect((await get('victim42.track.acme.co.uk')).status).toBe(200);
+    expect((await get('news.acme.co.uk')).status).toBe(200);
+    expect(net.requests.map((r) => r.url.toString())).toEqual(['https://acme.co.uk/favicon.ico']);
+  });
+
+  it('answers 404 without a fetch for a public suffix itself', async () => {
+    const { net, get } = await build();
+    expect((await get('co.uk')).status).toBe(404);
+    expect((await get('foo.kawasaki.jp')).status).toBe(404);
+    expect(net.requests).toEqual([]);
   });
 
   it('never connects to a private address, on the first hop or after a redirect', async () => {
     const { net, get } = await build();
-    net.dns.set('inside.example.net', ['10.0.0.5']);
-    net.dns.set('hop.example.net', ['93.184.216.34']);
-    net.replies.set('https://hop.example.net/favicon.ico', {
+    net.dns.set('inside.net', ['10.0.0.5']);
+    net.dns.set('hop.net', ['93.184.216.34']);
+    net.replies.set('https://hop.net/favicon.ico', {
       status: 302,
-      headers: { location: 'https://inside.example.net/favicon.ico' },
+      headers: { location: 'https://inside.net/favicon.ico' },
     });
-    net.replies.set('https://hop.example.net/', { status: 404 });
-    expect((await get('inside.example.net')).status).toBe(404);
-    expect((await get('hop.example.net')).status).toBe(404);
-    expect(net.requests.some((r) => r.url.hostname === 'inside.example.net')).toBe(false);
+    net.replies.set('https://hop.net/', { status: 404 });
+    expect((await get('inside.net')).status).toBe(404);
+    expect((await get('hop.net')).status).toBe(404);
+    expect(net.requests.some((r) => r.url.hostname === 'inside.net')).toBe(false);
   });
 
   it('retries a transient failure after 5 minutes only', async () => {

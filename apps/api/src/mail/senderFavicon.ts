@@ -6,21 +6,27 @@
 //
 // For a domain: `https://<domain>/favicon.ico`, then the `<link rel="icon">` of its home page (first
 // bytes of the HTML only). Only raster images recognized by their first bytes are kept (PNG, ICO, JPEG,
-// GIF, WebP; never SVG), at most FAVICON_MAX_BYTES. When the domain has no icon at all, its parent is
-// tried (`news.example.com` -> `example.com`), never a public suffix. Results are cached in memory, the
-// misses too, with a TTL per kind, and one resolution per domain runs at a time.
+// GIF, WebP; never SVG), at most FAVICON_MAX_BYTES. Results are cached in memory, the misses too, with a
+// TTL per kind, and one resolution per domain runs at a time.
+//
+// Only the registrable domain (eTLD+1, ICANN section of the Public Suffix List) is ever fetched, never the
+// sender's subdomain: a sender who writes a per-recipient host (`victim42.track.evil.example`) in From
+// would otherwise learn, from our request to that exact host, when the user's message list was shown.
+// The private section of the list is left out on purpose: with it, `victim42.github.io` would be its own
+// registrable domain, a free per-recipient host again.
 
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 import { sniffImageType } from './imageProxy.ts';
 import { type GuardedResponse, guardedFetch, type Outbound, OutboundError } from './outbound.ts';
+import { ICANN_PUBLIC_SUFFIXES } from './publicSuffixList.ts';
 
 export const FAVICON_MAX_BYTES = 100 * 1024;
 /** The home page is read only this far: the icon links sit in `<head>`. */
 export const HOMEPAGE_MAX_BYTES = 128 * 1024;
 export const FAVICON_FETCH_TIMEOUT_MS = 5000;
 export const FAVICON_HEADERS_TIMEOUT_MS = 4000;
-/** The whole resolution of one requested domain, parents included. */
+/** The whole resolution of one domain. */
 export const FAVICON_BUDGET_MS = 12_000;
 export const FAVICON_TTL_MS = {
   image: 7 * 24 * 3600_000,
@@ -55,41 +61,52 @@ const RESERVED_TLDS = new Set([
   'arpa',
 ]);
 
-// Multi-label public suffixes the parent walk never reaches (a short list, not the PSL).
-const PUBLIC_SUFFIXES = new Set([
-  'co.uk',
-  'org.uk',
-  'gov.uk',
-  'ac.uk',
-  'me.uk',
-  'net.uk',
-  'sch.uk',
-  'co.jp',
-  'or.jp',
-  'ne.jp',
-  'ac.jp',
-  'go.jp',
-  'com.au',
-  'net.au',
-  'org.au',
-  'edu.au',
-  'gov.au',
-  'com.br',
-  'com.mx',
-  'com.ar',
-  'com.sg',
-  'com.tw',
-  'com.cn',
-  'com.hk',
-  'com.tr',
-  'com.ua',
-  'co.in',
-  'co.za',
-  'co.nz',
-  'co.kr',
-  'co.il',
-  'github.io',
-]);
+type SuffixRules = { rules: Set<string>; exceptions: Set<string> };
+
+let suffixRules: SuffixRules | null = null;
+
+/** The list's rules in ASCII (IDNA), read once. */
+function rulesOf(): SuffixRules {
+  if (suffixRules) return suffixRules;
+  const rules = new Set<string>();
+  const exceptions = new Set<string>();
+  for (const line of ICANN_PUBLIC_SUFFIXES.split('\n')) {
+    const exception = line.startsWith('!');
+    const wildcard = line.startsWith('*.');
+    const name = line.slice(exception ? 1 : wildcard ? 2 : 0);
+    const ascii = domainToASCII(name).toLowerCase();
+    if (!ascii) continue;
+    if (exception) exceptions.add(ascii);
+    else rules.add(wildcard ? `*.${ascii}` : ascii);
+  }
+  suffixRules = { rules, exceptions };
+  return suffixRules;
+}
+
+/**
+ * The registrable domain (public suffix plus one label) of a normalized domain, by the Public Suffix List
+ * algorithm on its ICANN section (longest rule wins, an exception rule beats a wildcard, an unlisted TLD is
+ * a one-label suffix). Null when the domain is itself a public suffix.
+ */
+export function registrableDomain(domain: string): string | null {
+  const { rules, exceptions } = rulesOf();
+  const labels = domain.split('.');
+  let suffixLength = 1;
+  for (let i = 0; i < labels.length; i++) {
+    const candidate = labels.slice(i).join('.');
+    if (exceptions.has(candidate)) {
+      suffixLength = labels.length - i - 1;
+      break;
+    }
+    const rest = labels.slice(i + 1).join('.');
+    if (rules.has(candidate) || (rest && rules.has(`*.${rest}`))) {
+      suffixLength = labels.length - i;
+      break;
+    }
+  }
+  if (labels.length <= suffixLength) return null;
+  return labels.slice(-(suffixLength + 1)).join('.');
+}
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -110,14 +127,6 @@ export function normalizeSenderDomain(value: string): string | null {
   if (/^(?:\d+|0x[0-9a-f]*)$/.test(tld) || RESERVED_TLDS.has(tld)) return null;
   if (labels.length >= 2 && labels.slice(-2).join('.') === 'home.arpa') return null;
   return ascii;
-}
-
-/** The parent to try after a definitive miss: one label less, two at least, never a public suffix. */
-export function parentDomain(domain: string): string | null {
-  const labels = domain.split('.').slice(1);
-  if (labels.length < 2) return null;
-  const parent = labels.join('.');
-  return PUBLIC_SUFFIXES.has(parent) ? null : parent;
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
@@ -266,7 +275,7 @@ async function fetchHomepage(get: Fetcher, domain: string): Promise<{ html: stri
   }
 }
 
-/** One domain, no parent: favicon.ico, then the icons its home page links to. */
+/** One registrable domain: favicon.ico, then the icons its home page links to. */
 export async function fetchDomainFavicon(get: Fetcher, domain: string): Promise<FaviconResult> {
   const ico = `https://${domain}/favicon.ico`;
   const first = await fetchIcon(get, ico);
@@ -336,35 +345,27 @@ export class FaviconCache {
 export type FaviconDeps = { outbound: Outbound; cache: FaviconCache; now?: () => number };
 
 /**
- * The favicon of a normalized domain: from the cache, or fetched, with the parent walk on a definitive
- * miss. A transient miss of the parent makes the child's miss transient too (retried in 5 minutes).
+ * The favicon of a registrable domain (see registrableDomain: the caller never passes a subdomain), from
+ * the cache or fetched.
  */
 export function resolveFavicon(domain: string, deps: FaviconDeps): Promise<FaviconResult> {
   const now = deps.now ?? Date.now;
-  const deadline = now() + FAVICON_BUDGET_MS;
-  const get: Fetcher = (url, accept) => {
-    const left = deadline - now();
-    if (left <= 0) return Promise.reject(new OutboundError('timeout', 'budget spent'));
-    return guardedFetch(deps.outbound, url, {
-      method: 'GET',
-      headers: { Accept: accept, 'User-Agent': 'Mozilla/5.0 (compatible; Plimail favicon)' },
-      headersTimeoutMs: Math.min(FAVICON_HEADERS_TIMEOUT_MS, left),
-      timeoutMs: Math.min(FAVICON_FETCH_TIMEOUT_MS, left),
-    });
-  };
-  const resolve = (d: string): Promise<FaviconResult> => {
-    const hit = deps.cache.get(d);
-    if (hit) return Promise.resolve(hit);
-    return deps.cache.once(d, async () => {
-      let result = await fetchDomainFavicon(get, d);
-      const parent = result.kind === 'miss' && result.reason === 'not-found' ? parentDomain(d) : null;
-      if (parent) {
-        const up = await resolve(parent);
-        if (up.kind === 'image' || up.reason === 'transient') result = up;
-      }
-      deps.cache.set(d, result);
-      return result;
-    });
-  };
-  return resolve(domain);
+  const hit = deps.cache.get(domain);
+  if (hit) return Promise.resolve(hit);
+  return deps.cache.once(domain, async () => {
+    const deadline = now() + FAVICON_BUDGET_MS;
+    const get: Fetcher = (url, accept) => {
+      const left = deadline - now();
+      if (left <= 0) return Promise.reject(new OutboundError('timeout', 'budget spent'));
+      return guardedFetch(deps.outbound, url, {
+        method: 'GET',
+        headers: { Accept: accept, 'User-Agent': 'Mozilla/5.0 (compatible; Plimail favicon)' },
+        headersTimeoutMs: Math.min(FAVICON_HEADERS_TIMEOUT_MS, left),
+        timeoutMs: Math.min(FAVICON_FETCH_TIMEOUT_MS, left),
+      });
+    };
+    const result = await fetchDomainFavicon(get, domain);
+    deps.cache.set(domain, result);
+    return result;
+  });
 }

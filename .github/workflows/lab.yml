@@ -1,22 +1,19 @@
 name: Lab
 on:
+  # Always on main: a merge must never skip the lab.
   push:
     branches: [main]
-    paths:
-      - "packages/**"
-      - "apps/**"
-      - "lab/**"
-      - "scripts/lab-testdb.sh"
-      - "turbo.json"
-      - ".github/workflows/lab.yml"
+  # A pull request that only touches the web side (apps/web, packages/ui, packages/tokens, docs) skips the lab:
+  # nothing in it depends on those paths. Any other changed file (contract, client, api, imap, lockfile,
+  # workflows...) still runs it. The lab is not a required check, so a skipped run does not block the merge.
   pull_request:
     paths:
-      - "packages/**"
-      - "apps/**"
-      - "lab/**"
-      - "scripts/lab-testdb.sh"
-      - "turbo.json"
-      - ".github/workflows/lab.yml"
+      - "**"
+      - "!apps/web/**"
+      - "!packages/ui/**"
+      - "!packages/tokens/**"
+      - "!docs/**"
+      - "!**.md"
 
 jobs:
   lab:

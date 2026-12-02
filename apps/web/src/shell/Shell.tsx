@@ -2,6 +2,7 @@ import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { AdminNav } from '../admin/AdminNav.tsx';
+import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
@@ -39,6 +40,8 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  // The mail column belongs to the mail screens only, not to /help, /about or a page that does not exist.
+  const mailNav = app === 'mail' && ['', 'mail'].includes(pathname.split('/')[1] ?? '');
   const navigate = useNavigate();
   const calendarView = useCalendarView();
   const prefs = usePreferencesQuery().data;
@@ -54,7 +57,7 @@ export function Shell() {
       </a>
       <aside className={s.sidebar}>
         <div className={s.top}>
-          {app === 'mail' && <MailNav />}
+          {mailNav && <MailNav />}
           {app === 'tasks' && <TasksNav />}
           {action && (
             <Button
@@ -75,7 +78,7 @@ export function Shell() {
           {app === 'settings' && <SettingsNav />}
           {app === 'admin' && <AdminNav />}
         </div>
-        {app === 'mail' && <Upcoming />}
+        {mailNav && <Upcoming />}
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
@@ -84,6 +87,7 @@ export function Shell() {
       </main>
       <ComposeLayer />
       <Overlays />
+      <TitleSync />
     </div>
   );
 }

@@ -7,7 +7,8 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP, Socket } from 'node:net';
 import { type TLSSocket, connect as tlsConnect } from 'node:tls';
-import { type HostPolicy, isPrivateAddress } from '@plimail/imap';
+import { isBlockedAddress } from '@plimail/core';
+import type { HostPolicy } from '@plimail/imap';
 import { SieveError } from './errors.ts';
 import {
   type Capabilities,
@@ -348,7 +349,7 @@ async function resolve(host: string, policy: HostPolicy, lookup: Lookup): Promis
     });
   }
   if (addresses.length === 0) throw new SieveError('unreachable', `ManageSieve host ${host} did not resolve`);
-  if (!policy.allowPrivateHosts && addresses.some((a) => isPrivateAddress(a.address))) {
+  if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
     throw new SieveError('host_refused', `ManageSieve host ${host} resolves to a private address`);
   }
   return addresses;

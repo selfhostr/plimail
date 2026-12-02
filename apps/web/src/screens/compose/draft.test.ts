@@ -98,7 +98,6 @@ describe('compose draft', () => {
   });
 
   it('reads the undo delay of the settings, 10 s by default, 30 s at most', () => {
-    const store = (v: unknown) => ({ getItem: () => (v === undefined ? null : JSON.stringify(v)) });
     expect(undoDelayOf(undefined)).toBe(10);
     expect(undoDelayOf({})).toBe(10);
     expect(undoDelayOf({ undoSendDelay: 0 })).toBe(0);

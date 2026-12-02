@@ -11,6 +11,11 @@ const ETAG = { etag: '"x"' };
 /** Fixtures of the task routes, by route id. See e2e/README.md. */
 export default defineFixtures({
   'tasks.listLists': { legacySkip: NEW },
+  'tasks.createList': {
+    body: { name: 'Contract', accountId: NO_ID },
+    expectStatus: 404,
+    legacySkip: NEW,
+  },
   'tasks.listTasks': { params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
   'tasks.createTask': { params: UNKNOWN, body: { summary: 'Contract' }, expectStatus: 404, legacySkip: NEW },
   'tasks.updateTask': { params: UNKNOWN, body: ETAG, expectStatus: 404, legacySkip: NEW },

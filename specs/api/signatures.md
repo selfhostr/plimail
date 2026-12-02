@@ -46,7 +46,7 @@ Source: `backend/src/routes/signatures.js` l. 16-23; `services/signatureLibrary.
 `POST /api/signatures`. Body `{ name: string, html?: string | null }`.
 
 - `201` the new entry.
-- `400 A signature needs a name`: name missing, not a string or blank. Name is trimmed.
+- `400 A signature needs a name`: name missing, not a string or blank. Name is trimmed. A bad name is reported before a non-string `html`.
 - `400 A signature name may be at most 200 characters`.
 - `400 html must be a string`: `html` present and not a string. `null` or absent mean empty.
 - `409 You can keep at most 100 signatures`. The count check and the insert are one statement, so a burst of
@@ -68,7 +68,7 @@ Declared before `/:id` so `assignment` is not read as an id. `signatureId` null 
 
 The entry is read with a shared lock so a concurrent edit of it waits for the assignment and then rewrites
 the copy too. Validation of the three ids happens in the order account, alias, signature before any query;
-ownership is checked in SQL, so another user's id answers as missing.
+ownership is checked in SQL, so another user's id answers as missing. When several are missing the answer names the entry first, then the alias (an alias of an account that is not the user's is missing), then the account, as the old library did.
 
 Source: `backend/src/routes/signatures.js` l. 34-43; `services/signatureLibrary.js` l. 111-141.
 

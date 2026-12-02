@@ -24,12 +24,22 @@ function checkName(name: string): { name: string } | { error: string } {
   return { name: trimmed };
 }
 
-/** The body failed the schema: the old messages, by the field that is wrong. */
-function badWrite(c: Context<AppEnv>, part: InputPart, error: z.ZodError): Response {
+/**
+ * The body failed the schema: the old messages. The old library checked `name` before `html`, so a bad
+ * name wins over a non-string html whichever the schema reported first.
+ */
+async function badWrite(c: Context<AppEnv>, part: InputPart, error: z.ZodError): Promise<Response> {
   const key = error.issues[0]?.path[0];
   const id = c.req.param('id');
   if (part === 'params' || (id !== undefined && !UUID.test(id))) {
     return c.json({ error: 'Signature not found' }, 404);
+  }
+  if (key === 'html') {
+    const raw = (await c.req.json().catch(() => null)) as { name?: unknown } | null;
+    if (typeof raw?.name === 'string') {
+      const name = checkName(raw.name);
+      if ('error' in name) return c.json({ error: name.error }, 400);
+    }
   }
   return c.json({ error: key === 'html' ? HTML_STRING : NEEDS_NAME }, 400);
 }

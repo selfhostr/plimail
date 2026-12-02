@@ -1,0 +1,147 @@
+.aside {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-10);
+  width: 340px;
+  padding: 28px var(--space-12);
+  border-left: 1px solid var(--c-line);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.empty {
+  align-items: center;
+  justify-content: center;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  text-align: center;
+}
+
+.avatar,
+.photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+  font-size: 24px;
+  font-weight: var(--fw-semibold);
+  object-fit: cover;
+}
+
+.name {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+}
+
+.org {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  color: var(--c-ink-2);
+}
+
+.action:hover {
+  color: var(--c-ink);
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--fs-base);
+}
+
+.label {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 26px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: 13px;
+  background: var(--c-line);
+  color: var(--c-ink);
+  font: var(--fs-sm) var(--font-ui);
+}
+
+.dashed {
+  border: 1px dashed var(--c-line-strong);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.x {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.x:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.addInput {
+  width: 110px;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-sm) var(--font-ui);
+  outline: none;
+}
+
+.error {
+  margin-top: var(--space-2);
+  color: var(--c-warning-ink);
+  font-size: var(--fs-sm);
+}

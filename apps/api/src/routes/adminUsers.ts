@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
+import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import type { Api, RouteOptions } from '../route.ts';
 import {
   applyRecoveryEmail,
@@ -26,7 +27,7 @@ function pageNumber(v: unknown, fallback: number): number {
   return Number.isNaN(n) || n === 0 ? fallback : n;
 }
 
-function paging(query: { limit?: string; offset?: string }, max: number) {
+function paging(query: { limit?: unknown; offset?: unknown }, max: number) {
   return {
     limit: Math.max(Math.min(pageNumber(query.limit, 100), max), 1),
     offset: Math.max(pageNumber(query.offset, 0), 0),
@@ -237,7 +238,7 @@ export function registerAdminUserRoutes(api: Api): void {
       if (!before) return c.json({ error: 'User not found' }, 404);
       const hash = await hashPassword(body.password as string);
       // pgpKeys: V1.1, accepted and ignored (specs/api/auth.md, open question 4).
-      const unlinked = await deps.db.transaction().execute(async (trx) => {
+      const changed = await deps.db.transaction().execute(async (trx) => {
         await trx.selectFrom('users').select('id').where('id', '=', id).forUpdate().execute();
         await trx.updateTable('users').set({ password_hash: hash }).where('id', '=', id).execute();
         await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
@@ -249,8 +250,11 @@ export function registerAdminUserRoutes(api: Api): void {
           .returning('id')
           .execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
-        return gone.length;
+        return { gone: gone.length, epoch: await bumpSessionEpoch(trx, id) };
       });
+      // The admin's own session, when they target themselves, moves to the new epoch and stays.
+      if (self) c.get('session').data.sessionEpoch = changed.epoch;
+      const unlinked = changed.gone;
       const keep = self ? (c.get('session').id ?? undefined) : undefined;
       await deps.sessions.destroyUser(id, keep);
       deps.hub.closeUser(id, keep);

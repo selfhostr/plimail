@@ -1,0 +1,404 @@
+// The administration's mock server: users, invites, settings, audit log and status, held in memory so a
+// change shows on the next read. Routes not in the contract yet come from `admin/proposedRoutes.ts`.
+import { route } from '@plimail/client';
+import type { AuthEvent } from '@plimail/contract';
+import type { RequestHandler } from 'msw';
+import type { z } from 'zod';
+import {
+  type AdminStatus,
+  type AdminUserX,
+  createInviteRoute,
+  createUserRoute,
+  type InviteRow,
+  listUsersRoute,
+  revokeUserSessionsRoute,
+  statusRoute,
+  updateSettingsRoute,
+  updateUserRoute,
+} from '../admin/proposedRoutes.ts';
+import { matchesUser } from '../admin/queries.ts';
+import * as fx from './fixtures.ts';
+import { body, fail, mockRoute } from './settings/route.ts';
+
+type Event = z.infer<typeof AuthEvent>;
+
+// Relative to the time of the seed, so pending invites stay pending (Playwright fixes the clock).
+const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+const uid = (n: number) => fx.id(900 + n);
+
+function seedUsers(): AdminUserX[] {
+  const base = { avatar: null, hasPassword: true, aiEnabled: false, disabledAt: null };
+  return [
+    {
+      ...base,
+      id: fx.me.id,
+      username: 'noe',
+      created_at: at(60 * 24 * 200),
+      isAdmin: true,
+      totpEnabled: true,
+      lastSeenAt: at(1),
+      recoveryEmail: 'noe@lauper.ch',
+    },
+    {
+      ...base,
+      id: uid(1),
+      username: 'theo',
+      created_at: at(60 * 24 * 190),
+      isAdmin: true,
+      totpEnabled: true,
+      lastSeenAt: at(42),
+      recoveryEmail: 'theo@kxn.ch',
+    },
+    {
+      ...base,
+      id: uid(2),
+      username: 'claire',
+      created_at: at(60 * 24 * 120),
+      isAdmin: false,
+      totpEnabled: true,
+      lastSeenAt: at(60 * 3),
+      recoveryEmail: 'claire.martin@gmail.com',
+    },
+    {
+      ...base,
+      id: uid(3),
+      username: 'julien',
+      created_at: at(60 * 24 * 95),
+      isAdmin: false,
+      totpEnabled: false,
+      lastSeenAt: at(60 * 26),
+      recoveryEmail: null,
+    },
+    {
+      ...base,
+      id: uid(4),
+      username: 'atelier',
+      created_at: at(60 * 24 * 60),
+      isAdmin: false,
+      totpEnabled: false,
+      lastSeenAt: at(60 * 24 * 4),
+      recoveryEmail: 'contact@atelier-bois.ch',
+    },
+    {
+      ...base,
+      id: uid(5),
+      username: 'marie',
+      created_at: at(60 * 24 * 30),
+      isAdmin: false,
+      totpEnabled: true,
+      lastSeenAt: at(60 * 24 * 12),
+      recoveryEmail: 'marie.r@proton.me',
+      disabledAt: at(60 * 24 * 10),
+    },
+    {
+      ...base,
+      id: uid(6),
+      username: 'sam',
+      created_at: at(60 * 24 * 2),
+      isAdmin: false,
+      totpEnabled: false,
+      lastSeenAt: null,
+      recoveryEmail: null,
+    },
+  ];
+}
+
+function seedInvites(): InviteRow[] {
+  const inv = (n: number, email: string, createdAgo: number, days: number, used?: string) => ({
+    id: fx.id(950 + n),
+    email,
+    token: `${'ab12cd34'.repeat(7)}${String(n).padStart(8, '0')}`,
+    created_at: at(createdAgo),
+    expires_at: new Date(Date.parse(at(createdAgo)) + days * 86_400_000).toISOString(),
+    used_at: used ? at(createdAgo - 60) : null,
+    used_by_username: used ?? null,
+  });
+  return [
+    inv(1, 'lea.dubois@gmail.com', 60 * 5, 7),
+    inv(2, 'compta@atelier-bois.ch', 60 * 24 * 2, 3),
+    inv(3, 'sam@kxn.ch', 60 * 24 * 3, 7, 'sam'),
+    inv(4, 'paul.n@outlook.com', 60 * 24 * 20, 7),
+  ];
+}
+
+function seedEvents(): Event[] {
+  const ev = (
+    n: number,
+    type: string,
+    user: string | null,
+    ago: number,
+    success = true,
+    actor: string | null = null,
+    ip = '192.168.1.24',
+  ) => ({
+    id: String(500 - n),
+    event_type: type,
+    username: user,
+    user_id: null,
+    actor_username: actor,
+    ip,
+    success,
+    created_at: at(ago),
+  });
+  return [
+    ev(1, 'login', 'noe', 1),
+    ev(2, 'login_failed', 'admin', 18, false, null, '203.0.113.7'),
+    ev(3, 'login_failed', 'admin', 19, false, null, '203.0.113.7'),
+    ev(4, 'login', 'theo', 42, true, null, '85.1.12.200'),
+    ev(5, 'admin_invite_create', 'lea.dubois@gmail.com', 60 * 5, true, 'noe'),
+    ev(6, 'login', 'claire', 60 * 3, true, null, '178.197.10.4'),
+    ev(7, 'admin_totp_disable', 'julien', 60 * 20, true, 'theo'),
+    ev(8, 'register', 'sam', 60 * 24 * 2),
+    ev(9, 'admin_user_disable', 'marie', 60 * 24 * 10, true, 'noe'),
+    ev(10, 'password_change', 'claire', 60 * 24 * 11),
+  ];
+}
+
+function seedStatus(): AdminStatus {
+  return {
+    status: 'degraded',
+    version: '0.1.0',
+    sha: '3f9c2ab',
+    startedAt: at(60 * 24 * 3 + 60 * 4),
+    services: [
+      { id: 'database', state: 'ok', detail: 'PostgreSQL 16.6, 12 ms' },
+      { id: 'redis', state: 'ok', detail: null },
+      { id: 'engine', state: 'ok', detail: '14 comptes, 3 connexions en pool' },
+      { id: 'idle', state: 'degraded', detail: '12 sur 13 comptes IDLE à l’écoute' },
+      { id: 'sendQueue', state: 'ok', detail: '0 en attente, 2 programmés' },
+      { id: 'push', state: 'ok', detail: '9 abonnements' },
+      { id: 'ai', state: 'disabled', detail: 'Aucun fournisseur configuré' },
+    ],
+    migrations: { applied: 7, latest: '0007_user_disabled', pending: 0 },
+    disk: { path: '/data', totalBytes: 64e9, freeBytes: 21.4e9 },
+    accounts: [
+      {
+        accountId: fx.id(11),
+        userId: fx.me.id,
+        username: 'noe',
+        email: 'noe@lauper.ch',
+        connected: true,
+        idling: true,
+        mode: 'idle',
+        lastSyncAt: at(0.5),
+        lastError: null,
+        problem: null,
+      },
+      {
+        accountId: fx.id(12),
+        userId: fx.me.id,
+        username: 'noe',
+        email: 'noe.lauper@gmail.com',
+        connected: true,
+        idling: true,
+        mode: 'idle',
+        lastSyncAt: at(1),
+        lastError: null,
+        problem: null,
+      },
+      {
+        accountId: fx.id(13),
+        userId: uid(4),
+        username: 'atelier',
+        email: 'contact@atelier-bois.ch',
+        connected: false,
+        idling: false,
+        mode: 'idle',
+        lastSyncAt: at(60 * 5),
+        lastError: 'AUTHENTICATIONFAILED Invalid credentials (Failure)',
+        problem: 'Authentification refusée par le serveur depuis 5 h',
+      },
+      {
+        accountId: fx.id(14),
+        userId: uid(2),
+        username: 'claire',
+        email: 'claire.martin@gmail.com',
+        connected: true,
+        idling: true,
+        mode: 'idle',
+        lastSyncAt: at(2),
+        lastError: null,
+        problem: null,
+      },
+      {
+        accountId: fx.id(15),
+        userId: uid(3),
+        username: 'julien',
+        email: 'julien@infomaniak.ch',
+        connected: true,
+        idling: false,
+        mode: 'poll',
+        lastSyncAt: at(3),
+        lastError: null,
+        problem: null,
+      },
+    ],
+  };
+}
+
+/** What the mock server holds, for tests to look at and change. */
+export const adminMock = {
+  users: seedUsers(),
+  invites: seedInvites(),
+  events: seedEvents(),
+  settings: { registration_open: 'false', registration_mode: 'invite', mfa_enforcement: 'off' } as Record<
+    string,
+    string
+  >,
+  status: seedStatus() as AdminStatus | null,
+  /** Sessions closed per user id. */
+  revoked: [] as string[],
+  /** The `createInvite` bodies received. */
+  inviteBodies: [] as unknown[],
+};
+
+export function resetAdminMocks() {
+  adminMock.users = seedUsers();
+  adminMock.invites = seedInvites();
+  adminMock.events = seedEvents();
+  adminMock.settings = { registration_open: 'false', registration_mode: 'invite', mfa_enforcement: 'off' };
+  adminMock.status = seedStatus();
+  adminMock.revoked = [];
+  adminMock.inviteBodies = [];
+}
+
+function log(type: string, username: string | null) {
+  adminMock.events.unshift({
+    id: String(1000 + adminMock.events.length),
+    event_type: type,
+    username,
+    user_id: null,
+    actor_username: 'noe',
+    ip: '192.168.1.24',
+    success: true,
+    created_at: new Date().toISOString(),
+  });
+}
+
+const findUser = (id: string) => adminMock.users.find((u) => u.id === id);
+const self = (id: string) => id === fx.me.id;
+
+export const adminHandlers: RequestHandler[] = [
+  mockRoute(listUsersRoute, ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const text = q.get('q') ?? '';
+    const offset = Number(q.get('offset') ?? 0);
+    const limit = Number(q.get('limit') ?? 100);
+    const all = adminMock.users.filter((u) => !text || matchesUser(u, text));
+    return { users: all.slice(offset, offset + limit), total: all.length };
+  }),
+  mockRoute(createUserRoute, async ({ request }) => {
+    const b = await body<{ username: string; password: string; isAdmin?: boolean }>(request);
+    if (b.password.length < 8) return fail(400, 'Password must be at least 8 characters');
+    if (adminMock.users.some((u) => u.username === b.username)) return fail(409, 'Username already taken');
+    const user: AdminUserX = {
+      id: fx.id(980 + adminMock.users.length),
+      username: b.username,
+      created_at: new Date().toISOString(),
+      avatar: null,
+      isAdmin: !!b.isAdmin,
+      totpEnabled: false,
+      lastSeenAt: null,
+      recoveryEmail: null,
+      hasPassword: true,
+      aiEnabled: false,
+      disabledAt: null,
+    };
+    adminMock.users.push(user);
+    log('admin_user_create', user.username);
+    return { ok: true, user };
+  }),
+  mockRoute(updateUserRoute, async ({ params, request }) => {
+    const id = String(params.id);
+    const user = findUser(id);
+    if (!user) return fail(404, 'User not found');
+    const b = await body<{ isAdmin?: boolean; disabled?: boolean }>(request);
+    if (self(id) && b.isAdmin === false) return fail(400, 'Cannot remove your own admin status');
+    if (self(id) && b.disabled) return fail(400, 'Cannot disable your own account');
+    if (b.isAdmin !== undefined) user.isAdmin = b.isAdmin;
+    if (b.disabled !== undefined) {
+      user.disabledAt = b.disabled ? new Date().toISOString() : null;
+      log(b.disabled ? 'admin_user_disable' : 'admin_user_enable', user.username);
+    } else log('admin_user_update', user.username);
+    return { ok: true };
+  }),
+  mockRoute(route('admin.deleteUser'), ({ params }) => {
+    const id = String(params.id);
+    if (self(id)) return fail(400, 'Cannot delete your own account');
+    const user = findUser(id);
+    if (!user) return fail(404, 'User not found');
+    adminMock.users = adminMock.users.filter((u) => u.id !== id);
+    log('admin_user_delete', user.username);
+    return { ok: true };
+  }),
+  mockRoute(route('admin.disableUserTotp'), ({ params }) => {
+    const id = String(params.id);
+    if (self(id)) return fail(400, 'Use your account settings to manage your own 2FA.');
+    const user = findUser(id);
+    if (!user) return fail(404, 'User not found');
+    user.totpEnabled = false;
+    log('admin_totp_disable', user.username);
+    return { ok: true };
+  }),
+  mockRoute(route('admin.setUserPassword'), async ({ params, request }) => {
+    const user = findUser(String(params.id));
+    if (!user) return fail(404, 'User not found');
+    const b = await body<{ password: string }>(request);
+    if (b.password.length < 8) return fail(400, 'Password must be at least 8 characters');
+    log('admin_password_set', user.username);
+    return { ok: true };
+  }),
+  mockRoute(revokeUserSessionsRoute, ({ params }) => {
+    const id = String(params.id);
+    if (self(id)) return fail(400, 'Use your account settings to end your own sessions.');
+    const user = findUser(id);
+    if (!user) return fail(404, 'User not found');
+    adminMock.revoked.push(id);
+    log('admin_sessions_revoke', user.username);
+    return { ok: true, revoked: 2 };
+  }),
+  mockRoute(route('admin.getSettings'), () => ({ settings: adminMock.settings })),
+  mockRoute(updateSettingsRoute, async ({ request }) => {
+    const b = await body<Record<string, unknown>>(request);
+    for (const [key, value] of Object.entries(b)) adminMock.settings[key] = String(value);
+    log('admin_settings_update', null);
+    return { ok: true };
+  }),
+  mockRoute(route('admin.listInvites'), () => ({
+    invites: adminMock.invites,
+    total: adminMock.invites.length,
+  })),
+  mockRoute(createInviteRoute, async ({ request }) => {
+    const b = await body<{ email: string; expiresInDays?: number }>(request);
+    adminMock.inviteBodies.push(b);
+    if (!/^\S+@\S+\.\S+$/.test(b.email)) return fail(400, 'Valid email address required');
+    const token = 'f3'.repeat(32);
+    adminMock.invites.unshift({
+      id: fx.id(970 + adminMock.invites.length),
+      email: b.email.toLowerCase(),
+      token,
+      created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + (b.expiresInDays ?? 7) * 86_400_000).toISOString(),
+      used_at: null,
+      used_by_username: null,
+    });
+    log('admin_invite_create', b.email);
+    return {
+      ok: true,
+      inviteUrl: `https://mail.example.org/register?invite=${token}`,
+      emailSent: false,
+      emailError: 'Mail server error. Check your SMTP account settings.',
+    };
+  }),
+  mockRoute(route('admin.deleteInvite'), ({ params }) => {
+    adminMock.invites = adminMock.invites.filter((i) => i.id !== params.id);
+    return { ok: true };
+  }),
+  mockRoute(route('admin.getAuthEvents'), ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const offset = Number(q.get('offset') ?? 0);
+    const limit = Number(q.get('limit') ?? 100);
+    return { events: adminMock.events.slice(offset, offset + limit), total: adminMock.events.length };
+  }),
+  mockRoute(statusRoute, () => adminMock.status ?? fail(404, 'Not found')),
+];

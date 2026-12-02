@@ -68,6 +68,5 @@ HKDF-SHA256). The format is the old backend's, so the same key reads data writte
 
 ## Reporting a vulnerability
 
-TODO: this repository has no `SECURITY.md` and no stated contact. Until one exists, do not post details in a
-public issue: ask the maintainers (repository `selfhostr/plimail`) for a private channel, or use GitHub's
-private vulnerability reporting if it is enabled on the repository. Add the real channel here before release.
+See [`SECURITY.md`](../SECURITY.md): use GitHub private vulnerability reporting
+(<https://github.com/selfhostr/plimail/security/advisories/new>) and never open a public issue for a vulnerability.

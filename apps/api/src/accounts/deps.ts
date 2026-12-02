@@ -4,6 +4,7 @@ import { promises as dnsPromises } from 'node:dns';
 import type { KeyInput } from '@plimail/core';
 import type { DiscoveryDns } from './autodiscover.ts';
 import type { HostResolver } from './hosts.ts';
+import { type AccountProber, createAccountProber } from './probe.ts';
 import { type FetchText, fetchTextSafe } from './safeFetch.ts';
 import type { AccountStore } from './store.ts';
 import { ConnectionPolicy, RateLimiter } from './support.ts';
@@ -24,6 +25,10 @@ export type AccountsDeps = {
   rateLimiter: RateLimiter;
   /** `reconnect?wait=1`: how long to wait, and how often to look at the engine. */
   reconnect: { waitMs: number; pollMs: number };
+  /** `accounts.test`: one IMAP login and one SMTP AUTH on settings that are not saved. */
+  prober: AccountProber;
+  /** `accounts.test`: the whole test is bounded by this (both servers are tried in parallel). */
+  testTimeoutMs: number;
 };
 
 /** A host's A and AAAA records, falling back to the system resolver (which also reads /etc/hosts). */
@@ -63,5 +68,7 @@ export function createAccountsDeps(opts: {
     fetchText: fetchTextSafe,
     rateLimiter: new RateLimiter(),
     reconnect: { waitMs: 20_000, pollMs: 250 },
+    prober: createAccountProber(),
+    testTimeoutMs: 20_000,
   };
 }

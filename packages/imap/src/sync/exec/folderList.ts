@@ -3,6 +3,10 @@
 import type { Database } from '@plimail/core';
 import type { ListResponse } from 'imapflow';
 import { sql } from 'kysely';
+import { forceClose } from '../../conn/connect.ts';
+import { defaultTimings } from '../../conn/constants.ts';
+import { TimeoutError } from '../../conn/errors.ts';
+import { withTimeout } from '../../conn/pool.ts';
 import { ws } from '../../events/index.ts';
 import { type FolderEntry, type FolderRoles, parseFolderMappings, resolveFolderRoles } from './roles.ts';
 import type { SyncDeps } from './types.ts';
@@ -156,7 +160,19 @@ export async function storeFolderList(
 /** Errors are logged and answered with null, as the old engine did: the next run tries again. */
 export async function syncFolderList(deps: SyncDeps, accountId: string): Promise<FolderListResult | null> {
   try {
-    const list = await deps.withClient(accountId, (client) => client.list());
+    const list = await deps.withClient(accountId, async (client) => {
+      try {
+        return await withTimeout(
+          client.list(),
+          deps.folderListTimeoutMs ?? defaultTimings.folderListTimeoutMs,
+          'IMAP folder list timed out',
+        );
+      } catch (err) {
+        // never reused with a command in flight (INV-18)
+        if (err instanceof TimeoutError) forceClose(client);
+        throw err;
+      }
+    });
     const listed = list.map(folderEntry);
     const { pruned, changed, first } = await storeFolderList(deps.db, accountId, listed);
     if (pruned.length > 0)

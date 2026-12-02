@@ -17,9 +17,25 @@ export type FetchText = (url: string, opts: { allowPrivate: boolean }) => Promis
 
 type LookupCallback = (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void;
 
-function guardedLookup(allowPrivate: boolean) {
-  return (hostname: string, options: dns.LookupOptions, callback: LookupCallback): void => {
-    dns.lookup(hostname, { all: true }, (err, addresses) => {
+export function guardedLookup(
+  allowPrivate: boolean,
+  resolve: typeof dns.lookup = dns.lookup,
+  timeoutMs = 15_000,
+) {
+  return (hostname: string, options: dns.LookupOptions, cb0: LookupCallback): void => {
+    // INV-18: a resolver that never answers fails the request after 15 s
+    let done = false;
+    const timer = setTimeout(() => {
+      done = true;
+      cb0(Object.assign(new Error('Host resolution timed out'), { code: 'ETIMEOUT' }));
+    }, timeoutMs);
+    const callback: LookupCallback = (...args) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      cb0(...args);
+    };
+    resolve(hostname, { all: true }, (err, addresses) => {
       if (err) return callback(err);
       if (!allowPrivate && addresses.some((a) => isBlockedAddress(a.address))) {
         return callback(

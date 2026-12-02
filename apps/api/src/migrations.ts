@@ -9,7 +9,8 @@ import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
 
-export const MIGRATIONS: Migration[] = [
+// apps/api and @plimail/core share one numbering (0006 and 0007 are core's): the name gives the order.
+const APP_MIGRATIONS: Migration[] = [
   {
     // specs/api/auth.md#storage-in-postgres: sessions move from Redis to Postgres.
     name: '0001_sessions',
@@ -157,10 +158,56 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/address-books.md: remote CardDAV address books (V1.1, new: the old backend had none). The
+    // account password is encrypted like a CalDAV one; `sync_state` is @plimail/carddav's SyncState as is;
+    // a card keeps its vCard text (written back with what Plimail does not model) and a summary for lists
+    // and recipient suggestions. The old backend ignores the three tables after a rollback.
+    name: '0008_carddav_address_books',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS carddav_accounts (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name          TEXT NOT NULL,
+        server_url    TEXT NOT NULL,
+        username      TEXT NOT NULL,
+        password      TEXT NOT NULL,
+        last_sync_at  TIMESTAMPTZ,
+        last_error    TEXT,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, server_url, username)
+      )`,
+      `CREATE TABLE IF NOT EXISTS carddav_books (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_id   UUID NOT NULL REFERENCES carddav_accounts(id) ON DELETE CASCADE,
+        user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        url          TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        description  TEXT,
+        read_only    BOOLEAN NOT NULL DEFAULT FALSE,
+        sync_state   JSONB,
+        last_error   TEXT,
+        UNIQUE (account_id, url)
+      )`,
+      `CREATE TABLE IF NOT EXISTS carddav_cards (
+        id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        book_id   UUID NOT NULL REFERENCES carddav_books(id) ON DELETE CASCADE,
+        user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        href      TEXT NOT NULL,
+        href_key  TEXT NOT NULL,
+        etag      TEXT,
+        vcard     TEXT NOT NULL,
+        summary   JSONB NOT NULL,
+        UNIQUE (book_id, href_key)
+      )`,
+      'CREATE INDEX IF NOT EXISTS carddav_accounts_user_idx ON carddav_accounts (user_id)',
+      'CREATE INDEX IF NOT EXISTS carddav_books_user_idx ON carddav_books (user_id)',
+      'CREATE INDEX IF NOT EXISTS carddav_cards_user_idx ON carddav_cards (user_id)',
+    ],
+  },
+  {
     // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
     // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
-    // `users` is untouched and the old backend ignores it after a rollback. Named to sort before the core
-    // migrations, which come last.
+    // `users` is untouched and the old backend ignores it after a rollback.
     name: '0005_user_session_epochs',
     statements: [
       `CREATE TABLE IF NOT EXISTS user_session_epochs (
@@ -170,9 +217,15 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
-  // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
-  ...CORE_MIGRATIONS,
 ];
+
+/**
+ * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the
+ * order of their names. Each one only creates its own tables, so a later app migration may follow a core one.
+ */
+export const MIGRATIONS: Migration[] = [...APP_MIGRATIONS, ...CORE_MIGRATIONS].sort((a, b) =>
+  a.name.localeCompare(b.name),
+);
 
 // Distinct from the base schema lock in baseline.ts: two replicas starting together run the migrations one
 // after the other (CREATE TABLE IF NOT EXISTS alone can still fail when two sessions race on it).

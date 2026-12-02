@@ -318,8 +318,34 @@ function writeTodo(root: Component, todo: Component, task: TaskInput, before: Ta
  * The iCalendar text of `task`. With `previous` (the object as read from the server), that object
  * edited in place: its other properties and components are kept as they were. Without, a new one.
  */
-export function serializeTask(task: TaskInput, previous?: string | null, now: Date = new Date()): string {
-  if (!task.uid) throw new TaskFormatError('A task needs a UID');
+// ical.js escapes LF in a TEXT value but writes a CR as is, and other readers split lines on a lone CR
+// (`SUMMARY:Hi\rATTACH:...` would add a property). Text keeps its line breaks as LF, which ical.js escapes;
+// the single-line values lose theirs.
+const asLf = (s: string): string => s.replace(/\r\n?/g, '\n');
+const oneLine = (s: string): string => s.replace(/[\r\n]+/g, ' ');
+const oneLineOrNull = (s: string | null): string | null => (s == null ? s : oneLine(s));
+const dateOneLine = (d: TaskDate | null): TaskDate | null =>
+  d ? { ...d, value: oneLine(d.value), tzid: oneLineOrNull(d.tzid ?? null) } : d;
+
+function withoutLoneBreaks(task: TaskInput): TaskInput {
+  return {
+    ...task,
+    uid: oneLine(task.uid),
+    summary: asLf(task.summary),
+    description: task.description == null ? task.description : asLf(task.description),
+    start: dateOneLine(task.start),
+    due: dateOneLine(task.due),
+    completed: oneLineOrNull(task.completed),
+    categories: task.categories.map(oneLine),
+    parentUid: oneLineOrNull(task.parentUid),
+    messageId: oneLineOrNull(task.messageId),
+    messageUrl: oneLineOrNull(task.messageUrl),
+  };
+}
+
+export function serializeTask(input: TaskInput, previous?: string | null, now: Date = new Date()): string {
+  if (!input.uid) throw new TaskFormatError('A task needs a UID');
+  const task = withoutLoneBreaks(input);
   if (previous) {
     const root = parseRoot(previous);
     const todo = masterTodo(root);

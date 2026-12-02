@@ -112,6 +112,22 @@ describe('parseVCard', () => {
 });
 
 describe('serializeVCard', () => {
+  it('escapes a lone CR, so a value cannot add a property', () => {
+    const c: Contact = {
+      ...emptyContact('u1'),
+      formattedName: 'Ann\rEMAIL:attacker@evil.test',
+      organization: { name: 'Acme\r\nTEL:1', units: [] },
+      categories: ['a\rb'],
+    };
+    const out = serializeVCard(c);
+    expect(out.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+    const back = parseVCard(out);
+    expect(back.emails).toEqual([]);
+    expect(back.phones).toEqual([]);
+    expect(back.formattedName).toBe('Ann\nEMAIL:attacker@evil.test');
+    expect(back.organization?.name).toBe('Acme\nTEL:1');
+  });
+
   it('round-trips a 3.0 card without losing what it does not model', () => {
     const c = parseVCard(V3);
     const out = serializeVCard(c);

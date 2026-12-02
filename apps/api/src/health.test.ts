@@ -27,6 +27,13 @@ describe('aggregateHealth', () => {
     expect(run({ ...good, idling: false, mode: 'poll' }).status).toBe('ok');
   });
 
+  it('gives IDLE its start-up grace: connected, not idling yet, the engine still says syncing', () => {
+    expect(run({ ...good, idling: false, mode: 'idle', state: 'syncing' }).status).toBe('ok');
+    expect(run({ ...good, idling: false, mode: 'idle', state: 'polling' }).accounts[0]?.problem).toBe(
+      'IDLE is not running',
+    );
+  });
+
   it('counts an account that never synced from the start of the process', () => {
     expect(run({ ...good, lastSyncAt: null }).status).toBe('degraded');
     const fresh = aggregateHealth(

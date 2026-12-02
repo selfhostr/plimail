@@ -40,19 +40,20 @@ export function authUser(u: UserRow) {
 }
 
 /**
- * A completed sign-in: new session id (no fixation), the signed-in fields with the user's session epoch
- * (auth/sessionEpoch.ts) and the time of this authentication, the user's mail accounts started, the
- * event logged. Returns the `{ user }` body.
+ * A completed sign-in: new session id (no fixation), the signed-in fields with `epoch` (auth/sessionEpoch.ts)
+ * and the time of this authentication, the user's mail accounts started, the event logged. Returns the
+ * `{ user }` body. `epoch` is the one read with the credential that was just checked (the same SELECT as
+ * the password hash or the passkey's user, or the pending sign-in's for a second factor), never re-read
+ * here: a password change committed meanwhile must leave this session revoked.
  */
-export async function completeSignIn(c: Ctx, user: UserRow, event: 'login_success' | 'totp_success' | null) {
-  const { db, log, auth, users } = c.get('deps');
+export async function completeSignIn(
+  c: Ctx,
+  user: UserRow,
+  event: 'login_success' | 'totp_success' | null,
+  epoch: number,
+) {
+  const { db, log, auth } = c.get('deps');
   const session = c.get('session');
-  // A second factor completes the sign-in its password started: under the epoch of that moment, so a
-  // password changed or reset in between leaves this session revoked.
-  const d = session.data;
-  const started =
-    d.pendingUserId === user.id && typeof d.pendingSessionEpoch === 'number' ? d.pendingSessionEpoch : null;
-  const epoch = started ?? (await users.find(user.id))?.sessionEpoch ?? 0;
   session.regenerate();
   session.data.userId = user.id;
   session.data.username = user.username;

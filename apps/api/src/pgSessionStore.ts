@@ -28,6 +28,16 @@ function userIdOf(data: SessionData) {
 
 const jsonOf = (data: SessionData) => sql<SessionData>`${JSON.stringify(data)}::jsonb`;
 
+/**
+ * The new data, but never with a lower `sessionEpoch` than the stored row: a request that loaded the
+ * session before its own password change moved it to the new epoch must not write the old one back.
+ */
+function keepEpoch(json: ReturnType<typeof jsonOf>) {
+  const stored = sql<number>`(sessions.data->>'sessionEpoch')::int`;
+  return sql<SessionData>`CASE WHEN ${stored} > COALESCE((${json}->>'sessionEpoch')::int, -1)
+    THEN ${json} || jsonb_build_object('sessionEpoch', ${stored}) ELSE ${json} END`;
+}
+
 export class PgSessionStore implements SessionStore {
   private readonly db: SessionDb;
 
@@ -56,7 +66,7 @@ export class PgSessionStore implements SessionStore {
     // No upsert: a row deleted meanwhile (logout, password change, reset) must not come back.
     const r = await this.db
       .updateTable('sessions')
-      .set({ user_id: userIdOf(data), data: jsonOf(data), expires_at: expiresAt })
+      .set({ user_id: userIdOf(data), data: keepEpoch(jsonOf(data)), expires_at: expiresAt })
       .where('id', '=', id)
       .executeTakeFirst();
     return Number(r.numUpdatedRows) > 0;

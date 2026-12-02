@@ -28,6 +28,8 @@ export interface SessionStore {
   /**
    * Rewrites an existing session. Never creates one: a session deleted meanwhile (logout, revocation by
    * `destroyUser`) stays deleted even when a request that loaded it before saves after. False then.
+   * Never lowers `sessionEpoch` either (a request that loaded it before a password change in the same
+   * session).
    */
   update(id: string, data: SessionData, expiresAt: Date): Promise<boolean>;
   /** Moves the expiry of an unchanged session (rolling cookie). */
@@ -60,8 +62,18 @@ export class MemorySessionStore implements SessionStore {
   }
 
   async update(id: string, data: SessionData, expiresAt: Date): Promise<boolean> {
-    if (!this.sessions.has(id)) return false;
-    this.sessions.set(id, { data: structuredClone(data), expiresAt });
+    const stored = this.sessions.get(id);
+    if (!stored) return false;
+    const copy = structuredClone(data);
+    // Never lowers `sessionEpoch`, as PgSessionStore.
+    const before = stored.data.sessionEpoch;
+    if (
+      typeof before === 'number' &&
+      before > (typeof copy.sessionEpoch === 'number' ? copy.sessionEpoch : -1)
+    ) {
+      copy.sessionEpoch = before;
+    }
+    this.sessions.set(id, { data: copy, expiresAt });
     return true;
   }
 

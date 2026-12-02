@@ -193,6 +193,8 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
 - A session is written back after a request only with `UPDATE ... WHERE id = $1`, never an upsert:
   a request that loaded the session before a logout or a revocation and saves after it finds no row,
   writes nothing and sends no cookie. Only a new session id (sign-in, first write) is inserted.
+  The update never lowers `sessionEpoch` either: a request of the same session that loaded it before
+  its own password change cannot write the old epoch back and sign that session out.
 
 ### Session epoch
 
@@ -202,9 +204,12 @@ CASCADE, epoch INTEGER NOT NULL DEFAULT 0, updated_at)`; no row is epoch 0 (migr
 `0005_user_session_epochs`, `apps/api/src/migrations.ts`, additive: a table beside `users`, which stays
 untouched, and the old backend ignores it after a rollback):
 
-- Every completed sign-in copies it into the session (`sessionEpoch`). A second factor completes the
+- Every completed sign-in copies it into the session (`sessionEpoch`), as read in the same SELECT as
+  the credential it checks (the password hash, the passkey's user), never re-read afterwards: a
+  password change that commits while bcrypt runs leaves that sign-in revoked. A second factor completes the
   sign-in under the epoch read when the password was checked (`pendingSessionEpoch`), so a password
-  changed in between leaves that sign-in revoked.
+  changed in between leaves that sign-in revoked. Only the second-factor routes use it; a passkey
+  sign-in in the same browser uses its own.
 - Password change, password reset and admin password set add 1 (upsert) in their transaction. The session
   that changed its own password (or the admin's own, targeting themselves) moves to the new value.
 - `requireAuth`, the admin guard, the admin check of the health route and the WebSocket (upgrade and

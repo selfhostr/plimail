@@ -26,6 +26,7 @@ import {
   userHandleBase64Url,
 } from '../auth/passkeys.ts';
 import { verifyPassword } from '../auth/password.ts';
+import { sessionEpochSql } from '../auth/sessionEpoch.ts';
 import { passwordLoginDisabled } from '../auth/settings.ts';
 import type { Api } from '../route.ts';
 import { byId, type Ctx, loose, UUID_RE } from './helpers.ts';
@@ -171,7 +172,7 @@ export function registerPasskeyRoutes(api: Api): void {
     if (!passkey) return failed();
     const user = await deps.db
       .selectFrom('users')
-      .select(USER_COLUMNS)
+      .select([...USER_COLUMNS, sessionEpochSql.as('session_epoch')])
       .where('id', '=', passkey.user_id)
       .executeTakeFirst();
     if (!user) return failed();
@@ -220,7 +221,7 @@ export function registerPasskeyRoutes(api: Api): void {
     }
     attempt.succeeded();
     budget.release();
-    return c.json(await completeSignIn(c, user, 'login_success'));
+    return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
   });
 
   api.route(R['passkeys.list'], async (c) => {

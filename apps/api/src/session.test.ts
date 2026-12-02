@@ -184,4 +184,14 @@ describe('revocation while a request is in flight (security audit, finding 1)', 
     expect(await store.update('new', { userId: 'u', x: 1 }, later)).toBe(true);
     expect((await store.get('new'))?.data).toEqual({ userId: 'u', x: 1 });
   });
+
+  it('update never lowers sessionEpoch (a request that loaded it before its own password change)', async () => {
+    const store = new MemorySessionStore();
+    const later = new Date(Date.now() + 1000);
+    await store.create('s', { userId: 'u', sessionEpoch: 2 }, later);
+    await store.update('s', { userId: 'u', sessionEpoch: 1, x: 1 }, later);
+    expect((await store.get('s'))?.data).toEqual({ userId: 'u', sessionEpoch: 2, x: 1 });
+    await store.update('s', { userId: 'u', sessionEpoch: 3 }, later);
+    expect((await store.get('s'))?.data.sessionEpoch).toBe(3);
+  });
 });

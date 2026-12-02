@@ -50,7 +50,12 @@ import {
   storePendingRecoveryEmail,
   takeRecoveryChange,
 } from '../auth/recoveryEmail.ts';
-import { bumpSessionEpoch, markReauthenticated, reauthenticatedRecently } from '../auth/sessionEpoch.ts';
+import {
+  bumpSessionEpoch,
+  markReauthenticated,
+  reauthenticatedRecently,
+  sessionEpochSql,
+} from '../auth/sessionEpoch.ts';
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import { background } from '../background.ts';
@@ -101,9 +106,25 @@ async function selectUser(c: Ctx, userId: string) {
   return c
     .get('deps')
     .db.selectFrom('users')
-    .select([...USER_COLUMNS, 'totp_secret', 'recovery_email', 'password_hash'])
+    .select([
+      ...USER_COLUMNS,
+      'totp_secret',
+      'recovery_email',
+      'password_hash',
+      sessionEpochSql.as('session_epoch'),
+    ])
     .where('id', '=', userId)
     .executeTakeFirst();
+}
+
+/**
+ * The epoch a second factor completes under: the one read with the password hash at login, so a
+ * password changed in between leaves this sign-in revoked. A pending sign-in from before the field
+ * (a deploy in the middle of it) falls back to the current one.
+ */
+function pendingEpoch(c: Ctx, user: { session_epoch: number }): number {
+  const e = c.get('session').data.pendingSessionEpoch;
+  return typeof e === 'number' ? e : user.session_epoch;
 }
 
 /** Six digits, stored as SHA-256 for 10 minutes after the user's unused codes are dropped, then mailed. */
@@ -290,7 +311,13 @@ export function registerAuthRoutes(api: Api): void {
         }
         return trx
           .selectFrom('users')
-          .select([...USER_COLUMNS, 'totp_secret', 'recovery_email', 'password_hash'])
+          .select([
+            ...USER_COLUMNS,
+            'totp_secret',
+            'recovery_email',
+            'password_hash',
+            sessionEpochSql.as('session_epoch'),
+          ])
           .where('id', '=', created.id)
           .executeTakeFirst();
       });
@@ -303,7 +330,12 @@ export function registerAuthRoutes(api: Api): void {
     }
     if (!user) return c.json({ error: 'Registration failed' }, 500);
     return c.json(
-      await completeSignIn(c, { ...user, display_name: null, avatar: null, totp_enabled: false }, null),
+      await completeSignIn(
+        c,
+        { ...user, display_name: null, avatar: null, totp_enabled: false },
+        null,
+        user.session_epoch,
+      ),
     );
   });
 
@@ -325,7 +357,8 @@ export function registerAuthRoutes(api: Api): void {
 
       const user = await deps.db
         .selectFrom('users')
-        .select([...USER_COLUMNS, 'password_hash', 'recovery_email'])
+        // The epoch is read with the hash: a password change committed while bcrypt runs revokes this.
+        .select([...USER_COLUMNS, 'password_hash', 'recovery_email', sessionEpochSql.as('session_epoch')])
         .where('username', '=', name)
         .executeTakeFirst();
       const fail = (error: string) => {
@@ -357,11 +390,11 @@ export function registerAuthRoutes(api: Api): void {
       const trustMs = deviceTrustMs(policy.mfa_device_trust);
       const deviceTrustAvailable = trustMs > 0;
       if (await trustedDevice(c, user.id, trustMs)) {
-        return c.json(await completeSignIn(c, user, 'login_success'));
+        return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
       }
       const now = deps.auth.now();
       if (user.totp_enabled || (policy.mfa_enforcement ?? 'off') === 'required') {
-        session.data.pendingSessionEpoch = (await deps.users.find(user.id))?.sessionEpoch ?? 0;
+        session.data.pendingSessionEpoch = user.session_epoch;
       }
       if (user.totp_enabled) {
         session.data.pendingUserId = user.id;
@@ -388,7 +421,7 @@ export function registerAuthRoutes(api: Api): void {
         session.data.pendingMFAEnrollment = true;
         return c.json({ requiresMFAEnrollment: true as const });
       }
-      return c.json(await completeSignIn(c, user, 'login_success'));
+      return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
     } catch (err) {
       if (err instanceof BcryptBusyError) throw err; // the error handler answers 429 + Retry-After
       deps.log.error({ err }, 'login failed');
@@ -422,7 +455,7 @@ export function registerAuthRoutes(api: Api): void {
     if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('Invalid code');
     if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS)) return fail('Invalid code');
 
-    const answer = await completeSignIn(c, user, 'totp_success');
+    const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     if (body.rememberDevice === true) await rememberDevice(c, user.id);
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
@@ -489,7 +522,7 @@ export function registerAuthRoutes(api: Api): void {
     }
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
-    const answer = await completeSignIn(c, user, 'totp_success');
+    const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     if (body.rememberDevice === true) await rememberDevice(c, user.id);
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
@@ -530,7 +563,7 @@ export function registerAuthRoutes(api: Api): void {
       .execute();
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
-    const answer = await completeSignIn(c, user, 'totp_success');
+    const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
     return c.json(answer);

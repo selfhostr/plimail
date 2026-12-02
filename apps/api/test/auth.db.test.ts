@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { createLogger, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { generate } from 'otplib';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAccountsDeps } from '../src/accounts/deps.ts';
 import { PgAccountStore } from '../src/accounts/pgStore.ts';
@@ -140,7 +141,14 @@ describe('PgSessionStore', () => {
       { id: 'ghost', user_id: null },
       { id: 'pending', user_id: null },
     ]);
+    // An update never lowers the epoch, and never brings a deleted row back.
+    await store.update('a', { userId: id, username: 'u', sessionEpoch: 2 }, later);
+    await store.update('a', { userId: id, username: 'u', sessionEpoch: 1, x: 1 }, later);
+    expect((await store.get('a'))?.data).toEqual({ userId: id, username: 'u', sessionEpoch: 2, x: 1 });
+    await store.update('a', { userId: id, username: 'u' }, later);
+    expect((await store.get('a'))?.data).toEqual({ userId: id, username: 'u', sessionEpoch: 2 });
     expect(await store.destroyUser(id, 'a')).toEqual(['b']);
+    expect(await store.update('b', { userId: id }, later)).toBe(false);
     expect(await store.get('b')).toBeNull();
     await store.create('old', {}, new Date(Date.now() - 1000));
     expect(await store.get('old')).toBeNull();
@@ -512,6 +520,48 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     ).toBe(200);
     expect((await thief.post('/api/auth/2fa/challenge', { code: OLD.token })).status).toBe(200);
     expect((await thief.get('/api/auth/me')).status).toBe(401);
+  });
+
+  it('a login whose password check straddles a revocation keeps the epoch it read with the hash', async () => {
+    const { app } = build();
+    await register(app, 'alice');
+    await db.updateTable('users').set({ totp_secret: OLD.totpStored, totp_enabled: true }).execute();
+    now = OLD.epochMs;
+    const device = new Browser(app);
+    await device.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    await device.post('/api/auth/2fa/challenge', { code: OLD.token, rememberDevice: true });
+    // A new sign-in from the same device (logout would forget the device).
+    device.cookies.delete('connect.sid');
+    // The trusted device makes the login touch a row after its users SELECT: holding that row lets the
+    // revocation commit between the SELECT (hash and epoch) and the completed sign-in.
+    const url = new URL(process.env.PLIMAIL_TEST_DATABASE_URL as string);
+    url.pathname = `/${(await testDb.pool.query('SELECT current_database() AS d')).rows[0].d}`;
+    const locker = new pg.Client({ connectionString: url.toString() });
+    await locker.connect();
+    try {
+      await locker.query('BEGIN');
+      await locker.query('SELECT id FROM trusted_devices FOR UPDATE');
+      const login = device.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+      await vi.waitFor(
+        async () => {
+          const { rows } = await testDb.pool.query(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+          );
+          expect(rows[0].n).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 20 },
+      );
+      // A password change (or reset) elsewhere commits now.
+      await testDb.pool.query(
+        `INSERT INTO user_session_epochs (user_id, epoch) SELECT id, 1 FROM users
+         ON CONFLICT (user_id) DO UPDATE SET epoch = user_session_epochs.epoch + 1`,
+      );
+      await locker.query('COMMIT');
+      expect((await login).status).toBe(200);
+    } finally {
+      await locker.end();
+    }
+    expect((await device.get('/api/auth/me')).status).toBe(401);
   });
 
   it('a password change forgets the trusted devices', async () => {

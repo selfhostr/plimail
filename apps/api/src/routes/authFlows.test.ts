@@ -131,6 +131,26 @@ describe('passkey sign-in', () => {
     ).toBe(6);
   });
 
+  it('uses its own epoch, not the one of a password sign-in abandoned at the second factor', async () => {
+    const { id } = await register('alice');
+    await addPasskey(id, 'cred-1', 5);
+    await t.pool.query("UPDATE users SET totp_enabled = true, totp_secret = 'x' WHERE id = $1", [id]);
+    const anon = new Browser();
+    expect(
+      (await anon.post('/api/auth/login', { username: 'alice', password: PASSWORD })).body,
+    ).toMatchObject({
+      requiresTOTP: true,
+    });
+    // Revoked meanwhile (a password change elsewhere); the passkey sign-in comes after it.
+    await t.pool.query('INSERT INTO user_session_epochs (user_id, epoch) VALUES ($1, 1)', [id]);
+    verified(6);
+    await anon.post('/api/passkeys/login/options');
+    expect(
+      (await anon.post('/api/passkeys/login/verify', { response: { id: 'cred-1', response: {} } })).status,
+    ).toBe(200);
+    expect((await anon.get('/api/auth/me')).status).toBe(200);
+  });
+
   it('refuses a replayed assertion whose counter did not go up, and signs nobody in', async () => {
     const { id } = await register('alice');
     await addPasskey(id, 'cred-1', 5);

@@ -223,6 +223,36 @@ describe('accounts', () => {
     });
   });
 
+  it('runs the signature through the signature sanitizer: only uploaded relative images, // made https', async () => {
+    const { call, add } = await setup();
+    const a = await add({
+      signature: '<p>x</p><img src="/x.png"><img src="//cdn.example/a.png">',
+    });
+    for (const sig of [a.signature, (await call('GET', '/api/accounts')).json[0].signature]) {
+      expect(sig).not.toContain('/x.png');
+      expect(sig).toContain('src="https://cdn.example/a.png"');
+    }
+  });
+
+  it('keeps the labelled automatic Cc/Bcc type errors', async () => {
+    const { call, add } = await setup();
+    const a = await add();
+    const put = async (body: unknown) => (await call('PUT', `/api/accounts/${a.id}`, body)).json;
+    expect(await put({ auto_cc_addresses: 'a@b.co' })).toEqual({
+      error: 'Automatic Cc must be a list of email addresses',
+    });
+    expect(await put({ auto_bcc_addresses: ['a@b.co', 3] })).toEqual({
+      error: 'Automatic Bcc: entry 2 is not a string',
+    });
+  });
+
+  it('does not adopt a signature whose library name would pass 200 characters', async () => {
+    const { add } = await setup();
+    const a = await add({ name: 'x'.repeat(200), signature: '<p>s</p>' });
+    expect(a.signature_id).toBeNull();
+    expect(a.signature).toBe('<p>s</p>');
+  });
+
   it('keeps the account when the library refuses the signature', async () => {
     const { deps, add } = await setup();
     deps.mailAccounts.store.adoptSignature = async () => {
@@ -373,7 +403,7 @@ describe('accounts', () => {
       expect(deps.engine.calls).toEqual([]);
       await call('PUT', `/api/accounts/${a.id}`, { auth_pass: 'fixed' });
       await tick();
-      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'start']);
+      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'reconnect']);
       deps.engine.calls.length = 0;
       await call('PUT', `/api/accounts/${a.id}`, { enabled: false });
       await tick();

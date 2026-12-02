@@ -32,7 +32,8 @@ export type FakeMessage = {
   body: StoredBody;
   /** Decoded bytes of each MIME part, by part id. */
   parts: Map<string, FetchedPart>;
-  headers: string;
+  /** The header block as the server would send it (a string is stored as UTF-8). */
+  headers: Uint8Array;
   inReplyTo: string | null;
   references: string[];
 };
@@ -66,6 +67,9 @@ const FIRST_SYNC_ANNOUNCED = 20;
 /** `<id>` once, whether the caller gave the angle brackets or not. */
 const bracketed = (messageId: string) => (messageId.startsWith('<') ? messageId : `<${messageId}>`);
 
+const headerBytes = (h: string | Uint8Array): Uint8Array =>
+  typeof h === 'string' ? Buffer.from(h, 'utf8') : h;
+
 export class FakeMailEngine implements MailEngine {
   /** Every call, in order, for assertions. */
   readonly calls: FakeCall[] = [];
@@ -95,7 +99,7 @@ export class FakeMailEngine implements MailEngine {
       body?: Partial<StoredBody>;
       raw?: Uint8Array;
       parts?: Record<string, { content: Uint8Array; contentType: string; filename?: string | null }>;
-      headers?: string;
+      headers?: string | Uint8Array;
       inReplyTo?: string | null;
       references?: string[];
     },
@@ -114,7 +118,7 @@ export class FakeMailEngine implements MailEngine {
           { partId, contentType: p.contentType, filename: p.filename ?? null, data: p.content },
         ]),
       ),
-      headers: msg.headers ?? (msg.messageId ? `Message-ID: ${bracketed(msg.messageId)}` : ''),
+      headers: headerBytes(msg.headers ?? (msg.messageId ? `Message-ID: ${bracketed(msg.messageId)}` : '')),
       inReplyTo: msg.inReplyTo ?? null,
       references: msg.references ?? [],
     });
@@ -426,12 +430,12 @@ export class FakeMailEngine implements MailEngine {
   }
 
   /** `withFlags`: the server's flags too, sorted, as packages/imap. */
-  async fetchHeaders(ref: MessageRef): Promise<string>;
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
   async fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
   async fetchHeaders(
     ref: MessageRef,
     opts: { withFlags?: boolean } = {},
-  ): Promise<string | HeadersWithFlags> {
+  ): Promise<Uint8Array | HeadersWithFlags> {
     this.record('fetchHeaders', opts.withFlags ? [ref, opts] : [ref]);
     const msg = this.message(ref);
     return opts.withFlags ? { headers: msg.headers, flags: [...msg.flags].sort() } : msg.headers;

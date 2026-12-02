@@ -1,5 +1,5 @@
 // The IMAP calls of the send side (`@plimail/smtp` ports), on the MailEngine. Plain forwarding, except
-// the header block, handed over as bytes ended by a blank line.
+// the header block, handed over as the server's bytes ended by a blank line.
 import type { MailEngine, MessageRef, RemoveOutcome } from '@plimail/contract';
 import type { DraftMailbox, GuardedRemoval, MailboxRef } from '@plimail/smtp';
 
@@ -47,7 +47,7 @@ export function engineMailbox(engine: MailEngine): SendMailbox {
 
     async fetchHeadersAndFlags(ref) {
       const { headers, flags } = await engine.fetchHeaders(ref, { withFlags: true });
-      return { block: Buffer.from(`${headers}\r\n\r\n`, 'latin1'), flags };
+      return { block: Buffer.concat([headers, Buffer.from('\r\n\r\n')]), flags };
     },
 
     async fetchPart(ref, partId) {

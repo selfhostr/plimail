@@ -217,3 +217,25 @@ describe('frontend preference keys (#49)', () => {
     );
   });
 });
+
+describe('calendar preferences', () => {
+  it('stores an IANA time zone and a week start', () => {
+    expect(normalizePreferencesPatch({ calendarTimezone: 'Europe/Zurich', weekStart: 'sunday' })).toEqual({
+      set: { calendarTimezone: 'Europe/Zurich', weekStart: 'sunday' },
+    });
+    expect(normalizePreferencesPatch({ calendarTimezone: 'UTC', weekStart: null })).toEqual({
+      set: { calendarTimezone: 'UTC' },
+    });
+  });
+
+  it('refuses an unknown zone, an offset or another week start', () => {
+    for (const calendarTimezone of ['Mars/Olympus', '+01:00', '', 'Europe/../etc', 42]) {
+      expect(normalizePreferencesPatch({ calendarTimezone }), String(calendarTimezone)).toEqual({
+        error: 'calendarTimezone must be an IANA time zone name',
+      });
+    }
+    expect(normalizePreferencesPatch({ weekStart: 'friday' })).toEqual({
+      error: 'weekStart must be monday, sunday or saturday',
+    });
+  });
+});

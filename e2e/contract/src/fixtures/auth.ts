@@ -127,6 +127,27 @@ export default defineFixtures({
   },
   'auth.pushUnsubscribe': { body: (ctx) => ({ endpoint: pushEndpoint(ctx) }) },
   // The totp routes share a per-user budget of 5 calls per 15 minutes: a fresh user each run.
+  'auth.sessions': { name: 'ok', legacySkip: 'new route (#49): the old backend has none' },
+  'auth.revokeSession': {
+    name: 'unknown handle',
+    params: { id: '0'.repeat(32) },
+    expectStatus: 404,
+    legacySkip: 'new route (#49): the old backend has none',
+  },
+  'auth.revokeOtherSessions': {
+    name: 'invited user, no other session',
+    client: async (ctx) => (await invitedUser(ctx, 'sessions')).client,
+    legacySkip: 'new route (#49): the old backend has none',
+  },
+  'auth.events': [
+    { name: 'ok', query: { limit: '5' }, legacySkip: 'new route (#49): the old backend has none' },
+    {
+      name: 'bad date',
+      query: { before: 'yesterday' },
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'totp.enable': { name: 'wrong code', client: totpUser, body: { code: '000000' }, expectStatus: 400 },
   'totp.cancel': { client: totpUser },
   // Answers ok even when two-factor is off.

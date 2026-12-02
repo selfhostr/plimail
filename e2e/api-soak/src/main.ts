@@ -143,6 +143,7 @@ function startApi(): ChildProcess {
     CARDDAV_READ_ONLY: '1',
     PUSH_DISABLED: '1',
     OAUTH_REFRESH_DISABLED: '1',
+    SIEVE_READ_ONLY: '1',
     LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
   };
   delete env.IMAP_READ_ONLY;

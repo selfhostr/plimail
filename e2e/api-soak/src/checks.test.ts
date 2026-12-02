@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   diffAccount,
   type FolderState,
+  faultCutoff,
+  faultLoop,
   parseFlags,
   percentile,
   persistentDiff,
@@ -104,5 +106,70 @@ describe('flags and schema', () => {
 
   it('drops psql meta-commands of a pg_dump', () => {
     expect(stripPsqlMeta('\\restrict abc\nCREATE TABLE t ();\n\\unrestrict abc')).toBe('CREATE TABLE t ();');
+  });
+});
+
+describe('faultLoop', () => {
+  const MIN = 60_000;
+  const run = async (minutes: number, everyMin: number, firstMin: number) => {
+    let t = 0;
+    const calls: number[] = [];
+    const env = {
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+      },
+      stopping: () => false,
+      started: 0,
+      deadline: minutes * MIN,
+      firstAfterMs: firstMin * MIN,
+      everyMs: everyMin * MIN,
+    };
+    await faultLoop(env, async () => {
+      calls.push(t / MIN);
+      t += 2 * MIN;
+    });
+    return { calls, end: t };
+  };
+
+  it('terminates when the next fault falls after the end of the run', async () => {
+    // Faults at 12, 74, ..., 446; the next would be 508, after the 480 min run.
+    const { calls, end } = await run(480, 60, 12);
+    expect(calls.at(-1)).toBe(446);
+    expect(end).toBeLessThanOrEqual(480 * MIN);
+  });
+
+  it('starts no fault after the cutoff', async () => {
+    const { calls } = await run(480, 60, 12);
+    expect(Math.max(...calls) * MIN).toBeLessThan(faultCutoff(0, 480 * MIN));
+  });
+
+  it('terminates when no fault fits at all', async () => {
+    const { calls, end } = await run(10, 60, 12);
+    expect(calls).toEqual([]);
+    expect(end).toBeLessThanOrEqual(10 * MIN);
+  });
+
+  it('stops on request', async () => {
+    let t = 0;
+    let stop = false;
+    await faultLoop(
+      {
+        now: () => t,
+        sleep: async (ms) => {
+          t += ms;
+          if (t > 5 * MIN) stop = true;
+        },
+        stopping: () => stop,
+        started: 0,
+        deadline: 480 * MIN,
+        firstAfterMs: 60 * MIN,
+        everyMs: 60 * MIN,
+      },
+      async () => {
+        throw new Error('should not run');
+      },
+    );
+    expect(t).toBeLessThan(7 * MIN);
   });
 });

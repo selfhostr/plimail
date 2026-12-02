@@ -48,6 +48,13 @@ export type Probe = {
   placeholder: boolean;
 };
 
+export type Options = {
+  /** A navigation that lands on a page with this text reached a placeholder, not a screen. */
+  placeholderText?: RegExp;
+  /** On a live server reads also come from polling: then only writes and page loads count as requests. */
+  writesOnly?: boolean;
+};
+
 type Candidate = {
   key: string;
   label: string;
@@ -272,7 +279,7 @@ export async function probeScreen(
   page: Page,
   screen: Screen,
   base: string,
-  options: { placeholderText?: RegExp; skip?: (c: Candidate) => boolean } = {},
+  options: Options & { skip?: (c: Candidate) => boolean } = {},
 ): Promise<Probe[]> {
   await open(page, screen, base);
   const list = await candidates(page, screen);
@@ -327,9 +334,11 @@ export async function probeScreen(
               (x) => [...(x as HTMLSelectElement).options].find((o) => !o.selected && !o.disabled)?.value,
             );
             if (other !== undefined) await el.selectOption(other);
+            // A list of one: its only choice is already made.
+            else probe.current = true;
           }
         : () => el.click({ timeout: 3000 });
-    await measure(page, screen, probe, act, options.placeholderText);
+    await measure(page, screen, probe, act, options);
   }
   return probes;
 }
@@ -340,6 +349,7 @@ export async function probeKeys(
   screen: Screen,
   base: string,
   keys: readonly { key: string; label: string; before?: readonly string[] }[],
+  options: Options = {},
 ): Promise<Probe[]> {
   const probes: Probe[] = [];
   for (const k of keys) {
@@ -348,7 +358,7 @@ export async function probeKeys(
     await open(page, screen, base);
     for (const b of k.before ?? []) await page.keyboard.press(b);
     if (k.before) await settle(page);
-    await measure(page, { ...screen, scope: undefined }, probe, () => page.keyboard.press(k.key));
+    await measure(page, { ...screen, scope: undefined }, probe, () => page.keyboard.press(k.key), options);
   }
   return probes;
 }
@@ -378,7 +388,7 @@ async function measure(
   screen: Screen,
   probe: Probe,
   action: () => Promise<unknown>,
-  placeholderText?: RegExp,
+  opts: Options = {},
 ) {
   const inOverlay = await page.evaluate((scope) => {
     const el = scope ? document.querySelector(scope) : null;
@@ -395,6 +405,7 @@ async function measure(
   const focusBefore = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200) ?? '');
   const onRequest = (r: import('@playwright/test').Request) => {
     const u = new URL(r.url());
+    if (opts.writesOnly && r.method() === 'GET' && !r.isNavigationRequest()) return;
     if (u.pathname.startsWith('/api/') || r.isNavigationRequest())
       probe.requests.push(`${r.method()} ${u.pathname}`);
   };
@@ -448,9 +459,8 @@ async function measure(
   if (popup) probe.effects.push('popup');
   if (download) probe.effects.push('download');
   const after = await page.evaluate(snapshot, false).catch(() => before);
-  const overlayGone = await page
-    .evaluate(() => !document.querySelector('[data-db-overlay]'))
-    .catch(() => false);
+  const overlayGone =
+    inOverlay && (await page.evaluate(() => !document.querySelector('[data-db-overlay]')).catch(() => false));
   const afterBare = await page.evaluate(snapshot, true).catch(() => beforeBare);
   if (overlayGone ? afterBare !== beforeBare : after !== before) probe.effects.push('dom');
   // Closing is what a dialog's own button is for; for a menu item it only comes with the choice.
@@ -476,9 +486,9 @@ async function measure(
     .catch(() => 0);
   if (clip) probe.effects.push('clipboard');
   if ((await page.evaluate(scrolls).catch(() => scrollBefore)) !== scrollBefore) probe.effects.push('scroll');
-  if (placeholderText && probe.effects.includes('navigation')) {
+  if (opts.placeholderText && probe.effects.includes('navigation')) {
     probe.placeholder = await page
-      .getByText(placeholderText)
+      .getByText(opts.placeholderText)
       .first()
       .isVisible()
       .catch(() => false);

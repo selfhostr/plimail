@@ -179,6 +179,18 @@ const justified: readonly Exemption[] = [
     want: 'success',
     reason: 'writes a raw script to ManageSieve, which the lab Dovecot only serves with the real engine',
   },
+  {
+    route: 'tasks.renameList',
+    want: 409,
+    reason:
+      'read_only_list needs a list the lab Radicale refuses to change; the unit tests of apps/api cover it',
+  },
+  {
+    route: 'tasks.deleteList',
+    want: 409,
+    reason:
+      'read_only_list, or calendar_list (a list that also holds events): not set up in the lab; the unit tests of apps/api cover both',
+  },
 ];
 
 export const exemptions: readonly Exemption[] = [...justified, ...baseline];

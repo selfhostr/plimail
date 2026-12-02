@@ -4,6 +4,7 @@ import {
   type InboxRule,
   isUnsafePattern,
   planMessage,
+  REGEX_INPUT_MAX,
   type RuleAction,
   type RuleMessage,
   ruleFromRow,
@@ -75,6 +76,15 @@ describe('operators', () => {
     const body = 'a'.repeat(1_000_000);
     for (const pattern of ['.*x', 'a+x', '.{0,30}.{0,30}x']) {
       expect(isUnsafePattern(pattern)).toBe(false);
+      // the deterministic bound: the guard lets one unbounded quantifier through, and the regex reads
+      // REGEX_INPUT_MAX characters of the field, never more (an "x" just past them is not seen)
+      const at = (i: number) => `${'a'.repeat(i)}x${'a'.repeat(10)}`;
+      expect(
+        conditionMatches(cond('body', 'regex', pattern), msg({ bodyText: at(REGEX_INPUT_MAX - 1) })),
+      ).toBe(true);
+      expect(conditionMatches(cond('body', 'regex', pattern), msg({ bodyText: at(REGEX_INPUT_MAX) }))).toBe(
+        false,
+      );
       // the fastest of three runs: a loaded CI runner slows one run, polynomial backtracking slows all three
       let fastest = Number.POSITIVE_INFINITY;
       for (let run = 0; run < 3; run++) {

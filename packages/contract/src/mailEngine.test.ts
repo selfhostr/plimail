@@ -1,5 +1,14 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { ENGINE_EVENT_TYPES, type EngineEvent, type EngineEventOf } from './mailEngine.ts';
+import {
+  type AccountHealth,
+  type AccountState,
+  ENGINE_EVENT_TYPES,
+  type EngineEvent,
+  type EngineEventOf,
+  type HeadersWithFlags,
+  type MailEngine,
+  type MessageRef,
+} from './mailEngine.ts';
 import { WsServerEvent } from './ws.ts';
 
 describe('engine events', () => {
@@ -18,5 +27,22 @@ describe('engine events', () => {
   it('every engine event passes the wire schema', () => {
     const e: EngineEvent = { type: 'account_error', accountId: 'a', error: 'x', code: 'auth_failed' };
     expect(WsServerEvent.parse(e)).toEqual(e);
+  });
+});
+
+describe('MailEngine surface of the engine batch (#163)', () => {
+  it('fetchHeaders returns the flags only when asked', () => {
+    const engine = {} as MailEngine;
+    const ref = {} as MessageRef;
+    expectTypeOf(() => engine.fetchHeaders(ref)).returns.toEqualTypeOf<Promise<string>>();
+    expectTypeOf(() => engine.fetchHeaders(ref, { withFlags: true })).returns.toEqualTypeOf<
+      Promise<HeadersWithFlags>
+    >();
+  });
+
+  it("health carries the engine's verdict, and a polled account is a mode of its own", () => {
+    expectTypeOf<AccountHealth['problem']>().toEqualTypeOf<string | null>();
+    expectTypeOf<AccountHealth['state']>().toEqualTypeOf<AccountState>();
+    expectTypeOf<'poll'>().toExtend<AccountHealth['mode']>();
   });
 });

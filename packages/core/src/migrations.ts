@@ -55,12 +55,20 @@ export const CORE_MIGRATIONS: Migration[] = [
     // Calls are schema-qualified because index builds and autovacuum run with a restricted search_path.
     name: '0006_search_functions',
     statements: [
-      'CREATE EXTENSION IF NOT EXISTS unaccent',
-      'CREATE EXTENSION IF NOT EXISTS pg_trgm',
-      // Lower case, accents off: "Élève" and "eleve" fold to the same text.
-      `CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
-        LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-        AS $$ SELECT lower(public.unaccent('public.unaccent'::regdictionary, t)) $$`,
+      // In public, not in the first schema of the search_path, which may be another one.
+      'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public',
+      'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public',
+      // Lower case, accents off: "Élève" and "eleve" fold to the same text. An extension already installed
+      // in another schema (`extensions` on some managed Postgres) stays there: IF NOT EXISTS leaves it,
+      // and unaccent is called in the schema it is in.
+      `DO $do$
+      DECLARE s text := (SELECT quote_ident(n.nspname) FROM pg_extension e
+        JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'unaccent');
+      BEGIN
+        EXECUTE format($f$CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
+          LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+          AS $b$ SELECT lower(%1$s.unaccent(%2$L::regdictionary, t)) $b$ $f$, s, s || '.unaccent');
+      END $do$`,
       // What a free-text word is looked for in, folded, one field per line. The body is cut at 50 000
       // characters: every update of a row (a flag change too, `is_read` being indexed) re-extracts its
       // trigrams, which cost about 0.8 ms more per 2 KB body in the lab; uncapped, one huge body would make
@@ -98,8 +106,9 @@ export const SEARCH_INDEXES: ConcurrentIndex[] = [
     // free text, from:, subject: (LIKE '%word%' on the folded text)
     name: 'idx_messages_search_trgm',
     table: 'messages',
+    // gin_trgm_ops unqualified: buildConcurrentIndexes finds it in the schema pg_trgm is installed in
     definition: `USING gin (public.plimail_search_text(subject, from_name, from_email, snippet, body_text)
-      public.gin_trgm_ops)`,
+      gin_trgm_ops)`,
   },
   {
     // the search order, so a common word reads the newest rows first and stops at the page size
@@ -129,6 +138,13 @@ export async function buildConcurrentIndexes(
     if (!rows[0]?.ok) return null;
     const built: string[] = [];
     try {
+      // An extension's opclass (gin_trgm_ops) is named unqualified and found in the schema the extension
+      // is installed in, which is not always public.
+      await sql`SELECT set_config('search_path', concat_ws(', ', 'public', (
+          SELECT string_agg(DISTINCT quote_ident(n.nspname), ', ') FROM pg_extension e
+          JOIN pg_namespace n ON n.oid = e.extnamespace WHERE n.nspname NOT IN ('public', 'pg_catalog'))), false)`.execute(
+        conn,
+      );
       for (const ix of indexes) {
         const { rows: found } = await sql<{ valid: boolean }>`
           SELECT i.indisvalid AS valid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
@@ -141,6 +157,7 @@ export async function buildConcurrentIndexes(
         built.push(ix.name);
       }
     } finally {
+      await sql`RESET search_path`.execute(conn);
       await sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`.execute(conn);
     }
     return built;

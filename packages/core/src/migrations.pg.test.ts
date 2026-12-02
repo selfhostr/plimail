@@ -1,0 +1,90 @@
+import pg from 'pg';
+import { afterAll, describe, expect, it } from 'vitest';
+import { createDb } from './db.ts';
+import { buildConcurrentIndexes, CORE_MIGRATIONS } from './migrations.ts';
+
+// Each case gets a database of its own: what it checks (where extensions live, who owns the database)
+// is set per database, and the shared test database already has pg_trgm in public.
+const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const silent = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+  fatal() {},
+  trace() {},
+  child: () => silent,
+} as never;
+
+const search = CORE_MIGRATIONS.find((m) => m.name.endsWith('_search_functions'));
+// Only what the search indexes read: the full schema dump is not needed to build them.
+const MESSAGES = `CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), subject text, from_name text,
+  from_email text, snippet text, body_text text, date timestamptz, is_deleted boolean NOT NULL DEFAULT false)`;
+
+describe.skipIf(!url)('search migration (postgres)', () => {
+  const admin = new pg.Pool({ connectionString: url, max: 1 });
+  const suffix = `${process.pid}_${Date.now()}`;
+  const databases: string[] = [];
+  const roles: string[] = [];
+  const opened: { destroy(): Promise<void> }[] = [];
+
+  /** A new database and a connection to it, as `user` if given, with `search_path` if given. */
+  async function database(tag: string, o: { user?: { name: string; password: string }; searchPath?: string } = {}) {
+    const name = `plimail_mig_${tag}_${suffix}`;
+    if (!databases.includes(name)) {
+      await admin.query(`CREATE DATABASE ${name}${o.user ? ` OWNER ${o.user.name}` : ''}`);
+      databases.push(name);
+    }
+    const u = new URL(url as string);
+    u.pathname = `/${name}`;
+    if (o.user) {
+      u.username = o.user.name;
+      u.password = o.user.password;
+    }
+    if (o.searchPath) u.searchParams.set('options', `-c search_path=${o.searchPath}`);
+    const conn = createDb({ databaseUrl: u.toString() }, silent);
+    opened.push(conn.db);
+    return conn;
+  }
+
+  async function migrate(pool: pg.Pool) {
+    for (const statement of search?.statements ?? []) await pool.query(statement);
+  }
+
+  afterAll(async () => {
+    for (const db of opened) await db.destroy();
+    for (const name of databases) await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    for (const name of roles) await admin.query(`DROP ROLE IF EXISTS ${name}`);
+    await admin.end();
+  });
+
+  it('creates the extensions in public when another schema comes first in the search_path', async () => {
+    await (await database('path')).pool.query('CREATE SCHEMA first');
+    const { pool } = await database('path', { searchPath: 'first,public' });
+    expect((await pool.query('SELECT current_schema() AS s')).rows[0].s).toBe('first');
+    await migrate(pool);
+    const { rows } = await pool.query(`SELECT e.extname, n.nspname FROM pg_extension e
+      JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname IN ('unaccent', 'pg_trgm') ORDER BY 1`);
+    expect(rows).toEqual([
+      { extname: 'pg_trgm', nspname: 'public' },
+      { extname: 'unaccent', nspname: 'public' },
+    ]);
+  });
+
+  it('works with unaccent and pg_trgm already installed in another schema', async () => {
+    const { db, pool } = await database('ext');
+    await pool.query('CREATE SCHEMA extensions');
+    await pool.query('CREATE EXTENSION unaccent WITH SCHEMA extensions');
+    await pool.query('CREATE EXTENSION pg_trgm WITH SCHEMA extensions');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    expect((await pool.query(`SELECT public.plimail_fold('Élève Œuvre') AS f`)).rows[0].f).toBe('eleve oeuvre');
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm', 'idx_messages_search_order']);
+    const { rows } = await pool.query(`SELECT c.relname, i.indisvalid FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`);
+    expect(rows).toEqual([
+      { relname: 'idx_messages_search_order', indisvalid: true },
+      { relname: 'idx_messages_search_trgm', indisvalid: true },
+    ]);
+  });
+});

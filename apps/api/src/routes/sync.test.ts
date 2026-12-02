@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
-import { RecentErrors, syncStateOf } from './sync.ts';
+import { RECENT_ERRORS_ACCOUNTS_MAX, RecentErrors, syncStateOf } from './sync.ts';
 
 type Row = Record<string, unknown>;
 let t: TestDb;
@@ -149,5 +149,17 @@ describe('RecentErrors', () => {
     expect(list).toHaveLength(10);
     expect(list[0]).toEqual({ at: 'later', code: 'connection', error: 'e11' });
     expect(list[9]?.error).toBe('e2');
+  });
+
+  it('keeps a bounded number of accounts, dropping the one that failed least recently', () => {
+    const r = new RecentErrors();
+    for (let i = 0; i < RECENT_ERRORS_ACCOUNTS_MAX; i++)
+      r.add(`acc${i}`, { at: 't', code: 'connection', error: 'e' });
+    r.add('acc0', { at: 't2', code: 'connection', error: 'again' });
+    r.add('new', { at: 't3', code: 'connection', error: 'e' });
+    expect(r.size).toBe(RECENT_ERRORS_ACCOUNTS_MAX);
+    expect(r.of('acc1')).toEqual([]);
+    expect(r.of('acc0')).toHaveLength(2);
+    expect(r.of('new')).toHaveLength(1);
   });
 });

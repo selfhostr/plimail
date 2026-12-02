@@ -2,6 +2,7 @@
 // in-flight guards, and the background work started after an answer (awaitable in tests).
 import type { EngineEvent, WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
+import { REPAIR_RETRY_MS } from './body.ts';
 import type { MailOps } from './engine.ts';
 import { ImageProxyState } from './imageProxy.ts';
 import type { Outbound } from './outbound.ts';
@@ -23,6 +24,9 @@ export type MailContext = {
   outbound: Outbound;
 };
 
+/** Failed body repairs remembered at most (each holds a message id and a time). */
+export const REPAIR_FAILED_MAX = 10_000;
+
 /** State that lives as long as the app: guards, the search limiter, background tasks. */
 export class MailRuntime {
   /** `user:message` of deletes in flight (INV-03). */
@@ -35,7 +39,7 @@ export class MailRuntime {
   /** Remote image proxy: reference lists, images, failures, per-user limiter. */
   readonly images: ImageProxyState;
   /** Message id to the time a body repair last failed: not tried again for REPAIR_RETRY_MS. */
-  readonly repairFailed = new Map<string, number>();
+  private readonly repairFailed = new Map<string, number>();
   readonly now: () => number;
   private readonly pending = new Set<Promise<unknown>>();
 
@@ -43,6 +47,37 @@ export class MailRuntime {
     this.now = now;
     this.searchLimiter = new SearchLimiter(now);
     this.images = new ImageProxyState(now);
+  }
+
+  /** A body repair of the message failed less than REPAIR_RETRY_MS ago. */
+  repairFailedRecently(messageId: string): boolean {
+    const at = this.repairFailed.get(messageId);
+    if (at === undefined) return false;
+    if (this.now() - at < REPAIR_RETRY_MS) return true;
+    this.repairFailed.delete(messageId);
+    return false;
+  }
+
+  /**
+   * Remembers a failed body repair. Entries past REPAIR_RETRY_MS are dropped as new ones arrive, and at
+   * most REPAIR_FAILED_MAX are kept (oldest first out), so a mailbox of broken messages read over weeks
+   * does not grow the map for the life of the process.
+   */
+  noteRepairFailed(messageId: string): void {
+    const t = this.now();
+    this.repairFailed.delete(messageId);
+    for (const [id, at] of this.repairFailed) {
+      if (t - at < REPAIR_RETRY_MS) break;
+      this.repairFailed.delete(id);
+    }
+    this.repairFailed.set(messageId, t);
+    if (this.repairFailed.size > REPAIR_FAILED_MAX)
+      this.repairFailed.delete(this.repairFailed.keys().next().value as string);
+  }
+
+  /** Failed repairs remembered now (tests). */
+  get repairFailedCount(): number {
+    return this.repairFailed.size;
   }
 
   /** Runs `task` after the answer; a failure is logged, never thrown. */

@@ -641,7 +641,8 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'Incorrect PIN' }, 401);
     }
     deps.auth.limiter.reset(failKey);
-    c.get('session').data.locked = false;
+    // The dedicated path: a plain `locked = false` is not saved over a stored lock.
+    c.get('session').unlock();
     return c.json({ ok: true as const });
   });
 

@@ -301,6 +301,32 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(data.total).toBe(10);
     });
 
+    it('INV-15: the unified INBOX lists a thread held by two accounts once, counting both copies', async () => {
+      const t = 'shared-thread';
+      const other = await account('Second');
+      await folder('INBOX', {}, other);
+      await msg('INBOX', { thread_id: t, message_id: 'both@x', date: new Date('2026-11-01T08:00:00Z') });
+      const newer = await msg(
+        'INBOX',
+        { thread_id: t, message_id: 'both@x', date: new Date('2026-11-01T08:00:00Z'), is_read: true },
+        other,
+      );
+      await q(`UPDATE messages SET date = '2026-11-01T08:00:01Z' WHERE id = $1`, [newer.id]);
+      const unified = (await get('/api/mail/messages?threaded=true')).data;
+      expect(unified.total).toBe(1);
+      expect(unified.messages).toHaveLength(1);
+      expect(unified.messages[0]).toMatchObject({
+        id: newer.id,
+        thread_id: t,
+        account_id: other,
+        message_count: 2,
+        unread_count: 1,
+      });
+      const own = (await get(`/api/mail/messages?accountId=${acc}&threaded=true`)).data.messages;
+      expect(own).toHaveLength(1);
+      expect(own[0]).toMatchObject({ thread_id: t, account_id: acc, unread_count: 1 });
+    });
+
     it('lists snoozed mail soonest first with its wake time', async () => {
       await folder('Snoozed');
       const later = await msg('Snoozed');
@@ -1029,6 +1055,89 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         await q('SELECT 1 FROM messages WHERE account_id = $1 AND folder = $2', [acc, 'Archive']),
       ).toEqual([]);
       expect(deps.engine.calls.some((c) => c.method === 'syncFolder' && c.args[1] === 'Archive')).toBe(true);
+    });
+
+    describe('the thread of a moved message', () => {
+      const old = new Date('2026-05-01T08:00:00Z');
+      /** The server names no new UID; the destination sync files each new message again, threaded anew. */
+      function noNewUid(threadOf: (messageId: string | null) => string | null) {
+        const move = deps.engine.move.bind(deps.engine);
+        deps.engine.move = async (refs, target) => {
+          const r = await move(refs, target);
+          return { ...r, moved: r.moved.map((m) => ({ ...m, newUid: null })) };
+        };
+        const sync = deps.engine.syncFolder.bind(deps.engine);
+        deps.engine.syncFolder = async (accountId, path) => {
+          await sync(accountId, path);
+          for (const m of deps.engine.messages(accountId, path)) {
+            const there = await q(
+              'SELECT 1 FROM messages WHERE account_id = $1 AND folder = $2 AND uid = $3',
+              [accountId, path, m.uid],
+            );
+            if (there.length > 0) continue;
+            await q(
+              `INSERT INTO messages (account_id, folder, uid, message_id, thread_id, subject, date)
+               VALUES ($1, $2, $3, $4, $5, 'Plan', $6)`,
+              [accountId, path, m.uid, m.messageId, threadOf(m.messageId), old],
+            );
+          }
+        };
+      }
+      const threadOfCopy = async (messageId: string, path = 'Archive') =>
+        (
+          await q(
+            'SELECT thread_id FROM messages WHERE account_id = $1 AND folder = $2 AND message_id = $3',
+            [acc, path, messageId],
+          )
+        )[0]?.thread_id;
+
+      it('a move without a new UID gives the copy the sync files its thread back', async () => {
+        const t = '<root@x>#subject';
+        await msg('INBOX', { thread_id: t, message_id: 'root@x', date: new Date('2026-04-01T08:00:00Z') });
+        const reply = await msg('INBOX', { thread_id: t, message_id: 'reply@x', date: old });
+        noNewUid((id) => id);
+        const { data } = await call('POST', '/api/mail/messages/bulk-archive', { ids: [reply.id] });
+        expect(data).toMatchObject({ archived: [reply.id] });
+        expect(await threadOfCopy('reply@x')).toBe(t);
+        expect((await get(`/api/mail/thread?id=${encodeURIComponent(t)}`)).data.messages).toHaveLength(2);
+      });
+
+      it('leaves the sync its thread when the old one has no other message, or the copy is another message', async () => {
+        const alone = await msg('INBOX', { thread_id: 'gone-thread', message_id: 'alone@x', date: old });
+        const t = 'kept-thread';
+        await msg('INBOX', { thread_id: t, message_id: 'root2@x', date: old });
+        const moved = await msg('INBOX', { thread_id: t, message_id: 'reused@x', date: old });
+        // Another message that reuses the Message-ID, already in the destination with another date.
+        await msg('Archive', { thread_id: 'its-own', message_id: 'reused@x', date: new Date('2025-01-01Z') });
+        noNewUid((id) => `fresh:${id}`);
+        await call('POST', '/api/mail/messages/bulk-archive', { ids: [alone.id, moved.id] });
+        expect(await threadOfCopy('alone@x')).toBe('fresh:alone@x');
+        const copies = await q(
+          'SELECT thread_id, date FROM messages WHERE account_id = $1 AND folder = $2 AND message_id = $3 ORDER BY date',
+          [acc, 'Archive', 'reused@x'],
+        );
+        expect(copies.map((c) => c.thread_id)).toEqual(['its-own', t]);
+      });
+
+      it('a move onto a UID a sync already filed keeps the moved row thread', async () => {
+        const t = 'moved-thread';
+        await msg('INBOX', { thread_id: t, message_id: 'first@x', date: old });
+        const a = await msg('INBOX', { thread_id: t, message_id: 'second@x', date: old });
+        const move = deps.engine.move.bind(deps.engine);
+        deps.engine.move = async (refs, target) => {
+          const r = await move(refs, target);
+          for (const m of r.moved) {
+            await q(
+              `INSERT INTO messages (account_id, folder, uid, message_id, thread_id, date)
+               VALUES ($1, $2, $3, $4, 'synced-thread', $5)`,
+              [acc, target, m.newUid, m.from.messageId, old],
+            );
+          }
+          return r;
+        };
+        await call('POST', '/api/mail/messages/bulk-move', { ids: [a.id], folder: 'Projects' });
+        expect(await threadOfCopy('second@x', 'Projects')).toBe(t);
+      });
     });
 
     it('archives per account and names the accounts without an archive folder', async () => {

@@ -45,15 +45,30 @@ database, secret or port group is invalid. The container image sets `NODE_ENV=pr
 ### Checking a configuration without starting
 
 ```bash
-node dist/server.mjs --check-config        # in the image: docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config
-PLIMAIL_CHECK_CONFIG=1 node dist/server.mjs # same, for a runner that can only set the environment
+node dist/server.mjs --check-config               # in the image: docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config
+PLIMAIL_CHECK_CONFIG=1 node dist/server.mjs        # same, for a runner that can only set the environment
+node dist/server.mjs --check-config=cutover       # stricter, before the switch to production
+PLIMAIL_CHECK_CONFIG=cutover node dist/server.mjs # same
 ```
 
 It runs every configuration check of a normal start and stops before the database: it opens no database
 connection, makes no network request and does not start the mail engine, so it needs no Postgres and works
-with `network_mode: none`. It prints one line `config ok` on stdout and exits 0, or prints
+with `network_mode: none`. It prints `config ok` as the last line on stdout and exits 0, or prints
 `Invalid configuration:` followed by one `  - <problem>` line per problem on stderr and exits 1. Values are
-never printed, only variable names and rules. `PLIMAIL_CHECK_CONFIG` is on for `1` or `true`.
+never printed, only variable names and rules. `PLIMAIL_CHECK_CONFIG` is on for `1` or `true`, and selects the
+cutover mode for `cutover`. An unknown `--check-config=<mode>` exits 1 and never starts the server.
+
+Two things are valid for a start but wrong for production, and the check reports them:
+
+- a shadow guard left on (`IMAP_READ_ONLY`, `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `PUSH_DISABLED`,
+  `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY`, `CARDDAV_READ_ONLY`, with the rule of the guards: any value but
+  empty, `0` or `false`), reported with its boot line (`shadowGuardLines`) or by name when it has none;
+- `HEALTH_TOKEN` unset or blank.
+
+Plain `--check-config` prints each as a `warning: <problem>` line on stderr and still exits 0 with `config ok`.
+`--check-config=cutover` fails on them: `Not ready for the cutover:` followed by one `  - <problem>` line each
+on stderr, exit 1, after the `Invalid configuration:` block when there is one (one run lists everything).
+`deploy/cutover` and the G4 check-list of [GATES.md](GATES.md#g4-cutover-runbook) use the cutover mode.
 
 What it checks is exactly what a start refuses, from one function (`readBootConfig`,
 `apps/api/src/bootConfig.ts`) that `main.ts` calls first: the database, secret, port and log variables

@@ -41,13 +41,19 @@ import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
 import { WsHub } from './ws/hub.ts';
 
-// `--check-config` (or PLIMAIL_CHECK_CONFIG=1): the same checks as a boot, then exit before the database.
-if (configCheckRequested(process.argv, process.env)) {
+// `--check-config[=cutover]` (or PLIMAIL_CHECK_CONFIG=1/cutover): the same checks as a boot, then exit before
+// the database.
+const checkMode = configCheckRequested(process.argv, process.env);
+if (checkMode) {
   process.exit(
-    runConfigCheck(process.env, {
-      stdout: (line) => process.stdout.write(`${line}\n`),
-      stderr: (line) => process.stderr.write(`${line}\n`),
-    }),
+    runConfigCheck(
+      process.env,
+      {
+        stdout: (line) => process.stdout.write(`${line}\n`),
+        stderr: (line) => process.stderr.write(`${line}\n`),
+      },
+      checkMode,
+    ),
   );
 }
 let boot: BootConfig;

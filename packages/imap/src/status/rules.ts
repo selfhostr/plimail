@@ -13,6 +13,13 @@ import {
 export const STATUS_TIMEOUT_MS = 10_000;
 export const MAX_SYNCS_QUEUED_PER_CYCLE = 2;
 export const FORCED_REFRESH_DELAY_MS = 5_000;
+/**
+ * A prompt refresh (new mail, a read or star change) waits this long, so a burst of changes shares one
+ * STATUS round, and runs at most once per `PROMPT_MIN_GAP_MS` per account. It asks only INBOX and the
+ * touched folders, so the unread counter follows within a second or two instead of 5 to 15.
+ */
+export const PROMPT_REFRESH_DELAY_MS = 150;
+export const PROMPT_MIN_GAP_MS = 1_000;
 const MAX_ACCOUNT_BACKOFF_MS = 600_000;
 const MAX_FOLDER_BACKOFF_MS = 15 * 60_000;
 
@@ -158,9 +165,12 @@ export function pickCycleFolders(
   folders: FolderState[],
   changed: ReadonlySet<string>,
   batch = STATUS_FOLDER_BATCH,
+  /** A prompt cycle: INBOX and the touched folders, no rotation. */
+  narrow = false,
 ): FolderState[] {
   const inbox = folders.filter((f) => isInbox(f.path));
   const touched = folders.filter((f) => !isInbox(f.path) && changed.has(f.path)).slice(0, batch);
+  if (narrow) return [...inbox, ...touched];
   const taken = new Set(touched.map((f) => f.path));
   const rest = folders
     .filter((f) => !isInbox(f.path) && !taken.has(f.path))

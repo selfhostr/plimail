@@ -9,6 +9,8 @@ import {
   folderRowNeedsSync,
   MAX_SYNCS_QUEUED_PER_CYCLE,
   orderSyncCandidates,
+  PROMPT_MIN_GAP_MS,
+  PROMPT_REFRESH_DELAY_MS,
   pickCycleFolders,
   STATUS_TIMEOUT_MS,
   type StatusSample,
@@ -54,8 +56,15 @@ type AccountState = {
   nextCheck: number;
   failures: number;
   running: boolean;
+  /** Start of the last rotation cycle (a prompt cycle leaves it alone). */
   lastStart: number;
+  /** Start of the last cycle of any kind. */
+  lastAnyStart: number;
   forceAgain: boolean;
+  /** The refresh `forceAgain` asks for is a prompt one. */
+  promptAgain: boolean;
+  /** The armed timer is a prompt refresh. */
+  prompt: boolean;
   /** The next cycle asks every selectable folder, not one batch. */
   full: boolean;
   /** Tick-driven only: a refresh was asked since the last cycle, the next tick runs it even if not due. */
@@ -121,20 +130,39 @@ export class StatusScheduler {
    * Rule 70: after a mutation, refresh within 5 s, with the touched folders queued first. Throttled, not
    * debounced: a request while the timer is armed only adds its folders, so steady activity cannot push
    * the refresh back forever. It never overrides the backoff of a failing account.
+   *
+   * `prompt` (new mail, a read or star change: what the unread counter shows) refreshes after
+   * `PROMPT_REFRESH_DELAY_MS` instead, at most once per `PROMPT_MIN_GAP_MS`, and asks only INBOX and the
+   * touched folders. A tick-driven account runs it on its next tick, which for new mail is the tick that
+   * found it, right after its INBOX sync.
    */
-  scheduleCountRefresh(accountId: string, folders: string[] = []): void {
+  scheduleCountRefresh(accountId: string, folders: string[] = [], opts: { prompt?: boolean } = {}): void {
     if (!this.isActive(accountId)) return;
     const s = this.state(accountId);
     for (const f of folders) s.changed.add(f);
+    const prompt = opts.prompt === true;
     if (s.running) {
       s.forceAgain = true;
+      if (prompt) s.promptAgain = true;
       return;
     }
-    if (s.timer) return;
-    s.timer = setTimeout(() => {
-      s.timer = null;
-      this.fireForced(accountId);
-    }, FORCED_REFRESH_DELAY_MS);
+    if (prompt && this.deps.tickDriven?.(accountId)) {
+      s.forced = true;
+      return;
+    }
+    if (s.timer) {
+      // an armed forced refresh is brought forward by a prompt one, never pushed back
+      if (!prompt || s.prompt) return;
+      clearTimeout(s.timer);
+    }
+    s.prompt = prompt;
+    s.timer = setTimeout(
+      () => {
+        s.timer = null;
+        this.fireForced(accountId);
+      },
+      prompt ? PROMPT_REFRESH_DELAY_MS : FORCED_REFRESH_DELAY_MS,
+    );
   }
 
   /**
@@ -153,6 +181,7 @@ export class StatusScheduler {
       clearTimeout(s.timer);
       s.timer = null;
     }
+    s.prompt = false;
     void this.runTracked(accountId);
   }
 
@@ -173,6 +202,7 @@ export class StatusScheduler {
     if (s.running || !due) return;
     if (s.timer) clearTimeout(s.timer);
     s.timer = null;
+    s.prompt = false;
     s.forced = false;
     await this.runTracked(accountId, client);
   }
@@ -180,19 +210,26 @@ export class StatusScheduler {
   private fireForced(accountId: string): void {
     if (!this.isActive(accountId)) return;
     const s = this.state(accountId);
+    const prompt = s.prompt;
     // the touched folders stay noted: the account's next tick checks them first, due or not
     if (this.deps.tickDriven?.(accountId)) {
+      s.prompt = false;
       s.forced = true;
       return;
     }
     if (s.running) {
+      s.prompt = false;
       s.forceAgain = true;
+      if (prompt) s.promptAgain = true;
       return;
     }
     const now = this.now();
-    if (s.failures > 0 && now < s.nextCheck) return; // a failing account keeps its backoff
-    // Held, not dropped, when the previous cycle started less than 5 s ago.
-    const earliest = s.lastStart + FORCED_REFRESH_DELAY_MS;
+    if (s.failures > 0 && now < s.nextCheck) {
+      s.prompt = false;
+      return; // a failing account keeps its backoff
+    }
+    // Held, not dropped, when the previous cycle started less than 5 s ago (1 s for a prompt one).
+    const earliest = prompt ? s.lastAnyStart + PROMPT_MIN_GAP_MS : s.lastStart + FORCED_REFRESH_DELAY_MS;
     if (now < earliest) {
       s.timer = setTimeout(() => {
         s.timer = null;
@@ -200,7 +237,8 @@ export class StatusScheduler {
       }, earliest - now);
       return;
     }
-    void this.runTracked(accountId);
+    s.prompt = false;
+    void this.runTracked(accountId, undefined, prompt);
   }
 
   private state(accountId: string): AccountState {
@@ -211,7 +249,10 @@ export class StatusScheduler {
         failures: 0,
         running: false,
         lastStart: -Infinity,
+        lastAnyStart: -Infinity,
         forceAgain: false,
+        promptAgain: false,
+        prompt: false,
         full: false,
         forced: false,
         changed: new Set(),
@@ -222,25 +263,27 @@ export class StatusScheduler {
     return s;
   }
 
-  private runTracked(accountId: string, client?: ImapFlow): Promise<void> {
-    const p = this.runCycle(accountId, client).finally(() => this.inflight.delete(p));
+  private runTracked(accountId: string, client?: ImapFlow, narrow = false): Promise<void> {
+    const p = this.runCycle(accountId, client, narrow).finally(() => this.inflight.delete(p));
     this.inflight.add(p);
     return p;
   }
 
-  private async runCycle(accountId: string, client?: ImapFlow): Promise<void> {
+  /** `narrow`: a prompt cycle, INBOX and the touched folders only; the rotation keeps its cadence. */
+  private async runCycle(accountId: string, client?: ImapFlow, narrow = false): Promise<void> {
     const s = this.state(accountId);
     s.running = true;
-    s.lastStart = this.now();
+    s.lastAnyStart = this.now();
+    if (!narrow) s.lastStart = s.lastAnyStart;
     const changed = new Set(s.changed);
     s.changed.clear();
-    const full = s.full;
-    s.full = false;
+    const full = !narrow && s.full;
+    if (!narrow) s.full = false;
     let result: CycleResult = { observed: 0, failed: 1 };
     try {
       result = client
-        ? await this.cycle(accountId, client, changed, full)
-        : await this.deps.withClient(accountId, (c) => this.cycle(accountId, c, changed, full));
+        ? await this.cycle(accountId, client, changed, full, narrow)
+        : await this.deps.withClient(accountId, (c) => this.cycle(accountId, c, changed, full, narrow));
     } catch (err) {
       if (this.gone(accountId, s)) {
         this.deps.log.debug({ err, accountId }, 'folder status: account removed during its cycle');
@@ -259,13 +302,15 @@ export class StatusScheduler {
       s.nextCheck = this.now() + accountBackoffMs(s.failures);
     } else {
       s.failures = 0;
-      s.nextCheck = this.now() + STATUS_INTERVAL_MS;
+      if (!narrow) s.nextCheck = this.now() + STATUS_INTERVAL_MS;
     }
     if (result.observed > 0 || result.failed > 0) this.deps.emit(accountId, ws.folderCounts(accountId));
     if (s.forceAgain) {
+      const prompt = s.promptAgain;
       s.forceAgain = false;
+      s.promptAgain = false;
       if (this.deps.tickDriven?.(accountId)) s.forced = true;
-      else this.scheduleCountRefresh(accountId);
+      else this.scheduleCountRefresh(accountId, [], { prompt });
     }
   }
 
@@ -283,11 +328,12 @@ export class StatusScheduler {
     client: ImapFlow,
     changed: Set<string>,
     full: boolean,
+    narrow = false,
   ): Promise<CycleResult> {
     const { store, log } = this.deps;
     const s = this.state(accountId);
     const folders = await store.listSelectable(accountId);
-    const batch = pickCycleFolders(folders, changed, full ? Number.POSITIVE_INFINITY : undefined);
+    const batch = pickCycleFolders(folders, changed, full ? Number.POSITIVE_INFINITY : undefined, narrow);
     const inBatch = new Set(batch.map((f) => f.path));
     // Touched folders beyond this cycle's share wait for the next one; a folder gone from the list is dropped.
     for (const f of folders) if (changed.has(f.path) && !inBatch.has(f.path)) s.changed.add(f.path);

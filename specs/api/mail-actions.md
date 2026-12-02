@@ -231,8 +231,14 @@ missing from `moved`, `deleted` or `archived` is shown again.
   uidValidity })` in the background: `uidCeiling` is the highest uid the database update covered,
   `uidValidity` the folder row's (left out when unknown, the engine then takes the cache's). The engine runs
   the old pass (UNSEEN up to the ceiling, chunks of 500, retries, skips uids unread in the database again)
-  and refuses a folder renumbered since; a failure is logged, the rows stay read and the next flag sync
-  re-checks them.
+  and refuses a folder renumbered since. The `200 { "ok": true }` therefore means "recorded", not "done on
+  the server": the server may confirm much later. When the retries fail the engine keeps the rows read in
+  its cache (no sync reverts them), queues the operation and replays it, same ceiling and same UIDVALIDITY
+  check, once the account is connected again (one per folder: a later click replaces an earlier one, with
+  the higher ceiling). The API logs the first failure as a warning. It is given up only on a renumbered
+  folder or after the engine's attempt limit; the next sync then takes the server's state. The API passes
+  no `marker`: it is a begin/end bracket, not an identifier, and a client retry of the route is harmless
+  (a second pass finds nothing unseen under the ceiling).
 - Sharp edges: an empty folder in the database still answers 200. Old: it still runs the IMAP pass without
   a ceiling (marks everything unseen on the server). New: no IMAP pass (ceiling 0 marks nothing).
 - Source: `mail.js` l. 1187-1213.

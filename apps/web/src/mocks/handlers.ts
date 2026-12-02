@@ -7,6 +7,7 @@ import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
+import { calendarMoreHandlers } from './calendarMore.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
@@ -217,6 +218,7 @@ export function resetPreferences() {
 
 export const handlers = [
   ...calendarWriteHandlers(),
+  ...calendarMoreHandlers,
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');

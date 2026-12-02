@@ -863,6 +863,8 @@ const EXEMPT: Record<string, string> = {
     'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
   'addressBooks.deleteContact':
     'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'tasks.createList':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("creating a list: the account is the user\'s, or the only one, else 400 or 404")',
   'tasks.listTasks':
     'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
   'tasks.createTask':

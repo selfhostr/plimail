@@ -7,6 +7,7 @@ import { type AiConfig, aiConfigFromEnv } from './ai/config.ts';
 import { shadowGuardLines } from './bootGuards.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { ApiConfig } from './env.ts';
+import { unknownEnvWarnings } from './knownEnv.ts';
 import { type OAuthClients, oauthClientsFromEnv } from './oauth/tokens.ts';
 import { type SystemInfo, systemInfoFromEnv } from './systemInfo.ts';
 
@@ -159,7 +160,8 @@ export const CHECK_CONFIG_USAGE = 'Unknown --check-config mode: use --check-conf
 /**
  * The config check. `config ok` as the last line on stdout and 0, or the problems on stderr and 1. In
  * `start` mode a shadow guard left on or a missing `HEALTH_TOKEN` is a `warning:` line on stderr; in
- * `cutover` mode it fails the check. Opens nothing.
+ * `cutover` mode it fails the check. Opens nothing. Variables that look like typos (`unknownEnvWarnings`) are
+ * `warning:` lines on stderr too and never change the exit code.
  */
 export function runConfigCheck(
   env: Record<string, string | undefined>,
@@ -170,6 +172,7 @@ export function runConfigCheck(
     out.stderr(CHECK_CONFIG_USAGE);
     return 1;
   }
+  for (const w of unknownEnvWarnings(env)) out.stderr(`warning: ${w}`);
   let failed = false;
   try {
     readBootConfig(env);

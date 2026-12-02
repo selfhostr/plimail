@@ -19,6 +19,7 @@ import { registerRulesRoutes } from './rules.ts';
 import { senderFaviconRoutes } from './senderFavicons.ts';
 import { registerSieveRoutes } from './sieve.ts';
 import { registerSignatureRoutes } from './signatures.ts';
+import { registerSyncRoutes } from './sync.ts';
 import { registerSystemRoutes } from './system.ts';
 import { registerTaskRoutes } from './tasks.ts';
 import { registerTotpRoutes } from './totp.ts';
@@ -43,6 +44,7 @@ export const routeModules: RouteModule[] = [
   registerSieveRoutes,
   senderFaviconRoutes(),
   registerSignatureRoutes,
+  registerSyncRoutes,
   registerSystemRoutes,
   registerTaskRoutes,
   registerTotpRoutes,

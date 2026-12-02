@@ -324,6 +324,7 @@ export const t = {
     mailto: (address: string) => `Pour te désinscrire, écris à ${address}.`,
     none: 'Ce mail ne dit pas comment se désinscrire.',
     error: "La désinscription n'a pas pu être envoyée.",
+  },
   search: {
     clear: 'Effacer la recherche',
     results: (q: string) => `Résultats pour « ${q} »`,

@@ -386,8 +386,11 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         account(s)` with the usernames, repeated at each start until `recovery_email_displaced` is dropped.
 - [ ] **Cutover check, both ways, on the final image.**
       `pnpm --filter @plimail/e2e-cutover cutover-check` (forward: old writes, new reads; reverse: new writes,
-      old reads) and `bash deploy/cutover/test.sh`. Local result of 2026-12-02: forward 35 pass, 0 fail, 1 expected
-      (the old backend's Redis sessions); reverse 18 pass, 0 fail. Green means 0 `fail`; the report is
+      old reads; roll forward: the `TRUNCATE sessions;` step of the rollback below) and
+      `bash deploy/cutover/test.sh`. Local result of 2026-12-02 on `main` with #149, #260 (0009) and #275 (0010)
+      merged locally: forward 37 pass, 0 fail, 1 expected (the old backend's Redis sessions); reverse 18 pass,
+      0 fail; roll forward 4 pass, 0 fail, 1 expected (without the TRUNCATE, a session opened on the new backend
+      survives a password reset made by the old one). Green means 0 `fail`; the report is
       `e2e/cutover/out/report.md`.
 - [ ] G2 green (0 unexplained) and G3 green, logs read.
 - [ ] Re-login announced: everybody signs in again (second factor and trusted device still work); SSO-only accounts
@@ -421,7 +424,8 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - **Sessions after a rollback and a roll-forward.** The old backend keeps its sessions in Redis and never
   touches `sessions` or `user_session_epochs`: a password changed or reset under the old backend neither
   deletes the new backend's `sessions` rows nor moves the epoch. Before starting the new backend again,
-  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover). A session row signed in without
+  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover; `cutover-check` step 5 proves both the
+  need and the step). A session row signed in without
   an epoch counts as epoch 0, so a user whose epoch is above 0 cannot keep such a row anyway.
 - A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
   part of the rollback.
@@ -434,12 +438,12 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                         | Blocking                     |
-| ---- | -------------------------------------------------- | --------------------------------------------------------- | ---------------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                    | none, done                   |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                | per PR; #112 after #110      |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 | none (#149 merged)           |
-| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap | prerequisites above, a night |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                  | check-list above, G2, G3     |
+| Gate | Command (short)                                    | Last known result                                                | Blocking                                          |
+| ---- | -------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                           | none, done                                        |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                       | per PR; #112 after #110                           |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 (#302) | a run on main after the API merges since 0aa471a3 |
+| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap        | prerequisites above, a night                      |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                 | check-list above, G2, G3                          |
 
 Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.

@@ -243,14 +243,14 @@ running container:
 docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|IMAP_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY'
 ```
 
-| Variable                 | Boot line starts with                                    | Where                                        | On `main` |
-| ------------------------ | -------------------------------------------------------- | -------------------------------------------- | --------- |
-| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                   | `logShadowGuards`, `packages/smtp`           | yes       |
-| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`            | `logShadowGuards`, `packages/calendar`       | yes       |
+| Variable                 | Boot line starts with                                         | Where                                   | On `main` |
+| ------------------------ | ------------------------------------------------------------- | --------------------------------------- | --------- |
+| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                        | `logShadowGuards`, `packages/smtp`      | yes       |
+| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`                 | `logShadowGuards`, `packages/calendar`  | yes       |
 | `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox` | engine (`createMailEngine`)             | with #149 |
-| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`        | `logShadowGuards`, `apps/api/src/push`       | yes       |
-| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`    | `logShadowGuards`, `apps/api/src/oauth`      | yes       |
-| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`            | `logShadowGuards` (#156, draft)              | no        |
+| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`             | `logShadowGuards`, `apps/api/src/push`  | yes       |
+| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`         | `logShadowGuards`, `apps/api/src/oauth` | yes       |
+| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`                 | `logShadowGuards` (#156, draft)         | no        |
 
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST. `PUSH_DISABLED` is also on when `IMAP_READ_ONLY`
   is on. `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
@@ -262,14 +262,14 @@ docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|IMAP_READ_ONLY
 
 ### Pass criteria
 
-| Measure                    | Pass                                                                   |
-| -------------------------- | ---------------------------------------------------------------------- |
-| Heap after GC              | slope under 10 MB/h after a 10 minute warm-up                          |
-| IDLE                       | every account in IDLE outside injected faults (`GET /api/health` detail) |
-| UIDs and flags             | 0 persistent difference against Dovecot (`compare.log` ends on "OK: no difference") |
-| Duration                   | one night (`docs/PLAN.md`: "une nuit"); the preview below ran 8 h      |
-| Writes                     | no send, no CalDAV write, no IMAP write; Dovecot flags and expunges unchanged |
-| Errors                     | no `degraded` after start-up; no 5xx on the reviewer's browsing        |
+| Measure        | Pass                                                                                |
+| -------------- | ----------------------------------------------------------------------------------- |
+| Heap after GC  | slope under 10 MB/h after a 10 minute warm-up                                       |
+| IDLE           | every account in IDLE outside injected faults (`GET /api/health` detail)            |
+| UIDs and flags | 0 persistent difference against Dovecot (`compare.log` ends on "OK: no difference") |
+| Duration       | one night (`docs/PLAN.md`: "une nuit"); the preview below ran 8 h                   |
+| Writes         | no send, no CalDAV write, no IMAP write; Dovecot flags and expunges unchanged       |
+| Errors         | no `degraded` after start-up; no 5xx on the reviewer's browsing                     |
 
 A folder that differs once right after new mail is normal (two backends sync seconds apart). A folder that
 differs twice in a row, 60 s apart, is a real gap: report it on issue #24.
@@ -371,12 +371,12 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                              | Blocking                       |
-| ---- | -------------------------------------------------- | -------------------------------------------------------------- | ------------------------------ |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                         | none, done                     |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                     | per PR; #112 after #110        |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152)   | engine gaps, #149, next run    |
-| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap      | prerequisites above, a night   |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                       | check-list above, G2, G3       |
+| Gate | Command (short)                                    | Last known result                                            | Blocking                     |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------ | ---------------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                       | none, done                   |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                   | per PR; #112 after #110      |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152) | engine gaps, #149, next run  |
+| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap    | prerequisites above, a night |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                     | check-list above, G2, G3     |
 
 Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.

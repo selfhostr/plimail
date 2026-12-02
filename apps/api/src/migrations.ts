@@ -1,7 +1,7 @@
 // Additive schema changes of the new backend (no data migration, docs/PLAN.md). Each statement is
 // idempotent and runs at startup, so the database the old backend left works as is, and the old
 // backend still runs on it after a rollback (it ignores the extra table).
-import { CORE_MIGRATIONS, type Database } from '@plimail/core';
+import { buildConcurrentIndexes, CORE_MIGRATIONS, type Database, type Logger } from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
@@ -80,4 +80,25 @@ export async function applyMigrations(db: Database): Promise<void> {
       for (const statement of m.statements) await sql.raw(statement).execute(trx);
     }
   });
+}
+
+/**
+ * Builds the indexes that are too slow for the startup transaction (the search indexes of
+ * @plimail/core, about a minute per 100 000 messages with bodies) without blocking writes. Called after
+ * applyMigrations and not awaited: search works meanwhile, only slower. Never rejects, it logs.
+ */
+export async function buildIndexesInBackground(
+  db: Database,
+  log: Pick<Logger, 'info' | 'error'>,
+  build: (db: Database) => Promise<string[] | null> = buildConcurrentIndexes,
+): Promise<void> {
+  const started = Date.now();
+  try {
+    const built = await build(db);
+    if (built === null) log.info('search indexes: another process is building them');
+    else if (built.length > 0) log.info({ built, ms: Date.now() - started }, 'search indexes built');
+  } catch (err) {
+    // The next start tries again (an index left INVALID is dropped and built anew).
+    log.error({ err }, 'search indexes not built: search works, but scans the messages');
+  }
 }

@@ -2,6 +2,7 @@
 // in-flight guards, and the background work started after an answer (awaitable in tests).
 import type { EngineEvent, WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
+import { SEARCH_TIMEOUT_MS } from '@plimail/imap';
 import type { MailOps } from './engine.ts';
 import { ImageProxyState } from './imageProxy.ts';
 import type { Outbound } from './outbound.ts';
@@ -30,6 +31,8 @@ export class MailRuntime {
   /** `account:folder` of folders being emptied (INV-03). */
   readonly emptying = new Set<string>();
   readonly searchLimiter: SearchLimiter;
+  /** How long Postgres may take on one message search before it is cancelled (a 503). */
+  searchTimeoutMs = SEARCH_TIMEOUT_MS;
   /** Remote image proxy: reference lists, images, failures, per-user limiter. */
   readonly images: ImageProxyState;
   /** Message id to the time a body repair last failed: not tried again for REPAIR_RETRY_MS. */

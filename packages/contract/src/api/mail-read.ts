@@ -484,7 +484,14 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/search',
     auth: 'session',
     query: SearchQuery,
-    responses: { 200: SearchResponse, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody, 500: ErrorBody },
+    responses: {
+      200: SearchResponse,
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+      503: ErrorBody,
+    },
     spec: `${SPEC}#searchmessages`,
   },
   {

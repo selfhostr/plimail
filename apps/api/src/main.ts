@@ -22,7 +22,7 @@ import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
-import { applyMigrations } from './migrations.ts';
+import { applyMigrations, buildIndexesInBackground } from './migrations.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
@@ -65,6 +65,8 @@ try {
   log.fatal({ err }, 'database migrations failed');
   process.exit(1);
 }
+// Not awaited: the server answers while the search indexes are built.
+void buildIndexesInBackground(db, log);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );

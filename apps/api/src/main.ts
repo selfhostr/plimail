@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
+import { createDb, EventBus, loadConfig } from '@plimail/core';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -17,6 +17,7 @@ import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
+import { createApiLogger } from './logging.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
@@ -32,7 +33,7 @@ import { PgUserDirectory } from './users.ts';
 import { WsHub } from './ws/hub.ts';
 
 const config = loadConfig();
-const log = createLogger(config);
+const log = createApiLogger(config);
 let api: ReturnType<typeof apiConfigFromEnv>;
 try {
   api = apiConfigFromEnv(process.env, config.sessionSecret, config.encryptionKey);

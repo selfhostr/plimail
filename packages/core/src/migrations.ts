@@ -53,7 +53,7 @@ export const CORE_MIGRATIONS: Migration[] = [
     // built CONCURRENTLY outside any transaction. The functions are IMMUTABLE so an index can use them;
     // changing what one returns makes every index built on it wrong until it is rebuilt (REINDEX).
     // Calls are schema-qualified because index builds and autovacuum run with a restricted search_path.
-    name: '0006_search_functions',
+    name: '0007_search_functions',
     statements: [
       'CREATE EXTENSION IF NOT EXISTS unaccent',
       'CREATE EXTENSION IF NOT EXISTS pg_trgm',

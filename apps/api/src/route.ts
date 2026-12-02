@@ -126,8 +126,7 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
           input[part] = parsed.data;
         }
         const res = await handler(c, input as RouteInput<typeof contract>);
-        if (opts.validateResponses) await checkResponse(contract, res);
-        return res;
+        return opts.validateResponses ? checkResponse(contract, res) : res;
       };
 
       // Same method and path, in order: the guard calls next() into the handler.
@@ -137,16 +136,25 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
   };
 }
 
-async function checkResponse(contract: RouteContract, res: Response): Promise<void> {
+/**
+ * Checks the answer against the contract and returns an equal one to send. It reads the body and builds a
+ * new Response rather than using `res.clone()`: on Node 22 (undici 6) a clone registers the original with a
+ * finalizer that cancels its stream once the original is garbage collected, and Hono rebuilds the answer
+ * around that stream and drops the original, so a later GC made the body unreadable ("Body has already
+ * been read").
+ */
+async function checkResponse(contract: RouteContract, res: Response): Promise<Response> {
   const schema = contract.responses[res.status];
   if (!schema) {
     throw new InvalidResponseError(`${contract.id}: status ${res.status} is not documented`);
   }
-  if (!(res.headers.get('content-type') ?? '').includes('json')) return;
-  const parsed = schema.safeParse(await res.clone().json());
+  if (!(res.headers.get('content-type') ?? '').includes('json')) return res;
+  const text = await res.text();
+  const parsed = schema.safeParse(JSON.parse(text));
   if (!parsed.success) {
     throw new InvalidResponseError(
       `${contract.id}: ${res.status} body does not match: ${parsed.error.message}`,
     );
   }
+  return new Response(text, { status: res.status, statusText: res.statusText, headers: res.headers });
 }

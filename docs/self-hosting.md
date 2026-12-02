@@ -60,7 +60,8 @@ ENCRYPTION_KEY=<openssl rand -hex 32>
 DB_PASSWORD=<a password>
 ```
 
-Run `docker compose up -d`. Migrations are applied at every start; an empty database gets the base schema.
+Check the values first with `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config`
+(prints `config ok`, needs no database). Then run `docker compose up -d`. Migrations are applied at every start; an empty database gets the base schema.
 The image's health check is `GET /api/health` on port 3000.
 
 Keep `ENCRYPTION_KEY` safe and never change it: it encrypts the stored mail passwords and tokens. Lose it
@@ -93,6 +94,8 @@ process at start with a message on stderr; values are never printed.
 | `VAPID_SUBJECT`                                    | Contact claim in the push token.                                                                          | `APP_URL`, else `mailto:admin@mailflow.local`                       |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`         | OAuth client used to refresh tokens of linked Gmail accounts.                                             | none                                                                |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID` | Same for Microsoft accounts.                                                                              | none, none, `common`                                                |
+| `INVITE_CATCHUP`                                   | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.        | on                                                                  |
+| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`               | Push relay of the native apps (both or neither; not wired on `main` yet).                                 | none                                                                |
 | `HEALTH_TOKEN`                                     | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                    | off                                                                 |
 | `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                             | off                                                                 |
 | `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                              | the project's repository                                            |

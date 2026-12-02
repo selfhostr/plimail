@@ -128,7 +128,26 @@ SELECT current_user || ' can write to ' || count(*) || ' table(s)'
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
    AND has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE')
-HAVING count(*) > 0"
+HAVING count(*) > 0
+UNION ALL
+SELECT current_user || ' can change ' || count(*) || ' sequence(s)'
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+   -- CASE: the planner may test the privilege before relkind, and it errors on a non-sequence.
+   AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege(c.oid, 'UPDATE') ELSE false END
+HAVING count(*) > 0
+UNION ALL
+SELECT current_user || ' can create in schema ' || nspname
+  FROM pg_namespace
+ WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname !~ '^pg_(toast|temp)'
+   AND has_schema_privilege(oid, 'CREATE')
+UNION ALL
+SELECT current_user || ' can create schemas in ' || current_database()
+ WHERE has_database_privilege(current_database(), 'CREATE')
+UNION ALL
+SELECT current_user || ' is a member of ' || r
+  FROM unnest(ARRAY['pg_write_all_data', 'pg_write_server_files', 'pg_execute_server_program']) AS r
+ WHERE pg_has_role(current_user, r, 'MEMBER')"
 compare_role_problems() {
   local out
   out=$(docker run --rm --network host -e URL="$OLD_DATABASE_URL" -e SQL="$COMPARE_ROLE_SQL" postgres:16 \

@@ -34,6 +34,16 @@ CREATE ROLE shadow_ro LOGIN PASSWORD 'ro-pass';
 GRANT pg_read_all_data TO shadow_ro;
 CREATE ROLE shadow_rw LOGIN PASSWORD 'rw-pass';
 GRANT pg_read_all_data, pg_write_all_data TO shadow_rw;
+CREATE ROLE shadow_schema LOGIN PASSWORD 'p';
+GRANT pg_read_all_data TO shadow_schema;
+GRANT CREATE ON SCHEMA public TO shadow_schema;
+CREATE ROLE shadow_seq LOGIN PASSWORD 'p';
+GRANT pg_read_all_data TO shadow_seq;
+GRANT UPDATE ON ALL SEQUENCES IN SCHEMA public TO shadow_seq;
+CREATE ROLE shadow_files LOGIN PASSWORD 'p';
+GRANT pg_read_all_data, pg_write_server_files TO shadow_files;
+CREATE ROLE shadow_prog LOGIN PASSWORD 'p';
+GRANT pg_read_all_data, pg_execute_server_program TO shadow_prog;
 INSERT INTO users (username, password_hash) VALUES ('t', 'x');
 INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, auth_user, oauth_provider)
   SELECT id, 'o', 'o@example.test', 'imap.example.test', 993, 'o', 'google' FROM users;
@@ -51,8 +61,8 @@ refused() { # name, expected step (role | config | running), override
   if out=$(start_with "$3"); then fail "$1: started"; fi
   grep -q 'REFUSED' <<<"$out" || fail "$1: no refusal: $out"
   case $2 in
-    role) ! grep -q '1/5' <<<"$out" || fail "$1: created containers before refusing" ;;
-    config) ! grep -q '2/5' <<<"$out" || fail "$1: dumped before refusing" ;;
+    role) ! grep -q '1/5' <<<"$out" && ! grep -q 'cannot connect' <<<"$out" || fail "$1: not refused for its role" ;;
+    config) grep -q '1/5' <<<"$out" && ! grep -q '2/5' <<<"$out" || fail "$1: not refused at the config check" ;;
     running) grep -q '4/5' <<<"$out" || fail "$1: refused before the running check" ;;
   esac
   [ "$(left)" = 0 ] && [ "$(volume)" = 0 ] || fail "$1: not torn down"
@@ -61,6 +71,10 @@ refused() { # name, expected step (role | config | running), override
 
 COMPARE_DB_USER=mailflow COMPARE_DB_PASSWORD=pw refused "compare as prod's superuser" role ''
 COMPARE_DB_USER=shadow_rw COMPARE_DB_PASSWORD=rw-pass refused "compare role that can write" role ''
+COMPARE_DB_USER=shadow_schema COMPARE_DB_PASSWORD=p refused "compare role that can create in a schema" role ''
+COMPARE_DB_USER=shadow_seq COMPARE_DB_PASSWORD=p refused "compare role that can change sequences" role ''
+COMPARE_DB_USER=shadow_files COMPARE_DB_PASSWORD=p refused "compare role in pg_write_server_files" role ''
+COMPARE_DB_USER=shadow_prog COMPARE_DB_PASSWORD=p refused "compare role in pg_execute_server_program" role ''
 for g in IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED; do
   refused "$g removed" config "services: {api: {environment: {$g: !reset null}}}"
   refused "$g=0" config "services: {api: {environment: {$g: \"0\"}}}"

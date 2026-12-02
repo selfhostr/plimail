@@ -5,6 +5,7 @@ import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
+import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
 import s from './Shell.module.css';
 import { Upcoming } from './Upcoming.tsx';
@@ -67,6 +68,7 @@ export function Shell() {
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
+        <ConnectionBanner />
         <Outlet />
       </main>
     </div>

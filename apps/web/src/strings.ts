@@ -252,6 +252,9 @@ export const t = {
       network: "Le serveur ne répond pas. Rien n'a été modifié.",
     },
   },
+  reconnecting: 'Reconnexion…',
+  lastSyncAt: (time: string) => `Dernière synchro à ${time}`,
+  lastSyncOn: (day: string, time: string) => `Dernière synchro le ${day} à ${time}`,
   folders: {
     inbox: 'Réception',
     sent: 'Envoyés',

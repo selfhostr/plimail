@@ -83,9 +83,9 @@ describe('contacts screen', () => {
     expect(within(card).getByRole('heading', { name: 'Sophie Martin' })).toBeTruthy();
     expect(within(card).getByText('Graphiste, Atelier Lumen')).toBeTruthy();
     expect(within(card).getByText('+41 79 123 45 67')).toBeTruthy();
-    expect(within(card).getByRole('link', { name: 'Écrire un mail' }).getAttribute('href')).toBe(
-      'mailto:sophie.martin@exemple.ch',
-    );
+    expect(within(card).getByRole('button', { name: 'Écrire' })).toBeTruthy();
+    expect(within(card).getByText('Rue du Lac 12')).toBeTruthy();
+    expect(within(card).getByText('14 mars 1991')).toBeTruthy();
     expect(router.state.location.search).toEqual({ c: sophie });
   });
 
@@ -128,7 +128,9 @@ describe('contacts screen', () => {
     await openContacts(`/contacts?c=${sophie}`);
     const card = await screen.findByRole('complementary', { name: 'Fiche contact' });
     expect(within(card).getByText('Club de foot')).toBeTruthy();
-    expect(within(card).queryByRole('button')).toBeNull();
+    for (const name of ['Modifier', 'Supprimer', 'Ajouter aux favoris', 'Retirer du groupe Amis']) {
+      expect(within(card).queryByRole('button', { name })).toBeNull();
+    }
   });
 
   it('creates a group from the column, empty until a card holds it', async () => {

@@ -45,7 +45,41 @@ export const RemoteContact = z.object({
   hasPhoto: z.boolean(),
 });
 
-export const RemoteContactDetail = RemoteContact.extend({ photo: z.string().nullable() });
+/**
+ * [noe] DEMANDE (#49): what the card form edits beyond the list fields. `addresses`, `birthday` and `note`
+ * come with the detail, which also carries the photo as a data URI. A server that does not send them yet
+ * is read as "none".
+ */
+export const RemoteAddress = z.object({
+  street: z.string(),
+  city: z.string(),
+  region: z.string(),
+  postalCode: z.string(),
+  country: z.string(),
+  types: z.array(z.string()),
+});
+
+export const RemoteContactDetail = RemoteContact.extend({
+  photo: z.string().nullable(),
+  addresses: z.array(RemoteAddress).default([]),
+  /** `YYYY-MM-DD`, or `--MM-DD` when the year is unknown. */
+  birthday: z.string().nullable().default(null),
+  note: z.string().nullable().default(null),
+});
+
+/** The fields a write sets, all optional: what is left out is kept. A `null` photo removes it. */
+export const ContactWrite = z.object({
+  formattedName: z.string().optional(),
+  name: RemoteContact.shape.name.optional(),
+  emails: z.array(RemoteContactValue).optional(),
+  phones: z.array(RemoteContactValue).optional(),
+  addresses: z.array(RemoteAddress).optional(),
+  organization: z.string().nullable().optional(),
+  birthday: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
+  categories: z.array(z.string()).optional(),
+  photo: z.string().nullable().optional(),
+});
 
 const IdParams = z.object({ id: z.string() });
 
@@ -87,8 +121,8 @@ export const addressBooksRoutes = defineRoutes([
     path: '/api/address-books/contacts/:id',
     auth: 'session',
     params: IdParams,
-    // The write carries the etag in the body (the precondition of #196); only the field this screen sets.
-    body: z.object({ categories: z.array(z.string()).optional(), etag: z.string().nullable() }),
+    // The write carries the etag in the body (the precondition of #196).
+    body: ContactWrite.extend({ etag: z.string().nullable() }),
     responses: {
       200: RemoteContact,
       400: AddressBookError,
@@ -100,6 +134,70 @@ export const addressBooksRoutes = defineRoutes([
     },
     spec: 'specs/api/address-books.md#addressbooksupdatecontact',
   },
+  // The routes below are [noe] DEMANDE on #49: not in #196, proposed with the shapes used here.
+  {
+    id: 'addressBooks.createContact',
+    method: 'POST',
+    path: '/api/address-books/:id/contacts',
+    auth: 'session',
+    params: IdParams,
+    body: ContactWrite,
+    responses: {
+      201: RemoteContactDetail,
+      400: AddressBookError,
+      401: ErrorBody,
+      404: ErrorBody,
+      502: ErrorBody,
+      503: AddressBookError,
+    },
+    spec: 'specs/api/address-books.md#addressbookscreatecontact',
+  },
+  {
+    id: 'addressBooks.deleteContact',
+    method: 'DELETE',
+    path: '/api/address-books/contacts/:id',
+    auth: 'session',
+    params: IdParams,
+    // The etag of the card, as the precondition of the delete (If-Match on the CardDAV side).
+    query: z.object({ etag: z.string().optional() }),
+    responses: {
+      200: z.object({ ok: z.literal(true) }),
+      401: ErrorBody,
+      404: ErrorBody,
+      409: AddressBookError,
+      502: ErrorBody,
+      503: AddressBookError,
+    },
+    spec: 'specs/api/address-books.md#addressbooksdeletecontact',
+  },
+  {
+    id: 'addressBooks.exportContacts',
+    method: 'GET',
+    path: '/api/address-books/:id/export',
+    auth: 'session',
+    params: IdParams,
+    // The cards of the book as one `text/vcard` document (vCard 3.0), served as an attachment.
+    responses: { 200: z.string(), 401: ErrorBody, 404: ErrorBody },
+    spec: 'specs/api/address-books.md#addressbooksexportcontacts',
+  },
+  {
+    id: 'addressBooks.importContacts',
+    method: 'POST',
+    path: '/api/address-books/:id/import',
+    auth: 'session',
+    params: IdParams,
+    // `vcf` is the text of a .vcf file with one or many cards; a card whose UID the book holds is skipped.
+    body: z.object({ vcf: z.string().min(1) }),
+    responses: {
+      200: z.object({ imported: z.number().int(), skipped: z.number().int() }),
+      400: AddressBookError,
+      401: ErrorBody,
+      404: ErrorBody,
+      502: ErrorBody,
+      503: AddressBookError,
+    },
+    spec: 'specs/api/address-books.md#addressbooksimportcontacts',
+  },
 ]);
 
 export const bookRoutes = {
@@ -107,8 +205,14 @@ export const bookRoutes = {
   listContacts: addressBooksRoutes[1],
   getContact: addressBooksRoutes[2],
   updateContact: addressBooksRoutes[3],
+  createContact: addressBooksRoutes[4],
+  deleteContact: addressBooksRoutes[5],
+  exportContacts: addressBooksRoutes[6],
+  importContacts: addressBooksRoutes[7],
 };
 
 export type AddressBookT = z.output<typeof AddressBook>;
 export type Contact = z.output<typeof RemoteContact>;
 export type ContactDetail = z.output<typeof RemoteContactDetail>;
+export type ContactWriteT = z.input<typeof ContactWrite>;
+export type Address = z.output<typeof RemoteAddress>;

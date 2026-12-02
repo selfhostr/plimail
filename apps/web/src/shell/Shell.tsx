@@ -1,5 +1,5 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
-import { Outlet, useRouterState } from '@tanstack/react-router';
+import { Outlet, useRouter, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
@@ -30,6 +30,7 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  const router = useRouter();
   const theme = usePreferencesQuery().data?.theme;
   useEffect(() => applyTheme((theme as Theme | undefined) ?? 'dark'), [theme]);
   return (
@@ -46,6 +47,7 @@ export function Shell() {
               variant="primary"
               icon={<IconPlus />}
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+              onPress={app === 'contacts' ? () => router.history.push('/contacts?new=1') : undefined}
             >
               {action}
             </Button>

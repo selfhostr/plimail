@@ -1,7 +1,7 @@
 import { ApiError } from '@plimail/client';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
-import { bookRoutes, type Contact } from './routes.ts';
+import { bookRoutes, type Contact, type ContactWriteT } from './routes.ts';
 
 const LOCAL_GROUPS = ['contacts.localGroups'] as const;
 
@@ -57,6 +57,12 @@ export function useLocalGroups() {
     groups: query.data ?? [],
     add: (name: string) =>
       qc.setQueryData<string[]>(LOCAL_GROUPS, (old = []) => (old.includes(name) ? old : [...old, name])),
+    /** Drops a group, or renames it when `to` is given. */
+    drop: (name: string, to?: string) =>
+      qc.setQueryData<string[]>(LOCAL_GROUPS, (old = []) => {
+        const rest = old.filter((g) => g !== name);
+        return to && !rest.includes(to) && old.includes(name) ? [...rest, to] : rest;
+      }),
   };
 }
 
@@ -89,5 +95,82 @@ export function useSetGroups() {
     onError: () => {
       void qc.invalidateQueries({ queryKey: ['addressBooks.listContacts'] });
     },
+  });
+}
+
+const refreshLists = (qc: ReturnType<typeof useQueryClient>) => {
+  void qc.invalidateQueries({ queryKey: ['addressBooks.listContacts'] });
+  void qc.invalidateQueries({ queryKey: ['addressBooks.list'] });
+};
+
+export function useCreateContact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookId, write }: { bookId: string; write: ContactWriteT }) =>
+      api.call(bookRoutes.createContact, { params: { id: bookId }, body: write }),
+    onSuccess: () => refreshLists(qc),
+  });
+}
+
+/** A full edit of one card, under the etag it was read with. */
+export function useUpdateContact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, etag, write }: { id: string; etag: string | null; write: ContactWriteT }) =>
+      api.call(bookRoutes.updateContact, { params: { id }, body: { ...write, etag } }),
+    onSettled: (_data, _err, vars) => {
+      refreshLists(qc);
+      void qc.invalidateQueries({ queryKey: ['addressBooks.getContact', { id: vars.id }] });
+    },
+  });
+}
+
+export function useDeleteContact() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, etag }: { id: string; etag: string | null }) =>
+      api.call(bookRoutes.deleteContact, { params: { id }, query: etag ? { etag } : {} }),
+    onSuccess: () => refreshLists(qc),
+  });
+}
+
+export function useImportContacts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookId, vcf }: { bookId: string; vcf: string }) =>
+      api.call(bookRoutes.importContacts, { params: { id: bookId }, body: { vcf } }),
+    onSuccess: () => refreshLists(qc),
+  });
+}
+
+/** The vCard text of a whole book. */
+export function exportBook(bookId: string, signal?: AbortSignal) {
+  return api.call(bookRoutes.exportContacts, { params: { id: bookId } }, { signal });
+}
+
+/**
+ * Renames a group, or deletes it (`to` null), on every card that holds it. One write per card, each under its
+ * own etag; it carries on after a failure and reports how many cards it could not update.
+ */
+export function useChangeGroup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ group, to, cards }: { group: string; to: string | null; cards: Contact[] }) => {
+      let failed = 0;
+      for (const card of cards) {
+        const rest = card.categories.filter((g) => g !== group);
+        const categories = to && !rest.includes(to) ? [...rest, to] : rest;
+        try {
+          await api.call(bookRoutes.updateContact, {
+            params: { id: card.id },
+            body: { categories, etag: card.etag },
+          });
+        } catch {
+          failed++;
+        }
+      }
+      return { failed };
+    },
+    onSettled: () => refreshLists(qc),
   });
 }

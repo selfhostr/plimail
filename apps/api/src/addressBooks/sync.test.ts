@@ -1,11 +1,11 @@
 import { emptyContact, serializeVCard } from '@plimail/carddav';
 import { encrypt } from '@plimail/core';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import { createTestDeps } from '../testing.ts';
 import { type FakeRemoteDav, fakeRemoteDav } from './fakeRemoteDav.ts';
 import { loadAccount, tables } from './store.ts';
-import { AddressBookSync, SYNC_LIMITS } from './sync.ts';
+import { AddressBookSync, MAX_PARALLEL_SYNCS, SYNC_LIMITS } from './sync.ts';
 
 const KEY = 'a'.repeat(64);
 const vcard = (uid: string, fn = uid) => serializeVCard({ ...emptyContact(uid), formattedName: fn });
@@ -100,6 +100,60 @@ describe('AddressBookSync limits', () => {
     ]);
     // The state is stored: the next run does not download it again.
     expect((await book()).sync_state).not.toBeNull();
+  });
+
+  it('runs at most MAX_PARALLEL_SYNCS account syncs at once in the process', async () => {
+    const ids = [accountId];
+    for (let i = 1; i < 4; i++) {
+      const row = await tables(pg.db)
+        .insertInto('carddav_accounts')
+        .values({
+          user_id: userId,
+          name: `dav${i}`,
+          server_url: `${dav.origin}/`,
+          username: `ann${i}`,
+          password: encrypt('pw', KEY) as string,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      ids.push(row.id);
+    }
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let inFlight = 0;
+    let most = 0;
+    const client = { ...dav.clients.carddav };
+    client.discover = async (...args) => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      try {
+        await gate;
+        return await dav.clients.carddav.discover(...args);
+      } finally {
+        inFlight--;
+      }
+    };
+    const sync = new AddressBookSync({
+      db: pg.db,
+      client,
+      encryptionKey: KEY,
+      allowPrivateHosts: async () => false,
+      log: createTestDeps().log,
+    });
+    const accounts = await Promise.all(ids.map((id) => loadAccount(pg.db, userId, id)));
+    const runs = accounts.map((a) => {
+      if (!a) throw new Error('no account');
+      return sync.syncAccount(a);
+    });
+    await vi.waitFor(() => expect(inFlight).toBe(MAX_PARALLEL_SYNCS));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(most).toBe(MAX_PARALLEL_SYNCS);
+    // A waiting run still counts as in progress: a second caller gets it.
+    expect(ids.every((id) => sync.isSyncing(id))).toBe(true);
+    open();
+    expect(await Promise.all(runs)).toEqual(ids.map(() => ({ ok: true })));
   });
 
   it('removes and writes in chunks: a book of many cards syncs and empties', async () => {

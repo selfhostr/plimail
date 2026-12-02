@@ -25,6 +25,9 @@ follow the `Task` model of `packages/tasks`.
   password to that origin only.
 - Reads (`tasks.listLists`, `tasks.listTasks`) are limited to 60 per user and minute:
   `429 { "error": "Too many requests, try again in a minute" }` with `Retry-After` (seconds).
+- Every task route asks the CalDAV server, and each answer may be buffered up to its cap (25 to 50 MB): at
+  most 2 of them run at once per user, shared with the address book routes that ask a server
+  (`apps/api/src/addressBooks/davSlots.ts`). The next one waits for a slot, it is not refused.
 - Text inputs refuse control characters (`\x00`-`\x1f`, `\x7f`) with a 400, except `description`, which
   keeps line breaks: CRLF becomes LF, and LF is the only control character let through.
 - Host policy: the calendar's (same transport, same `allow_private_hosts` rule, pinned IP).

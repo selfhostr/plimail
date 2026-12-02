@@ -44,6 +44,10 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
   `429 { "error": "Too many requests to the mail server; try again in a minute", "code": "rate_limited" }`.
   Checked after the account is found, before connecting.
 - Every command has a 15 s deadline; a session that misses it is destroyed.
+- **Body flags.** `activate`, `replaceActive` and `overwrite` are booleans in the front's requests. Any other
+  value is read as the old router read it: absent takes the route's default, anything else counts by its
+  truthiness (`null`, `0`, `""` are false; `1`, `"yes"` are true). It is never a 400 (`backend/src/routes/sieve.js` l. 163,
+  178-180, 193, 208-210, 222-224, 231, 240).
 
 Differences from the old backend, on purpose: plain-text ManageSieve is possible when the administrator allows
 insecure TLS (the old one always required STARTTLS; the lab's Dovecot has none); a save that finds the user's script active
@@ -221,7 +225,10 @@ Source: `backend/src/routes/sieve.js` l. 118-189.
 "replaceActive"?: boolean = false, "overwrite"?: boolean = false }`.
 
 Like `sieve.saveRules`, with the reply checked first (`400 { error, code: "invalid_vacation" }`, also for a
-`vacation` that is not an object) and the rules already stored kept. Turning the reply off keeps its text in the
+`vacation` that is not an object). A falsy `start` or `end` of any type (`null`, `""`, `0`, `false`) is no date,
+as in the old `validateVacation` (`backend/src/services/sieveScript.js` l. 87-88). A `vacation` sent as a list is refused
+(`Invalid out-of-office reply`); the old backend took it for an object and stored an empty reply that was off,
+wiping the text: intended and the rules already stored kept. Turning the reply off keeps its text in the
 script, inside `if false { ... }`. `200` as `sieve.saveRules`.
 
 Front: "Save" on Out of office (`VacationSection.jsx` l. 30-40, 88-103): empty dates as null, the addresses split

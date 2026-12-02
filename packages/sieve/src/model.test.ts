@@ -93,6 +93,18 @@ describe('validateVacation', () => {
   });
 });
 
+describe('validateVacation, loose types as the old backend', () => {
+  it('reads any falsy date as none', () => {
+    for (const none of [null, undefined, '', 0, false]) {
+      expect(validateVacation({ body: 'x', start: none, end: none })).toMatchObject({
+        ok: true,
+        value: { start: null, end: null },
+      });
+    }
+    expect(validateVacation({ body: 'x', start: 20260301 }).ok).toBe(false);
+  });
+});
+
 describe('validateFilters', () => {
   it('points at the rule at fault', () => {
     expect(validateFilters({ rules: [rule(), rule({ actions: [] })] })).toMatchObject({

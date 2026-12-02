@@ -171,8 +171,9 @@ export function validateVacation(input: unknown): Checked<Vacation> {
     return { ok: false, error: 'Invalid message' };
   }
   if (enabled && !body) return { ok: false, error: 'Write the message to send' };
-  const start = v.start == null || v.start === '' ? null : v.start;
-  const end = v.end == null || v.end === '' ? null : v.end;
+  // Any falsy date (`null`, `""`, `0`, `false`) is no date, as in the old backend.
+  const start = v.start || null;
+  const end = v.end || null;
   if (
     (start !== null && (typeof start !== 'string' || !isDate(start))) ||
     (end !== null && (typeof end !== 'string' || !isDate(end)))

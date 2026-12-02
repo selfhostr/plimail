@@ -3,7 +3,7 @@ import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
-import { createNewMailNotifier, loadPushRelay, loadVapid, PushStore, webPushSender } from '@plimail/push';
+import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -92,16 +92,11 @@ const bus = new EventBus((err, userId, event) =>
 );
 // Web Push for new INBOX mail, only when VAPID keys are configured; through the push relay when
 // PUSH_RELAY_* is set. PUSH_DISABLED (and IMAP_READ_ONLY) stop every push, read at each event.
-// The relay is read once and shared by the new-mail and scheduled-send pushes.
+// The relay comes from `boot.pushRelay` (read and validated once at boot), shared by the new-mail and
+// scheduled-send pushes.
 const vapid = loadVapid(process.env);
-let relay: ReturnType<typeof loadPushRelay> | undefined;
+const relay = boot.pushRelay;
 if (vapid) {
-  try {
-    relay = loadPushRelay(process.env);
-  } catch (err) {
-    log.fatal({ err }, (err as Error).message);
-    process.exit(1);
-  }
   startBusPush({
     bus,
     log,
@@ -172,7 +167,7 @@ send.scheduler = new ScheduledSender({
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
   push: scheduledPush({
     store: new PushStore(db),
-    send: vapid && relay ? webPushSender(vapid, relay) : null,
+    send: vapid ? webPushSender(vapid, relay) : null,
     log,
   }),
   log,

@@ -348,7 +348,7 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     );
   });
 
-  it('disables a fallback pattern that misses its deadline, and says so once', async () => {
+  it('a fallback pattern that misses its deadline does not match, says so once, and stays enabled', async () => {
     const pattern = '(.*)\\1x';
     const ruleId = await addRule([{ type: 'move', value: 'Receipts' }], {
       conditions: [{ field: 'body', operator: 'regex', value: pattern }],
@@ -369,7 +369,7 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
       { accountId, ruleId, pattern, reason: 'timed_out' },
-      'inbox rules: rule skipped, its regex is unsafe',
+      'inbox rules: regex condition cut short, it did not match',
     );
   });
 

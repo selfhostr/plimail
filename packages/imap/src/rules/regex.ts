@@ -1,44 +1,83 @@
-// Rule regexes: user patterns run on every new INBOX message, on the event loop, so each match must take a
-// bounded time whatever the pattern. Two ways to run one:
+// Rule regexes: user patterns run on every new INBOX message, on the event loop, so matching must take a
+// bounded time whatever the pattern and whatever the mail. Two ways to run one:
 // 1. Linear (almost every pattern): re2js, an RE2 port that never backtracks. A match costs at most the
-//    compiled program size times the characters read, so the pattern's size sets how much of the field is read
-//    (LINEAR_BUDGET), and a pattern too large to read even REGEX_INPUT_MAX characters is refused.
+//    compiled program size times the characters read ("work"). The pattern's size sets how much of a field one
+//    match reads (LINEAR_BUDGET / size, at least REGEX_INPUT_MAX), and a pattern too large to read even
+//    REGEX_INPUT_MAX characters is refused.
 // 2. Fallback (what RE2 cannot express: backreferences, lookaheads, identity escapes such as "\p" or "\A"
-//    that RE2 reads differently, counts over 1000): V8 in a worker thread, waited for at most
-//    FALLBACK_DEADLINE_MS. A pattern that misses the deadline is disabled for the life of the process.
-//    A fallback pattern shaped for exponential backtracking (a quantified group holding a quantifier or an
-//    alternation) is refused outright, as the old engine did.
+//    that RE2 reads differently, counts over 1000): V8 in a worker thread, on the first REGEX_INPUT_MAX
+//    characters, waited for at most FALLBACK_DEADLINE_MS. A miss means "no match" for that call only: a
+//    pattern is never disabled because of what one mail contained. A fallback pattern shaped for exponential
+//    backtracking (a quantified group holding a quantifier or an alternation) is refused, as the old engine did.
+// Every match draws on a RegexBudget, one per message: linear work and fallback time are both capped, so a
+// message with many recipients or many rules cannot stall the server either. Past the budget a condition
+// does not match, and the skip is reported to the caller (which logs it).
 // Semantics follow JavaScript's `new RegExp(pattern, 'i')`: before compiling for RE2, "." and "\s" are
 // rewritten to JavaScript's sets, and any escape whose meaning could differ goes to the fallback instead.
+// Known differences: RE2 reads code points where JavaScript without the u flag reads UTF-16 units ("^.$"
+// matches one emoji on RE2, not in JavaScript), and RE2 folds a few non-ASCII letters JavaScript does not
+// ("k" and the Kelvin sign). A field longer than what a match reads is cut, so "$" also matches at the cut.
 import { Worker } from 'node:worker_threads';
 import { RE2JS } from 're2js';
 
 export const MAX_PATTERN = 200;
-/** A linear match reads at least this much of a field; a pattern too large for it is refused. */
+/** A match reads at least this much of a field (and the fallback exactly this much). */
 export const REGEX_INPUT_MAX = 4096;
-/** Program size times characters read, for one linear match: a few tens of milliseconds at worst. */
+/** The most work one linear match may do: it sets how much of a field the match reads. */
 export const LINEAR_BUDGET = 2_000_000;
 /** The largest RE2 program accepted. */
 export const MAX_PROGRAM_SIZE = Math.floor(LINEAR_BUDGET / REGEX_INPUT_MAX);
-/** How long a fallback match may run before the pattern is disabled. */
+/** Linear work for every regex of one message together: some hundreds of milliseconds at the very worst. */
+export const MESSAGE_LINEAR_WORK = 8_000_000;
+/** How long one fallback match may run, and every fallback match of one message together. */
 export const FALLBACK_DEADLINE_MS = 50;
-/** How long the fallback worker may take to start. */
-const WORKER_START_MS = 5_000;
 
-export type UnsafeReason = 'length' | 'invalid' | 'too_large' | 'backtracking' | 'timed_out';
+export type UnsafeReason = 'length' | 'invalid' | 'too_large' | 'backtracking';
+/** Why a pattern that may run did not this time: it does not match then. */
+export type SkipReason = 'budget' | 'timed_out' | 'unavailable';
+
+/** What the regexes of one message may still spend, and what they skipped. */
+export type RegexBudget = {
+  linearWork: number;
+  fallbackMs: number;
+  /** The most one fallback match may take. */
+  deadlineMs: number;
+  skips: Array<{ pattern: string; reason: SkipReason }>;
+};
+
+export function createRegexBudget(
+  o: { linearWork?: number; fallbackMs?: number; deadlineMs?: number } = {},
+): RegexBudget {
+  return {
+    linearWork: o.linearWork ?? MESSAGE_LINEAR_WORK,
+    fallbackMs: o.fallbackMs ?? FALLBACK_DEADLINE_MS,
+    deadlineMs: o.deadlineMs ?? FALLBACK_DEADLINE_MS,
+    skips: [],
+  };
+}
+
+function skip(budget: RegexBudget, pattern: string, reason: SkipReason): false {
+  const last = budget.skips[budget.skips.length - 1];
+  // A condition run on many recipients repeats the same skip: keep one.
+  if (last?.pattern !== pattern || last.reason !== reason) budget.skips.push({ pattern, reason });
+  return false;
+}
 
 type Compiled =
-  | { kind: 'linear'; re: RE2JS; read: number }
-  | { kind: 'fallback'; re: RegExp }
+  | { kind: 'linear'; re: RE2JS; size: number; read: number }
+  | { kind: 'fallback'; source: string }
   | { kind: 'unsafe'; reason: UnsafeReason };
 
 const CACHE_MAX = 1_000;
+/** Least recently used first. */
 const cache = new Map<string, Compiled>();
-/** Fallback patterns that missed the deadline in this process. */
-const timedOut = new Set<string>();
 
 // JavaScript's \s, written with escapes re2js translates.
 const JS_SPACE = '\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
+// Its complement, as ranges, for "\S" inside a class (RE2 has no class subtraction).
+const JS_NOT_SPACE =
+  '\\x00-\\x08\\x0e-\\x1f\\x21-\\x9f\\xa1-\\u167f\\u1681-\\u1fff\\u200b-\\u2027\\u202a-\\u202e\\u2030-\\u205e' +
+  '\\u2060-\\u2fff\\u3001-\\ufefe\\uff00-\\x{10ffff}';
 // JavaScript's "." without the s flag.
 const JS_DOT = '[^\\n\\r\\u2028\\u2029]';
 const HEX = /^[0-9a-fA-F]$/;
@@ -57,11 +96,16 @@ function escapeAt(pattern: string, i: number, inClass: boolean): { text: string;
     return true;
   };
   if (c === 's') return { text: inClass ? JS_SPACE : `[${JS_SPACE}]`, length: 2 };
-  if (c === 'S') return inClass ? null : { text: `[^${JS_SPACE}]`, length: 2 };
+  if (c === 'S') return { text: inClass ? JS_NOT_SPACE : `[^${JS_SPACE}]`, length: 2 };
   if ((inClass ? SAME_CLASS_ESCAPES : SAME_ESCAPES).has(c)) return { text: `\\${c}`, length: 2 };
   if (c === '0') return /[0-9]/.test(pattern[i + 2] ?? '') ? null : { text: '\\x00', length: 2 };
   if (c === 'x') return hex(2) ? { text: pattern.slice(i, i + 4), length: 4 } : null;
-  if (c === 'u') return hex(4) ? { text: pattern.slice(i, i + 6), length: 6 } : null;
+  // A surrogate stands for half a character in JavaScript, never in RE2.
+  if (c === 'u') {
+    return hex(4) && !/^[dD][89a-fA-F]/.test(pattern.slice(i + 2, i + 4))
+      ? { text: pattern.slice(i, i + 6), length: 6 }
+      : null;
+  }
   if (c === 'c')
     return /[a-zA-Z]/.test(pattern[i + 2] ?? '') ? { text: pattern.slice(i, i + 3), length: 3 } : null;
   // Escaped punctuation is the character itself in both; any other letter or digit may differ.
@@ -70,6 +114,8 @@ function escapeAt(pattern: string, i: number, inClass: boolean): { text: string;
 
 /** The pattern in RE2 syntax with JavaScript's meaning, or null when that cannot be guaranteed. */
 export function toRe2Syntax(pattern: string): string | null {
+  // Characters outside the BMP: JavaScript without the u flag sees two units, RE2 one character.
+  if (/[\ud800-\udfff]/.test(pattern)) return null;
   let out = '';
   let inClass = false;
   for (let i = 0; i < pattern.length; i++) {
@@ -157,9 +203,8 @@ export function hasNestedQuantifier(pattern: string): boolean {
 
 function compileUncached(pattern: string): Compiled {
   if (pattern.length === 0 || pattern.length > MAX_PATTERN) return { kind: 'unsafe', reason: 'length' };
-  let js: RegExp;
   try {
-    js = new RegExp(pattern, 'i');
+    new RegExp(pattern, 'i');
   } catch {
     return { kind: 'unsafe', reason: 'invalid' };
   }
@@ -167,53 +212,54 @@ function compileUncached(pattern: string): Compiled {
   if (re2 !== null) {
     try {
       const re = RE2JS.compile(re2, RE2JS.CASE_INSENSITIVE | RE2JS.LOOKBEHINDS);
-      const size = re.programSize();
+      const size = Math.max(re.programSize(), 1);
       if (size > MAX_PROGRAM_SIZE) return { kind: 'unsafe', reason: 'too_large' };
-      return {
-        kind: 'linear',
-        re,
-        read: Math.max(REGEX_INPUT_MAX, Math.floor(LINEAR_BUDGET / Math.max(size, 1))),
-      };
+      return { kind: 'linear', re, size, read: Math.max(REGEX_INPUT_MAX, Math.floor(LINEAR_BUDGET / size)) };
     } catch {
       // RE2 cannot express it (a lookahead, a count over 1000…): the fallback runs it.
     }
   }
   if (hasNestedQuantifier(pattern)) return { kind: 'unsafe', reason: 'backtracking' };
-  return { kind: 'fallback', re: js };
+  startWorker(); // warm it up before the first match needs it
+  return { kind: 'fallback', source: pattern };
 }
 
 function compile(pattern: string): Compiled {
-  if (timedOut.has(pattern)) return { kind: 'unsafe', reason: 'timed_out' };
   let c = cache.get(pattern);
-  if (!c) {
+  if (c) {
+    cache.delete(pattern);
+  } else {
     c = compileUncached(pattern);
-    if (cache.size >= CACHE_MAX) cache.clear();
-    cache.set(pattern, c);
+    if (cache.size >= CACHE_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
   }
+  cache.set(pattern, c);
   return c;
 }
 
 /**
- * Why a pattern must not run, or null when it may: too long or empty, invalid, too large for the linear
- * engine, shaped for exponential backtracking, or disabled after missing the fallback deadline.
+ * Why a pattern must not run, or null when it may: empty or too long, invalid, too large for the linear
+ * engine, or shaped for exponential backtracking. It depends on the pattern alone.
  */
 export function unsafeReason(pattern: string): UnsafeReason | null {
   const c = compile(pattern);
   return c.kind === 'unsafe' ? c.reason : null;
 }
 
-/** How a pattern runs: linear (with its worst-case work, program size times characters read), fallback, or not. */
+/** True for a pattern that must not run (see `unsafeReason`). */
+export function isUnsafePattern(pattern: string): boolean {
+  return unsafeReason(pattern) !== null;
+}
+
+/** How a pattern runs: linear (with its worst-case work for one match), fallback, or not at all. */
 export function patternEngine(
   pattern: string,
 ): { engine: 'linear'; work: number } | { engine: 'fallback' } | null {
   const c = compile(pattern);
-  if (c.kind === 'linear') return { engine: 'linear', work: c.re.programSize() * c.read };
+  if (c.kind === 'linear') return { engine: 'linear', work: c.size * c.read };
   return c.kind === 'fallback' ? { engine: 'fallback' } : null;
-}
-
-/** True for a pattern that must not run (see `unsafeReason`). */
-export function isUnsafePattern(pattern: string): boolean {
-  return unsafeReason(pattern) !== null;
 }
 
 // The fallback worker. Shared state: [0] id of the last answer, [1] its result (0 no, 1 yes, 2 error),
@@ -232,57 +278,99 @@ Atomics.store(state, 2, 1);
 Atomics.notify(state, 2);
 `;
 
+let workerSource = WORKER_SOURCE;
 let fallback: { worker: Worker; state: Int32Array } | null = null;
 let lastId = 0;
 
-function fallbackWorker(): { worker: Worker; state: Int32Array } | null {
+/** Starts the fallback worker if none is running; never waits for it. */
+function startWorker(): { worker: Worker; state: Int32Array } | null {
   if (fallback) return fallback;
-  const state = new Int32Array(new SharedArrayBuffer(12));
-  const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: state.buffer });
-  worker.unref();
-  worker.on('error', () => {
-    if (fallback?.worker === worker) fallback = null;
-  });
-  if (Atomics.wait(state, 2, 0, WORKER_START_MS) === 'timed-out') {
-    void worker.terminate();
+  try {
+    const state = new Int32Array(new SharedArrayBuffer(12));
+    const worker = new Worker(workerSource, { eval: true, workerData: state.buffer });
+    worker.unref();
+    const self = { worker, state };
+    const drop = () => {
+      if (fallback === self) fallback = null;
+    };
+    worker.on('error', drop);
+    worker.on('exit', drop);
+    fallback = self;
+    return self;
+  } catch {
     return null;
   }
-  fallback = { worker, state };
-  return fallback;
 }
 
-/** Runs a fallback pattern in the worker; null when it missed the deadline (or the worker is unavailable). */
-function runFallback(re: RegExp, input: string): boolean | null {
-  const w = fallbackWorker();
-  if (!w) return null;
+/** Stops the fallback worker; the next fallback match starts another. */
+export function stopFallbackWorker(): void {
+  const w = fallback;
+  fallback = null;
+  if (w) void w.worker.terminate();
+}
+
+/** Tests only: replace the worker's source (null restores it), to simulate a worker that never starts. */
+export function setFallbackWorkerSourceForTests(source: string | null): void {
+  stopFallbackWorker();
+  workerSource = source ?? WORKER_SOURCE;
+}
+
+/** Waits until `state[index]` leaves `from` or `deadline` (performance.now()) passes. */
+function waitWhile(state: Int32Array, index: number, from: number, deadline: number): boolean {
+  for (;;) {
+    if (Atomics.load(state, index) !== from) return true;
+    const left = deadline - performance.now();
+    if (left <= 0) return false;
+    Atomics.wait(state, index, from, left);
+  }
+}
+
+/** Runs a fallback pattern in the worker within `deadline`. */
+function runFallback(source: string, input: string, deadline: number): boolean | 'timed_out' | 'unavailable' {
+  const w = startWorker();
+  if (!w) return 'unavailable';
+  // Normally warm already (started when the pattern was compiled); its start counts against the deadline.
+  if (!waitWhile(w.state, 2, 0, deadline)) return 'unavailable';
   lastId = (lastId % 0x7fffffff) + 1;
   const id = lastId;
-  w.worker.postMessage({ id, source: re.source, input });
-  const deadline = performance.now() + FALLBACK_DEADLINE_MS;
-  for (;;) {
-    const seen = Atomics.load(w.state, 0);
-    if (seen === id) return Atomics.load(w.state, 1) === 1;
-    const left = deadline - performance.now();
-    if (left <= 0) break;
-    Atomics.wait(w.state, 0, seen, left);
+  // One match at a time, and a worker answers only its own: the next change of [0] is this answer.
+  const before = Atomics.load(w.state, 0);
+  w.worker.postMessage({ id, source, input });
+  if (waitWhile(w.state, 0, before, deadline) && Atomics.load(w.state, 0) === id) {
+    return Atomics.load(w.state, 1) === 1;
   }
-  // Still running: stop it (V8 interrupts the regex) and start afresh next time.
-  fallback = null;
-  void w.worker.terminate();
-  return null;
+  // Still running: stop it (V8 interrupts the regex) and warm a new one for the next match.
+  stopFallbackWorker();
+  startWorker();
+  return 'timed_out';
 }
 
 /**
- * Whether a rule pattern matches `input`, case-insensitive, in bounded time. An unsafe pattern never matches;
- * a fallback pattern that misses the deadline never matches and is unsafe from then on.
+ * Whether a rule pattern matches `input`, case-insensitive, drawing on `budget`. An unsafe pattern never
+ * matches; a match the budget, the deadline or an unavailable worker cut short does not match and is listed in
+ * `budget.skips`.
  */
-export function regexMatches(pattern: string, input: string): boolean {
+export function regexMatches(
+  pattern: string,
+  input: string,
+  budget: RegexBudget = createRegexBudget(),
+): boolean {
   const c = compile(pattern);
   if (c.kind === 'unsafe') return false;
-  if (c.kind === 'linear') return c.re.test(input.length > c.read ? input.slice(0, c.read) : input);
-  const result = runFallback(c.re, input);
-  if (result !== null) return result;
-  if (timedOut.size >= CACHE_MAX) timedOut.clear();
-  timedOut.add(pattern);
-  return false;
+  if (c.kind === 'linear') {
+    const text = input.length > c.read ? input.slice(0, c.read) : input;
+    const work = c.size * Math.max(text.length, 1);
+    if (work > budget.linearWork) return skip(budget, pattern, 'budget');
+    budget.linearWork -= work;
+    return c.re.test(text);
+  }
+  if (budget.fallbackMs <= 0) return skip(budget, pattern, 'budget');
+  const started = performance.now();
+  const result = runFallback(
+    c.source,
+    input.length > REGEX_INPUT_MAX ? input.slice(0, REGEX_INPUT_MAX) : input,
+    started + Math.min(budget.deadlineMs, budget.fallbackMs),
+  );
+  budget.fallbackMs -= performance.now() - started;
+  return typeof result === 'boolean' ? result : skip(budget, pattern, result);
 }

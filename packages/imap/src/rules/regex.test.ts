@@ -1,24 +1,33 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { planMessage, type RuleMessage } from './evaluate.ts';
 import {
+  createRegexBudget,
   FALLBACK_DEADLINE_MS,
   isUnsafePattern,
   LINEAR_BUDGET,
+  MESSAGE_LINEAR_WORK,
   patternEngine,
   REGEX_INPUT_MAX,
   regexMatches,
+  setFallbackWorkerSourceForTests,
+  stopFallbackWorker,
   toRe2Syntax,
   unsafeReason,
 } from './regex.ts';
 
-// A generous wall-clock ceiling: the real bound is the work count checked below, this only catches a
-// pattern that slipped through to backtracking (these took 1 to 32 s before), without flaking on a slow CI.
+// A generous wall-clock ceiling: the real bounds are the work and time budgets checked below; this only catches
+// a pattern that slipped through to backtracking (these took 1 to 32 s before), without flaking on a slow CI.
 const SLOW_MS = 2_000;
+// Correctness checks of the fallback get room, so a loaded CI cannot turn them into deadline misses.
+const roomy = () => createRegexBudget({ fallbackMs: 60_000, deadlineMs: 60_000 });
 
 const timed = <T>(f: () => T): { value: T; ms: number } => {
   const started = performance.now();
   const value = f();
   return { value, ms: performance.now() - started };
 };
+
+afterEach(() => setFallbackWorkerSourceForTests(null));
 
 describe('slow patterns are bounded or refused', () => {
   const field = 'a'.repeat(REGEX_INPUT_MAX);
@@ -63,28 +72,102 @@ describe('slow patterns are bounded or refused', () => {
     }
   });
 
-  it('a backreference runs in the fallback, misses the deadline, and is disabled from then on', () => {
+  it('a fallback match that misses the deadline does not match, and is reported', () => {
     const pattern = '(.*)\\1x';
     expect(isUnsafePattern(pattern)).toBe(false);
     expect(patternEngine(pattern)).toEqual({ engine: 'fallback' });
-    const first = timed(() => regexMatches(pattern, field));
-    expect(first.value).toBe(false);
-    expect(first.ms).toBeGreaterThanOrEqual(FALLBACK_DEADLINE_MS - 5);
-    expect(first.ms).toBeLessThan(SLOW_MS);
-    expect(unsafeReason(pattern)).toBe('timed_out');
-    const again = timed(() => regexMatches(pattern, 'aax'));
-    expect(again.value).toBe(false);
-    expect(again.ms).toBeLessThan(FALLBACK_DEADLINE_MS);
+    const budget = createRegexBudget();
+    const { value, ms } = timed(() => regexMatches(pattern, field, budget));
+    expect(value).toBe(false);
+    expect(ms).toBeLessThan(SLOW_MS);
+    expect(budget.skips).toEqual([{ pattern, reason: 'timed_out' }]);
   });
 
-  it('the fallback still runs after a worker was stopped', () => {
-    expect(regexMatches('(\\w)\\1', 'hello')).toBe(true);
-    expect(regexMatches('(\\w)\\1', 'helo')).toBe(false);
+  it('a mail that makes a pattern miss its deadline does not disable it for other mail', () => {
+    const pattern = '(.*)\\1x';
+    expect(regexMatches(pattern, 'a'.repeat(33_000))).toBe(false);
+    expect(isUnsafePattern(pattern)).toBe(false);
+    expect(regexMatches(pattern, 'abcabcx', roomy())).toBe(true);
   });
 
   it('refuses a fallback pattern shaped for exponential backtracking', () => {
     expect(unsafeReason('(a+)+\\1')).toBe('backtracking');
     expect(unsafeReason('(a|b)*(?=c)')).toBe('backtracking');
+  });
+});
+
+describe('the budget of one message', () => {
+  const msg = (o: Partial<RuleMessage>): RuleMessage => ({
+    fromEmail: 'sender@example.com',
+    fromName: 'Sender',
+    to: [],
+    subject: '',
+    hasAttachments: false,
+    isRead: false,
+    bodyText: '',
+    headers: {},
+    ...o,
+  });
+  const toRule = (pattern: string) => ({
+    id: 'r1',
+    conditionLogic: 'AND',
+    conditions: [{ field: 'to', operator: 'regex', value: pattern }],
+    actions: [{ type: 'star', value: '' }],
+    stopProcessing: false,
+  });
+  // 500 recipients whose names a sender chose to be expensive: each one is read twice (address and name).
+  const recipients = Array.from({ length: 500 }, (_, i) => ({
+    email: `r${i}@example.com`,
+    name: 'foo'.repeat(4_000),
+  }));
+
+  it('caps the linear work of every regex of a message together', () => {
+    const pattern = 'foo[\\s\\S]*bar';
+    expect(patternEngine(pattern)?.engine).toBe('linear');
+    const { value: plan, ms } = timed(() =>
+      planMessage(msg({ to: recipients }), [toRule(pattern)], new Set()),
+    );
+    expect(plan.matched).toEqual([]);
+    expect(plan.regexSkips).toEqual([{ ruleId: 'r1', pattern, reason: 'budget' }]);
+    expect(ms).toBeLessThan(SLOW_MS);
+  });
+
+  it('caps the fallback time of every regex of a message together', () => {
+    const pattern = '(foo)[\\s\\S]*\\1bar';
+    expect(patternEngine(pattern)).toEqual({ engine: 'fallback' });
+    const { value: plan, ms } = timed(() =>
+      planMessage(msg({ to: recipients }), [toRule(pattern)], new Set()),
+    );
+    expect(plan.matched).toEqual([]);
+    expect(plan.regexSkips?.some((s) => s.reason === 'budget' || s.reason === 'timed_out')).toBe(true);
+    // FALLBACK_DEADLINE_MS for the whole message, plus the bookkeeping of 1000 calls.
+    expect(ms).toBeLessThan(SLOW_MS);
+  });
+
+  it('draws linear work from the budget it is given', () => {
+    const budget = createRegexBudget({ linearWork: 10 });
+    expect(regexMatches('needle', 'x'.repeat(1_000), budget)).toBe(false);
+    expect(budget.skips).toEqual([{ pattern: 'needle', reason: 'budget' }]);
+    expect(MESSAGE_LINEAR_WORK).toBeGreaterThanOrEqual(LINEAR_BUDGET);
+  });
+
+  it('an unavailable worker means no match, never an unsafe pattern', () => {
+    setFallbackWorkerSourceForTests('setInterval(() => {}, 1000);');
+    const pattern = '(\\w)\\1';
+    const budget = createRegexBudget();
+    const { value, ms } = timed(() => regexMatches(pattern, 'hello', budget));
+    expect(value).toBe(false);
+    expect(budget.skips).toEqual([{ pattern, reason: 'unavailable' }]);
+    expect(ms).toBeLessThan(FALLBACK_DEADLINE_MS + SLOW_MS);
+    expect(isUnsafePattern(pattern)).toBe(false);
+    setFallbackWorkerSourceForTests(null);
+    expect(regexMatches(pattern, 'hello', roomy())).toBe(true);
+  });
+
+  it('the fallback still runs after its worker was stopped', () => {
+    stopFallbackWorker();
+    expect(regexMatches('(\\w)\\1', 'hello', roomy())).toBe(true);
+    expect(regexMatches('(\\w)\\1', 'helo', roomy())).toBe(false);
   });
 });
 
@@ -99,6 +182,7 @@ describe('usual patterns are accepted and correct', () => {
     ['(?:foo|bar)', 'a bar', 'baz'],
     ['invoice.*?paid', 'invoice 12 paid', 'paid invoice'],
     ['(a+)+$', 'aaaa', 'aaab'],
+    ['foo[\\s\\S]*bar', 'foo\nbar', 'bar foo'],
   ])('%s', (pattern, yes, no) => {
     expect(isUnsafePattern(pattern)).toBe(false);
     expect(patternEngine(pattern)?.engine).toBe('linear');
@@ -108,9 +192,9 @@ describe('usual patterns are accepted and correct', () => {
 
   it('lookaheads and backreferences, which RE2 cannot express, still work through the fallback', () => {
     expect(patternEngine('@(?!example\\.com)')).toEqual({ engine: 'fallback' });
-    expect(regexMatches('@(?!example\\.com)', 'x@other.org')).toBe(true);
-    expect(regexMatches('@(?!example\\.com)', 'x@Example.com')).toBe(false);
-    expect(regexMatches('^(\\w+) \\1$', 'bye BYE')).toBe(true);
+    expect(regexMatches('@(?!example\\.com)', 'x@other.org', roomy())).toBe(true);
+    expect(regexMatches('@(?!example\\.com)', 'x@Example.com', roomy())).toBe(false);
+    expect(regexMatches('^(\\w+) \\1$', 'bye BYE', roomy())).toBe(true);
   });
 
   it('reads past REGEX_INPUT_MAX when the pattern is small', () => {
@@ -146,6 +230,7 @@ describe('JavaScript semantics on the linear engine', () => {
     'line one\nline two',
     'a[b]c',
     'A\u0000B',
+    '　﻿',
   ];
   it.each([
     '.',
@@ -155,6 +240,12 @@ describe('JavaScript semantics on the linear engine', () => {
     '\\S+',
     '[\\s]',
     '[^\\s]',
+    '[\\S]',
+    '[^\\S]',
+    '[\\s\\S]',
+    '^[\\S\\d]+$',
+    '[\\D]',
+    '[\\W]',
     '[\\d\\s]',
     '\\w\\b',
     '\\W',
@@ -183,9 +274,11 @@ describe('JavaScript semantics on the linear engine', () => {
     'É',
     'b|',
   ])('%s', (pattern) => {
+    expect(patternEngine(pattern)?.engine).toBe('linear');
     const js = new RegExp(pattern, 'i');
-    for (const input of inputs)
+    for (const input of inputs) {
       expect([pattern, input, regexMatches(pattern, input)]).toEqual([pattern, input, js.test(input)]);
+    }
   });
 
   it('sends escapes RE2 reads differently to the fallback', () => {
@@ -198,14 +291,17 @@ describe('JavaScript semantics on the linear engine', () => {
       '\\u{41}',
       '\\x4',
       '\\c1',
-      '[\\S]',
       '[\\b]',
       '\\k<n>',
+      '^[😀]$',
+      '^\\uD83D',
     ]) {
       expect(toRe2Syntax(pattern)).toBeNull();
     }
+    expect(regexMatches('^[😀]$', '😀', roomy())).toBe(false);
+    expect(regexMatches('^\\uD83D', '😀', roomy())).toBe(true);
     // In JavaScript without the u flag, "\p{L}" is the text "p{L}".
-    expect(regexMatches('\\p{L}', 'p{L}')).toBe(true);
-    expect(regexMatches('\\p{L}', 'é')).toBe(false);
+    expect(regexMatches('\\p{L}', 'p{L}', roomy())).toBe(true);
+    expect(regexMatches('\\p{L}', 'é', roomy())).toBe(false);
   });
 });

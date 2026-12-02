@@ -19,7 +19,7 @@
 // 10. mark_read silences the alert, star does not; notify alerts for mail a rule filed elsewhere (never for
 //    mail sent to Trash) and outranks mark_read. set_category takes one of the known categories only.
 
-import { regexMatches } from './regex.ts';
+import { createRegexBudget, type RegexBudget, regexMatches, type SkipReason } from './regex.ts';
 
 export type RuleCondition = {
   field?: unknown;
@@ -63,6 +63,8 @@ export type MessagePlan = {
   notify: boolean;
   /** Candidates in rule order: the first that succeeds wins. */
   destinations: Destination[];
+  /** Regex conditions the message's budget, a deadline or an unavailable worker cut short (they did not match). */
+  regexSkips?: Array<{ ruleId: string; pattern: string; reason: SkipReason }>;
 };
 
 export const RULE_CATEGORIES: ReadonlySet<string> = new Set([
@@ -73,11 +75,16 @@ export const RULE_CATEGORIES: ReadonlySet<string> = new Set([
   'social',
 ]);
 
-export { isUnsafePattern, REGEX_INPUT_MAX } from './regex.ts';
+export { createRegexBudget, isUnsafePattern, REGEX_INPUT_MAX, type RegexBudget } from './regex.ts';
 
 const fold = (s: string | null | undefined): string => (s ?? '').trim().toLowerCase();
 
-function test(operator: unknown, field: string | null | undefined, ruleValue: unknown): boolean {
+function test(
+  operator: unknown,
+  field: string | null | undefined,
+  ruleValue: unknown,
+  budget: RegexBudget,
+): boolean {
   const raw = typeof ruleValue === 'string' ? ruleValue : '';
   const want = fold(raw);
   if (want === '') return false;
@@ -94,48 +101,61 @@ function test(operator: unknown, field: string | null | undefined, ruleValue: un
     case 'ends_with':
       return have.endsWith(want);
     case 'regex':
-      return regexMatches(raw, field ?? '');
+      return regexMatches(raw, field ?? '', budget);
     default:
       return false;
   }
 }
 
-export function conditionMatches(condition: unknown, msg: RuleMessage): boolean {
+/** `budget`: what this condition's regex may spend; give one per message (a fresh one by default). */
+export function conditionMatches(
+  condition: unknown,
+  msg: RuleMessage,
+  budget: RegexBudget = createRegexBudget(),
+): boolean {
   if (condition === null || typeof condition !== 'object') return false;
   const { field, operator, value, headerName } = condition as RuleCondition;
   switch (field) {
     case 'from': {
       if (operator === 'not_contains')
-        return test(operator, msg.fromEmail, value) && test(operator, msg.fromName, value);
-      return test(operator, msg.fromEmail, value) || test(operator, msg.fromName, value);
+        return test(operator, msg.fromEmail, value, budget) && test(operator, msg.fromName, value, budget);
+      return test(operator, msg.fromEmail, value, budget) || test(operator, msg.fromName, value, budget);
     }
     case 'to': {
       if (msg.to.length === 0) return false;
       if (operator === 'not_contains') {
-        return msg.to.every((a) => test(operator, a.email, value) && test(operator, a.name, value));
+        return msg.to.every(
+          (a) => test(operator, a.email, value, budget) && test(operator, a.name, value, budget),
+        );
       }
-      return msg.to.some((a) => test(operator, a.email, value) || test(operator, a.name, value));
+      return msg.to.some(
+        (a) => test(operator, a.email, value, budget) || test(operator, a.name, value, budget),
+      );
     }
     case 'subject':
-      return test(operator, msg.subject, value);
+      return test(operator, msg.subject, value, budget);
     case 'has_attachment':
       return msg.hasAttachments;
     case 'read_status':
       return value === 'read' ? msg.isRead : !msg.isRead;
     case 'body':
-      return test(operator, msg.bodyText, value);
+      return test(operator, msg.bodyText, value, budget);
     case 'header': {
       const name = fold(typeof headerName === 'string' ? headerName : '');
-      return name !== '' && test(operator, msg.headers[name] ?? '', value);
+      return name !== '' && test(operator, msg.headers[name] ?? '', value, budget);
     }
     default:
       return false;
   }
 }
 
-export function ruleMatches(rule: InboxRule, msg: RuleMessage): boolean {
+export function ruleMatches(
+  rule: InboxRule,
+  msg: RuleMessage,
+  budget: RegexBudget = createRegexBudget(),
+): boolean {
   if (rule.conditions.length === 0) return false;
-  const one = (c: unknown) => conditionMatches(c, msg);
+  const one = (c: unknown) => conditionMatches(c, msg, budget);
   return rule.conditionLogic === 'OR' ? rule.conditions.some(one) : rule.conditions.every(one);
 }
 
@@ -169,8 +189,20 @@ export function planMessage(
     destinations: [],
   };
   let msg = message;
+  // One budget for every regex of this message (regex.ts).
+  const budget = createRegexBudget();
   for (const rule of rules) {
-    if (!ruleMatches(rule, msg)) continue;
+    const skipped = budget.skips.length;
+    const matches = ruleMatches(rule, msg, budget);
+    for (const s of budget.skips.slice(skipped)) {
+      plan.regexSkips ??= [];
+      if (
+        !plan.regexSkips.some((k) => k.ruleId === rule.id && k.pattern === s.pattern && k.reason === s.reason)
+      ) {
+        plan.regexSkips.push({ ruleId: rule.id, ...s });
+      }
+    }
+    if (!matches) continue;
     plan.matched.push(rule.id);
     let destinationTaken = false;
     for (const action of rule.actions) {

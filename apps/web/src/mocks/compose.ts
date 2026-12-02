@@ -12,11 +12,9 @@ type In<S extends z.ZodType> = z.input<S>;
 const selfhostr = fx.accounts[1];
 if (!selfhostr) throw new Error('no selfhostr account');
 
-/** The suggestions of `search.contacts`, for compose's recipients and the agenda's guests. */
+/** Suggestions of `search.contacts` for the mockup's recipients, ahead of the address book's (handlers.ts). */
 export const contacts: In<typeof ContactSuggestion>[] = [
   { email: 'mathieu@selfhostr.test', name: 'Mathieu' },
-  { email: 'sophie@example.org', name: 'Sophie Martin' },
-  { email: 'marc@example.org', name: 'Marc Dubois' },
   { email: 'factures@digitec.test', name: null },
 ];
 
@@ -112,12 +110,13 @@ function heldStatus(id: string): Held['status'] | 'unknown' {
 }
 
 export const composeHandlers = [
+  // Mathieu of the mockup; any other search goes on to the address book's suggestions.
   on('search.contacts', ({ request }) => {
     const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
     const found = contacts.filter(
       (c) => c.email.toLowerCase().includes(q) || (c.name ?? '').toLowerCase().includes(q),
     );
-    return HttpResponse.json({ contacts: found.slice(0, 10) });
+    return found.length ? HttpResponse.json({ contacts: found.slice(0, 10) }) : undefined;
   }),
   // Only the compose tests' message: the mail screen's own handlers answer the others.
   on('mail.getMessage', ({ params }) => (params.id === message.id ? HttpResponse.json(message) : undefined)),

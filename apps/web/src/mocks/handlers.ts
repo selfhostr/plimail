@@ -7,6 +7,7 @@ import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
+import { calendarMoreHandlers } from './calendarMore.ts';
 import { composeHandlers, signedAccounts } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
@@ -164,8 +165,7 @@ function tasksHandlers() {
 }
 
 /**
- * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Contact
- * suggestions (guests) are `composeHandlers`', one list for every field that asks. Creating is
+ * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Creating is
  * `aiHandlers`', which keeps the bodies for the assistant's tests: a second handler here would answer first.
  * Contact suggestions are the fixture contacts' handler below, shared with the mail search.
  */
@@ -207,6 +207,7 @@ export function resetPreferences() {
 
 export const handlers = [
   ...calendarWriteHandlers(),
+  ...calendarMoreHandlers,
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');

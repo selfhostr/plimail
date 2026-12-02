@@ -1,0 +1,257 @@
+/* The first-run page: a left column like the app's (260 px, the steps), the whole width right of it for the
+   form, in the rows of Réglages (label and hint left, control right). */
+.page {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font-family: var(--font-ui);
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-8);
+  width: var(--size-sidebar);
+  padding: 36px var(--space-8);
+  border-right: 1px solid var(--c-line);
+}
+
+.brand {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-item);
+  color: var(--c-ink-2);
+  font-size: var(--fs-base);
+}
+
+.step[aria-current="step"] {
+  background: var(--c-selected);
+  color: var(--c-ink);
+}
+
+.num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-round);
+  font-size: var(--fs-xs);
+}
+
+.step[data-done] .num {
+  border-color: var(--c-signal);
+  color: var(--c-signal);
+}
+
+.scroll {
+  flex: 1;
+  min-width: 0;
+  padding: 36px 40px 48px;
+  overflow: auto;
+}
+
+.title {
+  margin: 0 0 var(--space-2);
+  font-size: 24px;
+  font-weight: var(--fw-semibold);
+}
+
+.sub {
+  margin: 0 0 22px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  min-height: 56px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+}
+
+.hint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--c-warning);
+}
+
+.details {
+  margin-top: var(--space-6);
+}
+
+.details summary {
+  padding: var(--space-5) 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.details summary:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-4);
+  margin-top: var(--space-10);
+}
+
+.notice {
+  margin: 0 0 var(--space-8);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.error {
+  margin: var(--space-4) 0 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+
+.warn {
+  margin: 0;
+  color: var(--c-advisory);
+  font-size: var(--fs-sm);
+}
+
+.link {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.folders {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folder {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: 40px;
+  border-bottom: 1px solid var(--c-line);
+  font-size: var(--fs-base);
+}
+
+.folder input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--c-ink);
+}
+
+.skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-6) 0;
+}
+
+.bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--c-line-strong);
+}
+
+.fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--c-signal);
+  transition: width 300ms var(--motion-ease);
+}
+
+.fill[data-indeterminate] {
+  width: 30%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fill[data-indeterminate] {
+    animation: slide 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes slide {
+  from {
+    margin-left: 0;
+  }
+  to {
+    margin-left: 70%;
+  }
+}
+
+.progressText {
+  margin: var(--space-4) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}

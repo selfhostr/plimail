@@ -46,7 +46,7 @@ import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
 
-// `--check-config[=cutover]` (or PLIMAIL_CHECK_CONFIG=1/cutover): the same checks as a boot, then exit before
+// `--check-config[=cutover|shadow]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow): the same checks as a boot, then exit before
 // the database.
 const checkMode = configCheckRequested(process.argv, process.env);
 if (checkMode) {

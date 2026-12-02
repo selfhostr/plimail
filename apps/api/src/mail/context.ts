@@ -5,7 +5,7 @@ import type { Database, Logger } from '@plimail/core';
 import type { MailOps } from './engine.ts';
 import { ImageProxyState } from './imageProxy.ts';
 import type { Outbound } from './outbound.ts';
-import { SearchLimiter } from './search.ts';
+import { SEARCH_TIMEOUT_MS, SearchLimiter } from './search.ts';
 
 export type MailContext = {
   db: Database;
@@ -30,6 +30,8 @@ export class MailRuntime {
   /** `account:folder` of folders being emptied (INV-03). */
   readonly emptying = new Set<string>();
   readonly searchLimiter: SearchLimiter;
+  /** Postgres timeout of one message search; tests lower it. */
+  searchTimeoutMs = SEARCH_TIMEOUT_MS;
   /** Remote image proxy: reference lists, images, failures, per-user limiter. */
   readonly images: ImageProxyState;
   /** Message id to the time a body repair last failed: not tried again for REPAIR_RETRY_MS. */

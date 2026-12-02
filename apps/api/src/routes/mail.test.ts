@@ -135,6 +135,9 @@ describe('mail routes without data', () => {
     expect(await send('GET', '/api/mail/messages?folder=a%01b')).toBe('Invalid folder name');
     expect(await send('GET', '/api/mail/messages/nope')).toBe('Invalid message ID');
     expect(await send('GET', '/api/mail/messages/nope/body')).toBe('Invalid message id');
+    expect(await send('GET', `/api/mail/messages/${ID}/attachments/2?inline=yes`)).toBe(
+      'Invalid inline flag',
+    );
     expect(await send('GET', '/api/mail/thread')).toBe('threadId required');
     expect(await send('GET', '/api/mail/messages/by-message-id')).toBe('messageId required');
     expect(await send('GET', '/api/mail/messages/by-message-id?messageId=')).toBe('messageId required');

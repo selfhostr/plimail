@@ -105,9 +105,28 @@ export type SearchOptions = {
   folder?: string;
   limit: number;
   offset: number;
+  /** Postgres cancels the query past this (default SEARCH_TIMEOUT_MS) and SearchTimeoutError is thrown. */
+  timeoutMs?: number;
 };
 
-/** `null`: the user has no account in scope. `[]` with no condition: nothing to search for. */
+/** A search left unbounded would hold a pool connection for as long as it runs. */
+export const SEARCH_TIMEOUT_MS = 10_000;
+
+/** The search query ran past its timeout; the route answers 503. Same name as the engine's. */
+export class SearchTimeoutError extends Error {
+  constructor() {
+    super('search took too long');
+    this.name = 'SearchTimeoutError';
+  }
+}
+
+/** Postgres `query_canceled`, which `statement_timeout` raises. */
+const QUERY_CANCELED = '57014';
+
+/**
+ * `null`: the user has no account in scope. `[]` with no condition: nothing to search for. Throws
+ * SearchTimeoutError when Postgres takes longer than `timeoutMs`.
+ */
 export async function searchMessages(
   db: Database,
   o: SearchOptions,
@@ -140,13 +159,23 @@ export async function searchMessages(
   } else {
     where.push(sql`m.folder = ${scope}`);
   }
-  const { rows } = await sql<Record<string, unknown>>`
-    SELECT ${ROW_COLUMNS}, m.thread_id
-    FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE ${sql.join(where, sql` AND `)}
-    ORDER BY m.date DESC NULLS LAST, m.id
-    LIMIT ${o.limit} OFFSET ${o.offset}`.execute(db);
-  return rows;
+  const timeout = Math.max(1, Math.trunc(o.timeoutMs ?? SEARCH_TIMEOUT_MS));
+  try {
+    return await db.transaction().execute(async (trx) => {
+      // `true`: local to this transaction, so the pooled connection goes back without the setting.
+      await sql`SELECT set_config('statement_timeout', ${String(timeout)}, true)`.execute(trx);
+      const { rows } = await sql<Record<string, unknown>>`
+        SELECT ${ROW_COLUMNS}, m.thread_id
+        FROM messages m JOIN email_accounts a ON a.id = m.account_id
+        WHERE ${sql.join(where, sql` AND `)}
+        ORDER BY m.date DESC NULLS LAST, m.id
+        LIMIT ${o.limit} OFFSET ${o.offset}`.execute(trx);
+      return rows;
+    });
+  } catch (err) {
+    if ((err as { code?: unknown }).code === QUERY_CANCELED) throw new SearchTimeoutError();
+    throw err;
+  }
 }
 
 const MACHINE_SENDER = /(^|[._+-])(no-?reply|donotreply|mailer-daemon|notifications?|bounces?[^@]*)@/i;

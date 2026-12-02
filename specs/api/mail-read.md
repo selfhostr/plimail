@@ -562,11 +562,13 @@ Source: `backend/src/routes/mail.js:359-386`.
 
 ## mail.getAttachment
 
-`GET /api/mail/messages/:id/attachments/:part`
+`GET /api/mail/messages/:id/attachments/:part[?inline=1]`
 
-One attachment's bytes.
+One attachment's bytes, as a download, or inline for the reading pane's preview.
 
 - **Params.** `part`: the attachment's `part` from the body's list, URL-encoded.
+- **Query.** `inline`: absent, or `1` for the preview (below). Any other value:
+  `400 { "error": "Invalid inline flag" }`.
 - **200.** The decoded bytes. `Content-Type`: the attachment's type, or `application/octet-stream`.
   `Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<encoded>` where the name has
   slashes replaced by `_`, control and bidi characters removed, at most 255 characters, `attachment`
@@ -578,12 +580,36 @@ One attachment's bytes.
   `application/octet-stream`, so a `<script src>` or `<link>` can never load it. The frontend reads
   the type from the body's list and sniffs the bytes for its viewer, never from this header. The
   ZIP (`mail.getAttachmentsZip`) and the raw source (`mail.getRaw`) carry the same headers.
+- **Inline preview (`inline=1`).** New, not in the old backend. A file served inline is a document of
+  Plimail's origin, and the PDF viewer's iframe cannot carry a `sandbox` attribute (Chromium then shows an
+  error page instead of the PDF), so only types that can hold no script are served inline:
+  - **Allowlist.** The attachment's type in the body's list (parameters dropped, case ignored) must be
+    `application/pdf`, `image/png`, `image/jpeg` (`image/jpg` and `image/pjpeg` are taken as it),
+    `image/gif`, `image/webp` or `image/avif`. Anything else, SVG, HTML, `*+xml`, `text/*` and BMP
+    included: `415 { "error": "Not previewable" }`, decided before any IMAP connection. The frontend then
+    offers the download (the same URL without `inline`).
+  - **Magic bytes.** The fetched bytes must start like the allowlisted type: `%PDF-`; PNG signature
+    `89 50 4E 47 0D 0A 1A 0A`; JPEG `FF D8 FF`; `GIF87a` or `GIF89a`; `RIFF` then `WEBP` at offset 8; an
+    ISO BMFF `ftyp` box whose major or compatible brand is `avif` or `avis`. Otherwise
+    `415 { "error": "Not previewable" }`: the sender's declared type is not trusted alone.
+  - **200.** The bytes, with `Content-Type` set by the server to the allowlisted type (never the
+    sender's string, no parameters), `Content-Disposition: inline; filename="<ascii>";
+    filename*=UTF-8''<encoded>` (same cleaned name as the download), `Content-Length`,
+    `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`,
+    `Cache-Control: private, no-store`, and
+    `Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'`
+    (the browser's own image document and nothing else, an opaque origin, framed only by Plimail).
+    Chromium's PDF viewer renders under this header, `sandbox` included, top level and in an iframe
+    without a `sandbox` attribute (checked in Chromium 159); only the iframe attribute breaks it.
+  - The 400, 404, 413 and 500 answers are the download's; ownership comes first (INV-24): another user's
+    message is `404 Message not found` whatever its attachment's type.
 - **400.** `{ "error": "Invalid message id" }`, `{ "error": "Invalid attachment part identifier" }`
-  (undecodable `part`).
+  (undecodable `part`), `{ "error": "Invalid inline flag" }`.
 - **404.** `{ "error": "Message not found" }`, `{ "error": "Attachment not found" }` (no such part in
   the stored list), `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachment" }`.
 - **413.** `{ "error": "Attachment exceeds the 50 MB download limit." }` when its known size is over
   50 MiB (checked before any IMAP connection; size 0 means unknown and passes).
+- **415.** `{ "error": "Not previewable" }`, with `inline=1` only (see above).
 - **500.** `{ "error": "Failed to fetch attachment" }`.
 
 Source: `backend/src/routes/mail.js:912-956`, `backend/src/utils/contentDisposition.js`.
@@ -693,6 +719,10 @@ Message search with operators.
   column `S` of the field table.
 - **200 empty.** `{ "messages": [] }` when the user has no account in scope.
 - **500.** `{ "error": "Search failed" }`.
+- **503.** `{ "error": "Search took too long. Try a more specific query." }` when Postgres cancels the
+  query past its timeout (10 s, `statement_timeout` local to the search's transaction, so the pooled
+  connection is not held): `SearchTimeoutError`, from the API's search or the engine's. New, the old
+  backend had no timeout. The frontend shows its own text on any 503.
 
 Source: `backend/src/routes/search.js:1-268`.
 

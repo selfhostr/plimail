@@ -1,5 +1,5 @@
 import { createDb } from '@plimail/core';
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -14,7 +14,9 @@ import {
 } from '../src/index.ts';
 
 // u4, in two folders this file creates and deletes. Needs a disposable PostgreSQL with the schema.
-const USER = 'u4';
+const lease = labUser('categories');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
   debug() {},

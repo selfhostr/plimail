@@ -1,16 +1,18 @@
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine } from '../src/index.ts';
 import { STATUS_INTERVAL_MS } from '../src/sync/counts.ts';
 
 // A poll-only account (past IMAP_MAX_PERSISTENT_PER_HOST=1) has no IDLE and no pool: every folder other than
-// INBOX reaches Postgres only through the STATUS cycle that rides its own poll tick. u1 holds the one
-// persistent slot, u3 polls. Real time on purpose: the cadence under test is the production one.
+// INBOX reaches Postgres only through the STATUS cycle that rides its own poll tick. A first user holds the one
+// persistent slot, the other user polls. Real time on purpose: the cadence under test is the production one.
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
-const POLLED = 'u3';
+const leaderLease = labUser('pollfolders-lead');
+const polledLease = labUser('pollfolders');
+const POLLED = polledLease.user;
 const WORK = 'PollWork';
 const silent = {
   debug() {},
@@ -97,7 +99,7 @@ describe.skipIf(!url)('poll-only account, folders other than INBOX', () => {
     reader = await connect({ user: POLLED });
     await reader.mailboxCreate(WORK).catch(() => {});
     // u1 first: the oldest started account of the host takes the one persistent slot
-    ids.persistent = await addAccount('u1');
+    ids.persistent = await addAccount(leaderLease.user);
     ids.polled = await addAccount(POLLED);
   }, 120_000);
 
@@ -106,6 +108,8 @@ describe.skipIf(!url)('poll-only account, folders other than INBOX', () => {
     await reader?.mailboxDelete(WORK).catch(() => {});
     await other?.close();
     await reader?.logout().catch(() => {});
+    await leaderLease.dispose();
+    await polledLease.dispose();
     await pool.end();
   });
 

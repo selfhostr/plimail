@@ -1,13 +1,15 @@
 import type { MessageRef } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
 
 // u3 (shared with sync, actions and rulesHook lab files; lab files run one at a time), in a folder of its own.
 // Needs a disposable PostgreSQL with the schema. Mark all read, background body fetch, headers with flags.
-const USER = 'u3';
+const lease = labUser('extras');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {

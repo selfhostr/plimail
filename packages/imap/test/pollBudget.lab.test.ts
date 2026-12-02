@@ -1,16 +1,19 @@
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import type { MessageRef } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { lab, OtherClient, toxiproxy } from '@plimail/lab';
+import { lab, labUser, OtherClient, toxiproxy } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine } from '../src/index.ts';
 
-// u1 holds the one persistent connection of IMAP_MAX_PERSISTENT_PER_HOST=1, u2 and u3 poll. u2 and u3
-// reach Dovecot through the Toxiproxy port, which nothing else in this file uses, so every socket of this
+// The first user holds the one persistent connection of IMAP_MAX_PERSISTENT_PER_HOST=1, the other two poll. They
+// reach Dovecot through a Toxiproxy proxy of this file's own, which nothing else uses, so every socket of this
 // process open to that port is one of their engine sessions.
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
-const POLLED = ['u2', 'u3'] as const;
+const leases = [labUser('budget-lead'), labUser('budget-a'), labUser('budget-b')] as const;
+const LEADER = leases[0].user;
+const POLLED = [leases[1].user, leases[2].user] as const;
+let proxy: toxiproxy.LabProxy;
 const PER_ACCOUNT = 6;
 // two poll ticks at once per host (backgroundConnMaxPerHost), plus the one command each account runs at a time
 const BUDGET = 2 + POLLED.length;
@@ -121,10 +124,11 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
   };
 
   beforeAll(async () => {
-    // created in this order, so u1 is the oldest and holds the persistent connection
-    ids.set('u1', await addAccount('u1', lab.imap.port));
+    // created in this order, so the leader is the oldest and holds the persistent connection
+    proxy = await toxiproxy.createProxy('budget');
+    ids.set(LEADER, await addAccount(LEADER, lab.imap.port));
     for (const user of POLLED) {
-      ids.set(user, await addAccount(user, lab.imapProxied.port));
+      ids.set(user, await addAccount(user, proxy.port));
       others.set(user, await OtherClient.open({ user }));
     }
   }, 120_000);
@@ -132,6 +136,8 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
   afterAll(async () => {
     for (const [user, folder, uid] of added) await others.get(user)?.expunge(folder, uid);
     for (const other of others.values()) await other.close();
+    await proxy?.remove();
+    for (const l of leases) await l.dispose();
     await pool.end();
   });
 
@@ -159,7 +165,7 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
     let sampling = true;
     const sampler = (async () => {
       while (sampling) {
-        peak = Math.max(peak, socketsTo(lab.imapProxied.port));
+        peak = Math.max(peak, socketsTo(proxy.port));
         for (const user of POLLED)
           peakPool = Math.max(peakPool, conn.health(ids.get(user) as string).pool.size);
         await new Promise((r) => setTimeout(r, 2));
@@ -199,7 +205,7 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
       peak = 0;
       peakPool = 0;
       // a little latency, as a real server has, so a sync started beside the next action overlaps it
-      await toxiproxy.latency(20);
+      await proxy.latency(20);
       const copied = new Map<string, string[]>();
       await Promise.all(
         POLLED.map(async (user) => {
@@ -224,7 +230,7 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
       );
       // background syncs started by the burst would still be running here
       await new Promise((r) => setTimeout(r, 1_000));
-      await toxiproxy.heal();
+      await proxy.heal();
       expect(peakPool).toBe(1);
       expect(peak).toBeLessThanOrEqual(BUDGET);
 
@@ -246,7 +252,7 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
     } finally {
       sampling = false;
       await sampler;
-      await toxiproxy.heal();
+      await proxy.heal();
       await engine.shutdown();
     }
   }, 300_000);

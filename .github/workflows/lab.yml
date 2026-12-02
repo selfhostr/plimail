@@ -2,9 +2,11 @@ name: Lab
 on:
   push:
     branches: [main]
-    paths: ["packages/**", "apps/**", "lab/**", "scripts/lab-testdb.sh", "turbo.json", ".github/workflows/lab.yml"]
+    paths:
+      ["packages/**", "apps/**", "lab/**", "scripts/lab-testdb.sh", "turbo.json", ".github/workflows/lab.yml"]
   pull_request:
-    paths: ["packages/**", "apps/**", "lab/**", "scripts/lab-testdb.sh", "turbo.json", ".github/workflows/lab.yml"]
+    paths:
+      ["packages/**", "apps/**", "lab/**", "scripts/lab-testdb.sh", "turbo.json", ".github/workflows/lab.yml"]
 
 jobs:
   lab:

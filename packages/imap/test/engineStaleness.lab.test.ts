@@ -101,7 +101,7 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
       db,
       config: { encryptionKey: KEY },
       log,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       // the first interval tick runs at once, the next one 120 s later
       timings: { maxTickJitterMs: 1 },
     });

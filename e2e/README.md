@@ -146,6 +146,23 @@ export default defineFixtures({
 - `legacySkip: 'why'`: not called against the old backend (`CONTRACT_TARGET=legacy`, the default): the
   contract has the new backend's answer on purpose, as for every V1.1-empty route (`v1-1-empty.ts`).
 
+### Coverage
+
+`pnpm --filter @plimail/e2e-contract coverage` (also a unit test of `pnpm test`, so CI fails on a gap) computes
+from the contract registry and the fixtures which (route, success | documented error status) pairs a case
+exercises, on at least one of the two backends. A case counts for a status through its `expectStatus`
+(none or below 400: the success); a `skip` case counts for nothing; 401 is left to the unauthenticated probe.
+A pair that no case covers must be listed in `contract/src/coverage-allowlist.ts` with a reason (`*`, `<group>.*`
+or a route id); `coverage-baseline.ts` holds the debt that is only not written yet, and a line there that
+a fixture now covers fails the test: delete it. `scripts/baseline.ts` rewrites that file from the current gaps.
+
+Two generated sets of cases (`fixtures/shared-errors.ts`) add the 400 for a malformed id and the 404 for an unknown
+one to the routes of `ID_ERRORS`, and the 403 of a non-admin session to every `admin.*` route.
+
+WebSocket: every event of `WsServerEvent` that V1 sends (all but `WsEventsNotSentInV1`) must be seen at least once
+during the run. The check needs the real engine (the fake one pushes only `connected`), so it is off unless
+`CONTRACT_WS_COVERAGE=1`; `wsExemptions` in the allowlist holds the events the lab cannot provoke.
+
 Helpers (`fixtures/helpers.ts`): `seeded(ctx, key)` finds a message of `src/seed.ts`; add a `spare-*`
 key there for each case that moves or deletes a message. A new domain gets a file listed in
 `fixtures/index.ts`. A fixture id that names no route fails the unit tests.

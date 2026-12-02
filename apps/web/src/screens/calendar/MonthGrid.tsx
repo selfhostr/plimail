@@ -3,6 +3,7 @@ import { Button as AriaButton } from 'react-aria-components';
 import type { Calendar, Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
+import { calendarColor } from './color.ts';
 import { EventPopover } from './EventPopover.tsx';
 import { allDaySpan } from './layout.ts';
 import s from './MonthGrid.module.css';
@@ -96,7 +97,7 @@ export function MonthGrid({ days, month, now, events, calendars, onOpenDay }: Pr
                   segment={{ occurrence: e }}
                   calendar={byCalendar.get(e.calendarId)}
                   className={s.event}
-                  style={{ '--dot': byCalendar.get(e.calendarId)?.color } as CSSProperties}
+                  style={{ '--dot': calendarColor(byCalendar.get(e.calendarId)) } as CSSProperties}
                   dayDrag={{ weekRows: true, isLast: sameDay(lastDayOf(e, zone), d) }}
                 >
                   <span aria-hidden="true" className={s.dot} />

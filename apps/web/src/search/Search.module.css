@@ -231,6 +231,6 @@
 
 .mark {
   border-radius: 3px;
-  background: rgb(242 176 51 / 0.28);
+  background: color-mix(in srgb, var(--c-advisory) 28%, transparent);
   color: inherit;
 }

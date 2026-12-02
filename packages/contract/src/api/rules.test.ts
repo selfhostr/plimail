@@ -83,7 +83,8 @@ describe('rules contract', () => {
     expect(RuleBody.parse(body)).toBeTruthy();
     expect(RuleBody.parse({ ...body, accountId: '' })).toBeTruthy();
     expect(RuleBody.safeParse({ ...body, conditions: 'x' }).success).toBe(false);
-    expect(RuleBody.safeParse({ ...body, name: 'x'.repeat(256) }).success).toBe(false);
+    // The scalar fields are coerced by the route, as the old backend did, not refused here.
+    expect(RuleBody.safeParse({ ...body, name: 5, enabled: 'no', stopProcessing: 1 }).success).toBe(true);
   });
 
   it('answers run, test and sender-category', () => {

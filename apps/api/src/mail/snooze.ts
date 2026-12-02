@@ -202,6 +202,88 @@ export async function changeSnooze(
   return { until: until.toISOString() };
 }
 
+/** What a wake-up needs from the mail context (the routes' one, or the snooze waker's). */
+export type WakeContext = Pick<MailContext, 'db' | 'ops' | 'log' | 'runtime'>;
+
+/**
+ * Brings one snoozed message back to the folder it was snoozed from: that folder gone or `\Noselect`,
+ * to INBOX. Moved (I3, I4), the row is repointed (or dropped and the destination synced when the server
+ * named no UID), the record deleted and the counts adjusted. With `markUnread` (its own wake-up, not a
+ * reader's Unsnooze) it comes back unread: in the database first, then `\Seen` removed on the server.
+ * Answers whether the message moved; a refused or failed move leaves the record as it was.
+ */
+export async function wakeSnoozed(
+  ctx: WakeContext,
+  userId: string,
+  rec: { id: string; original_folder: string },
+  msg: OwnedMessage,
+  { markUnread }: { markUnread: boolean },
+): Promise<boolean> {
+  const original = await folderRow(ctx.db, msg.account_id, rec.original_folder);
+  const dest = original && !original.no_select ? original.path : 'INBOX';
+  return ctx.ops.guarded([refOf(msg)], async () => {
+    const report = await ctx.ops.move([refOf(msg)], dest);
+    const [done] = report.moved;
+    if (!done) return false;
+    const kept = await relocate(ctx, msg, dest, done.newUid, true);
+    if (markUnread) {
+      if (kept) await markUnreadOnWake(ctx, userId, kept);
+      else
+        ctx.runtime.background(ctx.log, 'snooze wake-up unread', () =>
+          unreadAfterSync(ctx, userId, msg, dest),
+        );
+    }
+    await ctx.db.deleteFrom('snoozed_messages').where('id', '=', rec.id).execute();
+    await adjustCounts(ctx.db, msg.account_id, msg.folder, -1, msg.is_read ? 0 : -1);
+    if (done.newUid !== null) {
+      await adjustCounts(ctx.db, msg.account_id, dest, 1, markUnread || !msg.is_read ? 1 : 0);
+    }
+    return true;
+  });
+}
+
+/** Unread in the database first (a sync reading `\Seen` meanwhile cannot leave it read), then on the server. */
+async function markUnreadOnWake(ctx: WakeContext, userId: string, id: string): Promise<void> {
+  await ctx.db
+    .updateTable('messages')
+    .set({ is_read: false, read_changed_at: sql`now()` })
+    .where('id', '=', id)
+    .execute();
+  const [row] = await ownedMessages(ctx.db, userId, [id]);
+  if (!row) return;
+  const report = await ctx.ops.setFlag([refOf(row)], 'seen', false);
+  if (report.failed.length > 0) {
+    ctx.log.warn(
+      { folder: row.folder },
+      'snooze wake-up: \\Seen not removed on the server; the next sync re-checks it',
+    );
+  }
+}
+
+/**
+ * The move named no UID: the row was dropped and the destination is synced. Once that sync filed the
+ * message, it is marked unread, only when exactly one message of the folder carries its Message-ID.
+ */
+async function unreadAfterSync(
+  ctx: WakeContext,
+  userId: string,
+  msg: OwnedMessage,
+  dest: string,
+): Promise<void> {
+  await ctx.ops.syncFolder(msg.account_id, dest);
+  const rows = await ctx.db
+    .selectFrom('messages')
+    .select('id')
+    .where('account_id', '=', msg.account_id)
+    .where('folder', '=', dest)
+    .where('message_id', '=', msg.message_id as string)
+    .where('is_deleted', '=', false)
+    .execute();
+  const [only] = rows;
+  if (only && rows.length === 1) await markUnreadOnWake(ctx, userId, only.id);
+  else ctx.log.warn({ folder: dest, found: rows.length }, 'snooze wake-up: message not marked unread');
+}
+
 export async function unsnooze(
   ctx: MailContext,
   userId: string,
@@ -224,18 +306,7 @@ export async function unsnooze(
       .executeTakeFirst();
     const [msg] = m ? await ownedMessages(ctx.db, userId, [m.id]) : [];
     if (!msg) continue;
-    const original = await folderRow(ctx.db, row.account_id, rec.original_folder);
-    const dest = original && !original.no_select ? original.path : 'INBOX';
-    const ok = await ctx.ops.guarded([refOf(msg)], async () => {
-      const [done] = (await ctx.ops.move([refOf(msg)], dest)).moved;
-      if (!done) return false;
-      await relocate(ctx, msg, dest, done.newUid, true);
-      await ctx.db.deleteFrom('snoozed_messages').where('id', '=', rec.id).execute();
-      await adjustCounts(ctx.db, msg.account_id, msg.folder, -1, msg.is_read ? 0 : -1);
-      if (done.newUid !== null) await adjustCounts(ctx.db, msg.account_id, dest, 1, msg.is_read ? 0 : 1);
-      return true;
-    });
-    if (ok) restored++;
+    if (await wakeSnoozed(ctx, userId, rec, msg, { markUnread: false })) restored++;
   }
   if (restored === 0) return { status: 500, error: 'Failed to bring the message back' };
   ctx.notify(userId, { type: 'snooze_wakeup', accountId: row.account_id });

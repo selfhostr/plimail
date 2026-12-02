@@ -178,4 +178,32 @@ describe.skipIf(!url)('engine extras on Dovecot and Postgres', () => {
       inner.conn.withClient = original;
     }
   }, 60_000);
+
+  it('reads a message that has no Message-ID once UIDVALIDITY is checked, refuses it without one', async () => {
+    // Mail without a Message-ID header (some notification senders): nothing but UID plus UIDVALIDITY names it.
+    const noId = (subject: string) =>
+      `From: other@lab.test\r\nTo: ${USER}@lab.test\r\nSubject: ${subject}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nhello ${subject}\r\n`;
+    const uid = await other.add(folder, noId('no-id'));
+    await engine.syncFolder(accountId, folder);
+    const ref = await refOf(uid);
+    expect(ref.messageId).toBeNull();
+
+    const raw = Buffer.from(await engine.fetchRaw(ref)).toString('latin1');
+    expect(raw).toContain('hello no-id');
+    expect(Buffer.from(await engine.fetchHeaders(ref)).toString('latin1')).toContain('Subject: no-id');
+    const [part] = await engine.fetchParts(ref, ['1']);
+    expect(Buffer.from(part?.data ?? []).toString('latin1')).toContain('hello no-id');
+
+    // without a UIDVALIDITY nothing proves the UID still names it
+    const { uidValidity: _, ...bare } = ref;
+    await expect(engine.fetchRaw(bare)).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'unprovable',
+    });
+    // under another UIDVALIDITY it is refused as before
+    await expect(engine.fetchRaw({ ...ref, uidValidity: (ref.uidValidity ?? 0) + 1 })).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'uidvalidity_changed',
+    });
+  }, 60_000);
 });

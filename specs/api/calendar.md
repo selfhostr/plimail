@@ -249,7 +249,10 @@ compared case-insensitively and without a trailing dot.
 Response 200: the account object of `calendar.listAccounts` (same shape; counts are 0).
 Errors 400 `Server URL, username, and password are required`, `Invalid name`, `Invalid server URL`,
 `Server URL must be http(s).`, `Server URL must use HTTPS.`, host validation message, or the server's own
-failure message from the discovery probe (bad credentials, no calendar found).
+failure message from the discovery probe (bad credentials, no calendar found). A server that cannot be reached
+(refused, reset, timed out) is always `Could not reach the CalDAV server`, without the socket reason the old
+backend appended (`: connect ECONNREFUSED <address>`): the URL may name any public host and port, and the
+reason would tell which ports are open. The reason is logged.
 
 Side effects: probes the server (`discoverCalendars`) before saving; upserts on `(user_id, server_url,
 username)` (same account added again updates the password and name and clears `last_error`); stores the

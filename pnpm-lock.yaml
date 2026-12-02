@@ -279,6 +279,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.6.1
         version: 0.6.1
+      '@plimail/lab':
+        specifier: workspace:*
+        version: link:../../lab
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7

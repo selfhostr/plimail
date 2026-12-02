@@ -5,6 +5,7 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import { composeHandlers } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
@@ -162,6 +163,28 @@ function tasksHandlers() {
   ];
 }
 
+/**
+ * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Creating is
+ * `aiHandlers`', which keeps the bodies for the assistant's tests: a second handler here would answer first.
+ * The guests' suggestions come from `composeHandlers`' `search.contacts`, shared with Écrire.
+ */
+function calendarWriteHandlers() {
+  const path = (id: RouteId) => `*${contractRoute(id).path}`;
+  return [
+    http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
+    http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
+    http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),
+    http.get(path('calendar.searchEvents'), ({ request }) => {
+      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
+      const events = fx
+        .mockupWeekEvents()
+        .filter((e) => e.summary.toLowerCase().includes(q))
+        .map((e) => ({ ...e, upcoming: true }));
+      return HttpResponse.json({ events, truncated: false });
+    }),
+  ];
+}
+
 type Local = (typeof bookRoutes)[keyof typeof bookRoutes];
 
 /** Mocks a route that is not in the contract yet (see `screens/contacts/routes.ts`), same shape as `mock`. */
@@ -182,6 +205,7 @@ export function resetPreferences() {
 }
 
 export const handlers = [
+  ...calendarWriteHandlers(),
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
@@ -223,6 +247,8 @@ export const handlers = [
   ...aiHandlers,
   // After the mail and settings mocks: those answer the messages and the preferences the screens share.
   ...composeHandlers,
+  ...adminHandlers,
+  mock('system.health', () => ({ status: 'degraded', accounts: [] })),
   // Last: the routes only the settings call. A settings test puts its own section's handlers first.
   ...settingsHandlers,
 ];

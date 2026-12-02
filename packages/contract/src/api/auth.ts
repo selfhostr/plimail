@@ -63,7 +63,23 @@ export const Preferences = z.object({
   autoLockMinutes: z.union([z.string(), z.number()]).optional(),
   folderSyncInterval: z.union([z.string(), z.number()]).optional(),
   threadedView: z.boolean().optional(),
+  /**
+   * Kept in step with `remoteImages`: `false` exactly when it is `always`. The new backend always
+   * returns both (default `true` / `ask`); the old one returns what is stored.
+   */
   blockRemoteImages: z.boolean().optional(),
+  /** New key. `ask` (default) and `never` block (`blockRemoteImages: true`), `always` loads. */
+  remoteImages: z.enum(['ask', 'always', 'never']).optional(),
+  /** Old key, default `reply`. */
+  replyDefault: z.enum(['reply', 'replyAll']).optional(),
+  /** Old key, default `immediate`; `markReadDelay` (seconds 1-10, stored as a string, default `"1"`) applies to `delay`. */
+  markReadBehavior: z.enum(['immediate', 'delay', 'manual']).optional(),
+  /** Old key, the old frontend's on/off for the undo window (default `true`); `false` exactly when `undoSendDelay` is 0. */
+  undoSend: z.boolean().optional(),
+  /** New key, seconds; default 10 (the old frontend's fixed window) or 0 when `undoSend` is `false`. */
+  undoSendDelay: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30)]).optional(),
+  /** New key, default `true`. The old key `shortcuts` (the user's key overrides) is left as it is. */
+  shortcutsEnabled: z.boolean().optional(),
   imageWhitelist: z
     .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
     .optional(),

@@ -173,6 +173,29 @@ describe('session routes', () => {
     expect(res.status).toBe(200);
   });
 
+  it('answers the effective frontend preferences and checks the new keys (#49)', async () => {
+    const { app, deps } = build();
+    const Cookie = await loginCookie(deps, { userId: USER });
+    const res = await app.request('/api/auth/preferences', { headers: { Cookie } });
+    expect(await res.json()).toEqual({
+      blockRemoteImages: true,
+      remoteImages: 'ask',
+      undoSend: true,
+      undoSendDelay: 10,
+      shortcutsEnabled: true,
+      replyDefault: 'reply',
+      markReadBehavior: 'immediate',
+      markReadDelay: '1',
+    });
+    const patch = await app.request('/api/auth/preferences', {
+      method: 'PATCH',
+      headers: { ...XRW, Cookie },
+      body: JSON.stringify({ undoSendDelay: 15 }),
+    });
+    expect(patch.status).toBe(400);
+    expect(await patch.json()).toEqual({ error: 'undoSendDelay must be 0, 5, 10 or 30' });
+  });
+
   it('checks the profile, avatar, PIN and preference bodies with the spec messages', async () => {
     const { app, deps } = build();
     const Cookie = await loginCookie(deps, { userId: USER });

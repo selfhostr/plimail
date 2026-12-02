@@ -65,6 +65,8 @@ import {
   getReactions,
   getThread,
   listFolders,
+  messageByMessageId,
+  messageIdForms,
   resolveMessage,
   unreadCounts,
 } from '../mail/reads.ts';
@@ -319,6 +321,27 @@ function registerReads(api: Api, ctx: MailContext) {
     thread(c, params.threadId, query.unified),
   );
 
+  // Registered before `mail.getMessage`, whose `:id` would take `by-message-id` and answer 400.
+  api.route(
+    readRoute('mail.messageByMessageId'),
+    async (c, { query }) => {
+      const forms = messageIdForms(query.messageId);
+      if (!forms) return fail(c, 400, 'Invalid messageId');
+      try {
+        const row = await messageByMessageId(db, c.get('userId'), forms);
+        return row ? c.json(row) : fail(c, 404, 'Message not found');
+      } catch (err) {
+        ctx.log.error({ err }, 'message by Message-ID failed');
+        return fail(c, 500, 'Failed to find message');
+      }
+    },
+    {
+      onInvalid: invalidWith((_p, _f, issue) =>
+        issue.code === 'too_big' ? 'Invalid messageId' : 'messageId required',
+      ),
+    },
+  );
+
   api.route(
     readRoute('mail.getMessage'),
     async (c, { params }) => {
@@ -505,6 +528,8 @@ function registerReads(api: Api, ctx: MailContext) {
     readRoute('mail.getImage'),
     async (c, { params, query }) => {
       const userId = c.get('userId');
+      // remoteImages 'never': the proxy loads nothing, whatever the reference.
+      if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;

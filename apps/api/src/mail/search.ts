@@ -81,21 +81,65 @@ function filterCondition(f: SearchFilter): RawBuilder<unknown> | null {
 }
 
 /**
- * Body text fed to the unindexed `simple` to_tsvector is capped: Postgres refuses a tsvector over about 1 MB.
- * The `english` branch uses the exact expression of the GIN index `idx_messages_body` (no `left()`), so
- * Postgres can answer it from the index; a row that big could not be indexed in the first place.
+ * Body text fed to the `simple` to_tsvector is capped: Postgres refuses a tsvector over about 1 MB. It is a
+ * literal (not a parameter) so the expression is the one of `idx_messages_body_simple` (mail/searchIndexes.ts).
+ * The `english` arm uses the exact expression of the old GIN index `idx_messages_body` (no `left()`); a row
+ * that big could not be indexed in the first place.
  */
 export const FTS_BODY_CHAR_CAP = 600_000;
 
-function termCondition(t: SearchTerm): RawBuilder<unknown> {
+/**
+ * The body arm of a free word, on the row `alias`: English full text, or `simple` when the word is only stop
+ * words ("about", "with"), which the English configuration drops. Postgres folds the CASE for the given word,
+ * so the arm left is the expression of one of the two GIN indexes (`idx_messages_body`, and
+ * `idx_messages_body_simple` of mail/searchIndexes.ts).
+ */
+export function bodyMatch(alias: 'm' | 'b', value: string): RawBuilder<unknown> {
+  const r = sql.raw(alias);
+  return sql`CASE WHEN numnode(plainto_tsquery('english', ${value})) > 0
+      THEN to_tsvector('english', coalesce(${r}.body_text, '')) @@ plainto_tsquery('english', ${value})
+      ELSE to_tsvector('simple', left(coalesce(${r}.body_text, ''), ${sql.lit(FTS_BODY_CHAR_CAP)})) @@ plainto_tsquery('simple', ${value})
+    END`;
+}
+
+/** Below this length no trigram can be taken from `%word%`: the ILIKE arms cannot use an index. */
+const TRIGRAM_MIN = 3;
+
+/**
+ * A free word matches the sender, the subject (contains), the stored `search_vector`, or the body.
+ *
+ * An ordinary word (3 letters or more, not a stop word, not negated) keeps one OR over the row: every arm has
+ * an index and Postgres ORs the bitmaps. It rechecks the candidate rows with the whole OR, body to_tsvector
+ * included, which is cheap enough while the word is selective.
+ *
+ * Otherwise that OR is a trap: a word of two letters (no trigram index can serve `%ok%`), a stop word (it
+ * matches most bodies, each rechecked with to_tsvector) or a negated word (no index for NOT) turned it into a
+ * scan computing to_tsvector on every body of the user: about 3 s on 200 000 messages. Those are written as
+ * "the row is among the ids each arm finds", one query per arm: the header arm is at worst a scan of cheap
+ * columns, the body arm always an index scan, and a negated word an anti-join.
+ */
+function termCondition(t: SearchTerm, ids: string[], stopWord: boolean): RawBuilder<unknown> {
   const like = contains(t.value);
-  const cond = sql`(m.from_name ILIKE ${like} OR m.from_email ILIKE ${like} OR m.subject ILIKE ${like}
-    OR m.search_vector @@ plainto_tsquery('english', ${t.value})
-    OR CASE WHEN numnode(plainto_tsquery('english', ${t.value})) > 0
-      THEN to_tsvector('english', coalesce(m.body_text, '')) @@ plainto_tsquery('english', ${t.value})
-      ELSE to_tsvector('simple', left(coalesce(m.body_text, ''), ${FTS_BODY_CHAR_CAP})) @@ plainto_tsquery('simple', ${t.value})
-    END)`;
-  return maybeNot(cond, t.negate);
+  if (!t.negate && !stopWord && t.value.length >= TRIGRAM_MIN) {
+    return sql`(m.from_name ILIKE ${like} OR m.from_email ILIKE ${like} OR m.subject ILIKE ${like}
+      OR m.search_vector @@ plainto_tsquery('english', ${t.value}) OR ${bodyMatch('m', t.value)})`;
+  }
+  const hits = sql`SELECT h.id FROM messages h WHERE h.account_id = ANY(${ids}::uuid[])
+        AND (h.from_name ILIKE ${like} OR h.from_email ILIKE ${like} OR h.subject ILIKE ${like}
+          OR h.search_vector @@ plainto_tsquery('english', ${t.value}))
+      UNION ALL
+      SELECT b.id FROM messages b WHERE b.account_id = ANY(${ids}::uuid[]) AND ${bodyMatch('b', t.value)}`;
+  const found = sql`EXISTS (SELECT 1 FROM (${hits}) hit WHERE hit.id = m.id)`;
+  return t.negate ? sql`NOT ${found}` : found;
+}
+
+/** For each word, whether the English configuration keeps nothing of it (only stop words). */
+async function stopWords(db: Database, words: string[]): Promise<boolean[]> {
+  if (words.length === 0) return [];
+  const { rows } = await sql<{ stop: boolean }>`
+    SELECT numnode(plainto_tsquery('english', w)) = 0 AS stop
+    FROM unnest(${words}::text[]) WITH ORDINALITY AS u(w, i) ORDER BY i`.execute(db);
+  return rows.map((r) => r.stop);
 }
 
 export type SearchOptions = {
@@ -142,7 +186,14 @@ export async function searchMessages(
     if (c) conds.push(c);
   }
   // The first 10 words, then the 1-character ones skipped (not 10 words of 2 characters or more).
-  for (const t of terms.slice(0, 10).filter((w) => w.value.length > 1)) conds.push(termCondition(t));
+  const words = terms.slice(0, 10).filter((w) => w.value.length > 1);
+  const stop = await stopWords(
+    db,
+    words.map((w) => w.value),
+  );
+  words.forEach((t, i) => {
+    conds.push(termCondition(t, ids, stop[i] ?? false));
+  });
   if (conds.length === 0) return [];
 
   const where: RawBuilder<unknown>[] = [

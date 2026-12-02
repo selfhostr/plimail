@@ -27,6 +27,7 @@ import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
+import { startSearchIndexBuild } from './mail/searchIndexes.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
@@ -235,6 +236,9 @@ const server = serve({ fetch: app.fetch, port: config.port }, () =>
   log.info({ port: config.port }, 'plimail api listening'),
 );
 hub.attach(server as Server);
+// After the server listens: CREATE INDEX CONCURRENTLY does not block `messages` but takes a while on a big
+// mailbox (mail/searchIndexes.ts). Search is correct, only slower, until it is done.
+void startSearchIndexBuild(db, log);
 
 // Graceful stop (specs/api/mail-send.md, "Undo send"): held sends go out at once, the scheduled
 // sender stops claiming and lets its sends finish, the HTTP server closes, held sends a request made

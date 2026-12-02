@@ -296,13 +296,39 @@ describe('search', () => {
       ELSE to_tsvector('simple', left(coalesce(m.body_text, ''), 600000)) @@ plainto_tsquery('simple', ${word})
     END)`;
 
-  for (const word of ['budget', 'holiday', 'roadmap', 'the', 'xylophone', 'plain', 'zzzz', 'Sender']) {
+  // Two letters (no trigram), stop words (the `simple` arm), stems, misses, headers.
+  const words = [
+    'budget',
+    'holiday',
+    'roadmap',
+    'the',
+    'about',
+    'xylophone',
+    'plain',
+    'zzzz',
+    'Sender',
+    'ud',
+    'he',
+  ];
+  for (const word of words) {
     it(`finds the same messages for "${word}" as the earlier condition`, async () => {
       const { rows } = await sql<{ id: string }>`
         SELECT m.id FROM messages m
         WHERE m.account_id = ANY(${[A1, A2]}::uuid[]) AND m.is_deleted = false AND ${legacy(word)}
         ORDER BY m.date DESC NULLS LAST, m.id`.execute(t.db);
       const got = await searchMessages(t.db, { userId: USER, q: word, limit: 500, offset: 0 });
+      expect(got?.map((m) => m.id)).toEqual(rows.map((x) => x.id));
+    });
+  }
+
+  for (const word of ['budget', 'the', 'ud']) {
+    it(`excludes the same messages for "-${word}" as the earlier condition`, async () => {
+      const { rows } = await sql<{ id: string }>`
+        SELECT m.id FROM messages m
+        WHERE m.account_id = ANY(${[A1, A2]}::uuid[]) AND m.is_deleted = false
+          AND NOT coalesce((${legacy(word)}), false)
+        ORDER BY m.date DESC NULLS LAST, m.id`.execute(t.db);
+      const got = await searchMessages(t.db, { userId: USER, q: `-${word}`, limit: 500, offset: 0 });
       expect(got?.map((m) => m.id)).toEqual(rows.map((x) => x.id));
     });
   }

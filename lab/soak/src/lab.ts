@@ -4,6 +4,20 @@ import type { Database } from '@plimail/core';
 import { ImapFlow } from 'imapflow';
 import type { FolderState } from './checks.ts';
 
+/** Where a soak stack listens. The scale stack (compose.scale.yml) uses its own ports and 50 proxies. */
+export type StackPorts = {
+  imap: number;
+  toxiproxy: number;
+  proxyBase: number;
+  postgres: number;
+  accounts: number;
+};
+
+export const STACKS: Record<'default' | 'scale', StackPorts> = {
+  default: { imap: 1153, toxiproxy: 8484, proxyBase: 11601, postgres: 5444, accounts: 10 },
+  scale: { imap: 2153, toxiproxy: 9484, proxyBase: 12601, postgres: 6444, accounts: 50 },
+};
+
 export const soak = {
   host: '127.0.0.1',
   imapPort: 1153,
@@ -11,10 +25,20 @@ export const soak = {
   postgresUrl: 'postgres://plimail:plimail@127.0.0.1:5444/plimail',
   password: 'test',
   maxAccounts: 10,
+  proxyBase: 11601,
   user: (i: number) => `soak${String(i + 1).padStart(2, '0')}`,
   /** Each account goes through its own proxy, so a fault hits one account and not its neighbours. */
-  proxy: (i: number) => ({ name: `soak${String(i + 1).padStart(2, '0')}`, port: 11601 + i }),
+  proxy: (i: number) => ({ name: `soak${String(i + 1).padStart(2, '0')}`, port: soak.proxyBase + i }),
 };
+
+/** Points the soak at a stack; called once, before anything connects. */
+export function useStack(p: StackPorts): void {
+  soak.imapPort = p.imap;
+  soak.toxiproxyApi = `http://127.0.0.1:${p.toxiproxy}`;
+  soak.postgresUrl = `postgres://plimail:plimail@127.0.0.1:${p.postgres}/plimail`;
+  soak.maxAccounts = p.accounts;
+  soak.proxyBase = p.proxyBase;
+}
 
 /** A session straight to Dovecot, past Toxiproxy: the other device, or the soak's own checker. */
 export async function directClient(user: string): Promise<ImapFlow> {
@@ -60,6 +84,17 @@ export async function inject(proxy: string, kind: FaultKind, latencyMs = 0): Pro
         : { name: `hang_${stream}`, type: 'timeout', stream, attributes: { timeout: 0 } };
     await toxi(`/proxies/${proxy}/toxics`, { method: 'POST', body: JSON.stringify(toxic) });
   }
+}
+
+/** Creates the account's proxy when the stack's config file does not list it (the scale stack has none). */
+export async function ensureProxy(i: number): Promise<void> {
+  const p = soak.proxy(i);
+  const res = await fetch(`${soak.toxiproxyApi}/proxies/${p.name}`);
+  if (res.ok) return;
+  await toxi('/proxies', {
+    method: 'POST',
+    body: JSON.stringify({ name: p.name, listen: `[::]:${p.port}`, upstream: 'dovecot:143', enabled: true }),
+  });
 }
 
 export async function heal(proxy: string): Promise<void> {

@@ -92,6 +92,27 @@ describe('initial sync', () => {
     expect(plan.fetchBatches.flatMap((b) => b.uids)).toEqual([3, 2, 1]);
     expect(plan.flagUpdates).toEqual([{ uid: 5, flags: ['\\Seen'], modseq: box.highestModSeq }]);
   });
+
+  it('a resumed fill bigger than the full flag scan reads the flags of every row it already has', () => {
+    const box = new FakeMailbox();
+    for (let i = 0; i < 5000; i++) box.append();
+    // an earlier run wrote the newest 3000 rows before it was cut off
+    const partial: CachedFolder = {
+      ...EMPTY,
+      uidValidity: box.uidValidity,
+      messages: msgs(Array.from({ length: 3000 }, (_, i): [number, string[], null] => [5000 - i, [], null])),
+    };
+    // flagged elsewhere after that run read it, far below the newest flag window
+    box.setFlags(2500, ['\\Flagged']);
+    const first = runSync(partial, box, CONDSTORE, NOW);
+    expect(first.queries.flagScan).toBe('2001:5000');
+    expect(first.plan.flagUpdates.map((u) => u.uid)).toEqual([2500]);
+    // the checkpoint is the CHANGEDSINCE baseline from now on: the change must already be in
+    expect(first.cache.messages.get(2500)?.flags).toEqual(['\\Flagged']);
+    const next = runSync(first.cache, box, CONDSTORE, NOW);
+    expect(next.queries.changedSince).toBe(null);
+    expect(next.cache.messages.get(2500)?.flags).toEqual(['\\Flagged']);
+  });
 });
 
 describe('resets', () => {

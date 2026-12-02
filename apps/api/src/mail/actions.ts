@@ -422,13 +422,15 @@ export const CHANGED_ON_SERVER =
   'This message changed on the server and was not deleted. Refresh and try again.';
 
 export async function deleteMessage(ctx: MailContext, userId: string, id: string): Promise<DeleteOneResult> {
-  const [row] = (await ownedMessages(ctx.db, userId, [id])).filter((r) => !r.is_deleted);
-  if (!row) return { status: 404, error: 'Message not found' };
-  // The row's own id (lowercase): `ABC...` and `abc...` are one message in flight.
-  const key = `${userId}:${row.id}`;
+  // Checked before the lookup, as the old route did: a second DELETE while the first is in flight is the
+  // 409 even when the first one already moved or dropped the row. Lowercase: `ABC...` and `abc...` are
+  // one message, and the key is the row id the bulk delete uses.
+  const key = `${userId}:${id.toLowerCase()}`;
   if (ctx.runtime.deleting.has(key)) return { status: 409, error: 'This message is already being deleted' };
   ctx.runtime.deleting.add(key);
   try {
+    const [row] = (await ownedMessages(ctx.db, userId, [id])).filter((r) => !r.is_deleted);
+    if (!row) return { status: 404, error: 'Message not found' };
     const plan = await deletePlan(ctx.db, userId, row.account_id);
     const isDraft = plan.draftsPaths.has(row.folder);
     if (!isDraft && !plan.trash) return { status: 422, error: 'No Trash folder configured for this account' };

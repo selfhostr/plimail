@@ -6,6 +6,9 @@ import {
   MessageBody,
   MessageListResponse,
   mailReadRoutes,
+  RENDER_BODY_CSP,
+  RENDER_BODY_FONT_PATH,
+  RenderBodyQuery,
   ThreadedMessageList,
 } from './mail-read.ts';
 
@@ -284,6 +287,21 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     },
     { status: 504, body: { error: 'This message is taking too long to load.', timeout: true } },
   ],
+  'mail.renderBody': [
+    {
+      status: 200,
+      body: '<!doctype html><html><head><meta charset="utf-8"></head><body><p>Hi</p></body></html>',
+    },
+    { status: 400, body: { error: 'Invalid query: theme: Invalid option' } },
+    { status: 404, body: { error: 'Message not found' } },
+    {
+      status: 503,
+      body: {
+        error: 'The mail server could not be reached. Please try again in a moment.',
+        unreachable: true,
+      },
+    },
+  ],
   'mail.getHeaders': [
     {
       status: 200,
@@ -430,5 +448,27 @@ describe('message body shape', () => {
     for (const pgp of ['encrypted', 'signed', null]) {
       expect(MessageBody.safeParse({ ...body, pgp }).success).toBe(true);
     }
+  });
+});
+
+describe('mail.renderBody', () => {
+  it('takes a dark or light theme and the remote images flag, nothing else', () => {
+    expect(RenderBodyQuery.safeParse({}).success).toBe(true);
+    expect(RenderBodyQuery.safeParse({ theme: 'light', remoteImages: '1' }).success).toBe(true);
+    expect(RenderBodyQuery.safeParse({ theme: 'sepia' }).success).toBe(false);
+    expect(RenderBodyQuery.safeParse({ remoteImages: 'true' }).success).toBe(false);
+  });
+
+  it('keeps the page inert: no scripts, no forms, framed only by the app', () => {
+    const directives = RENDER_BODY_CSP.split(';').map((d) => d.trim());
+    expect(directives[0]).toBe('sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+    expect(RENDER_BODY_CSP).not.toMatch(/allow-scripts|allow-forms/);
+    expect(directives).toContain("script-src 'none'");
+    expect(directives).toContain("form-action 'none'");
+    expect(directives).toContain("frame-ancestors 'self'");
+  });
+
+  it('loads its font from a same-origin path', () => {
+    expect(RENDER_BODY_FONT_PATH).toMatch(/^\/[\w/.-]+\.woff2$/);
   });
 });

@@ -412,6 +412,7 @@ const CASES: Record<string, Case> = {
       get(`/api/mail/resolve-message?ref=${encodeURIComponent(v.messageRef)}&accountId=${v.accountId}`),
   },
   'mail.getBody': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}/body`) },
+  'mail.renderBody': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}/render`) },
   'mail.getHeaders': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}/headers`) },
   'mail.getBcc': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}/bcc`) },
   'mail.getReactions': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}/reactions`) },

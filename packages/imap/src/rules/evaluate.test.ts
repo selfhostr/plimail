@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   conditionMatches,
   type InboxRule,
-  isUnsafePattern,
   planMessage,
   type RuleAction,
   type RuleMessage,
@@ -71,57 +70,14 @@ describe('operators', () => {
     expect(subject('regex', '^ weekly', ' Weekly')).toBe(true);
   });
 
-  it('the slowest pattern the guard accepts, on the longest body a rule reads, stays fast', () => {
-    const body = 'a'.repeat(1_000_000);
-    for (const pattern of ['.*x', 'a+x', '.{0,30}.{0,30}x']) {
-      expect(isUnsafePattern(pattern)).toBe(false);
-      // the fastest of three runs: a loaded CI runner slows one run, polynomial backtracking slows all three
-      let fastest = Number.POSITIVE_INFINITY;
-      for (let run = 0; run < 3; run++) {
-        const started = performance.now();
-        expect(conditionMatches(cond('body', 'regex', pattern), msg({ bodyText: body }))).toBe(false);
-        fastest = Math.min(fastest, performance.now() - started);
-      }
-      expect(fastest).toBeLessThan(250);
-    }
-  });
-
   it('an invalid or unsafe regex never matches', () => {
     expect(subject('regex', '(unclosed')).toBe(false);
+    expect(subject('regex', '(a+)+\\1', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(false);
+  });
+
+  it('a pattern that backtracks exponentially in JavaScript runs in linear time', () => {
     expect(subject('regex', '(a+)+$', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(false);
-  });
-});
-
-describe('isUnsafePattern', () => {
-  it.each([
-    '(a+)+',
-    '(a|a)+',
-    '(a{1,9}){1,9}',
-    '(a*)?',
-    '((a+)b)*',
-    'x'.repeat(201),
-    '[',
-    // polynomial: every pair of unbounded quantifiers multiplies the work by the input length
-    '.*.*.*.*x',
-    '.*.*x',
-    'a*a*x',
-    '\\d+.*shipped',
-    '.{0,99}.{0,99}x',
-  ])('refuses %s', (p) => {
-    expect(isUnsafePattern(p)).toBe(true);
-  });
-
-  it.each([
-    '^invoice-\\d+$',
-    '(?:foo|bar)',
-    'a+b',
-    '[(+)]+',
-    '(abc)+',
-    'news(letter)?',
-    'invoice.*?paid',
-    'a{2,5}b{1,3}',
-  ])('accepts %s', (p) => {
-    expect(isUnsafePattern(p)).toBe(false);
+    expect(subject('regex', '(a+)+!$', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(true);
   });
 });
 

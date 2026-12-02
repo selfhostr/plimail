@@ -40,11 +40,11 @@ function withPlannedCalls(deps: TestDeps) {
     fetchHeaders: async (ref: MessageRef) => {
       const m = find(ref);
       if (!m) throw new Error('gone');
-      return (
+      const text =
         Buffer.from(m.raw)
           .toString('latin1')
-          .split(/\r?\n\r?\n/)[0] ?? ''
-      );
+          .split(/\r?\n\r?\n/)[0] ?? '';
+      return new Uint8Array(Buffer.from(text, 'latin1'));
     },
     fetchParts: async (_ref: MessageRef, ids: string[]) =>
       ids.map((partId) => ({

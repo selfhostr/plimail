@@ -9,7 +9,8 @@ export function parseTrustProxyHops(raw: string | undefined): number {
   const value = (raw ?? '').trim();
   if (value === '') return 1;
   if (!/^\d+$/.test(value)) {
-    throw new Error(`TRUST_PROXY_HOPS must be a whole number (0 for no proxy), got "${raw}"`);
+    // The value is not echoed: the check-config output may end up in a shared log.
+    throw new Error('TRUST_PROXY_HOPS must be a whole number (0 for no proxy)');
   }
   return Number(value);
 }

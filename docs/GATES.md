@@ -343,8 +343,10 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `-e PLIMAIL_CHECK_CONFIG=1`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every start-up
       check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening the
       database ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems,
-      never the values. `cutover.sh` calls it; it no longer greps the boot log for `database migrations failed`
-      (the base schema check fails first since #165, and that grep missed `HEALTH_TOKEN`).
+      never the values. `cutover.sh` calls it with #146 (open; on `main` it still greps the boot log for
+      `database migrations failed`, which the base schema check of #165 preempts and which misses
+      `HEALTH_TOKEN`). `--check-config` does not require `HEALTH_TOKEN` (it is optional) and does not flag
+      shadow guards left on: check those two by hand. `cutover-check` runs the same preflight.
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and

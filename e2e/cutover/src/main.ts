@@ -9,9 +9,12 @@ import { readAll } from './read.ts';
 import { Checks, renderReport } from './report.ts';
 import { readReverse, writeNew } from './reverse.ts';
 import {
+  checkNewConfig,
   ensureLegacyEnv,
+  judgeConfigCheck,
   legacyUrl,
   type NewBackend,
+  newBackendEnv,
   newUrl,
   stackDown,
   stackUp,
@@ -55,6 +58,39 @@ try {
   const world = await writeLegacy(cfg, legacyUrl(cfg), log);
   writeFileSync(path.join(outDir, 'world.json'), `${JSON.stringify(world, null, 2)}\n`);
 
+  // The preflight of deploy/cutover, before the old backend stops: the new backend's --check-config must
+  // accept the environment it is about to start with, and refuse a bad one without printing its values.
+  // DATABASE_URL points at a closed port: --check-config never opens it, and a backend without the flag
+  // fails there instead of migrating the shared database before the schema snapshot.
+  const preflightEnv = {
+    ...newBackendEnv(cfg),
+    DATABASE_URL: `postgres://mailflow:${encodeURIComponent(cfg.dbPassword)}@127.0.0.1:1/mailflow`,
+  };
+  const good = judgeConfigCheck(await checkNewConfig(cfg, preflightEnv), [
+    cfg.encryptionKey,
+    cfg.sessionSecret,
+  ]);
+  checks.add(
+    'config',
+    'preflight: --check-config accepts the environment of the new backend',
+    good.accepted && !good.leaked ? 'pass' : 'fail',
+    good.accepted ? (good.leaked ? 'a secret value is in the output' : undefined) : good.detail,
+  );
+  const badToken = 'short-token';
+  const badSecret = 'short-session-secret';
+  const bad = judgeConfigCheck(
+    await checkNewConfig(cfg, { ...preflightEnv, HEALTH_TOKEN: badToken, SESSION_SECRET: badSecret }),
+    [cfg.encryptionKey, badToken, badSecret],
+  );
+  checks.add(
+    'config',
+    'preflight: --check-config refuses a short HEALTH_TOKEN and SESSION_SECRET, values not shown',
+    !bad.accepted && !bad.leaked && /HEALTH_TOKEN/.test(bad.detail) && /SESSION_SECRET/.test(bad.detail)
+      ? 'pass'
+      : 'fail',
+    bad.leaked ? `a value is in the output (${bad.detail})` : bad.detail,
+  );
+
   log('step 2: stop the old backend, start the new one on the same database');
   stopLegacy(cfg);
   const before = await snapshot(cfg);
@@ -65,10 +101,21 @@ try {
   const columns = columnChanges(before.columns, after.columns);
   const indexes = diffList(before.indexes, after.indexes);
   const settings = diffList(before.settings, after.settings);
+  const extensions = diffList(before.extensions, after.extensions);
+  const functions = diffList(before.functions, after.functions);
+  const constraints = diffList(before.constraints, after.constraints);
+  const list = (items: string[]) => items.join(', ') || 'none';
   checks.add(
     'schema',
     'new backend startup: only additive changes',
-    columns.removed.length || columns.unexpected.length || indexes.removed.length ? 'fail' : 'pass',
+    columns.removed.length ||
+      columns.unexpected.length ||
+      indexes.removed.length ||
+      extensions.removed.length ||
+      functions.removed.length ||
+      constraints.removed.length
+      ? 'fail'
+      : 'pass',
     [
       `tables added: ${columns.tablesAdded.join(', ') || 'none'}`,
       `columns added: ${columns.added.join(', ') || 'none'}`,
@@ -76,6 +123,12 @@ try {
       `columns altered: ${columns.altered.join(', ') || 'none'}`,
       `indexes added: ${indexes.added.length}`,
       `indexes removed: ${indexes.removed.length}`,
+      `extensions added: ${list(extensions.added)}`,
+      `extensions removed: ${list(extensions.removed)}`,
+      `functions added: ${list(functions.added)}`,
+      `functions removed: ${list(functions.removed)}`,
+      `constraints added: ${list(constraints.added.map((c) => c.split(':')[0] ?? c))}`,
+      `constraints removed: ${list(constraints.removed)}`,
     ].join('; '),
   );
   // deploy/cutover waits HEALTH_TIMEOUT (120 s by default) for health, migrations included, then rolls

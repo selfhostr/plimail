@@ -6,9 +6,10 @@ import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
-import { applyTheme, type Theme, usePreferencesQuery } from '../settings/prefs.ts';
+import { usePreferencesQuery } from '../settings/prefs.ts';
 import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { t } from '../strings.ts';
+import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
@@ -33,8 +34,12 @@ export function Shell() {
   const app = appOf(pathname);
   const action = primaryAction[app];
   const calendarView = useCalendarView();
-  const theme = usePreferencesQuery().data?.theme;
-  useEffect(() => applyTheme((theme as Theme | undefined) ?? 'dark'), [theme]);
+  const prefs = usePreferencesQuery().data;
+  // Until the preferences load, the theme theme-init.js took from the cache stays.
+  const theme = prefs ? toTheme(prefs.theme) : undefined;
+  useEffect(() => {
+    if (theme) applyTheme(theme);
+  }, [theme]);
   return (
     <div className={s.app}>
       <a className="skip" href="#main">

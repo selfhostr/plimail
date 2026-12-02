@@ -19,7 +19,13 @@
 // 10. mark_read silences the alert, star does not; notify alerts for mail a rule filed elsewhere (never for
 //    mail sent to Trash) and outranks mark_read. set_category takes one of the known categories only.
 
-import { createRegexBudget, type RegexBudget, regexMatches, type SkipReason } from './regex.ts';
+import {
+  createRegexBudget,
+  type RegexBudget,
+  type RegexSet,
+  regexMatches,
+  type SkipReason,
+} from './regex.ts';
 
 export type RuleCondition = {
   field?: unknown;
@@ -75,7 +81,16 @@ export const RULE_CATEGORIES: ReadonlySet<string> = new Set([
   'social',
 ]);
 
-export { createRegexBudget, isUnsafePattern, REGEX_INPUT_MAX, type RegexBudget } from './regex.ts';
+export {
+  createRegexBudget,
+  createRegexSet,
+  isUnsafePattern,
+  prepareRulePatterns,
+  REGEX_INPUT_MAX,
+  type RegexBudget,
+  type RegexSet,
+  releaseRegexSet,
+} from './regex.ts';
 
 const fold = (s: string | null | undefined): string => (s ?? '').trim().toLowerCase();
 
@@ -172,11 +187,15 @@ function destinationOf(action: RuleAction): Destination | null {
 
 const DESTINATIONS = new Set(['move', 'archive', 'delete']);
 
-/** What the rules and the block list ask for one message. Pure: nothing is read or changed. */
+/**
+ * What the rules and the block list ask for one message. Pure: nothing is read or changed. `prepared`: the
+ * run's patterns, compiled once for all its messages (`prepareRulePatterns`).
+ */
 export function planMessage(
   message: RuleMessage,
   rules: readonly InboxRule[],
   blocked: ReadonlySet<string>,
+  prepared?: RegexSet,
 ): MessagePlan {
   const plan: MessagePlan = {
     blocked: isBlocked(message.fromEmail, blocked),
@@ -190,7 +209,7 @@ export function planMessage(
   };
   let msg = message;
   // One budget for every regex of this message (regex.ts).
-  const budget = createRegexBudget();
+  const budget = createRegexBudget(prepared ? { prepared } : {});
   for (const rule of rules) {
     const skipped = budget.skips.length;
     const matches = ruleMatches(rule, msg, budget);

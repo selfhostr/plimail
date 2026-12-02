@@ -27,10 +27,19 @@ export const REGEX_INPUT_MAX = 4096;
 export const LINEAR_BUDGET = 2_000_000;
 /** The largest RE2 program accepted. */
 export const MAX_PROGRAM_SIZE = Math.floor(LINEAR_BUDGET / REGEX_INPUT_MAX);
-/** Linear work for every regex of one message together: some hundreds of milliseconds at the very worst. */
-export const MESSAGE_LINEAR_WORK = 8_000_000;
+/**
+ * Milliseconds the linear matches (and compilations) of one message may take together. Spent time is measured;
+ * before a match, its worst case is estimated at WORK_PER_MS, so the last match cannot overrun it by much.
+ */
+export const MESSAGE_LINEAR_MS = 150;
+/** Linear work RE2 does per millisecond at worst (NFA on input built to defeat its DFA), on modest hardware. */
+export const WORK_PER_MS = 25_000;
 /** How long one fallback match may run, and every fallback match of one message together. */
 export const FALLBACK_DEADLINE_MS = 50;
+/** Milliseconds a rules run may spend compiling patterns missing from the cache; the rest wait for a later run. */
+export const RUN_COMPILE_MS = 100;
+/** Distinct regex patterns one rules run prepares at most: rules past it are skipped (and logged). */
+export const MAX_RUN_PATTERNS = 100;
 
 export type UnsafeReason = 'length' | 'invalid' | 'too_large' | 'backtracking';
 /** Why a pattern that may run did not this time: it does not match then. */
@@ -38,7 +47,10 @@ export type SkipReason = 'budget' | 'timed_out' | 'unavailable';
 
 /** What the regexes of one message may still spend, and what they skipped. */
 export type RegexBudget = {
-  linearWork: number;
+  /** Patterns a rules run compiled beforehand (`prepareRulePatterns`): they cost no compilation. */
+  prepared?: RegexSet;
+  /** Milliseconds left for linear matches and compilations. */
+  linearMs: number;
   fallbackMs: number;
   /** The most one fallback match may take. */
   deadlineMs: number;
@@ -46,10 +58,11 @@ export type RegexBudget = {
 };
 
 export function createRegexBudget(
-  o: { linearWork?: number; fallbackMs?: number; deadlineMs?: number } = {},
+  o: { linearMs?: number; fallbackMs?: number; deadlineMs?: number; prepared?: RegexSet } = {},
 ): RegexBudget {
   return {
-    linearWork: o.linearWork ?? MESSAGE_LINEAR_WORK,
+    ...(o.prepared ? { prepared: o.prepared } : {}),
+    linearMs: o.linearMs ?? MESSAGE_LINEAR_MS,
     fallbackMs: o.fallbackMs ?? FALLBACK_DEADLINE_MS,
     deadlineMs: o.deadlineMs ?? FALLBACK_DEADLINE_MS,
     skips: [],
@@ -68,16 +81,21 @@ type Compiled =
   | { kind: 'fallback'; source: string }
   | { kind: 'unsafe'; reason: UnsafeReason };
 
-const CACHE_MAX = 1_000;
+/** The patterns of one rules run, compiled once for every message of the run. */
+export type RegexSet = { readonly compiled: Map<string, Compiled>; compileMsLeft: number };
+
+// Larger than what a few busy users' runs prepare together; a run never depends on it (it holds its own set).
+const CACHE_MAX = 4_000;
 /** Least recently used first. */
 const cache = new Map<string, Compiled>();
 
 // JavaScript's \s, written with escapes re2js translates.
 const JS_SPACE = '\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
-// Its complement, as ranges, for "\S" inside a class (RE2 has no class subtraction).
-const JS_NOT_SPACE =
-  '\\x00-\\x08\\x0e-\\x1f\\x21-\\x9f\\xa1-\\u167f\\u1681-\\u1fff\\u200b-\\u2027\\u202a-\\u202e\\u2030-\\u205e' +
-  '\\u2060-\\u2fff\\u3001-\\ufefe\\uff00-\\x{10ffff}';
+// The characters of JavaScript's \s, to work out a negated class holding "\S".
+const JS_SPACE_CHARS = [...'\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff'];
+for (let c = 0x2000; c <= 0x200a; c++) JS_SPACE_CHARS.push(String.fromCharCode(c));
+const NOTHING = '[^\\x00-\\x{10ffff}]';
+const uEscape = (ch: string) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
 // JavaScript's "." without the s flag.
 const JS_DOT = '[^\\n\\r\\u2028\\u2029]';
 const HEX = /^[0-9a-fA-F]$/;
@@ -96,7 +114,7 @@ function escapeAt(pattern: string, i: number, inClass: boolean): { text: string;
     return true;
   };
   if (c === 's') return { text: inClass ? JS_SPACE : `[${JS_SPACE}]`, length: 2 };
-  if (c === 'S') return { text: inClass ? JS_NOT_SPACE : `[^${JS_SPACE}]`, length: 2 };
+  if (c === 'S') return inClass ? null : { text: `[^${JS_SPACE}]`, length: 2 }; // see classAt
   if ((inClass ? SAME_CLASS_ESCAPES : SAME_ESCAPES).has(c)) return { text: `\\${c}`, length: 2 };
   if (c === '0') return /[0-9]/.test(pattern[i + 2] ?? '') ? null : { text: '\\x00', length: 2 };
   if (c === 'x') return hex(2) ? { text: pattern.slice(i, i + 4), length: 4 } : null;
@@ -112,40 +130,67 @@ function escapeAt(pattern: string, i: number, inClass: boolean): { text: string;
   return /[0-9a-zA-Z]/.test(c) ? null : { text: `\\${c}`, length: 2 };
 }
 
+/**
+ * The class starting at `start` (pattern[start] is "["), in RE2 syntax with JavaScript's meaning, and its
+ * length; null when that cannot be guaranteed. "\S" in a class is not spelt as ranges: RE2 case-folds every
+ * character of a range, which costs milliseconds for large ones. A class holding it becomes an alternation
+ * with "[^\s]" instead, or, negated, the few space characters it leaves.
+ */
+function classAt(pattern: string, start: number): { text: string; length: number } | null {
+  let i = start + 1;
+  const negated = pattern[i] === '^';
+  if (negated) i++;
+  let body = '';
+  let raw = ''; // the class without "\\S", in JavaScript syntax
+  let notSpace = false;
+  // JavaScript closes the class at the first "]", even right after "[" or "[^".
+  for (; i < pattern.length && pattern[i] !== ']'; i++) {
+    const c = pattern[i] as string;
+    if (c === '\\') {
+      if (pattern[i + 1] === 'S') {
+        // Next to a "-", taking it out could join a range ("a-\\Sb" would become "a-b").
+        if (pattern[i - 1] === '-' || pattern[i + 2] === '-') return null;
+        notSpace = true;
+        i++;
+        continue;
+      }
+      const e = escapeAt(pattern, i, true);
+      if (!e) return null;
+      body += e.text;
+      raw += pattern.slice(i, i + e.length);
+      i += e.length - 1;
+      continue;
+    }
+    body += c === '[' ? '\\[' : c;
+    raw += c;
+  }
+  if (i >= pattern.length) return null; // unclosed: invalid anyway
+  const length = i - start + 1;
+  if (!notSpace) return { text: `[${negated ? '^' : ''}${body}]`, length };
+  if (!negated) return { text: body ? `(?:[${body}]|[^${JS_SPACE}])` : `[^${JS_SPACE}]`, length };
+  // [^…\S]: the space characters the rest of the class does not take, worked out with JavaScript itself.
+  let restRe: RegExp | null = null;
+  try {
+    restRe = raw ? new RegExp(`[${raw}]`, 'i') : null;
+  } catch {
+    return null;
+  }
+  const left = JS_SPACE_CHARS.filter((ch) => !restRe?.test(ch));
+  return { text: left.length ? `[${left.map(uEscape).join('')}]` : NOTHING, length };
+}
+
 /** The pattern in RE2 syntax with JavaScript's meaning, or null when that cannot be guaranteed. */
 export function toRe2Syntax(pattern: string): string | null {
   // Characters outside the BMP: JavaScript without the u flag sees two units, RE2 one character.
   if (/[\ud800-\udfff]/.test(pattern)) return null;
   let out = '';
-  let inClass = false;
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i] as string;
-    if (c === '\\') {
-      const e = escapeAt(pattern, i, inClass);
-      if (!e) return null;
-      out += e.text;
-      i += e.length - 1;
-      continue;
-    }
-    if (inClass) {
-      if (c === ']') inClass = false;
-      else if (c === '[') {
-        out += '\\[';
-        continue;
-      }
-      out += c;
-      continue;
-    }
-    if (c === '[') {
-      inClass = true;
-      out += c;
-      if (pattern[i + 1] === '^') out += pattern[++i];
-      // "[]" and "[^]": JavaScript closes the class at once.
-      if (pattern[i + 1] === ']') {
-        out += ']';
-        i++;
-        inClass = false;
-      }
+    const part = c === '\\' ? escapeAt(pattern, i, false) : c === '[' ? classAt(pattern, i) : null;
+    if (c === '\\' || c === '[') {
+      if (!part) return null;
+      out += part.text;
+      i += part.length - 1;
       continue;
     }
     out += c === '.' ? JS_DOT : c;
@@ -239,6 +284,50 @@ function compile(pattern: string): Compiled {
   return c;
 }
 
+export function createRegexSet(compileMs = RUN_COMPILE_MS): RegexSet {
+  return { compiled: new Map(), compileMsLeft: compileMs };
+}
+
+/** Compiles through the cache; `ms` is the time spent compiling (0 on a cache hit). */
+function compileTimed(pattern: string): { c: Compiled; ms: number } {
+  if (cache.has(pattern)) return { c: compile(pattern), ms: 0 };
+  const started = performance.now();
+  const c = compile(pattern);
+  return { c, ms: performance.now() - started };
+}
+
+/**
+ * Compiles the regex patterns of one rule into a run's set, all or none: null when the rule may run, or the
+ * first pattern that keeps it from running: unsafe, past MAX_RUN_PATTERNS distinct patterns in the run, or
+ * ('budget') not in the cache once the run spent RUN_COMPILE_MS compiling. What a run compiled stays in the
+ * cache, so a later run gets further.
+ */
+export function prepareRulePatterns(
+  set: RegexSet,
+  patterns: readonly string[],
+): { pattern: string; reason: UnsafeReason | 'too_many' | 'budget' } | null {
+  const fresh = new Map<string, Compiled>();
+  for (const pattern of patterns) {
+    if (set.compiled.has(pattern) || fresh.has(pattern)) continue;
+    if (set.compileMsLeft <= 0 && !cache.has(pattern)) return { pattern, reason: 'budget' };
+    const { c, ms } = compileTimed(pattern);
+    set.compileMsLeft -= ms;
+    if (c.kind === 'unsafe') return { pattern, reason: c.reason };
+    fresh.set(pattern, c);
+  }
+  const first = fresh.keys().next().value;
+  if (first !== undefined && set.compiled.size + fresh.size > MAX_RUN_PATTERNS) {
+    return { pattern: first, reason: 'too_many' };
+  }
+  for (const [pattern, c] of fresh) set.compiled.set(pattern, c);
+  return null;
+}
+
+/** Frees what the run's matches cached (RE2's lazy DFA states, up to megabytes per pattern). */
+export function releaseRegexSet(set: RegexSet): void {
+  for (const c of set.compiled.values()) if (c.kind === 'linear') c.re.reset();
+}
+
 /**
  * Why a pattern must not run, or null when it may: empty or too long, invalid, too large for the linear
  * engine, or shaped for exponential backtracking. It depends on the pattern alone.
@@ -256,9 +345,9 @@ export function isUnsafePattern(pattern: string): boolean {
 /** How a pattern runs: linear (with its worst-case work for one match), fallback, or not at all. */
 export function patternEngine(
   pattern: string,
-): { engine: 'linear'; work: number } | { engine: 'fallback' } | null {
+): { engine: 'linear'; work: number; size: number } | { engine: 'fallback' } | null {
   const c = compile(pattern);
-  if (c.kind === 'linear') return { engine: 'linear', work: c.size * c.read };
+  if (c.kind === 'linear') return { engine: 'linear', work: c.size * c.read, size: c.size };
   return c.kind === 'fallback' ? { engine: 'fallback' } : null;
 }
 
@@ -355,14 +444,25 @@ export function regexMatches(
   input: string,
   budget: RegexBudget = createRegexBudget(),
 ): boolean {
-  const c = compile(pattern);
+  let c = budget.prepared?.compiled.get(pattern) ?? cache.get(pattern);
+  if (!c) {
+    // Compiling costs too (milliseconds for a large class): it draws on the message's budget.
+    if (budget.linearMs <= 0) return skip(budget, pattern, 'budget');
+    const timed = compileTimed(pattern);
+    budget.linearMs -= timed.ms;
+    c = timed.c;
+  }
   if (c.kind === 'unsafe') return false;
   if (c.kind === 'linear') {
-    const text = input.length > c.read ? input.slice(0, c.read) : input;
-    const work = c.size * Math.max(text.length, 1);
-    if (work > budget.linearWork) return skip(budget, pattern, 'budget');
-    budget.linearWork -= work;
-    return c.re.test(text);
+    // Read what the pattern's size and, at worst-case speed, the time left allow, but at least
+    // REGEX_INPUT_MAX characters (or the whole field): past that, skip rather than read less.
+    const affordable = Math.min(c.read, Math.floor((budget.linearMs * WORK_PER_MS) / c.size));
+    if (affordable < Math.min(input.length, REGEX_INPUT_MAX)) return skip(budget, pattern, 'budget');
+    const text = input.length > affordable ? input.slice(0, affordable) : input;
+    const started = performance.now();
+    const found = c.re.test(text);
+    budget.linearMs -= performance.now() - started;
+    return found;
   }
   if (budget.fallbackMs <= 0) return skip(budget, pattern, 'budget');
   const started = performance.now();

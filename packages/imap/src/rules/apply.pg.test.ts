@@ -4,6 +4,7 @@ import { type FakeMessage, fakeClient } from '../actions/fakeClient.ts';
 import { MoveGuards } from '../actions/moveGuard.ts';
 import type { WithClient } from '../actions/types.ts';
 import { applyRulesToNewMessages, type RuleForwarder, type RulesDeps } from './apply.ts';
+import { MAX_RUN_PATTERNS } from './regex.ts';
 import { createRulesStore, RULE_BODY_MAX } from './store.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
@@ -370,6 +371,32 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect(warn).toHaveBeenCalledWith(
       { accountId, ruleId, pattern, reason: 'timed_out' },
       'inbox rules: regex condition cut short, it did not match',
+    );
+  });
+
+  it('prepares at most MAX_RUN_PATTERNS distinct patterns a run, in rule order, and says so once', async () => {
+    for (let i = 0; i < MAX_RUN_PATTERNS; i++) {
+      await addRule([{ type: 'star' }], {
+        conditions: [{ field: 'subject', operator: 'regex', value: `^never-${i}$` }],
+        priority: i,
+      });
+    }
+    const last = await addRule([{ type: 'move', value: 'Receipts' }], {
+      conditions: [{ field: 'from', operator: 'regex', value: 'shop\\.example' }],
+      priority: MAX_RUN_PATTERNS,
+    });
+    const warn = vi.fn();
+    const id = await message();
+    await applyRulesToNewMessages(
+      deps({ log: { ...(silent as object), warn } as never }),
+      accountId,
+      'INBOX',
+      [{ id }],
+    );
+    expect(moves()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      { accountId, ruleId: last, pattern: 'shop\\.example', reason: 'too_many' },
+      'inbox rules: rule skipped, too many regex patterns',
     );
   });
 

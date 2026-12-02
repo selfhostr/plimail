@@ -2,17 +2,20 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { planMessage, type RuleMessage } from './evaluate.ts';
 import {
   createRegexBudget,
+  createRegexSet,
   FALLBACK_DEADLINE_MS,
   isUnsafePattern,
   LINEAR_BUDGET,
-  MESSAGE_LINEAR_WORK,
+  MAX_RUN_PATTERNS,
   patternEngine,
+  prepareRulePatterns,
   REGEX_INPUT_MAX,
   regexMatches,
   setFallbackWorkerSourceForTests,
   stopFallbackWorker,
   toRe2Syntax,
   unsafeReason,
+  WORK_PER_MS,
 } from './regex.ts';
 
 // A generous wall-clock ceiling: the real bounds are the work and time budgets checked below; this only catches
@@ -126,12 +129,25 @@ describe('the budget of one message', () => {
     name: 'foo'.repeat(4_000),
   }));
 
-  it('caps the linear work of every regex of a message together', () => {
+  it('crafted recipients stay cheap on the linear engine', () => {
     const pattern = 'foo[\\s\\S]*bar';
     expect(patternEngine(pattern)?.engine).toBe('linear');
     const { value: plan, ms } = timed(() =>
       planMessage(msg({ to: recipients }), [toRule(pattern)], new Set()),
     );
+    expect(plan.matched).toEqual([]);
+    expect(ms).toBeLessThan(SLOW_MS);
+  });
+
+  it('caps the linear time of every regex of a message together', () => {
+    // A lookbehind keeps re2js off its DFA, so every match runs at NFA speed (tens of milliseconds here).
+    const names = Array.from({ length: 500 }, (_, i) => ({
+      email: `r${i}@example.com`,
+      name: 'a'.repeat(5_000),
+    }));
+    const pattern = '(?<=a.{0,100})b';
+    expect(patternEngine(pattern)?.engine).toBe('linear');
+    const { value: plan, ms } = timed(() => planMessage(msg({ to: names }), [toRule(pattern)], new Set()));
     expect(plan.matched).toEqual([]);
     expect(plan.regexSkips).toEqual([{ ruleId: 'r1', pattern, reason: 'budget' }]);
     expect(ms).toBeLessThan(SLOW_MS);
@@ -150,10 +166,9 @@ describe('the budget of one message', () => {
   });
 
   it('draws linear work from the budget it is given', () => {
-    const budget = createRegexBudget({ linearWork: 10 });
+    const budget = createRegexBudget({ linearMs: 0 });
     expect(regexMatches('needle', 'x'.repeat(1_000), budget)).toBe(false);
     expect(budget.skips).toEqual([{ pattern: 'needle', reason: 'budget' }]);
-    expect(MESSAGE_LINEAR_WORK).toBeGreaterThanOrEqual(LINEAR_BUDGET);
   });
 
   it('an unavailable worker means no match, never an unsafe pattern', () => {
@@ -173,6 +188,101 @@ describe('the budget of one message', () => {
     stopFallbackWorker();
     expect(regexMatches('(\\w)\\1', 'hello', roomy())).toBe(true);
     expect(regexMatches('(\\w)\\1', 'helo', roomy())).toBe(false);
+  });
+});
+
+describe('long mail and many patterns', () => {
+  const msg = (o: Partial<RuleMessage>): RuleMessage => ({
+    fromEmail: 'sender@example.com',
+    fromName: 'Sender',
+    to: [{ email: 'me@example.com', name: 'Me' }],
+    subject: 'hello',
+    hasAttachments: false,
+    isRead: false,
+    bodyText: '',
+    headers: {},
+    ...o,
+  });
+  const rule = (id: string, conditions: object[]) => ({
+    id,
+    conditionLogic: 'OR',
+    conditions,
+    actions: [{ type: 'star', value: '' }],
+    stopProcessing: false,
+  });
+
+  it('ten small body rules all run on a 100,000-character body', () => {
+    const rules = Array.from({ length: 10 }, (_, i) =>
+      rule(`g${i}`, [{ field: 'body', operator: 'regex', value: `invoice\\s*#?${i}` }]),
+    );
+    const bodyText = `${'x'.repeat(95_000)} ${Array.from({ length: 10 }, (_, i) => `invoice #${i}`).join(' ')}`;
+    const plan = planMessage(msg({ bodyText }), rules, new Set());
+    expect(plan.regexSkips).toBeUndefined();
+    expect(plan.matched).toHaveLength(10);
+  });
+
+  it('reads less of a field when the budget is low, never less than REGEX_INPUT_MAX', () => {
+    const engine = patternEngine('needle');
+    if (engine?.engine !== 'linear') throw new Error('needle should be linear');
+    const field = `${'x'.repeat(REGEX_INPUT_MAX - 10)}needle${'x'.repeat(50_000)}`;
+    const msFor = (chars: number) => (chars * engine.size) / WORK_PER_MS;
+    // Enough for REGEX_INPUT_MAX characters, not for the whole field: reads the start and finds it.
+    const low = createRegexBudget({ linearMs: msFor(REGEX_INPUT_MAX + 100) });
+    expect(regexMatches('needle', field, low)).toBe(true);
+    expect(low.skips).toEqual([]);
+    // Not even REGEX_INPUT_MAX characters: skipped.
+    const none = createRegexBudget({ linearMs: msFor(REGEX_INPUT_MAX - 100) });
+    expect(regexMatches('needle', field, none)).toBe(false);
+    expect(none.skips).toEqual([{ pattern: 'needle', reason: 'budget' }]);
+  });
+
+  it('1200 distinct patterns cost a bounded time per message, compilation included', () => {
+    // Each pattern compiles in milliseconds (RE2 case-folds every character of a large range).
+    const rules = Array.from({ length: 60 }, (_, i) =>
+      rule(
+        `r${i}`,
+        Array.from({ length: 20 }, (_, j) => ({
+          field: 'subject',
+          operator: 'regex',
+          value: `(?:[\\u0100-\\uffff]|\\S){150}x${i}_${j}_${Math.random().toString(36).slice(2, 8)}`,
+        })),
+      ),
+    );
+    for (let k = 0; k < 3; k++) {
+      const { value: plan, ms } = timed(() => planMessage(msg({}), rules, new Set()));
+      if (k === 0) expect(plan.regexSkips?.some((s) => s.reason === 'budget')).toBe(true);
+      expect(ms).toBeLessThan(SLOW_MS);
+    }
+  });
+
+  it('a run prepares at most MAX_RUN_PATTERNS distinct patterns, all of a rule or none', () => {
+    const set = createRegexSet();
+    for (let i = 0; i < MAX_RUN_PATTERNS - 1; i++) expect(prepareRulePatterns(set, [`^p${i}$`])).toBeNull();
+    expect(prepareRulePatterns(set, ['^p0$', '^q1$', '^q2$'])).toEqual({
+      pattern: '^q1$',
+      reason: 'too_many',
+    });
+    expect(prepareRulePatterns(set, ['^p0$', '^q1$'])).toBeNull();
+    expect(set.compiled.size).toBe(MAX_RUN_PATTERNS);
+  });
+
+  it('a run past its compile time waits for the cache, which a later run fills', () => {
+    const fresh = `^fresh-${Math.random()}$`;
+    expect(prepareRulePatterns(createRegexSet(0), [fresh])).toEqual({ pattern: fresh, reason: 'budget' });
+    expect(prepareRulePatterns(createRegexSet(), [fresh])).toBeNull();
+    expect(prepareRulePatterns(createRegexSet(0), [fresh])).toBeNull();
+    const invalid = `(unclosed-${Math.random()}`;
+    expect(prepareRulePatterns(createRegexSet(0), [invalid])).toEqual({ pattern: invalid, reason: 'budget' });
+  });
+
+  it('a prepared run compiles nothing per message', () => {
+    const set = createRegexSet(Number.POSITIVE_INFINITY);
+    const patterns = Array.from({ length: MAX_RUN_PATTERNS }, (_, i) => `(?:[\\u0100-\\uffff]|z){20}${i}`);
+    for (const p of patterns) expect(prepareRulePatterns(set, [p])).toBeNull();
+    const rules = patterns.map((p, i) => rule(`p${i}`, [{ field: 'subject', operator: 'regex', value: p }]));
+    const { value: plan, ms } = timed(() => planMessage(msg({}), rules, new Set(), set));
+    expect(plan.regexSkips).toBeUndefined();
+    expect(ms).toBeLessThan(SLOW_MS);
   });
 });
 
@@ -248,6 +358,12 @@ describe('JavaScript semantics on the linear engine', () => {
     '[\\S]',
     '[^\\S]',
     '[\\s\\S]',
+    '[a\\S]',
+    '[^a\\S]',
+    '[^\\S\\d]',
+    '[^ \\S]',
+    '[^\\S\\u3000-\\uffff]',
+    '[^\\s\\S]',
     '^[\\S\\d]+$',
     '[\\D]',
     '[\\W]',
@@ -300,6 +416,7 @@ describe('JavaScript semantics on the linear engine', () => {
       '\\k<n>',
       '^[😀]$',
       '^\\uD83D',
+      '[a-\\Sb]',
     ]) {
       expect(toRe2Syntax(pattern)).toBeNull();
     }

@@ -587,6 +587,26 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(events).toContainEqual({ type: 'sync_complete', accountId });
   });
 
+  it('ends a first INBOX sync within the newest 20 with new_messages only, as the old connect did', async () => {
+    // the old connect synced these rows and announced them; the backfill that followed found no UID
+    // missing and sent no backfill_complete, so the list reloaded once (G2 run 6)
+    box.add('a');
+    box.add('b');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    const reloads = ['new_messages', 'backfill_complete', 'sync_complete'];
+    expect(events.map((e) => e.type).filter((t) => reloads.includes(t))).toEqual(['new_messages']);
+  });
+
+  it('closes a first INBOX sync beyond the newest 20 with backfill_complete, the old backfill of the rest', async () => {
+    for (let i = 0; i < 21; i++) box.add(`m${i}`);
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    const reloads = ['new_messages', 'backfill_complete', 'sync_complete'];
+    expect(events.map((e) => e.type).filter((t) => reloads.includes(t))).toEqual([
+      'new_messages',
+      'backfill_complete',
+    ]);
+  });
+
   it('ends the first sync of a folder in the walk with backfill_complete only, as the old walk did', async () => {
     await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [
       accountId,
@@ -617,7 +637,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     box.add('a');
     box.add('b');
     await syncFolder(deps, accountId, 'INBOX', opts());
-    // its news is closed by a backfill_complete, as the old connect's backfill did, but no progress shows
+    // within the newest 20: the old connect's backfill found nothing missing, no progress shows
     expect(events.some((e) => e.type === 'backfill_progress')).toBe(false);
 
     box.add('c');

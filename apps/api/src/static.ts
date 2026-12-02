@@ -8,7 +8,7 @@ const BACKEND_PATH = /^\/(?:api|ws|oauth|auth\/oidc|carddav|\.well-known)(?:\/|$
 // Serves the built frontend from `root` (relative to the working directory) and falls back to index.html.
 export function mountStatic<E extends Env>(
   app: Hono<E>,
-  root = process.env.PLIMAIL_STATIC_DIR ?? 'public',
+  root = process.env.PLIMAIL_STATIC_DIR || 'public',
 ): void {
   app.use('*', async (c, next) => (BACKEND_PATH.test(c.req.path) ? next() : serveStatic({ root })(c, next)));
   app.get('*', async (c, next) => {

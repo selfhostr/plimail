@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ErrorBody, OkBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
+import { AccountErrorCode } from '../ws.ts';
 
 const SPEC = 'specs/api/accounts.md';
 
@@ -187,6 +188,38 @@ export const ReconnectReport = z.discriminatedUnion('connection', [
 
 export const ReindexResult = z.object({ ok: z.literal(true), alreadyRunning: z.boolean() });
 
+/**
+ * `POST /api/accounts/test`: the connection fields of `accounts.create`, all optional, plus `accountId`
+ * to test an edit of a saved account (a field left out, the passwords included, is then the saved one).
+ */
+export const TestAccountBody = z.object({
+  accountId: z.uuid().optional(),
+  email_address: z.string().max(320).optional(),
+  imap_host: z.string().max(253).optional(),
+  imap_port: PortInput.optional(),
+  imap_skip_tls_verify: z.boolean().optional(),
+  smtp_host: z.string().max(253).nullish(),
+  smtp_port: PortInput.optional(),
+  smtp_tls: z.string().optional(),
+  auth_user: z.string().max(320).optional(),
+  auth_pass: z.string().max(1000).optional(),
+  smtp_auth_user: z.string().max(320).nullish(),
+  smtp_auth_pass: z.string().max(1000).nullish(),
+});
+
+/** What one server answered: logged in, or why not (`code` as `sync_error_code`). */
+export const ConnectionProbe = z.union([
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), code: AccountErrorCode, error: z.string() }),
+]);
+
+/** `smtp` is null when no SMTP server was given. */
+export const TestAccountResult = z.object({
+  ok: z.literal(true),
+  imap: ConnectionProbe,
+  smtp: ConnectionProbe.nullable(),
+});
+
 export const accountsRoutes = defineRoutes([
   {
     id: 'accounts.list',
@@ -315,5 +348,20 @@ export const accountsRoutes = defineRoutes([
     params: AccountIdParams,
     responses: { 200: ReindexResult, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountsreindex`,
+  },
+  {
+    id: 'accounts.test',
+    method: 'POST',
+    path: '/api/accounts/test',
+    auth: 'session',
+    body: TestAccountBody,
+    responses: {
+      200: TestAccountResult,
+      400: AccountErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#accountstest`,
   },
 ]);

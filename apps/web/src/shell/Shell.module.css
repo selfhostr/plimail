@@ -122,3 +122,7 @@
   margin-bottom: var(--space-5);
   color: var(--c-ink);
 }
+
+.dimmed {
+  opacity: 0.35;
+}

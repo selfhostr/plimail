@@ -17,9 +17,25 @@ export function mock(id: RouteId, resolve: Resolver, status = 200) {
 /** `/ws` accepts the connection and stays quiet; tests push events through it when they need to. */
 export const live = ws.link(/\/ws$/);
 
+/** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
+let preferences: Record<string, unknown> = { ...fx.preferences };
+/** The bodies of the PATCH requests it received, oldest first. */
+export const preferencePatches: Record<string, unknown>[] = [];
+export function resetPreferences() {
+  preferences = { ...fx.preferences };
+  preferencePatches.length = 0;
+}
+
 export const handlers = [
   live.addEventListener('connection', () => {}),
   mock('auth.me', () => ({ user: fx.me })),
+  mock('auth.getPreferences', () => preferences),
+  http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
+    const patch = (await request.json()) as Record<string, unknown>;
+    preferencePatches.push(patch);
+    preferences = { ...preferences, ...patch };
+    return HttpResponse.json({ ok: true });
+  }),
   mock('accounts.list', () => fx.accounts),
   mock('mail.unreadCounts', () => fx.unreadCounts),
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),

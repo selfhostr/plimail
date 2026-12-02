@@ -8,6 +8,7 @@ const now = new Date(2026, 10, 30, 9, 0); // a Monday
 // The 200 body each mocked route answers, parsed with the contract's schema for that route.
 const answers: [Parameters<typeof route>[0], unknown][] = [
   ['auth.me', { user: fx.me }],
+  ['auth.getPreferences', fx.preferences],
   ['accounts.list', fx.accounts],
   ['mail.unreadCounts', fx.unreadCounts],
   ...Object.values(fx.folders).map((list): [Parameters<typeof route>[0], unknown] => [

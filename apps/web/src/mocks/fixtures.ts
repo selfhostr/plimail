@@ -193,3 +193,11 @@ export function upcomingEvents(now: Date): In<typeof Occurrence>[] {
     occurrence(2, 1, 'Dentiste', at(now, thursday, 14, 30), 60),
   ];
 }
+
+/** The stored preferences of the mockups: dark theme, French, threads on, remote images blocked. */
+export const preferences = {
+  theme: 'dark',
+  language: 'fr',
+  threadedView: true,
+  blockRemoteImages: true,
+};

@@ -165,11 +165,11 @@ describe('upcoming', () => {
 });
 
 describe('bottom bar', () => {
-  it('shows the profile, linking to settings, and the four apps with the current one marked', async () => {
+  it('shows the profile, opening the settings panel, and the four apps with the current one marked', async () => {
     await renderApp('/mail');
-    const profile = await screen.findByRole('link', { name: /^Noé ?Profil et réglages$/ });
+    const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
     expect(profile.textContent).toBe('NNoéProfil et réglages');
-    expect(profile.getAttribute('href')).toBe('/settings');
+    expect(profile.getAttribute('aria-expanded')).toBe('false');
     const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
       ['Courrier', 'page'],
@@ -191,15 +191,12 @@ describe('bottom bar', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Agenda' })).toBeTruthy();
   });
 
-  it('opens settings from the profile', async () => {
+  it('opens the settings panel from the profile, over the current page', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');
-    await user.click(await screen.findByRole('link', { name: /^Noé ?Profil et réglages$/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
-    expect(screen.getByRole('link', { name: /^Noé ?Profil et réglages$/ }).getAttribute('aria-current')).toBe(
-      'page',
-    );
-    expect(screen.getByRole('heading', { level: 1, name: 'Réglages' })).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    expect(await screen.findByRole('dialog', { name: 'Réglages' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/mail');
   });
 });
 

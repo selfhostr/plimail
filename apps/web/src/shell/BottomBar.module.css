@@ -19,7 +19,10 @@
   border-radius: var(--radius-control);
   color: var(--c-ink);
   font: var(--fw-medium) var(--fs-base) var(--font-ui);
-  text-decoration: none;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
   outline: none;
 }
 

@@ -46,7 +46,7 @@ async function openApp(page: Page, path = '/mail') {
 async function shellReady(page: Page) {
   await expect(page.getByRole('link', { name: 'Réception 3 non lus' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'À venir' }).getByRole('listitem')).toHaveCount(2);
-  await expect(page.getByRole('link', { name: 'Noé Profil et réglages' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Noé Profil et réglages' })).toBeVisible();
 }
 
 function sideBySide(images: PNG[], gap = 24): PNG {
@@ -92,7 +92,7 @@ test('left column matches the Main mockup', async ({ page }) => {
   expect(ratio).toBeLessThanOrEqual(MAX_DIFF_RATIO);
 });
 
-for (const path of ['/mail', '/calendar', '/contacts', '/tasks', '/settings']) {
+for (const path of ['/mail', '/calendar', '/contacts', '/tasks', '/settings/general']) {
   test(`axe finds no violation on ${path}`, async ({ page }) => {
     await openApp(page, path);
     if (path === '/mail') await shellReady(page);

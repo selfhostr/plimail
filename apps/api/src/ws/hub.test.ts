@@ -23,6 +23,8 @@ async function start(
 ): Promise<{ deps: TestDeps; hub: WsHub; url: string }> {
   const server = createServer((_req, res) => res.end());
   servers.push(server);
+  // The signed-in users of these tests; the hub refuses a session whose user row is gone.
+  for (const id of ['u1', 'u9', 'a', 'b']) if (!(await deps.users.find(id))) deps.users.add(id);
   hubs.push(deps.hub);
   deps.hub.attach(server);
   deps.hub.relay(deps.bus);
@@ -377,3 +379,49 @@ async function cookieOf(deps: TestDeps, id: string): Promise<string> {
   if (!stored) throw new Error(`no session ${id}`);
   return loginCookie(deps, stored.data, id);
 }
+
+describe('WsHub session re-check (security audit, findings 1 and 9)', () => {
+  it('refuses a session revoked by a password change, though its row is still there', async () => {
+    const { url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'a' }, 'old');
+    deps.users.bumpEpoch('a');
+    expect(await open(`${url}/ws`, { cookie }).closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    const fresh = await connected(url, await loginCookie(deps, { userId: 'a', sessionEpoch: 1 }, 'new'));
+    fresh.ws.close();
+  });
+
+  it('refuses a session whose user is gone', async () => {
+    const { url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'ghost' });
+    expect(await open(`${url}/ws`, { cookie }).closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+  });
+
+  it('closes open sockets whose session expired, ended, was revoked or locked', async () => {
+    const { url, deps } = await start();
+    const expired = await connected(url, await loginCookie(deps, { userId: 'a' }, 'expired'));
+    const revoked = await connected(url, await loginCookie(deps, { userId: 'b' }, 'revoked'));
+    const locked = await connected(url, await loginCookie(deps, { userId: 'u1' }, 'locked'));
+    const alive = await connected(url, await loginCookie(deps, { userId: 'u9' }, 'alive'));
+    // Expiry after 7 idle days; the socket kept no request going to roll it.
+    (deps.sessions.sessions.get('expired') as { expiresAt: Date }).expiresAt = new Date(Date.now() - 1);
+    deps.users.bumpEpoch('b');
+    await deps.sessions.update('locked', { userId: 'u1', locked: true }, new Date(Date.now() + 60_000));
+    await deps.hub.recheck();
+    expect(await expired.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    expect(await revoked.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    expect(await locked.closed).toEqual({ code: 1008, reason: 'Locked' });
+    expect(alive.ws.readyState).toBe(WebSocket.OPEN);
+    alive.ws.close();
+  });
+
+  it('keeps the sockets when the store fails during a re-check', async () => {
+    const { url, deps } = await start();
+    const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    deps.sessions.get = async () => {
+      throw new Error('down');
+    };
+    await deps.hub.recheck();
+    expect(o.ws.readyState).toBe(WebSocket.OPEN);
+    o.ws.close();
+  });
+});

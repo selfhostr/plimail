@@ -3,8 +3,10 @@
 import type { MailEngine, MessageRef, RemoveOutcome } from '@plimail/contract';
 import type { DraftMailbox, GuardedRemoval, MailboxRef } from '@plimail/smtp';
 
-/** Not in MailEngine: used when the engine has it. */
-type Extras = { fetchHeaders?(ref: MessageRef): Promise<string> };
+/** Not in MailEngine: used when the engine has it. The header block as the server sent it (packages/imap). */
+type Extras = { fetchHeaders?(ref: MessageRef): Promise<Uint8Array> };
+
+const BLANK_LINE = Buffer.from('\r\n\r\n', 'latin1');
 
 /** A message as the engine names it. */
 export type EngineRef = MessageRef;
@@ -47,7 +49,7 @@ export function engineMailbox(engine: MailEngine): SendMailbox {
     fetchRaw: (ref) => engine.fetchRaw(ref),
 
     async fetchHeaderBlock(ref) {
-      if (e.fetchHeaders) return Buffer.from(`${await e.fetchHeaders(ref)}\r\n\r\n`, 'latin1');
+      if (e.fetchHeaders) return Buffer.concat([await e.fetchHeaders(ref), BLANK_LINE]);
       return engine.fetchRaw(ref);
     },
 

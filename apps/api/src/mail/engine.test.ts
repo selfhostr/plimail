@@ -113,6 +113,21 @@ describe('MailOps.setFlag', () => {
   });
 });
 
+describe('fetchHeaders', () => {
+  const bytes = (...parts: Array<string | number>) =>
+    new Uint8Array(parts.flatMap((p) => (typeof p === 'number' ? [p] : [...Buffer.from(p, 'latin1')])));
+
+  it('reads the bytes of the IMAP engine as UTF-8 when they are', async () => {
+    const o = ops({ fetchHeaders: async () => bytes('Subject: ', 0xc3, 0xa9, '\r\n') });
+    expect(await o.fetchHeaders(ref(1))).toBe('Subject: \u00e9\r\n');
+  });
+
+  it('reads raw 8-bit bytes as Latin-1, not U+FFFD (INV-13)', async () => {
+    const o = ops({ fetchHeaders: async () => bytes('Subject: ', 0xe9, '\r\n') });
+    expect(await o.fetchHeaders(ref(1))).toBe('Subject: \u00e9\r\n');
+  });
+});
+
 describe('capabilities the engine may lack', () => {
   it('throws EngineUnsupportedError instead of a TypeError', async () => {
     const o = ops({});

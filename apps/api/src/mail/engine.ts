@@ -34,7 +34,8 @@ export class EngineUnsupportedError extends Error {
 
 /** Capabilities MailEngine does not declare. The fake engine has them. */
 export type EngineExtras = {
-  fetchHeaders?(ref: MessageRef): Promise<string>;
+  /** The raw header block, as the server sent it (packages/imap): mail headers are not UTF-8. */
+  fetchHeaders?(ref: MessageRef): Promise<Uint8Array>;
   copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
   /**
    * Creates the folder (an existing one is not an error) and returns its real server path. `path` names
@@ -48,6 +49,17 @@ export type EngineExtras = {
 export type FlagName = 'seen' | 'flagged';
 
 const IMAP_FLAG: Record<FlagName, Flag> = { seen: '\\Seen', flagged: '\\Flagged' };
+
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
+
+/** A header block as text: UTF-8 when it is valid UTF-8, else Latin-1 (one character per byte). */
+function headerText(block: Uint8Array): string {
+  try {
+    return strictUtf8.decode(block);
+  } catch {
+    return Buffer.from(block).toString('latin1');
+  }
+}
 
 const hasIdentity = (ref: MessageRef) => typeof ref.messageId === 'string' && ref.messageId.trim() !== '';
 
@@ -118,9 +130,10 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
+  /** The raw header block as text: UTF-8 when the bytes are, else Latin-1, so no byte becomes U+FFFD (INV-13). */
   async fetchHeaders(ref: MessageRef): Promise<string> {
     if (!this.engine.fetchHeaders) throw new EngineUnsupportedError('fetchHeaders');
-    return this.engine.fetchHeaders(ref);
+    return headerText(await this.engine.fetchHeaders(ref));
   }
 
   /** STORE on every ref; the answer says which ones the server took. Never throws. */

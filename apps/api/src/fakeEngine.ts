@@ -385,9 +385,10 @@ export class FakeMailEngine implements MailEngine {
 
   // ── Not in MailEngine (yet): headers, copy and folder management (see apps/api/src/mail/engine.ts) ──
 
-  async fetchHeaders(ref: MessageRef): Promise<string> {
+  /** Bytes, as packages/imap answers: the test's header text, UTF-8 encoded. */
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     this.record('fetchHeaders', [ref]);
-    return this.message(ref).headers;
+    return new Uint8Array(Buffer.from(this.message(ref).headers, 'utf8'));
   }
 
   async copy(

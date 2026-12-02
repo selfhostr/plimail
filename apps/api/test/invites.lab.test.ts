@@ -143,7 +143,8 @@ describe.skipIf(!url)('invitations received during incremental sync (lab)', () =
       'the message row',
     );
     await until(
-      async () => (await pool.query('SELECT 1 FROM mail_invites WHERE message_id = $1', [row.id])).rowCount,
+      async () =>
+        (await pool.query('SELECT 1 FROM mail_invites WHERE message_id = $1', [row.id])).rows.length,
       10_000,
       'the mail_invites row',
     );
@@ -170,7 +171,9 @@ describe.skipIf(!url)('invitations received during incremental sync (lab)', () =
       20_000,
       'the message row',
     );
-    expect((await pool.query('SELECT 1 FROM mail_invites WHERE message_id = $1', [row.id])).rowCount).toBe(0);
+    expect((await pool.query('SELECT 1 FROM mail_invites WHERE message_id = $1', [row.id])).rows.length).toBe(
+      0,
+    );
     const rt = calendarRuntime(deps);
     await catchUpInvites({ db, engine, mailInvites: rt.mailInvites, log: silent });
     const cookie = await loginCookie(deps, { userId });

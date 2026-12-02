@@ -1,5 +1,5 @@
 // Message search in the read model (specs/api/mail-read.md#searchmessages), on the folded text of the
-// core migration 0007_search_functions: case and accents ignored ("eleve" finds "Élève"), any script
+// core migration 0015_search_functions: case and accents ignored ("eleve" finds "Élève"), any script
 // (a Chinese or Japanese word is found inside a sentence with no spaces), addresses and domains found
 // as typed. Every word is a substring match, backed by the trigram index idx_messages_search_trgm; an
 // English word also matches through its stem ("invoices" finds "invoice"), as the old full-text search did.

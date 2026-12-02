@@ -53,21 +53,45 @@ export const CORE_MIGRATIONS: Migration[] = [
     // built CONCURRENTLY outside any transaction. The functions are IMMUTABLE so an index can use them;
     // changing what one returns makes every index built on it wrong until it is rebuilt (REINDEX).
     // Calls are schema-qualified because index builds and autovacuum run with a restricted search_path.
-    name: '0007_search_functions',
+    // Numbered after every migration of main and of the open pull requests when it landed (it was 0007
+    // on the branch of #204).
+    name: '0015_search_functions',
     statements: [
-      // In public, not in the first schema of the search_path, which may be another one.
-      'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public',
-      'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public',
-      // Lower case, accents off: "Élève" and "eleve" fold to the same text. An extension already installed
-      // in another schema (`extensions` on some managed Postgres) stays there: IF NOT EXISTS leaves it,
-      // and unaccent is called in the schema it is in.
+      // In public, not in the first schema of the search_path, which may be another one. Tolerant: a role
+      // that may not create an extension (not the owner of the database, or no CREATE on public in
+      // PostgreSQL 15+) or a server that does not ship it must not stop the start. Search then works
+      // without it (accents not ignored without unaccent, no index without pg_trgm), and the start logs the
+      // statements an administrator runs (`missingSearchExtensions`). An extension already installed in
+      // another schema (`extensions` on some managed Postgres) stays there: IF NOT EXISTS leaves it.
+      `DO $do$
+      BEGIN
+        BEGIN
+          CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+        EXCEPTION WHEN OTHERS THEN
+          RAISE WARNING 'plimail: extension unaccent not created: %', SQLERRM;
+        END;
+        BEGIN
+          CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+        EXCEPTION WHEN OTHERS THEN
+          RAISE WARNING 'plimail: extension pg_trgm not created: %', SQLERRM;
+        END;
+      END $do$`,
+      // Lower case, accents off: "Élève" and "eleve" fold to the same text. unaccent is called in the
+      // schema it is in. Without it, lower case only: an index built on that variant is rebuilt once
+      // unaccent is there (buildConcurrentIndexes stamps it).
       `DO $do$
       DECLARE s text := (SELECT quote_ident(n.nspname) FROM pg_extension e
         JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'unaccent');
       BEGIN
-        EXECUTE format($f$CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
-          LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-          AS $b$ SELECT lower(%1$s.unaccent(%2$L::regdictionary, t)) $b$ $f$, s, s || '.unaccent');
+        IF s IS NULL THEN
+          CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
+            LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+            AS $b$ SELECT lower(t) $b$;
+        ELSE
+          EXECUTE format($f$CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
+            LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+            AS $b$ SELECT lower(%1$s.unaccent(%2$L::regdictionary, t)) $b$ $f$, s, s || '.unaccent');
+        END IF;
       END $do$`,
       // What a free-text word is looked for in, folded, one field per line. The body is cut at 50 000
       // characters: every update of a row (a flag change too, `is_read` being indexed) re-extracts its
@@ -98,7 +122,15 @@ export const CORE_MIGRATIONS: Migration[] = [
 ];
 
 /** An index built with CREATE INDEX CONCURRENTLY: never inside a transaction, never blocking writes. */
-export type ConcurrentIndex = { name: string; table: string; definition: string };
+export type ConcurrentIndex = {
+  name: string;
+  table: string;
+  definition: string;
+  /** An extension the definition needs (an opclass): without it the index is skipped. */
+  extension?: string;
+  /** Built on public.plimail_fold: rebuilt when the fold changes (unaccent installed later). */
+  folded?: boolean;
+};
 
 /**
  * Indexes of the mail search. Building them reads the whole `messages` table (about a minute per
@@ -113,6 +145,8 @@ export const SEARCH_INDEXES: ConcurrentIndex[] = [
     // gin_trgm_ops unqualified: buildConcurrentIndexes finds it in the schema pg_trgm is installed in
     definition: `USING gin (public.plimail_search_text(subject, from_name, from_email, snippet, body_text)
       gin_trgm_ops)`,
+    extension: 'pg_trgm',
+    folded: true,
   },
   {
     // the search order, so a common word reads the newest rows first and stops at the page size
@@ -122,6 +156,41 @@ export const SEARCH_INDEXES: ConcurrentIndex[] = [
   },
 ];
 
+/** The extensions the search uses, as the migration creates them. */
+export const SEARCH_EXTENSIONS = ['unaccent', 'pg_trgm'] as const;
+
+/**
+ * What keeps the search from being complete on this database, with the statements that fix it:
+ * extensions the migration could not create (to run in the Plimail database by a role allowed to, then
+ * restart), and search indexes on a table the role does not own (only the owner may build them; to run
+ * as the owner). Empty lists when nothing is missing.
+ */
+export async function searchSetupGaps(
+  db: Database,
+  indexes: ConcurrentIndex[] = SEARCH_INDEXES,
+): Promise<{ extensions: string[]; notOwned: string[]; statements: string[] }> {
+  const { rows: installed } = await sql<{ extname: string }>`
+    SELECT extname FROM pg_extension WHERE extname = ANY(${[...SEARCH_EXTENSIONS]}::text[])`.execute(db);
+  const have = new Set(installed.map((r) => r.extname));
+  const extensions = SEARCH_EXTENSIONS.filter((e) => !have.has(e));
+  const tables = [...new Set(indexes.map((ix) => ix.table))];
+  const { rows: owned } = await sql<{ table: string; ok: boolean }>`
+    SELECT t AS table, pg_has_role(current_user, c.relowner, 'USAGE') AS ok
+    FROM unnest(${tables}::text[]) t JOIN pg_class c ON c.relname = t AND c.relnamespace = 'public'::regnamespace
+    WHERE c.relkind = 'r'`.execute(db);
+  const notOwned = owned.filter((r) => !r.ok).map((r) => r.table);
+  const statements = extensions.map((e) => `CREATE EXTENSION IF NOT EXISTS ${e} WITH SCHEMA public;`);
+  for (const t of notOwned) {
+    for (const ix of indexes.filter((i) => i.table === t && (!i.extension || have.has(i.extension)))) {
+      statements.push(
+        `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${t} ${ix.definition.replace(/\s+/g, ' ')};`,
+      );
+    }
+    statements.push(`ANALYZE public.${t};`);
+  }
+  return { extensions, notOwned, statements };
+}
+
 // One builder at a time across processes: a second one could otherwise drop, as "invalid", an index the
 // first is still building.
 const INDEX_LOCK_KEY = 7_361_204_920;
@@ -130,9 +199,12 @@ const INDEX_LOCK_KEY = 7_361_204_920;
  * Builds the missing indexes, one at a time, CONCURRENTLY. A build that died halfway leaves an INVALID
  * index that IF NOT EXISTS would keep forever: it is dropped and built again. So is one built under
  * another major version of PostgreSQL, whose unaccent rules and lower() may differ: the folded text it
- * holds would no longer match what a search folds, and words would go missing without an error. Each
- * index carries the major version it was built on as its comment. Idempotent; returns the names it
- * built, or null when another process holds the lock (it is building them).
+ * holds would no longer match what a search folds, and words would go missing without an error. Same for
+ * a `folded` index built before unaccent was installed. Each index carries what it was built on as its
+ * comment. An index whose extension is missing, or on a table the role does not own, is skipped
+ * (`searchSetupGaps` says what to run). Then `ANALYZE` of each table that got an index: without it the
+ * planner has no statistics on a new expression until autoanalyze, days later on a mailbox at rest.
+ * Idempotent; returns the names it built, or null when another process holds the lock (it is building them).
  */
 export async function buildConcurrentIndexes(
   db: Database,
@@ -152,24 +224,32 @@ export async function buildConcurrentIndexes(
           JOIN pg_namespace n ON n.oid = e.extnamespace WHERE n.nspname NOT IN ('public', 'pg_catalog'))), false)`.execute(
         conn,
       );
-      const { rows: version } = await sql<{ stamp: string }>`
-        SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS stamp`.execute(
-        conn,
-      );
-      const stamp = version[0]?.stamp ?? '';
+      const { rows: state } = await sql<{ stamp: string; unaccent: boolean; extensions: string[] }>`
+        SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS stamp,
+          EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'plimail_fold'
+            AND pronamespace = 'public'::regnamespace AND prosrc LIKE '%unaccent%') AS unaccent,
+          ARRAY(SELECT extname::text FROM pg_extension) AS extensions`.execute(conn);
+      const stamp = state[0]?.stamp ?? '';
+      const extensions = new Set(state[0]?.extensions ?? []);
+      const { notOwned } = await searchSetupGaps(conn, indexes);
       for (const ix of indexes) {
+        if (ix.extension && !extensions.has(ix.extension)) continue;
+        if (notOwned.includes(ix.table)) continue;
+        const want = ix.folded && !state[0]?.unaccent ? `${stamp}, no unaccent` : stamp;
         const { rows: found } = await sql<{ valid: boolean; stamp: string | null }>`
           SELECT i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp
           FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
           WHERE c.relname = ${ix.name} AND c.relnamespace = 'public'::regnamespace`.execute(conn);
-        if (found[0]?.valid && found[0].stamp === stamp) continue;
+        if (found[0]?.valid && found[0].stamp === want) continue;
         if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
         await sql
           .raw(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${ix.table} ${ix.definition}`)
           .execute(conn);
-        await sql`COMMENT ON INDEX ${sql.id('public', ix.name)} IS ${sql.lit(stamp)}`.execute(conn);
+        await sql`COMMENT ON INDEX ${sql.id('public', ix.name)} IS ${sql.lit(want)}`.execute(conn);
         built.push(ix.name);
       }
+      const analyzed = new Set(indexes.filter((ix) => built.includes(ix.name)).map((ix) => ix.table));
+      for (const table of analyzed) await sql`ANALYZE ${sql.id('public', table)}`.execute(conn);
     } finally {
       await sql`RESET search_path`.execute(conn);
       await sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`.execute(conn);

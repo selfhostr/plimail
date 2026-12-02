@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDb } from './db.ts';
-import { buildConcurrentIndexes, CORE_MIGRATIONS } from './migrations.ts';
+import { buildConcurrentIndexes, CORE_MIGRATIONS, searchSetupGaps } from './migrations.ts';
 
 // Each case gets a database of its own: what it checks (where extensions live, who owns the database)
 // is set per database, and the shared test database already has pg_trgm in public.
@@ -133,6 +133,91 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_trgm',
       'idx_messages_search_order',
     ]);
+  });
+
+  /** A login role with no right beyond what each test grants. */
+  async function role(tag: string) {
+    const user = { name: `plimail_${tag}_${suffix}`, password: tag };
+    await admin.query(
+      `CREATE ROLE ${user.name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${user.password}'`,
+    );
+    roles.push(user.name);
+    return user;
+  }
+
+  it('starts when the role may not create the extensions, and catches up once an admin did', async () => {
+    // Not the owner of the database: CREATE on public (its tables) but not CREATE on the database, which a
+    // trusted extension needs. pg_trgm is there already (the old backend's schema has it), unaccent is not.
+    const user = await role('noext');
+    const { pool: adminPool } = await database('noext');
+    await adminPool.query(`GRANT CREATE ON SCHEMA public TO ${user.name}`);
+    await adminPool.query('CREATE EXTENSION pg_trgm WITH SCHEMA public');
+    const { db, pool } = await database('noext', { user });
+    await pool.query(MESSAGES);
+    await pool.query(`INSERT INTO messages (subject, date) VALUES ('Élève', now())`);
+    await pool.query('BEGIN');
+    await migrate(pool); // inside a transaction, as apps/api runs it: a caught error must not abort it
+    await pool.query('COMMIT');
+    expect((await pool.query(`SELECT public.plimail_fold('Élève') AS f`)).rows[0].f).toBe('élève');
+    expect(await searchSetupGaps(db)).toEqual({
+      extensions: ['unaccent'],
+      notOwned: [],
+      statements: ['CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;'],
+    });
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+    ]);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    const stamp = async () =>
+      (await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c`))
+        .rows[0].c as string;
+    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+, no unaccent$/);
+
+    // The administrator runs the statement, Plimail restarts: the fold ignores accents, the index built on
+    // the old fold is rebuilt (and only that one).
+    await adminPool.query('CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public');
+    await migrate(pool);
+    expect((await pool.query(`SELECT public.plimail_fold('Élève') AS f`)).rows[0].f).toBe('eleve');
+    expect((await searchSetupGaps(db)).statements).toEqual([]);
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm']);
+    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+$/);
+  });
+
+  it('skips the trigram index without pg_trgm, and every index on a table the role does not own', async () => {
+    const user = await role('noown');
+    const { pool: adminPool } = await database('noown');
+    await adminPool.query(`GRANT CREATE ON SCHEMA public TO ${user.name}`);
+    await adminPool.query(MESSAGES);
+    await adminPool.query(`GRANT SELECT ON messages TO ${user.name}`);
+    const { db, pool } = await database('noown', { user });
+    await migrate(pool);
+    const gaps = await searchSetupGaps(db);
+    expect(gaps.extensions).toEqual(['unaccent', 'pg_trgm']);
+    expect(gaps.notOwned).toEqual(['messages']);
+    // pg_trgm missing: only the order index is offered to the owner
+    expect(gaps.statements).toEqual([
+      'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
+      'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;',
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_messages_search_order ON public.messages (date DESC NULLS LAST, id) WHERE is_deleted = false;',
+      'ANALYZE public.messages;',
+    ]);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+  });
+
+  it('analyzes the table after building, so the planner has statistics on the new expression', async () => {
+    const { db, pool } = await database('analyze');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 200) n`,
+    );
+    const analyzed = async () =>
+      (await pool.query(`SELECT last_analyze FROM pg_stat_user_tables WHERE relname = 'messages'`)).rows[0]
+        .last_analyze as Date | null;
+    expect(await analyzed()).toBeNull();
+    await buildConcurrentIndexes(db);
+    expect(await analyzed()).toBeInstanceOf(Date);
   });
 
   it('keeps the COST of the search text, so the planner knows a row is expensive to check', async () => {

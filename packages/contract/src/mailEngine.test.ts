@@ -1,4 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { z } from 'zod';
+import { MailCategory } from './api/mail-actions.ts';
 import {
   type AccountHealth,
   type AccountState,
@@ -8,6 +10,7 @@ import {
   type HeadersWithFlags,
   type MailEngine,
   type MarkAllReadOptions,
+  type MessageCategory,
   type MessageRef,
 } from './mailEngine.ts';
 import { WsServerEvent } from './ws.ts';
@@ -49,5 +52,18 @@ describe('MailEngine surface of the engine batch (#163)', () => {
 
   it('markAllRead takes the bracket the engine already accepts (begin, then end once the server confirmed)', () => {
     expectTypeOf<NonNullable<MarkAllReadOptions['marker']>>().toEqualTypeOf<{ begin(): void; end(): void }>();
+  });
+});
+
+describe('engine categories', () => {
+  it('take the categories the API accepts', () => {
+    expectTypeOf<MessageCategory>().toEqualTypeOf<z.infer<typeof MailCategory>>();
+    expectTypeOf<Parameters<MailEngine['setCategory']>[2]>().toEqualTypeOf<MessageCategory>();
+    expect(MailCategory.options).toEqual(['primary', 'newsletter', 'promotion', 'automated', 'social']);
+  });
+
+  it('report null when categorization is off', () => {
+    expectTypeOf<ReturnType<MailEngine['recategorize']>>().toEqualTypeOf<Promise<number | null>>();
+    expectTypeOf<ReturnType<MailEngine['setCategory']>>().toEqualTypeOf<Promise<string[]>>();
   });
 });

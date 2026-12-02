@@ -1,7 +1,7 @@
 // Mail routes: reading (contract mailReadRoutes, specs/api/mail-read.md) and actions (contract
 // mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy and the
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
-import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
+import { MailCategory, mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
 import { isConnectionRefusal } from '@plimail/imap';
 import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
@@ -57,7 +57,7 @@ import {
   imageRefsOf,
   proxyWidth,
 } from '../mail/imageProxy.ts';
-import { listMessages, pageOf } from '../mail/lists.ts';
+import { categoryCounts, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import {
   getMessage,
@@ -256,9 +256,9 @@ function registerReads(api: Api, ctx: MailContext) {
 
   api.route(
     readRoute('mail.categoryCounts'),
-    (c) => {
+    async (c, { query }) => {
       c.header('Cache-Control', 'no-store');
-      return c.json({ counts: {}, totals: {} });
+      return c.json(await categoryCounts(db, c.get('userId'), query.accountId));
     },
     { onInvalid: fixed('Invalid account id') },
   );
@@ -270,6 +270,8 @@ function registerReads(api: Api, ctx: MailContext) {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
       if (/[\x00-\x1f\x7f]/.test(folder)) return fail(c, 400, 'Invalid folder name');
       const page = pageOf(query.limit, query.offset);
+      // Only the five known names filter; anything else is ignored, as in the old backend.
+      const category = MailCategory.safeParse(query.category);
       return c.json(
         await listMessages(db, {
           userId: c.get('userId'),
@@ -281,6 +283,7 @@ function registerReads(api: Api, ctx: MailContext) {
           sort: query.sort ?? 'date',
           dir: query.dir ?? 'desc',
           starredFirst: query.starredFirst === 'true',
+          ...(category.success ? { category: category.data } : {}),
         }),
       );
     },
@@ -917,8 +920,12 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.setCategory'),
     async (c, { params, body }) => {
-      // V1.1: answered without storing anything (categories are V1.1).
-      if (!(await ownedMessage(db, c.get('userId'), params.id))) return fail(c, 404, 'Message not found');
+      // The row is the user's before the engine sees its id (INV-24); the engine also skips another
+      // user's message. Database only (no IMAP keyword).
+      const userId = c.get('userId');
+      if (!(await ownedMessage(db, userId, params.id))) return fail(c, 404, 'Message not found');
+      const changed = await ctx.ops.setCategory(userId, [params.id], body.category);
+      if (changed.length === 0) return fail(c, 404, 'Message not found');
       return c.json({ ok: true as const, category: body.category });
     },
     { onInvalid: invalidWith((part) => (part === 'params' ? 'Invalid message id' : 'Invalid category')) },

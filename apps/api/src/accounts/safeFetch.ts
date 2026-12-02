@@ -1,4 +1,4 @@
-// Reads a small text document over HTTPS for the autodiscovery. Every connection, the first and each
+// Reads a small text document over HTTPS (the autodiscovery, the category lists). Every connection, the first and each
 // redirect hop, is checked: the name is resolved here, every address must be public (unless the instance
 // allows private hosts) and the socket is pinned to the address that was checked, so DNS cannot answer
 // differently between the check and the connection.
@@ -35,12 +35,15 @@ function guardedLookup(allowPrivate: boolean) {
   };
 }
 
+type Hop = { status: number; location?: string; body?: string; tooLarge?: true };
+
 function once(
   url: URL,
   allowPrivate: boolean,
   timeoutMs: number,
   maxBytes: number,
-): Promise<{ status: number; location?: string; body?: string }> {
+  headers: Record<string, string>,
+): Promise<Hop> {
   return new Promise((resolve, reject) => {
     const host = url.hostname.replace(/^\[|\]$/g, '');
     if (isIP(host) && !allowPrivate && validateHostLiteral(host)) {
@@ -50,7 +53,7 @@ function once(
       url,
       {
         method: 'GET',
-        headers: { Accept: 'application/xml, text/xml;q=0.9', 'User-Agent': 'plimail-autoconfig' },
+        headers,
         lookup: guardedLookup(allowPrivate) as never,
         timeout: timeoutMs,
       },
@@ -61,9 +64,13 @@ function once(
           return resolve({ status, location: res.headers.location });
         }
         const length = Number(res.headers['content-length']);
-        if (status !== 200 || (Number.isFinite(length) && length > maxBytes)) {
+        if (status !== 200) {
           res.destroy();
-          return resolve({ status: status === 200 ? 413 : status });
+          return resolve({ status });
+        }
+        if (Number.isFinite(length) && length > maxBytes) {
+          res.destroy();
+          return resolve({ status, tooLarge: true });
         }
         const chunks: Buffer[] = [];
         let size = 0;
@@ -71,7 +78,7 @@ function once(
           size += chunk.length;
           if (size > maxBytes) {
             res.destroy();
-            return resolve({ status: 413 });
+            return resolve({ status, tooLarge: true });
           }
           chunks.push(chunk);
         });
@@ -85,23 +92,61 @@ function once(
   });
 }
 
-export const fetchTextSafe: FetchText = async (url, { allowPrivate }) => {
-  const deadline = Date.now() + FETCH_TIMEOUT_MS;
+/** What `fetchTextChecked` got: the text, or why not, in words the user may be shown. */
+export type FetchOutcome = { ok: true; text: string } | { ok: false; error: string };
+
+export type FetchCheckedOptions = {
+  allowPrivate: boolean;
+  /** For the whole fetch, redirects included. */
+  timeoutMs: number;
+  maxBytes: number;
+  headers: Record<string, string>;
+};
+
+/**
+ * HTTPS GET of a text document, every hop checked (see the top of the file), at most 3 redirects. Never
+ * throws: a failure is `{ ok: false, error }` (`HTTP <status>`, `Response too large`, `Request timed out`,
+ * `URL host not allowed`, `URL must use HTTPS`, or the network error's text).
+ */
+export async function fetchTextChecked(url: string, opts: FetchCheckedOptions): Promise<FetchOutcome> {
+  const deadline = Date.now() + opts.timeoutMs;
+  const timedOut = { ok: false, error: 'Request timed out' } as const;
   try {
     let current = new URL(url);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (current.protocol !== 'https:') return null;
+      if (current.protocol !== 'https:') return { ok: false, error: 'URL must use HTTPS' };
       const left = deadline - Date.now();
-      if (left <= 0) return null;
-      const res = await once(current, allowPrivate, left, FETCH_MAX_BYTES);
+      if (left <= 0) return timedOut;
+      const res = await once(current, opts.allowPrivate, left, opts.maxBytes, opts.headers);
       if (res.status >= 300 && res.status < 400 && res.location) {
         current = new URL(res.location, current);
         continue;
       }
-      return res.status === 200 ? (res.body ?? null) : null;
+      if (res.tooLarge) {
+        return { ok: false, error: `Response too large (max ${Math.floor(opts.maxBytes / 1024)} KB)` };
+      }
+      if (res.status !== 200) return { ok: false, error: `HTTP ${res.status}` };
+      return { ok: true, text: res.body ?? '' };
     }
-    return null;
-  } catch {
-    return null;
+    return { ok: false, error: 'Too many redirects' };
+  } catch (err) {
+    const e = err as { code?: string; message?: string };
+    if (e.message === 'timeout') return timedOut;
+    if (e.code === 'ERR_BLOCKED_PRIVATE_IP' || e.message === 'Host is a private or reserved IP address') {
+      return { ok: false, error: 'URL host not allowed' };
+    }
+    return { ok: false, error: e.message || 'Request failed' };
   }
+}
+
+const AUTOCONFIG_HEADERS = { Accept: 'application/xml, text/xml;q=0.9', 'User-Agent': 'plimail-autoconfig' };
+
+export const fetchTextSafe: FetchText = async (url, { allowPrivate }) => {
+  const out = await fetchTextChecked(url, {
+    allowPrivate,
+    timeoutMs: FETCH_TIMEOUT_MS,
+    maxBytes: FETCH_MAX_BYTES,
+    headers: AUTOCONFIG_HEADERS,
+  });
+  return out.ok ? out.text : null;
 };

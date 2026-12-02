@@ -34,3 +34,10 @@ sample data and the default state). Opened directly in a browser, the templates 
 
 A new screen starts from its board here, uses the tokens and `packages/ui`, and adds the same kind of
 visual comparison for its own area.
+
+## Captures
+
+`captures/` holds what the F0 shell looked like when it was merged: the left column of the mockup, of the
+app and their pixel diff side by side (`f0-left-column-mockup-app-diff.png`, 0 differing pixels at
+1440 × 900), and the whole app on `/mail` (`f0-shell-mail.png`). The test regenerates them in
+`apps/web/test-results/visual/`.

@@ -77,6 +77,12 @@ export type FolderSyncOptions = {
    * a notify rule filed elsewhere. When it throws, the new mail is announced as without rules.
    */
   screenNewMail?: (insertedIds: string[]) => Promise<NewMailScreen>;
+  /**
+   * Someone asked for this folder (`MailEngine.syncFolder`: the open folder, the Sent copy after a send, a
+   * deleted draft): a run that ends normally sends `sync_complete` even when nothing changed, as the old
+   * `syncFolderOnDemand` did (specs/ws.md#sync_complete), so the view that asked refetches once.
+   */
+  onDemand?: boolean;
 };
 
 /** What the inbox rules did with new INBOX rows. */

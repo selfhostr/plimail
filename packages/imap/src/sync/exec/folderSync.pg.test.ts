@@ -382,6 +382,23 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(events.find((e) => e.type === 'new_messages')).toMatchObject({ alertCount: 0 });
   });
 
+  it('ends an on-demand sync with one sync_complete, even when nothing changed; a quiet tick sends none', async () => {
+    box.add('a', ['\\Seen']);
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    events.length = 0;
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(events).toEqual([]);
+
+    await syncFolder(deps, accountId, 'INBOX', opts({ onDemand: true }));
+    expect(events).toEqual([{ type: 'sync_complete', accountId }]);
+
+    events.length = 0;
+    box.add('b');
+    await syncFolder(deps, accountId, 'INBOX', opts({ onDemand: true }));
+    expect(events.filter((e) => e.type === 'sync_complete')).toHaveLength(1);
+    expect(events.some((e) => e.type === 'new_messages')).toBe(true);
+  });
+
   it('runs the inbox rules on the rows of an incremental INBOX sync before announcing them', async () => {
     const calls: string[][] = [];
     // Plays the rules: moves "filed" and "notified" to Archive (server and row), silences "muted".

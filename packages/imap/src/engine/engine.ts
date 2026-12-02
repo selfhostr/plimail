@@ -438,7 +438,7 @@ export class ImapMailEngine implements MailEngine {
   }
 
   async syncFolder(accountId: string, folder: string): Promise<void> {
-    await this.runFolderSync(this.deps, accountId, folder);
+    await this.runFolderSync(this.deps, accountId, folder, { onDemand: true });
   }
 
   // ---- reads
@@ -955,8 +955,13 @@ export class ImapMailEngine implements MailEngine {
     return options;
   }
 
-  private async runFolderSync(deps: SyncDeps, accountId: string, folder: string): Promise<FolderSyncResult> {
-    const options = this.folderOptions(accountId);
+  private async runFolderSync(
+    deps: SyncDeps,
+    accountId: string,
+    folder: string,
+    extra: Pick<FolderSyncOptions, 'onDemand'> = {},
+  ): Promise<FolderSyncResult> {
+    const options = { ...this.folderOptions(accountId), ...extra };
     if (folder === 'INBOX') options.screenNewMail = (ids) => this.applyRules(deps, accountId, ids);
     const result = await this.sync.syncFolder(deps, accountId, folder, options);
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget

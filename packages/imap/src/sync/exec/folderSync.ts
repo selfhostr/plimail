@@ -590,7 +590,10 @@ async function runFolderSync(
       const st = state as FetchState | null;
       if (p && st && st.inserted.length > 0) {
         try {
-          await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, options);
+          await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, {
+            ...options,
+            onDemand: false,
+          });
         } catch (settleErr) {
           log.error({ err: settleErr, accountId, folder: path }, 'sync: rows of a failed sync not announced');
         }
@@ -669,7 +672,7 @@ async function settleWritten(
     p.plan.mode === 'incremental'
       ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
       : [];
-  await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
+  await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options);
   if (st.invites.length > 0) await releaseInvites(deps, accountId, st.invites);
   return insertedIds;
 }
@@ -734,7 +737,7 @@ async function announce(
   insertedIds: readonly string[],
   deleted: number,
   flagsChanged: number,
-  screenNewMail: FolderSyncOptions['screenNewMail'],
+  { screenNewMail, onDemand }: FolderSyncOptions,
 ): Promise<void> {
   const emit = (e: Parameters<SyncDeps['emit']>[1]) => deps.emit(accountId, e);
   const inserted = st.inserted.length;
@@ -779,7 +782,11 @@ async function announce(
     );
   }
   const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
-  if (filed || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
+  if (
+    onDemand === true ||
+    filed ||
+    (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))
+  ) {
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));

@@ -500,6 +500,22 @@ const ref = (uid: number, messageId: string | null, uidValidity?: number): Messa
   ...(uidValidity === undefined ? {} : { uidValidity }),
 });
 
+describe('ImapMailEngine on-demand sync', () => {
+  it('marks MailEngine.syncFolder as on demand, never the ticks', async () => {
+    const onDemand: string[] = [];
+    const t = setup({
+      onSync: (_deps, _accountId, folder, options) => {
+        onDemand.push(`${folder}:${options?.onDemand === true}`);
+      },
+    });
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    await t.engine.syncFolder('a', 'Sent');
+    expect(onDemand).toEqual(['INBOX:false', 'Sent:true']);
+    await t.engine.shutdown();
+  });
+});
+
 describe('ImapMailEngine inbox rules', () => {
   it('hands the inbox rules to INBOX syncs only, and a rules failure leaves the new mail in INBOX', async () => {
     const screens = new Map<string, FolderSyncOptions['screenNewMail']>();

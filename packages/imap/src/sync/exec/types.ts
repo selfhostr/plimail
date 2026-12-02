@@ -67,8 +67,8 @@ export type FolderSyncOptions = {
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
   /**
-   * Profile `snippetIndex`: a first sync reads the previews of its newest new rows on the same client,
-   * so they show before the snippet indexer gets to them.
+   * Profile `snippetIndex`: a sync reads the previews of its newest new rows on the same client, first
+   * sync or new mail, so they show in the list it reloads rather than after the snippet indexer.
    */
   previews?: boolean;
   /**

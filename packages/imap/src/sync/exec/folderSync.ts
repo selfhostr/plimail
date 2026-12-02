@@ -68,10 +68,10 @@ const MEMBERSHIP_ATTEMPTS = 2;
 const PROGRESS_EVERY = 10;
 /** A first INBOX sync treats the unread among this many newest messages as new, as a connect did before. */
 const FIRST_SYNC_ANNOUNCED = 20;
-/** A first sync reads the preview of this many of its newest messages, so lists show text at once. */
-const FIRST_SYNC_PREVIEWS = 20;
+/** A sync reads the preview of this many of its newest new messages, so lists show text at once. */
+const NEW_ROW_PREVIEWS = 20;
 /** The start of a text part read for such a preview. */
-const FIRST_SYNC_PREVIEW_BYTES = 64 * 1024;
+const PREVIEW_BYTES = 64 * 1024;
 
 class Incomplete extends Error {}
 
@@ -219,7 +219,7 @@ type FetchState = {
   omitted: number;
   /** Set when a UID was skipped: the plan is then not fully applied. */
   skipped: number;
-  /** Previews still to read from the next written batch (a first sync's newest messages). */
+  /** Previews still to read from the next written batch (the sync's newest new messages). */
   previews: number;
   /** UIDs a move held (I6): not written, so the plan is not fully applied either. */
   held: number;
@@ -259,10 +259,10 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
 }
 
 /**
- * The previews of a first sync's newest new rows, read on the client that fetched them. A preview is a
+ * The previews of a sync's newest new rows, read on the client that fetched them. A preview is a
  * convenience: a failure leaves the rows to the snippet indexer and never fails the sync.
  */
-async function readFirstPreviews(
+async function readNewPreviews(
   deps: SyncDeps,
   client: ImapFlow,
   accountId: string,
@@ -276,7 +276,7 @@ async function readFirstPreviews(
     for (const uid of uids) {
       const structure = structures.get(uid);
       if (!structure) continue;
-      const snippet = await readSnippet(client, uid, structure, FIRST_SYNC_PREVIEW_BYTES);
+      const snippet = await readSnippet(client, uid, structure, PREVIEW_BYTES);
       tried.push(uid);
       if (snippet) snippets.set(uid, snippet.replaceAll('\u0000', ''));
     }
@@ -343,7 +343,7 @@ async function fetchRound(
       if (state.previews > 0 && fresh.length > 0) {
         const newest = fresh.sort((a, b) => b - a).slice(0, state.previews);
         state.previews = 0;
-        await readFirstPreviews(deps, client, accountId, path, newest, structures);
+        await readNewPreviews(deps, client, accountId, path, newest, structures);
       }
       if (path === 'INBOX') state.invites.push(...invites);
       else if (invites.length > 0) notifyNewMessages(deps, { accountId, folder: path, messages: invites });
@@ -545,7 +545,7 @@ async function runFolderSync(
           invites: [],
           omitted: 0,
           skipped: 0,
-          previews: plan.mode === 'initial' && options.previews === true ? FIRST_SYNC_PREVIEWS : 0,
+          previews: options.previews === true ? NEW_ROW_PREVIEWS : 0,
           held: kept.held.length,
         };
         state.reportsProgress =

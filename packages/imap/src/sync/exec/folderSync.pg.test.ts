@@ -690,7 +690,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(await lastSync()).toEqual(before);
   });
 
-  it("reads the previews of a first sync's newest rows on its own client, then leaves the rest to the indexer", async () => {
+  it("reads the previews of a sync's newest new rows on its own client, and leaves older ones to the indexer", async () => {
     const snippets = async () =>
       (
         await pool.query(
@@ -709,11 +709,11 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(got.slice(2).every(([uid, snippet]) => snippet === `Hello number ${uid}`)).toBe(true);
     expect(box.downloads.length).toBe(20);
 
-    // incremental syncs leave previews to the indexer and the body prefetch
+    // new mail of an incremental sync too: the list its announcement reloads shows the text
     box.add('later', [], { text: 'Later' });
     await syncFolder(deps, accountId, 'INBOX', opts({ previews: true }));
-    expect((await snippets()).at(-1)).toEqual([23, null, false]);
-    expect(box.downloads.length).toBe(20);
+    expect((await snippets()).at(-1)).toEqual([23, 'Later', false]);
+    expect(box.downloads.length).toBe(21);
   });
 
   it('reads no preview when the profile does not ask for them', async () => {

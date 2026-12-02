@@ -39,7 +39,8 @@ export const PgpVerifyPassword = z.object({ ok: z.boolean(), hasPassword: z.bool
 
 export const PgpLookupBody = z.object({
   emails: z.array(z.string().max(320)).max(50),
-  local: z.literal(true).optional(),
+  // The old route read `local === true` and ignored any other value.
+  local: z.unknown().optional(),
 });
 
 /** One entry per requested address, none of them with a key. Never `error: true`. */

@@ -100,6 +100,12 @@ export const ENGINE_EVENT_TYPES = [
 export type EngineEventType = (typeof ENGINE_EVENT_TYPES)[number];
 
 /**
+ * The five categories of a message (`messages.category`). Stored in the database only, never as an IMAP
+ * keyword. NULL in the column means "not chosen yet" and is shown as `primary`.
+ */
+export type MessageCategory = 'primary' | 'newsletter' | 'promotion' | 'automated' | 'social';
+
+/**
  * The engine subset of `WsServerEvent`. Every event names its account: `sync_complete` with a null
  * account (manual sync of all accounts) is the API's, not the engine's.
  *
@@ -173,6 +179,23 @@ export interface MailEngine {
   /** APPEND once, never retried. The new UID, or null when the server does not say (no UIDPLUS). */
   append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null>;
   health(accountId: string): AccountHealth;
+  /**
+   * Sets one category on messages of the user's accounts, as chosen (`primary` is stored as `primary`, not
+   * NULL, so a resync or `recategorize` leaves it alone). Database only, no IMAP. Returns the row ids it
+   * changed: an id of another user's message is skipped, never written.
+   */
+  setCategory(userId: string, messageRowIds: string[], category: MessageCategory): Promise<string[]>;
+  /**
+   * Gives the account's uncategorized live rows (NULL) what the row alone says. Database only, no IMAP.
+   * Returns the rows examined, or null when categorization is off for the account (account flag
+   * `categorization_enabled` and the owner's `categorizationEnabled` preference both off).
+   */
+  recategorize(accountId: string): Promise<number | null>;
+  /**
+   * The user changed a category source, the `categorizationEnabled` preference or an account's
+   * `categorization_enabled`: the next sync reads them again instead of a cached copy.
+   */
+  invalidateCategories(userId: string): void;
   /** Subscribes to one event type; returns the unsubscribe function. */
   on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void;
 }

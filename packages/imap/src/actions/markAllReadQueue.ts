@@ -1,6 +1,7 @@
 import { MessageMismatchError } from '../engine/errors.ts';
-import { FLAG_PUSH_MAX_ATTEMPTS } from './flagPush.ts';
+import { FLAG_PUSH_MAX_ATTEMPTS, LOCAL_WINS_WINDOW_MS } from './flagPush.ts';
 import type { MarkAllReadResult } from './markAllRead.ts';
+import type { PendingJournal, PendingRow, PendingWrite } from './pendingJournal.ts';
 import { type ActionLogger, silentLogger } from './types.ts';
 
 /** Under the local-wins window (30 s), so a held row never sees its window lapse between two ticks. */
@@ -26,12 +27,42 @@ export type MarkAllReadQueueHooks = {
   hold(op: MarkAllReadOp): Promise<void>;
 };
 
+const keyOf = (op: Pick<MarkAllReadOp, 'accountId' | 'folder'>) => `${op.accountId}\u0000${op.folder}`;
+
+/** The journal keeps the click's time: `since` is that minus the local-wins window, as `markAllRead` sets it. */
+function pendingRow(op: MarkAllReadOp, attempts: number): PendingWrite {
+  return {
+    accountId: op.accountId,
+    folder: op.folder,
+    uid: null,
+    uidValidity: op.uidValidity ?? null,
+    messageId: null,
+    addFlags: ['\\Seen'],
+    removeFlags: [],
+    uidCeiling: op.uidCeiling,
+    attempts,
+    createdAt: new Date(op.since.getTime() + LOCAL_WINS_WINDOW_MS),
+  };
+}
+
+/** The op a journal row stands for (a row with a `uidCeiling`). */
+export function markAllReadOpOf(row: PendingRow & { uidCeiling: number }): MarkAllReadOp {
+  return {
+    accountId: row.accountId,
+    folder: row.folder,
+    uidCeiling: row.uidCeiling,
+    since: new Date(row.createdAt.getTime() - LOCAL_WINS_WINDOW_MS),
+    ...(row.uidValidity === null ? {} : { uidValidity: row.uidValidity }),
+  };
+}
+
 /**
  * Mark all read operations the server has not confirmed yet. While one is held its rows are kept read in
  * the cache (their marker is re-bumped every tick); a queued one runs again on every tick its account is
  * connected, with its first ceiling and UIDVALIDITY, until it sticks. Given up after FLAG_PUSH_MAX_ATTEMPTS
  * connected tries or on a renumbered folder: the hold ends and the next sync takes the server's state,
- * with a warning. One queued op per folder: a later click replaces an earlier one.
+ * with a warning. One queued op per folder: a later click replaces an earlier one. With a journal, a queued
+ * op is also kept in the database until it is settled, and `restore` takes it back after a restart.
  */
 export class MarkAllReadQueue {
   private readonly holds = new Set<MarkAllReadOp>();
@@ -41,10 +72,12 @@ export class MarkAllReadQueue {
 
   private readonly hooks: MarkAllReadQueueHooks;
   private readonly log: ActionLogger;
+  private readonly journal: PendingJournal | undefined;
 
-  constructor(hooks: MarkAllReadQueueHooks, log: ActionLogger = silentLogger) {
+  constructor(hooks: MarkAllReadQueueHooks, log: ActionLogger = silentLogger, journal?: PendingJournal) {
     this.hooks = hooks;
     this.log = log;
+    this.journal = journal;
   }
 
   get size(): number {
@@ -66,7 +99,7 @@ export class MarkAllReadQueue {
   /** Takes over a held op the retries did not get to the server. */
   enqueue(op: MarkAllReadOp): void {
     this.hold(op);
-    const key = `${op.accountId}\u0000${op.folder}`;
+    const key = keyOf(op);
     const previous = this.ops.get(key)?.op;
     if (previous && previous !== op) {
       // same numbering: the earlier click's range must not be lost to a lower ceiling
@@ -76,9 +109,23 @@ export class MarkAllReadQueue {
       this.release(previous);
     }
     this.ops.set(key, { op, attempts: 0 });
+    this.journal?.save(key, pendingRow(op, 0));
   }
 
-  /** The account was stopped or removed: its queued ops go, and their rows are no longer held. */
+  /** An op loaded from the journal after a restart, held from now on. False when its folder has one queued. */
+  restore(op: MarkAllReadOp, attempts: number, journalId: string): boolean {
+    const key = keyOf(op);
+    if (this.ops.has(key)) return false;
+    this.hold(op);
+    this.ops.set(key, { op, attempts });
+    this.journal?.adopt(key, journalId);
+    return true;
+  }
+
+  /**
+   * The account was stopped or removed: its queued ops go, and their rows are no longer held. Their journal
+   * rows stay for the account's next start (a removed account's rows go with it).
+   */
   forget(accountId: string): void {
     for (const [key, { op }] of this.ops)
       if (op.accountId === accountId) {
@@ -138,6 +185,7 @@ export class MarkAllReadQueue {
               attempts: entry.attempts,
               error: String(error),
             });
+            if (this.ops.get(key) === entry) this.journal?.save(key, pendingRow(op, entry.attempts));
           }
         }
       }
@@ -147,8 +195,11 @@ export class MarkAllReadQueue {
   }
 
   private settle(key: string, entry: { op: MarkAllReadOp }): void {
-    // a later click may have replaced it while it ran: that one stays
-    if (this.ops.get(key) === entry) this.ops.delete(key);
+    // a later click may have replaced it while it ran: that one stays, and so does its journal row
+    if (this.ops.get(key) === entry) {
+      this.ops.delete(key);
+      this.journal?.drop(key);
+    }
     this.release(entry.op);
   }
 }

@@ -6,7 +6,10 @@ export {
   type FlagPushHooks,
   type FlagPushOp,
   FlagPushQueue,
+  type FlagPushTarget,
+  IMAP_FLAG,
   LOCAL_WINS_WINDOW_MS,
+  type LocalFlag,
   serverMayOverwrite,
 } from './flagPush.ts';
 export { type FlagRefusal, type SetFlagsReport, setFlags } from './flags.ts';
@@ -18,6 +21,7 @@ export {
   type MarkAllReadOp,
   MarkAllReadQueue,
   type MarkAllReadQueueHooks,
+  markAllReadOpOf,
 } from './markAllReadQueue.ts';
 export {
   classifyMoveBySearch,
@@ -34,4 +38,10 @@ export {
   type MoveGuardsOptions,
   type MoveHold,
 } from './moveGuard.ts';
+export {
+  PendingJournal,
+  type PendingPushStore,
+  type PendingRow,
+  type PendingWrite,
+} from './pendingJournal.ts';
 export { ActionError, type ActionLogger } from './types.ts';

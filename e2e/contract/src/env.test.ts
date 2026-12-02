@@ -45,12 +45,15 @@ describe('readDiffEnv', () => {
       CONTRACT_NEW_MAIL_HOST: '127.0.0.1',
       CONTRACT_NEW_SEED: '0',
       CONTRACT_DOMAINS: 'auth, admin',
+      CONTRACT_SKIP: 'mail.setStar, rules.delete [sender rule]',
     });
     expect(env.legacy).toMatchObject({ baseUrl: 'http://localhost:13000', target: 'legacy', seed: true });
     expect(env.new).toMatchObject({ baseUrl: 'http://localhost:13100', target: 'new', seed: false });
     expect(env.new.mail.host).toBe('127.0.0.1');
     expect(env.legacy.mail.host).toBe('host.docker.internal');
     expect(env.new.domains).toEqual(['auth', 'admin']);
+    expect(env.new.skip).toEqual(['mail.setStar', 'rules.delete [sender rule]']);
+    expect(env.legacy.skip).toEqual(['mail.setStar', 'rules.delete [sender rule]']);
     expect(() => readDiffEnv({})).toThrow(/CONTRACT_NEW_BASE_URL/);
   });
 });

@@ -80,8 +80,8 @@ export function buildQuery(query: Record<string, QueryValue> | undefined): strin
 }
 
 /**
- * JSON bodies are parsed (text if they do not parse); every other body is kept as bytes, whatever
- * its type (an attachment, an .eml, an .ics): the contract describes them as `Uint8Array`. An empty
+ * JSON bodies are parsed (text if they do not parse) and HTML pages are text; every other body is kept as
+ * bytes, whatever its type (an attachment, an .eml, an .ics): the contract describes them as `Uint8Array`. An empty
  * body is `undefined` (the contract's `NoBody`).
  */
 export async function readBody(response: Response): Promise<{ body: unknown; contentType: string }> {
@@ -96,6 +96,8 @@ export async function readBody(response: Response): Promise<{ body: unknown; con
       return { body: text, contentType };
     }
   }
+  // An HTML page (the recovery address confirmation) is described as a string by the contract.
+  if (contentType === 'text/html') return { body: new TextDecoder().decode(bytes), contentType };
   return { body: bytes, contentType };
 }
 

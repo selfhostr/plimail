@@ -1,6 +1,6 @@
 # e2e
 
-Tests that need a running backend and the mail lab. They are not part of `pnpm test` nor of CI: they
+Tests that need a running backend and the mail lab. They are not part of `pnpm test`: they
 run at the validation gates (`docs/PLAN.md`).
 
 | Path        | What                                                                                                                                          |
@@ -62,6 +62,11 @@ CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=
 `CONTRACT_MAIL_HOST=127.0.0.1`: the API runs on the host, not in Docker. `CONTRACT_SEED=0` while the API
 runs on the fake engine, which never syncs the lab: the cases that need seeded messages then fail.
 
+CI (`.github/workflows/contract.yml`) runs this against `apps/api` on every PR, on the domains that need no
+real mail engine (`CONTRACT_DOMAINS`, minus the few cases of `CONTRACT_SKIP` that need seeded mail). The
+report and the API log are the `contract-report` artifact. Add the mail domains there once the real engine
+is on main.
+
 What a run does:
 
 1. **Bootstrap.** Signs in as `contract-admin`, or registers it on a fresh backend. Allows the lab in
@@ -98,6 +103,8 @@ domain is printed at the end, and written with every result to `CONTRACT_REPORT`
 | `CONTRACT_AUTH_PROBE`                             | `1`                                          | `0`: skip the "without a session" calls                               |
 | `CONTRACT_SYNC_TIMEOUT_MS`                        | `90000`                                      | wait for the seeded messages                                          |
 | `CONTRACT_REPORT`                                 |                                              | JSON report path                                                      |
+| `CONTRACT_DOMAINS`                                |                                              | `auth,admin,...`: only these domains (all when unset)                 |
+| `CONTRACT_SKIP`                                   |                                              | `id` or `id [case]`, comma separated: left out of the run             |
 
 ### Fixtures
 

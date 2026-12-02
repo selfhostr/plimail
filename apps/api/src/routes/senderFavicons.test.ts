@@ -202,4 +202,44 @@ describe('senderFavicons.get', () => {
       await t.close();
     }
   });
+
+  it("answers another user's first read of a cached icon no faster than the fetch (no cross-user oracle)", async () => {
+    // Every clock read moves 100 ms on, so the fetch has a cost the cache remembers.
+    let t = 0;
+    const now = () => (t += 100);
+    const deps = createTestDeps();
+    const net = fakeOutbound();
+    deps.users.add('u1', false);
+    deps.users.add('u2', false);
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
+    const cache = new FaviconCache(now);
+    const { app } = createTestApp(deps, {
+      routes: [senderFaviconRoutes({ outbound: net.outbound, cache, now, sleep })],
+    });
+    const c1 = await loginCookie(deps, { userId: 'u1' });
+    const c2 = await loginCookie(deps, { userId: 'u2' });
+    const get = (cookie: string) => app.request('/api/sender-favicons/shop.ch', { headers: { cookie } });
+    net.dns.set('shop.ch', ['93.184.216.34']);
+    net.replies.set('https://shop.ch/favicon.ico', { status: 200, body: PNG });
+
+    expect((await get(c1)).status).toBe(200);
+    expect((await get(c1)).status).toBe(200);
+    expect(waits).toEqual([]); // the fetcher and its later reads are never delayed
+    expect((await get(c2)).status).toBe(200);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(0);
+    expect((await get(c2)).status).toBe(200);
+    expect(waits).toHaveLength(1); // only the first read of each user
+    expect(net.requests).toHaveLength(1);
+  });
+
+  it('caps the replayed fetch time at the fetch budget', () => {
+    const cache = new FaviconCache(() => 0);
+    cache.set('a.ch', { kind: 'miss', reason: 'not-found' }, 60_000);
+    expect(cache.read('a.ch', 'u1')?.delayMs).toBe(12_000);
+    expect(cache.read('a.ch', 'u1')?.delayMs).toBe(0);
+  });
 });

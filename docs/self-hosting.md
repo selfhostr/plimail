@@ -1,0 +1,166 @@
+# Self-hosting Plimail
+
+One container image, one PostgreSQL database. No Redis, no built-in HTTPS: put a reverse proxy in front.
+This page covers the common case; every variable is documented in full in [`CONFIG.md`](CONFIG.md).
+
+## Prerequisites
+
+- Docker with the Compose plugin.
+- A host name with TLS terminated by a reverse proxy (Caddy, nginx, Traefik, Cloudflare Tunnel...). The
+  backend serves plain HTTP only.
+- Outbound access to your mail providers' IMAP and SMTP servers.
+- PostgreSQL 16 (the version CI and the lab use).
+
+## Minimal compose
+
+The image is built by `.github/workflows/image.yml` and published as `ghcr.io/selfhostr/plimail`
+(tags `latest` and `<version>` on a `v*` release tag, `edge` for `main`). Pin a version.
+
+```yaml
+services:
+  plimail:
+    image: ghcr.io/selfhostr/plimail:latest # TODO: pin an exact version once a release tag exists
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_URL: https://mail.example.com
+      SESSION_SECRET: ${SESSION_SECRET:?}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      DB_HOST: postgres
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mailflow
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: mailflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mailflow -d mailflow"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+```
+
+`.env` next to it:
+
+```
+SESSION_SECRET=<openssl rand -hex 32>
+ENCRYPTION_KEY=<openssl rand -hex 32>
+DB_PASSWORD=<a password>
+```
+
+Run `docker compose up -d`. Migrations are applied at every start; an empty database gets the base schema.
+The image's health check is `GET /api/health` on port 3000.
+
+Keep `ENCRYPTION_KEY` safe and never change it: it encrypts the stored mail passwords and tokens. Lose it
+and every account has to be signed in again (see [`security.md`](security.md)).
+
+## Environment variables
+
+Required: `SESSION_SECRET`, `ENCRYPTION_KEY`, a database (`DATABASE_URL`, or `DB_PASSWORD` with the `DB_*`
+variables), and `APP_URL` (when `NODE_ENV=production`, which the image sets). An invalid value stops the
+process at start with a message on stderr; values are never printed.
+
+| Variable | Effect | Default |
+| --- | --- | --- |
+| `SESSION_SECRET` | Signs session cookies. At least 32 characters. | required |
+| `ENCRYPTION_KEY` | AES-256-GCM key for stored passwords, tokens and SMTP settings. Exactly 64 hex characters. | required |
+| `DATABASE_URL` | Full PostgreSQL URL. Wins over the `DB_*` variables. | none |
+| `DB_HOST`, `DB_PORT` | PostgreSQL address. | `postgres`, `5432` |
+| `DB_USER`, `DB_NAME` | PostgreSQL user and database. | `mailflow`, `mailflow` |
+| `DB_PASSWORD` | PostgreSQL password; required without `DATABASE_URL`. | required |
+| `APP_URL` | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin. | required in production |
+| `PORT` | HTTP listen port. | `3000` |
+| `TRUST_PROXY_HOPS` | Number of reverse proxies in front of the API. See below. | `1` |
+| `FRONTEND_URL` | CORS origin when the frontend is served elsewhere (development). | `APP_URL`, else `http://localhost:5173` |
+| `PLIMAIL_STATIC_DIR` | Directory with the built frontend. | `public` |
+| `LOG_LEVEL` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start. | `info` |
+| `ALLOW_PRIVATE_IMAP_HOSTS` | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports. | off |
+| `IMAP_MAX_PERSISTENT_PER_HOST` | Accounts per server that keep a permanent (IDLE) connection; the others poll. | unlimited |
+| `SMTP_EHLO_NAME` | Name announced in the SMTP `EHLO`. | host of `APP_URL` if it is a dotted name, else the mailer's default |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web Push key pair; push is off unless both are set. | none |
+| `VAPID_SUBJECT` | Contact claim in the push token. | `APP_URL`, else `mailto:admin@mailflow.local` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client used to refresh tokens of linked Gmail accounts. | none |
+| `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID` | Same for Microsoft accounts. | none, none, `common` |
+| `HEALTH_TOKEN` | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`. | off |
+| `UPDATE_CHECK_DISABLED` | `1`, `true`, `yes` or `on` turns off the release check (no outbound request). | off |
+| `UPDATE_CHECK_REPO` | `owner/name` queried for the latest release. | the project's repository |
+| `APP_VERSION`, `BUILD_SHA` | Shown in the admin "about" data. | `0.1.0`, none |
+
+Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
+`CALDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not needed in normal use. Their parsing
+differs from one to the next; write `1`. See [`CONFIG.md`](CONFIG.md#boolean-switches).
+
+## Reverse proxy and `TRUST_PROXY_HOPS`
+
+The proxy terminates TLS and forwards to port 3000, including WebSocket upgrades on `/ws`. It must send
+`X-Forwarded-For` and `X-Forwarded-Proto`: the backend uses them for the client address and to decide that
+the browser used HTTPS (the `Secure` cookie flag, the CSP `connect-src`, and `Strict-Transport-Security`,
+which is only sent when the proxy says HTTPS).
+
+`TRUST_PROXY_HOPS` is the number of proxies between the browser and the API:
+
+- `1` (default): one proxy. Publish the port on `127.0.0.1` or a private network only. Otherwise a client can
+  reach the port directly and forge its address and the HTTPS decision.
+- `2`: for instance a tunnel or CDN in front of your own proxy.
+- `0`: browsers connect to the backend directly (plain HTTP, LAN only).
+
+Only a whole number is accepted (`true`, `-1`, `1.5`, `loopback` stop the process). Unset or empty means `1`.
+
+Example, Caddy:
+
+```
+mail.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+## Backups
+
+All state is in PostgreSQL (accounts, cached mail headers and bodies, sessions, settings). Back up the
+database and your `.env` (the `ENCRYPTION_KEY` in particular: a dump is useless without it).
+
+```bash
+docker compose exec -T postgres pg_dump -U mailflow -Fc mailflow > backup-$(date +%Y%m%d).dump
+```
+
+Restore into an empty database with `pg_restore` (stop `plimail` first):
+
+```bash
+docker compose exec -T postgres pg_restore -U mailflow -d mailflow --no-owner < backup.dump
+```
+
+The mail itself stays on your IMAP servers; the database is a cache plus your settings.
+TODO: document restoring over a non-empty database (no script in this repository covers it).
+
+## Updating
+
+```bash
+docker compose pull plimail
+docker compose up -d plimail
+docker compose logs -f plimail
+```
+
+Take a dump first (migrations run at start and are not reversible in practice). Check
+`curl -fsS http://127.0.0.1:3000/api/health` afterwards. Going back means pinning the previous image tag
+again; do not `pg_restore` over data newer than the dump.
+
+Coming from the old Plimail/MailFlow backend: see [`migrating.md`](migrating.md).
+
+## `stop_grace_period`
+
+Set `stop_grace_period: 30s` on `plimail`. On SIGTERM the backend delivers held ("undo send") messages at
+once, lets scheduled sends finish, closes the HTTP server and the database pool, and exits after 28 seconds
+at the latest. Docker's default of 10 seconds would kill the process in the middle of that and could lose a
+send that was still being held.

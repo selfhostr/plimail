@@ -45,8 +45,21 @@ export function guardedLookup(
   policy: Policy,
   plain: boolean,
   resolve: Resolve = dns.lookup as Resolve,
+  timeoutMs = 15_000,
 ): Lookup {
-  return (hostname, options, cb) => {
+  return (hostname, options, cb0) => {
+    // INV-18: a resolver that never answers fails the request after 15 s
+    let done = false;
+    const timer = setTimeout(() => {
+      done = true;
+      cb0(Object.assign(new Error('Host resolution timed out'), { code: 'ETIMEOUT' }));
+    }, timeoutMs);
+    const cb: typeof cb0 = (...args) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      cb0(...args);
+    };
     resolve(hostname, { all: true }, (err, addresses) => {
       if (err) return cb(err);
       const refusal = checkAddresses(

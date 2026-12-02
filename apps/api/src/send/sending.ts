@@ -277,10 +277,15 @@ export type SmtpConnectorOptions = {
   createTransport?: FailoverOptions['createTransport'];
   /** Resolves the A and AAAA records of the SMTP host; tests inject it so they never touch the network. */
   lookup?: (host: string) => Promise<string[]>;
+  /** Bound of the host resolution; default 15 s (INV-18). Tests shrink it. */
+  resolveTimeoutMs?: number;
 };
 
 /** The account columns the connector reads: the transport's, and the id for OAuth tokens and logs. */
 export type SmtpConnectorAccount = SmtpAccount & { id: string };
+
+/** Host resolution bound (INV-18); a hang answers like a name that does not resolve. */
+const RESOLVE_TIMEOUT_MS = 15_000;
 
 const systemLookup = async (host: string) => (await lookup(host, { all: true })).map((a) => a.address);
 
@@ -316,10 +321,23 @@ export function smtpConnector(
       throw refused('This SMTP port is not allowed: admin must enable "Allow non-standard ports"');
     }
     let addresses: string[];
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      addresses = isIP(host) ? [host] : await resolve(host);
+      addresses = isIP(host)
+        ? [host]
+        : await Promise.race([
+            resolve(host),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('host resolution timeout')),
+                opts.resolveTimeoutMs ?? RESOLVE_TIMEOUT_MS,
+              );
+            }),
+          ]);
     } catch {
       throw new SendError(502, 'Could not connect to the mail server. Check your SMTP settings.');
+    } finally {
+      clearTimeout(timer);
     }
     // No address: never let nodemailer resolve the name again on its own (sendWithRetry falls back to it).
     if (addresses.length === 0) {

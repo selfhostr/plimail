@@ -8,6 +8,35 @@ import type { SendStore } from './store.ts';
 const quiet = () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() });
 const ACCOUNT = '11111111-1111-4111-8111-111111111111';
 
+describe('smtpConnector: host resolution timeout (INV-18)', () => {
+  it('answers 502 when the resolver never answers', async () => {
+    const connect = smtpConnector(
+      {
+        connectionPolicy: async () => ({
+          allowInsecureTls: false,
+          allowPrivateHosts: false,
+          allowNonstandardPorts: false,
+        }),
+      } as unknown as SendStore,
+      TEST_ENCRYPTION_KEY,
+      {},
+      quiet() as never,
+      { lookup: () => new Promise(() => {}), resolveTimeoutMs: 20 },
+    );
+    await expect(
+      connect({
+        id: ACCOUNT,
+        email_address: 'a@example.test',
+        smtp_host: 'smtp.example.test',
+        smtp_port: 587,
+        smtp_tls: 'STARTTLS',
+        auth_user: 'a',
+        auth_pass: encrypt('pw', TEST_ENCRYPTION_KEY),
+      } as never),
+    ).rejects.toMatchObject({ status: 502 });
+  });
+});
+
 describe('smtpConnector: the admin connection policy', () => {
   const policy = (over: Partial<Record<string, boolean>> = {}) => ({
     allowInsecureTls: false,

@@ -25,12 +25,19 @@ async function create(ctx: Ctx, what: string): Promise<string> {
 function onFresh(
   key: string,
   prepare?: (ctx: Ctx, id: string) => Promise<void>,
-): Pick<FixtureCase, 'before' | 'params'> {
+): Pick<FixtureCase, 'before' | 'after' | 'params'> {
   return {
     before: async (ctx) => {
       const id = await create(ctx, key);
       await prepare?.(ctx, id);
       ctx.store.set(`send-errors:${key}`, id);
+    },
+    // Best effort: the account may hold only so many scheduled messages, and a rerun on the same database adds up.
+    after: async (ctx) => {
+      await ctx.http.request(
+        'DELETE',
+        `/api/mail/scheduled/${ctx.store.get(`send-errors:${key}`) as string}`,
+      );
     },
     params: (ctx) => ({ id: ctx.store.get(`send-errors:${key}`) as string }),
   };

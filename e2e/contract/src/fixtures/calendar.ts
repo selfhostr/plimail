@@ -193,6 +193,16 @@ export default defineFixtures({
       expectStatus: 404,
     },
     {
+      name: 'ends before it starts',
+      phase: 'write',
+      body: async (ctx) => {
+        const event = await newEvent(ctx, 'backwards');
+        return { ...event, end: new Date(Date.parse(event.start) - 3600_000).toISOString() };
+      },
+      invalidInput: true,
+      expectStatus: 400,
+    },
+    {
       name: 'ok',
       body: (ctx) => newEvent(ctx, 'event'),
       after: (ctx, body) => {

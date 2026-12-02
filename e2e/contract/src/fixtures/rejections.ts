@@ -1,5 +1,5 @@
 import type { AnyRoute } from '../routes.ts';
-import { invitedUser, NO_ID } from './helpers.ts';
+import { invitedUser, NO_ID, stored } from './helpers.ts';
 import type { Ctx, FixtureCase } from './types.ts';
 
 /**
@@ -100,6 +100,15 @@ const plain: Record<string, readonly Rejection[]> = {
 
 /** Refusals that need a body which passes the checks before the lookup, or a wrong credential. */
 const more: Record<string, readonly Rejection[]> = {
+  'accounts.update': [
+    {
+      // The signature moved to its own routes: changing it here is refused. On the second account, which exists by then.
+      name: 'signature changed',
+      status: 409,
+      params: (ctx) => ({ id: stored<string>(ctx, 'account2') }),
+      body: { signature: '<p>another signature</p>' },
+    },
+  ],
   // A 404 needs a body that passes the checks before the lookup.
   'mail.setRead': [unknown({ id: NO }, { read: true })],
   'mail.setStar': [unknown({ id: NO }, { starred: true })],

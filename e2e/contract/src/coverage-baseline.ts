@@ -5,7 +5,6 @@ const REASON = 'not written yet (debt of 2026-12-02): add a fixture and delete t
 /** Gaps that are only not written yet. `pnpm --filter @plimail/e2e-contract coverage` fails when one is covered. */
 export const baseline: readonly Exemption[] = [
   { route: 'accounts.reorder', want: 409, reason: REASON },
-  { route: 'accounts.update', want: 409, reason: REASON },
   { route: 'accounts.updateAlias', want: 409, reason: REASON },
   { route: 'addressBooks.syncAccount', want: 409, reason: REASON },
   { route: 'addressBooks.createContact', want: 409, reason: REASON },
@@ -38,7 +37,6 @@ export const baseline: readonly Exemption[] = [
   { route: 'oidc.unlinkIdentity', want: 400, reason: REASON },
   { route: 'calendar.syncAccount', want: 409, reason: REASON },
   { route: 'calendar.updateCalendar', want: 400, reason: REASON },
-  { route: 'calendar.createEvent', want: 400, reason: REASON },
   { route: 'calendar.createEvent', want: 403, reason: REASON },
   { route: 'calendar.createEvent', want: 409, reason: REASON },
   { route: 'calendar.updateEvent', want: 400, reason: REASON },

@@ -68,6 +68,7 @@ import {
   resolveMessage,
   unreadCounts,
 } from '../mail/reads.ts';
+import { RENDER_HEADERS, renderDocument } from '../mail/render.ts';
 import { searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
 import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages, refOf } from '../mail/store.ts';
@@ -98,6 +99,12 @@ const invalidWith =
   };
 
 const fixed = (message: string) => invalidWith(() => message);
+
+/** A bad id gets `message`; a bad query the default `Invalid query: <field>: <issue>`. */
+const idOrQuery = (message: string) =>
+  invalidWith((part, _field, issue) =>
+    part === 'params' ? message : `Invalid ${part}: ${issue.path.join('.')}: ${issue.message}`,
+  );
 
 /** Bulk bodies: `ids` first, then the flag. */
 const bulkInvalid = (badIds: string, flag?: [string, string]) =>
@@ -340,53 +347,77 @@ function registerReads(api: Api, ctx: MailContext) {
     { onInvalid: invalidWith((_p, field) => (field === 'accountId' ? 'Invalid accountId' : 'Missing ref')) },
   );
 
+  type StoredRow = NonNullable<Awaited<ReturnType<typeof bodyRow>>>;
+  type BodyLoad =
+    | { row: StoredRow }
+    | { decline: 'later' | 'repair' }
+    | { status: 500 | 503 | 504; error: string; flag?: Record<string, true> };
+
+  /** The body to serve for a row, as mail.getBody loads it (stored, repaired or fetched). */
+  const loadBody = async (row: StoredRow, prefetch: boolean): Promise<BodyLoad> => {
+    if (hasStoredBody(row)) {
+      if (!needsRepair(row)) return { row };
+      const failedAt = ctx.runtime.repairFailed.get(row.id);
+      if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return { row };
+      if (prefetch) return { decline: 'repair' };
+      // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
+      const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
+      repair.catch(() => {});
+      try {
+        return { row: await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS) };
+      } catch (err) {
+        ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
+        ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
+        return { row };
+      }
+    }
+    if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return { decline: 'later' };
+    try {
+      return { row: await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS) };
+    } catch (err) {
+      const refused = bodyFetchRefusal(err);
+      if (refused) return refused;
+      return { status: 500, error: err instanceof Error ? err.message || 'Unknown error' : 'Unknown error' };
+    }
+  };
+
   api.route(
     readRoute('mail.getBody'),
     async (c, { params, query }) => {
       const userId = c.get('userId');
       const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
-      const prefetch = query.prefetch === '1';
+      const loaded = await loadBody(row, query.prefetch === '1');
       // A prefetch that will not fetch: 204, nothing fetched or stored, and why.
-      const decline = (why: 'later' | 'repair') =>
-        c.body(null, 204, { 'X-Prefetch': why }) as unknown as Response;
-      const serve = async (loaded: typeof row) =>
-        c.json(
-          serveBody(loaded, await imagePrefs(db, userId), {
-            remoteImages: query.remoteImages === '1',
-            original: query.original === '1',
-          }),
-        );
-
-      if (hasStoredBody(row)) {
-        if (!needsRepair(row)) return serve(row);
-        const failedAt = ctx.runtime.repairFailed.get(row.id);
-        if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return serve(row);
-        if (prefetch) return decline('repair');
-        // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
-        const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
-        repair.catch(() => {});
-        try {
-          return serve(await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS));
-        } catch (err) {
-          ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
-          ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
-          return serve(row);
-        }
-      }
-
-      if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return decline('later');
-      let loaded: typeof row;
-      try {
-        loaded = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
-      } catch (err) {
-        const refused = bodyFetchRefusal(err);
-        if (refused) return fail(c, refused.status, refused.error, refused.flag);
-        return fail(c, 500, err instanceof Error ? err.message || 'Unknown error' : 'Unknown error');
-      }
-      return serve(loaded);
+      if ('decline' in loaded)
+        return c.body(null, 204, { 'X-Prefetch': loaded.decline }) as unknown as Response;
+      if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
+      return c.json(
+        serveBody(loaded.row, await imagePrefs(db, userId), {
+          remoteImages: query.remoteImages === '1',
+          original: query.original === '1',
+        }),
+      );
     },
     { onInvalid: fixed('Invalid message id') },
+  );
+
+  api.route(
+    readRoute('mail.renderBody'),
+    async (c, { params, query }) => {
+      const userId = c.get('userId');
+      const row = await bodyRow(db, userId, params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      const loaded = await loadBody(row, false);
+      if ('decline' in loaded) throw new Error('renderBody: a body load without prefetch declined');
+      if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
+      const served = serveBody(loaded.row, await imagePrefs(db, userId), {
+        remoteImages: query.remoteImages === '1',
+        original: false,
+      });
+      return c.body(renderDocument(served, query.theme ?? 'dark'), 200, RENDER_HEADERS);
+    },
+    { onInvalid: idOrQuery('Invalid message id') },
   );
 
   api.route(

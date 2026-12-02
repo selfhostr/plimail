@@ -1,0 +1,219 @@
+// mail.renderBody (specs/api/mail-read.md#mailrenderbody): the body of mail.getBody as a sandboxed page.
+import { randomUUID } from 'node:crypto';
+import { RENDER_BODY_CSP } from '@plimail/contract';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDb, type TestDb } from '../testing/db.ts';
+import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
+
+const XRW = { 'X-Requested-With': 'Plimail' };
+const CSP =
+  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; frame-ancestors 'self'";
+
+type Row = Record<string, unknown>;
+let t: TestDb;
+let n = 0;
+
+beforeAll(async () => {
+  t = await createTestDb();
+});
+afterAll(async () => {
+  await t?.close();
+});
+
+const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows as Row[];
+
+async function insert(table: string, row: Row): Promise<string> {
+  const cols = Object.keys(row);
+  const [r] = await q(
+    `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
+    Object.values(row),
+  );
+  return r?.id as string;
+}
+
+/** A fresh app and a signed-in user with one account and an INBOX. */
+async function world(preferences: Row = {}) {
+  const deps: TestDeps = createTestDeps();
+  deps.db = t.db;
+  const { app } = createTestApp(deps);
+  const tag = `r-${++n}-${randomUUID().slice(0, 8)}`;
+  const userId = await insert('users', {
+    username: tag,
+    password_hash: 'x',
+    preferences: JSON.stringify(preferences),
+  });
+  deps.users.add(userId);
+  const cookie = await loginCookie(deps, { userId });
+  const accountId = await insert('email_accounts', {
+    user_id: userId,
+    name: 'Work',
+    email_address: `${tag}@example.org`,
+  });
+  await q("INSERT INTO folders (account_id, name, path, delimiter) VALUES ($1, 'INBOX', 'INBOX', '/')", [
+    accountId,
+  ]);
+  deps.engine.addFolder(accountId, 'INBOX');
+
+  /** A message; with `stored` its body is in the row, otherwise only on the fake server. */
+  async function message(body: { html?: string | null; text?: string | null }, stored = true) {
+    const messageId = `m-${tag}-${++n}@example.org`;
+    const uid = deps.engine.seed(accountId, 'INBOX', {
+      messageId,
+      body: { html: body.html ?? undefined, text: body.text ?? 'x', attachments: [] },
+    });
+    return insert('messages', {
+      account_id: accountId,
+      folder: 'INBOX',
+      uid,
+      message_id: messageId,
+      subject: 'hi',
+      from_email: 'news@sender.example',
+      date: new Date(),
+      ...(stored ? { body_html: body.html ?? null, body_text: body.text ?? null } : {}),
+    });
+  }
+
+  const get = (path: string, as = cookie) => app.request(path, { headers: { cookie: as, ...XRW } });
+  return { deps, app, cookie, message, get };
+}
+
+describe('mail.renderBody', () => {
+  it('answers a document with the exact CSP, nosniff, no caching and same-origin framing', async () => {
+    const w = await world();
+    const id = await w.message({ html: '<p>Hello</p>', text: 'Hello' });
+    const res = await w.get(`/api/mail/messages/${id}/render`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(res.headers.get('content-security-policy')).toBe(CSP);
+    expect(RENDER_BODY_CSP).toBe(CSP);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    const html = await res.text();
+    expect(html).toMatch(/^<!doctype html><html><head><meta charset="utf-8">/);
+    expect(html).toContain('<body><p>Hello</p></body></html>');
+    expect(html).toContain('font:15px/1.65 "Inter Variable"');
+    expect(html).toContain('url(/fonts/inter-latin-wght-normal.woff2)');
+    expect(html).not.toMatch(/https?:\/\//);
+  });
+
+  it('defaults to the dark theme with the email dark CSS; light drops it for a white canvas', async () => {
+    const w = await world();
+    // Fetched, so the store pipeline splits the dark-scheme CSS out as it does for mail.getBody.
+    const id = await w.message(
+      { html: '<style>p{color:#111}@media (prefers-color-scheme: dark){p{color:#eee}}</style><p>Hi</p>' },
+      false,
+    );
+    const { darkCss } = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+    expect(darkCss).toContain('#eee');
+    const dark = await (await w.get(`/api/mail/messages/${id}/render`)).text();
+    expect(dark).toContain('html{color-scheme:dark;background:transparent}');
+    expect(dark).toContain('<meta name="color-scheme" content="dark">');
+    expect(dark).toContain('color:#d4d7dc');
+    expect(dark).toContain(`<style>${darkCss}</style></head>`);
+
+    expect(await (await w.get(`/api/mail/messages/${id}/render?theme=dark`)).text()).toBe(dark);
+
+    const light = await (await w.get(`/api/mail/messages/${id}/render?theme=light`)).text();
+    expect(light).toContain('html{color-scheme:light;background:#ffffff}');
+    expect(light).toContain('<meta name="color-scheme" content="light">');
+    expect(light).not.toContain('#d4d7dc');
+    expect(light).not.toContain('color:#eee');
+  });
+
+  it('rejects an unknown theme and a bad id', async () => {
+    const w = await world();
+    const id = await w.message({ html: '<p>x</p>' });
+    const bad = await w.get(`/api/mail/messages/${id}/render?theme=sepia`);
+    expect(bad.status).toBe(400);
+    expect((await jsonOf(bad)).error).toMatch(/^Invalid query: theme: /);
+    const badId = await w.get('/api/mail/messages/nope/render');
+    expect(badId.status).toBe(400);
+    expect(await badId.json()).toEqual({ error: 'Invalid message id' });
+  });
+
+  it('serves the sanitized body of a fetched message: no script survives', async () => {
+    const w = await world();
+    const id = await w.message(
+      {
+        html: '<p onclick="x()">Hi<script>alert(1)</script><iframe src="https://evil.example"></iframe><a href="javascript:x()">l</a></p>',
+        text: 'Hi',
+      },
+      false,
+    );
+    const res = await w.get(`/api/mail/messages/${id}/render`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('Hi');
+    expect(html).not.toMatch(/<script|onclick|javascript:|<iframe/i);
+    // Stored by the same pipeline as mail.getBody: the body route now serves it without a fetch.
+    const fetches = () => w.deps.engine.calls.filter((c) => c.method === 'fetchBody').length;
+    expect(fetches()).toBe(1);
+    const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+    expect(fetches()).toBe(1);
+    expect(html).toContain(body.html);
+  });
+
+  it('blocks remote images by default, proxies them with remoteImages=1 or a whitelisted sender', async () => {
+    const w = await world();
+    const id = await w.message({ html: '<p>Hi <img src="https://cdn.example/a.png" alt="a"></p>' });
+    const blocked = await (await w.get(`/api/mail/messages/${id}/render`)).text();
+    expect(blocked).not.toContain('cdn.example');
+    const shown = await (await w.get(`/api/mail/messages/${id}/render?remoteImages=1`)).text();
+    expect(shown).toContain(`/api/mail/messages/${id}/image?u=`);
+
+    const trusted = await world({ imageWhitelist: { domains: ['sender.example'] } });
+    const tid = await trusted.message({ html: '<p><img src="https://cdn.example/a.png"></p>' });
+    expect(await (await trusted.get(`/api/mail/messages/${tid}/render`)).text()).toContain(
+      `/api/mail/messages/${tid}/image?u=`,
+    );
+  });
+
+  it('drops relative references of a body stored before, dark-scheme CSS included, in both routes', async () => {
+    const w = await world();
+    const proxy = 'image?u=https%3A%2F%2Fcdn.example%2Fa.png';
+    // As stored by an earlier sanitizer: the remote image makes `u` a known reference of the proxy.
+    const id = await w.message({
+      html: `<p><img src="https://cdn.example/a.png"><img src="${proxy}"><span style="background:url(${proxy})">x</span></p><style>p{background:url('${proxy}')}</style><style data-mf-dark-scheme media="not all">@media (min-width: 0px){p{background:url(${proxy})}}</style>`,
+    });
+    // What is left once the proxy's own absolute paths are taken out: no relative reference.
+    const relative = (s: string) => s.replaceAll(`/api/mail/messages/${id}/image?u=`, '');
+    for (const query of ['', '?remoteImages=1']) {
+      const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body${query}`));
+      expect(relative(body.html), query).not.toContain('image?u=');
+      expect(body.darkCss, query).toContain('url()');
+      expect(body.darkCss, query).not.toContain('image?u=');
+      const page = await (await w.get(`/api/mail/messages/${id}/render${query}`)).text();
+      expect(relative(page), query).not.toContain('image?u=');
+    }
+    const blocked = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+    expect(blocked.hasBlockedRemoteImages).toBe(true);
+    expect(w.deps.engine.calls).toEqual([]);
+  });
+
+  it('shows a text-only message escaped, keeping its line breaks', async () => {
+    const w = await world();
+    const id = await w.message({ html: null, text: 'a <b>bold</b> & "quoted"\nnext line' });
+    const html = await (await w.get(`/api/mail/messages/${id}/render`)).text();
+    expect(html).toContain(
+      '<body><div class="plimail-text">a &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quoted&quot;\nnext line</div></body>',
+    );
+    expect(html).toContain('.plimail-text{white-space:pre-wrap}');
+  });
+
+  it('is 401 signed out and 404 for a message of another user, like mail.getBody', async () => {
+    const owner = await world();
+    const id = await owner.message({ html: '<p>secret</p>' });
+    const signedOut = await owner.app.request(`/api/mail/messages/${id}/render`, { headers: XRW });
+    expect(signedOut.status).toBe(401);
+    expect(await signedOut.json()).toEqual({ error: 'Not authenticated' });
+
+    const other = await world();
+    const res = await other.get(`/api/mail/messages/${id}/render`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Message not found' });
+    const body = await other.get(`/api/mail/messages/${id}/body`);
+    expect(body.status).toBe(404);
+    expect(other.deps.engine.calls).toEqual([]);
+  });
+});

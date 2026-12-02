@@ -74,6 +74,10 @@ const IMPORTS_DROPPED_AT_STORE =
   'remote @import rules are dropped when the body is stored, so they no longer wait for serve-time blocking (or the frame CSP) to stop them; there is then nothing left to block';
 const PLACEHOLDER_SIZE =
   'the blocked-image placeholder takes the width/height of the <img> wherever they are written; the old one read only those written before src and fell back to 600x200';
+const LOCAL_URLS_DROPPED =
+  'relative image URLs (`src="x"`, `x.png`) are removed when the body is stored: the page showing the body is Plimail itself, so `image?u=…` would reach the image proxy with images blocked (./localUrls.ts); the old sanitizer kept them';
+const PROTOCOL_RELATIVE_HTTPS =
+  'protocol-relative image and CSS URLs are written as https when the body is stored (./localUrls.ts); the old sanitizer kept `//` for serve time';
 const all = (reason: string) => ({ sanitized: reason, blocked: reason, proxied: reason, split: reason });
 
 const DIFFERENCES: Record<string, Partial<Record<keyof Outputs, string>>> = {
@@ -84,9 +88,20 @@ const DIFFERENCES: Record<string, Partial<Record<keyof Outputs, string>>> = {
     ...all(`${SCRIPT_CSS_NEUTRALIZED}; ${IMPORTS_DROPPED_AT_STORE}`),
     hasRemoteImages: IMPORTS_DROPPED_AT_STORE,
   },
+  'svg-vectors': all(LOCAL_URLS_DROPPED),
+  'svg-style-mxss': all(LOCAL_URLS_DROPPED),
+  'noscript-mxss': all(LOCAL_URLS_DROPPED),
+  'raw-text-tags': all(LOCAL_URLS_DROPPED),
+  'nested-comments': all(LOCAL_URLS_DROPPED),
+  'srcset-vectors': all(LOCAL_URLS_DROPPED),
+  'unterminated-tags': all(LOCAL_URLS_DROPPED),
   'newsletter-full': { blocked: PLACEHOLDER_SIZE },
   'tracking-pixels': { blocked: PLACEHOLDER_SIZE },
-  'protocol-relative': { blocked: PLACEHOLDER_SIZE },
+  'protocol-relative': {
+    ...all(PROTOCOL_RELATIVE_HTTPS),
+    blocked: `${PLACEHOLDER_SIZE}; ${PROTOCOL_RELATIVE_HTTPS}`,
+    refs: PROTOCOL_RELATIVE_HTTPS,
+  },
   'ebay-imageser': { blocked: PLACEHOLDER_SIZE },
 };
 

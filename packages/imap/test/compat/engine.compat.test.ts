@@ -247,7 +247,7 @@ describe.skipIf(!url)(`MailEngine on ${server.name}`, () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
     });
     engine.on('new_messages', (e) => events.push(e));

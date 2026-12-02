@@ -1,6 +1,6 @@
 // InviteMailer on packages/smtp: an iTIP message goes out through the user's own mail account.
 import type { InviteMailer } from '@plimail/calendar';
-import { decrypt } from '@plimail/core';
+import { decrypt, type KeyInput } from '@plimail/core';
 import {
   accountTransportOptions,
   isOAuthProvider,
@@ -21,7 +21,7 @@ type Log = { warn(obj: object, msg: string): void };
 export function smtpInviteMailer(opts: {
   store: Pick<AccountStore, 'find'>;
   policy: Policy;
-  encryptionKey: string;
+  encryptionKey: KeyInput;
   log: Log;
   resolveHost: (host: string) => Promise<string[]>;
   /** Access tokens of OAuth accounts (oauth/tokens.ts); without it an OAuth account cannot send invitations. */

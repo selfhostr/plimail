@@ -60,7 +60,8 @@ HKDF-SHA256). The format is the old backend's, so the same key reads data writte
 - Generate it with `openssl rand -hex 32` and keep a copy outside the server. Back it up together with, but
   not inside, your database dumps.
 - Changing or losing it does not corrupt anything but makes every stored credential unreadable: each account
-  must be signed in again. There is no key rotation command in this repository.
+  must be signed in again. To change it, rotate it: `ENCRYPTION_KEY_PREVIOUS` plus the
+  `rotate-encryption-key` script shipped in the image ([`CONFIG.md`](CONFIG.md#rotating-encryption_key)).
 - Values without the `enc:v1:` prefix are legacy plaintext and are returned unchanged.
 - `SESSION_SECRET` (32 characters or more) only signs session cookies. Changing it signs everyone out.
 - Logs are JSON on stdout; secrets and passwords are not logged.

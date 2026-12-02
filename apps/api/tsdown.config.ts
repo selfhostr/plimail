@@ -3,7 +3,13 @@ import { defineConfig } from 'tsdown';
 // One self-contained file: workspace packages and npm deps are all inlined.
 export default defineConfig({
   // bcryptWorker is a second file next to server.mjs: worker threads load a file, not a function.
-  entry: { server: 'src/main.ts', bcryptWorker: 'src/auth/bcryptWorker.ts' },
+  // rotate-encryption-key.mjs is the ENCRYPTION_KEY rotation of docs/CONFIG.md, run in the container:
+  // `docker compose exec plimail node dist/rotate-encryption-key.mjs --dry-run`.
+  entry: {
+    server: 'src/main.ts',
+    bcryptWorker: 'src/auth/bcryptWorker.ts',
+    'rotate-encryption-key': '../../packages/core/scripts/rotate-encryption-key.ts',
+  },
   format: 'esm',
   platform: 'node',
   target: 'node22',

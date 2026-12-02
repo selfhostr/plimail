@@ -2,11 +2,11 @@ import { WsNewMessagePreview } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { droppedNewMessageFields, explained } from '../explained.ts';
 import { explain, pathGlob, type Rule } from './allowlist.ts';
-import { compareEntries, diffFrames, parseAliases } from './compare.ts';
+import { compareEntries, diffFrames, diffPair, multistatusAsSet, parseAliases } from './compare.ts';
 import { diffRecordings } from './har.ts';
 import { diffJson } from './json.ts';
 import { RouteMatcher } from './routes.ts';
-import type { Entry, Json } from './types.ts';
+import type { Difference, Entry, Json } from './types.ts';
 
 const matcher = new RouteMatcher([
   { id: 'mail.getBody', method: 'GET', path: '/api/mail/messages/:id/body' },
@@ -337,6 +337,161 @@ describe('shipped allowlist, run 3 of #22', () => {
   });
 });
 
+describe('WebDAV multistatus, compared as a set of responses', () => {
+  const card = (uid: string, etag: string) =>
+    `<d:response><d:href>/carddav/<uuid:1>/<uuid:2>/${uid}.vcf</d:href><d:propstat><d:prop><d:getetag>"${etag}"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+  const ms = (...responses: string[]) =>
+    `<?xml version="1.0" encoding="utf-8"?>\n<d:multistatus xmlns:d="DAV:">${responses.join('')}<d:sync-token>http://x/sync/3</d:sync-token></d:multistatus>`;
+  const dav = (body: string): Entry => ({
+    method: 'REPORT',
+    url: '/carddav/<uuid:1>/<uuid:2>/',
+    status: 207,
+    responseBody: body,
+    responseType: 'application/xml',
+  });
+  const label = { source: 'contract' as const, key: 'REPORT /carddav/:userId/:bookId/' };
+
+  it('ignores the order of the responses (G2 run 4, sync-collection and addressbook-query)', () => {
+    const a = ms(card('run', '1'), card('sender', '2'));
+    const b = ms(card('sender', '2'), card('run', '1'));
+    expect(multistatusAsSet(a)).toBe(multistatusAsSet(b));
+    expect(diffPair(label, dav(a), dav(b))).toEqual([]);
+  });
+
+  it('still reports a response that differs, one only one side has, and any other text', () => {
+    const a = ms(card('run', '1'), card('sender', '2'));
+    expect(diffPair(label, dav(a), dav(ms(card('sender', '3'), card('run', '1'))))).toHaveLength(1);
+    expect(diffPair(label, dav(a), dav(ms(card('run', '1'))))).toHaveLength(1);
+    expect(multistatusAsSet('b a')).toBe('b a');
+    const other =
+      '<D:multistatus xmlns:D="DAV:"><D:response>b</D:response><D:response>a</D:response></D:multistatus>';
+    expect(multistatusAsSet(other)).toBe(
+      '<D:multistatus xmlns:D="DAV:"><D:response>a</D:response><D:response>b</D:response></D:multistatus>',
+    );
+  });
+});
+
+describe('allowlist, times', () => {
+  it('explains no more differences than `times`', () => {
+    const rule: Rule = { route: 'GET /api/x', kind: 'extra-call', times: 1, reason: 'once' };
+    const extra = (): Difference => ({
+      source: 'har',
+      key: 'GET /api/x',
+      path: '(call)',
+      kind: 'extra-call',
+    });
+    expect(explain([extra()], [rule]).unexplained).toBe(0);
+    expect(explain([extra(), extra()], [rule]).unexplained).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 4 (issue #49)', () => {
+  const contract = (c: string, routeId: string, path: string, legacy: Json, neu: Json): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path,
+    kind: 'value',
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('calendar.addAccount [not CalDAV]: the same refusal at any address, not another error', () => {
+    const msg = (s: string) => `Could not reach the CalDAV server: connect ${s}`;
+    const add = (a: string, b: string) =>
+      contract('calendar.addAccount [not CalDAV]', 'calendar.addAccount', 'response.error', msg(a), msg(b));
+    expect(unexplained([add('ECONNREFUSED 172.17.0.1:8025', 'ECONNREFUSED host.docker.internal:8025')])).toBe(
+      0,
+    );
+    expect(unexplained([add('ECONNREFUSED 172.17.0.1:8025', 'ETIMEDOUT host.docker.internal:8025')])).toBe(1);
+    // Another case of the route keeps its message compared.
+    const ok = contract(
+      'calendar.addAccount [ok]',
+      'calendar.addAccount',
+      'response.error',
+      msg('ECONNREFUSED a:1'),
+      msg('ECONNREFUSED b:1'),
+    );
+    expect(unexplained([ok])).toBe(1);
+  });
+
+  it('accounts.reindex: one side still on the first pass of the new account, either side', () => {
+    const r = (a: Json, b: Json) =>
+      contract('accounts.reindex [ok]', 'accounts.reindex', 'response.alreadyRunning', a, b);
+    expect(unexplained([r(false, true)])).toBe(0);
+    // G2 run 5: the old backend was the one still running its first pass.
+    expect(unexplained([r(true, false)])).toBe(0);
+    expect(unexplained([r(false, null)])).toBe(1);
+  });
+
+  it('login page calls cut by the navigation: a body on one side only, never a different body', () => {
+    const cut = diffRecordings(
+      [
+        get('/api/passkeys/status', { available: true }),
+        get('/api/auth/registration-status', { open: false }),
+        get('/api/auth/oidc/providers', undefined),
+        { method: 'POST', url: '/api/passkeys/login/options', status: 200, responseBody: { options: {} } },
+      ],
+      [
+        get('/api/passkeys/status', undefined),
+        get('/api/auth/registration-status', undefined),
+        get('/api/auth/oidc/providers', []),
+      ],
+      { rules: explained },
+    );
+    expect(cut.unexplained).toBe(0);
+    const changed = diffRecordings(
+      [get('/api/passkeys/status', { available: true })],
+      [get('/api/passkeys/status', { available: false })],
+      { rules: explained },
+    );
+    expect(changed.unexplained).toBe(1);
+    // G2 run 5: the passkey autofill request sent, then cut by the navigation on one side.
+    const sent = (body: Json | undefined) => ({
+      method: 'POST',
+      url: '/api/passkeys/login/options',
+      status: 200,
+      responseBody: body,
+    });
+    expect(diffRecordings([sent({ options: {} })], [sent(undefined)], { rules: explained }).unexplained).toBe(
+      0,
+    );
+    const options = { method: 'POST', url: '/api/passkeys/login/options', status: 200 };
+    expect(diffRecordings([options, options], [], { rules: explained }).unexplained).toBe(1);
+  });
+
+  it('a first badge the new side has already counted, not one it lost', () => {
+    const counts = (total: number) => get('/api/mail/unread-counts', { total });
+    expect(diffRecordings([counts(0)], [counts(4)], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([counts(4)], [counts(0)], { rules: explained }).unexplained).toBe(1);
+    expect(diffRecordings([counts(2)], [counts(4)], { rules: explained }).unexplained).toBe(1);
+  });
+
+  it('a message listed read by the old reload and unread by the earlier new one, not the reverse', () => {
+    const list = (isRead: boolean) =>
+      get('/api/mail/messages?folder=INBOX', { messages: [{ message_id: '<a@x>', is_read: isRead }] });
+    expect(diffRecordings([list(true)], [list(false)], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([list(false)], [list(true)], { rules: explained }).unexplained).toBe(1);
+  });
+
+  it('Sent cached after the new sync: 0 then 1 only', () => {
+    const url = '/api/accounts/<uuid:1>/folders';
+    const sent = (n: number) => get(url, [{ path: 'Sent', cached_total_count: n }]);
+    expect(diffRecordings([sent(0)], [sent(1)], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([sent(1)], [sent(0)], { rules: explained }).unexplained).toBe(1);
+    expect(diffRecordings([sent(0)], [sent(2)], { rules: explained }).unexplained).toBe(1);
+  });
+
+  it('one extra invitations call, not two, and never a missing one', () => {
+    const inv = get('/api/calendar/invitations', []);
+    expect(diffRecordings([inv], [inv, inv], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([inv], [inv, inv, inv], { rules: explained }).unexplained).toBe(1);
+    expect(diffRecordings([inv, inv], [inv], { rules: explained }).unexplained).toBe(1);
+  });
+});
+
 describe('aliases', () => {
   it('rewrite whole words of the new side only', () => {
     const [[re, to]] = parseAliases('u5=u3') as [[RegExp, string]];
@@ -360,5 +515,55 @@ describe('aliases', () => {
       { rules: [], matcher, aliases: parseAliases('1143=21143') },
     );
     expect(result.unexplained).toBe(0);
+  });
+});
+
+describe('shipped allowlist, G2 run 5 (issue #49): the recovery address confirmed by a link (#153)', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const status = (c: string, routeId: string, legacy: number, neu: number): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('pendingEmail is a new field, null or a string, never one the old backend had', () => {
+    const url = '/api/auth/profile/recovery-email';
+    const rules = { rules: explained };
+    expect(
+      diffRecordings([get(url, { email: null })], [get(url, { email: null, pendingEmail: null })], rules)
+        .unexplained,
+    ).toBe(0);
+    expect(
+      diffRecordings([get(url, { email: null })], [get(url, { email: null, pendingEmail: 'a@b.c' })], rules)
+        .unexplained,
+    ).toBe(0);
+    expect(
+      diffRecordings([get(url, { email: 'a@b.c' })], [get(url, { email: null, pendingEmail: null })], rules)
+        .unexplained,
+    ).toBe(1);
+  });
+
+  it('the confirmation routes are new: the old SPA page or 404 against any answer of ours', () => {
+    expect(
+      unexplained([
+        status('auth.recoveryEmailConfirmPage [unknown token]', 'auth.recoveryEmailConfirmPage', 200, 400),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        status('auth.confirmRecoveryEmail [unknown token]', 'auth.confirmRecoveryEmail', 404, 400),
+      ]),
+    ).toBe(0);
+    // Another status on the old side is not the missing route.
+    expect(
+      unexplained([
+        status('auth.confirmRecoveryEmail [unknown token]', 'auth.confirmRecoveryEmail', 200, 400),
+      ]),
+    ).toBe(1);
   });
 });

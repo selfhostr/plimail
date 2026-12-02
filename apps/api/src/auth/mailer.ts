@@ -2,7 +2,7 @@
 // system email configuration (`system_settings.system_email_config`, password encrypted). Tests swap
 // the SystemMailer for a recorder, or give SettingsMailer a fake transport; nothing here is ever
 // pointed at a real server from the tests.
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, type KeyInput, type Logger } from '@plimail/core';
 import {
   accountTransportOptions,
   createSmtpTransport,
@@ -69,7 +69,7 @@ const TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTim
 /** Reads the configuration at each use, so an admin change applies at once. */
 export class SettingsMailer implements SystemMailer {
   private readonly db: Database;
-  private readonly encryptionKey: string;
+  private readonly encryptionKey: KeyInput;
   private readonly log: Logger;
   private readonly createTransport: CreateTransport;
   private readonly checkHost: (host: string) => Promise<boolean>;
@@ -77,7 +77,7 @@ export class SettingsMailer implements SystemMailer {
 
   constructor(
     db: Database,
-    encryptionKey: string,
+    encryptionKey: KeyInput,
     log: Logger,
     opts: {
       createTransport?: CreateTransport;

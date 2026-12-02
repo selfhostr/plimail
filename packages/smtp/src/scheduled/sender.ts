@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DB } from '@plimail/core';
+import type { DB, KeyInput } from '@plimail/core';
 import { type Kysely, type Selectable, sql } from 'kysely';
 import type { OutgoingAttachment } from '../compose.ts';
 import { renderRaw } from '../compose.ts';
@@ -71,8 +71,8 @@ export interface ScheduledMailer {
 
 export type SenderDeps = DeliverDeps & {
   db: Kysely<DB>;
-  /** The instance ENCRYPTION_KEY. */
-  key: string;
+  /** The instance ENCRYPTION_KEY, or its keyring during a rotation (seals with the current key). */
+  key: KeyInput;
   mailer: ScheduledMailer;
   /** `scheduled_changed` to the user's tabs. */
   changed(userId: string, id: string, status: string): void;

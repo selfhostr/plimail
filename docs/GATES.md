@@ -352,6 +352,11 @@ do not run `record` against production, it empties folders.
   between the cutover and the rollback is not undone, scheduled sends created by the new backend are sent by
   the old one. A restore from the dump loses everything written since the cutover and is a decision, not a
   script.
+- Rollback and `ENCRYPTION_KEY`. The new backend writes only `enc:v1` (the old backend's format) unless an
+  admin runs `rotate-encryption-key --format=v2`; no route and no startup path writes `enc:v2`. The old
+  backend knows one key: do not roll back in the middle of a key rotation (`ENCRYPTION_KEY_PREVIOUS` set).
+  Finish it first (the script reports nothing to rewrite, old backend given the new key), and if `v2` was
+  ever written, run the script with `--format=v1` before `rollback.sh`.
 
 **Green means.** `cutover-check` 0 fail, `test.sh` green, a dry run read by both developers, the migration timed
 on a copy, health green after the real cutover, a login, a send and a receive by hand, a rollback rehearsed

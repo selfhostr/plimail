@@ -8,10 +8,14 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { AdminPage } from '../admin/AdminPage.tsx';
+import { isAdminSectionId } from '../admin/strings.ts';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
+import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { SettingsPage } from '../settings/SettingsPage.tsx';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -49,11 +53,13 @@ const index = createRoute({
 });
 
 /** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
-function mailSearch(search: Record<string, unknown>): { m?: string; q?: string } {
+function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; acc?: string } {
   const q = typeof search.q === 'string' ? search.q.trim() : '';
   return {
     ...(typeof search.m === 'string' && search.m ? { m: search.m } : {}),
     ...(q ? { q } : {}),
+    // `?acc=` is the account a search is limited to; it means nothing without a search.
+    ...(q && typeof search.acc === 'string' && search.acc ? { acc: search.acc } : {}),
   };
 }
 
@@ -63,8 +69,8 @@ const mail = createRoute({
   path: '/mail',
   validateSearch: mailSearch,
   component: function UnifiedMail() {
-    const { m, q } = mail.useSearch();
-    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} />;
+    const { m, q, acc } = mail.useSearch();
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} acc={acc} />;
   },
 });
 
@@ -74,10 +80,16 @@ const mailFolder = createRoute({
   validateSearch: mailSearch,
   component: function MailFolder() {
     const { account, folder } = mailFolder.useParams();
-    const { m, q } = mailFolder.useSearch();
+    const { m, q, acc } = mailFolder.useSearch();
     // A new folder starts afresh: no open thread, no cursor from the previous one.
     return (
-      <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} q={q} />
+      <MailScreen
+        key={`${account}/${folder}`}
+        scope={{ accountId: account, folder }}
+        openId={m}
+        q={q}
+        acc={acc}
+      />
     );
   },
 });
@@ -85,10 +97,14 @@ const mailFolder = createRoute({
 const calendar = createRoute({
   getParentRoute: () => root,
   path: '/calendar',
-  // `week` is any day of the week to show, as YYYY-MM-DD; anything else means this week.
-  validateSearch: (search: Record<string, unknown>): { week?: string } =>
-    typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
-  component: () => <CalendarScreen />,
+  // `week` is any day of the period to show, as YYYY-MM-DD (today when absent); `view` is `day` or `month`
+  // (the week when absent); `new` asks for the new event form. The zone and the first day of the week come
+  // from Réglages > Agenda.
+  validateSearch: parseAgendaSearch,
+  component: function Calendar() {
+    const view = useCalendarView();
+    return <CalendarScreen zone={view.zone} firstDay={view.firstDay} />;
+  },
 });
 
 const contacts = createRoute({
@@ -139,6 +155,28 @@ const settingsSection = createRoute({
   },
 });
 
+const admin = createRoute({
+  getParentRoute: () => root,
+  path: '/admin',
+  beforeLoad: () => {
+    throw redirect({ to: '/admin/$section', params: { section: 'users' } });
+  },
+});
+
+const adminSection = createRoute({
+  getParentRoute: () => root,
+  path: '/admin/$section',
+  beforeLoad: ({ params }) => {
+    if (!isAdminSectionId(params.section)) {
+      throw redirect({ to: '/admin/$section', params: { section: 'users' } });
+    }
+  },
+  component: function AdminSection() {
+    const { section } = adminSection.useParams();
+    return isAdminSectionId(section) ? <AdminPage section={section} /> : null;
+  },
+});
+
 export const routeTree = root.addChildren([
   index,
   mail,
@@ -148,6 +186,8 @@ export const routeTree = root.addChildren([
   tasks,
   settings,
   settingsSection,
+  admin,
+  adminSection,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

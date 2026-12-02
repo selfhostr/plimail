@@ -23,6 +23,9 @@ Source root of the old backend: `backend/src/` of the reference clone. Line numb
   `updateCalendar { visible: null }`, a numeric `lang`), and a body error wins over the 404 of an unknown
   calendar or event and over the 503 of `CALDAV_READ_ONLY`. The front always sends the documented types.
   Exceptions kept lenient on purpose: `scope` (any string) and the search `q` (length checked after the trim).
+  A malformed `:id` or `:eventId` is still the `404 Not found` of the old router, answered before any body
+  error. An attendee that is not an object with a string `email` is `400 Invalid attendee address` (code
+  `bad_attendee`), as in the old route, not `Invalid attendees`.
 - Calendar data lives on a remote CalDAV server. Plimail keeps a local copy (the raw iCalendar text plus
   `etag`, `uid`, `range_start`, `range_end`) refreshed by a background sync. Reads come from the local copy;
   writes go to the server first (guarded by the stored etag) and are stored locally only once it accepted them.
@@ -246,7 +249,10 @@ compared case-insensitively and without a trailing dot.
 Response 200: the account object of `calendar.listAccounts` (same shape; counts are 0).
 Errors 400 `Server URL, username, and password are required`, `Invalid name`, `Invalid server URL`,
 `Server URL must be http(s).`, `Server URL must use HTTPS.`, host validation message, or the server's own
-failure message from the discovery probe (bad credentials, no calendar found).
+failure message from the discovery probe (bad credentials, no calendar found). A server that cannot be reached
+(refused, reset, timed out) is always `Could not reach the CalDAV server`, without the socket reason the old
+backend appended (`: connect ECONNREFUSED <address>`): the URL may name any public host and port, and the
+reason would tell which ports are open. The reason is logged.
 
 Side effects: probes the server (`discoverCalendars`) before saving; upserts on `(user_id, server_url,
 username)` (same account added again updates the password and name and clears `last_error`); stores the
@@ -354,6 +360,41 @@ Response 200: the calendar object. 404 `Not found`.
 Side effects: `ignored: true` on a calendar that was not ignored deletes its local events (the server is
 untouched); `ignored: false` on an ignored one clears its `ctag` and starts a background sync of the account.
 Source: `routes/calendar.js` 262-298.
+
+## calendar.createCalendar
+
+`POST /api/calendar/calendars`. Auth: session. New in the rewrite (the old backend could not create a
+calendar; asked by the new web client on #49, 2026-12-02 18:39).
+
+Body: `accountId` (one of the user's CalDAV accounts, else 404 `Not found`), `name` (CR/LF turned into
+spaces, trimmed, 1 to 200 characters, else 400 `Invalid name`), `color` (optional `#RRGGBB`, else 400
+`Invalid color`). `CALDAV_READ_ONLY` refuses it first: 503 `{ error, code: "caldav_read_only" }`.
+
+Effect: in the account's calendar home (the one the sync keeps, else discovered again), a `MKCALENDAR`
+(RFC 4791 5.3.1) of `<home>/<new uuid>/` that sets the display name, the color (Apple `calendar-color`) and
+`VEVENT` as the only component. Only a `201` is a success. The row is then stored as the sync would store it
+(`calendars`, unique on account and URL, so the next sync updates the same row), with `color` set locally too
+when one was given (servers that ignore `calendar-color` keep the user's choice).
+
+Response 200: the calendar object, as `calendar.listCalendars` lists it. Errors: a server `403` is 403
+`{ error: "This calendar is read-only", code: "read_only" }` (no right to create there); any other server
+refusal or an unreachable server is 502 `{ error }`. Extended `MKCOL` (RFC 5689) is not tried.
+
+## calendar.deleteCalendar
+
+`DELETE /api/calendar/calendars/:id`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39).
+
+`:id` must be one of the user's calendars (ignored ones included), else 404 `Not found`. `CALDAV_READ_ONLY`:
+503 `caldav_read_only`, before anything else. A calendar the server lists as read-only is refused with 403
+`read_only` without asking the server.
+
+Effect: `DELETE` of the collection on the server, without a version (servers give collections no stable
+etag); `404` or `410` count as already deleted. Then the row and its events are removed locally. A server
+`403` (a server that keeps its default calendar, a shared calendar) is 403 `read_only`; any other refusal or
+an unreachable server is 502 and nothing local changes. The web asks for a confirmation that says the events
+go too, before sending it.
+
+Response 200 `{ "ok": true }`.
 
 ## calendar.listEvents
 
@@ -538,6 +579,55 @@ account the message is in, null for calendar-only), `eventId`, `calendarId` (the
 
 Errors: 500 `{ "error": "Could not load invitations" }`. Source: `routes/calendar.js` 789-870 (`loadInvitations` 792, `conflictsOf` 811);
 `services/calendarInbox.js`; `services/mailInvites.js`; `services/inviteParts.js`.
+
+## calendar.getMessageInvitation
+
+`GET /api/calendar/invitations/by-message/:id` (`:id` = a mail's row id). Auth: session. New in the rewrite
+(asked by the new web client on #49, 2026-12-02 18:39): the invitation card of one mail.
+`calendar.listInvitations` lists only open requests and says nothing of cancellations or updates.
+
+`:id` must be a mail of the user that is not deleted, else 404 `Not found` (INV-24). The mailed objects still
+to read are read first, as for `calendar.listInvitations` (4 s at most).
+
+Response 200 `{ "invitation": MessageInvitation | null }`. `null` when the mail carries no `text/calendar`
+part that reads as an iMIP `REQUEST`, `CANCEL` or `REPLY` with a UID.
+
+`MessageInvitation` is an `Invitation` (see `calendar.listInvitations`) with `conflicts` and:
+
+- `method`: the iMIP method of this mail.
+- `updated`, `previousStart`: for a `REQUEST`, `updated` is true when an earlier revision of the same UID
+  is known (another mail of the user with a lower SEQUENCE, else the calendar's copy with a lower one), and
+  `previousStart` is the start of that revision; otherwise `false` and `null`.
+- `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`;
+  otherwise `null`.
+
+An open `REQUEST` is the entry `calendar.listInvitations` shows (same answer, calendar copy and
+`messageIds`), with its conflicts. Otherwise (a `CANCEL`, a `REPLY`, a request whose meeting is over or
+already answered) the fields are read from the mail itself: the next occurrence, else the first one (a
+cancelled object is read as if it were not, so the card shows what was cancelled), `status` from the user's
+recorded answer at this SEQUENCE or higher, else the attendee line, `eventId`/`calendarId` from a calendar
+copy with the same UID, `conflicts` empty. It writes nothing and reaches no server.
+
+Errors: 401, 404, and 500 `Could not load the invitation` when reading fails.
+
+## calendar.addInvitation
+
+`POST /api/calendar/invitations/add`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39): "Add to
+calendar" without answering.
+
+Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `calendarId` (optional, a
+writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
+lock of `calendar.replyInvitation` (409 `busy`).
+
+The invitation must be open (as `calendar.replyInvitation` finds it), else 404 `{ code: "gone" }`. One that
+is already in a calendar is not written again: its `eventId` and `calendarId` are returned. Otherwise the
+calendar is the one asked for, else the one `calendar.replyInvitation` would pick; none is 404
+`{ code: "no_calendar" }`. The mailed object is PUT there as a new event (`If-None-Match: *`, no
+`METHOD`, PARTSTAT untouched, `Schedule-Reply: F`): nothing is mailed to the organizer, no answer is
+recorded, and the invitation stays open. Server errors as for event writes (403 `read_only`, 409 `conflict`,
+502).
+
+Response 200 `{ "ok": true, "eventId", "calendarId" }`.
 
 ## calendar.replyInvitation
 

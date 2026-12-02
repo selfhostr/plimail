@@ -1,10 +1,12 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
-import { Outlet, useRouter, useRouterState } from '@tanstack/react-router';
+import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import { AdminNav } from '../admin/AdminNav.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { t } from '../strings.ts';
@@ -17,7 +19,11 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
+  return first === 'calendar' ||
+    first === 'contacts' ||
+    first === 'tasks' ||
+    first === 'settings' ||
+    first === 'admin'
     ? first
     : 'mail';
 }
@@ -33,6 +39,8 @@ export function Shell() {
   const app = appOf(pathname);
   const action = primaryAction[app];
   const router = useRouter();
+  const navigate = useNavigate();
+  const calendarView = useCalendarView();
   const prefs = usePreferencesQuery().data;
   // Until the preferences load, the theme theme-init.js took from the cache stays.
   const theme = prefs ? toTheme(prefs.theme) : undefined;
@@ -53,14 +61,20 @@ export function Shell() {
               variant="primary"
               icon={<IconPlus />}
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
-              onPress={app === 'contacts' ? () => router.history.push('/contacts?new=1') : undefined}
+              onPress={() => {
+                // The agenda opens its form when it sees `new` in its search, the contacts screen too.
+                if (app === 'calendar')
+                  void navigate({ to: '/calendar', search: (prev) => ({ ...prev, new: '1' as const }) });
+                if (app === 'contacts') router.history.push('/contacts?new=1');
+              }}
             >
               {action}
             </Button>
           )}
-          {app === 'calendar' && <CalendarNav />}
+          {app === 'calendar' && <CalendarNav {...calendarView} />}
           {app === 'contacts' && <ContactsNav />}
           {app === 'settings' && <SettingsNav />}
+          {app === 'admin' && <AdminNav />}
         </div>
         {app === 'mail' && <Upcoming />}
         <BottomBar app={app} />

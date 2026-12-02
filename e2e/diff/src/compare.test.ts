@@ -493,6 +493,57 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
     expect(diffRecordings([inv], [inv, inv, inv], { rules: explained }).unexplained).toBe(1);
     expect(diffRecordings([inv, inv], [inv], { rules: explained }).unexplained).toBe(1);
   });
+
+  it('after the logout: its body cut on one side, and one more status call of the login page only', () => {
+    const logout = (body: Json | undefined) => ({
+      method: 'POST',
+      url: '/api/auth/logout',
+      status: 200,
+      responseBody: body,
+    });
+    const body = { ok: true, endSessionUrl: null };
+    expect(diffRecordings([logout(undefined)], [logout(body)], { rules: explained }).unexplained).toBe(0);
+    expect(
+      diffRecordings([logout(body)], [logout({ ok: true, endSessionUrl: 'x' })], { rules: explained })
+        .unexplained,
+    ).toBe(1);
+    const status = get('/api/passkeys/status', { available: true });
+    expect(diffRecordings([status], [status, status], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([status], [status, status, status], { rules: explained }).unexplained).toBe(1);
+  });
+
+  // G2 run 9: routes and a query that the old backend does not have.
+  const status = (c: string, routeId: string, legacy: Json, neu: Json): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('own sessions and security log: the old 404 only', () => {
+    expect(unexplained([status('auth.sessions [ok]', 'auth.sessions', 404, 200)])).toBe(0);
+    expect(unexplained([status('auth.events [bad date]', 'auth.events', 404, 400)])).toBe(0);
+    expect(unexplained([status('auth.sessions [ok]', 'auth.sessions', 200, 500)])).toBe(1);
+    const html = (path: string, kind: Difference['kind'], legacy: Json, neu: Json): Difference => ({
+      ...status('auth.revokeSession [unknown handle]', 'auth.revokeSession', legacy, neu),
+      path,
+      kind,
+    });
+    expect(unexplained([html('content-type', 'content-type', 'text/html', 'application/json')])).toBe(0);
+    expect(unexplained([html('response', 'type', '<!DOCTYPE html>\n<html>', { error: 'x' })])).toBe(0);
+    expect(unexplained([html('content-type', 'content-type', 'application/json', 'text/html')])).toBe(1);
+  });
+
+  it('inline preview: the text file refused, nothing else', () => {
+    const c = 'mail.getAttachment [text inline refused]';
+    expect(unexplained([status(c, 'mail.getAttachment', 200, 415)])).toBe(0);
+    expect(unexplained([status(c, 'mail.getAttachment', 200, 500)])).toBe(1);
+    expect(unexplained([status('mail.getAttachment [text]', 'mail.getAttachment', 200, 415)])).toBe(1);
+  });
 });
 
 describe('aliases', () => {
@@ -608,5 +659,75 @@ describe('shipped allowlist, G2 run 8: new routes of the new frontend, the share
     expect(unexplained([item('extra-item')])).toBe(0);
     expect(unexplained([item('extra-item'), item('extra-item')])).toBe(1);
     expect(unexplained([item('missing-item')])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 5 (issue #49): ManageSieve without STARTTLS in the lab', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const diff = (
+    routeId: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: routeId,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+
+  it('the old no_starttls status against the status of the server the new backend reached', () => {
+    expect(
+      unexplained([
+        diff('sieve.status', 'response.supported', 'value', false, true),
+        diff('sieve.status', 'response.reason', 'missing-key', 'no_starttls', undefined),
+        diff('sieve.status', 'response.scripts', 'extra-key', undefined, []),
+        diff('sieve.status', 'response.active', 'null-vs-absent', undefined, null),
+        diff('sieve.status', 'response.plimail', 'extra-key', undefined, { exists: false }),
+      ]),
+    ).toBe(0);
+    // The new backend losing Sieve, another refusal reason, or a changed field stays reported.
+    expect(unexplained([diff('sieve.status', 'response.supported', 'value', true, false)])).toBe(1);
+    expect(unexplained([diff('sieve.status', 'response.reason', 'missing-key', 'timeout', undefined)])).toBe(
+      1,
+    );
+    expect(unexplained([diff('sieve.status', 'response.scripts', 'length', ['a'], [])])).toBe(1);
+  });
+
+  it('the writes the old backend refused with 502, only when the new one succeeded', () => {
+    for (const id of [
+      'sieve.check',
+      'sieve.getScript',
+      'sieve.saveRules',
+      'sieve.saveVacation',
+      'sieve.setActive',
+    ])
+      expect(unexplained([diff(id, 'status', 'status', 502, 200)])).toBe(0);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 502, 503)])).toBe(1);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 200, 502)])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, malformed JSON body', () => {
+  it('explains the 400 `Invalid JSON body` where the old backend answered 500', () => {
+    const post = (status: number, error: string): Entry => ({
+      method: 'POST',
+      url: '/api/mail/messages/bulk-move',
+      status,
+      responseBody: { error },
+      responseType: 'application/json',
+    });
+    const result = diffRecordings([post(500, 'Internal server error')], [post(400, 'Invalid JSON body')], {
+      rules: explained,
+      matcher,
+    });
+    expect(result.differences.map((d) => d.kind)).toEqual(['status']);
+    expect(result.unexplained).toBe(0);
+    expect(result.differences[0]?.explainedBy).toContain('Invalid JSON body');
   });
 });

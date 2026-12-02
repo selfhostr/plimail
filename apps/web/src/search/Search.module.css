@@ -1,0 +1,236 @@
+/* The filter panel, the suggestions and the match highlight: the surfaces, radii and rows of the AI menu of
+   docs/design/Main.dc.html, as the palette uses them. */
+
+.toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.toggle:hover,
+.toggle[aria-expanded="true"] {
+  color: var(--c-ink);
+}
+
+.count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: var(--radius-round);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: 14px;
+  text-align: center;
+}
+
+.list {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  left: 0;
+  z-index: 20;
+  max-height: 320px;
+  padding: var(--space-3);
+  overflow-y: auto;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6) var(--space-2);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.clearRecent {
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.clearRecent:hover {
+  color: var(--c-ink);
+}
+
+.option {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+
+.option:hover,
+.option[data-active] {
+  background: var(--c-line);
+}
+
+.optionLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.optionHint {
+  overflow: hidden;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0 var(--space-8) var(--space-4);
+  padding: var(--space-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card);
+  background: var(--c-surface);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5) var(--space-6);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.label {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.input {
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+}
+
+.input:focus-visible {
+  border-color: var(--c-line-strong);
+  outline: none;
+}
+
+.input:disabled {
+  color: var(--c-ink-3);
+}
+
+.hint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.save {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.save .input {
+  flex: 1;
+  min-width: 110px;
+}
+
+.button {
+  height: 30px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.button:disabled {
+  color: var(--c-ink-3);
+  cursor: default;
+}
+
+.done {
+  flex-shrink: 1;
+  max-width: 90px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.link {
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--c-advisory) 28%, transparent);
+  color: inherit;
+}

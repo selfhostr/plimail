@@ -215,6 +215,10 @@ describe('accounts', () => {
       expect(r.status).toBe(200);
       return deps.mailAccounts.store.accounts.get(acct.id)?.imap_tls;
     };
+    // An id of the right shape but no version nibble is unknown (404), not malformed (400).
+    const odd = '11111111-1111-1111-1111-111111111111';
+    expect((await call('PUT', `/api/accounts/${odd}`, { name: 'x' })).status).toBe(404);
+    expect((await call('DELETE', `/api/accounts/${odd}`)).status).toBe(404);
     const bad = await call('PUT', `/api/accounts/${acct.id}`, { smtp_port: 'abc' });
     expect([bad.status, bad.json.error]).toEqual([400, 'SMTP: Port abc is not a valid port number']);
     expect(await tlsAfter(143)).toBe(false);

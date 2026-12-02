@@ -34,6 +34,7 @@ import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
+import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
@@ -161,6 +162,7 @@ const deps: AppDeps = {
 const app = createApp(deps);
 calendarRuntime(deps).sync.start();
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
+const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
 const housekeeping = [
   setInterval(() => auth.prune(), 5 * 60 * 1000),
@@ -190,6 +192,7 @@ function shutdown(): void {
   const started = Date.now();
   setTimeout(() => process.exit(0), FORCE_EXIT_MS).unref();
   for (const t of housekeeping) clearInterval(t);
+  signatureImageCleanup.stop();
   hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown);
   void (async () => {
     await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);

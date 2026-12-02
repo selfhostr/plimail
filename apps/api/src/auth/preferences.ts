@@ -142,6 +142,30 @@ function intIn(v: unknown, min: number, max: number): string | undefined {
   return n >= min && n <= max ? String(n) : undefined;
 }
 
+export const SAVED_SEARCHES_MAX = 100;
+const SAVED_SEARCH_ID = new RegExp(`^${UUID}$`, 'i');
+
+/** `[{ id, name, q }]` trimmed, or undefined when any entry is malformed (specs/api/auth.md). */
+export function sanitizeSavedSearches(value: unknown): Json[] | undefined {
+  if (!Array.isArray(value) || value.length > SAVED_SEARCHES_MAX) return undefined;
+  const clean: Json[] = [];
+  const ids = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined;
+    const { id, name, q } = entry as Record<string, unknown>;
+    if (typeof id !== 'string' || !SAVED_SEARCH_ID.test(id) || ids.has(id.toLowerCase())) return undefined;
+    if (typeof name !== 'string' || typeof q !== 'string') return undefined;
+    const n = name.trim();
+    const query = q.trim();
+    if (n.length < 1 || n.length > 80 || query.length < 1 || query.length > 500) return undefined;
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+    if (/[\u0000-\u001f\u007f]/.test(n + query)) return undefined;
+    ids.add(id.toLowerCase());
+    clean.push({ id: id.toLowerCase(), name: n, q: query });
+  }
+  return clean;
+}
+
 export function normalizePreferencesPatch(body: Record<string, unknown>): PreferencesPatchResult {
   const has = (k: string) => body[k] !== undefined;
   // The first refusal wins, in the order of the old backend, so a body with several bad keys gets the
@@ -194,6 +218,12 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.weekStart != null && !oneOf(body.weekStart, WEEK_STARTS)) {
     return { error: 'weekStart must be monday, sunday or saturday' };
   }
+  let savedSearches: Json[] | null = null;
+  if (body.savedSearches != null) {
+    const clean = sanitizeSavedSearches(body.savedSearches);
+    if (!clean) return { error: 'savedSearches must be an array of { id, name, q }' };
+    savedSearches = clean;
+  }
 
   const set: Record<string, Json> = {};
   const put = (k: string, v: Json | undefined | null) => {
@@ -206,6 +236,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
 
   if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
+  put('savedSearches', savedSearches);
   if (body.theme != null) put('theme', oneOf(body.theme, THEMES) ?? 'system');
   if (body.fontSize != null) put('fontSize', asText(body.fontSize));
   put('replyDefault', oneOf(body.replyDefault, ['reply', 'replyAll']));

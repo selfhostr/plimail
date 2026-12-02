@@ -277,3 +277,46 @@ describe('calendar preferences', () => {
     });
   });
 });
+
+describe('saved searches', () => {
+  const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
+  const ERROR = { error: 'savedSearches must be an array of { id, name, q }' };
+
+  it('stores the trimmed entries, lower-case ids, and drops other fields', () => {
+    expect(
+      normalizePreferencesPatch({ savedSearches: [{ id, name: ' Invoices ', q: ' from:billing ', x: 1 }] }),
+    ).toEqual({ set: { savedSearches: [{ id: id.toLowerCase(), name: 'Invoices', q: 'from:billing' }] } });
+    expect(normalizePreferencesPatch({ savedSearches: [] })).toEqual({ set: { savedSearches: [] } });
+    expect(normalizePreferencesPatch({ savedSearches: null })).toEqual({ set: {} });
+  });
+
+  it('refuses a malformed list', () => {
+    const ok = { id, name: 'n', q: 'q' };
+    const bad: unknown[] = [
+      'x',
+      { id, name: 'n', q: 'q' },
+      [{ ...ok, id: 'nope' }],
+      [ok, { ...ok, id: id.toLowerCase() }],
+      [{ ...ok, name: ' ' }],
+      [{ ...ok, name: 'n'.repeat(81) }],
+      [{ ...ok, q: 'q'.repeat(501) }],
+      [{ ...ok, q: 'a\nb' }],
+      [{ ...ok, name: 3 }],
+      Array.from({ length: 101 }, (_, i) => ({
+        ...ok,
+        id: `${id.slice(0, -3)}${String(i).padStart(3, '0')}`,
+      })),
+    ];
+    for (const savedSearches of bad) {
+      expect(
+        normalizePreferencesPatch({ savedSearches }),
+        JSON.stringify(savedSearches).slice(0, 60),
+      ).toEqual(ERROR);
+    }
+  });
+
+  it('is returned as stored', () => {
+    const savedSearches = [{ id: id.toLowerCase(), name: 'Invoices', q: 'from:billing' }];
+    expect(effectivePreferences({ savedSearches })).toMatchObject({ savedSearches });
+  });
+});

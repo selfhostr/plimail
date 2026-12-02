@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Database, Logger } from '@plimail/core';
 import { sql } from 'kysely';
+import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
 
 export type BaselineSchema = {
   /** Where the SQL was read from. */
@@ -147,6 +148,19 @@ function refuse(tables: string[]): never {
 }
 
 /**
+ * The dump has the `schema_migrations` table but no rows: record what the old backend had applied, so that it
+ * does not replay (and fail on) its migrations when it starts again on this database.
+ */
+async function recordOldMigrations(trx: Database): Promise<void> {
+  const { rows } = await sql<{
+    t: string | null;
+  }>`SELECT to_regclass('public.schema_migrations') AS t`.execute(trx);
+  if (!rows[0]?.t) return;
+  await sql`INSERT INTO public.schema_migrations (version)
+    SELECT unnest(${sql.val(OLD_BACKEND_MIGRATIONS)}::text[]) ON CONFLICT (version) DO NOTHING`.execute(trx);
+}
+
+/**
  * Makes sure the old backend's schema is there before `applyMigrations` runs (see the top of the file).
  * `load` is only called when the database is empty.
  */
@@ -165,6 +179,7 @@ export async function ensureBaseSchema(
     if (now.includes('users')) return false; // another process did it while we waited
     if (now.length > 0) refuse(now);
     for (const statement of schema.statements) await sql.raw(statement).execute(trx);
+    await recordOldMigrations(trx);
     return true;
   });
   if (!applied) return 'present';

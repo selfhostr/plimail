@@ -417,11 +417,13 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
     expect(unexplained([ok])).toBe(1);
   });
 
-  it('accounts.reindex: alreadyRunning false then true only', () => {
-    const r = (a: boolean, b: boolean) =>
+  it('accounts.reindex: one side still on the first pass of the new account, either side', () => {
+    const r = (a: Json, b: Json) =>
       contract('accounts.reindex [ok]', 'accounts.reindex', 'response.alreadyRunning', a, b);
     expect(unexplained([r(false, true)])).toBe(0);
-    expect(unexplained([r(true, false)])).toBe(1);
+    // G2 run 5: the old backend was the one still running its first pass.
+    expect(unexplained([r(true, false)])).toBe(0);
+    expect(unexplained([r(false, null)])).toBe(1);
   });
 
   it('login page calls cut by the navigation: a body on one side only, never a different body', () => {
@@ -446,6 +448,16 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
       { rules: explained },
     );
     expect(changed.unexplained).toBe(1);
+    // G2 run 5: the passkey autofill request sent, then cut by the navigation on one side.
+    const sent = (body: Json | undefined) => ({
+      method: 'POST',
+      url: '/api/passkeys/login/options',
+      status: 200,
+      responseBody: body,
+    });
+    expect(diffRecordings([sent({ options: {} })], [sent(undefined)], { rules: explained }).unexplained).toBe(
+      0,
+    );
     const options = { method: 'POST', url: '/api/passkeys/login/options', status: 200 };
     expect(diffRecordings([options, options], [], { rules: explained }).unexplained).toBe(1);
   });
@@ -503,5 +515,55 @@ describe('aliases', () => {
       { rules: [], matcher, aliases: parseAliases('1143=21143') },
     );
     expect(result.unexplained).toBe(0);
+  });
+});
+
+describe('shipped allowlist, G2 run 5 (issue #49): the recovery address confirmed by a link (#153)', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const status = (c: string, routeId: string, legacy: number, neu: number): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('pendingEmail is a new field, null or a string, never one the old backend had', () => {
+    const url = '/api/auth/profile/recovery-email';
+    const rules = { rules: explained };
+    expect(
+      diffRecordings([get(url, { email: null })], [get(url, { email: null, pendingEmail: null })], rules)
+        .unexplained,
+    ).toBe(0);
+    expect(
+      diffRecordings([get(url, { email: null })], [get(url, { email: null, pendingEmail: 'a@b.c' })], rules)
+        .unexplained,
+    ).toBe(0);
+    expect(
+      diffRecordings([get(url, { email: 'a@b.c' })], [get(url, { email: null, pendingEmail: null })], rules)
+        .unexplained,
+    ).toBe(1);
+  });
+
+  it('the confirmation routes are new: the old SPA page or 404 against any answer of ours', () => {
+    expect(
+      unexplained([
+        status('auth.recoveryEmailConfirmPage [unknown token]', 'auth.recoveryEmailConfirmPage', 200, 400),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        status('auth.confirmRecoveryEmail [unknown token]', 'auth.confirmRecoveryEmail', 404, 400),
+      ]),
+    ).toBe(0);
+    // Another status on the old side is not the missing route.
+    expect(
+      unexplained([
+        status('auth.confirmRecoveryEmail [unknown token]', 'auth.confirmRecoveryEmail', 200, 400),
+      ]),
+    ).toBe(1);
   });
 });

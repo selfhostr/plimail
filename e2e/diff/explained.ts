@@ -60,7 +60,12 @@ const notYetCounted =
 const CALDAV_REFUSED = /^Could not reach the CalDAV server: connect ECONNREFUSED \S+$/;
 
 /** The calls of the login page, which the journey leaves at once after logging out. */
-const loginPageCalls = ['passkeys.status', 'auth.registrationStatus', 'oidc.providers'];
+const loginPageCalls = [
+  'passkeys.status',
+  'auth.registrationStatus',
+  'oidc.providers',
+  'passkeys.loginOptions',
+];
 
 export const explained: readonly Rule[] = [
   // ---- Scope of V1 (docs/PLAN.md) ------------------------------------------------------------
@@ -156,6 +161,28 @@ export const explained: readonly Rule[] = [
     route: 'rules.test*',
     reason:
       'a new route (the dry run of an inbox rule, #93): the old backend has none and answers its HTML 404 page',
+  },
+  {
+    route: 'auth.getRecoveryEmail*',
+    path: 'response.pendingEmail',
+    kind: ['null-vs-absent', 'extra-key'],
+    legacy: '(absent)',
+    reason:
+      'specs/api/auth.md#authgetrecoveryemail: `pendingEmail` is new (#153), the address that waits for its confirmation link; the frontend does not read it',
+  },
+  {
+    route: 'auth.recoveryEmailConfirmPage*',
+    kind: 'status',
+    legacy: 200,
+    reason:
+      'a new route (#153, the link mailed to a new recovery address): the old backend has none and serves its single-page app for any GET',
+  },
+  {
+    route: 'auth.confirmRecoveryEmail*',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'a new route (#153, the confirmation of a new recovery address): the old backend has none and answers 404',
   },
 
   {
@@ -432,6 +459,15 @@ export const explained: readonly Rule[] = [
     new: true,
     reason:
       'the new engine may still be on the first pass of the account the contract run just added (seen once in four runs): the reindex joins it. Only false against true is explained',
+  },
+  {
+    route: 'accounts.reindex*',
+    path: 'response.alreadyRunning',
+    kind: 'value',
+    legacy: true,
+    new: false,
+    reason:
+      'the old backend may still be on its own first pass of the account the contract run just added (two runs out of two in G2 run 5, its sync is slower): its reindex joins that pass, the new engine has finished its own',
   },
 
   // ---- Engine choices -------------------------------------------------------------------------

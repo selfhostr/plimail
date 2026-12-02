@@ -7,13 +7,30 @@ import { isBlockedAddress } from '@plimail/core';
 
 export type Resolver = (host: string) => Promise<string[]>;
 
-const resolveAll: Resolver = async (host) => {
-  try {
-    return (await lookup(host, { all: true, verbatim: true })).map((a) => a.address);
-  } catch {
-    return [];
-  }
-};
+/** Host resolution bound (INV-18). A hang answers like a name that does not resolve: `[]`. */
+export const RESOLVE_TIMEOUT_MS = 15_000;
+
+export function boundedResolver(inner: Resolver, timeoutMs: number = RESOLVE_TIMEOUT_MS): Resolver {
+  return async (host) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        inner(host),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('host resolution timeout')), timeoutMs);
+        }),
+      ]);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+const resolveAll: Resolver = boundedResolver(async (host) =>
+  (await lookup(host, { all: true, verbatim: true })).map((a) => a.address),
+);
 
 const LOCAL_NAME = /(^localhost$|\.localhost$|\.local$|\.internal$)/;
 

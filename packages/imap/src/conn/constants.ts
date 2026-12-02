@@ -4,6 +4,10 @@
 export const defaultTimings = {
   /** Persistent, reconnect, fresh-login, poll-only and pool connects. */
   connectTimeoutMs: 30_000,
+  /** Host resolution before a connect (INV-18). */
+  resolveTimeoutMs: 15_000,
+  /** Folder LIST of a folder list sync (INV-18). */
+  folderListTimeoutMs: 20_000,
   /** Per-host concurrent handshakes (bounds the open rate, not open connections). */
   connectConcurrencyPerHost: 3,
   /** Per-host connections for background work (poll-only ticks, backfill, STATUS). */

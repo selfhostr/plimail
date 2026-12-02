@@ -56,6 +56,18 @@ describe('rowFromHeaders', () => {
     expect(row.fromEmail.length).toBe(MAX_HEADER_FIELD);
   });
 
+  it('caps a 10 000 character subject without splitting a trailing emoji (INV-14)', () => {
+    const subject = `${'s'.repeat(9_999)}😀`;
+    const row = rowFromHeaders(msg({ headers: latin1(`Subject: ${subject}\r\n\r\n`) }), false);
+    expect(row.subject.length).toBeLessThanOrEqual(MAX_HEADER_FIELD);
+    expect(row.subject).toBe('s'.repeat(MAX_HEADER_FIELD));
+    const env = rowFromEnvelope(
+      msg({ envelope: { subject: `a\u0000${'e'.repeat(MAX_HEADER_FIELD - 1)}😀` } as never }),
+      false,
+    );
+    expect(env.subject).toBe('a' + 'e'.repeat(MAX_HEADER_FIELD - 1));
+  });
+
   it('keeps the provider id only for label stores', () => {
     const m = msg({ headers: latin1('Subject: s\r\n\r\n'), emailId: 'g-1' });
     expect(rowFromHeaders(m, true).providerMsgid).toBe('g-1');

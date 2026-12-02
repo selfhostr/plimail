@@ -1,0 +1,239 @@
+/* The message list of docs/design/Main.dc.html: rows of 14 + 32 + text columns, day headings, threads. */
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-4);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.inner {
+  position: relative;
+  width: 100%;
+}
+
+.item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.day {
+  margin: 0;
+  padding: var(--space-5) var(--space-7) var(--space-2);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px 32px minmax(0, 1fr);
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-7) var(--space-6) var(--space-3);
+  border-radius: var(--radius-block);
+  color: var(--c-ink-2);
+}
+
+.row[data-selected] {
+  background: var(--c-selected);
+  box-shadow: inset 0 0 0 1px var(--c-selected-line);
+}
+
+.toggleCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toggle {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: var(--c-ink);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+.fav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-item);
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+}
+
+.favImg {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fromLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* The sender is the row's link; it covers the whole row, under the thread toggle and the star. */
+.link {
+  flex: 1;
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-decoration: none;
+  outline: none;
+}
+
+.link:hover {
+  color: var(--c-ink);
+}
+
+.link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-block);
+  cursor: pointer;
+}
+
+.link:focus-visible::after {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.subject {
+  overflow: hidden;
+  color: var(--c-ink-soft);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row[data-unread] .link,
+.row[data-unread] .subject {
+  font-weight: var(--fw-semibold);
+}
+
+.time {
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+/* Shown on hover, on focus, on the open message and when set. It overflows its line by 1.5 px each way so
+   that showing it on hover does not move the rows; the open row keeps its full 20 px, as in the mockup. */
+.star {
+  position: relative;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  margin: -1.5px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+
+.star:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+.row:hover .star,
+.row:focus-within .star,
+.row[data-selected] .star,
+.row[data-starred] .star {
+  display: flex;
+}
+
+.row[data-selected] .fromLine {
+  min-height: 20px;
+}
+
+.row[data-starred] .star {
+  color: var(--c-advisory);
+}
+
+.row[data-starred] .star svg {
+  fill: currentColor;
+}
+
+.child {
+  position: relative;
+  padding-left: 26px;
+}
+
+.connector {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  stroke: var(--c-connector);
+}
+
+.threadNote {
+  margin: 0;
+  padding: var(--space-4) var(--space-7);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.state,
+.more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-7);
+}
+
+.stateText {
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}
+
+.more {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}

@@ -1,0 +1,317 @@
+import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { type MouseEvent, useEffect, useRef } from 'react';
+import { t } from '../../strings.ts';
+import type { Row, ThreadMsg } from './cache.ts';
+import { Favicon } from './Favicon.tsx';
+import { fullDate, rowTime, senderLabel, threadTime } from './format.ts';
+import { IconThreadChevron, ThreadConnector } from './icons.tsx';
+import type { Entry, Item } from './items.ts';
+import s from './MessageList.module.css';
+
+export type ListProps = {
+  items: Item[];
+  status: 'pending' | 'error' | 'success';
+  onRetry: () => void;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  nextPageError: boolean;
+  fetchNextPage: () => void;
+  selectedId: string | undefined;
+  cursorId: string | undefined;
+  /** Bumped to move the keyboard focus to the cursor's row. */
+  focusRequest: number;
+  expanded: ReadonlySet<string>;
+  onToggleThread: (threadId: string) => void;
+  onOpen: (id: string) => void;
+  hrefFor: (id: string) => string;
+  onCursor: (id: string) => void;
+  onStar: (entry: Entry) => void;
+  ownAddresses: ReadonlySet<string>;
+  now: Date;
+};
+
+/** Heights before measuring; rows are then measured as laid out, fractions included. */
+const estimate = (item: Item | undefined) => (item?.kind === 'day' ? 29 : 61);
+
+export function MessageList(props: ListProps) {
+  // The virtualizer is one mutable object: the compiler would memoize what it returns and freeze the list.
+  'use no memo';
+  const { items, status } = props;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (i) => estimate(items[i]),
+    getItemKey: (i) => items[i]?.key ?? i,
+    measureElement: (el) => el.getBoundingClientRect().height,
+    overscan: 8,
+  });
+  const virtualItems = virtualizer.getVirtualItems();
+
+  const { hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage } = props;
+  const lastIndex = virtualItems.at(-1)?.index ?? -1;
+  useEffect(() => {
+    if (lastIndex >= items.length - 8 && hasNextPage && !isFetchingNextPage && !nextPageError)
+      fetchNextPage();
+  }, [lastIndex, items.length, hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage]);
+
+  const { focusRequest, cursorId } = props;
+  // Only a new request moves the focus; a list refresh must not steal it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the request alone, see above
+  useEffect(() => {
+    if (!focusRequest || !cursorId) return;
+    const index = items.findIndex(
+      (it) => (it.kind === 'row' || it.kind === 'child') && it.entry.id === cursorId,
+    );
+    if (index < 0) return;
+    virtualizer.scrollToIndex(index, { align: 'auto' });
+    let tries = 0;
+    let frame = 0;
+    const focus = () => {
+      const link = [...(scrollRef.current?.querySelectorAll<HTMLElement>('[data-msg-link]') ?? [])].find(
+        (el) => el.dataset.msgLink === cursorId,
+      );
+      if (link) link.focus({ preventScroll: true });
+      else if (tries++ < 5) frame = requestAnimationFrame(focus);
+    };
+    frame = requestAnimationFrame(focus);
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequest]);
+
+  const ids = new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : [])));
+  const firstId = items.find((it) => it.kind === 'row')?.key;
+  const tabStopId = [cursorId, props.selectedId, firstId].find((id) => id !== undefined && ids.has(id));
+
+  if (status === 'pending') return <ListSkeleton />;
+  if (status === 'error') {
+    return (
+      <div className={s.state}>
+        <p role="alert" className={s.stateText}>
+          {t.messages.listError}
+        </p>
+        <Button onPress={props.onRetry}>{t.retry}</Button>
+      </div>
+    );
+  }
+  if (items.length === 0) {
+    return <EmptyState level={2} title={t.messages.empty} description={t.messages.emptyHint} />;
+  }
+
+  return (
+    <div ref={scrollRef} className={s.scroll}>
+      <div className={s.inner} style={{ height: virtualizer.getTotalSize() }}>
+        {virtualItems.map((v) => {
+          const item = items[v.index];
+          if (!item) return null;
+          return (
+            <div
+              key={v.key}
+              ref={virtualizer.measureElement}
+              data-index={v.index}
+              className={s.item}
+              style={{ transform: `translateY(${v.start}px)` }}
+            >
+              <ItemView item={item} {...props} tabStopId={tabStopId} />
+            </div>
+          );
+        })}
+      </div>
+      {isFetchingNextPage ? (
+        <p role="status" className={s.more}>
+          {t.messages.loadingMore}
+        </p>
+      ) : nextPageError ? (
+        <div className={s.more}>
+          <p role="alert" className={s.stateText}>
+            {t.messages.listError}
+          </p>
+          <Button onPress={fetchNextPage}>{t.retry}</Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type ViewProps = ListProps & { tabStopId: string | undefined };
+
+function ItemView({ item, ...props }: ViewProps & { item: Item }) {
+  switch (item.kind) {
+    case 'day':
+      return <p className={s.day}>{item.label}</p>;
+    case 'threadStatus':
+      return (
+        <div className={s.child}>
+          <ThreadConnector className={s.connector} />
+          {item.status === 'pending' ? (
+            <p role="status" className={s.threadNote}>
+              {t.loading}
+            </p>
+          ) : (
+            <p role="alert" className={s.threadNote}>
+              {t.messages.threadError}
+            </p>
+          )}
+        </div>
+      );
+    case 'row':
+      return (
+        <MessageRow
+          {...props}
+          entry={item.entry}
+          from={rowSender(item.row, props.ownAddresses)}
+          countSuffix={item.count > 1 ? ` (${item.count})` : ''}
+          subject={rowSubject(item.row)}
+          date={item.row.date}
+          time={rowTime(item.row.date, props.now)}
+          email={rowEmail(item.row)}
+          unread={item.unread}
+          thread={item.threadId ? { id: item.threadId, open: props.expanded.has(item.threadId) } : null}
+        />
+      );
+    case 'child':
+      return (
+        <div className={s.child}>
+          <ThreadConnector className={s.connector} />
+          <MessageRow
+            {...props}
+            entry={item.entry}
+            from={senderLabel({ name: item.msg.from_name, email: item.msg.from_email }, props.ownAddresses)}
+            countSuffix=""
+            subject={msgSubject(item.msg)}
+            date={item.msg.date}
+            time={threadTime(item.msg.date, props.now)}
+            email={item.msg.from_email}
+            unread={!item.msg.is_read}
+            thread={null}
+          />
+        </div>
+      );
+  }
+}
+
+/** A thread row shows its newest message: the reply's sender and subject when there is one. */
+function rowSender(row: Row, own: ReadonlySet<string>): string {
+  if ('reply_from_email' in row && (row.reply_from_email || row.reply_from_name)) {
+    return senderLabel({ name: row.reply_from_name, email: row.reply_from_email }, own);
+  }
+  return senderLabel({ name: row.from_name, email: row.from_email }, own);
+}
+
+function rowEmail(row: Row): string | null {
+  return ('reply_from_email' in row ? row.reply_from_email : null) ?? row.from_email;
+}
+
+function rowSubject(row: Row): string {
+  const reply = 'reply_subject' in row ? row.reply_subject : null;
+  return (reply ?? row.subject)?.trim() || t.messages.noSubject;
+}
+
+function msgSubject(msg: ThreadMsg): string {
+  return msg.subject?.trim() || t.messages.noSubject;
+}
+
+function isPlainClick(e: MouseEvent) {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+function MessageRow(
+  props: ViewProps & {
+    entry: Entry;
+    from: string;
+    countSuffix: string;
+    subject: string;
+    date: string | null;
+    time: string;
+    email: string | null;
+    unread: boolean;
+    thread: { id: string; open: boolean } | null;
+  },
+) {
+  const { entry, from, countSuffix, subject, time, unread, thread } = props;
+  const selected = props.selectedId === entry.id;
+  const label = [
+    `${from}${countSuffix}`,
+    subject,
+    time,
+    unread ? t.messages.unreadSuffix : null,
+    entry.isStarred ? t.messages.starredSuffix : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return (
+    <div
+      className={s.row}
+      data-row={entry.id}
+      data-selected={selected || undefined}
+      data-unread={unread || undefined}
+      data-starred={entry.isStarred || undefined}
+    >
+      <span className={s.toggleCell}>
+        {thread && (
+          <button
+            type="button"
+            className={s.toggle}
+            aria-label={t.messages.showThread}
+            aria-expanded={thread.open}
+            onClick={() => props.onToggleThread(thread.id)}
+          >
+            <IconThreadChevron open={thread.open} />
+          </button>
+        )}
+      </span>
+      <Favicon email={props.email} />
+      <span className={s.text}>
+        <span className={s.fromLine}>
+          <a
+            className={s.link}
+            href={props.hrefFor(entry.id)}
+            data-msg-link={entry.id}
+            aria-label={label}
+            aria-current={selected ? 'true' : undefined}
+            tabIndex={props.tabStopId === entry.id ? 0 : -1}
+            title={fullDate(props.date)}
+            onFocus={() => props.onCursor(entry.id)}
+            onClick={(e) => {
+              if (!isPlainClick(e)) return;
+              e.preventDefault();
+              props.onCursor(entry.id);
+              props.onOpen(entry.id);
+            }}
+          >
+            {from}
+            {countSuffix}
+          </a>
+          <button
+            type="button"
+            className={s.star}
+            aria-label={t.messages.star}
+            aria-pressed={entry.isStarred}
+            onClick={() => props.onStar(entry)}
+          >
+            <IconStar size="sm" />
+          </button>
+          <span className={s.time}>{time}</span>
+        </span>
+        <span className={s.subject}>{subject}</span>
+      </span>
+    </div>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div role="status" aria-label={t.loading} className={s.scroll}>
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} className={s.row}>
+          <span />
+          <Skeleton width={32} height={32} />
+          <span className={s.text}>
+            <Skeleton width={i % 2 ? 140 : 180} />
+            <Skeleton width={i % 2 ? 220 : 260} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}

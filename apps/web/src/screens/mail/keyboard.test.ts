@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { shortcutOf } from './keyboard.ts';
+
+function key(k: string, target: EventTarget | null = document.body, extra: Partial<KeyboardEvent> = {}) {
+  return shortcutOf({
+    key: k,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    isComposing: false,
+    target,
+    ...extra,
+  });
+}
+
+function element(html: string, selector: string): Element {
+  document.body.innerHTML = html;
+  const el = document.querySelector(selector);
+  if (!el) throw new Error(selector);
+  return el;
+}
+
+describe('shortcutOf', () => {
+  it('maps the old app’s keys', () => {
+    expect(['j', 'k', 'o', 'Enter', 'e', '#', 's'].map((k) => key(k))).toEqual([
+      'next',
+      'previous',
+      'open',
+      'open',
+      'archive',
+      'delete',
+      'star',
+    ]);
+    expect(key('x')).toBeNull();
+  });
+
+  it('leaves keys with a modifier to the browser', () => {
+    expect(key('s', document.body, { ctrlKey: true })).toBeNull();
+    expect(key('e', document.body, { metaKey: true })).toBeNull();
+    expect(key('j', document.body, { altKey: true })).toBeNull();
+  });
+
+  it('does nothing while typing or inside a menu or dialog', () => {
+    expect(key('j', element('<input>', 'input'))).toBeNull();
+    expect(key('e', element('<textarea></textarea>', 'textarea'))).toBeNull();
+    expect(key('#', element('<div role="dialog"><button>x</button></div>', 'button'))).toBeNull();
+    expect(
+      key('s', element('<div role="menu"><div role="menuitem">x</div></div>', '[role=menuitem]')),
+    ).toBeNull();
+    expect(key('j', document.body, { isComposing: true })).toBeNull();
+  });
+
+  it('lets a focused link or button handle Enter itself', () => {
+    expect(key('Enter', element('<a href="/x">x</a>', 'a'))).toBeNull();
+    expect(key('Enter', element('<button>x</button>', 'button'))).toBeNull();
+    expect(key('j', element('<a href="/x">x</a>', 'a'))).toBe('next');
+  });
+});

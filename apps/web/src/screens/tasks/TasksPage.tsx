@@ -218,7 +218,7 @@ function MailChip({ messageId }: { messageId: string }) {
   const found = mail.data;
   const label = found?.subject || t.tasksScreen.mailChip;
   const href = found
-    ? `/mail/${encodeURIComponent(found.accountId)}/${encodeURIComponent(found.folder)}?message=${encodeURIComponent(found.id)}`
+    ? `/mail/${encodeURIComponent(found.accountId)}/${encodeURIComponent(found.folder)}?m=${encodeURIComponent(found.id)}`
     : `/mail?messageId=${encodeURIComponent(messageId)}`;
   return (
     <Link href={href} className={s.mailChip} aria-label={t.tasksScreen.openMail(label)}>

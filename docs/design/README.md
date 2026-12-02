@@ -43,3 +43,7 @@ app and their pixel diff side by side (`f0-left-column-mockup-app-diff.png`, 0 d
 `apps/web/test-results/visual/`.
 
 The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.005 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`.
+
+`mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open
+thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in
+`apps/web/test-results/visual-mail/`.

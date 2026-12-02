@@ -112,7 +112,7 @@ describe('mail sidebar', () => {
         .getByRole('link', { name: unread('Toutes les boîtes', '12 non lus') })
         .getAttribute('aria-current'),
     ).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'INBOX' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Liste des mails' })).toBeTruthy();
   });
 
   it('keeps the account of the current folder open', async () => {

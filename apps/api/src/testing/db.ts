@@ -1,16 +1,17 @@
-// One way to get a database with the real schema in tests: the production schema dump
-// (packages/core/test/schema.sql) plus our additive migrations (`applyMigrations`, which adds `sessions`).
+// One way to get a database with the real schema in tests: the same startup path as production, the base
+// schema (`ensureBaseSchema`, the dump packages/core/test/schema.sql) plus our additive migrations
+// (`applyMigrations`, which adds `sessions`).
 // - Without PLIMAIL_TEST_DATABASE_URL: an in-process Postgres (PGlite), nothing to set up (CI, `pnpm test`).
 // - With it: a throwaway database created on that server (the lab Postgres, `pnpm lab:up`), dropped by `close()`.
 // Each call returns a fresh, empty database. See apps/api/test/README.md.
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import type { Database, DB } from '@plimail/core';
 import { Kysely, PostgresDialect } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
 import pg from 'pg';
+import { ensureBaseSchema } from '../baseline.ts';
 import { applyMigrations } from '../migrations.ts';
 
 export type TestDb = {
@@ -30,12 +31,6 @@ export type TestDbOptions = {
 /** The server to create throwaway databases on, when one is configured. */
 export const testDatabaseUrl = (): string | undefined => process.env.PLIMAIL_TEST_DATABASE_URL || undefined;
 
-// pg_dump output made for psql: drop its meta-commands (\restrict, \unrestrict).
-const SCHEMA = readFileSync(new URL('../../../../packages/core/test/schema.sql', import.meta.url), 'utf8')
-  .split('\n')
-  .filter((line) => !line.startsWith('\\'))
-  .join('\n');
-
 export async function createTestDb(options: TestDbOptions = {}): Promise<TestDb> {
   const url = testDatabaseUrl();
   const backend = options.backend ?? (url ? 'postgres' : 'pglite');
@@ -46,9 +41,8 @@ export async function createTestDb(options: TestDbOptions = {}): Promise<TestDb>
 
 async function createPglite(): Promise<TestDb> {
   const client = new PGlite({ extensions: { pg_trgm } });
-  await client.exec(SCHEMA);
-  await client.exec('RESET search_path'); // the dump empties it for the session
   const db = new Kysely<DB>({ dialect: new PGliteDialect(client) });
+  await ensureBaseSchema(db);
   await applyMigrations(db);
   return {
     db,
@@ -66,16 +60,10 @@ async function createPostgres(baseUrl: string): Promise<TestDb> {
   await admin.connect();
   try {
     await admin.query(`CREATE DATABASE ${name}`);
-    const loader = new pg.Client({ connectionString: url.toString() }); // own session: the dump changes search_path
-    await loader.connect();
-    try {
-      await loader.query(SCHEMA);
-    } finally {
-      await loader.end();
-    }
     const pool = new pg.Pool({ connectionString: url.toString(), max: 5 });
     pool.on('error', () => {}); // DROP DATABASE ... WITH (FORCE) cuts idle clients
     const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+    await ensureBaseSchema(db);
     await applyMigrations(db);
     return {
       db,

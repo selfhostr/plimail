@@ -4,8 +4,9 @@ Tests that need more than the unit tests next to the code in `src/`: the ones th
 
 ## One way to get a schema
 
-Every test database, in `src/` and here, comes from `createTestDb()` in `src/testing/db.ts`. It loads the
-production schema dump (`packages/core/test/schema.sql`), then `applyMigrations` (our additive migrations,
+Every test database, in `src/` and here, comes from `createTestDb()` in `src/testing/db.ts`. It takes the
+same path as a fresh install at startup: `ensureBaseSchema` (`src/baseline.ts`) loads the production schema
+dump (`packages/core/test/schema.sql`) in one transaction, then `applyMigrations` (our additive migrations,
 including `sessions`), and returns `{ db, pool, close }`.
 
 - Without `PLIMAIL_TEST_DATABASE_URL`, it is an in-process PGlite (with `pg_trgm`). This is what `pnpm test` and CI use.

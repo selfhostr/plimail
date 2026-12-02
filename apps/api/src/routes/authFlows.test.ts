@@ -5,9 +5,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createLogger } from '@plimail/core';
 import { sql } from 'kysely';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userHandleBase64Url } from '../auth/passkeys.ts';
 import { hashPassword } from '../auth/password.ts';
+import { backgroundIdle } from '../background.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, type TestDeps } from '../testing.ts';
@@ -42,6 +43,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await t.close();
 });
+afterEach(async () => {
+  await backgroundIdle();
+});
+
 beforeEach(async () => {
   await sql`TRUNCATE users, system_settings, auth_events, sessions CASCADE`.execute(t.db);
   build();

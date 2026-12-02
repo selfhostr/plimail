@@ -60,7 +60,12 @@ const notYetCounted =
 const CALDAV_REFUSED = /^Could not reach the CalDAV server: connect ECONNREFUSED \S+$/;
 
 /** The calls of the login page, which the journey leaves at once after logging out. */
-const loginPageCalls = ['passkeys.status', 'auth.registrationStatus', 'oidc.providers'];
+const loginPageCalls = [
+  'passkeys.status',
+  'auth.registrationStatus',
+  'oidc.providers',
+  'passkeys.loginOptions',
+];
 
 export const explained: readonly Rule[] = [
   // ---- Scope of V1 (docs/PLAN.md) ------------------------------------------------------------
@@ -432,6 +437,15 @@ export const explained: readonly Rule[] = [
     new: true,
     reason:
       'the new engine may still be on the first pass of the account the contract run just added (seen once in four runs): the reindex joins it. Only false against true is explained',
+  },
+  {
+    route: 'accounts.reindex*',
+    path: 'response.alreadyRunning',
+    kind: 'value',
+    legacy: true,
+    new: false,
+    reason:
+      'the old backend may still be on its own first pass of the account the contract run just added (two runs out of two in G2 run 5, its sync is slower): its reindex joins that pass, the new engine has finished its own',
   },
 
   // ---- Engine choices -------------------------------------------------------------------------

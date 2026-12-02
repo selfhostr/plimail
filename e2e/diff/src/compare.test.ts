@@ -417,11 +417,13 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
     expect(unexplained([ok])).toBe(1);
   });
 
-  it('accounts.reindex: alreadyRunning false then true only', () => {
-    const r = (a: boolean, b: boolean) =>
+  it('accounts.reindex: one side still on the first pass of the new account, either side', () => {
+    const r = (a: Json, b: Json) =>
       contract('accounts.reindex [ok]', 'accounts.reindex', 'response.alreadyRunning', a, b);
     expect(unexplained([r(false, true)])).toBe(0);
-    expect(unexplained([r(true, false)])).toBe(1);
+    // G2 run 5: the old backend was the one still running its first pass.
+    expect(unexplained([r(true, false)])).toBe(0);
+    expect(unexplained([r(false, null)])).toBe(1);
   });
 
   it('login page calls cut by the navigation: a body on one side only, never a different body', () => {
@@ -446,6 +448,16 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
       { rules: explained },
     );
     expect(changed.unexplained).toBe(1);
+    // G2 run 5: the passkey autofill request sent, then cut by the navigation on one side.
+    const sent = (body: Json | undefined) => ({
+      method: 'POST',
+      url: '/api/passkeys/login/options',
+      status: 200,
+      responseBody: body,
+    });
+    expect(diffRecordings([sent({ options: {} })], [sent(undefined)], { rules: explained }).unexplained).toBe(
+      0,
+    );
     const options = { method: 'POST', url: '/api/passkeys/login/options', status: 200 };
     expect(diffRecordings([options, options], [], { rules: explained }).unexplained).toBe(1);
   });

@@ -1,5 +1,5 @@
 import type { AnyRoute } from '../routes.ts';
-import { NO_ID } from './helpers.ts';
+import { invitedUser, NO_ID } from './helpers.ts';
 import type { Ctx, FixtureCase } from './types.ts';
 
 /**
@@ -13,14 +13,28 @@ type Rejection = {
   status: number;
   params?: Record<string, string>;
   query?: Record<string, string> | ((ctx: Ctx) => Record<string, string>);
-  body?: object;
+  body?: object | ((ctx: Ctx) => object);
+  /** Call as this invited user, for a route with a per-user attempt limit. */
+  as?: string;
 };
 
 const NO = NO_ID;
+const unknown = (params: Record<string, string>, body: Rejection['body']): Rejection => ({
+  name: 'unknown id',
+  status: 404,
+  params,
+  body,
+});
+const tomorrow = () => ({ until: new Date(Date.now() + 86_400_000).toISOString() });
+const noAccountBody = (rest: object): Rejection => ({
+  name: 'unknown account',
+  status: 404,
+  body: { accountId: NO_ID, ...rest },
+});
 const empty = (name = 'empty body'): Rejection => ({ name, status: 400, body: {} });
 const noAccount = (name = 'unknown account'): Rejection => ({ name, status: 404, body: { accountId: NO } });
 
-export const REJECTIONS: Record<string, readonly Rejection[]> = {
+const plain: Record<string, readonly Rejection[]> = {
   'accounts.create': [empty()],
   'accounts.reorder': [empty()],
   'accounts.autodiscover': [empty()],
@@ -37,7 +51,7 @@ export const REJECTIONS: Record<string, readonly Rejection[]> = {
   'auth.changePassword': [empty()],
   'auth.pushSubscribe': [empty()],
   'auth.pushUnsubscribe': [empty()],
-  'totp.disable': [empty()],
+  'totp.disable': [{ ...empty(), as: 'totp-refusals' }],
   'passkeys.rename': [{ name: 'no name', status: 400, params: { id: NO }, body: {} }],
   'calendar.addAccountFromMail': [{ name: 'no account', status: 404, body: {} }],
   'calendar.listEvents': [{ name: 'no range', status: 400 }],
@@ -84,6 +98,72 @@ export const REJECTIONS: Record<string, readonly Rejection[]> = {
   'pgp.verifyPassword': [empty()],
 };
 
+/** Refusals that need a body which passes the checks before the lookup, or a wrong credential. */
+const more: Record<string, readonly Rejection[]> = {
+  // A 404 needs a body that passes the checks before the lookup.
+  'mail.setRead': [unknown({ id: NO }, { read: true })],
+  'mail.setStar': [unknown({ id: NO }, { starred: true })],
+  'mail.copyMessage': [unknown({ id: NO }, { folder: 'Archive' })],
+  'mail.snooze': [unknown({ id: NO }, tomorrow)],
+  'mail.changeSnooze': [unknown({ id: NO }, tomorrow)],
+  'mail.setCategory': [unknown({ id: NO }, { category: 'social' })],
+  'accounts.createAlias': [unknown({ id: NO }, { name: 'Alias', email: 'alias@lab.test' })],
+  'accounts.updateAlias': [unknown({ id: NO, aliasId: NO }, { name: 'Alias', email: 'alias@lab.test' })],
+  'admin.updateUser': [unknown({ id: NO }, { isAdmin: false })],
+  'admin.setUserPassword': [unknown({ id: NO }, { password: 'a-long-enough-password-1' })],
+  'mail.createFolder': [noAccountBody({ name: 'x' })],
+  'mail.deleteFolder': [noAccountBody({ path: 'x' })],
+  'mail.renameFolder': [noAccountBody({ oldPath: 'x', newName: 'y' })],
+  'mail.emptyFolder': [noAccountBody({ path: 'x' })],
+  'mail.syncFolder': [noAccountBody({ folder: 'INBOX' })],
+  'mailSend.deleteDraft': [
+    {
+      name: 'unknown account',
+      status: 404,
+      params: { uid: '1' },
+      query: { accountId: NO, folder: 'Drafts' },
+    },
+  ],
+  'mailSend.send': [noAccountBody({ to: ['someone@contract.plimail.test'] })],
+  'mailSend.createScheduled': [
+    noAccountBody({
+      to: ['someone@contract.plimail.test'],
+      sendAt: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+      clientKey: '6f1f8d52-3c3c-4a53-9d8f-0c3f6c0a8a11',
+    }),
+  ],
+  'mailSend.sendReaction': [
+    { name: 'unknown message', status: 404, body: { messageId: NO, emoji: '\u{1F44D}' } },
+  ],
+  'mailSend.answerReadReceipt': [unknown({ id: NO }, { action: 'ignore' })],
+  'sieve.check': [unknown({ accountId: NO }, { content: 'keep;' })],
+  'sieve.saveRules': [unknown({ accountId: NO }, { rules: [] })],
+  'calendar.addAccount': [{ name: 'unknown mail account', status: 404, body: { mailAccountId: NO } }],
+  'mail.categoryCounts': [{ name: 'malformed account', status: 400, query: { accountId: 'not-an-id' } }],
+  'mail.syncNow': [{ name: 'malformed account', status: 400, body: { accountId: 'not-an-id' } }],
+  'mail.syncFolders': [{ name: 'malformed account', status: 400, body: { accountId: 'not-an-id' } }],
+  'auth.login': [{ name: 'no credentials', status: 400, body: { username: '', password: '' } }],
+  'admin.updateSettings': [{ name: 'out of range', status: 400, body: { auth_max_attempts: -5 } }],
+  'passkeys.registrationOptions': [{ name: 'no password', status: 400, body: { password: '' } }],
+  'totp.disable': [
+    { name: 'wrong password', status: 403, body: { password: 'not-the-password' }, as: 'totp-refusals' },
+  ],
+  'auth.updateRecoveryEmail': [
+    {
+      name: 'wrong password',
+      status: 403,
+      body: { email: 'recovery@contract.plimail.test', currentPassword: 'not-the-password' },
+    },
+  ],
+};
+
+export const REJECTIONS: Record<string, readonly Rejection[]> = (() => {
+  const merged: Record<string, Rejection[]> = {};
+  for (const table of [plain, more])
+    for (const [id, list] of Object.entries(table)) (merged[id] ??= []).push(...list);
+  return merged;
+})();
+
 export function rejectionCases(route: AnyRoute, legacy: string): FixtureCase[] {
   const entries = REJECTIONS[route.id] ?? [];
   return entries.map((e) => ({
@@ -91,6 +171,7 @@ export function rejectionCases(route: AnyRoute, legacy: string): FixtureCase[] {
     ...(e.params ? { params: e.params } : {}),
     ...(e.query ? { query: e.query } : {}),
     ...(e.body ? { body: e.body } : {}),
+    ...(e.as ? { client: async (ctx: Ctx) => (await invitedUser(ctx, e.as as string)).client } : {}),
     invalidInput: true,
     expectStatus: e.status,
     legacySkip: legacy,

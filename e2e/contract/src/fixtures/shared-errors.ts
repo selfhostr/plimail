@@ -2,6 +2,7 @@ import { canRunBare } from '../plan.ts';
 import { type AnyRoute, pathParams } from '../routes.ts';
 import { invitedUser, NO_ID } from './helpers.ts';
 import { REJECTIONS, rejectionCases } from './rejections.ts';
+import { SEND_ERRORS } from './send-errors.ts';
 import type { DomainFixtures, FixtureCase } from './types.ts';
 
 /**
@@ -150,6 +151,10 @@ export function withIdErrors(
     const route = byId.get(id);
     if (!route) throw new Error(`REJECTIONS names no route: ${id}`);
     extra[id] = [...((extra[id] as FixtureCase[] | undefined) ?? []), ...rejectionCases(route, LEGACY)];
+  }
+  for (const [id, cases] of Object.entries(SEND_ERRORS)) {
+    if (!byId.has(id)) throw new Error(`SEND_ERRORS names no route: ${id}`);
+    extra[id] = [...((extra[id] as FixtureCase[] | undefined) ?? []), ...cases];
   }
   const own = new Set(files.flatMap((f) => Object.keys(f)));
   for (const route of routes) {

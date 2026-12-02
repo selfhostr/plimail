@@ -382,6 +382,45 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/messages/${archived.id}`)).status).toBe(404);
     });
 
+    it("finds a message by Message-ID: normalized, INBOX first then newest, only the user's (#49)", async () => {
+      const find = (id: string) =>
+        get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(id)}`);
+      const old = await msg('Archive', {
+        message_id: '<Task.1@Mail.Example.ORG>',
+        date: new Date('2026-01-01'),
+      });
+      const newer = await msg('Projects', {
+        message_id: '<Task.1@Mail.Example.ORG>',
+        date: new Date('2026-02-01'),
+      });
+      const other = await account('Home');
+      await folder('INBOX', {}, other);
+      expect((await find('Task.1@Mail.Example.ORG')).data).toEqual({
+        id: newer.id,
+        accountId: acc,
+        folder: 'Projects',
+        subject: expect.any(String),
+      });
+      const inbox = await msg('INBOX', { message_id: 'task.1@mail.example.org', subject: null }, other);
+      expect((await find('task.1@mail.example.org')).data).toEqual({
+        id: inbox.id,
+        accountId: other,
+        folder: 'INBOX',
+        subject: null,
+      });
+      // The domain is case-insensitive, the left part is not.
+      expect((await find('<Task.1@mail.example.org>')).data).toMatchObject({ id: newer.id });
+      expect((await find('<TASK.1@Mail.Example.ORG>')).status).toBe(404);
+      await q('UPDATE messages SET is_deleted = true WHERE id = ANY($1)', [[newer.id, inbox.id]]);
+      expect((await find('<Task.1@Mail.Example.ORG>')).data).toMatchObject({ id: old.id, folder: 'Archive' });
+      // Another user's copy is not found (INV-24).
+      await q(
+        'UPDATE email_accounts SET user_id = (SELECT id FROM users WHERE id <> $1 LIMIT 1) WHERE id = $2',
+        [userId, acc],
+      );
+      expect((await find('<Task.1@Mail.Example.ORG>')).status).toBe(404);
+    });
+
     it('fetches a missing body from the engine once, stores it, and blocks remote images', async () => {
       const m = await msg('INBOX');
       fakeAt('INBOX', m.uid, acc).body = {

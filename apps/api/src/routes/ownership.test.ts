@@ -403,6 +403,10 @@ const CASES: Record<string, Case> = {
     req: (v) => get(`/api/mail/thread/${v.threadKey}`),
   },
   'mail.getMessage': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}`) },
+  'mail.messageByMessageId': {
+    error: MESSAGE,
+    req: (v) => get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(`<${v.messageRef}>`)}`),
+  },
   'mail.resolveMessage': {
     error: MESSAGE,
     req: (v) =>

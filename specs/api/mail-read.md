@@ -309,6 +309,38 @@ Finds a message by a durable reference, for deep links: message row UUIDs change
 
 Source: `backend/src/routes/mail.js:216-271`.
 
+## mail.messageByMessageId
+
+`GET /api/mail/messages/by-message-id?messageId=<Message-ID>`. Auth: session. New route (#49): the old
+backend has none (its `/api/mail/messages/:id` answers `400` for this path).
+
+Where a synced message is, for a link that carries only its Message-ID (a task pointing at a mail).
+
+- **Query.** `messageId` (required, 1-1000 characters): a Message-ID header value, with or without its
+  angle brackets. Whitespace (a folded header) is removed, then one surrounding pair of `<` `>`.
+- **Matching (RFC 5322 3.6.4).** The part left of the last `@` is compared exactly (case-sensitive); the
+  domain right of it case-insensitively. Stored values are the header as received (brackets kept,
+  sender's case). First pass, on the `(account_id, message_id)` index: the exact spellings `<id>` and
+  `id`, with the domain as given and in lowercase, and the same cut at 500 characters (the old backend's
+  column width, `STORED_ID_LIMIT`). Only when it finds nothing, a second pass reads the user's rows whose
+  lowercased Message-ID matches and keeps those whose stored id, brackets removed and domain lowercased,
+  equals the asked one (finds `<a@Example.ORG>` for `a@example.org`). Sharp edge: the second pass costs a
+  scan of the user's message ids, so a 404 (not synced) is the slow case; and a copy found by the first
+  pass wins over a copy that only the second pass finds, even outside INBOX.
+- **Scope (INV-24).** Only rows of accounts of the session's user, not soft-deleted
+  (`is_deleted`), any account (enabled or not). Another user's message answers `404`, like a missing one.
+- **Several copies** (the same mail in INBOX and Archive, or in two accounts): one is picked,
+  deterministically: the INBOX copy first (folder exactly `INBOX`), then the most recent `date` (rows
+  without a date last), then the smallest row `id`. Same order as `mail.resolveMessage`.
+- **200.** `{ "id": uuid, "accountId": uuid, "folder": string, "subject": string | null }` (camelCase,
+  unlike the snake_case message rows): `id` is the row id that `mail.getMessage` and `mail.getBody` take.
+- **400.** `{ "error": "messageId required" }` when absent or empty; `{ "error": "Invalid messageId" }`
+  when longer than 1000 characters, empty once the brackets are removed, or still holding `<` or `>`.
+- **404.** `{ "error": "Message not found" }`: not synced (yet), deleted, or not the user's.
+- **500.** `{ "error": "Failed to find message" }`.
+
+Source: none (new route); ordering from `backend/src/routes/mail.js:240-251` (`resolve-message`).
+
 ## mail.getBody
 
 `GET /api/mail/messages/:id/body`

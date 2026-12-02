@@ -253,6 +253,28 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     { status: 400, body: { error: 'Invalid message ID' } },
     { status: 404, body: { error: 'Message not found' } },
   ],
+  'mail.messageByMessageId': [
+    {
+      status: 200,
+      body: {
+        id: '7d4c1c2e-8f61-4e0a-9a43-2c1b5f7e9d10',
+        accountId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+        folder: 'INBOX',
+        subject: 'Quarterly report',
+      },
+    },
+    {
+      status: 200,
+      body: {
+        id: '7d4c1c2e-8f61-4e0a-9a43-2c1b5f7e9d10',
+        accountId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+        folder: 'Archive',
+        subject: null,
+      },
+    },
+    { status: 400, body: { error: 'Invalid messageId' } },
+    { status: 404, body: { error: 'Message not found' } },
+  ],
   'mail.resolveMessage': [
     { status: 200, body: { ...detail, thread_id: '<a1b2c3@mail.example.test>' } },
     { status: 400, body: { error: 'Missing ref' } },

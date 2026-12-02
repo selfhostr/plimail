@@ -39,7 +39,7 @@ API tokens (`Authorization: Bearer`) are V1.1 and are not described here.
   `userId`. Routes behind `requireAuth` also check that the user row still exists; when it does not,
   they destroy the session and answer the same 401. (Source: `backend/src/middleware/auth.js:5-23`)
 - New: `requireAuth` and the admin guard also destroy the session and answer that 401 when its
-  `sessionEpoch` is behind the user's `users.session_epoch` (see [Session epoch](#session-epoch)).
+  `sessionEpoch` is behind the user's epoch (see [Session epoch](#session-epoch)).
   The admin guard keeps the old order otherwise: no admin user row is `403 "Admin access required"`.
 - Every signed-in request records activity: `users.last_seen_at = NOW()`, written at most once every
   5 minutes per user, fire and forget. (Source: `backend/src/services/lastSeen.js`)
@@ -159,7 +159,7 @@ the switch (trusted devices survive, they are in Postgres).
 | `pendingMethod`                               | login with a second factor due                | `'totp'` or `'email'`: the factor the login answer asked for. The email code routes refuse any other (new, not in the old backend)    |
 | `pendingTOTPSecret`, `pendingTOTPSetupExpiry` | TOTP setup (both flows)                       | base32 secret shown, not yet confirmed; 10 min                                                                                        |
 | `passkeyChallenge`                            | passkey options routes                        | `{ purpose: 'login' or 'register', challenge, userId, until }`, 5 min                                                                 |
-| `sessionEpoch`                                | any completed sign-in                         | new: the user's `session_epoch` when this session signed in, see [Session epoch](#session-epoch)                                      |
+| `sessionEpoch`                                | any completed sign-in                         | new: the user's epoch when this session signed in, see [Session epoch](#session-epoch)                                                |
 | `pendingSessionEpoch`                         | login with a second factor due                | new: the epoch when the password was checked; the completed sign-in keeps it                                                          |
 | `reauthAt`                                    | completed sign-in, password checked           | new: epoch ms of the last authentication, for [auth.updateRecoveryEmail](#authupdaterecoveryemail)                                    |
 
@@ -197,13 +197,15 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
 ### Session epoch
 
 New (security audit, finding 1: a request in flight during a password change could write the deleted
-session back). `users.session_epoch INTEGER NOT NULL DEFAULT 0` (migration `0010_users_session_epoch`,
-`apps/api/src/migrations.ts`, additive: the old backend ignores the column after a rollback):
+session back). Each user has an epoch, `user_session_epochs (user_id UUID PK -> users ON DELETE
+CASCADE, epoch INTEGER NOT NULL DEFAULT 0, updated_at)`; no row is epoch 0 (migration
+`0005_user_session_epochs`, `apps/api/src/migrations.ts`, additive: a table beside `users`, which stays
+untouched, and the old backend ignores it after a rollback):
 
 - Every completed sign-in copies it into the session (`sessionEpoch`). A second factor completes the
   sign-in under the epoch read when the password was checked (`pendingSessionEpoch`), so a password
   changed in between leaves that sign-in revoked.
-- Password change, password reset and admin password set add 1 in their transaction. The session
+- Password change, password reset and admin password set add 1 (upsert) in their transaction. The session
   that changed its own password (or the admin's own, targeting themselves) moves to the new value.
 - `requireAuth`, the admin guard, the admin check of the health route and the WebSocket (upgrade and
   re-check) refuse a session whose `sessionEpoch` (absent = 0) differs from the user's.

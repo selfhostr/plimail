@@ -491,7 +491,7 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     const { b } = await register(app, 'alice');
     const [id] = await sessionIds();
     // A reset by the old backend after a rollback, or a row written back by any path: the epoch decides.
-    await sql`UPDATE users SET session_epoch = session_epoch + 1`.execute(db);
+    await sql`INSERT INTO user_session_epochs (user_id, epoch) SELECT id, 1 FROM users`.execute(db);
     expect((await b.get('/api/auth/me')).status).toBe(401);
     expect(await sessionIds()).not.toContain(id);
   });
@@ -550,9 +550,9 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     ).toBe(200);
     expect((await bob.get('/api/auth/me')).status).toBe(401);
     expect((await admin.get('/api/auth/me')).status).toBe(200);
-    const epoch = await sql<{ e: number }>`SELECT session_epoch AS e FROM users WHERE id = ${bobId}`.execute(
-      db,
-    );
+    const epoch = await sql<{
+      e: number;
+    }>`SELECT epoch AS e FROM user_session_epochs WHERE user_id = ${bobId}`.execute(db);
     expect(epoch.rows[0]?.e).toBe(1);
   });
 

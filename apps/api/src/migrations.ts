@@ -62,10 +62,17 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
-    // session signed in under an older value is revoked. The old backend ignores the column after a
-    // rollback, and rows it inserts get the default.
-    name: '0010_users_session_epoch',
-    statements: ['ALTER TABLE users ADD COLUMN IF NOT EXISTS session_epoch INTEGER NOT NULL DEFAULT 0'],
+    // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
+    // `users` is untouched and the old backend ignores it after a rollback. Named to sort before the core
+    // migrations, which come last.
+    name: '0005_user_session_epochs',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_session_epochs (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        epoch       INTEGER NOT NULL DEFAULT 0,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
   },
   // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
   ...CORE_MIGRATIONS,

@@ -11,6 +11,7 @@ import {
   type SyncState,
 } from '@plimail/carddav';
 import { type Database, decrypt, type Logger } from '@plimail/core';
+import { UserLimiter } from '../mail/imageProxy.ts';
 import type { CarddavApi } from './clients.ts';
 import { type AccountRow, type CardWrite, cardKey, INVALID_SUMMARY, tables, upsertCards } from './store.ts';
 import { withReadBudget } from './transport.ts';
@@ -64,6 +65,13 @@ export function syncErrorText(err: unknown): string {
   return withoutNul(text).slice(0, ERROR_MAX);
 }
 
+/**
+ * Account syncs running at once in the process, whoever started them. Each one may hold up to
+ * `SYNC_LIMITS.readBytes` of downloaded cards: without a bound, parallel syncs against a server that answers
+ * at the caps would exhaust the API's memory. The others wait their turn.
+ */
+export const MAX_PARALLEL_SYNCS = 2;
+
 export type AddressBookSyncDeps = {
   db: Database;
   client: CarddavApi;
@@ -79,6 +87,8 @@ export class AddressBookSync {
   readonly #deps: AddressBookSyncDeps;
   readonly #limits: typeof SYNC_LIMITS;
   readonly #running = new Map<string, Promise<SyncOutcome>>();
+  /** MAX_PARALLEL_SYNCS for the whole process: one key, every run. */
+  readonly #slots = new UserLimiter(MAX_PARALLEL_SYNCS);
 
   constructor(deps: AddressBookSyncDeps) {
     this.#deps = deps;
@@ -107,7 +117,9 @@ export class AddressBookSync {
   syncAccount(account: AccountRow): Promise<SyncOutcome> {
     const running = this.#running.get(account.id);
     if (running) return running;
-    const run = this.#run(account).finally(() => this.#running.delete(account.id));
+    const run = this.#slots
+      .run('all', () => this.#run(account))
+      .finally(() => this.#running.delete(account.id));
     this.#running.set(account.id, run);
     return run;
   }

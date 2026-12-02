@@ -48,7 +48,104 @@ export const CORE_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS pending_flag_pushes_account_idx ON pending_flag_pushes (account_id)',
     ],
   },
+  {
+    // Mail search (packages/imap/src/search). Functions only: the indexes on them are SEARCH_INDEXES,
+    // built CONCURRENTLY outside any transaction. The functions are IMMUTABLE so an index can use them;
+    // changing what one returns makes every index built on it wrong until it is rebuilt (REINDEX).
+    // Calls are schema-qualified because index builds and autovacuum run with a restricted search_path.
+    name: '0007_search_functions',
+    statements: [
+      'CREATE EXTENSION IF NOT EXISTS unaccent',
+      'CREATE EXTENSION IF NOT EXISTS pg_trgm',
+      // Lower case, accents off: "Élève" and "eleve" fold to the same text.
+      `CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
+        LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+        AS $$ SELECT lower(public.unaccent('public.unaccent'::regdictionary, t)) $$`,
+      // What a free-text word is looked for in, folded, one field per line. The body is cut at 50 000
+      // characters: every update of a row (a flag change too, `is_read` being indexed) re-extracts its
+      // trigrams, which cost about 0.8 ms more per 2 KB body in the lab; uncapped, one huge body would make
+      // each of its flag changes slow. A high COST tells the planner that rechecking a row is expensive,
+      // so for a common word it walks the newest rows instead of rechecking every match.
+      `CREATE OR REPLACE FUNCTION public.plimail_search_text(subject text, from_name text, from_email text,
+          snippet text, body text) RETURNS text
+        LANGUAGE sql IMMUTABLE PARALLEL SAFE COST 5000
+        AS $$ SELECT public.plimail_fold(coalesce(subject, '') || E'\\n' || coalesce(from_name, '') || E'\\n'
+          || coalesce(from_email, '') || E'\\n' || coalesce(snippet, '') || E'\\n' || left(coalesce(body, ''), 50000)) $$`,
+      // To and Cc, folded, one name or address per line. Rows hold arrays of {name, email}; anything else
+      // counts as no recipient rather than failing the query.
+      `CREATE OR REPLACE FUNCTION public.plimail_search_recipients(to_addresses jsonb, cc_addresses jsonb)
+          RETURNS text
+        LANGUAGE sql IMMUTABLE PARALLEL SAFE
+        AS $$ SELECT public.plimail_fold(coalesce(string_agg(coalesce(e->>'name', '') || E'\\n'
+            || coalesce(e->>'email', ''), E'\\n'), ''))
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(to_addresses) = 'array' THEN to_addresses ELSE '[]'::jsonb END
+            || CASE WHEN jsonb_typeof(cc_addresses) = 'array' THEN cc_addresses ELSE '[]'::jsonb END) e $$`,
+    ],
+  },
 ];
+
+/** An index built with CREATE INDEX CONCURRENTLY: never inside a transaction, never blocking writes. */
+export type ConcurrentIndex = { name: string; table: string; definition: string };
+
+/**
+ * Indexes of the mail search. Building them reads the whole `messages` table (about a minute per
+ * 100 000 messages with bodies), so they are not in CORE_MIGRATIONS, which run in one transaction at
+ * startup: `buildConcurrentIndexes` builds them in the background. Search is correct without them, only slow.
+ */
+export const SEARCH_INDEXES: ConcurrentIndex[] = [
+  {
+    // free text, from:, subject: (LIKE '%word%' on the folded text)
+    name: 'idx_messages_search_trgm',
+    table: 'messages',
+    definition: `USING gin (public.plimail_search_text(subject, from_name, from_email, snippet, body_text)
+      public.gin_trgm_ops)`,
+  },
+  {
+    // the search order, so a common word reads the newest rows first and stops at the page size
+    name: 'idx_messages_search_order',
+    table: 'messages',
+    definition: '(date DESC NULLS LAST, id) WHERE is_deleted = false',
+  },
+];
+
+// One builder at a time across processes: a second one could otherwise drop, as "invalid", an index the
+// first is still building.
+const INDEX_LOCK_KEY = 7_361_204_920;
+
+/**
+ * Builds the missing indexes, one at a time, CONCURRENTLY. A build that died halfway leaves an INVALID
+ * index that IF NOT EXISTS would keep forever: it is dropped and built again. Idempotent; returns the
+ * names it built, or null when another process holds the lock (it is building them).
+ */
+export async function buildConcurrentIndexes(
+  db: Database,
+  indexes: ConcurrentIndex[] = SEARCH_INDEXES,
+): Promise<string[] | null> {
+  return db.connection().execute(async (conn) => {
+    const { rows } = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(${INDEX_LOCK_KEY}) AS ok`.execute(
+      conn,
+    );
+    if (!rows[0]?.ok) return null;
+    const built: string[] = [];
+    try {
+      for (const ix of indexes) {
+        const { rows: found } = await sql<{ valid: boolean }>`
+          SELECT i.indisvalid AS valid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+          WHERE c.relname = ${ix.name} AND c.relnamespace = 'public'::regnamespace`.execute(conn);
+        if (found[0]?.valid) continue;
+        if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
+        await sql
+          .raw(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${ix.table} ${ix.definition}`)
+          .execute(conn);
+        built.push(ix.name);
+      }
+    } finally {
+      await sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`.execute(conn);
+    }
+    return built;
+  });
+}
 
 /** Applies CORE_MIGRATIONS in order (the tests' databases, which load only the schema dump). */
 export async function applyCoreMigrations(db: Database): Promise<void> {

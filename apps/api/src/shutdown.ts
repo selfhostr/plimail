@@ -22,11 +22,15 @@ export type ShutdownParts = {
 /**
  * Builds the shutdown function. main.ts installs it on SIGTERM/SIGINT before its first top-level await
  * after the senders exist, so a signal during the boot start still flushes held and scheduled sends.
+ * The returned function takes the exit code (0 for a signal, 1 for a crash); the highest one received wins.
  */
-export function createShutdown(parts: ShutdownParts): () => void {
+export function createShutdown(parts: ShutdownParts): (code?: number) => void {
   const now = parts.now ?? Date.now;
   let stopping = false;
-  return () => {
+  // A crash (code 1) keeps the exit non-zero even when it arrives during a stop started by a signal.
+  let exitCode = 0;
+  return (code = 0) => {
+    exitCode = Math.max(exitCode, code);
     if (stopping) return;
     stopping = true;
     const started = now();
@@ -40,7 +44,7 @@ export function createShutdown(parts: ShutdownParts): () => void {
       await parts.flushHeld(parts.forceExitMs - 1_000 - (now() - started));
       await parts.closeEngine();
       await parts.closePool();
-      parts.exit(0);
+      parts.exit(exitCode);
     })();
   };
 }

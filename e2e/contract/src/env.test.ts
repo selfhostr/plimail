@@ -12,6 +12,7 @@ describe('readEnv', () => {
       user: 'u5',
     });
     expect(env.seed).toBe(true);
+    expect(env.seedVia).toBe('lmtp');
     expect(env.authProbe).toBe(true);
     expect(env.target).toBe('legacy');
     expect(env.caldav).toMatchObject({

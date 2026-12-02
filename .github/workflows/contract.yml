@@ -43,7 +43,7 @@ jobs:
       DATABASE_URL: postgres://plimail:plimail@localhost:5433/plimail_contract
       PORT: "13100"
       # Every domain, mail included: apps/api runs the real engine against the Dovecot below.
-      CONTRACT_DOMAINS: auth,admin,accounts,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar,address-books,tasks,sender-favicons,mail-read,mail-actions,mail-send
+      CONTRACT_DOMAINS: auth,admin,accounts,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar,address-books,tasks,sender-favicons,categories,mail-read,mail-actions,mail-send
       # Nothing skipped: the engine holds the seeded messages and the invitation mail.
       CONTRACT_SKIP: ""
       # Lab Dovecot has no TLS and sits on a loopback address: the bootstrap of the contract run sets

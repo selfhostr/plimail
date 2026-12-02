@@ -228,10 +228,20 @@ export function mockupWeekEvents(): In<typeof Occurrence>[] {
   ];
 }
 
-/** The stored preferences of the mockups: dark theme, French, threads on, remote images blocked. */
+/**
+ * What `GET /api/auth/preferences` answers for the mockups: the dark theme (`selfhostr`), French, threads on,
+ * and the effective values the API always adds (checked against the contract by fixtures.test.ts).
+ */
 export const preferences = {
-  theme: 'dark',
+  theme: 'selfhostr',
   language: 'fr',
   threadedView: true,
   blockRemoteImages: true,
+  remoteImages: 'ask',
+  markReadBehavior: 'immediate',
+  markReadDelay: '1',
+  replyDefault: 'reply',
+  shortcutsEnabled: true,
+  undoSend: true,
+  undoSendDelay: 10,
 };

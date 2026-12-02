@@ -63,3 +63,37 @@ export function Pin() {
     </svg>
   );
 }
+
+export function More({ size = 14 }: { size?: 14 | 18 }) {
+  return (
+    <Svg size={size}>
+      <circle cx="6" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="18" cy="12" r="1" />
+    </Svg>
+  );
+}
+
+export function Plus({ size = 14 }: { size?: 14 | 18 }) {
+  return (
+    <Svg size={size}>
+      <path d="M12 5v14M5 12h14" />
+    </Svg>
+  );
+}
+
+export function List({ size = 18 }: { size?: 14 | 18 }) {
+  return (
+    <Svg size={size}>
+      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+    </Svg>
+  );
+}
+
+export function Printer({ size = 18 }: { size?: 14 | 18 }) {
+  return (
+    <Svg size={size}>
+      <path d="M7 9V4h10v5M7 17H5v-6h14v6h-2M7 14h10v6H7z" />
+    </Svg>
+  );
+}

@@ -16,7 +16,7 @@ export const c = {
   nameHint: 'Laisse vide pour reprendre le nom du serveur.',
   colorLabel: 'Couleur',
   prefsTitle: 'Affichage',
-  prefsHint: 'Réglages de ce navigateur.',
+  prefsHint: 'Réglages de ton compte, les mêmes sur tous tes appareils.',
   timezone: 'Fuseau horaire',
   timezoneHint: 'Celui du navigateur par défaut.',
   weekStart: 'Début de la semaine',

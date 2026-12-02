@@ -1,40 +1,50 @@
-// Reading and writing the user's preferences. The server keeps `theme`, `language`, `threadedView` and
-// `blockRemoteImages` (contract: `auth.getPreferences` / `auth.patchPreferences`). The other Général
-// settings have no key in the contract's read schema yet: they live in this browser until they do.
+// Reading and writing the user's preferences: every Général setting is a key of the contract's `Preferences`
+// (`auth.getPreferences` / `auth.patchPreferences`), kept by the server. Nothing lives in this browser.
 import { route } from '@plimail/client';
+import type { Preferences } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
+import type { z } from 'zod';
 import { api } from '../app/api.ts';
+import { setShortcutsEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
 
 export type { Theme };
 export type Language = 'fr' | 'en' | 'de';
 export type ImagesMode = 'ask' | 'always' | 'never';
-export type MarkRead = 'open' | 'delay' | 'manual';
+/** The contract's `markReadBehavior`: on opening, after `markReadDelay` seconds, or never by itself. */
+export type MarkRead = 'immediate' | 'delay' | 'manual';
 export type UndoDelay = 0 | 5 | 10 | 30;
 export type ReplyDefault = 'reply' | 'replyAll';
 
+export type Prefs = z.infer<typeof Preferences>;
+
 const PREFS_KEY = ['auth.getPreferences'] as const;
 
-type ServerPrefs = {
-  theme?: string;
-  language?: string;
-  threadedView?: boolean;
-  blockRemoteImages?: boolean;
-};
+/** The seconds « Après 2 secondes » writes into `markReadDelay`. */
+export const MARK_READ_DELAY_SECONDS = 2;
 
 export function usePreferencesQuery() {
-  return useQuery({
+  const query = useQuery({
     queryKey: PREFS_KEY,
     queryFn: ({ signal }) => api.call(route('auth.getPreferences'), {}, { signal }),
   });
+  // Key presses read the setting synchronously (shortcuts/enabled.ts), so the query feeds it.
+  const shortcuts = query.data?.shortcutsEnabled;
+  useEffect(() => {
+    if (shortcuts !== undefined) setShortcutsEnabled(shortcuts);
+  }, [shortcuts]);
+  return query;
 }
 
-/** Writes one server-side preference: the cache changes at once and goes back if the server refuses. */
+/** The `theme` value the server keeps for each theme: it stores `system`, `selfhostr` and `selfhostr-light` only. */
+const storedTheme: Record<Theme, string> = { dark: 'selfhostr', light: 'selfhostr-light', system: 'system' };
+
+/** Writes preferences: the cache changes at once and goes back if the server refuses. */
 export function usePatchPreferences() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (patch: ServerPrefs) => api.call(route('auth.patchPreferences'), { body: patch }),
+    mutationFn: (patch: Prefs) => api.call(route('auth.patchPreferences'), { body: patch }),
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: PREFS_KEY });
       const previous = queryClient.getQueryData(PREFS_KEY);
@@ -46,101 +56,59 @@ export function usePatchPreferences() {
   });
 }
 
-// --- Settings the contract has no key for: kept in this browser. ---
-
-export type LocalPrefs = {
-  markRead: MarkRead;
-  imagesNever: boolean;
-  undoDelay: UndoDelay;
-  replyDefault: ReplyDefault;
-  shortcuts: boolean;
-};
-
-const LOCAL_KEY = 'plimail.settings.local';
-const localDefaults: LocalPrefs = {
-  markRead: 'open',
-  imagesNever: false,
-  undoDelay: 10,
-  replyDefault: 'reply',
-  shortcuts: true,
-};
-
-function read(): LocalPrefs {
-  try {
-    const raw = localStorage.getItem(LOCAL_KEY);
-    return { ...localDefaults, ...(raw ? (JSON.parse(raw) as Partial<LocalPrefs>) : {}) };
-  } catch {
-    return localDefaults;
-  }
-}
-
-let snapshot: LocalPrefs = read();
-const listeners = new Set<() => void>();
-
-function publish(next: LocalPrefs) {
-  snapshot = next;
-  for (const l of listeners) l();
-}
-
-export function setLocalPref<K extends keyof LocalPrefs>(key: K, value: LocalPrefs[K]) {
-  const next = { ...snapshot, [key]: value };
-  try {
-    localStorage.setItem(LOCAL_KEY, JSON.stringify(next));
-  } catch {
-    // Private mode or a full quota: the value holds for this page load.
-  }
-  publish(next);
-}
-
-/** Forgets what was stored (tests). */
-export function resetLocalPrefs() {
-  try {
-    localStorage.removeItem(LOCAL_KEY);
-  } catch {
-    // nothing to forget
-  }
-  publish(localDefaults);
-}
-
-export function useLocalPrefs(): LocalPrefs {
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    () => snapshot,
-  );
-}
-
 const languages: readonly string[] = ['fr', 'en', 'de'];
+const undoDelays: readonly number[] = [0, 5, 10, 30];
 
 export type General = {
   theme: Theme;
   language: Language;
   threads: boolean;
   images: ImagesMode;
+  markRead: MarkRead;
+  /** Seconds before an opened message is marked read, when `markRead` is `delay`. */
+  markReadDelay: number;
+  undoDelay: UndoDelay;
+  replyDefault: ReplyDefault;
+  shortcuts: boolean;
 };
 
-/** The server-side settings with their defaults, and how to write each. */
+/** The effective value of `remoteImages`: the new key, or the old `blockRemoteImages` when only that is stored. */
+function imagesOf(p: Prefs | undefined): ImagesMode {
+  return p?.remoteImages ?? (p?.blockRemoteImages === false ? 'always' : 'ask');
+}
+
+/** `markReadDelay` is stored as a string of 1 to 10 seconds; the API's default is 1. */
+export function markReadDelayOf(p: Prefs | undefined): number {
+  const n = Number(p?.markReadDelay ?? 1);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+/** The user's settings with their defaults, and how to write each. */
 export function useGeneral() {
   const query = usePreferencesQuery();
   const patch = usePatchPreferences();
-  const local = useLocalPrefs();
   const p = query.data;
   const general: General = {
     theme: toTheme(p?.theme),
     language: languages.includes(p?.language ?? '') ? (p?.language as Language) : 'fr',
     threads: p?.threadedView ?? true,
-    images: p?.blockRemoteImages === false ? 'always' : local.imagesNever ? 'never' : 'ask',
+    images: imagesOf(p),
+    markRead: p?.markReadBehavior ?? 'immediate',
+    markReadDelay: markReadDelayOf(p),
+    undoDelay: undoDelays.includes(p?.undoSendDelay ?? 10) ? (p?.undoSendDelay ?? 10) : 10,
+    replyDefault: p?.replyDefault ?? 'reply',
+    shortcuts: p?.shortcutsEnabled ?? true,
   };
   return {
     query,
     patch,
-    local,
     general,
-    setImages(mode: ImagesMode) {
-      setLocalPref('imagesNever', mode === 'never');
-      patch.mutate({ blockRemoteImages: mode !== 'always' });
-    },
+    setTheme: (theme: Theme) => patch.mutate({ theme: storedTheme[theme] }),
+    setMarkRead: (mode: MarkRead) =>
+      patch.mutate(
+        mode === 'delay'
+          ? { markReadBehavior: mode, markReadDelay: String(MARK_READ_DELAY_SECONDS) }
+          : { markReadBehavior: mode },
+      ),
   };
 }

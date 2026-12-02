@@ -2,6 +2,7 @@
 import { sortAccounts } from '../accounts/order.ts';
 import { m as acct } from '../accounts/strings.ts';
 import type { Account, Folder } from '../app/api.ts';
+import { p as pg } from '../pages/strings.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { t } from '../strings.ts';
@@ -95,6 +96,21 @@ export function buildCommands(
     { id: 'go:calendar', group: 'go', label: t.calendar, keywords: 'écran calendrier', to: '/calendar' },
     { id: 'go:contacts', group: 'go', label: t.contacts, keywords: 'écran carnet adresses', to: '/contacts' },
     { id: 'go:tasks', group: 'go', label: t.tasks, keywords: 'écran todo', to: '/tasks' },
+    {
+      id: 'go:help',
+      group: 'go',
+      label: pg.menu.help,
+      keywords: 'raccourcis faq documentation aide',
+      to: '/help',
+    },
+    { id: 'go:about', group: 'go', label: pg.menu.about, keywords: 'version licence crédits', to: '/about' },
+    {
+      id: 'whatsnew',
+      group: 'go',
+      label: pg.menu.news,
+      keywords: 'nouveautés version mise à jour',
+      to: '/about',
+    },
   );
   for (const s of settingSections) {
     list.push({

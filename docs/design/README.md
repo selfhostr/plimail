@@ -50,6 +50,7 @@ invalid address, the sender's signature and a file being read, the check before 
 from Brouillons, a reply with its quote unfolded, a forward with the original's files, a pasted picture, the
 light theme) come from the same spec, in `apps/web/test-results/compose-complete/`.
 The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.005 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`.
+The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.005 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`. The day and month views, the event form and the search are in `captures/calendar-day.png`, `calendar-month.png`, `calendar-form.png` and `calendar-search.png`.
 
 `mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open
 thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in

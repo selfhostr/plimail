@@ -571,6 +571,46 @@ describe('shipped allowlist, G2 run 5 (issue #49): the recovery address confirme
   });
 });
 
+describe('shipped allowlist, G2 run 8: new routes of the new frontend, the shared box u5', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const status = (c: string, routeId: string, legacy: number, neu: number): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('mail.renderBody (#233): the old 404 against any answer of ours, not another old status', () => {
+    expect(unexplained([status('mail.renderBody [html, dark]', 'mail.renderBody', 404, 200)])).toBe(0);
+    expect(unexplained([status('mail.renderBody [html, dark]', 'mail.renderBody', 200, 500)])).toBe(1);
+  });
+
+  it('mail.messageByMessageId (#232): the old "Invalid message ID" 400, not another old status', () => {
+    const c = 'mail.messageByMessageId [unknown]';
+    expect(unexplained([status(c, 'mail.messageByMessageId', 400, 404)])).toBe(0);
+    expect(unexplained([status(c, 'mail.messageByMessageId', 200, 404)])).toBe(1);
+  });
+
+  it('calendar.listInvitations [auto]: one invitation more on the new side, once, never one less', () => {
+    const item = (kind: 'extra-item' | 'missing-item'): Difference => ({
+      source: 'contract',
+      key: '(contract)',
+      routeId: 'calendar.listInvitations',
+      case: 'calendar.listInvitations [auto]',
+      path: 'response.invitations[]',
+      kind,
+      ...(kind === 'extra-item' ? { new: '<uuid> (2)' } : { legacy: '<uuid> (2)' }),
+    });
+    expect(unexplained([item('extra-item')])).toBe(0);
+    expect(unexplained([item('extra-item'), item('extra-item')])).toBe(1);
+    expect(unexplained([item('missing-item')])).toBe(1);
+  });
+});
+
 describe('shipped allowlist, G2 run 5 (issue #49): ManageSieve without STARTTLS in the lab', () => {
   const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
   const diff = (

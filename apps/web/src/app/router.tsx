@@ -11,6 +11,7 @@ import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { AdminPage } from '../admin/AdminPage.tsx';
 import { isAdminSectionId } from '../admin/strings.ts';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
+import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
@@ -88,9 +89,10 @@ const mailFolder = createRoute({
 const calendar = createRoute({
   getParentRoute: () => root,
   path: '/calendar',
-  // `week` is any day of the week to show, as YYYY-MM-DD; anything else means this week.
-  validateSearch: (search: Record<string, unknown>): { week?: string } =>
-    typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
+  // `week` is any day of the period to show, as YYYY-MM-DD (today when absent); `view` is `day` or `month`
+  // (the week when absent); `new` asks for the new event form. The zone and the first day of the week come
+  // from Réglages > Agenda.
+  validateSearch: parseAgendaSearch,
   component: function Calendar() {
     const view = useCalendarView();
     return <CalendarScreen zone={view.zone} firstDay={view.firstDay} />;

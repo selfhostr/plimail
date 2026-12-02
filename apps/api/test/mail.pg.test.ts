@@ -1222,7 +1222,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       await msg('INBOX');
       deps.engine.failNext('markAllRead', new Error('connection lost'));
       await call('POST', '/api/mail/mark-all-read', { accountId: acc });
-      expect(marks()).toEqual([{ level: 'warn', msg: 'mark-all-read queued for retry' }]);
+      expect(marks()).toEqual([{ level: 'warn', msg: 'mark-all-read failed, left to the engine to replay' }]);
       lines.length = 0;
       await msg('INBOX');
       deps.engine.failNext(

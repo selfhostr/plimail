@@ -261,10 +261,11 @@ export async function markAllRead(ctx: MailContext, userId: string, accountId: s
     } catch (err) {
       const where = { err, accountId, folder, uidCeiling };
       // The engine queues a pass its retries did not get to the server and replays it on reconnect (it logs
-      // that too): a warning. A renumbered folder or read-only mode is never retried: an error.
+      // that, and skips it for an account it no longer runs): a warning. A renumbered folder or read-only
+      // mode is never retried: an error.
       if (NOT_QUEUED.has(String((err as { name?: unknown } | null)?.name)))
         ctx.log.error(where, 'mark-all-read failed and will not be retried');
-      else ctx.log.warn(where, 'mark-all-read queued for retry');
+      else ctx.log.warn(where, 'mark-all-read failed, left to the engine to replay');
     }
   });
 }

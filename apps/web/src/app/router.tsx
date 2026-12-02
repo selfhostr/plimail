@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { isAdminSectionId } from '../admin/strings.ts';
+import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { isSectionId } from '../settings/sections.tsx';
@@ -21,7 +23,8 @@ const CalendarScreen = lazyRouteComponent(() => import('../screens/calendar/Cale
 const ContactsPage = lazyRouteComponent(() => import('../screens/contacts/ContactsPage.tsx'), 'ContactsPage');
 const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
 const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
-const screens = [CalendarScreen, ContactsPage, TasksPage, SettingsPage];
+const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
+const screens = [CalendarScreen, ContactsPage, TasksPage, SettingsPage, AdminPage];
 
 /** Fetches the code of every screen but mail, for a first visit without a wait. */
 export function preloadScreens(): Promise<unknown> {
@@ -96,9 +99,10 @@ const mailFolder = createRoute({
 const calendar = createRoute({
   getParentRoute: () => root,
   path: '/calendar',
-  // `week` is any day of the week to show, as YYYY-MM-DD; anything else means this week.
-  validateSearch: (search: Record<string, unknown>): { week?: string } =>
-    typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
+  // `week` is any day of the period to show, as YYYY-MM-DD (today when absent); `view` is `day` or `month`
+  // (the week when absent); `new` asks for the new event form. The zone and the first day of the week come
+  // from Réglages > Agenda.
+  validateSearch: parseAgendaSearch,
   loader: () => CalendarScreen.preload?.(),
   wrapInSuspense: true,
   component: function Calendar() {
@@ -156,6 +160,30 @@ const settingsSection = createRoute({
   },
 });
 
+const admin = createRoute({
+  getParentRoute: () => root,
+  path: '/admin',
+  beforeLoad: () => {
+    throw redirect({ to: '/admin/$section', params: { section: 'users' } });
+  },
+});
+
+const adminSection = createRoute({
+  getParentRoute: () => root,
+  path: '/admin/$section',
+  beforeLoad: ({ params }) => {
+    if (!isAdminSectionId(params.section)) {
+      throw redirect({ to: '/admin/$section', params: { section: 'users' } });
+    }
+  },
+  loader: () => AdminPage.preload?.(),
+  wrapInSuspense: true,
+  component: function AdminSection() {
+    const { section } = adminSection.useParams();
+    return isAdminSectionId(section) ? <AdminPage section={section} /> : null;
+  },
+});
+
 export const routeTree = root.addChildren([
   index,
   mail,
@@ -165,6 +193,8 @@ export const routeTree = root.addChildren([
   tasks,
   settings,
   settingsSection,
+  admin,
+  adminSection,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

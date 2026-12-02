@@ -511,7 +511,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(seen[1]?.messages[0]?.rowId).toBe(rowId);
   });
 
-  it('announces the unread among the 20 newest messages of a first INBOX sync, nothing elsewhere', async () => {
+  it('announces the unread among the 20 newest messages of a first INBOX sync, nothing elsewhere, and reloads the lists', async () => {
     for (let i = 0; i < 24; i++) box.add(`m${i}`, i === 22 ? ['\\Seen'] : []);
     await syncFolder(deps, accountId, 'INBOX', opts());
     const news = events.filter((e) => e.type === 'new_messages');
@@ -524,7 +524,8 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
       'm21',
       'm23',
     ]);
-    expect(events).not.toContainEqual({ type: 'sync_complete', accountId });
+    // a new account: every list reloads, not just the one new_messages names
+    expect(events).toContainEqual({ type: 'sync_complete', accountId });
 
     events.length = 0;
     await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [

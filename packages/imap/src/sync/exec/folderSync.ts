@@ -751,7 +751,9 @@ async function announce(
     );
   }
   const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
-  if (filed || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
+  // A first sync that filled rows reloads the lists, its news or not: new_messages only reloads the one shown.
+  const filled = p.plan.mode === 'initial' && inserted > 0;
+  if (filed || filled || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));

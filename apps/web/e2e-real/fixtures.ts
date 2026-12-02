@@ -4,7 +4,7 @@
 import { test as base, expect } from '@playwright/test';
 import { type Drift, watchContract } from './contract.ts';
 import { Mailbox } from './mailbox.ts';
-import { admin, apiLogTail, type Stack, startStack, stopStack, xhr } from './stack.ts';
+import { admin, apiLogTail, baseURL, type Stack, startStack, stopStack, xhr } from './stack.ts';
 
 export const test = base.extend<{ mailbox: Mailbox }, { stack: Stack }>({
   stack: [
@@ -37,7 +37,7 @@ export const test = base.extend<{ mailbox: Mailbox }, { stack: Stack }>({
   page: async ({ page, stack }, use, testInfo) => {
     const signedIn = await page.request.post('/api/auth/login', { data: admin, headers: xhr });
     expect(signedIn.ok(), `sign-in: ${signedIn.status()}`).toBe(true);
-    const contract = watchContract(page);
+    const contract = watchContract(page, new URL(baseURL).origin);
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {

@@ -1,6 +1,7 @@
 // Every /api answer the page receives and every /ws frame, held against @plimail/contract while the tests
 // run: a status the route does not declare, a JSON body its schema refuses, a call to a path the contract
-// does not have, or a frame WsServerEvent refuses is a drift between the web app and the real API.
+// does not have, or a frame WsServerEvent refuses is a drift between the web app and the real API. A file of
+// the app's own origin that does not load (a 404 asset) is reported too.
 
 import type { Page, Response } from '@playwright/test';
 import * as contract from '@plimail/contract';
@@ -34,40 +35,54 @@ const compiled: Compiled[] = Object.entries(contract)
   // A literal segment wins over a parameter: `/api/accounts/order` before `/api/accounts/:id`.
   .sort((a, b) => b.literals - a.literals);
 
-export function hasRoute(id: string): boolean {
-  return compiled.some((c) => c.route.id === id);
-}
-
 export function findRoute(method: string, pathname: string): Route | undefined {
   return compiled.find((c) => c.route.method === method && c.pattern.test(pathname))?.route;
 }
 
 /**
- * Paths the web app calls that the contract does not have yet, each with the PR that adds it. Removed from
- * here once that PR is on main (the route is then checked like any other).
+ * Routes the web app calls through a local copy (`contract.ts` of its screen) before they reach the
+ * contract, each with the PR that adds it. Their 404 is the API not serving them yet and is not a drift; once
+ * the contract has the id, the entry no longer applies and the route is checked like any other.
  */
-const PENDING: { method: string; pattern: RegExp; until: string; id: string }[] = [
-  { method: 'GET', pattern: /^\/api\/mail\/messages\/[^/]+\/render$/, until: '#233', id: 'mail.renderBody' },
+const AHEAD: { method: string; pattern: RegExp; id: string; until: string }[] = [
+  { method: 'GET', pattern: /^\/api\/ai\/settings$/, id: 'ai.getSettings', until: '#244' },
 ];
+
+const contractIds = new Set(compiled.map((c) => c.route.id));
+
+function ahead(method: string, pathname: string, status: number): boolean {
+  return AHEAD.some(
+    (a) => status === 404 && a.method === method && a.pattern.test(pathname) && !contractIds.has(a.id),
+  );
+}
 
 export type Drift = { what: string; detail: string };
 
-/** Starts recording; `drifts()` waits for the bodies still being read and returns what broke the contract. */
-export function watchContract(page: Page): { drifts: () => Promise<Drift[]> } {
+/** Starts recording the page's traffic with `appOrigin` (the API's); `drifts()` waits for the bodies still being read and returns what broke the contract. */
+export function watchContract(page: Page, appOrigin: string): { drifts: () => Promise<Drift[]> } {
   const found: Drift[] = [];
   const pending: Promise<void>[] = [];
 
   const check = async (res: Response) => {
     const url = new URL(res.url());
-    if (!url.pathname.startsWith('/api/')) return;
+    if (url.origin !== appOrigin) return;
+    if (!url.pathname.startsWith('/api/')) {
+      // The app's own files and what the render route's page loads from the same origin (its font). A path
+      // the server does not have gets the SPA's index.html, with a 200: a font must come back as a font.
+      const type = res.headers()['content-type'] ?? '';
+      if (res.status() >= 400)
+        found.push({ what: `GET ${url.pathname}`, detail: `answered ${res.status()}` });
+      else if (res.request().resourceType() === 'font' && !/font|woff/.test(type)) {
+        found.push({ what: `GET ${url.pathname}`, detail: `a font answered as ${type}` });
+      }
+      return;
+    }
     const method = res.request().method();
     const route = findRoute(method, url.pathname);
     const what = `${method} ${url.pathname}${url.search}`;
     if (!route) {
-      const known = PENDING.find(
-        (p) => p.method === method && p.pattern.test(url.pathname) && !hasRoute(p.id),
-      );
-      if (!known) found.push({ what, detail: `no route of the contract (answered ${res.status()})` });
+      if (ahead(method, url.pathname, res.status())) return;
+      found.push({ what, detail: `no route of the contract (answered ${res.status()})` });
       return;
     }
     const schema = route.responses[res.status()] as z.ZodType | undefined;

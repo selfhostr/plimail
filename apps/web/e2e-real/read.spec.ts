@@ -1,6 +1,5 @@
 // Parcours 1: sign in, the INBOX lists what the lab holds, a message opens with its body in the sandboxed
 // frame of the render route, and opening it sets \Seen on the IMAP server.
-import { hasRoute } from './contract.ts';
 import { expect, inboxLink, row, test } from './fixtures.ts';
 
 const SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
@@ -65,10 +64,6 @@ test('le corps du mail ouvert est servi par la route de rendu dans une iframe sa
   page,
   mailbox,
 }) => {
-  test.fixme(
-    !hasRoute('mail.renderBody'),
-    "La route de rendu (mail.renderBody, #233) n'est pas sur main : l'iframe charge un chemin que l'API ne sert pas.",
-  );
   const mail = mailbox.mail({
     subject: 'Corps HTML',
     html: '<p>Le rapport du <b>troisième trimestre</b> est prêt.</p><script>parent.document.title="pwned"</script>',

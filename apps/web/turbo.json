@@ -1,7 +1,19 @@
 {
   "extends": ["//"],
   "tasks": {
-    "typecheck": { "inputs": ["src/**", "e2e/**", "e2e-real/**", "*.ts", "tsconfig.json", "package.json"] },
-    "test": { "inputs": ["src/**", "e2e/**", "*.ts", "package.json", "$TURBO_ROOT$/docs/design/**"] }
+    "typecheck": {
+      "inputs": ["src/**", "e2e/**", "e2e-real/**", "build/**", "*.ts", "tsconfig.json", "package.json"]
+    },
+    "test": {
+      "inputs": [
+        "src/**",
+        "e2e/**",
+        "e2e-real/**",
+        "build/**",
+        "*.ts",
+        "package.json",
+        "$TURBO_ROOT$/docs/design/**"
+      ]
+    }
   }
 }

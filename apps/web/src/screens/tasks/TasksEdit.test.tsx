@@ -4,6 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server.ts';
 import { allTasks, lists, resetTasks } from '../../mocks/tasksFixtures.ts';
+import { emitCommand } from '../../palette/bus.ts';
 import { resetLocalPrefs, setLocalPref } from '../../settings/prefs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { clearPendingDeletes } from './api.ts';
@@ -525,6 +526,12 @@ describe('lists', () => {
     const created = lists.find((l) => l.name === 'Vacances');
     expect(router.state.location.search).toMatchObject({ list: created?.id });
     expect(within(nav()).getByRole('link', { name: /^Vacances/ })).toBeTruthy();
+  });
+
+  it('opens the new list dialog on the palette command', async () => {
+    await openTasks();
+    act(() => emitCommand('newList'));
+    expect(await screen.findByRole('dialog', { name: 'Nouvelle liste' })).toBeTruthy();
   });
 
   it('asks for a name', async () => {

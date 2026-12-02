@@ -7,7 +7,6 @@ import type { useTaskWrites } from './api.ts';
 import { describeQuickAdd, parseQuickAdd } from './quickAdd.ts';
 import { QUICK_ADD_ID } from './TasksNav.tsx';
 import s from './TasksPage.module.css';
-import { useTasksCommand } from './tasksBus.ts';
 
 type Writes = ReturnType<typeof useTaskWrites>;
 
@@ -23,7 +22,6 @@ export function QuickAdd(props: {
   const [literal, setLiteral] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const previewId = useId();
-  useTasksCommand('newTask', () => input.current?.focus());
 
   // A list view adds to that list; the other views add to the first list that can be written to.
   const writable = props.lists.filter((l) => !l.readOnly);

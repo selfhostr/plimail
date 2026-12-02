@@ -1,13 +1,13 @@
 import { Button, IconButton, IconCalendar, IconMail, IconPlus, NavItem } from '@plimail/ui';
 import { useSearch } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
+import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
 import { useAllTasks } from './api.ts';
 import { IconLines, IconSun } from './icons.tsx';
 import { NewListDialog } from './ListActions.tsx';
 import { type SmartView, viewCount } from './model.ts';
 import s from './TasksNav.module.css';
-import { useTasksCommand } from './tasksBus.ts';
 
 export const QUICK_ADD_ID = 'task-quick-add';
 
@@ -28,7 +28,7 @@ export function TasksNav({ now = new Date() }: { now?: Date }) {
   const count = (key: string) => (lists.data ? viewCount(tasks, key, now) : null);
   const label = (n: number) => t.tasksScreen.openCount(n);
   const [newList, setNewList] = useState(false);
-  useTasksCommand('newList', () => setNewList(true));
+  useCommand('newList', () => setNewList(true));
 
   return (
     <>

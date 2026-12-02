@@ -2,9 +2,10 @@
 // run, another client clearing a folder). Applied one at a time, each event re-renders the screen and
 // restarts the refetch of every list it touches, so a long list never finishes loading while they last.
 // Here the events of a short window are applied together: each one's cache writes and sync state in order,
-// then one invalidation per query. A query whose fetch is running is not cancelled; it is refetched once that
-// fetch ends, since its answer may predate the event. No event is dropped and no refetch is skipped: they are
-// only grouped.
+// then one invalidation per query. A running fetch is restarted, since its answer may predate the event and
+// would put the old rows back, but only once: a fetch this batcher started is left to finish and the query
+// is refetched after it, so that a list keeps loading while the events last. No event is dropped and no
+// refetch is skipped: they are only grouped.
 import { applyEvent, type CacheClient } from '@plimail/client';
 import type { WsServerEvent } from '@plimail/contract';
 import {
@@ -45,15 +46,25 @@ export function createEventBatcher(
 ): EventBatcher {
   const queue: WsServerEvent[] = [];
   let timer: unknown = null;
+  /** Queries whose running fetch this batcher started. */
+  const ours = new Set<string>();
   /** Queries to refetch once the fetch they are running ends. */
   const after = new Set<string>();
 
+  const invalidate = (queries: Set<Query>, cancelRefetch = true) => {
+    if (queries.size === 0) return;
+    void queryClient.invalidateQueries({ predicate: (q) => queries.has(q) }, { cancelRefetch });
+    for (const q of queries) if (q.state.fetchStatus === 'fetching') ours.add(q.queryHash);
+  };
+
   const unsubscribe = queryClient.getQueryCache().subscribe((e) => {
-    if (!after.has(e.query.queryHash)) return;
-    if (e.type === 'removed') after.delete(e.query.queryHash);
-    else if (e.type === 'updated' && e.query.state.fetchStatus !== 'fetching') {
-      after.delete(e.query.queryHash);
-      void queryClient.invalidateQueries({ queryKey: e.query.queryKey, exact: true });
+    const hash = e.query.queryHash;
+    if (e.type === 'removed') {
+      ours.delete(hash);
+      after.delete(hash);
+    } else if (e.type === 'updated' && e.query.state.fetchStatus !== 'fetching') {
+      ours.delete(hash);
+      if (after.delete(hash)) invalidate(new Set([e.query]));
     }
   });
 
@@ -86,17 +97,15 @@ export function createEventBatcher(
     const kept = new Set<Query>();
     for (const query of queryClient.getQueryCache().getAll()) {
       if (restart.some((f) => matchQuery(f, query))) {
-        if (query.state.fetchStatus === 'fetching') after.add(query.queryHash);
+        if (ours.has(query.queryHash)) after.add(query.queryHash);
         else now.add(query);
       } else if (keep.some((f) => matchQuery(f, query))) {
         kept.add(query);
       }
     }
-    if (now.size > 0) void queryClient.invalidateQueries({ predicate: (q) => now.has(q) });
+    invalidate(now);
     // Events that come in bursts and are followed by one that refetches for real (`backfill_progress`).
-    if (kept.size > 0) {
-      void queryClient.invalidateQueries({ predicate: (q) => kept.has(q) }, { cancelRefetch: false });
-    }
+    invalidate(kept, false);
   };
 
   return {
@@ -110,6 +119,7 @@ export function createEventBatcher(
       timer = null;
       queue.length = 0;
       after.clear();
+      ours.clear();
       unsubscribe();
     },
   };

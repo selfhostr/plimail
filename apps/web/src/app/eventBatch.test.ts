@@ -86,27 +86,43 @@ describe('createEventBatcher', () => {
     expect(list.fetches).toHaveLength(2);
   });
 
-  it('lets a running fetch end, then refetches, instead of cancelling it', async () => {
+  it('restarts a running fetch once, then lets the one it started end and refetches after it', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const timers = manualTimers();
     const batcher = createEventBatcher(qc, () => {}, timers);
     const list = observedList(qc, LIST);
     cleanup.push(list.unsubscribe, batcher.stop);
     await tick();
-    const running = list.fetches[0];
-    if (!running) throw new Error('no fetch');
+    list.fetches[0]?.resolve({ messages: [], total: 1 });
+    await tick();
+    // Something else refetches the list (an action that settled, a focus).
+    void qc.invalidateQueries({ queryKey: LIST });
+    const running = list.fetches[1];
+    if (!running) throw new Error('no refetch');
 
+    // It may have read the rows before the event: it is restarted.
     batcher.push(newMessages);
     timers.advance(BATCH_MS);
     await tick();
-    expect(running.signal.aborted).toBe(false);
-    expect(list.fetches).toHaveLength(1);
+    expect(running.signal.aborted).toBe(true);
+    expect(list.fetches).toHaveLength(3);
+    const restarted = list.fetches[2];
+    if (!restarted) throw new Error('no restart');
 
-    running.resolve({ messages: [], total: 0 });
+    // More events while it runs: it is not cancelled again, so the list does load.
+    for (let i = 0; i < 3; i++) {
+      batcher.push(newMessages);
+      timers.advance(BATCH_MS);
+      await tick();
+    }
+    expect(restarted.signal.aborted).toBe(false);
+    expect(list.fetches).toHaveLength(3);
+
+    restarted.resolve({ messages: [], total: 0 });
     await tick();
     await tick();
-    // The answer may predate the event: it is asked again.
-    expect(list.fetches).toHaveLength(2);
+    // Its answer may predate those events: it is asked again, once.
+    expect(list.fetches).toHaveLength(4);
     expect(qc.getQueryData(LIST)).toEqual({ messages: [], total: 0 });
   });
 

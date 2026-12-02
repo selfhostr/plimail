@@ -1,9 +1,8 @@
 // Rotates ENCRYPTION_KEY: rewrites every encrypted column under the current key.
 //
 //   1. Restart the app with ENCRYPTION_KEY=<new key> and ENCRYPTION_KEY_PREVIOUS=<old key>: it encrypts with
-//      the new key and still reads what the old one sealed. This needs an app that hands encryptionKeyring()
-//      to encrypt/decrypt; until apps/api does, stop the app for steps 1 to 2 instead, at a time when no
-//      scheduled message is waiting (see 3).
+//      the new key and still reads what the old one sealed (apps/api hands encryptionKeyring() to every
+//      encrypt and decrypt).
 //   2. With the same environment: node packages/core/scripts/rotate-encryption-key.ts --dry-run
 //      then without --dry-run. Run it again until it reports nothing to rewrite (it is idempotent).
 //   3. Remove ENCRYPTION_KEY_PREVIOUS and restart, once no scheduled message written before step 1 is still

@@ -16,6 +16,12 @@ const SENSITIVE = [
   'client_secret',
   'authorization',
   'cookie',
+  // none is logged today: defence in depth for a config object or a key handed to a log call by mistake
+  'secret',
+  'key',
+  'encryptionKey',
+  'encryptionKeyPrevious',
+  'sessionSecret',
   'email',
   'to',
   'cc',

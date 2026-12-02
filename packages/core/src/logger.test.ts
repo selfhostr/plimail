@@ -19,6 +19,23 @@ describe('createLogger', () => {
     expect(o).toMatchObject({ level: 'error', msg: 'boom', accountId: 'a1' });
   });
 
+  it('redacts the encryption keys and the session secret, as a config object would carry them', () => {
+    const { log, last } = capture();
+    const config = {
+      encryptionKey: 'a1'.repeat(32),
+      encryptionKeyPrevious: 'b2'.repeat(32),
+      sessionSecret: 's'.repeat(32),
+      port: 3000,
+    };
+    log.error({ config, key: 'k'.repeat(64), secret: 'x' }, 'boot');
+    const R = '[redacted]';
+    expect(last()).toMatchObject({
+      key: R,
+      secret: R,
+      config: { encryptionKey: R, encryptionKeyPrevious: R, sessionSecret: R, port: 3000 },
+    });
+  });
+
   it('redacts secrets and addresses at the top level and one level down', () => {
     const { log, last } = capture();
     log.warn(

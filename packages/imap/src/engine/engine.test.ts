@@ -425,6 +425,45 @@ describe('ImapMailEngine wiring', () => {
     await t.engine.shutdown();
   });
 
+  it('INV-11: the account_error frame waits for the database write, and a failed write is logged', async () => {
+    const errorLogs: string[] = [];
+    const logger = { ...silent, error: (_o: unknown, msg: string) => void errorLogs.push(msg) } as never;
+    const t = setup({ logger });
+    await t.engine.start('a');
+    const frames = () => t.events.filter((e) => e.type === 'account_error');
+    t.bus.subscribe((_user, e) => void t.events.push(e));
+    let finish = () => {};
+    t.store.setAccountError = async (id, error, code) => {
+      await new Promise<void>((r) => {
+        finish = r;
+      });
+      t.errors.set(id, { error, code });
+    };
+    t.conn.emit({
+      type: 'account_error',
+      accountId: 'a',
+      error: 'Authentication failed',
+      code: 'auth_failed',
+    });
+    await flush();
+    expect(frames()).toHaveLength(0); // still writing
+    expect(t.errors.get('a')).toBeUndefined();
+    finish();
+    await flush();
+    await flush();
+    expect(t.errors.get('a')).toEqual({ error: 'Authentication failed', code: 'auth_failed' });
+    expect(frames()).toMatchObject([{ type: 'account_error', accountId: 'a', code: 'auth_failed' }]);
+
+    t.store.setAccountError = async () => {
+      throw new Error('db down');
+    };
+    t.conn.emit({ type: 'account_error', accountId: 'a', error: 'Connection refused', code: 'connection' });
+    await flush();
+    await flush();
+    expect(errorLogs).toContain('could not store the account error');
+    await t.engine.shutdown();
+  });
+
   it('a reconnect joins a connect under way instead of restarting it', async () => {
     const t = setup();
     await t.engine.start('a');

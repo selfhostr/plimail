@@ -1,0 +1,192 @@
+// INV-11 (specs/invariants.md): an account in error is visible. Every path that gives up on an
+// account (connect, reconnect, persistent tick, poll-only tick) goes through one recorder that
+// classifies the failure, emits `account_error { accountId, error, code }` once, and logs it. The
+// engine writes the database before it announces (engine/engine.test.ts, INV-11).
+import { readFileSync } from 'node:fs';
+import type { Logger } from '@plimail/core';
+import type { ImapFlow, ImapFlowOptions } from 'imapflow';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeImap, serverError } from './fakeImap.ts';
+import { ConnectionManager } from './manager.ts';
+import type { ConnEvent, ImapCredentials, TickHandler } from './types.ts';
+
+const MIN = 60_000;
+const creds: ImapCredentials = { host: 'imap.example.org', port: 993, secure: true, user: 'u', pass: 'p' };
+
+function setup(
+  opts: { connect?: () => Error | 'ok'; tick?: TickHandler; maxPersistentPerHost?: number } = {},
+) {
+  const events: ConnEvent[] = [];
+  const logged: Array<{ level: string; accountId: unknown; msg: string }> = [];
+  const logger = (level: string) => (obj: unknown, msg?: string) =>
+    void logged.push({
+      level,
+      accountId: (obj as { accountId?: unknown } | null)?.accountId,
+      msg: msg ?? '',
+    });
+  const log = {
+    error: logger('error'),
+    warn: logger('warn'),
+    info: logger('info'),
+    debug: logger('debug'),
+    child: () => log,
+  } as unknown as Logger;
+  const m = new ConnectionManager({
+    credentials: async () => creds,
+    createClient: (o: ImapFlowOptions) => new FakeImap(o, opts.connect?.() ?? 'ok') as unknown as ImapFlow,
+    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    tick: opts.tick ?? (async () => {}),
+    ...(opts.maxPersistentPerHost ? { maxPersistentPerHost: opts.maxPersistentPerHost } : {}),
+    logger: log,
+  });
+  m.on((e) => events.push(e));
+  const errors = (id: string) =>
+    events.filter(
+      (e): e is Extract<ConnEvent, { type: 'account_error' }> =>
+        e.type === 'account_error' && e.accountId === id,
+    );
+  /** Shown errors and clears of one account, in order: an error is never repeated without a clear between. */
+  const shownThenCleared = (id: string) =>
+    events
+      .filter((e) => (e.type === 'account_error' || e.type === 'account_connected') && e.accountId === id)
+      .map((e) => e.type);
+  const connected = (id: string) =>
+    events.filter((e) => e.type === 'account_connected' && e.accountId === id);
+  const logsFor = (id: string) =>
+    logged.filter((l) => l.accountId === id && ['warn', 'error'].includes(l.level));
+  return { m, events, errors, connected, logsFor, shownThenCleared };
+}
+
+/** `account_error` twice in a row, with no `account_connected` between, is a repeat. */
+function noRepeat(types: string[]): void {
+  for (let i = 1; i < types.length; i++) {
+    expect(types[i] === 'account_error' && types[i - 1] === 'account_error', types.join(',')).toBe(false);
+  }
+}
+
+describe('INV-11: an account in error is visible', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 0 });
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('INV-11: a failed connect shows with its code and raw text, and is logged', async () => {
+    const t = setup({ connect: () => serverError('Authentication failed.', 'AUTHENTICATIONFAILED') });
+    await t.m.start('a1');
+    expect(t.errors('a1')).toMatchObject([{ code: 'auth_failed' }]);
+    expect(t.errors('a1')[0]?.error).toMatch(/Authentication failed/);
+    expect(t.logsFor('a1').length).toBeGreaterThan(0);
+    expect(t.m.health('a1').lastError).toMatch(/Authentication failed/);
+    await t.m.shutdown();
+  });
+
+  it('INV-11: a persistent tick that fails to authenticate shows, once, and is logged', async () => {
+    let fail = false;
+    const t = setup({
+      tick: async ({ reason }) => {
+        if (fail && reason !== 'initial') throw new Error('Authentication failed.');
+      },
+    });
+    await t.m.start('a1');
+    expect(t.errors('a1')).toHaveLength(0);
+    fail = true;
+    await vi.advanceTimersByTimeAsync(10 * MIN);
+    expect(t.errors('a1')[0]).toMatchObject({ code: 'auth_failed' });
+    expect(t.logsFor('a1').length).toBeGreaterThan(0);
+    noRepeat(t.shownThenCleared('a1'));
+    await t.m.shutdown();
+  });
+
+  it('INV-11: a poll-only tick that fails to authenticate shows too', async () => {
+    let fail = false;
+    const t = setup({
+      maxPersistentPerHost: 1,
+      tick: async ({ mode }) => {
+        if (fail && mode === 'poll-only') throw new Error('Authentication failed.');
+      },
+    });
+    // the host budget holds one persistent connection: the second account polls
+    await t.m.start('first');
+    await t.m.start('polled');
+    fail = true;
+    await vi.advanceTimersByTimeAsync(10 * MIN);
+    expect(t.errors('polled')).toMatchObject([{ code: 'auth_failed' }]);
+    expect(t.logsFor('polled').length).toBeGreaterThan(0);
+    expect(t.errors('first')).toHaveLength(0);
+    await t.m.shutdown();
+  });
+
+  it('INV-11: a reconnect that never succeeds ends in an error log and an account_error', async () => {
+    let refuse = false;
+    const created: FakeImap[] = [];
+    const events: ConnEvent[] = [];
+    const errorLogs: string[] = [];
+    const log = {
+      error: (_o: unknown, msg: string) => void errorLogs.push(msg),
+      warn: () => {},
+      info: () => {},
+      debug: () => {},
+      child: () => log,
+    } as unknown as Logger;
+    const m = new ConnectionManager({
+      credentials: async () => creds,
+      createClient: (o: ImapFlowOptions) => {
+        const c = new FakeImap(o, refuse ? new Error('connect ECONNREFUSED 203.0.113.10:993') : 'ok');
+        created.push(c);
+        return c as unknown as ImapFlow;
+      },
+      lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+      tick: async () => {},
+      logger: log,
+    });
+    m.on((e) => events.push(e));
+    await m.start('a1');
+    refuse = true;
+    created.at(-1)?.drop();
+    await vi.advanceTimersByTimeAsync(30 * MIN);
+    const shown = events.filter((e) => e.type === 'account_error');
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown[0]).toMatchObject({ accountId: 'a1', code: 'connection' });
+    expect(errorLogs.some((l) => /keeps failing/.test(l))).toBe(true);
+    await m.shutdown();
+  });
+
+  it('INV-11: an unchanged error is not repeated, and a success clears it only if one was shown', async () => {
+    let fail = true;
+    const t = setup({
+      tick: async ({ reason }) => {
+        if (fail && reason !== 'initial') throw new Error('Authentication failed.');
+      },
+    });
+    await t.m.start('a1');
+    expect(t.shownThenCleared('a1')).toEqual(['account_connected']); // first connect: nothing to clear
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(t.errors('a1').length).toBeGreaterThan(0);
+    noRepeat(t.shownThenCleared('a1'));
+    fail = false;
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    const settled = t.shownThenCleared('a1');
+    expect(settled.at(-1)).toBe('account_connected');
+    noRepeat(settled);
+    // healthy from here: no error to clear, so no further account_connected
+    const count = settled.length;
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(t.shownThenCleared('a1')).toHaveLength(count);
+    await t.m.shutdown();
+  });
+
+  it('INV-11: account_error is emitted from the one recorder only', () => {
+    const src = readFileSync(new URL('./manager.ts', import.meta.url), 'utf8');
+    const emits = [...src.matchAll(/type:\s*'account_error'/g)];
+    expect(emits).toHaveLength(1);
+    const at = emits[0]?.index ?? 0;
+    const recorder = src.indexOf('private recordError(');
+    const nextMember = src.indexOf('\n  private ', recorder + 1);
+    expect(at).toBeGreaterThan(recorder);
+    expect(at).toBeLessThan(nextMember);
+  });
+});

@@ -12,7 +12,15 @@ import { decrypt } from '@plimail/core';
 import { SmtpDisabledError, smtpDisabled } from '@plimail/smtp';
 import { envFlag } from '../config.ts';
 import type { AppDeps } from '../env.ts';
+import { UserLimiter } from '../mail/imageProxy.ts';
 import { catchUpInvites, createInviteRecorder, type NewMessagesHook } from './inviteRecorder.ts';
+
+/**
+ * Calendar account syncs running at once in the process, the scheduler's and the routes' together. Each
+ * one buffers server answers (up to the caps of @plimail/calendar) per calendar: without a bound, many
+ * accounts due at once or many first syncs would hold a lot of memory. The others wait their turn.
+ */
+export const MAX_PARALLEL_CALENDAR_SYNCS = 2;
 
 export class CalendarRuntime {
   readonly client: CaldavClient;
@@ -26,7 +34,10 @@ export class CalendarRuntime {
     this.#deps = deps;
     const { db, log, calendar: services } = deps;
     this.client = new CaldavClient(services.transport);
+    // One key for the whole process: MAX_PARALLEL_CALENDAR_SYNCS runs at once, whoever started them.
+    const slots = new UserLimiter(MAX_PARALLEL_CALENDAR_SYNCS);
     this.sync = new CaldavSync({
+      gate: (task) => slots.run('calendar-sync', task),
       store: kyselySyncStore(db),
       client: this.client,
       decrypt: (secret) => {

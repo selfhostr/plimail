@@ -4,7 +4,13 @@ import { defineFixtures } from './types.ts';
 const NEW = 'new route (#49): the old backend has none';
 
 export default defineFixtures({
-  'notifications.list': { name: 'ok', legacySkip: NEW },
-  'notifications.markRead': { name: 'all', body: { all: true }, legacySkip: NEW },
+  'notifications.list': [
+    { name: 'ok', legacySkip: NEW },
+    { name: 'invalid limit', query: { limit: 'abc' }, expectStatus: 400, legacySkip: NEW },
+  ],
+  'notifications.markRead': [
+    { name: 'all', body: { all: true }, legacySkip: NEW },
+    { name: 'invalid ids', body: { ids: ['not-an-id'] }, expectStatus: 400, legacySkip: NEW },
+  ],
   'notifications.clear': { name: 'ok', legacySkip: NEW },
 });

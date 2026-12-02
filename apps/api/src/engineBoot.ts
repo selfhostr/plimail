@@ -5,12 +5,14 @@ import { providerProfile } from '@plimail/imap';
 
 export type BootAccount = { id: string; host: string | null; oauthProvider: string | null };
 
-/** Every enabled account (a null `enabled` counts as enabled, as for the health check). */
+/** Every enabled IMAP account with a host (same `enabled = true` rule as `EngineMailConnections`). */
 export async function enabledAccounts(db: Database): Promise<BootAccount[]> {
   const rows = await db
     .selectFrom('email_accounts')
     .select(['id', 'imap_host', 'oauth_provider'])
-    .where('enabled', 'is not', false)
+    .where('enabled', '=', true)
+    .where('protocol', '=', 'imap')
+    .where('imap_host', 'is not', null)
     .orderBy('created_at')
     .execute();
   return rows.map((r) => ({ id: r.id, host: r.imap_host, oauthProvider: r.oauth_provider }));
@@ -25,8 +27,8 @@ export type BootRun = {
 
 /**
  * Starts each account once, spaced like the connection manager's own stagger (imap SPEC rule 26): the
- * next start waits the provider's `connectStaggerMs` more, up to twice that when many accounts start
- * together. Starts are not chained: a slow or failing account delays no other.
+ * next start on the same host waits the provider's `connectStaggerMs` more, up to twice that when many
+ * accounts start together. Different hosts do not wait for each other. Starts are not chained: a slow or failing account delays no other.
  */
 export function startAccounts(
   engine: Pick<MailEngine, 'start'>,
@@ -37,13 +39,15 @@ export function startAccounts(
   const pending = new Set<() => void>();
   let cancelled = false;
   const factor = Math.min(1 + accounts.length / 25, 2);
-  let delay = 0;
+  // One clock per host: accounts on different hosts start together, those on one host are spaced.
+  const delays = new Map<string, number>();
   let last = 0;
   const runs = accounts.map((account) => {
-    const at = delay;
-    last = at;
+    const key = (account.host ?? '').toLowerCase();
+    const at = delays.get(key) ?? 0;
+    last = Math.max(last, at);
     const base = providerProfile(account.host ?? '', account.oauthProvider).connectStaggerMs ?? 200;
-    delay += Math.round(base * factor);
+    delays.set(key, at + Math.round(base * factor));
     return new Promise<boolean>((resolve) => {
       const skip = () => resolve(false);
       pending.add(skip);

@@ -575,18 +575,11 @@ export const t = {
     next: 'Continuer',
     back: 'Retour',
     searching: 'Recherche des réglages…',
-    invalidAddress: 'Cette adresse n’est pas valide. Écris-la sous la forme nom@domaine.',
     tooMany: 'Trop de recherches. Attends une minute, puis réessaie.',
-    notFoundSettings:
-      'Aucun réglage trouvé pour ce domaine. Saisis ceux de ton fournisseur dans les réglages du serveur.',
     lookupFailed: 'La recherche a échoué. Saisis les réglages du serveur à la main.',
     foundVia: (source: string) => `Réglages trouvés (${source}).`,
     password: 'Mot de passe',
     passwordHint: 'Chiffré sur le serveur, jamais renvoyé au navigateur.',
-    oauthGoogle: 'Continuer avec Google',
-    oauthMicrosoft: 'Continuer avec Microsoft',
-    oauthUnavailable:
-      'Cette connexion n’est pas encore disponible sur ce serveur. Utilise un mot de passe d’application.',
     server: 'Réglages du serveur',
     username: 'Nom d’utilisateur',
     imapHost: 'Serveur IMAP',

@@ -285,6 +285,8 @@ describe('INV-22: no live mail on a socket without a valid, unlocked session', (
     ];
     for (const [name, make, code] of cases) {
       const { o, deps } = await make();
+      // the upgrade is complete, the hub is still deciding about the session
+      await new Promise<void>((r) => o.ws.once('open', () => r()));
       deps.bus.publish('u1', newMail);
       deps.hub.send('u1', { type: 'sync_complete', accountId: 'acc' });
       const closed = await o.closed;

@@ -57,13 +57,6 @@ function setup(
   return { m, events, errors, connected, logsFor, shownThenCleared };
 }
 
-/** `account_error` twice in a row, with no `account_connected` between, is a repeat. */
-function noRepeat(types: string[]): void {
-  for (let i = 1; i < types.length; i++) {
-    expect(types[i] === 'account_error' && types[i - 1] === 'account_error', types.join(',')).toBe(false);
-  }
-}
-
 describe('INV-11: an account in error is visible', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: 0 });
@@ -95,9 +88,10 @@ describe('INV-11: an account in error is visible', () => {
     expect(t.errors('a1')).toHaveLength(0);
     fail = true;
     await vi.advanceTimersByTimeAsync(10 * MIN);
-    expect(t.errors('a1')[0]).toMatchObject({ code: 'auth_failed' });
+    expect(t.errors('a1')).toMatchObject([{ code: 'auth_failed' }]);
     expect(t.logsFor('a1').length).toBeGreaterThan(0);
-    noRepeat(t.shownThenCleared('a1'));
+    // many failing ticks and reconnects: one error, and no account_connected between failures
+    expect(t.shownThenCleared('a1')).toEqual(['account_connected', 'account_error']);
     await t.m.shutdown();
   });
 
@@ -165,13 +159,11 @@ describe('INV-11: an account in error is visible', () => {
     await t.m.start('a1');
     expect(t.shownThenCleared('a1')).toEqual(['account_connected']); // first connect: nothing to clear
     await vi.advanceTimersByTimeAsync(20 * MIN);
-    expect(t.errors('a1').length).toBeGreaterThan(0);
-    noRepeat(t.shownThenCleared('a1'));
+    expect(t.shownThenCleared('a1')).toEqual(['account_connected', 'account_error']);
     fail = false;
     await vi.advanceTimersByTimeAsync(20 * MIN);
     const settled = t.shownThenCleared('a1');
-    expect(settled.at(-1)).toBe('account_connected');
-    noRepeat(settled);
+    expect(settled).toEqual(['account_connected', 'account_error', 'account_connected']);
     // healthy from here: no error to clear, so no further account_connected
     const count = settled.length;
     await vi.advanceTimersByTimeAsync(20 * MIN);

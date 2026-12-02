@@ -617,8 +617,9 @@ export class ConnectionManager {
           return;
         }
         if (!client) return;
-        if (!a.reconnectFailing) this.errors.clear(a.id);
-        this.emit({ type: 'account_connected', accountId: a.id });
+        // A login is not a success (INV-11): a shown error stays until a tick succeeds (clearError), so an
+        // account whose commands keep failing does not flicker between connected and error.
+        if (!this.errors.shown(a.id)) this.emit({ type: 'account_connected', accountId: a.id });
       } else if (reason !== 'initial') {
         const creds = await this.credentials(a.id);
         if (creds) this.setCreds(a, creds);

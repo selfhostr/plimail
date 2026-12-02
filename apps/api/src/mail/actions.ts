@@ -252,13 +252,25 @@ export async function markAllRead(ctx: MailContext, userId: string, accountId: s
   const uidCeiling = rows.reduce((max, r) => Math.max(max, Number(r.uid)), 0);
   if (uidCeiling <= 0) return;
   const uidValidity = f?.uid_validity == null ? undefined : Number(f.uid_validity);
-  ctx.runtime.background(ctx.log, 'mark all read', () =>
-    ctx.ops.markAllRead(accountId, folder, {
-      uidCeiling,
-      ...(uidValidity === undefined ? {} : { uidValidity }),
-    }),
-  );
+  ctx.runtime.background(ctx.log, 'mark all read', async () => {
+    try {
+      await ctx.ops.markAllRead(accountId, folder, {
+        uidCeiling,
+        ...(uidValidity === undefined ? {} : { uidValidity }),
+      });
+    } catch (err) {
+      const where = { err, accountId, folder, uidCeiling };
+      // The engine queues a pass its retries did not get to the server and replays it on reconnect (it logs
+      // that too): a warning. A renumbered folder or read-only mode is never retried: an error.
+      if (NOT_QUEUED.has(String((err as { name?: unknown } | null)?.name)))
+        ctx.log.error(where, 'mark-all-read failed and will not be retried');
+      else ctx.log.warn(where, 'mark-all-read queued for retry');
+    }
+  });
 }
+
+/** `markAllRead` errors the engine does not queue for a replay (packages/imap). */
+const NOT_QUEUED: ReadonlySet<string> = new Set(['MessageMismatchError', 'ReadOnlyError']);
 
 // ── Delete, move, archive ──────────────────────────────────────────────────────
 

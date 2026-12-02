@@ -72,13 +72,17 @@ export const CORE_MIGRATIONS: Migration[] = [
       // What a free-text word is looked for in, folded, one field per line. The body is cut at 50 000
       // characters: every update of a row (a flag change too, `is_read` being indexed) re-extracts its
       // trigrams, which cost about 0.8 ms more per 2 KB body in the lab; uncapped, one huge body would make
-      // each of its flag changes slow. A high COST tells the planner that rechecking a row is expensive,
-      // so for a common word it walks the newest rows instead of rechecking every match.
+      // each of its flag changes slow. A high COST tells the planner that computing it for a row is
+      // expensive: a common word walks the newest rows and stops at the page, a rarer one goes through the
+      // trigram index rather than computing it for half the mailbox. plpgsql, not sql: the planner inlines
+      // a sql function and ignores its COST, and then an address in 0.1 % of the mail, estimated at 1 % by
+      // an unlucky ANALYZE, walked 50 000 rows (1.4 s instead of 45 ms on 100 000 messages).
       `CREATE OR REPLACE FUNCTION public.plimail_search_text(subject text, from_name text, from_email text,
           snippet text, body text) RETURNS text
-        LANGUAGE sql IMMUTABLE PARALLEL SAFE COST 5000
-        AS $$ SELECT public.plimail_fold(coalesce(subject, '') || E'\\n' || coalesce(from_name, '') || E'\\n'
-          || coalesce(from_email, '') || E'\\n' || coalesce(snippet, '') || E'\\n' || left(coalesce(body, ''), 50000)) $$`,
+        LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE COST 5000
+        AS $$ BEGIN RETURN public.plimail_fold(coalesce(subject, '') || E'\\n' || coalesce(from_name, '')
+          || E'\\n' || coalesce(from_email, '') || E'\\n' || coalesce(snippet, '') || E'\\n'
+          || left(coalesce(body, ''), 50000)); END $$`,
       // To and Cc, folded, one name or address per line. Rows hold arrays of {name, email}; anything else
       // counts as no recipient rather than failing the query.
       `CREATE OR REPLACE FUNCTION public.plimail_search_recipients(to_addresses jsonb, cc_addresses jsonb)
@@ -149,7 +153,9 @@ export async function buildConcurrentIndexes(
         conn,
       );
       const { rows: version } = await sql<{ stamp: string }>`
-        SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS stamp`.execute(conn);
+        SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS stamp`.execute(
+        conn,
+      );
       const stamp = version[0]?.stamp ?? '';
       for (const ix of indexes) {
         const { rows: found } = await sql<{ valid: boolean; stamp: string | null }>`

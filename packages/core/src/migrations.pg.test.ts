@@ -29,7 +29,10 @@ describe.skipIf(!url)('search migration (postgres)', () => {
   const opened: { destroy(): Promise<void> }[] = [];
 
   /** A new database and a connection to it, as `user` if given, with `search_path` if given. */
-  async function database(tag: string, o: { user?: { name: string; password: string }; searchPath?: string } = {}) {
+  async function database(
+    tag: string,
+    o: { user?: { name: string; password: string }; searchPath?: string } = {},
+  ) {
     const name = `plimail_mig_${tag}_${suffix}`;
     if (!databases.includes(name)) {
       await admin.query(`CREATE DATABASE ${name}${o.user ? ` OWNER ${o.user.name}` : ''}`);
@@ -78,8 +81,13 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     await pool.query('CREATE EXTENSION pg_trgm WITH SCHEMA extensions');
     await pool.query(MESSAGES);
     await migrate(pool);
-    expect((await pool.query(`SELECT public.plimail_fold('Élève Œuvre') AS f`)).rows[0].f).toBe('eleve oeuvre');
-    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm', 'idx_messages_search_order']);
+    expect((await pool.query(`SELECT public.plimail_fold('Élève Œuvre') AS f`)).rows[0].f).toBe(
+      'eleve oeuvre',
+    );
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+    ]);
     const { rows } = await pool.query(`SELECT c.relname, i.indisvalid FROM pg_index i
       JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`);
     expect(rows).toEqual([
@@ -93,12 +101,16 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     await pool.query(MESSAGES);
     await migrate(pool);
     await pool.query(`INSERT INTO messages (subject, date) VALUES ('Élève', now())`);
-    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm', 'idx_messages_search_order']);
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+    ]);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
     // what a pg_upgrade from 15 leaves: the index as it was built there
     await pool.query(`COMMENT ON INDEX idx_messages_search_trgm IS 'plimail: PostgreSQL 15'`);
     expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm']);
-    const { rows } = await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c,
+    const { rows } =
+      await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c,
       current_setting('server_version_num')::int / 10000 AS major`);
     expect(rows[0].c).toBe(`plimail: PostgreSQL ${rows[0].major}`);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
@@ -107,12 +119,31 @@ describe.skipIf(!url)('search migration (postgres)', () => {
   it('runs as the owner of the database, without superuser rights', async () => {
     // unaccent and pg_trgm are trusted extensions: owning the database is enough (docs/self-hosting.md)
     const user = { name: `plimail_owner_${suffix}`, password: 'owner' };
-    await admin.query(`CREATE ROLE ${user.name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${user.password}'`);
+    await admin.query(
+      `CREATE ROLE ${user.name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${user.password}'`,
+    );
     roles.push(user.name);
     const { db, pool } = await database('owner', { user });
-    expect((await pool.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user')).rows[0].rolsuper).toBe(false);
+    expect(
+      (await pool.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user')).rows[0].rolsuper,
+    ).toBe(false);
     await pool.query(MESSAGES);
     await migrate(pool);
-    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm', 'idx_messages_search_order']);
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+    ]);
+  });
+
+  it('keeps the COST of the search text, so the planner knows a row is expensive to check', async () => {
+    const { pool } = await database('cost');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await pool.query(`INSERT INTO messages (subject) SELECT 'm' || n FROM generate_series(1, 1000) n`);
+    await pool.query('ANALYZE messages');
+    const { rows } = await pool.query(`EXPLAIN (FORMAT JSON) SELECT id FROM messages
+      WHERE public.plimail_search_text(subject, from_name, from_email, snippet, body_text) LIKE '%x%'`);
+    // COST 5000 times cpu_operator_cost (0.0025) per row; an inlined function would cost about 0.01
+    expect(rows[0]['QUERY PLAN'][0].Plan['Total Cost']).toBeGreaterThan(1000 * 12);
   });
 });

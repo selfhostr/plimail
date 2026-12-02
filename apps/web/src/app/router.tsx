@@ -1,4 +1,4 @@
-import { IconContacts, IconMail, IconSettings } from '@plimail/ui';
+import { IconSettings } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -16,6 +16,8 @@ import { ForgotPage, ResetPage } from '../screens/auth/RecoveryPages.tsx';
 import { RegisterPage } from '../screens/auth/RegisterPage.tsx';
 import { validateLoginSearch } from '../screens/auth/session.ts';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
+import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
+import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -96,18 +98,31 @@ const forgot = createRoute({ getParentRoute: () => top, path: '/forgot', compone
 
 const reset = createRoute({ getParentRoute: () => top, path: '/reset', component: () => <ResetPage /> });
 
+/** `?m=<id>`: the open message. Anything else in the query is dropped. */
+function mailSearch(search: Record<string, unknown>): { m?: string } {
+  return typeof search.m === 'string' && search.m ? { m: search.m } : {};
+}
+
+/** "Toutes les boîtes": the INBOX of every account in the unified view. */
 const mail = createRoute({
   getParentRoute: () => root,
   path: '/mail',
-  component: () => <Placeholder title={t.mail} icon={<IconMail />} />,
+  validateSearch: mailSearch,
+  component: function UnifiedMail() {
+    const { m } = mail.useSearch();
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} />;
+  },
 });
 
 const mailFolder = createRoute({
   getParentRoute: () => root,
-  path: '/mail/$accountId/$folder',
+  path: '/mail/$account/$folder',
+  validateSearch: mailSearch,
   component: function MailFolder() {
-    const { folder } = mailFolder.useParams();
-    return <Placeholder title={folder} icon={<IconMail />} />;
+    const { account, folder } = mailFolder.useParams();
+    const { m } = mailFolder.useSearch();
+    // A new folder starts afresh: no open thread, no cursor from the previous one.
+    return <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} />;
   },
 });
 
@@ -123,7 +138,13 @@ const calendar = createRoute({
 const contacts = createRoute({
   getParentRoute: () => root,
   path: '/contacts',
-  component: () => <Placeholder title={t.contacts} icon={<IconContacts />} />,
+  validateSearch: (raw: Record<string, unknown>): { group?: string; c?: string } => ({
+    ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
+    ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
+  }),
+  component: function Contacts() {
+    return <ContactsPage search={contacts.useSearch()} />;
+  },
 });
 
 const tasks = createRoute({

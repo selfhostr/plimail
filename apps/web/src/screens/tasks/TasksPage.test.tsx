@@ -73,7 +73,8 @@ describe('Tasks screen', () => {
   it('links a task to its mail with the subject as label', async () => {
     await openTasks();
     const chip = await screen.findByRole('link', { name: 'Ouvrir le mail : Re: shadow run G3' });
-    expect(chip.getAttribute('href')).toContain('/mail/');
+    // `?m=` is the open message of the mail routes: anything else in the query is dropped.
+    expect(chip.getAttribute('href')).toMatch(/^\/mail\/[^/]+\/INBOX\?m=[0-9a-f-]+$/);
   });
 
   it('says "Mail d\'origine" when the mail is not found', async () => {

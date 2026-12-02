@@ -519,8 +519,9 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - 400 `accountId and path required`, `Invalid folder path`. 404 `Account not found`.
   409 `This folder is already being emptied` (same account and path in flight).
 - Effects, in the background: IMAP delete of every uid in the folder, in chunks of 500 by uid with one
-  retry per chunk (I2 applies to each chunk); then every row of the folder deleted and its counts set to
-  0; `folder_emptied { accountId, folder, ok: true }` and `sync_complete { accountId }`. On failure the
+  retry per chunk (I2 applies to each chunk); then the rows of the folder up to the highest uid the
+  database held before the IMAP pass are deleted (a mail that arrives and is synced meanwhile keeps its
+  row; old: every row) and the counts are recomputed from what is left (usually 0); `folder_emptied { accountId, folder, ok: true }` and `sync_complete { accountId }`. On failure the
   rows are left (the next sync reconciles) and `folder_emptied { ..., ok: false }`. The front reloads the
   list, counts and folders on `folder_emptied` (`frontend/src/hooks/useWebSocket.js` l. 288-300).
 - Sharp edges: no Message-ID check (whole folder by design). Not limited to Trash or Spam on the server

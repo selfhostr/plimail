@@ -1866,6 +1866,33 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ]);
     });
 
+    it('emptying a folder keeps the rows of mail that arrived meanwhile', async () => {
+      await msg('Trash');
+      await msg('Trash', { is_read: true });
+      let late: { id: unknown } | undefined;
+      deps.engine.emptyFolder = async () => {
+        // A new mail lands on the server and the sync records it while the folder is being emptied.
+        late = await msg('Trash');
+        return 2;
+      };
+      const res = await app.request('/api/mail/folders/empty', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'application/json' },
+        body: JSON.stringify({ accountId: acc, path: 'Trash' }),
+      });
+      expect(res.status).toBe(202);
+      await runtime.idle();
+      expect(
+        await q('SELECT id FROM messages WHERE account_id = $1 AND folder = $2', [acc, 'Trash']),
+      ).toEqual([{ id: late?.id }]);
+      expect(
+        await q('SELECT total_count, unread_count FROM folders WHERE account_id = $1 AND path = $2', [
+          acc,
+          'Trash',
+        ]),
+      ).toEqual([{ total_count: 1, unread_count: 1 }]);
+    });
+
     it('records an unsubscribe and gives back the link', async () => {
       const a = await msg('INBOX', { list_unsubscribe: '<mailto:u@x>, <https://x.org/u>' });
       expect((await call('POST', `/api/mail/messages/${a.id}/unsubscribe`)).data).toEqual({

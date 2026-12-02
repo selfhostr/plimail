@@ -177,6 +177,9 @@ const objectsOf = (known: Known): TaskSyncState['objects'] =>
 
 type Changes = Omit<TaskSyncResult, 'state' | 'method'>;
 
+/** Origins whose sign-in scheme is remembered at most. */
+export const SCHEMES_MAX = 1000;
+
 export class TasksClient {
   readonly #transport: CaldavTransport;
   readonly #caldav: CaldavClient;
@@ -186,6 +189,18 @@ export class TasksClient {
   constructor(transport: CaldavTransport) {
     this.#transport = transport;
     this.#caldav = new CaldavClient(transport);
+  }
+
+  /** Remembers how an origin signs in; at most SCHEMES_MAX origins, the oldest first out. */
+  #remember(origin: string, scheme: 'basic' | 'digest'): void {
+    this.#schemes.delete(origin);
+    this.#schemes.set(origin, scheme);
+    if (this.#schemes.size > SCHEMES_MAX) this.#schemes.delete(this.#schemes.keys().next().value as string);
+  }
+
+  /** Origins whose sign-in scheme is known (tests). */
+  get schemesHeld(): number {
+    return this.#schemes.size;
   }
 
   async #request(
@@ -251,7 +266,7 @@ export class TasksClient {
       });
       if (digest) {
         headers.Authorization = digest;
-        this.#schemes.set(target.origin, 'digest');
+        this.#remember(target.origin, 'digest');
       } else if (!challenge || /(^|[\s,])basic(\s|,|$)/i.test(challenge)) {
         headers.Authorization = basic;
       } else {
@@ -261,8 +276,7 @@ export class TasksClient {
       }
       res = await send();
       if (res.status !== 401 && headers.Authorization === basic) {
-        if (this.#schemes.size >= 1000) this.#schemes.clear();
-        this.#schemes.set(target.origin, 'basic');
+        this.#remember(target.origin, 'basic');
       }
     }
     if (res.status === 401) {

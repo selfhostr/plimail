@@ -7,6 +7,13 @@ import type { TokenProvider } from './oauth.ts';
 /** A forced refresh this recent is reused by a session whose (older) token was just rejected. */
 export const REUSE_REFRESH_MS = 60_000;
 
+/**
+ * How long a forced refresh is remembered: the longest window anyone asks about (the connection
+ * manager's fresh-token window is 15 minutes). Older ones are dropped, so the map holds neither stale
+ * access tokens nor accounts removed long ago.
+ */
+export const KEEP_REFRESH_MS = 60 * 60_000;
+
 type InFlight = { promise: Promise<string>; forced: boolean };
 type Refreshed = { token: string; at: number };
 
@@ -47,17 +54,33 @@ export class TokenGate {
     }
   }
 
-  /** A forced refresh of the account succeeded within the last `ms`. */
+  /** A forced refresh of the account succeeded within the last `ms` (at most KEEP_REFRESH_MS). */
   refreshedWithin(accountId: string, ms: number): boolean {
     const last = this.refreshed.get(accountId);
     return last !== undefined && this.now() - last.at < ms;
+  }
+
+  /** Records a forced refresh, after dropping the ones past KEEP_REFRESH_MS. */
+  #keep(accountId: string, token: string): void {
+    const t = this.now();
+    this.refreshed.delete(accountId);
+    for (const [id, r] of this.refreshed) {
+      if (t - r.at < KEEP_REFRESH_MS) break;
+      this.refreshed.delete(id);
+    }
+    this.refreshed.set(accountId, { token, at: t });
+  }
+
+  /** Forced refreshes remembered now (tests). */
+  get refreshesHeld(): number {
+    return this.refreshed.size;
   }
 
   private run(accountId: string, forced: boolean): Promise<string> {
     const promise = this.provider
       .getAccessToken(accountId, { forceRefresh: forced })
       .then((token) => {
-        if (forced) this.refreshed.set(accountId, { token, at: this.now() });
+        if (forced) this.#keep(accountId, token);
         return token;
       })
       .finally(() => {

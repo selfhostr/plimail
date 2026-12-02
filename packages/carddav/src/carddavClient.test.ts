@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bindCredentials, CarddavClient, type CarddavTransport, type SyncState } from './carddavClient.ts';
+import {
+  BASIC_ORIGINS_MAX,
+  bindCredentials,
+  CarddavClient,
+  type CarddavTransport,
+  type SyncState,
+} from './carddavClient.ts';
 import { CarddavConflictError, CarddavError } from './errors.ts';
 
 type Seen = { method: string; url: string; headers: Record<string, string>; body: string };
@@ -452,5 +458,23 @@ describe('writes', () => {
     await expect(client.updateCard(`${BOOK}a.vcf`, 'x', '', creds())).rejects.toThrow(/not known/);
     await expect(client.deleteCard(`${BOOK}a.vcf`, '', creds())).rejects.toThrow(/not known/);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('origins held as Basic', () => {
+  it(`remembers at most ${BASIC_ORIGINS_MAX}, the oldest first out`, async () => {
+    const { transport } = fakeTransport((req) =>
+      req.headers.Authorization
+        ? xml(ms())
+        : new Response('', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="x"' } }),
+    );
+    const client = new CarddavClient(transport);
+    for (let i = 0; i <= BASIC_ORIGINS_MAX; i++) {
+      const origin = `https://dav${i}.test`;
+      await client
+        .listAddressBooks(`${origin}/books/`, bindCredentials(origin, { username: 'u', password: 'pw' }))
+        .catch(() => {});
+    }
+    expect(client.basicOriginsHeld).toBe(BASIC_ORIGINS_MAX);
   });
 });

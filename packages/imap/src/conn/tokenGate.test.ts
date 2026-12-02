@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TokenProvider } from './oauth.ts';
-import { REUSE_REFRESH_MS, TokenGate } from './tokenGate.ts';
+import { KEEP_REFRESH_MS, REUSE_REFRESH_MS, TokenGate } from './tokenGate.ts';
 
 type Call = { accountId: string; forceRefresh: boolean };
 
@@ -127,5 +127,25 @@ describe('TokenGate', () => {
     await flush();
     expect(await next).toBe('invalid_grant');
     expect(forced(calls)).toBe(2);
+  });
+
+  it('drops refreshes older than KEEP_REFRESH_MS as new ones arrive', async () => {
+    const { provider, flush } = fakeProvider();
+    let now = 1_000_000;
+    const gate = new TokenGate(provider, () => now);
+    for (const id of ['a', 'b', 'c']) {
+      const p = gate.refresh(id, 't0');
+      await flush();
+      await p;
+    }
+    expect(gate.refreshesHeld).toBe(3);
+    expect(gate.refreshedWithin('a', KEEP_REFRESH_MS)).toBe(true);
+    now += KEEP_REFRESH_MS;
+    const p = gate.refresh('d', 't0');
+    await flush();
+    await p;
+    expect(gate.refreshesHeld).toBe(1);
+    expect(gate.refreshedWithin('a', 15 * 60_000)).toBe(false);
+    expect(gate.refreshedWithin('d', 15 * 60_000)).toBe(true);
   });
 });

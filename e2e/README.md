@@ -62,18 +62,19 @@ CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=
 `CONTRACT_MAIL_HOST=127.0.0.1`: the API runs on the host, not in Docker. `CONTRACT_SEED=0` while the API
 runs on the fake engine, which never syncs the lab: the cases that need seeded messages then fail.
 
-CI (`.github/workflows/contract.yml`) runs this against `apps/api` on every PR, on the domains that need no
-real mail engine (`CONTRACT_DOMAINS`, minus the few cases of `CONTRACT_SKIP` that need seeded mail). The
-report and the API log are the `contract-report` artifact. Add the mail domains there once the real engine
-is on main.
+CI (`.github/workflows/contract.yml`) runs this against `apps/api` on every PR: every domain, mail included
+(`CONTRACT_DOMAINS`), `CONTRACT_SEED=1`, nothing skipped, the real engine with `ALLOW_PRIVATE_IMAP_HOSTS=true` and
+the lab's TLS policy (set by the bootstrap). PostgreSQL, Radicale and Mailpit are service containers; Dovecot
+starts from `e2e/contract/ci/compose.yml` (the lab's config, without Toxiproxy). The report, the API log and
+the Dovecot log are the `contract-report` artifact.
 
 What a run does:
 
 1. **Bootstrap.** Signs in as `contract-admin`, or registers it on a fresh backend. Allows the lab in
    the admin settings and widens the sign-in rate limit (100 attempts a minute: the run makes a few
    wrong attempts on purpose). Adds the lab mailbox **u5** as a mail account (once; later runs reuse
-   it), appends this run's messages to its INBOX (`src/seed.ts`, through `@plimail/lab`) and waits
-   until the API lists them. Opens the WebSocket `/ws` with the session cookie.
+   it), delivers this run's messages to its INBOX over LMTP (`src/seed.ts`, through `@plimail/lab`: Dovecot runs
+   Sieve and stamps the delivery time) and waits until the API lists them. Opens the WebSocket `/ws` with the session cookie.
 2. **Without a session.** Every `auth: 'session'` route must answer 401 with `{ error }`, every
    CardDAV (`auth: 'basic'`) route 401 with its `WWW-Authenticate` challenge.
 3. **Routes.** Every route of every `*Routes` export of `@plimail/contract`, in this order: all reads,
@@ -97,7 +98,8 @@ domain is printed at the end, and written with every result to `CONTRACT_REPORT`
 | `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD`   | `u5` / `test`                                | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests        |
 | `CONTRACT_MAIL_HOST`                              | `host.docker.internal`                       | the lab as the backend reaches it                                     |
 | `CONTRACT_IMAP_PORT` / `CONTRACT_SMTP_PORT`       | `1143` / `1025`                              | idem                                                                  |
-| `CONTRACT_SEED`                                   | `1`                                          | `0`: append nothing (cases that need the seeded messages fail)        |
+| `CONTRACT_SEED`                                   | `1`                                          | `0`: deliver nothing (cases that need the seeded messages fail)       |
+| `CONTRACT_SEED_VIA` / `CONTRACT_LMTP_PORT`        | `lmtp` / `2424`                              | `append`: IMAP APPEND with fixed dates instead; the lab's LMTP port   |
 | `CONTRACT_CALDAV_URL`                             | `http://radicale:5232/`                      | the CalDAV server as the backend reaches it (login: the mail address) |
 | `CONTRACT_CALDAV_HOST_URL`                        | `http://localhost:15232/`                    | the same server as the tests reach it, to plant the run's calendar    |
 | `CONTRACT_AUTH_PROBE`                             | `1`                                          | `0`: skip the "without a session" calls                               |
@@ -160,7 +162,10 @@ one to the routes of `ID_ERRORS`, and the 403 of a non-admin session to every `a
 
 WebSocket: every event of `WsServerEvent` that V1 sends (all but `WsEventsNotSentInV1`) must be seen at least once
 during the run. The check needs the real engine (the fake one pushes only `connected`), so it is off unless
-`CONTRACT_WS_COVERAGE=1`; `wsExemptions` in the allowlist holds the events the lab cannot provoke.
+`CONTRACT_WS_COVERAGE=1`; `wsExemptions` in the allowlist holds the events the lab cannot provoke (`exists_hint`, which
+`apps/api` drops, and `rules_run_complete` until the rules engine is wired). The run provokes the rest: a `ping` for `pong`,
+a flag changed by a second IMAP client then `mail.syncNow` for `flags_synced`, a wrong password on the second account for
+`account_error`, a folder only that account's `reindex` discovers for `backfill_progress` and `backfill_complete`.
 
 Helpers (`fixtures/helpers.ts`): `seeded(ctx, key)` finds a message of `src/seed.ts`; add a `spare-*`
 key there for each case that moves or deletes a message. A new domain gets a file listed in

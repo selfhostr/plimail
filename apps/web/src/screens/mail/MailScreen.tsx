@@ -7,7 +7,9 @@ import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { AccountFilter } from '../../accounts/AccountFilter.tsx';
 import { sortAccounts } from '../../accounts/order.ts';
 import { useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
+import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
+import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
@@ -42,11 +44,14 @@ export function MailScreen({
   scope,
   openId,
   q = '',
+  acc = '',
 }: {
   scope: Scope;
   openId: string | undefined;
   /** `?q=`: the search shown in the list instead of the folder. */
   q?: string;
+  /** `?acc=`: the account the search is limited to, from the filter panel. */
+  acc?: string;
 }) {
   const unified = !scope.accountId;
   const now = useNow();
@@ -78,7 +83,7 @@ export function MailScreen({
     filtered ? { accountId: filtered.id, folder: 'INBOX' } : scope,
     !searching,
   );
-  const found = useSearchResults(q, scope);
+  const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
   const pages: ListPage[] = list.data?.pages ?? [];
   const rows: Row[] = pages.flatMap((p) => p.messages as Row[]);
@@ -109,12 +114,16 @@ export function MailScreen({
   const byId = (id: string | undefined) => (id ? order.find((e) => e.id === id) : undefined);
 
   // The open message and the search both live in the URL: opening or closing one keeps the other.
-  const withQ = q ? { q } : {};
-  const hrefFor = (id: string) => `${pathname}?${new URLSearchParams(q ? { q, m: id } : { m: id })}`;
+  const withQ = q ? { q, ...(acc ? { acc } : {}) } : {};
+  const hrefFor = (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`;
   const openMessage = (id: string) => void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
   const closeMessage = () => void navigate({ to: pathname, search: withQ } as never);
-  const search = (next: string) =>
-    void navigate({ to: pathname, search: next ? { q: next } : {}, replace: true } as never);
+  const search = (next: string, account: string) =>
+    void navigate({
+      to: pathname,
+      search: next ? { q: next, ...(account ? { acc: account } : {}) } : {},
+      replace: true,
+    } as never);
 
   const moveCursor = (entry: Entry | undefined) => {
     if (!entry) return;
@@ -190,70 +199,72 @@ export function MailScreen({
   })();
 
   return (
-    <div className={s.screen}>
-      <h1 className="sr-only">{title}</h1>
-      <section aria-label={t.messages.list} className={s.listPane}>
-        <div className={s.searchWrap}>
-          <SearchBox q={q} onSearch={search} />
-        </div>
-        {unified && !searching && sortedAccounts.length > 1 ? (
-          <AccountFilter
-            accounts={sortedAccounts}
-            counts={unreadCounts.data}
-            value={filtered?.id}
-            onChange={setAccountFilter}
+    <HighlightTerms terms={searching ? highlightTerms(q) : []}>
+      <div className={s.screen}>
+        <h1 className="sr-only">{title}</h1>
+        <section aria-label={t.messages.list} className={s.listPane}>
+          <div className={s.searchWrap}>
+            <SearchBox q={q} acc={acc} onSearch={search} />
+          </div>
+          {unified && !searching && sortedAccounts.length > 1 ? (
+            <AccountFilter
+              accounts={sortedAccounts}
+              counts={unreadCounts.data}
+              value={filtered?.id}
+              onChange={setAccountFilter}
+            />
+          ) : null}
+          <MessageList
+            items={items}
+            status={list.status}
+            onRetry={() => void list.refetch()}
+            errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
+            emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
+            hasNextPage={list.hasNextPage}
+            isFetchingNextPage={list.isFetchingNextPage}
+            nextPageError={list.isFetchNextPageError}
+            fetchNextPage={() => void list.fetchNextPage()}
+            selectedId={openId}
+            cursorId={cursorId}
+            focusRequest={focusRequest}
+            expanded={expanded}
+            onToggleThread={(id) =>
+              setExpanded((set) => {
+                const next = new Set(set);
+                if (!next.delete(id)) next.add(id);
+                return next;
+              })
+            }
+            onOpen={openMessage}
+            hrefFor={hrefFor}
+            onCursor={setCursorId}
+            onStar={(entry) => actions.setStar(entry.id, !entry.isStarred)}
+            ownAddresses={ownAddresses}
+            accountMarks={unified ? accountMarks(accounts.data) : undefined}
+            now={now}
           />
-        ) : null}
-        <MessageList
-          items={items}
-          status={list.status}
-          onRetry={() => void list.refetch()}
-          errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
-          emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
-          hasNextPage={list.hasNextPage}
-          isFetchingNextPage={list.isFetchingNextPage}
-          nextPageError={list.isFetchNextPageError}
-          fetchNextPage={() => void list.fetchNextPage()}
-          selectedId={openId}
-          cursorId={cursorId}
-          focusRequest={focusRequest}
-          expanded={expanded}
-          onToggleThread={(id) =>
-            setExpanded((set) => {
-              const next = new Set(set);
-              if (!next.delete(id)) next.add(id);
-              return next;
-            })
-          }
-          onOpen={openMessage}
-          hrefFor={hrefFor}
-          onCursor={setCursorId}
-          onStar={(entry) => actions.setStar(entry.id, !entry.isStarred)}
+        </section>
+        <ReadingPane
+          id={openId}
+          threadCount={threadCount}
           ownAddresses={ownAddresses}
-          accountMarks={unified ? accountMarks(accounts.data) : undefined}
           now={now}
+          actions={actions}
+          onArchive={archive}
+          onDelete={(entry) => void requestDelete(entry)}
         />
-      </section>
-      <ReadingPane
-        id={openId}
-        threadCount={threadCount}
-        ownAddresses={ownAddresses}
-        now={now}
-        actions={actions}
-        onArchive={archive}
-        onDelete={(entry) => void requestDelete(entry)}
-      />
-      <Notices notices={notices} dismiss={dismiss} />
-      <ConfirmDelete
-        open={pendingDelete !== null}
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => {
-          const entry = pendingDelete;
-          setPendingDelete(null);
-          if (entry) remove(entry);
-        }}
-      />
-    </div>
+        <Notices notices={notices} dismiss={dismiss} />
+        <ConfirmDelete
+          open={pendingDelete !== null}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const entry = pendingDelete;
+            setPendingDelete(null);
+            if (entry) remove(entry);
+          }}
+        />
+      </div>
+    </HighlightTerms>
   );
 }
 

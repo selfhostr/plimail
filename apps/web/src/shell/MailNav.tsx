@@ -31,6 +31,7 @@ import {
 } from '../accounts/unread.ts';
 import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { SmartFolders } from '../search/SmartFolders.tsx';
 import { t } from '../strings.ts';
 import { type FolderRole, folderCount, folderLabel, folderRole, sidebarFolders } from './folders.ts';
 import s from './Shell.module.css';
@@ -120,6 +121,7 @@ export function MailNav() {
         <p role="status" className="sr-only">
           {announce}
         </p>
+        <SmartFolders />
       </nav>
     </>
   );

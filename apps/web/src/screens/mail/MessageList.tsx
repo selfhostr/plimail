@@ -2,6 +2,7 @@ import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type MouseEvent, useEffect, useRef } from 'react';
 import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
+import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import type { Row, ThreadMsg } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
@@ -294,7 +295,7 @@ function MessageRow(
               props.onOpen(entry.id);
             }}
           >
-            {from}
+            <Marked text={from} />
             {countSuffix}
           </a>
           <button
@@ -310,14 +311,18 @@ function MessageRow(
         </span>
         {mark ? (
           <span className={s.subjectLine}>
-            <span className={s.subject}>{subject}</span>
+            <span className={s.subject}>
+              <Marked text={subject} />
+            </span>
             <span className={s.account} data-account-mark>
               <AccountDot color={mark.color} />
               {mark.name}
             </span>
           </span>
         ) : (
-          <span className={s.subject}>{subject}</span>
+          <span className={s.subject}>
+            <Marked text={subject} />
+          </span>
         )}
       </span>
     </div>

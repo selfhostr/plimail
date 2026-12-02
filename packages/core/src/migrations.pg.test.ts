@@ -87,4 +87,20 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       { relname: 'idx_messages_search_trgm', indisvalid: true },
     ]);
   });
+
+  it('rebuilds a search index built under another major version of PostgreSQL', async () => {
+    const { db, pool } = await database('major');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await pool.query(`INSERT INTO messages (subject, date) VALUES ('Élève', now())`);
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm', 'idx_messages_search_order']);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    // what a pg_upgrade from 15 leaves: the index as it was built there
+    await pool.query(`COMMENT ON INDEX idx_messages_search_trgm IS 'plimail: PostgreSQL 15'`);
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm']);
+    const { rows } = await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c,
+      current_setting('server_version_num')::int / 10000 AS major`);
+    expect(rows[0].c).toBe(`plimail: PostgreSQL ${rows[0].major}`);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+  });
 });

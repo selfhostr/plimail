@@ -3,6 +3,7 @@
 import {
   blockListRoutes,
   MAX_RULE_CONDITIONS,
+  MAX_RULE_NAME_LENGTH,
   MAX_RULE_REGEX_PATTERNS,
   RuleCategory,
   rulesRoutes,
@@ -24,6 +25,13 @@ const [blockedList, block, unblock] = blockListRoutes;
 export const RUN_BATCH = 500;
 
 const UNAVAILABLE = { error: 'Rules cannot run on this server yet', code: 'rules_unavailable' } as const;
+
+/** The `name` column as the old backend filled it: `name || ''`, any other type as the driver would send it. */
+function nameText(name: unknown): string {
+  if (!name) return '';
+  if (typeof name === 'string') return name;
+  return typeof name === 'object' ? JSON.stringify(name) : String(name);
+}
 
 const badRule = (c: Context<AppEnv>, part: InputPart, e: z.ZodError) => {
   if (part === 'params') return c.json({ error: 'Rule not found' }, 404);
@@ -53,6 +61,12 @@ export function registerRulesRoutes(api: Api): void {
     exceptId: string | null,
   ): Promise<{ fields: RuleFields } | { refusal: Response }> {
     const accountId = body.accountId ? body.accountId : null;
+    const name = nameText(body.name);
+    if (name.length > MAX_RULE_NAME_LENGTH) {
+      return {
+        refusal: c.json({ error: `A rule name may be at most ${MAX_RULE_NAME_LENGTH} characters` }, 400),
+      };
+    }
     const checked = checkRule(body.conditions, body.actions, accountId !== null, unsafe);
     if ('error' in checked) return { refusal: c.json({ error: checked.error }, 400) };
     // Only an enabled rule counts: turning rules off or deleting them is always allowed.
@@ -85,10 +99,10 @@ export function registerRulesRoutes(api: Api): void {
     }
     return {
       fields: {
-        name: body.name ?? '',
+        name,
         accountId,
         enabled: body.enabled !== false,
-        stopProcessing: body.stopProcessing === true,
+        stopProcessing: Boolean(body.stopProcessing),
         conditionLogic: body.conditionLogic === 'OR' ? 'OR' : 'AND',
         conditions: body.conditions,
         actions: checked.actions,

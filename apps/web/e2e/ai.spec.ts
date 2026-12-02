@@ -122,18 +122,30 @@ test('extracted tasks and the proposed event wait for a confirmation', async ({ 
 
 for (const theme of ['dark', 'light'] as const) {
   test(`axe finds no violation with the menu open, nor with an answer shown (${theme})`, async ({ page }) => {
-  await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
-  await openThread(page);
-  await openMenu(page);
-  expect(await axe(page)).toEqual([]);
-  await page.keyboard.press('Escape');
-  await (await openMenu(page)).getByRole('menuitem', { name: /Traduire/ }).click();
-  const panel = page.getByRole('region', { name: 'Traduction en anglais' });
-  await expect(panel.getByText(/I reviewed the shadow run PR/)).toBeVisible();
-  await expect(panel).toHaveAttribute('aria-busy', 'false');
-  expect(await axe(page)).toEqual([]);
-  await (await openMenu(page)).getByRole('menuitem', { name: /Extraire les tâches/ }).click();
-  await expect(page.getByRole('region', { name: 'Tâches proposées' }).getByRole('checkbox')).toHaveCount(3);
-  expect(await axe(page)).toEqual([]);
-});
+    await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
+    await openThread(page);
+    await openMenu(page);
+    expect(await axe(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await (await openMenu(page)).getByRole('menuitem', { name: /Traduire/ }).click();
+    const panel = page.getByRole('region', { name: 'Traduction en anglais' });
+    await expect(panel.getByText(/I reviewed the shadow run PR/)).toBeVisible();
+    await expect(panel).toHaveAttribute('aria-busy', 'false');
+    expect(await axe(page)).toEqual([]);
+    await (await openMenu(page)).getByRole('menuitem', { name: /Extraire les tâches/ }).click();
+    await expect(page.getByRole('region', { name: 'Tâches proposées' }).getByRole('checkbox')).toHaveCount(3);
+    expect(await axe(page)).toEqual([]);
+  });
 }
+
+test('Réglages › Assistant IA, captured and checked by axe in both themes', async ({ page }) => {
+  for (const theme of ['dark', 'light'] as const) {
+    await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
+    await page.goto('/settings/ai');
+    await expect(page.getByRole('switch', { name: "Activer l'assistant IA" })).toBeChecked();
+    await expect(page.getByText('Le texte part chez Mistral AI.')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(outDir, `ai-settings-${theme}.png`) });
+    expect(await axe(page)).toEqual([]);
+  }
+});

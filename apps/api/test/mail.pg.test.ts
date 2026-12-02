@@ -506,6 +506,31 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       }
     });
 
+    it("serves a sender's active attachment types as opaque, sandboxed bytes", async () => {
+      const m = await msg('INBOX', {
+        subject: 'Active',
+        attachments: [
+          { part: '2', filename: 'x.js', type: 'text/javascript', size: 9 },
+          { part: '3', filename: 'x.svg', type: 'image/svg+xml', size: 9 },
+          { part: '4', filename: 'x.html', type: 'text/html', size: 9 },
+        ],
+      });
+      const fake = fakeAt('INBOX', m.uid, acc);
+      for (const [part, contentType] of [
+        ['2', 'text/javascript'],
+        ['3', 'image/svg+xml'],
+        ['4', 'text/html'],
+      ] as const) {
+        fake.parts.set(part, { partId: part, data: enc('alert(1)'), contentType, filename: `x.${part}` });
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toBe('application/octet-stream');
+        expect(res.headers.get('content-disposition')).toMatch(/^attachment;/);
+        expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      }
+    });
+
     it('downloads an attachment, a ZIP of them, the raw source and the headers', async () => {
       const m = await msg('INBOX', {
         subject: 'Invoice',
@@ -534,6 +559,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(one.headers.get('content-disposition')).toBe(
         `attachment; filename="a.pdf"; filename*=UTF-8''a.pdf`,
       );
+      expect(one.headers.get('content-type')).toBe('application/pdf');
+      expect(one.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      expect(one.headers.get('x-content-type-options')).toBe('nosniff');
       expect((await get(`/api/mail/messages/${m.id}/attachments/9`)).data).toEqual({
         error: 'Attachment not found',
       });
@@ -542,6 +570,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(zip.status).toBe(200);
       expect(zip.headers.get('content-type')).toBe('application/zip');
       expect(new TextDecoder('latin1').decode(zip.data as unknown as Uint8Array)).toContain('a (2).pdf');
+      expect(zip.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
       const raw = await get(`/api/mail/messages/${m.id}/raw.eml`);
       expect(raw.headers.get('content-type')).toBe('message/rfc822');
       expect(raw.headers.get('content-disposition')).toContain('Invoice.eml');

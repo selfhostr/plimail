@@ -63,11 +63,16 @@ export type CreateMailEngineOptions = {
 };
 
 const truthy = (v: string | undefined) => v === '1' || v === 'true';
+/** Fail-closed: a value set by mistake ("yes", "on", a typo) keeps the engine read-only. */
+const readOnlyFlag = (v: string | undefined) => {
+  const s = (v ?? '').trim().toLowerCase();
+  return s !== '' && s !== '0' && s !== 'false';
+};
 
 /** The production engine: Postgres for accounts and cache, imapflow for the servers. */
 export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
   const env = opts.env ?? process.env;
-  const readOnly = truthy(env.IMAP_READ_ONLY);
+  const readOnly = readOnlyFlag(env.IMAP_READ_ONLY);
   if (readOnly) opts.log.warn('IMAP_READ_ONLY: the mail engine will not change any mailbox');
   return new ImapMailEngine({
     db: opts.db,

@@ -168,6 +168,72 @@ export async function resolveMessage(db: Database, userId: string, ref: string, 
   return withoutListOnly(byId.rows[0]);
 }
 
+/** The old backend's column width: a longer Message-ID is stored cut (see `STORED_ID_LIMIT` in imap). */
+const STORED_MESSAGE_ID_CHARS = 500;
+
+/**
+ * The stored spellings one Message-ID may have (specs/api/mail-read.md#mailmessagebymessageid): with and
+ * without angle brackets, the domain (right of the last `@`) as given and lowercased (RFC 5322: the
+ * domain is case-insensitive, the left part is not), each also cut at the stored width. `null` when the
+ * value is no Message-ID.
+ */
+export function messageIdForms(raw: string): string[] | null {
+  let id = raw.replace(/\s+/g, '');
+  if (id.startsWith('<') && id.endsWith('>')) id = id.slice(1, -1);
+  if (id === '' || /[<>]/.test(id)) return null;
+  const at = id.lastIndexOf('@');
+  const lowered = at > 0 ? id.slice(0, at + 1) + id.slice(at + 1).toLowerCase() : id;
+  const forms = new Set<string>();
+  for (const base of [id, lowered]) {
+    for (const form of [`<${base}>`, base]) {
+      forms.add(form);
+      if (form.length > STORED_MESSAGE_ID_CHARS) forms.add(form.slice(0, STORED_MESSAGE_ID_CHARS));
+    }
+  }
+  return [...forms];
+}
+
+/** A spelling without brackets, its domain (right of the last `@`) lowercased: what RFC 5322 compares. */
+export function messageIdKey(form: string): string {
+  const bare = form.replace(/^</, '').replace(/>$/, '');
+  const at = bare.lastIndexOf('@');
+  return at > 0 ? bare.slice(0, at + 1) + bare.slice(at + 1).toLowerCase() : bare;
+}
+
+/** `messageIdKey` of the stored column, in SQL. */
+const STORED_KEY = sql`(CASE WHEN b ~ '^.+@[^@]*$'
+  THEN substring(b from '^(.+)@[^@]*$') || '@' || lower(substring(b from '^.+@([^@]*)$')) ELSE b END)`;
+
+type Located = { id: string; accountId: string; folder: string; subject: string | null };
+
+/**
+ * Where the user's synced copy of a Message-ID is: the INBOX copy first, then the newest, then the
+ * smallest row id, so the answer is the same on every call. The exact spellings go through the
+ * `(account_id, message_id)` index; only when none matches, a second pass compares the domain of every
+ * stored spelling case-insensitively (the user's rows whose lowercased id matches, then the exact key).
+ */
+export async function messageByMessageId(db: Database, userId: string, forms: readonly string[]) {
+  const order = sql`ORDER BY (m.folder <> 'INBOX'), m.date DESC NULLS LAST, m.id LIMIT 1`;
+  const exact = await sql<Located>`
+    SELECT m.id, m.account_id AS "accountId", m.folder, m.subject
+    FROM messages m JOIN email_accounts a ON a.id = m.account_id
+    WHERE a.user_id = ${userId} AND m.message_id = ANY(${forms as string[]}::text[])
+      AND coalesce(m.is_deleted, false) = false
+    ${order}`.execute(db);
+  if (exact.rows[0]) return exact.rows[0];
+  const lowered = [...new Set(forms.map((f) => f.toLowerCase()))];
+  const keys = [...new Set(forms.map(messageIdKey))];
+  const folded = await sql<Located>`
+    SELECT m.id, m.account_id AS "accountId", m.folder, m.subject
+    FROM messages m JOIN email_accounts a ON a.id = m.account_id,
+      LATERAL (SELECT regexp_replace(m.message_id, '^<|>$', '', 'g') AS b) s
+    WHERE a.user_id = ${userId} AND lower(m.message_id) = ANY(${lowered}::text[])
+      AND ${STORED_KEY} = ANY(${keys}::text[])
+      AND coalesce(m.is_deleted, false) = false
+    ${order}`.execute(db);
+  return folded.rows[0];
+}
+
 /** Reactions (RFC 9078) to a message in its own account, one per reaction, at most 200. */
 export async function getReactions(db: Database, accountId: string, messageId: string) {
   const { rows } = await sql<Record<string, unknown>>`

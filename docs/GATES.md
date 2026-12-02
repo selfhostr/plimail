@@ -343,8 +343,10 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `-e PLIMAIL_CHECK_CONFIG=1`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every start-up
       check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening the
       database ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems,
-      never the values. `cutover.sh` calls it; it no longer greps the boot log for `database migrations failed`
-      (the base schema check fails first since #165, and that grep missed `HEALTH_TOKEN`).
+      never the values. `cutover.sh` calls it with #146 (open; on `main` it still greps the boot log for
+      `database migrations failed`, which the base schema check of #165 preempts and which misses
+      `HEALTH_TOKEN`). `--check-config` does not require `HEALTH_TOKEN` (it is optional) and does not flag
+      shadow guards left on: check those two by hand. `cutover-check` runs the same preflight.
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
@@ -408,6 +410,11 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
   backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
   are sent by the old one. Users are signed out again.
+- **Sessions after a rollback and a roll-forward.** The old backend keeps its sessions in Redis and never
+  touches `sessions` or `user_session_epochs`: a password changed or reset under the old backend neither
+  deletes the new backend's `sessions` rows nor moves the epoch. Before starting the new backend again,
+  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover). A session row signed in without
+  an epoch counts as epoch 0, so a user whose epoch is above 0 cannot keep such a row anyway.
 - A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
   part of the rollback.
 - **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192 was merged into `noe/security-followups`, not into `main`: `main` does not read it yet), do not roll back in the middle of a rotation.

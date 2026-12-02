@@ -39,6 +39,22 @@ export default defineFixtures({
     { name: 'plain', params: id('plain') },
     { name: 'attachment', params: id('attachment') },
   ],
+  'mail.messageByMessageId': [
+    {
+      name: 'bare, domain upper-cased',
+      query: (ctx) => {
+        const [left, domain] = seedMessageId(ctx.runId, 'plain').slice(1, -1).split('@');
+        return { messageId: `${left}@${domain?.toUpperCase()}` };
+      },
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'unknown',
+      query: { messageId: '<nobody@contract.plimail.test>' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'mail.resolveMessage': [
     { name: 'message-id', query: (ctx) => ({ ref: seedMessageId(ctx.runId, 'plain') }) },
     {
@@ -50,6 +66,15 @@ export default defineFixtures({
     { name: 'plain', params: id('plain') },
     { name: 'html', params: id('html') },
     { name: 'attachment', params: id('attachment') },
+  ],
+  'mail.renderBody': [
+    { name: 'html, dark', params: id('html'), legacySkip: 'new route (FRONTEND-PLAN D3)' },
+    {
+      name: 'plain, light',
+      params: id('plain'),
+      query: { theme: 'light' },
+      legacySkip: 'new route (FRONTEND-PLAN D3)',
+    },
   ],
   'mail.getHeaders': { params: id('reply') },
   'mail.getBcc': { params: id('plain') },

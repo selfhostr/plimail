@@ -295,13 +295,11 @@ describe('ScheduledSender', () => {
     const id = await schedule(uniqueSubject('backoff'));
     const { sender } = harness();
     const { mailpit } = await import('@plimail/lab');
-    await mailpit.chaos(451, 'Recipient');
-    try {
+    await mailpit.exclusive(async () => {
+      await mailpit.chaos(451, 'Recipient');
       await sender.tick();
       await sender.idle();
-    } finally {
-      await mailpit.resetChaos();
-    }
+    });
     const row = await rowOf(id);
     expect(row).toMatchObject({
       status: 'scheduled',

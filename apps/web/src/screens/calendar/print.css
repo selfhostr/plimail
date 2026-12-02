@@ -1,0 +1,38 @@
+/* Printing the week or the month: the page of the agenda alone, on as many sheets as it needs. */
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  body[data-agenda-print],
+  body[data-agenda-print] #root,
+  body[data-agenda-print] #root > div,
+  body[data-agenda-print] #main,
+  body[data-agenda-print] #main > div {
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body[data-agenda-print] aside,
+  body[data-agenda-print] .skip,
+  body[data-agenda-print] [data-noprint],
+  body[data-agenda-print] [role="alert"] {
+    display: none !important;
+  }
+
+  body[data-agenda-print] [aria-label="Semaine"],
+  body[data-agenda-print] [aria-label="Mois"] {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body[data-agenda-print] button {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

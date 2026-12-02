@@ -14,7 +14,9 @@ import { DRAG_THRESHOLD, moveSpan, resizeSpan, snap } from './drag.ts';
 import { EventDetails } from './EventDetails.tsx';
 import s from './EventPopover.module.css';
 import type { Segment } from './layout.ts';
+import { daysOfDrag } from './shift.ts';
 import g from './TimeGrid.module.css';
+import { originText } from './whenText.ts';
 import { addDays, instantAt, sameDay, wall } from './zone.ts';
 
 type Props = {
@@ -26,7 +28,14 @@ type Props = {
   children: ReactNode;
   /** Timed events of the day grid can be moved and resized with the mouse. */
   draggable?: boolean;
+  /**
+   * All-day and several-days events move by whole days (and the last day's chip stretches the end): in the month
+   * the cells are in rows of seven, in the week's all-day strip in one row.
+   */
+  dayDrag?: { weekRows: boolean; isLast: boolean };
 };
+
+type DayDrag = { x: number; y: number; mode: 'move' | 'resize'; w: number; h: number; moved: boolean };
 
 type Drag = {
   x: number;
@@ -39,8 +48,16 @@ type Drag = {
 type Preview = { days: number; start: number; end: number; mode: 'move' | 'resize' };
 
 /** An event of a grid that opens its details in a popover, and (in the day grid) follows the mouse. */
-export function EventPopover({ segment, calendar, style, className, children, draggable = false }: Props) {
-  const { zone, move } = useActions();
+export function EventPopover({
+  segment,
+  calendar,
+  style,
+  className,
+  children,
+  draggable = false,
+  dayDrag,
+}: Props) {
+  const { zone, move, moveDays } = useActions();
   const o = segment.occurrence;
   const title = o.summary || t.agenda.untitled;
   const [open, setOpen] = useState(false);
@@ -48,6 +65,14 @@ export function EventPopover({ segment, calendar, style, className, children, dr
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const dayState = useRef<DayDrag | null>(null);
+  const [dayPreview, setDayPreview] = useState<{
+    days: number;
+    mode: 'move' | 'resize';
+    dx: number;
+    dy: number;
+  } | null>(null);
+  const canDayDrag = !!dayDrag && !o.readOnly;
 
   const startDay = wall(new Date(o.start), zone).day;
   const sameDayEvent = !o.allDay && sameDay(startDay, wall(new Date(o.end), zone).day);
@@ -62,7 +87,23 @@ export function EventPopover({ segment, calendar, style, className, children, dr
     return { days, ...moveSpan(span, snap(dy)), mode: 'move' };
   };
 
+  const dayOf = (d: DayDrag, e: PointerEvent) =>
+    daysOfDrag(e.clientX - d.x, e.clientY - d.y, d.w, d.h, dayDrag?.weekRows ?? false);
+
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (canDayDrag && e.button === 0) {
+      const cell = button.current?.parentElement?.getBoundingClientRect();
+      dayState.current = {
+        x: e.clientX,
+        y: e.clientY,
+        mode: (e.target as HTMLElement).dataset.resize === 'true' ? 'resize' : 'move',
+        w: cell?.width ?? 0,
+        h: cell?.height ?? 0,
+        moved: false,
+      };
+      button.current?.setPointerCapture?.(e.pointerId);
+      return;
+    }
     if (!canDrag || e.button !== 0) return;
     const resize = (e.target as HTMLElement).dataset.resize === 'true';
     drag.current = {
@@ -76,6 +117,13 @@ export function EventPopover({ segment, calendar, style, className, children, dr
   };
 
   const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    const dd = dayState.current;
+    if (dd) {
+      if (!dd.moved && Math.hypot(e.clientX - dd.x, e.clientY - dd.y) < DRAG_THRESHOLD) return;
+      dd.moved = true;
+      setDayPreview({ days: dayOf(dd, e), mode: dd.mode, dx: e.clientX - dd.x, dy: e.clientY - dd.y });
+      return;
+    }
     const d = drag.current;
     if (!d) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
@@ -84,6 +132,22 @@ export function EventPopover({ segment, calendar, style, className, children, dr
   };
 
   const finish = (apply: boolean, e?: PointerEvent<HTMLButtonElement>) => {
+    const dd = dayState.current;
+    if (dd) {
+      dayState.current = null;
+      setDayPreview(null);
+      if (!dd.moved) return;
+      justDragged.current = true;
+      setTimeout(() => {
+        justDragged.current = false;
+      }, 0);
+      if (!apply || !e) return;
+      const days = dayOf(dd, e);
+      if (days === 0) return;
+      if (dd.mode === 'resize') moveDays(o, 0, days);
+      else moveDays(o, days, 0);
+      return;
+    }
     const d = drag.current;
     drag.current = null;
     setPreview(null);
@@ -101,13 +165,20 @@ export function EventPopover({ segment, calendar, style, className, children, dr
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && drag.current) {
+    if (e.key === 'Escape' && (drag.current || dayState.current)) {
       e.stopPropagation();
       finish(false);
     }
   };
 
   const shown: CSSProperties = { ...style };
+  if (dayPreview) {
+    shown.transform =
+      dayPreview.mode === 'move' ? `translate(${dayPreview.dx}px, ${dayPreview.dy}px)` : undefined;
+    if (dayPreview.mode === 'resize') shown.width = `calc(100% + ${dayPreview.dx}px)`;
+    shown.zIndex = 5;
+    shown.opacity = 0.85;
+  }
   if (preview) {
     const left = preview.mode === 'move' ? (drag.current?.column ?? 0) * preview.days : 0;
     shown.top = preview.start + 2;
@@ -122,7 +193,8 @@ export function EventPopover({ segment, calendar, style, className, children, dr
         type="button"
         className={className}
         style={shown}
-        data-dragging={preview ? true : undefined}
+        title={originText(o, zone) ?? undefined}
+        data-dragging={preview || dayPreview ? true : undefined}
         onClick={() => {
           if (!justDragged.current) setOpen(true);
         }}
@@ -134,6 +206,9 @@ export function EventPopover({ segment, calendar, style, className, children, dr
       >
         {children}
         {canDrag && <span aria-hidden="true" data-resize="true" className={g.resize} />}
+        {canDayDrag && dayDrag?.isLast && (
+          <span aria-hidden="true" data-resize="true" className={g.resizeRight} />
+        )}
       </button>
       <Popover
         triggerRef={button}

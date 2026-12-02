@@ -18,7 +18,11 @@ import {
 } from './draft.ts';
 import { EventForm } from './EventForm.tsx';
 import { writeError } from './errors.ts';
-import { Next, Prev, Search } from './icons.tsx';
+import { Next, Prev, Printer, Search } from './icons.tsx';
+import { useAgendaKeys } from './keys.ts';
+import { ListView } from './ListView.tsx';
+import { tc } from './moreStrings.ts';
+import './print.css';
 import { MonthGrid } from './MonthGrid.tsx';
 import { useNow } from './now.ts';
 import {
@@ -31,6 +35,7 @@ import {
 } from './queries.ts';
 import { ScopeDialog } from './ScopeDialog.tsx';
 import { SearchResults } from './SearchPanel.tsx';
+import { shiftBody } from './shift.ts';
 import { TimeGrid } from './TimeGrid.tsx';
 import { anchorOf, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
 import {
@@ -58,11 +63,13 @@ const VIEWS: { view: View; label: string }[] = [
   { view: 'day', label: t.agenda.day },
   { view: 'week', label: t.agenda.week },
   { view: 'month', label: t.agenda.month },
+  { view: 'list', label: tc.list },
 ];
 
 function periodTitle(view: View, anchor: Date, first: Date): string {
   if (view === 'day') return dayLong(anchor);
   if (view === 'month') return monthTitle(anchor);
+  if (view === 'list') return tc.listLabel;
   return weekTitle(first);
 }
 
@@ -70,6 +77,7 @@ const LABELS: Record<View, { previous: string; next: string }> = {
   day: { previous: t.agenda.previousDay, next: t.agenda.nextDay },
   week: { previous: t.agenda.previousWeek, next: t.agenda.nextWeek },
   month: { previous: t.agenda.previousMonth, next: t.agenda.nextMonth },
+  list: { previous: t.agenda.previousDay, next: t.agenda.nextDay },
 };
 
 function targetOf(o: Occurrence): Target {
@@ -213,6 +221,16 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     }
   }
 
+  async function doShift(o: Occurrence, move: number, grow: number) {
+    const body = shiftBody(o, move, grow, zone);
+    if (!body) return;
+    try {
+      finishWrite(await moveEvent.mutateAsync({ eventId: o.eventId, body }));
+    } catch (err) {
+      setNotice(writeError(err));
+    }
+  }
+
   async function doDelete(target: Target, scope: 'this' | 'all', fromForm: boolean) {
     try {
       finishWrite(
@@ -239,6 +257,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       setNotice(null);
       void doMove(o, start, end);
     },
+    moveDays: (o, move, grow) => {
+      setNotice(null);
+      void doShift(o, move, grow);
+    },
     reply: async (o: Occurrence, answer: Answer) => {
       setNotice(null);
       setReplying(o.id);
@@ -251,6 +273,32 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
       }
     },
   };
+
+  useAgendaKeys(
+    {
+      today: () => go(view, null),
+      next: () => step(1),
+      previous: () => step(-1),
+      view: (v) => {
+        setSearching(false);
+        switchTo(v);
+      },
+    },
+    !form && !pending && !searching,
+  );
+
+  // Printing (the button, or the browser's own) shows the agenda alone.
+  useEffect(() => {
+    const on = () => document.body.setAttribute('data-agenda-print', '');
+    const off = () => document.body.removeAttribute('data-agenda-print');
+    window.addEventListener('beforeprint', on);
+    window.addEventListener('afterprint', off);
+    return () => {
+      window.removeEventListener('beforeprint', on);
+      window.removeEventListener('afterprint', off);
+      off();
+    };
+  }, []);
 
   const days = Array.from({ length: count }, (_, i) => addDays(first, i));
   const ghost =
@@ -323,6 +371,9 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
               </AriaButton>
             ))}
           </fieldset>
+          <AriaButton className={s.icon} data-noprint aria-label={tc.print} onPress={() => window.print()}>
+            <Printer />
+          </AriaButton>
           <AriaButton
             className={s.icon}
             aria-label={searching ? t.agenda.searchClose : t.agenda.search}
@@ -356,6 +407,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
               go(view === 'month' ? 'month' : view, day);
             }}
           />
+        ) : view === 'list' ? (
+          <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
         ) : view === 'month' ? (
           <MonthGrid
             days={days}

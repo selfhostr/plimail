@@ -129,3 +129,14 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.headingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: var(--space-5);
+}
+
+.headingRow .heading {
+  margin-right: 0;
+}

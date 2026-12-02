@@ -154,9 +154,9 @@ async function restoreThread(
       : sql`(m.date IS NULL OR abs(extract(epoch FROM m.date - ${date}::timestamptz)) <= 1)`;
   await sql`UPDATE messages m SET thread_id = ${threadId}
     WHERE m.account_id = ${accountId} AND m.folder = ${folder} AND m.message_id = ${messageId}
-      AND coalesce(m.is_deleted, false) = false AND m.thread_id IS DISTINCT FROM ${threadId} AND ${sameDate}
+      AND m.is_deleted = false AND m.thread_id IS DISTINCT FROM ${threadId} AND ${sameDate}
       AND EXISTS (SELECT 1 FROM messages o WHERE o.account_id = ${accountId} AND o.thread_id = ${threadId}
-                  AND o.id <> m.id AND coalesce(o.is_deleted, false) = false)`.execute(db);
+                  AND o.id <> m.id AND o.is_deleted = false)`.execute(db);
 }
 
 const unreadDelta = (row: OwnedMessage) => (row.is_read ? 0 : 1);

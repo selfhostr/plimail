@@ -14,6 +14,8 @@ export type SessionData = {
   username?: string;
   isAdmin?: boolean;
   locked?: boolean;
+  /** Bumped by every unlock (absent = 0). A save made from an older generation never changes `locked`. */
+  lockGen?: number;
   pendingUserId?: string;
   [key: string]: unknown;
 };
@@ -36,7 +38,9 @@ export interface SessionStore {
    * `destroyUser`) stays deleted even when a request that loaded it before saves after. False then.
    * Never lowers `sessionEpoch` either (a request that loaded it before a password change in the same
    * session), and never clears a stored `locked: true` (a request that loaded it before `auth.lock`)
-   * unless `opts.unlock` says this write is the unlock itself.
+   * unless `opts.unlock` says this write is the unlock itself. The unlock bumps `lockGen`; a write whose
+   * `lockGen` is not the stored one (loaded before that unlock) leaves `locked` as stored, so it cannot
+   * re-lock the session either.
    */
   update(id: string, data: SessionData, expiresAt: Date, opts?: UpdateOptions): Promise<boolean>;
   /** Moves the expiry of an unchanged session (rolling cookie). */
@@ -76,8 +80,19 @@ export class MemorySessionStore implements SessionStore {
     const stored = this.sessions.get(id);
     if (!stored) return false;
     const copy = structuredClone(data);
-    // Never unlocks but on purpose, as PgSessionStore.
-    if (stored.data.locked === true && !opts.unlock) copy.locked = true;
+    // Never unlocks but on purpose, and never re-locks after an unlock it did not see, as PgSessionStore.
+    const storedGen = stored.data.lockGen ?? 0;
+    if (opts.unlock) {
+      copy.lockGen = storedGen + 1;
+    } else if ((copy.lockGen ?? 0) !== storedGen) {
+      // Loaded before an unlock (or a newer generation): the stored lock state wins.
+      if (storedGen > 0) copy.lockGen = storedGen;
+      else delete copy.lockGen;
+      if (stored.data.locked === undefined) delete copy.locked;
+      else copy.locked = stored.data.locked;
+    } else if (stored.data.locked === true) {
+      copy.locked = true;
+    }
     // Never lowers `sessionEpoch`, as PgSessionStore.
     const before = stored.data.sessionEpoch;
     if (

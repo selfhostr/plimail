@@ -94,6 +94,13 @@ export default defineFixtures({
       legacySkip: 'new route (#49): the old backend has none',
     },
     {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { paths: ['INBOX'] },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
       name: 'unknown folder',
       params: (ctx) => ({ id: ctx.account.id }),
       body: { paths: ['INBOX', 'No such folder, contract'] },

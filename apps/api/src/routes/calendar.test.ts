@@ -87,6 +87,24 @@ describe('accounts', () => {
     expect(empty.status).toBe(400);
   });
 
+  it('answers one sentence for a refused, reset or silent server, never the socket reason', async () => {
+    kit = await createKit();
+    const body = { serverUrl: 'https://dav.example/', username: 'a', password: 'b' };
+    for (const reason of ['connect ECONNREFUSED 93.184.216.34:22', 'read ECONNRESET']) {
+      kit.deps.calendar.dav.handler = () => {
+        throw new TypeError('fetch failed', { cause: new Error(reason) });
+      };
+      const res = await kit.call('POST', '/api/calendar/accounts', body);
+      expect(res.status).toBe(400);
+      expect(await json(res)).toEqual({ error: 'Could not reach the CalDAV server' });
+    }
+    kit.deps.calendar.dav.handler = () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    };
+    const slow = await kit.call('POST', '/api/calendar/accounts', body);
+    expect(await json(slow)).toEqual({ error: 'Could not reach the CalDAV server' });
+  });
+
   it('patches the name, interval and password; unknown or malformed ids are 404', async () => {
     kit = await createKit();
     const { accountId } = await kit.seedCalendar();

@@ -63,6 +63,40 @@ describe('deleteUnreferencedSignatureImages', () => {
   });
 });
 
+describe('deleteUnreferencedSignatureImages lock retries', () => {
+  // The locks themselves need two sessions, so a real server: test/signature-image-cleanup.pg.test.ts.
+  const busy = Object.assign(new Error('could not obtain lock on relation "signatures"'), { code: '55P03' });
+  const flaky = (failures: number, err: Error = busy) => {
+    let calls = 0;
+    const db = {
+      transaction: () => ({
+        execute: async () => {
+          calls++;
+          if (calls <= failures) throw err;
+          return 3;
+        },
+      }),
+    };
+    return { db: db as never, calls: () => calls };
+  };
+
+  it('tries again while a writer holds a table, then runs', async () => {
+    const f = flaky(2);
+    expect(await deleteUnreferencedSignatureImages(f.db, { retryMs: 1 })).toBe(3);
+    expect(f.calls()).toBe(3);
+  });
+
+  it('gives up after its attempts, and never retries another error', async () => {
+    const f = flaky(10);
+    await expect(deleteUnreferencedSignatureImages(f.db, { attempts: 4, retryMs: 1 })).rejects.toBe(busy);
+    expect(f.calls()).toBe(4);
+    const other = new Error('boom');
+    const g = flaky(10, other);
+    await expect(deleteUnreferencedSignatureImages(g.db, { retryMs: 1 })).rejects.toBe(other);
+    expect(g.calls()).toBe(1);
+  });
+});
+
 describe('startSignatureImageCleanup', () => {
   it('runs at once and again on its interval until stopped', async () => {
     await image(7, U2, '30 days');

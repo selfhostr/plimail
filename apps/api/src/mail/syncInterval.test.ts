@@ -1,8 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeMailEngine } from '../fakeEngine.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
-import { effectiveSyncSeconds, retimeUserAccounts, syncIntervalChanged } from './syncInterval.ts';
+import {
+  AccountRetimer,
+  effectiveSyncSeconds,
+  RETIME_MIN_GAP_MS,
+  retimeUserAccounts,
+  syncIntervalChanged,
+} from './syncInterval.ts';
 
 const USER = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
@@ -74,5 +80,63 @@ describe('PATCH /api/auth/preferences syncInterval', () => {
     expect(await patch({ syncInterval: 30 })).toEqual([]);
     expect(await patch({ fontSize: 14 })).toEqual([]);
     expect(await patch({ syncInterval: 45 })).toEqual(['stop', 'start']);
+  });
+});
+
+describe('AccountRetimer', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function setup() {
+    vi.useFakeTimers();
+    const runs: string[] = [];
+    const held: (() => void)[] = [];
+    let hold = false;
+    const retimer = new AccountRetimer(async (userId) => {
+      runs.push(userId);
+      if (hold) await new Promise<void>((r) => held.push(r));
+    });
+    return {
+      runs,
+      retimer,
+      hold: (on: boolean) => (hold = on),
+      release: () => {
+        for (const r of held.splice(0)) r();
+      },
+    };
+  }
+
+  it('retimes at once, then collapses a burst into one trailing retime after the gap', async () => {
+    const { runs, retimer } = setup();
+    retimer.request('u1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs).toEqual(['u1']);
+    for (let i = 0; i < 50; i++) retimer.request('u1');
+    await vi.advanceTimersByTimeAsync(RETIME_MIN_GAP_MS - 1);
+    expect(runs).toEqual(['u1']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runs).toEqual(['u1', 'u1']);
+    await vi.advanceTimersByTimeAsync(10 * RETIME_MIN_GAP_MS);
+    expect(runs).toEqual(['u1', 'u1']);
+    retimer.stop();
+  });
+
+  it('never runs two retimes of one user at once, and keeps users apart', async () => {
+    const { runs, retimer, hold, release } = setup();
+    hold(true);
+    retimer.request('u1');
+    await vi.advanceTimersByTimeAsync(0);
+    retimer.request('u1');
+    retimer.request('u2');
+    await vi.advanceTimersByTimeAsync(5 * RETIME_MIN_GAP_MS);
+    expect(runs).toEqual(['u1', 'u2']); // u1's second waits for the first to end
+    hold(false);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs).toEqual(['u1', 'u2']); // then the gap
+    await vi.advanceTimersByTimeAsync(RETIME_MIN_GAP_MS);
+    expect(runs).toEqual(['u1', 'u2', 'u1']);
+    retimer.stop();
   });
 });

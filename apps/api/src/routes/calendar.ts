@@ -50,6 +50,7 @@ import {
 } from '../calendar/validation.ts';
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
 import type { AppEnv } from '../env.ts';
+import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
 import { calendarWritesOff, sendingOff } from './helpers.ts';
 
@@ -205,7 +206,10 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       try {
         await rt.client.discoverCalendars({ serverUrl, username, password, allowPrivate });
       } catch (err) {
-        return bad(c, (err as Error).message);
+        const unreachable = unreachableAnswer((err as Error).message);
+        if (!unreachable) return bad(c, (err as Error).message);
+        deps.log.warn({ err }, 'calendar: account check could not reach the server');
+        return bad(c, unreachable);
       }
       const label = name?.trim().slice(0, FALLBACK_NAME_MAX) || new URL(serverUrl).hostname;
       return c.json(

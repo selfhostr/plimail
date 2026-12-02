@@ -618,4 +618,8 @@ front does not depend on any of them.
   throws). The control-character check of `folder` runs after the `sort` and `dir` checks.
 - **Dark-scheme CSS** is split from the HTML before remote images are blocked or proxied; store-time
   sanitizing already empties `url()` in it.
+- **Rendering (found by the render differential, G2).** An encoded-word whose base64 is invalid
+  (`=?UTF-8?B?not base64!?=`) stays as written in the subject, where the old route showed the decoded
+  noise. In a `multipart/mixed` message the inline parts are concatenated in order (RFC 2046) into
+  `html.text`, `text` and the snippet, where the old route took the HTML alone and the last text part.
 - **Raw source.** A zero-byte source is 404 `Could not fetch message source` (old: an empty file).

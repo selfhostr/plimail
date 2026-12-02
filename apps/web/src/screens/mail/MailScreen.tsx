@@ -3,12 +3,12 @@
 import { IconSearch } from '@plimail/ui';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAccounts, useFolders } from '../../app/api.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { ConfirmDelete } from './ConfirmDelete.tsx';
-import type { Row } from './cache.ts';
+import type { Row, ThreadResult } from './cache.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import s from './MailScreen.module.css';
@@ -16,6 +16,8 @@ import { MessageList } from './MessageList.tsx';
 import { Notices, useNotices } from './Notices.tsx';
 import {
   foldersQuery,
+  PREFETCH_DELAY_MS,
+  prefetchMessage,
   type Scope,
   threadQuery,
   useMailActions,
@@ -56,24 +58,22 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
     : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const list = useMessageList(scope);
-  const rows: Row[] = list.data?.pages.flatMap((p): Row[] => p.messages) ?? [];
+  const rows = useMemo(() => list.data?.pages.flatMap((p): Row[] => p.messages) ?? [], [list.data]);
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const expandedIds = [...expanded];
-  const threadResults = useQueries({ queries: expandedIds.map((id) => threadQuery(id, unified)) });
-  const threads = new Map<string, ThreadState>();
-  expandedIds.forEach((id, i) => {
-    const r = threadResults[i];
-    threads.set(
-      id,
-      r?.data
-        ? { status: 'success', messages: r.data.messages }
-        : { status: r?.isError ? 'error' : 'pending' },
-    );
+  const expandedIds = useMemo(() => [...expanded], [expanded]);
+  const threadStates = useQueries({
+    queries: expandedIds.map((id) => threadQuery(id, unified)),
+    combine: threadStatesOf,
   });
-
-  const items = buildItems(rows, { now, expanded, threads, unified });
-  const order = entries(items);
+  const items = useMemo(() => {
+    const threads = new Map<string, ThreadState>();
+    expandedIds.forEach((id, i) => {
+      threads.set(id, threadStates[i] ?? { status: 'pending' });
+    });
+    return buildItems(rows, { now, expanded, threads, unified });
+  }, [rows, now, expanded, threadStates, unified, expandedIds]);
+  const order = useMemo(() => entries(items), [items]);
 
   const [cursorId, setCursorId] = useState<string | undefined>(openId);
   const [focusRequest, setFocusRequest] = useState(0);
@@ -81,6 +81,16 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
 
   const open = useMessage(openId);
   const openEntry = open.data && open.data.id === openId ? entryOfDetail(open.data) : undefined;
+
+  // Once a message is open, the one after it in the list is fetched: it is the likeliest to be opened next.
+  const openIndex = openId ? order.findIndex((e) => e.id === openId) : -1;
+  const nextId = openIndex < 0 ? undefined : order[openIndex + 1]?.id;
+  const openLoaded = openEntry !== undefined;
+  useEffect(() => {
+    if (!openLoaded || !nextId) return;
+    const timer = setTimeout(() => prefetchMessage(qc, nextId), PREFETCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [qc, openLoaded, nextId]);
   const byId = (id: string | undefined) => (id ? order.find((e) => e.id === id) : undefined);
 
   const hrefFor = (id: string) => `${pathname}?m=${encodeURIComponent(id)}`;
@@ -219,6 +229,13 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
         }}
       />
     </div>
+  );
+}
+
+/** A module-level `combine` keeps the same states while no thread query changes, and so the same items. */
+function threadStatesOf(results: { data?: ThreadResult; isError: boolean }[]): ThreadState[] {
+  return results.map((r) =>
+    r.data ? { status: 'success', messages: r.data.messages } : { status: r.isError ? 'error' : 'pending' },
   );
 }
 

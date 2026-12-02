@@ -4,6 +4,7 @@ import {
   emptyRemoteCssUrls,
   mapStyleBlocks,
   neutralizeScriptCss,
+  REMOTE_URL,
   rewriteCssUrls,
   upgradeCssHttp,
 } from './css.ts';
@@ -251,11 +252,15 @@ function emailOptions(draft: boolean): sanitizeHtml.IOptions {
 const EMAIL_OPTIONS = emailOptions(false);
 
 // <style> text at store time: http(s) url()s emptied and remote @imports dropped, so a stylesheet
-// loads nothing from the sender wherever the body is shown, CSP or not.
+// loads nothing from the sender wherever the body is shown, CSP or not. A remote URL written as
+// is and protocol-relative stays for serve time, as before; one that is remote only once escapes
+// are decoded or the URL is parsed (`\68ttps://`, `https:\\host`) is emptied too.
 const storedCss = (css: string): string =>
   neutralizeScriptCss(
     upgradeCssHttp(
-      rewriteCssUrls(emptyRemoteCssUrls(css), (kind, _url, token) => (kind === 'import' ? '' : token.text)),
+      rewriteCssUrls(emptyRemoteCssUrls(css), (kind, _url, token) =>
+        kind === 'import' ? '' : REMOTE_URL.test(token.value) ? token.text : token.before + token.after,
+      ),
     ),
   );
 const DRAFT_OPTIONS = emailOptions(true);

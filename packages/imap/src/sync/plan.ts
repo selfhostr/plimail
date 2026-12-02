@@ -151,7 +151,10 @@ export function planSyncQueries(
   let flagScan: string | null = null;
   if (known > 0 && !usableModseq) {
     const uids = [...cache.messages.keys()].sort((a, b) => b - a);
-    const all = searchAll && known <= options.fullFlagScanMax;
+    // A resumed first fill on a CONDSTORE server records the server's modseq as the CHANGEDSINCE baseline,
+    // so every row an earlier run wrote must have its flags read now: a change made to one since that run
+    // would otherwise be older than the baseline and never be read again (the scale soak lost a \Flagged).
+    const all = (searchAll && known <= options.fullFlagScanMax) || (condstore && !complete);
     flagScan = formatUidSet(all ? uids : uids.slice(0, options.flagWindow));
   }
 

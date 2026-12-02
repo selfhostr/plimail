@@ -178,16 +178,7 @@ const settingsSection = createRoute({
 });
 
 export const routeTree = top.addChildren([
-  root.addChildren([
-    index,
-    mail,
-    mailFolder,
-    calendar,
-    contacts,
-    tasks,
-    settings,
-    settingsSection,
-  ]),
+  root.addChildren([index, mail, mailFolder, calendar, contacts, tasks, settings, settingsSection]),
   login,
   register,
   forgot,

@@ -72,7 +72,8 @@ const carriedList = sql.join(CARRIED.map((c) => sql.ref(c)));
  * Puts a moved row at its destination. Known UID: with `keepId` the row is repointed (a row a sync
  * already put at that UID goes); without, it is re-inserted under a new id, so a replayed delete of the
  * old id cannot reach the copy in Trash (INV-03), and a synced row at that UID wins, keeping what only
- * Plimail knew. Unknown UID: the row goes and the destination is synced.
+ * Plimail knew, and the thread the user saw. Unknown UID: the row goes, the destination is synced, and the
+ * copy that sync files gets the dropped row's thread back (restoreThread).
  */
 export async function relocate(
   ctx: MailContext,
@@ -83,8 +84,15 @@ export async function relocate(
 ): Promise<string | null> {
   const db = ctx.db;
   if (newUid === null) {
-    await db.deleteFrom('messages').where('id', '=', row.id).execute();
-    ctx.runtime.background(ctx.log, 'destination sync', () => ctx.ops.syncFolder(row.account_id, dest));
+    const dropped = await db
+      .deleteFrom('messages')
+      .where('id', '=', row.id)
+      .returning(['message_id', 'thread_id', 'date'])
+      .executeTakeFirst();
+    ctx.runtime.background(ctx.log, 'destination sync', async () => {
+      await ctx.ops.syncFolder(row.account_id, dest);
+      if (dropped) await restoreThread(db, row.account_id, dest, dropped);
+    });
     return null;
   }
   return db.transaction().execute(async (trx) => {
@@ -109,7 +117,8 @@ export async function relocate(
       // The synced row stays, and takes what only Plimail knew from the moved row when it had it.
       await sql`UPDATE messages t SET category = coalesce(s.category, t.category),
           unsubscribed_at = coalesce(s.unsubscribed_at, t.unsubscribed_at),
-          bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses)
+          bcc_addresses = coalesce(s.bcc_addresses, t.bcc_addresses),
+          thread_id = coalesce(s.thread_id, t.thread_id)
         FROM messages s WHERE t.id = ${there.id} AND s.id = ${row.id}`.execute(trx);
       await trx.deleteFrom('messages').where('id', '=', row.id).execute();
       return there.id;
@@ -121,6 +130,33 @@ export async function relocate(
     await trx.deleteFrom('messages').where('id', '=', row.id).execute();
     return rows[0]?.id ?? null;
   });
+}
+
+/**
+ * Gives a message re-filed by the destination sync after a move without a new UID the thread its dropped
+ * row had. The sync threads it again from its headers, which loses a thread formed on the subject alone
+ * once the mail is older than the subject window (90 days) or a merge the headers do not show. Only a copy
+ * with the same Message-ID and Date (one second of slack) takes it, and only while another live row of
+ * the account is still in that thread: a thread merged away since, or one the message was alone in, is
+ * left to the sync.
+ */
+async function restoreThread(
+  db: Database,
+  accountId: string,
+  folder: string,
+  dropped: { message_id: string | null; thread_id: string | null; date: Date | null },
+): Promise<void> {
+  const { message_id: messageId, thread_id: threadId, date } = dropped;
+  if (!messageId || !threadId) return;
+  const sameDate =
+    date === null
+      ? sql`true`
+      : sql`(m.date IS NULL OR abs(extract(epoch FROM m.date - ${date}::timestamptz)) <= 1)`;
+  await sql`UPDATE messages m SET thread_id = ${threadId}
+    WHERE m.account_id = ${accountId} AND m.folder = ${folder} AND m.message_id = ${messageId}
+      AND coalesce(m.is_deleted, false) = false AND m.thread_id IS DISTINCT FROM ${threadId} AND ${sameDate}
+      AND EXISTS (SELECT 1 FROM messages o WHERE o.account_id = ${accountId} AND o.thread_id = ${threadId}
+                  AND o.id <> m.id AND coalesce(o.is_deleted, false) = false)`.execute(db);
 }
 
 const unreadDelta = (row: OwnedMessage) => (row.is_read ? 0 : 1);

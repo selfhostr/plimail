@@ -1,17 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { calendarHandlers, calendarMock, resetCalendarMocks } from '../../mocks/settings/calendar.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { resetCalendarPrefs } from './calendarPrefs.ts';
 
 // This section's mock server answers before the app-wide one (which other screens share).
 beforeEach(() => server.use(...calendarHandlers));
 
 beforeEach(() => {
   resetCalendarMocks();
-  resetCalendarPrefs();
+  resetPreferences();
 });
 
 describe('settings calendar', () => {
@@ -59,16 +59,15 @@ describe('settings calendar', () => {
     expect(screen.queryByRole('switch', { name: 'Afficher Perso' })).toBeNull();
   });
 
-  it('keeps the time zone and the first day of the week in this browser', async () => {
+  it('writes the time zone and the first day of the week to the preferences', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
     const tz = await screen.findByRole('combobox', { name: 'Fuseau horaire' });
     await user.selectOptions(tz, 'Europe/Zurich');
     await user.click(screen.getByRole('radio', { name: 'Dimanche' }));
-    expect(JSON.parse(localStorage.getItem('plimail.settings.calendar') ?? '{}')).toEqual({
-      timezone: 'Europe/Zurich',
-      weekStart: 'sunday',
-    });
+    await waitFor(() =>
+      expect(preferencePatches).toEqual([{ calendarTimezone: 'Europe/Zurich' }, { weekStart: 'sunday' }]),
+    );
   });
 
   it('shows the agenda in the chosen time zone, from the chosen first day of the week', async () => {

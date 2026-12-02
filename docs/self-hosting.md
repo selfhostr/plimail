@@ -1,4 +1,4 @@
-# Self-hosting Plimail
+# Self-hosting plimail
 
 One container image, one PostgreSQL database. No Redis, no built-in HTTPS: put a reverse proxy in front.
 This page covers the common case; every variable is documented in full in [`CONFIG.md`](CONFIG.md).
@@ -53,7 +53,9 @@ docker compose -f docker-compose.example.yml up -d
 
 It prints `config ok`, or lists each problem by variable name (never by value) and exits 1; see
 [`CONFIG.md`](CONFIG.md#checking-a-configuration-without-starting). A test keeps `.env.example` in step with
-the variables the code reads. The compose snippet below is the same thing written out.
+the variables the code reads. The compose snippet below is the same thing written out. Two values of `.env`
+are also read by Compose itself in `docker-compose.example.yml`: `PLIMAIL_TAG` (image tag, default `latest`)
+and `PORT` (published on `127.0.0.1`, default `3000`).
 
 ## Minimal compose
 
@@ -81,6 +83,7 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    shm_size: 256mb
     environment:
       POSTGRES_USER: mailflow
       POSTGRES_PASSWORD: ${DB_PASSWORD:?}
@@ -108,6 +111,13 @@ Check the values first with `docker compose run --rm --no-deps -T plimail node d
 (prints `config ok`, needs no database). Then run `docker compose up -d`. Migrations are applied at every start; an empty database gets the base schema.
 The image's health check is `GET /api/health` on port 3000.
 
+`shm_size: 256mb` raises the container's `/dev/shm` from Docker's 64 MB. PostgreSQL puts the shared memory of
+parallel queries and parallel `VACUUM` there; with 64 MB a parallel hash join or the vacuum of a big `messages`
+table fails with `could not resize shared memory segment ... No space left on device` (seen on the lab with
+250 000 messages). Keep it at least 256 MB; with a raised `work_mem` or `max_parallel_workers_per_gather`, give
+it more. An existing deployment only needs the line added and the `postgres` service recreated
+(`docker compose up -d postgres`).
+
 Keep `ENCRYPTION_KEY` safe: it encrypts the stored mail passwords and tokens. Lose it and every account has
 to be signed in again (see [`security.md`](security.md)). To change it, do not just replace it: follow the
 rotation of [`CONFIG.md`](CONFIG.md#rotating-encryption_key) (`ENCRYPTION_KEY_PREVIOUS`, then
@@ -119,38 +129,45 @@ Required: `SESSION_SECRET`, `ENCRYPTION_KEY`, a database (`DATABASE_URL`, or `DB
 variables), and `APP_URL` (when `NODE_ENV=production`, which the image sets). An invalid value stops the
 process at start with a message on stderr; values are never printed.
 
-| Variable                                           | Effect                                                                                                    | Default                                                             |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `SESSION_SECRET`                                   | Signs session cookies. At least 32 characters.                                                            | required                                                            |
-| `ENCRYPTION_KEY`                                   | AES-256-GCM key for stored passwords, tokens and SMTP settings. Exactly 64 hex characters.                | required                                                            |
-| `ENCRYPTION_KEY_PREVIOUS`                          | During a key rotation only: the key being replaced, still used to read (see `CONFIG.md`).                 | none                                                                |
-| `DATABASE_URL`                                     | Full PostgreSQL URL. Wins over the `DB_*` variables.                                                      | none                                                                |
-| `DB_HOST`, `DB_PORT`                               | PostgreSQL address.                                                                                       | `postgres`, `5432`                                                  |
-| `DB_USER`, `DB_NAME`                               | PostgreSQL user and database.                                                                             | `mailflow`, `mailflow`                                              |
-| `DB_PASSWORD`                                      | PostgreSQL password; required without `DATABASE_URL`.                                                     | required                                                            |
-| `APP_URL`                                          | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                      | required in production                                              |
-| `PORT`                                             | HTTP listen port.                                                                                         | `3000`                                                              |
-| `TRUST_PROXY_HOPS`                                 | Number of reverse proxies in front of the API. See below.                                                 | `1`                                                                 |
-| `FRONTEND_URL`                                     | CORS origin when the frontend is served elsewhere (development).                                          | `APP_URL`, else `http://localhost:5173`                             |
-| `PLIMAIL_STATIC_DIR`                               | Directory with the built frontend.                                                                        | `public`                                                            |
-| `LOG_LEVEL`                                        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start. | `info`                                                              |
-| `ALLOW_PRIVATE_IMAP_HOSTS`                         | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                 | off                                                                 |
-| `IMAP_MAX_PERSISTENT_PER_HOST`                     | Accounts per server that keep a permanent (IDLE) connection; the others poll.                             | unlimited                                                           |
-| `SMTP_EHLO_NAME`                                   | Name announced in the SMTP `EHLO`.                                                                        | host of `APP_URL` if it is a dotted name, else the mailer's default |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`            | Web Push key pair; push is off unless both are set.                                                       | none                                                                |
-| `VAPID_SUBJECT`                                    | Contact claim in the push token.                                                                          | `APP_URL`, else `mailto:admin@mailflow.local`                       |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`         | OAuth client used to refresh tokens of linked Gmail accounts.                                             | none                                                                |
-| `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID` | Same for Microsoft accounts.                                                                              | none, none, `common`                                                |
-| `INVITE_CATCHUP`                                   | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.        | on                                                                  |
-| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`               | Push relay of the native apps (both or neither; not wired on `main` yet).                                 | none                                                                |
-| `HEALTH_TOKEN`                                     | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                    | off                                                                 |
-| `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                             | off                                                                 |
-| `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                              | the project's repository                                            |
-| `APP_VERSION`, `BUILD_SHA`                         | Shown in the admin "about" data.                                                                          | `0.1.0`, none                                                       |
+| Variable                                           | Effect                                                                                                                            | Default                                                             |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `SESSION_SECRET`                                   | Signs session cookies. At least 32 characters.                                                                                    | required                                                            |
+| `ENCRYPTION_KEY`                                   | AES-256-GCM key for stored passwords, tokens and SMTP settings. Exactly 64 hex characters.                                        | required                                                            |
+| `ENCRYPTION_KEY_PREVIOUS`                          | During a key rotation only: the key being replaced, still used to read (see `CONFIG.md`).                                         | none                                                                |
+| `DATABASE_URL`                                     | Full PostgreSQL URL. Wins over the `DB_*` variables.                                                                              | none                                                                |
+| `DB_HOST`, `DB_PORT`                               | PostgreSQL address.                                                                                                               | `postgres`, `5432`                                                  |
+| `DB_USER`, `DB_NAME`                               | PostgreSQL user and database.                                                                                                     | `mailflow`, `mailflow`                                              |
+| `DB_PASSWORD`                                      | PostgreSQL password; required without `DATABASE_URL`.                                                                             | required                                                            |
+| `APP_URL`                                          | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                              | required in production                                              |
+| `PORT`                                             | HTTP listen port.                                                                                                                 | `3000`                                                              |
+| `TRUST_PROXY_HOPS`                                 | Number of reverse proxies in front of the API. See below.                                                                         | `1`                                                                 |
+| `FRONTEND_URL`                                     | CORS origin when the frontend is served elsewhere (development).                                                                  | `APP_URL`, else `http://localhost:5173`                             |
+| `NODE_ENV`                                         | Only `production` matters: it makes `APP_URL` mandatory. The image sets it.                                                       | `production` in the image                                           |
+| `PLIMAIL_STATIC_DIR`                               | Directory with the built frontend; empty means the default.                                                                       | `public`                                                            |
+| `LOG_LEVEL`                                        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start.                         | `info`                                                              |
+| `ALLOW_PRIVATE_IMAP_HOSTS`                         | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                                         | off                                                                 |
+| `IMAP_MAX_PERSISTENT_PER_HOST`                     | Accounts per server that keep a permanent (IDLE) connection; the others poll.                                                     | unlimited                                                           |
+| `SMTP_EHLO_NAME`                                   | Name announced in the SMTP `EHLO`.                                                                                                | host of `APP_URL` if it is a dotted name, else the mailer's default |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`            | Web Push key pair; push is off unless both are set.                                                                               | none                                                                |
+| `VAPID_SUBJECT`                                    | Contact claim in the push token.                                                                                                  | `APP_URL`, else `mailto:admin@mailflow.local`                       |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`         | OAuth client used to refresh tokens of linked Gmail accounts.                                                                     | none                                                                |
+| `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID` | Same for Microsoft accounts.                                                                                                      | none, none, `common`                                                |
+| `INVITE_CATCHUP`                                   | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.                                | on                                                                  |
+| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`               | Push relay of the native apps (both or neither; https URL, token of 32 characters or more; read only when the VAPID pair is set). | none                                                                |
+| `HEALTH_TOKEN`                                     | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                                            | off                                                                 |
+| `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                                                     | off                                                                 |
+| `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                                                      | the project's repository                                            |
+| `APP_VERSION`, `BUILD_SHA`                         | Shown in the admin "about" data.                                                                                                  | `0.1.0`, none                                                       |
 
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
-`CALDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not needed in normal use. Their parsing
-differs from one to the next; write `1`. See [`CONFIG.md`](CONFIG.md#boolean-switches).
+`CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not
+needed in normal use. They all fail closed (any value but empty, `0` or `false` turns them on; `IMAP_READ_ONLY`
+also turns Web Push and Sieve writes off). Write `1`. See [`CONFIG.md`](CONFIG.md#boolean-switches).
+
+`PLIMAIL_CHECK_CONFIG` (`1` or `true`) is the same as `--check-config`; `cutover` and `shadow` select
+`--check-config=cutover` and `--check-config=shadow`. The check prints a `warning:` line on
+stderr for a variable that looks like a typo of a known one (`SMTP_DISABELD`) or an unknown `PLIMAIL_*` name; it
+never changes the exit code.
 
 ## Reverse proxy and `TRUST_PROXY_HOPS`
 
@@ -206,7 +223,10 @@ Take a dump first (migrations run at start and are not reversible in practice). 
 `curl -fsS http://127.0.0.1:3000/api/health` afterwards. Going back means pinning the previous image tag
 again; do not `pg_restore` over data newer than the dump.
 
-Coming from the old Plimail/MailFlow backend: see [`migrating.md`](migrating.md).
+Coming from the old plimail/MailFlow backend: see [`migrating.md`](migrating.md).
+On such a database the start checks the old backend's `schema_migrations` first and refuses a database older than
+the one it was built against, naming the missing migrations: upgrade the old backend and start it once, then
+switch. `--check-config=schema` runs that check alone (read only).
 
 ## `stop_grace_period`
 
@@ -214,3 +234,6 @@ Set `stop_grace_period: 30s` on `plimail`. On SIGTERM the backend delivers held 
 once, lets scheduled sends finish, closes the HTTP server and the database pool, and exits after 28 seconds
 at the latest. Docker's default of 10 seconds would kill the process in the middle of that and could lose a
 send that was still being held.
+
+A crash (an uncaught exception or an unhandled promise rejection) is logged at `fatal` and runs the same
+stop, then the process exits with code 1, so the restart policy brings it back.

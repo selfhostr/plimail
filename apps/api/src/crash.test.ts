@@ -1,0 +1,75 @@
+import { EventEmitter } from 'node:events';
+import { describe, expect, it, vi } from 'vitest';
+import { installCrashHandlers } from './crash.ts';
+import { createShutdown } from './shutdown.ts';
+
+function setup() {
+  const proc = new EventEmitter();
+  const fatal = vi.fn();
+  const stop = vi.fn();
+  installCrashHandlers(proc, { fatal }, stop);
+  return { proc, fatal, stop };
+}
+
+describe('installCrashHandlers', () => {
+  it('logs an unhandled rejection with its kind, then stops with code 1', () => {
+    const { proc, fatal, stop } = setup();
+    const reason = new Error('boom');
+    proc.emit('unhandledRejection', reason, Promise.resolve());
+    expect(fatal).toHaveBeenCalledWith(
+      expect.objectContaining({ err: reason, kind: 'unhandledRejection' }),
+      'unhandledRejection: stopping the process',
+    );
+    expect(stop).toHaveBeenCalledWith(1);
+  });
+
+  it('logs an uncaught exception with its origin, then stops with code 1', () => {
+    const { proc, fatal, stop } = setup();
+    const err = new TypeError('bad');
+    proc.emit('uncaughtException', err, 'uncaughtException');
+    expect(fatal).toHaveBeenCalledWith(
+      expect.objectContaining({ err, kind: 'uncaughtException', origin: 'uncaughtException' }),
+      'uncaughtException: stopping the process',
+    );
+    expect(stop).toHaveBeenCalledWith(1);
+  });
+
+  it('still stops when the logger throws', () => {
+    const proc = new EventEmitter();
+    const stop = vi.fn();
+    installCrashHandlers(
+      proc,
+      {
+        fatal: () => {
+          throw new Error('logger down');
+        },
+      },
+      stop,
+    );
+    proc.emit('uncaughtException', new Error('x'), 'uncaughtException');
+    expect(stop).toHaveBeenCalledWith(1);
+  });
+
+  it('runs the graceful stop once, flushing held sends, and exits 1', async () => {
+    const proc = new EventEmitter();
+    const calls: string[] = [];
+    const shutdown = createShutdown({
+      forceExitMs: 28_000,
+      stopTimers: () => {},
+      cancelBoot: () => {},
+      closeSockets: () => {},
+      flushSends: async () => void calls.push('flushSends'),
+      closeServer: async () => {},
+      flushHeld: async () => void calls.push('flushHeld'),
+      closeEngine: async () => {},
+      closePool: async () => {},
+      exit: (code) => void calls.push(`exit:${code}`),
+      now: () => 0,
+    });
+    installCrashHandlers(proc, { fatal: () => {} }, shutdown);
+    proc.emit('unhandledRejection', new Error('a'), Promise.resolve());
+    proc.emit('uncaughtException', new Error('b'), 'uncaughtException');
+    await vi.waitFor(() => expect(calls.at(-1)).toBe('exit:1'));
+    expect(calls).toEqual(['flushSends', 'flushHeld', 'exit:1']);
+  });
+});

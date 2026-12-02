@@ -3,11 +3,11 @@ import { stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 // CardDAV under /carddav: Basic auth with the admin's username and password (the harness adds it).
-const PROPFIND = `<?xml version="1.0" encoding="utf-8"?>
+export const PROPFIND = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
   <d:prop><d:current-user-principal/><card:addressbook-home-set/><d:displayname/><d:getetag/></d:prop>
 </d:propfind>`;
-const SYNC = `<?xml version="1.0" encoding="utf-8"?>
+export const SYNC = `<?xml version="1.0" encoding="utf-8"?>
 <d:sync-collection xmlns:d="DAV:"><d:sync-token/><d:sync-level>1</d:sync-level>
   <d:prop><d:getetag/></d:prop></d:sync-collection>`;
 const QUERY = `<?xml version="1.0" encoding="utf-8"?>
@@ -15,7 +15,7 @@ const QUERY = `<?xml version="1.0" encoding="utf-8"?>
   <d:prop><d:getetag/><card:address-data/></d:prop></card:addressbook-query>`;
 
 const uid = (ctx: Ctx) => `dav-${ctx.runId}`;
-const vcard = (ctx: Ctx, note: string) =>
+export const vcard = (ctx: Ctx, note: string) =>
   [
     'BEGIN:VCARD',
     'VERSION:3.0',
@@ -46,7 +46,7 @@ async function book(ctx: Ctx): Promise<{ userId: string; bookId: string }> {
   return found;
 }
 
-const card = async (ctx: Ctx) => ({ ...(await book(ctx)), uid: uid(ctx) });
+export const card = async (ctx: Ctx) => ({ ...(await book(ctx)), uid: uid(ctx) });
 
 /**
  * Fixtures of the CardDAV routes, by route id. See e2e/README.md. The address book exists once

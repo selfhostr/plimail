@@ -81,6 +81,9 @@ waits for health. `--dry-run` prints the commands.
 
 - The data is not restored: the old backend reads what the new one wrote, and the rehearsal checked both
   directions. Users sign in again (USAGE.txt: "sign in again").
+- Before starting the new backend again after a rollback, run `TRUNCATE sessions;` in its database: the old
+  backend keeps sessions in Redis and never touches the `sessions` table, so a password changed or reset
+  meanwhile would not have ended the new backend's old sessions (see `docs/GATES.md`, rollback notes).
 - The dump is for a manual `pg_restore` in a real disaster. Never restore it over newer data.
 - Keep `backups/` for at least a week after the switch.
 - The old backend ignores the search functions and the two search indexes the new one adds; they only

@@ -73,8 +73,8 @@ What a run does:
 1. **Bootstrap.** Signs in as `contract-admin`, or registers it on a fresh backend. Allows the lab in
    the admin settings and widens the sign-in rate limit (100 attempts a minute: the run makes a few
    wrong attempts on purpose). Adds the lab mailbox **u5** as a mail account (once; later runs reuse
-   it), appends this run's messages to its INBOX (`src/seed.ts`, through `@plimail/lab`) and waits
-   until the API lists them. Opens the WebSocket `/ws` with the session cookie.
+   it), delivers this run's messages to its INBOX over LMTP (`src/seed.ts`, through `@plimail/lab`: Dovecot runs
+   Sieve and stamps the delivery time) and waits until the API lists them. Opens the WebSocket `/ws` with the session cookie.
 2. **Without a session.** Every `auth: 'session'` route must answer 401 with `{ error }`, every
    CardDAV (`auth: 'basic'`) route 401 with its `WWW-Authenticate` challenge.
 3. **Routes.** Every route of every `*Routes` export of `@plimail/contract`, in this order: all reads,
@@ -98,7 +98,8 @@ domain is printed at the end, and written with every result to `CONTRACT_REPORT`
 | `CONTRACT_MAIL_USER` / `CONTRACT_MAIL_PASSWORD`   | `u5` / `test`                                | lab mailbox; u1 to u4 belong to `lab:seed` and the lab's tests        |
 | `CONTRACT_MAIL_HOST`                              | `host.docker.internal`                       | the lab as the backend reaches it                                     |
 | `CONTRACT_IMAP_PORT` / `CONTRACT_SMTP_PORT`       | `1143` / `1025`                              | idem                                                                  |
-| `CONTRACT_SEED`                                   | `1`                                          | `0`: append nothing (cases that need the seeded messages fail)        |
+| `CONTRACT_SEED`                                   | `1`                                          | `0`: deliver nothing (cases that need the seeded messages fail)       |
+| `CONTRACT_SEED_VIA` / `CONTRACT_LMTP_PORT`        | `lmtp` / `2424`                              | `append`: IMAP APPEND with fixed dates instead; the lab's LMTP port   |
 | `CONTRACT_CALDAV_URL`                             | `http://radicale:5232/`                      | the CalDAV server as the backend reaches it (login: the mail address) |
 | `CONTRACT_CALDAV_HOST_URL`                        | `http://localhost:15232/`                    | the same server as the tests reach it, to plant the run's calendar    |
 | `CONTRACT_AUTH_PROBE`                             | `1`                                          | `0`: skip the "without a session" calls                               |
@@ -161,7 +162,10 @@ one to the routes of `ID_ERRORS`, and the 403 of a non-admin session to every `a
 
 WebSocket: every event of `WsServerEvent` that V1 sends (all but `WsEventsNotSentInV1`) must be seen at least once
 during the run. The check needs the real engine (the fake one pushes only `connected`), so it is off unless
-`CONTRACT_WS_COVERAGE=1`; `wsExemptions` in the allowlist holds the events the lab cannot provoke.
+`CONTRACT_WS_COVERAGE=1`; `wsExemptions` in the allowlist holds the events the lab cannot provoke (`exists_hint`, which
+`apps/api` drops, and `rules_run_complete` until the rules engine is wired). The run provokes the rest: a `ping` for `pong`,
+a flag changed by a second IMAP client then `mail.syncNow` for `flags_synced`, a wrong password on the second account for
+`account_error`, a folder only that account's `reindex` discovers for `backfill_progress` and `backfill_complete`.
 
 Helpers (`fixtures/helpers.ts`): `seeded(ctx, key)` finds a message of `src/seed.ts`; add a `spare-*`
 key there for each case that moves or deletes a message. A new domain gets a file listed in

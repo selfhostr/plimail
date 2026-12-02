@@ -5,12 +5,13 @@ import { providerProfile } from '@plimail/imap';
 
 export type BootAccount = { id: string; host: string | null; oauthProvider: string | null };
 
-/** Every enabled account (a null `enabled` counts as enabled, as for the health check). */
+/** Every enabled IMAP account: `enabled = true AND protocol = 'imap'`, as the old backend and connectUser. */
 export async function enabledAccounts(db: Database): Promise<BootAccount[]> {
   const rows = await db
     .selectFrom('email_accounts')
     .select(['id', 'imap_host', 'oauth_provider'])
-    .where('enabled', 'is not', false)
+    .where('enabled', '=', true)
+    .where('protocol', '=', 'imap')
     .orderBy('created_at')
     .execute();
   return rows.map((r) => ({ id: r.id, host: r.imap_host, oauthProvider: r.oauth_provider }));

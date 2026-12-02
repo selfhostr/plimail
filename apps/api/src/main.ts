@@ -136,12 +136,7 @@ const deps: AppDeps = {
   passwords: new AuthPasswordVerifier(db, auth.limiter, log),
   accounts: {
     async listEnabledIds() {
-      const rows = await db
-        .selectFrom('email_accounts')
-        .select('id')
-        .where('enabled', 'is not', false)
-        .execute();
-      return rows.map((r) => r.id);
+      return (await enabledAccounts(db)).map((a) => a.id);
     },
   },
   system: systemInfoFromEnv(process.env),
@@ -171,12 +166,6 @@ hub.attach(server as Server);
 
 let boot: BootRun | undefined;
 let cancelInviteCatchUp: (() => void) | undefined;
-try {
-  boot = startAccounts(engine, await enabledAccounts(db), log);
-  cancelInviteCatchUp = calendarRuntime(deps).startInviteCatchUp();
-} catch (err) {
-  log.error({ err }, 'mail accounts not started at boot: they start when their user signs in');
-}
 
 // Graceful stop (specs/api/mail-send.md, "Undo send"): held sends go out at once, the scheduled
 // sender stops claiming and lets its sends finish, the HTTP server closes, held sends a request made
@@ -203,3 +192,13 @@ function shutdown(): void {
 }
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);
+
+// After the handlers: a signal while the accounts are being listed still flushes held sends.
+enabledAccounts(db).then(
+  (accounts) => {
+    if (stopping) return;
+    boot = startAccounts(engine, accounts, log);
+    cancelInviteCatchUp = calendarRuntime(deps).startInviteCatchUp();
+  },
+  (err) => log.error({ err }, 'mail accounts not started at boot: they start when their user signs in'),
+);

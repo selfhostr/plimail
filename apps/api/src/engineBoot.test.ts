@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { createLogger } from '@plimail/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type BootAccount, startAccounts } from './engineBoot.ts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type BootAccount, enabledAccounts, startAccounts } from './engineBoot.ts';
+import { createTestDb, type TestDb } from './testing/db.ts';
 
 const log = createLogger({ logLevel: 'silent' });
 const acc = (id: string, host = 'imap.example.org'): BootAccount => ({ id, host, oauthProvider: null });
@@ -60,5 +62,33 @@ describe('startAccounts', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     await run.done;
     expect(started).toEqual(['a']);
+  });
+});
+
+describe('enabledAccounts', () => {
+  // The PGlite boot and schema load take seconds on a busy machine: in the hook, which has 60 s.
+  let t: TestDb;
+  beforeAll(async () => {
+    t = await createTestDb();
+  });
+  afterAll(async () => {
+    await t?.close();
+  });
+
+  it('lists the enabled IMAP accounts only, as connectUser does', async () => {
+    const user = randomUUID();
+    await t.pool.query(`INSERT INTO users (id, username) VALUES ($1, 'boot')`, [user]);
+    const add = async (email: string, enabled: boolean | null, protocol = 'imap') => {
+      const { rows } = await t.pool.query(
+        'INSERT INTO email_accounts (user_id, name, email_address, enabled, protocol) VALUES ($1, $2, $2, $3, $4) RETURNING id',
+        [user, email, enabled, protocol],
+      );
+      return (rows[0] as { id: string }).id;
+    };
+    const on = await add('on@x.org', true);
+    await add('off@x.org', false);
+    await add('null@x.org', null);
+    await add('pop@x.org', true, 'pop3');
+    expect((await enabledAccounts(t.db)).map((a) => a.id)).toEqual([on]);
   });
 });

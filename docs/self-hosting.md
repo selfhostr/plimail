@@ -89,6 +89,7 @@ process at start with a message on stderr; values are never printed.
 | `LOG_LEVEL`                                        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start. | `info`                                                              |
 | `ALLOW_PRIVATE_IMAP_HOSTS`                         | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                 | off                                                                 |
 | `IMAP_MAX_PERSISTENT_PER_HOST`                     | Accounts per server that keep a permanent (IDLE) connection; the others poll.                             | unlimited                                                           |
+| `IMAP_IDLE_PROBE_SECONDS`                          | How often an idling account checks that IDLE really reports new mail (see Troubleshooting). `0` = off.    | `30`                                                                |
 | `SMTP_EHLO_NAME`                                   | Name announced in the SMTP `EHLO`.                                                                        | host of `APP_URL` if it is a dotted name, else the mailer's default |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`            | Web Push key pair; push is off unless both are set.                                                       | none                                                                |
 | `VAPID_SUBJECT`                                    | Contact claim in the push token.                                                                          | `APP_URL`, else `mailto:admin@mailflow.local`                       |
@@ -167,3 +168,37 @@ Set `stop_grace_period: 30s` on `plimail`. On SIGTERM the backend delivers held 
 once, lets scheduled sends finish, closes the HTTP server and the database pool, and exits after 28 seconds
 at the latest. Docker's default of 10 seconds would kill the process in the middle of that and could lose a
 send that was still being held.
+
+## Troubleshooting
+
+### New mail shows up late although the account is "idle"
+
+Plimail keeps one IMAP IDLE connection per account, so new mail should appear within a second or two. If it
+appears only after up to 30 seconds (or at the next sync interval) while the account health still says
+`idle`, the mail server is not pushing it. Plimail checks for this: every `IMAP_IDLE_PROBE_SECONDS` (30 by
+default) it compares `STATUS INBOX` on a second connection with what IDLE announced. A miss logs a warning
+with `"signal":"idle_deaf"` ("IDLE missed new mail"), counts in the account's engine health (`idleProbe.misses`)
+and fetches the mail at once, so the delay is bounded by that period.
+
+With Dovecot the usual cause is the inotify limit. Dovecot watches each mailbox with an inotify instance per
+IMAP process; when the user it runs as (often uid 1000, shared with every other process of that uid on the
+host, containers included) has used up `fs.inotify.max_user_instances` (128 on many distributions), it logs
+
+```
+Warning: Inotify instance limit for user 1000 (UID vmail) exceeded, disabling. Increase /proc/sys/fs/inotify/max_user_instances
+```
+
+and falls back to looking at the mailbox on its own every 30 seconds. Raise the limits on the host that runs
+Dovecot (they are per host, not per container):
+
+```bash
+sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches   # current values
+sudo sysctl -w fs.inotify.max_user_instances=1024
+sudo sysctl -w fs.inotify.max_user_watches=524288
+# keep them across reboots
+printf 'fs.inotify.max_user_instances = 1024\nfs.inotify.max_user_watches = 524288\n' | sudo tee /etc/sysctl.d/60-inotify.conf
+```
+
+Then restart Dovecot (new IMAP processes pick up an instance). Each idling IMAP session needs one instance,
+so count at least one per connected Plimail account plus your other mail clients. Other servers that never
+push new mail show the same warning; Plimail still gets the mail through this check and the sync interval.

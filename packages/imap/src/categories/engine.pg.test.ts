@@ -47,6 +47,7 @@ const health: ConnHealth = {
   idling: true,
   idleExpected: true,
   idleMissStreak: 0,
+  idleProbe: { lastProbeAt: null, lastMissAt: null, misses: 0, lastError: null },
   lastSyncAt: null,
   lastSyncAgeMs: 0,
   reconnectAttempts: 0,

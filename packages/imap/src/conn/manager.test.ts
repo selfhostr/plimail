@@ -33,11 +33,14 @@ function setup(
     lookup: async () => [{ address: '203.0.113.10', family: 4 }],
     tick,
     ...(opts.maxPersistentPerHost !== undefined ? { maxPersistentPerHost: opts.maxPersistentPerHost } : {}),
+    // the IDLE deafness probe opens pooled sessions: only the tests about it turn it on
+    timings: { idleProbeMs: 0, ...opts.timings },
+    ...(opts.logger ? { logger: opts.logger } : {}),
   });
   m.on((e) => events.push(e));
   const ofType = <K extends ConnEvent['type']>(type: K) =>
     events.filter((e): e is Extract<ConnEvent, { type: K }> => e.type === type);
-  return { m, created: f.created, plan: f.plan, accounts, events, ofType, ticks };
+  return { m, created: f.created, plan: f.plan, inbox: f.inbox, accounts, events, ofType, ticks };
 }
 
 const persistent = (created: ReturnType<typeof setup>['created']) =>

@@ -140,6 +140,13 @@ describe('accounts', () => {
     expect(await err({ smtp_host: 'smtp.example.org', smtp_port: 25 })).toBe(
       'SMTP: Port 25 is not allowed. Allowed: 465, 587',
     );
+    // A port that is not a number: the old port check's words, with the value as sent.
+    expect(await err({ imap_host: 'imap.example.org', imap_port: 'abc' })).toBe(
+      'IMAP: Port abc is not a valid port number',
+    );
+    expect(await err({ smtp_host: 'smtp.example.org', smtp_port: 587.5 })).toBe(
+      'SMTP: Port 587.5 is not a valid port number',
+    );
     deps.mailAccounts.resolveHost = async () => ['192.168.1.2'];
     expect(await err({ imap_host: 'sneaky.example.org' })).toBe(
       'IMAP: Host resolves to a private or reserved IP address',
@@ -208,6 +215,12 @@ describe('accounts', () => {
       expect(r.status).toBe(200);
       return deps.mailAccounts.store.accounts.get(acct.id)?.imap_tls;
     };
+    // An id of the right shape but no version nibble is unknown (404), not malformed (400).
+    const odd = '11111111-1111-1111-1111-111111111111';
+    expect((await call('PUT', `/api/accounts/${odd}`, { name: 'x' })).status).toBe(404);
+    expect((await call('DELETE', `/api/accounts/${odd}`)).status).toBe(404);
+    const bad = await call('PUT', `/api/accounts/${acct.id}`, { smtp_port: 'abc' });
+    expect([bad.status, bad.json.error]).toEqual([400, 'SMTP: Port abc is not a valid port number']);
     expect(await tlsAfter(143)).toBe(false);
     expect(await tlsAfter(993)).toBe(true);
   });

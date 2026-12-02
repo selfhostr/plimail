@@ -16,7 +16,14 @@ import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/inde
 import { type ConnLike, ImapMailEngine, type ImapMailEngineDeps, type SyncOps } from './engine.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import type { EngineStore, MessageAt } from './store.ts';
-import { INBOX_STALL_MS, InboxStalledError, TICK_SYNC_BUDGET_MS } from './tickBudget.ts';
+import {
+  INBOX_STALL_MS,
+  InboxStalledError,
+  NEW_MAIL_PATIENCE_MS,
+  ON_DEMAND_BUDGET_MS,
+  POLL_INBOX_BUDGET_MS,
+  TICK_SYNC_BUDGET_MS,
+} from './tickBudget.ts';
 
 const silent = {
   debug() {},
@@ -182,6 +189,10 @@ function setup(
       syncs.push(`${accountId}:${folder}${options?.reportBackfill ? ' (walk)' : ''}`);
       await opts.onSync?.(deps, accountId, folder, options);
       return { ...result(folder), ...opts.syncResult?.(folder) };
+    },
+    syncNewMail: async (_deps, accountId, folder, options) => {
+      syncs.push(`${accountId}:${folder} (new mail${options?.onDemand ? ', on demand' : ''})`);
+      return { ...result(folder), complete: false };
     },
     syncFolderList: async (_deps, accountId) => {
       syncs.push(`${accountId}:LIST`);
@@ -1521,21 +1532,28 @@ describe('ImapMailEngine tick budget', () => {
     vi.useRealTimers();
   });
 
-  it('a first INBOX fill longer than the tick budget goes on without the tick, and later ticks leave INBOX to it', async () => {
-    vi.useFakeTimers({ now: 0 });
-    let finish = () => {};
-    let progress = () => {};
+  /** A first INBOX fill that ends when `finish` is called; the other folders sync at once. */
+  function bigFill(opts: { plan?: boolean } = {}) {
+    const fill = { finish: () => {}, progress: () => {}, started: false };
     const t = setup({
-      folders: [{ path: 'INBOX' }, { path: 'Archive' }],
+      folders: [{ path: 'INBOX' }, { path: 'Archive' }, { path: 'Sent' }],
       syncResult: (folder) => (folder === 'INBOX' ? { mode: 'initial' } : {}),
       onSync: (_deps, _id, folder, options) => {
-        if (folder !== 'INBOX' || options?.reportBackfill) return;
-        progress = () => options?.onBatch?.();
+        if (folder !== 'INBOX' || options?.reportBackfill || fill.started) return;
+        fill.started = true;
+        if (opts.plan !== false) options?.onPlan?.({ mode: 'initial', resetReason: null });
+        fill.progress = () => options?.onBatch?.();
         return new Promise<void>((r) => {
-          finish = r;
+          fill.finish = r;
         });
       },
     });
+    return { t, fill };
+  }
+
+  it('a first INBOX fill longer than the tick budget goes on without the tick, and later ticks sync only the new mail beside it', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { t, fill } = bigFill({ plan: false });
     t.listen('backfill_all_start');
     await t.engine.start('a');
     let ticked = false;
@@ -1547,16 +1565,130 @@ describe('ImapMailEngine tick budget', () => {
     // the tick returned at its budget, under the manager's 60 s wall clock, with INBOX still filling
     expect(ticked).toBe(true);
     for (let i = 0; i < 3; i++) {
-      progress();
+      fill.progress();
       await vi.advanceTimersByTimeAsync(60_000);
       await t.tick('a', 'interval');
     }
     expect(t.syncs.filter((s) => s === 'a:INBOX')).toHaveLength(1);
+    expect(t.syncs.filter((s) => s === 'a:INBOX (new mail)')).toHaveLength(3);
     expect(t.events).toEqual([]);
-    // the fill ends: the walk of the other folders starts then
-    finish();
+    // a fill whose plan was not seen as a new account's: the walk starts when it ends, as before
+    fill.finish();
     await vi.advanceTimersByTimeAsync(0);
     expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start']);
+    await t.engine.shutdown();
+  });
+
+  it("walks a new account's other folders as soon as its INBOX fill goes past the tick, leaving INBOX to the fill", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { t, fill } = bigFill();
+    t.listen('backfill_all_start', 'backfill_all_complete');
+    await t.engine.start('a');
+    const first = t.tick('a', 'initial');
+    await vi.advanceTimersByTimeAsync(TICK_SYNC_BUDGET_MS);
+    await first;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start', 'backfill_all_complete']);
+    expect(t.syncs.filter((s) => s.startsWith('a:INBOX'))).toEqual(['a:INBOX']);
+    expect(t.syncs).toContain('a:Archive (walk)');
+    expect(t.syncs).toContain('a:Sent (walk)');
+    // the end of the fill walks nothing again
+    fill.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start', 'backfill_all_complete']);
+    await t.engine.shutdown();
+  });
+
+  it('a refresh of INBOX during a fill past its tick syncs the new mail and returns, without waiting for the fill', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { t, fill } = bigFill({ plan: false });
+    await t.engine.start('a');
+    const first = t.tick('a', 'initial');
+    await vi.advanceTimersByTimeAsync(TICK_SYNC_BUDGET_MS);
+    await first;
+    let refreshed = false;
+    const refresh = t.engine.syncFolder('a', 'INBOX').then(() => {
+      refreshed = true;
+    });
+    await vi.advanceTimersByTimeAsync(NEW_MAIL_PATIENCE_MS);
+    expect(refreshed).toBe(true);
+    await refresh;
+    expect(t.syncs.filter((s) => s.startsWith('a:INBOX'))).toEqual([
+      'a:INBOX',
+      'a:INBOX (new mail, on demand)',
+    ]);
+    fill.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    // the fill is over: a refresh is a plain sync again
+    await t.engine.syncFolder('a', 'INBOX');
+    expect(t.syncs.filter((s) => s.startsWith('a:INBOX')).at(-1)).toBe('a:INBOX');
+    await t.engine.shutdown();
+  });
+
+  it('a refresh during a short INBOX sync waits for it and syncs after it, as before', async () => {
+    vi.useFakeTimers({ now: 0 });
+    let finish = () => {};
+    let first = true;
+    const t = setup({
+      onSync: (_deps, _id, folder) => {
+        if (folder !== 'INBOX' || !first) return;
+        first = false;
+        return new Promise<void>((r) => {
+          finish = r;
+        });
+      },
+    });
+    await t.engine.start('a');
+    const tick = t.tick('a', 'interval');
+    const refresh = t.engine.syncFolder('a', 'INBOX');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.syncs).toEqual(['a:INBOX']);
+    finish();
+    await tick;
+    await refresh;
+    expect(t.syncs).toEqual(['a:INBOX', 'a:INBOX']);
+    await t.engine.shutdown();
+  });
+
+  it('a refresh stops at a batch boundary once its budget from the plan is spent', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const t = setup({
+      // a fill that only stops when told to, as folderSync does at a batch boundary
+      onSync: (_deps, _id, _folder, options) => {
+        options?.onPlan?.({ mode: 'initial', resetReason: null });
+        return new Promise<void>((r) => options?.signal?.addEventListener('abort', () => r()));
+      },
+    });
+    await t.engine.start('a');
+    let done = false;
+    const refresh = t.engine.syncFolder('a', 'Archive').then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(ON_DEMAND_BUDGET_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await refresh;
+    expect(done).toBe(true);
+    await t.engine.shutdown();
+  });
+
+  it('a requested INBOX sync during a fill past its tick does not hold the other requested folders back', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const { t, fill } = bigFill({ plan: false });
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    const first = t.tick('a', 'initial');
+    await vi.advanceTimersByTimeAsync(TICK_SYNC_BUDGET_MS);
+    await first;
+    const requestSync = (
+      t.engine as unknown as { requestSync(a: string, f: string): boolean }
+    ).requestSync.bind(t.engine);
+    // STATUS of a filling INBOX always disagrees with the cache
+    expect(requestSync('a', 'INBOX')).toBe(true);
+    expect(requestSync('a', 'Sent')).toBe(true);
+    await vi.advanceTimersByTimeAsync(NEW_MAIL_PATIENCE_MS);
+    expect(t.syncs.slice(-2)).toEqual(['a:INBOX (new mail)', 'a:Sent']);
+    fill.finish();
     await t.engine.shutdown();
   });
 
@@ -1580,16 +1712,27 @@ describe('ImapMailEngine tick budget', () => {
     await t.engine.shutdown();
   });
 
-  it('a poll-only tick hands its folder syncs a signal that ends them inside the budget', async () => {
+  it('a poll-only tick gives a filling INBOX half its budget, and the other folders the rest', async () => {
     vi.useFakeTimers({ now: 0 });
+    const stopped: Record<string, number> = {};
+    // fills that only stop when told to, as folderSync does at a batch boundary
     const t = setup({
-      // a fill that only stops when told to, as folderSync does at a batch boundary
-      onSync: (_deps, _id, folder, options) => {
-        if (folder !== 'INBOX') return;
-        return new Promise<void>((r) => options?.signal?.addEventListener('abort', () => r()));
-      },
+      onSync: (_deps, _id, folder, options) =>
+        new Promise<void>((r) =>
+          options?.signal?.addEventListener('abort', () => {
+            stopped[folder] = Date.now();
+            r();
+          }),
+        ),
     });
     await t.engine.start('a');
+    const requestSync = (
+      t.engine as unknown as { requestSync(a: string, f: string): boolean }
+    ).requestSync.bind(t.engine);
+    t.healthOf.set('a', health({ mode: 'poll-only' }));
+    // a filling INBOX disagrees with STATUS: the tick has just synced it, and leaves it there
+    expect(requestSync('a', 'INBOX')).toBe(true);
+    expect(requestSync('a', 'Big')).toBe(true);
     let ticked = false;
     const tick = t.tick('a', 'poll', 'poll-only').then(() => {
       ticked = true;
@@ -1600,6 +1743,8 @@ describe('ImapMailEngine tick budget', () => {
     await tick;
     // done before the 60 s poll wall clock closes the client under it
     expect(ticked).toBe(true);
+    expect(stopped).toEqual({ INBOX: POLL_INBOX_BUDGET_MS, Big: TICK_SYNC_BUDGET_MS });
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Big']);
     await t.engine.shutdown();
   });
 });

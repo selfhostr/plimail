@@ -79,6 +79,8 @@ export type FolderSyncOptions = {
   signal?: AbortSignal;
   /** Called after each header batch is written: the sync is alive and moving. */
   onBatch?: () => void;
+  /** Called once the plan is made: a first fill (`initial`, no reset) of a folder never cached shows here. */
+  onPlan?: (plan: { mode: 'initial' | 'incremental'; resetReason: string | null }) => void;
   /**
    * Profile `snippetIndex`: a sync reads the previews of its newest new rows on the same client, first
    * sync or new mail, so they show in the list it reloads rather than after the snippet indexer.

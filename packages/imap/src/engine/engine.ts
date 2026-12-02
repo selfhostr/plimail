@@ -78,7 +78,7 @@ import {
   type RulesOutcome,
 } from '../rules/index.ts';
 import { createStatusStore, StatusScheduler, type StatusStore, type WithClient } from '../status/index.ts';
-import type { BackfillTuning } from '../sync/exec/types.ts';
+import { type BackfillTuning, GENERIC_BACKFILL } from '../sync/exec/types.ts';
 import {
   type FolderSyncOptions,
   type FolderSyncResult,
@@ -86,13 +86,23 @@ import {
   type SyncDeps,
   syncFolder,
   syncFolderList,
+  syncNewMail,
 } from '../sync/index.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import { EngineEmitter, toEngineEvent } from './events.ts';
 import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
-import { budgetSignal, InboxRuns, settleBy, TICK_SYNC_BUDGET_MS } from './tickBudget.ts';
+import {
+  budgetSignal,
+  InboxRuns,
+  NEW_MAIL_PATIENCE_MS,
+  ON_DEMAND_BUDGET_MS,
+  POLL_INBOX_BUDGET_MS,
+  settleBy,
+  TICK_SYNC_BUDGET_MS,
+} from './tickBudget.ts';
+import { walkNewestFirst } from './walk.ts';
 
 /**
  * The contract's health, plus what the INBOX staleness probe (rule 37) last saw and the connection
@@ -159,8 +169,12 @@ export type ConnLike = Pick<
   | 'recycleStale'
 >;
 
-/** The sync entry points; tests hand in fakes. */
-export type SyncOps = { syncFolder: typeof syncFolder; syncFolderList: typeof syncFolderList };
+/** The sync entry points; tests hand in fakes. Without `syncNewMail`, new mail waits for the sync under way. */
+export type SyncOps = {
+  syncFolder: typeof syncFolder;
+  syncFolderList: typeof syncFolderList;
+  syncNewMail?: typeof syncNewMail;
+};
 
 export type ImapMailEngineDeps = {
   db: Database;
@@ -297,7 +311,7 @@ export class ImapMailEngine implements MailEngine {
     this.log = deps.log;
     this.store = deps.store;
     this.bus = deps.bus;
-    this.sync = deps.sync ?? { syncFolder, syncFolderList };
+    this.sync = deps.sync ?? { syncFolder, syncFolderList, syncNewMail };
     this.readOnly = deps.readOnly ?? false;
     this.backfill = deps.backfill;
     this.prefetchBodies = deps.prefetchBodies ?? true;
@@ -523,7 +537,18 @@ export class ImapMailEngine implements MailEngine {
   }
 
   async syncFolder(accountId: string, folder: string): Promise<void> {
-    await this.runFolderSync(this.deps, accountId, folder, { onDemand: true });
+    // the budget runs from the plan: a refresh queued behind another sync still gets its newest batches
+    const stop = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onPlan = () => {
+      timer ??= setTimeout(() => stop.abort(), ON_DEMAND_BUDGET_MS);
+      (timer as { unref?: () => void }).unref?.();
+    };
+    try {
+      await this.syncOrNewMail(this.deps, accountId, folder, { onDemand: true, signal: stop.signal, onPlan });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // ---- reads
@@ -1080,15 +1105,21 @@ export class ImapMailEngine implements MailEngine {
     // The folder work is held to a budget under the tick's wall clock (see tickBudget.ts).
     const deadline = Date.now() + TICK_SYNC_BUDGET_MS;
     if (mode === 'poll-only') {
-      // the client closes with the tick: what is not done by the deadline stops at a batch boundary
+      // the client closes with the tick: what is not done by the deadline stops at a batch boundary, and
+      // an INBOX fill leaves the other folders part of the budget
       const { signal, clear } = budgetSignal(TICK_SYNC_BUDGET_MS);
+      const inbox = budgetSignal(POLL_INBOX_BUDGET_MS);
       try {
-        await this.runFolderSync(deps, accountId, 'INBOX', { signal });
+        await this.runFolderSync(deps, accountId, 'INBOX', { signal: inbox.signal });
+        inbox.clear();
         // the scheduler never opens a client for this account, so its STATUS rides this tick, and the
         // folders it finds changed are synced right below, on the same connection
         await this.scheduler.runOn(accountId, this.readOnly ? readOnlyClient(client) : client);
+        // INBOX had its share above: a filling INBOX always disagrees with STATUS
+        this.pending.get(accountId)?.delete('INBOX');
         await this.drain(accountId, deps, signal);
       } finally {
+        inbox.clear();
         clear();
       }
       return;
@@ -1101,20 +1132,38 @@ export class ImapMailEngine implements MailEngine {
 
   /**
    * The persistent tick's INBOX sync. One that outlasts the budget (a big first fill) goes on without the
-   * tick, and later ticks leave INBOX to it while it keeps writing batches. Null when it was left running.
+   * tick; later ticks sync the mail that arrived since beside it while it keeps writing batches, and a new
+   * account's other folders are walked now rather than after it. Null when it was left running.
    */
   private async inboxWithinBudget(
     deps: SyncDeps,
     accountId: string,
     deadline: number,
   ): Promise<FolderSyncResult | null> {
-    if (this.inboxRuns.running(accountId)) return null;
+    if (this.inboxRuns.running(accountId)) {
+      try {
+        await settleBy(this.inboxNewMail(deps, accountId), deadline);
+      } catch (err) {
+        // the run under way still fills INBOX, and the next tick tries again
+        this.log.warn({ err, accountId }, 'sync of new INBOX mail beside the running sync failed');
+      }
+      return null;
+    }
+    let fresh = false;
     const run = this.inboxRuns.track(accountId, (signal, onBatch) =>
-      this.runFolderSync(deps, accountId, 'INBOX', { signal, onBatch }),
+      this.runFolderSync(deps, accountId, 'INBOX', {
+        signal,
+        onBatch,
+        onPlan: (plan) => {
+          fresh = plan.mode === 'initial' && plan.resetReason === null;
+        },
+      }),
     );
     const outcome = await settleBy(run, deadline);
     if (outcome.done) return outcome.value;
     this.log.info({ accountId }, 'INBOX sync goes on past its tick');
+    this.inboxRuns.leave(accountId);
+    if (fresh) this.walkNewAccount(accountId, 'persistent');
     run.then(
       (result) => this.afterInbox(accountId, result, 'persistent'),
       (err) => {
@@ -1130,11 +1179,50 @@ export class ImapMailEngine implements MailEngine {
    * poll-only mode: the walk borrows pool clients, past that account's connection budget.
    */
   private afterInbox(accountId: string, inbox: FolderSyncResult, mode: 'persistent' | 'poll-only'): void {
-    const isNew = inbox.mode === 'initial' && inbox.resetReason === null;
-    if (isNew && mode === 'persistent' && !this.walked.has(accountId) && this.started.has(accountId)) {
+    if (inbox.mode === 'initial' && inbox.resetReason === null) this.walkNewAccount(accountId, mode);
+  }
+
+  private walkNewAccount(accountId: string, mode: 'persistent' | 'poll-only'): void {
+    if (mode === 'persistent' && !this.walked.has(accountId) && this.started.has(accountId)) {
       this.walked.add(accountId);
       void this.reindex(accountId);
     }
+  }
+
+  /**
+   * A folder on demand or on request. INBOX waits for the tick's INBOX sync under way for a moment, as it
+   * always queued behind it; past that (a first fill), only the mail that arrived since is synced, beside it.
+   */
+  private async syncOrNewMail(
+    deps: SyncDeps,
+    accountId: string,
+    folder: string,
+    extra: Pick<FolderSyncOptions, 'onDemand' | 'signal' | 'onPlan'> = {},
+  ): Promise<FolderSyncResult> {
+    const run = folder === 'INBOX' ? this.inboxRuns.current(accountId) : null;
+    let patience = Date.now() + NEW_MAIL_PATIENCE_MS;
+    while (run && !(await settleBy(run, patience)).done) {
+      const result = await this.inboxNewMail(deps, accountId, extra);
+      if (result) return result;
+      // the run is still making its plan: the mail above it is known once it is made
+      patience = Date.now() + 1_000;
+    }
+    return this.runFolderSync(deps, accountId, folder, extra);
+  }
+
+  /** The INBOX mail above the sync under way (see syncNewMail); null when no sync of INBOX runs. */
+  private async inboxNewMail(
+    deps: SyncDeps,
+    accountId: string,
+    extra: Pick<FolderSyncOptions, 'onDemand' | 'signal' | 'onPlan'> = {},
+  ): Promise<FolderSyncResult | null> {
+    if (!this.sync.syncNewMail) return null;
+    // new mail, not part of a walk's progress bar
+    const options: FolderSyncOptions = { ...this.folderOptions(accountId), ...extra, reportBackfill: false };
+    options.screenNewMail = (ids) => this.applyRules(deps, accountId, ids);
+    const result = await this.sync.syncNewMail(deps, accountId, 'INBOX', options);
+    if (result && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
+    return result;
   }
 
   private pollOnly(accountId: string): boolean {
@@ -1173,7 +1261,7 @@ export class ImapMailEngine implements MailEngine {
     deps: SyncDeps,
     accountId: string,
     folder: string,
-    extra: Pick<FolderSyncOptions, 'onDemand' | 'signal' | 'onBatch'> = {},
+    extra: Pick<FolderSyncOptions, 'onDemand' | 'signal' | 'onBatch' | 'onPlan'> = {},
   ): Promise<FolderSyncResult> {
     const options = { ...this.folderOptions(accountId), ...extra };
     if (folder === 'INBOX') options.screenNewMail = (ids) => this.applyRules(deps, accountId, ids);
@@ -1251,7 +1339,7 @@ export class ImapMailEngine implements MailEngine {
         if (!queue || folder === undefined || signal?.aborted) return;
         queue.delete(folder);
         try {
-          const result = await this.runFolderSync(deps, accountId, folder, signal ? { signal } : {});
+          const result = await this.syncOrNewMail(deps, accountId, folder, signal ? { signal } : {});
           if (signal?.aborted && !result.complete) queue.add(folder);
         } catch (err) {
           if (!this.started.has(accountId)) return; // removed meanwhile
@@ -1324,13 +1412,15 @@ export class ImapMailEngine implements MailEngine {
         .filter((f) => !f.noSelect && f.path !== 'INBOX' && !skipped(f.path))
         .map((f) => f.path)
         .sort();
-      for (const folder of ['INBOX', ...others]) {
-        try {
-          await this.runFolderSync(this.deps, accountId, folder);
-        } catch (err) {
-          this.log.warn({ err, accountId, folder }, 'reindex: folder skipped');
-        }
-      }
+      // an INBOX fill past its tick goes on by itself: the walk would only wait for it
+      const folders = this.inboxRuns.outlived(accountId) ? others : ['INBOX', ...others];
+      await walkNewestFirst(folders, {
+        sync: (folder, signal, onBatch) =>
+          this.runFolderSync(this.deps, accountId, folder, { signal, onBatch }),
+        batchesPerTurn: (this.folderOptions(accountId).backfill ?? GENERIC_BACKFILL).batchesPerConn,
+        active: () => this.started.has(accountId),
+        onError: (folder, err) => this.log.warn({ err, accountId, folder }, 'reindex: folder skipped'),
+      });
     } catch (err) {
       this.log.warn({ err, accountId }, 'reindex failed');
     } finally {

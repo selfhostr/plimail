@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WsEvent } from '../../events/index.ts';
 import { parseUidSet, rangesHas } from '../uidSet.ts';
 import type { NewMessagesEvent } from './calendarParts.ts';
-import { syncFolder } from './folderSync.ts';
+import { syncFolder, syncNewMail } from './folderSync.ts';
 import { recordCheckpoint } from './store.ts';
 import type { FolderSyncOptions, SyncDeps } from './types.ts';
 
@@ -281,6 +281,99 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(resumed).toMatchObject({ complete: true, mode: 'initial', inserted: 4 });
     expect(Number((await folderRow()).status_synced_uid_next)).toBe(7);
     expect((await folderRow()).total_count).toBe(6);
+  });
+
+  /** Starts a first fill of `n` read messages in batches of 2 and resolves once it holds the folder, mid-fill. */
+  async function pausedFill(n: number) {
+    for (let i = 1; i <= n; i++) box.add(`m${i}`, ['\\Seen']);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let paused = () => {};
+    const atPause = new Promise<void>((r) => {
+      paused = r;
+    });
+    let once = false;
+    deps.sleep = async () => {
+      if (once) return;
+      once = true;
+      paused();
+      await gate;
+    };
+    const fill = syncFolder(
+      deps,
+      accountId,
+      'INBOX',
+      opts({ backfill: { batchSize: 2, batchDelayMs: 1, errorDelayMs: 0, batchesPerConn: 15 } }),
+    );
+    await atPause;
+    return { fill, release };
+  }
+
+  it('syncs the mail that arrives during a first fill beside it, as new mail, and the fill leaves it alone', async () => {
+    const { fill, release } = await pausedFill(6);
+    expect((await rows()).map((r) => r.uid)).toEqual([5, 6]);
+    const fresh = box.add('fresh');
+    // the fill still holds the folder: a plain sync would wait for it to end
+    const res = await syncNewMail(deps, accountId, 'INBOX', opts());
+    expect(res).toMatchObject({ inserted: 1, mode: 'incremental', complete: false });
+    expect((await rows()).map((r) => r.uid)).toEqual([5, 6, fresh]);
+    const news = events.filter((e) => e.type === 'new_messages');
+    expect(news).toHaveLength(1);
+    expect(news[0]).toMatchObject({
+      folder: 'INBOX',
+      count: 1,
+      messages: [{ uid: fresh, subject: 'fresh' }],
+    });
+
+    release();
+    expect(await fill).toMatchObject({ complete: true, mode: 'initial', inserted: 6 });
+    // the fill's checkpoint is its own plan's: the next sync finds the new mail already there
+    expect(Number((await folderRow()).status_synced_uid_next)).toBe(fresh);
+    events.length = 0;
+    expect(await syncFolder(deps, accountId, 'INBOX', opts())).toMatchObject({ complete: true, inserted: 0 });
+    expect(events.filter((e) => e.type === 'new_messages')).toEqual([]);
+    expect((await rows()).map((r) => r.uid)).toEqual([1, 2, 3, 4, 5, 6, fresh]);
+    expect((await folderRow()).total_count).toBe(7);
+    // nothing under way: the caller runs a plain sync
+    expect(await syncNewMail(deps, accountId, 'INBOX', opts())).toBeNull();
+  });
+
+  it('holds the next sync of the folder until the new mail synced beside the fill is written', async () => {
+    const { fill, release } = await pausedFill(4);
+    const fresh = box.add('fresh');
+    let open = () => {};
+    const slow = new Promise<void>((r) => {
+      open = r;
+    });
+    const newMail = syncNewMail(
+      { ...deps, withClient: async (_a, fn) => slow.then(() => fn(box.client())) },
+      accountId,
+      'INBOX',
+      opts(),
+    );
+    release();
+    await fill;
+    let leases = 0;
+    const plain = syncFolder(
+      {
+        ...deps,
+        withClient: async (_a, fn) => {
+          leases++;
+          return fn(box.client());
+        },
+      },
+      accountId,
+      'INBOX',
+      opts(),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(leases).toBe(0);
+    open();
+    expect(await newMail).toMatchObject({ inserted: 1 });
+    expect(await plain).toMatchObject({ complete: true, inserted: 0 });
+    expect((await rows()).map((r) => r.uid)).toEqual([1, 2, 3, 4, fresh]);
   });
 
   it('keeps the cached folder counts current batch by batch, and after an incomplete run', async () => {

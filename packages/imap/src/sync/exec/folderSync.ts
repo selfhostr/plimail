@@ -34,6 +34,7 @@ import { loadFolderRoles } from './folderList.ts';
 import { type InsertedRow, InsertedRows } from './inserted.ts';
 import { flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
 import {
+  cachedUidsFrom,
   dbNow,
   loadFolder,
   prepareFolder,
@@ -508,10 +509,21 @@ function summary(accountId: string, path: string, id: string, row: MessageRow): 
 
 /** Same folder, one sync at a time: the planner assumes it (see `resetReason` in plan.ts). */
 const running = new Map<string, Promise<unknown>>();
+/** The sync of a folder under way: the UIDNEXT its plan was made at, and the epoch it writes. */
+type UnderWay = { floor: Uid; uidValidity: number };
+const underWay = new Map<string, UnderWay>();
+/** The last syncNewMail of each folder: they run one after the other, beside the sync under way. */
+const newMailRuns = new Map<string, Promise<unknown>>();
+
+const folderKey = (accountId: string, path: string) => `${accountId}\u0000${path}`;
 
 function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = running.get(key) ?? Promise.resolve();
-  const next = prev.catch(() => {}).then(fn);
+  // after the previous sync, and after the new mail synced beside it: no plan is made under their writes
+  const next = prev
+    .catch(() => {})
+    .then(() => newMailRuns.get(key)?.catch(() => {}))
+    .then(fn);
   running.set(key, next);
   const clear = () => {
     if (running.get(key) === next) running.delete(key);
@@ -531,7 +543,181 @@ export function syncFolder(
   path: string,
   options: FolderSyncOptions = {},
 ): Promise<FolderSyncResult> {
-  return serialized(`${accountId}\u0000${path}`, () => runFolderSync(deps, accountId, path, options));
+  const key = folderKey(accountId, path);
+  return serialized(key, () =>
+    runFolderSync(deps, accountId, path, options).finally(() => underWay.delete(key)),
+  );
+}
+
+/**
+ * The mail that reached a folder since the plan of its sync under way, synced beside that sync as new mail
+ * (inbox rules, `new_messages`): a first fill of 50 000 messages takes twenty minutes, and new mail must not
+ * wait for it. The sync under way never fetches a UID from its plan's UIDNEXT up and the folder's next sync
+ * waits for this one, so no row is written twice and no plan is made under a write. Null when no sync of the
+ * folder is under way: the caller runs a plain one.
+ */
+export function syncNewMail(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  options: FolderSyncOptions = {},
+): Promise<FolderSyncResult | null> {
+  const key = folderKey(accountId, path);
+  if (!underWay.has(key)) return Promise.resolve(null);
+  const prev = newMailRuns.get(key) ?? Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(() => {
+      const run = underWay.get(key);
+      return run ? runNewMail(deps, accountId, path, run, options) : null;
+    });
+  newMailRuns.set(key, next);
+  const clear = () => {
+    if (newMailRuns.get(key) === next) newMailRuns.delete(key);
+  };
+  next.then(clear, clear);
+  return next;
+}
+
+async function runNewMail(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  run: UnderWay,
+  options: FolderSyncOptions,
+): Promise<FolderSyncResult> {
+  const backfill = options.backfill ?? GENERIC_BACKFILL;
+  const fetchOptions = {
+    backfill,
+    labelStore: options.labelStore ?? false,
+    signal: options.signal,
+    onBatch: options.onBatch,
+  };
+  let planned: Planned | null = null;
+  let state: FetchState | null = null;
+  let incompleteReason: string | null = null;
+  try {
+    await deps.withClient(accountId, (client) =>
+      inFolder(client, path, async () => {
+        const server = serverFolder(client, path);
+        // another epoch: the sync under way stops at its next batch, and the one after it starts over
+        if (server.uidValidity !== run.uidValidity || server.uidNext <= run.floor) return;
+        const found = await searchUids(client, { uid: `${run.floor}:${server.uidNext - 1}` }, 'new');
+        const known = new Set(await cachedUidsFrom(deps.db, accountId, path, run.floor));
+        const writtenOff = new Set(await writtenOffUids(deps.db, accountId, path, server.uidValidity));
+        const queue = found
+          .filter((uid) => uid >= run.floor && !known.has(uid) && !writtenOff.has(uid))
+          .sort((a, b) => b - a);
+        if (queue.length === 0) return;
+        planned = newMailPlan(server, run);
+        state = {
+          queue,
+          ladder: new FetchLadder(backfill.batchSize, backfill.errorDelayMs),
+          batchesDone: 0,
+          totalBatches: Math.ceil(queue.length / backfill.batchSize),
+          progressBase: 0,
+          progressTotal: server.exists,
+          reportsProgress: false,
+          inserted: new InsertedRows({ keepAll: true, newest: FIRST_SYNC_ANNOUNCED }),
+          invites: [],
+          omitted: 0,
+          skipped: 0,
+          firstNews: false,
+          contactsDue: false,
+          previews: options.previews === true ? NEW_ROW_PREVIEWS : 0,
+          held: 0,
+          refiled: 0,
+        };
+        await fetchRound(deps, client, accountId, path, server.uidValidity, state, fetchOptions);
+      }),
+    );
+    const p = planned as Planned | null;
+    const st = state as FetchState | null;
+    while (p && st && st.queue.length > 0) {
+      await deps.withClient(accountId, (client) =>
+        inFolder(client, path, () =>
+          fetchRound(deps, client, accountId, path, p.server.uidValidity, st, fetchOptions),
+        ),
+      );
+    }
+  } catch (err) {
+    const p = planned as Planned | null;
+    const st = state as FetchState | null;
+    if (!(err instanceof Incomplete)) {
+      if (p && st && st.inserted.count > 0) {
+        try {
+          await settleWritten(deps, accountId, path, p, st, 0, 0, { ...options, onDemand: false });
+        } catch (settleErr) {
+          deps.log.error({ err: settleErr, accountId, folder: path }, 'sync: new mail written not announced');
+        }
+      }
+      throw err;
+    }
+    incompleteReason = err.message;
+  }
+  const p = planned as Planned | null;
+  const st = state as FetchState | null;
+  const insertedIds = p && st ? await settleWritten(deps, accountId, path, p, st, 0, 0, options) : [];
+  if (!p && options.onDemand === true) deps.emit(accountId, ws.syncComplete(accountId));
+  return {
+    folder: path,
+    // the checkpoint is the sync under way's to record
+    complete: false,
+    incompleteReason: incompleteReason ?? 'new mail only, beside the sync under way',
+    mode: 'incremental',
+    resetReason: null,
+    inserted: st?.inserted.count ?? 0,
+    insertedIds,
+    deleted: 0,
+    flagsChanged: 0,
+    omitted: st?.omitted ?? 0,
+    membershipVerified: false,
+    uidValidity: run.uidValidity,
+    uidNext: p?.server.uidNext ?? run.floor,
+    highestModSeq: null,
+  };
+}
+
+/** The plan syncNewMail stands on: an incremental sync that only fetches, its checkpoint never recorded. */
+function newMailPlan(server: ServerFolder, run: UnderWay): Planned {
+  const searchNew: [Uid, Uid] = [run.floor, server.uidNext - 1];
+  return {
+    plan: {
+      kind: 'plan',
+      mode: 'incremental',
+      resetCache: false,
+      resetReason: null,
+      deleteUids: [],
+      flagUpdates: [],
+      fetchBatches: [],
+      membershipVerified: false,
+      next: {
+        uidValidity: server.uidValidity,
+        uidNext: server.uidNext,
+        highestModSeq: null,
+        lastMembershipCheckAt: null,
+      },
+    },
+    queries: {
+      mode: 'incremental',
+      resetReason: null,
+      condstore: false,
+      changedSince: null,
+      vanished: false,
+      searchNew,
+      flagScan: null,
+      searchAll: false,
+    },
+    server,
+    cached: {
+      uidValidity: server.uidValidity,
+      uidNext: null,
+      highestModSeq: null,
+      lastMembershipCheckAt: null,
+      messages: new Map(),
+    },
+    cachedUnreadBefore: 0,
+  };
 }
 
 async function runFolderSync(
@@ -585,6 +771,9 @@ async function runFolderSync(
         });
         deleted = applied.deleted;
         flagsChanged = applied.flagsChanged;
+        // from here on the mail from UIDNEXT up is no part of this run: syncNewMail may take it beside it
+        underWay.set(folderKey(accountId, path), { floor: server.uidNext, uidValidity: server.uidValidity });
+        options.onPlan?.({ mode: plan.mode, resetReason: plan.resetReason });
 
         const writtenOff = new Set(await writtenOffUids(deps.db, accountId, path, server.uidValidity));
         const queue = plan.fetchBatches.flatMap((b) => b.uids).filter((u) => !writtenOff.has(u));

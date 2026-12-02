@@ -72,6 +72,23 @@ export async function loadFolder(db: Database, accountId: string, path: string):
   };
 }
 
+/** The cached UIDs of a folder from `from` up: what a sync of the mail above a running one already has. */
+export async function cachedUidsFrom(
+  db: Database,
+  accountId: string,
+  path: string,
+  from: Uid,
+): Promise<Uid[]> {
+  const rows = await db
+    .selectFrom('messages')
+    .select('uid')
+    .where('account_id', '=', accountId)
+    .where('folder', '=', path)
+    .where('uid', '>=', String(from))
+    .execute();
+  return rows.map((r) => Number(r.uid));
+}
+
 export async function dbNow(db: Database): Promise<number> {
   const { rows } = await sql<{ now: Date }>`SELECT clock_timestamp() AS now`.execute(db);
   return (rows[0] as { now: Date }).now.getTime();

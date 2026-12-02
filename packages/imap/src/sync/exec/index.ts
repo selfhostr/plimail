@@ -1,7 +1,7 @@
 export type { NewCalendarPart, NewMessagesEvent, NewMessagesHook } from './calendarParts.ts';
 export { FetchLadder, imapErrorText, isFetchLimitFailure, type LadderVerdict } from './fetchLadder.ts';
 export { type FolderListResult, loadFolderRoles, storeFolderList, syncFolderList } from './folderList.ts';
-export { serverCapabilities, serverFolder, syncFolder } from './folderSync.ts';
+export { serverCapabilities, serverFolder, syncFolder, syncNewMail } from './folderSync.ts';
 export {
   type FolderEntry,
   type FolderMappings,

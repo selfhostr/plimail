@@ -6,6 +6,21 @@
 
 /** The folder syncs of a tick: under the 55 s tick wall clock, with room for the folder list and STATUS. */
 export const TICK_SYNC_BUDGET_MS = 40_000;
+/**
+ * A poll-only tick's INBOX sync, within that budget: a filling INBOX leaves the rest to STATUS and the other
+ * folders, which would otherwise wait for the whole fill (an INBOX sync with nothing to fetch takes a second).
+ */
+export const POLL_INBOX_BUDGET_MS = TICK_SYNC_BUDGET_MS / 2;
+/**
+ * A refresh (`MailEngine.syncFolder`) stops at a batch boundary past this: newest first, the new mail is in by
+ * then, and the rest of a fill is the ticks' and the walk's. The user is not held for a twenty-minute fill.
+ */
+export const ON_DEMAND_BUDGET_MS = 20_000;
+/**
+ * How long a refresh or a requested INBOX sync waits for the INBOX sync under way before it syncs only the new
+ * mail beside it: a short sync is waited for, as before, a first fill is not.
+ */
+export const NEW_MAIL_PATIENCE_MS = 5_000;
 /** An INBOX sync that outlived its tick and wrote no batch for this long is called stalled. */
 export const INBOX_STALL_MS = 3 * 60_000;
 
@@ -39,7 +54,7 @@ export class InboxStalledError extends Error {
   }
 }
 
-type Run = { progressAt: number; abort: AbortController };
+type Run = { progressAt: number; abort: AbortController; done: Promise<void>; outlived: boolean };
 
 /**
  * The INBOX syncs that went on past their tick, one per account. A tick that finds one running leaves
@@ -67,15 +82,36 @@ export class InboxRuns {
     throw new InboxStalledError(quiet);
   }
 
+  /** Settles (never rejects) when the account's INBOX sync under way ends; null when none is. */
+  current(accountId: string): Promise<void> | null {
+    return this.runs.get(accountId)?.done ?? null;
+  }
+
+  /** A run went on past its tick and is still going. */
+  outlived(accountId: string): boolean {
+    return this.runs.get(accountId)?.outlived === true;
+  }
+
+  /** The tick returned and left the account's run going. */
+  leave(accountId: string): void {
+    const run = this.runs.get(accountId);
+    if (run) run.outlived = true;
+  }
+
   /** Starts `sync` as the account's run; it stays registered until it settles. */
   track<T>(accountId: string, sync: (signal: AbortSignal, progress: () => void) => Promise<T>): Promise<T> {
-    const run: Run = { progressAt: this.now(), abort: new AbortController() };
+    let settle = () => {};
+    const done = new Promise<void>((r) => {
+      settle = r;
+    });
+    const run: Run = { progressAt: this.now(), abort: new AbortController(), done, outlived: false };
     this.runs.set(accountId, run);
     const progress = () => {
       run.progressAt = this.now();
     };
     return sync(run.abort.signal, progress).finally(() => {
       if (this.runs.get(accountId) === run) this.runs.delete(accountId);
+      settle();
     });
   }
 

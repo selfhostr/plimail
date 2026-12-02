@@ -209,7 +209,14 @@ export function planMessage(
   };
   let msg = message;
   // One budget for every regex of this message (regex.ts).
-  const budget = createRegexBudget(prepared ? { prepared } : {});
+  const budget = createRegexBudget(
+    prepared
+      ? {
+          prepared,
+          ...(prepared.messageLinearMs === undefined ? {} : { linearMs: prepared.messageLinearMs }),
+        }
+      : {},
+  );
   for (const rule of rules) {
     const skipped = budget.skips.length;
     const matches = ruleMatches(rule, msg, budget);

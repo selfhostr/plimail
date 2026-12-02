@@ -211,12 +211,15 @@ describe('long mail and many patterns', () => {
     stopProcessing: false,
   });
 
-  it('ten small body rules all run on a 100,000-character body', () => {
-    const rules = Array.from({ length: 10 }, (_, i) =>
-      rule(`g${i}`, [{ field: 'body', operator: 'regex', value: `invoice\\s*#?${i}` }]),
-    );
+  it('ten small body rules all read a 100,000-character body when the budget allows', () => {
+    const patterns = Array.from({ length: 10 }, (_, i) => `invoice\\s*#?${i}`);
+    const rules = patterns.map((p, i) => rule(`g${i}`, [{ field: 'body', operator: 'regex', value: p }]));
+    // The run's set fixes the budget, so a slow CI cannot turn this into a test of its speed: the point is that
+    // a small pattern reads the whole body rather than its first REGEX_INPUT_MAX characters.
+    const set = createRegexSet(Number.POSITIVE_INFINITY, 60_000);
+    for (const p of patterns) expect(prepareRulePatterns(set, [p])).toBeNull();
     const bodyText = `${'x'.repeat(95_000)} ${Array.from({ length: 10 }, (_, i) => `invoice #${i}`).join(' ')}`;
-    const plan = planMessage(msg({ bodyText }), rules, new Set());
+    const plan = planMessage(msg({ bodyText }), rules, new Set(), set);
     expect(plan.regexSkips).toBeUndefined();
     expect(plan.matched).toHaveLength(10);
   });

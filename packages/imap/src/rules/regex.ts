@@ -82,7 +82,12 @@ type Compiled =
   | { kind: 'unsafe'; reason: UnsafeReason };
 
 /** The patterns of one rules run, compiled once for every message of the run. */
-export type RegexSet = { readonly compiled: Map<string, Compiled>; compileMsLeft: number };
+export type RegexSet = {
+  readonly compiled: Map<string, Compiled>;
+  compileMsLeft: number;
+  /** Linear milliseconds each message of the run gets (MESSAGE_LINEAR_MS by default). */
+  readonly messageLinearMs?: number;
+};
 
 // Larger than what a few busy users' runs prepare together; a run never depends on it (it holds its own set).
 const CACHE_MAX = 4_000;
@@ -284,8 +289,12 @@ function compile(pattern: string): Compiled {
   return c;
 }
 
-export function createRegexSet(compileMs = RUN_COMPILE_MS): RegexSet {
-  return { compiled: new Map(), compileMsLeft: compileMs };
+export function createRegexSet(compileMs = RUN_COMPILE_MS, messageLinearMs?: number): RegexSet {
+  return {
+    compiled: new Map(),
+    compileMsLeft: compileMs,
+    ...(messageLinearMs === undefined ? {} : { messageLinearMs }),
+  };
 }
 
 /** Compiles through the cache; `ms` is the time spent compiling (0 on a cache hit). */

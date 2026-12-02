@@ -185,6 +185,13 @@ describe('small rules', () => {
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
   });
 
+  it("remoteImages 'never' blocks whatever the whitelist or ?remoteImages=1 say", () => {
+    const never = { block: true, never: true, addresses: ['a@x.org'], domains: ['example.com'] };
+    expect(imagesBlocked(never, 'a@x.org', false)).toBe(true);
+    expect(imagesBlocked(never, 'n@mail.example.com', false)).toBe(true);
+    expect(imagesBlocked(never, 'b@x.org', true)).toBe(true);
+  });
+
   it('reads Bcc and Message-ID from a header block', () => {
     const headers = 'From: a@x\r\nBcc: "Doe, J" <j@x>,\r\n k@x\r\nMessage-ID: <ID@x>\r\n';
     expect(bccFromHeaders(headers)).toEqual([

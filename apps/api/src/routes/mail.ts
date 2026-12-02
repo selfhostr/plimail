@@ -494,6 +494,8 @@ function registerReads(api: Api, ctx: MailContext) {
     readRoute('mail.getImage'),
     async (c, { params, query }) => {
       const userId = c.get('userId');
+      // remoteImages 'never': the proxy loads nothing, whatever the reference.
+      if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;

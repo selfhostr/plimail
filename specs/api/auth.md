@@ -633,7 +633,8 @@ Pairs kept in step: `blockRemoteImages` is `false` exactly when `remoteImages` i
 (see `auth.patchPreferences`); the old backend only the old one. So when the stored pair disagrees, the
 old key was written later (after a rollback) and decides: `remoteImages` becomes `always` (unblocked) or
 `ask` (blocked), `undoSendDelay` becomes `0` (off) or `10` (on, the old fixed window). `never` blocks like
-`ask` on the server (`mail.getBody`); the frontend does not offer to load the images.
+`ask` and more: `mail.getBody` ignores the sender whitelist and `remoteImages=1`, and the image proxy
+(`mail.getImage`) answers `404`; the frontend does not offer to load the images.
 `shortcuts` (the old map of key overrides) is returned as stored and never changed by `shortcutsEnabled`.
 
 Source: `backend/src/routes/auth.js:773-783`; defaults from `frontend/src/store/index.js:931-970`

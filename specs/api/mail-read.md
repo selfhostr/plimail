@@ -354,7 +354,9 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
 - **Remote images.** Blocked by default. Not blocked when the user's preference
   `blockRemoteImages` is `false`, when the sender address is in `imageWhitelist.addresses`, or when
   the sender domain (or a parent domain) is in `imageWhitelist.domains` (preferences of `users`,
-  compared lowercase), or with `remoteImages=1`. When blocked, remote image references are removed
+  compared lowercase), or with `remoteImages=1`. Exception: when the user's `remoteImages` preference is `never`
+  (with `blockRemoteImages` not `false`, see auth.md#authgetpreferences), remote images stay blocked
+  whatever the whitelist or `remoteImages=1` say (new backend; the old one had no `never`). When blocked, remote image references are removed
   from the served HTML. When not blocked, every remote image reference is rewritten to the image proxy
   (`/api/mail/messages/<id>/image?u=<encoded reference>[&w=<width>]`, see `mail.getImage`), and known
   tracking pixels are dropped and counted. The stored HTML always keeps the original references; the
@@ -564,6 +566,8 @@ server never sees the reader.
   immutable`, an `ETag`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src
   'none'; sandbox`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`.
 - **304.** Same headers, no body, when `If-None-Match` equals the ETag.
+- **`remoteImages: never`** (user preference, see `mail.getBody`): `404`, nothing fetched, not cached
+  as a failure (new backend).
 - **Errors have no body.** `400` (bad id, missing or too long `u`), `404` (message or reference not
   found, or upstream 404/410), `413` (too large), `415` (not a raster image), `502` (upstream failed).
   Fetch failures carry `Cache-Control: private, max-age=600` and are remembered for that time.

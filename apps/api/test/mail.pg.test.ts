@@ -1594,6 +1594,39 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await call('GET', src.replace(/&amp;/g, '&'))).status).toBe(200);
     });
 
+    it("remoteImages 'never': the body stays blocked whatever the whitelist or ?remoteImages=1, the proxy loads nothing", async () => {
+      const m = await msg('INBOX', {
+        from_email: 'news@cdn.example',
+        body_html: '<p><img src="https://cdn.example/a.png"></p>',
+      });
+      net.dns.set('cdn.example', ['93.184.216.34']);
+      net.replies.set('https://cdn.example/a.png', { status: 200, body: PNG });
+      const prefs = (p: Record<string, unknown>) =>
+        q('UPDATE users SET preferences = $1::jsonb WHERE id = $2', [JSON.stringify(p), userId]);
+      await prefs({
+        remoteImages: 'never',
+        blockRemoteImages: true,
+        imageWhitelist: { addresses: ['news@cdn.example'], domains: ['cdn.example'] },
+      });
+      const body = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
+      expect(body.data).toMatchObject({ remoteImagesBlocked: true, remoteImagesProxied: false });
+      expect(body.data.html).not.toContain('cdn.example');
+      const image = await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'));
+      expect(image.status).toBe(404);
+      expect(net.requests).toHaveLength(0);
+      // 'ask' with the same whitelist: the sender is allowed, the proxy loads it.
+      await prefs({
+        remoteImages: 'ask',
+        blockRemoteImages: true,
+        imageWhitelist: { addresses: ['news@cdn.example'], domains: [] },
+      });
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.remoteImagesBlocked).toBe(false);
+      expect((await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'))).status).toBe(200);
+      // The old backend turned images on after a rollback: its key decides, 'never' no longer holds.
+      await prefs({ remoteImages: 'never', blockRemoteImages: false });
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.remoteImagesBlocked).toBe(false);
+    });
+
     it('unsubscribes in one click (RFC 8058) and records it', async () => {
       net.dns.set('list.example', ['93.184.216.34']);
       net.replies.set('https://list.example/u', { status: 200 });

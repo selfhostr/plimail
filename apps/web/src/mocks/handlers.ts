@@ -11,6 +11,7 @@ import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import * as reactions from './reactions.ts';
+import { settingsHandlers } from './settings/index.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -222,4 +223,6 @@ export const handlers = [
   ...aiHandlers,
   // After the mail and settings mocks: those answer the messages and the preferences the screens share.
   ...composeHandlers,
+  // Last: the routes only the settings call. A settings test puts its own section's handlers first.
+  ...settingsHandlers,
 ];

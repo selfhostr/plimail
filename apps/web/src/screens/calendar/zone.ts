@@ -73,7 +73,12 @@ export function parseIsoDay(value: string | undefined): Date | null {
 
 /** The Monday of the week holding `day`. */
 export function mondayOf(day: Date): Date {
-  return addDays(day, -((day.getUTCDay() + 6) % 7));
+  return startOfWeek(day, 1);
+}
+
+/** The first day of the week holding `day`, the week starting on `firstDay` (0 Sunday, 1 Monday, 6 Saturday). */
+export function startOfWeek(day: Date, firstDay: number): Date {
+  return addDays(day, -((day.getUTCDay() - firstDay + 7) % 7));
 }
 
 export function startOfMonth(day: Date): Date {

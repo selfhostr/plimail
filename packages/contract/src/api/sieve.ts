@@ -77,7 +77,15 @@ export const SieveStatusResponse = z.union([SieveStatus, SieveUnsupported]);
 export const SieveAccountParams = z.object({ accountId: z.string() });
 export const SieveScriptParams = z.object({ accountId: z.string(), name: z.string() });
 
-const flag = z.boolean().optional();
+/**
+ * `activate`, `replaceActive`, `overwrite`: the front sends booleans. Any other value reads as the old router read
+ * it (`!!value`, the default only when absent), so `null` is false and `"yes"` true, never a 400 that would name
+ * another field (specs/api/sieve.md, Body flags).
+ */
+const flag = z
+  .unknown()
+  .optional()
+  .transform((v) => (v === undefined ? undefined : Boolean(v)));
 
 export const SieveCheckBody = z.object({ content: z.string() });
 export const SieveRulesBody = z.object({

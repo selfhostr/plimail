@@ -50,7 +50,14 @@ describe('mail routes without data', () => {
       expect(res.status).toBe(200);
       return res.json();
     };
-    expect(await get('/api/mail/messages')).toEqual({ messages: [], total: 0 });
+    expect(await get('/api/mail/messages')).toEqual({ messages: [], total: 0, nextCursor: null });
+    expect(await get('/api/mail/messages?sort=from')).toEqual({ messages: [], total: 0 });
+    const cursor = Buffer.from(JSON.stringify({ t: 0, a: 0, f: 0, d: null, k: ID })).toString('base64url');
+    expect(await get(`/api/mail/messages?cursor=${cursor}`)).toEqual({
+      messages: [],
+      total: 0,
+      nextCursor: null,
+    });
     expect(await get('/api/mail/messages?threaded=true&folder=Snoozed')).toEqual({ messages: [], total: 0 });
     expect(await get('/api/mail/unread-counts')).toEqual({
       total: 0,
@@ -133,6 +140,21 @@ describe('mail routes without data', () => {
     expect(await send('GET', '/api/mail/messages?sort=size')).toBe('Invalid sort');
     expect(await send('GET', '/api/mail/messages?dir=up')).toBe('Invalid sort direction');
     expect(await send('GET', '/api/mail/messages?folder=a%01b')).toBe('Invalid folder name');
+    const flat = Buffer.from(JSON.stringify({ t: 0, a: 0, f: 0, d: null, k: ID })).toString('base64url');
+    for (const q of [
+      'cursor=',
+      'cursor=%%%',
+      `cursor=${'x'.repeat(4097)}`,
+      `cursor=${flat}&threaded=true`,
+      `cursor=${flat}&dir=asc`,
+      `cursor=${flat}&starredFirst=true`,
+      `cursor=${flat}&sort=subject`,
+      `cursor=${flat}&folder=Snoozed`,
+      `cursor=${Buffer.from(JSON.stringify({ t: 0, a: 0, f: 0, d: null, k: 'not-a-uuid' })).toString('base64url')}`,
+    ]) {
+      expect([q, await send('GET', `/api/mail/messages?${q}`)]).toEqual([q, 'Invalid cursor']);
+    }
+
     expect(await send('GET', '/api/mail/messages/nope')).toBe('Invalid message ID');
     expect(await send('GET', '/api/mail/messages/nope/body')).toBe('Invalid message id');
     expect(await send('GET', `/api/mail/messages/${ID}/attachments/2?inline=yes`)).toBe(

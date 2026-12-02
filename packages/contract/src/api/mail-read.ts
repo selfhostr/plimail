@@ -182,18 +182,28 @@ export const ListMessagesQuery = z.object({
   starredFirst: QueryFlag.optional(),
   /** V1.1: ignored by the new backend. */
   category: z.string().optional(),
+  /** New backend only: `nextCursor` of the previous page, for `sort=date` outside Snoozed. Replaces `offset`. */
+  cursor: z.string().min(1).max(4096).optional(),
 });
+
+/**
+ * New backend only: where the next page starts (pass it back as `cursor`), null at the end of the list.
+ * Present on every `sort=date` list outside the Snoozed view, absent on the others (page with `offset`).
+ */
+export const NextCursor = z.string().nullable().optional();
 
 export const FlatMessageList = z.object({
   messages: z.array(MessageListItem),
   total: z.int().min(0),
   threaded: z.undefined().optional(),
+  nextCursor: NextCursor,
 });
 
 export const ThreadedMessageList = z.object({
   messages: z.array(ThreadListItem),
   total: z.int().min(0),
   threaded: z.literal(true),
+  nextCursor: NextCursor,
 });
 
 export const MessageListResponse = z.union([ThreadedMessageList, FlatMessageList]);

@@ -52,11 +52,13 @@ a{color:#eceef1}a:hover{color:#ffffff}
     </div>
   </aside>
 
-  <main style="flex: 1; min-width: 0; overflow: auto; display: flex; justify-content: center; padding: 36px 32px 48px">
-    <div style="width: 100%; max-width: 680px; display: flex; flex-direction: column">
+  <main style="flex: 1; min-width: 0; overflow: auto; padding: 36px 40px 48px">
+    <div style="width: 100%; display: flex; flex-direction: column">
       <h1 style="margin: 0 0 4px; font-size: 24px; font-weight: 600">Général</h1>
       <p style="margin: 0 0 22px; font-size: 13px; color: #8a919c">S'applique à tous tes comptes, sur cet appareil et les autres.</p>
 
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px 48px; align-items: start">
+      <section style="display: flex; flex-direction: column">
       <h2 style="margin: 8px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Affichage</h2>
       <div class="row">
         <span class="lbl">Thème<span class="hint">Chaque mail garde son propre bouton clair / sombre.</span></span>
@@ -76,7 +78,9 @@ a{color:#eceef1}a:hover{color:#ffffff}
         <span class="tog on"><input type="checkbox" checked="" aria-label="Regrouper en fils de discussion"><span></span></span>
       </div>
 
-      <h2 style="margin: 26px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Lecture</h2>
+      </section>
+      <section style="display: flex; flex-direction: column">
+      <h2 style="margin: 8px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Lecture</h2>
       <div class="row">
         <span class="lbl">Marquer comme lu</span>
         <select class="sel" aria-label="Marquer comme lu"><option>À l'ouverture</option><option>Après 2 secondes</option><option>Jamais automatiquement</option></select>
@@ -86,7 +90,9 @@ a{color:#eceef1}a:hover{color:#ffffff}
         <select class="sel" aria-label="Images distantes"><option>Demander</option><option>Toujours afficher</option><option>Ne jamais afficher</option></select>
       </div>
 
-      <h2 style="margin: 26px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Envoi</h2>
+      </section>
+      <section style="display: flex; flex-direction: column">
+      <h2 style="margin: 8px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Envoi</h2>
       <div class="row">
         <span class="lbl">Annuler l'envoi<span class="hint">Délai pendant lequel « Annuler » reste possible.</span></span>
         <select class="sel" aria-label="Annuler l'envoi"><option>10 secondes</option><option>5 secondes</option><option>30 secondes</option><option>Désactivé</option></select>
@@ -102,6 +108,8 @@ a{color:#eceef1}a:hover{color:#ffffff}
       <div class="row" style="border-bottom: 0">
         <span class="lbl">Raccourcis clavier<span class="hint">Appuie sur ? n'importe où pour les voir.</span></span>
         <span class="tog on"><input type="checkbox" checked="" aria-label="Raccourcis clavier"><span></span></span>
+      </div>
+      </section>
       </div>
     </div>
   </main>

@@ -16,11 +16,32 @@ export function parseTrustProxyHops(raw: string | undefined): number {
 }
 
 /**
- * An on/off switch the way the mail engine reads `ALLOW_PRIVATE_IMAP_HOSTS` (packages/imap): exactly `1`
- * or `true`. The old backend took only `true`, so `1` is an addition, never a change for a working setup.
+ * How an on/off environment variable is read. One helper, four rules, each the legacy rule of the
+ * variables that use it (documented in docs/CONFIG.md, "Boolean switches"):
+ * - `strict`: on only for exactly `1` or `true` (`ALLOW_PRIVATE_IMAP_HOSTS`, `PLIMAIL_CHECK_CONFIG`).
+ * - `failClosed`: on for any value but empty, `0` or `false` (trimmed, any case); for safeguards
+ *   (`SMTP_DISABLED`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `IMAP_READ_ONLY` as seen by push).
+ * - `words`: on for `1`, `true`, `yes` or `on` (any case, no trimming) (`UPDATE_CHECK_DISABLED`).
+ * - `defaultOn`: off only for `0` or `false` (trimmed, any case); unset or anything else is on
+ *   (`INVITE_CATCHUP`).
  */
-export function envFlag(raw: string | undefined): boolean {
-  return raw === '1' || raw === 'true';
+export type EnvFlagRule = 'strict' | 'failClosed' | 'words' | 'defaultOn';
+
+export function envFlag(raw: string | undefined, rule: EnvFlagRule = 'strict'): boolean {
+  switch (rule) {
+    case 'strict':
+      return raw === '1' || raw === 'true';
+    case 'failClosed': {
+      const v = raw?.trim().toLowerCase();
+      return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+    }
+    case 'words':
+      return /^(1|true|yes|on)$/i.test(raw ?? '');
+    case 'defaultOn': {
+      const v = (raw ?? '').trim().toLowerCase();
+      return !(v === '0' || v === 'false');
+    }
+  }
 }
 
 /** Reads the web settings the old backend took from the environment (APP_URL, FRONTEND_URL, ...). */

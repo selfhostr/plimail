@@ -107,6 +107,18 @@ describe('mail routes without data', () => {
     });
   });
 
+  it('routes by-message-id before :id and answers 404 when nothing is synced', async () => {
+    const { app, cookie } = await setup();
+    const r = await app.request(
+      `/api/mail/messages/by-message-id?messageId=${encodeURIComponent('<a@b.org>')}`,
+      {
+        headers: { cookie, ...XRW },
+      },
+    );
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: 'Message not found' });
+  });
+
   it('answers bad input with the old error messages', async () => {
     const { app, cookie } = await setup();
     const send = async (method: string, path: string, body?: unknown) => {
@@ -124,6 +136,12 @@ describe('mail routes without data', () => {
     expect(await send('GET', '/api/mail/messages/nope')).toBe('Invalid message ID');
     expect(await send('GET', '/api/mail/messages/nope/body')).toBe('Invalid message id');
     expect(await send('GET', '/api/mail/thread')).toBe('threadId required');
+    expect(await send('GET', '/api/mail/messages/by-message-id')).toBe('messageId required');
+    expect(await send('GET', '/api/mail/messages/by-message-id?messageId=')).toBe('messageId required');
+    expect(await send('GET', '/api/mail/messages/by-message-id?messageId=%3C%3E')).toBe('Invalid messageId');
+    expect(await send('GET', `/api/mail/messages/by-message-id?messageId=${'x'.repeat(1001)}`)).toBe(
+      'Invalid messageId',
+    );
     expect(await send('GET', '/api/mail/resolve-message')).toBe('Missing ref');
     expect(await send('GET', '/api/mail/resolve-message?ref=x&accountId=1')).toBe('Invalid accountId');
     expect(await send('GET', '/api/mail/category-counts?accountId=1')).toBe('Invalid account id');

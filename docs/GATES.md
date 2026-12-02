@@ -346,7 +346,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       start-up check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening
       the database, and in this mode also fails on a shadow guard left on or a missing `HEALTH_TOKEN`
       ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems, never the
-      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` calls it; it no
+      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it; `cutover.sh` no
       longer greps the boot log for `database migrations failed` (the base schema check fails first since #165,
       and that grep missed `HEALTH_TOKEN`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
@@ -363,8 +363,21 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
       production-sized copy of the dump and raise `HEALTH_TIMEOUT` if the migrations come close to 120 s. The old
       search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
-      backend is possible. #110 (`is_deleted` NOT NULL, unique recovery email, open) is the one migration that is
-      not additive: count the duplicate recovery emails beforehand.
+      backend is possible. 0003 and 0004 (#110, decision on #49) are the ones that change data:
+  - [ ] Count, read-only, on the shadow copy and again on production the day before:
+        `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
+        `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users
+        WHERE recovery_email IS NOT NULL GROUP BY 1 HAVING count(*) > 1;` (the first username keeps the address).
+  - [ ] `is_deleted` backfill. 0003 costs about 0.19 ms per NULL row (36.8 s for 200 000), so 120 s is reached
+        near 600 000 NULL rows, and a rollback fired meanwhile starts the old backend while the UPDATE still runs
+        server side. With more than about 100 000 NULL rows, run `apps/api/scripts/backfill-is-deleted.sql`
+        with psql before the cutover (batches of 10 000, one commit each, safe while the old backend runs; it
+        prints the counts before and after). The second count must be 0; 0003 then only sets NOT NULL.
+  - [ ] Displaced recovery addresses. Each account in the list above but the first loses its address: no reset
+        mail until it sets a new one, and with `mfa_enforcement = required` and no TOTP it goes to TOTP
+        enrollment after the password alone (it used to get a code by mail). Tell those users, or fix the
+        addresses by hand before. After the start, the log has a warning `recovery email removed from N
+        account(s)` with the usernames, repeated at each start until `recovery_email_displaced` is dropped.
 - [ ] **Cutover check, both ways, on the final image.**
       `pnpm --filter @plimail/e2e-cutover cutover-check` (forward: old writes, new reads; reverse: new writes,
       old reads) and `bash deploy/cutover/test.sh`. Local result of 2026-12-02: forward 35 pass, 0 fail, 1 expected
@@ -391,9 +404,19 @@ the dump loses everything written since the cutover and is a decision, not a scr
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
   (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.
+- `messages.is_deleted` stays NOT NULL and the unique index on `lower(users.recovery_email)` stays (0003/0004):
+  the old backend never writes NULL there, but on an address already used it answers 500 on
+  `PATCH /profile/recovery-email`, 409 "Username already taken" on the admin user edit, and the same 409 on a
+  registration through an invite whose address is taken. The restore query for the displaced addresses is in
+  `apps/api/src/migrations.ts` (0004).
 - **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
   backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
   are sent by the old one. Users are signed out again.
+- **Sessions after a rollback and a roll-forward.** The old backend keeps its sessions in Redis and never
+  touches `sessions` or `user_session_epochs`: a password changed or reset under the old backend neither
+  deletes the new backend's `sessions` rows nor moves the epoch. Before starting the new backend again,
+  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover). A session row signed in without
+  an epoch counts as epoch 0, so a user whose epoch is above 0 cannot keep such a row anyway.
 - A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
   part of the rollback.
 - **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192 was merged into `noe/security-followups`, not into `main`: `main` does not read it yet), do not roll back in the middle of a rotation.

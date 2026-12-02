@@ -51,7 +51,7 @@ describe('MailEngine surface of the engine batch (#163)', () => {
   it('fetchHeaders returns the flags only when asked', () => {
     const engine = {} as MailEngine;
     const ref = {} as MessageRef;
-    expectTypeOf(() => engine.fetchHeaders(ref)).returns.toEqualTypeOf<Promise<string>>();
+    expectTypeOf(() => engine.fetchHeaders(ref)).returns.toEqualTypeOf<Promise<Uint8Array>>();
     expectTypeOf(() => engine.fetchHeaders(ref, { withFlags: true })).returns.toEqualTypeOf<
       Promise<HeadersWithFlags>
     >();

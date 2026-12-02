@@ -40,10 +40,14 @@ function withPlannedCalls(deps: TestDeps) {
     fetchHeaders: async (ref: MessageRef, opts?: { withFlags?: boolean }) => {
       const m = find(ref);
       if (!m) throw new Error('gone');
-      const headers =
-        Buffer.from(m.raw)
-          .toString('latin1')
-          .split(/\r?\n\r?\n/)[0] ?? '';
+      const headers = new Uint8Array(
+        Buffer.from(
+          Buffer.from(m.raw)
+            .toString('latin1')
+            .split(/\r?\n\r?\n/)[0] ?? '',
+          'latin1',
+        ),
+      );
       return opts?.withFlags ? { headers, flags: [...m.flags].sort() } : headers;
     },
     fetchParts: async (_ref: MessageRef, ids: string[]) =>

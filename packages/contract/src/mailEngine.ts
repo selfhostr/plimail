@@ -98,7 +98,7 @@ export type AccountHealth = {
 export type FetchBodyOptions = { background?: boolean };
 
 /** `fetchHeaders(ref, { withFlags: true })`: the header block and the server's flags, from one FETCH. */
-export type HeadersWithFlags = { headers: string; flags: string[] };
+export type HeadersWithFlags = { headers: Uint8Array; flags: string[] };
 
 export type MarkAllReadOptions = {
   /**
@@ -228,11 +228,12 @@ export interface MailEngine {
   /** The whole message as stored on the server. Throws when the ref no longer names the message. */
   fetchRaw(ref: MessageRef): Promise<Uint8Array>;
   /**
-   * The raw header block of one message. Same checks as `fetchRaw`. `withFlags` adds the server's flags of
+   * The raw header block of one message, the bytes as the server sent them (headers are not always
+   * UTF-8). Same checks as `fetchRaw`. `withFlags` adds the server's flags of
    * the same message from the same FETCH (read receipts must not trust the synced row: `$MDNSent` may have
    * been set by another client since). Throws when the server answers no FLAGS.
    */
-  fetchHeaders(ref: MessageRef): Promise<string>;
+  fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
   fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
   /** `UID SEARCH HEADER Message-ID` in one folder: the UID, or null. */
   findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null>;

@@ -128,8 +128,9 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
-  fetchHeaders(ref: MessageRef): Promise<string> {
-    return this.engine.fetchHeaders(ref);
+  /** The header block as text: the engine answers the server's bytes, read as UTF-8 as before. */
+  async fetchHeaders(ref: MessageRef): Promise<string> {
+    return new TextDecoder().decode(await this.engine.fetchHeaders(ref));
   }
 
   /** `\Seen` on the folder's unseen mail up to `uidCeiling` (MailEngine.markAllRead). Throws engine errors. */

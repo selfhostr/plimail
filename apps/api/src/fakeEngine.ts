@@ -462,15 +462,17 @@ export class FakeMailEngine implements MailEngine {
   }
 
   /** `withFlags`: the server's flags too, sorted, as packages/imap. */
-  async fetchHeaders(ref: MessageRef): Promise<string>;
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
   async fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
   async fetchHeaders(
     ref: MessageRef,
     opts: { withFlags?: boolean } = {},
-  ): Promise<string | HeadersWithFlags> {
+  ): Promise<Uint8Array | HeadersWithFlags> {
     this.record('fetchHeaders', opts.withFlags ? [ref, opts] : [ref]);
     const msg = this.message(ref);
-    return opts.withFlags ? { headers: msg.headers, flags: [...msg.flags].sort() } : msg.headers;
+    // bytes, as packages/imap answers them
+    const headers = new TextEncoder().encode(msg.headers);
+    return opts.withFlags ? { headers, flags: [...msg.flags].sort() } : headers;
   }
 
   // ── Not in MailEngine (yet): copy and folder management (see apps/api/src/mail/engine.ts) ──

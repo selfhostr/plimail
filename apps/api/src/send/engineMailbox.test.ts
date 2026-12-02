@@ -31,7 +31,7 @@ describe('the rest of the port', () => {
     const calls: unknown[][] = [];
     const fetchHeaders = async (...args: unknown[]) => {
       calls.push(args);
-      return { headers: 'Subject: é', flags: ['$MDNSent', '\\Seen'] };
+      return { headers: new Uint8Array(Buffer.from('Subject: é', 'latin1')), flags: ['$MDNSent', '\\Seen'] };
     };
     const { block, flags } = await mailbox({ fetchHeaders }).fetchHeadersAndFlags(ref);
     expect(Buffer.from(block).toString('latin1')).toBe('Subject: é\r\n\r\n');

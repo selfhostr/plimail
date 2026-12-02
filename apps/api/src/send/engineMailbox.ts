@@ -47,7 +47,8 @@ export function engineMailbox(engine: MailEngine): SendMailbox {
 
     async fetchHeadersAndFlags(ref) {
       const { headers, flags } = await engine.fetchHeaders(ref, { withFlags: true });
-      return { block: Buffer.from(`${headers}\r\n\r\n`, 'latin1'), flags };
+      // the server's bytes untouched (8-bit headers included), ended by a blank line
+      return { block: Buffer.concat([headers, Buffer.from('\r\n\r\n')]), flags };
     },
 
     async fetchPart(ref, partId) {

@@ -29,6 +29,7 @@ import {
   SearchField,
 } from 'react-aria-components';
 import { api, useAccounts } from '../app/api.ts';
+import { IconHelp, IconInfo, IconSparkle } from '../pages/icons.tsx';
 import { senderLabel } from '../screens/mail/format.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { searchErrorText } from '../search/queries.ts';
@@ -37,7 +38,7 @@ import { t } from '../strings.ts';
 import { emitCommand } from './bus.ts';
 import { buildCommands, type Command, type Group, matches } from './commands.ts';
 import { GlobalHits, globalTarget, isGlobalId } from './GlobalHits.tsx';
-import { closeLayer, useLayer } from './openState.ts';
+import { closeLayer, showLayer, useLayer } from './openState.ts';
 import s from './Palette.module.css';
 
 const HITS = 5;
@@ -82,6 +83,9 @@ const groupIcon: Record<string, ReactNode> = {
   'go:calendar': <IconCalendar />,
   'go:contacts': <IconContacts />,
   'go:tasks': <IconTasks />,
+  'go:help': <IconHelp />,
+  'go:about': <IconInfo />,
+  whatsnew: <IconSparkle />,
 };
 
 function iconOf(c: Command): ReactNode {
@@ -131,6 +135,7 @@ function Body() {
     if (!command) return;
     void navigate({ to: command.to as never });
     if ('run' in command) requestAnimationFrame(() => emitCommand(command.run));
+    if (command.id === 'whatsnew') showLayer('whatsnew');
     if (command.id === 'newTask') focusWhenThere(TASK_FIELD);
   };
 

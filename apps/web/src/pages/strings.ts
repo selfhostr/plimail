@@ -1,0 +1,106 @@
+// French copy of the extra pages: errors, 404, help, about, what's new, tab titles.
+export const p = {
+  appName: 'Plimail',
+  backToMail: 'Retour au courrier',
+  reload: 'Recharger',
+  notFound: {
+    title: 'Page introuvable',
+    description: "Cette adresse ne mène à rien. La page a pu être déplacée, ou l'adresse est mal écrite.",
+  },
+  error: {
+    title: "Quelque chose s'est mal passé",
+    description:
+      'Plimail a rencontré une erreur inattendue. Tes mails ne sont pas touchés. Recharge la page, ou retourne au courrier.',
+    details: 'Détails techniques',
+    id: "Identifiant de l'erreur",
+    kind: "Type d'erreur",
+    where: 'Écran',
+    version: 'Version',
+    noPrivate:
+      "Ni le contenu de tes mails, ni ton adresse, ni le texte du message d'erreur ne figurent dans ce rapport.",
+    copy: 'Copier le rapport',
+    copied: 'Rapport copié.',
+    copyFailed: 'Impossible de copier : sélectionne le texte du rapport à la main.',
+    reportLabel: 'Rapport',
+  },
+  help: {
+    title: 'Aide',
+    sub: 'Raccourcis, recherche et réponses courtes.',
+    shortcuts: 'Raccourcis clavier',
+    search: 'Opérateurs de recherche',
+    searchHint:
+      'Tape-les dans le champ de recherche. Mets un tiret devant pour exclure (-from:newsletter) et des guillemets pour une phrase (from:"Jean Dupont").',
+    operators: [
+      { op: 'from:', text: 'Expéditeur : nom ou adresse contient' },
+      { op: 'to:', text: 'Destinataire (À ou Cc) : nom ou adresse contient' },
+      { op: 'subject:', text: 'Le sujet contient' },
+      { op: 'has:attachment', text: 'Avec une pièce jointe' },
+      { op: 'is:unread', text: 'Non lus (is:read pour les lus, is:starred pour les suivis)' },
+      { op: 'after:', text: 'Reçus à partir de cette date, par exemple after:2026-11-01' },
+      { op: 'before:', text: 'Reçus avant cette date' },
+      { op: 'in:', text: 'Dans ce dossier (in:all pour tous les dossiers)' },
+    ],
+    faq: 'Questions fréquentes',
+    docs: 'Documentation',
+    docsHint: 'Le guide complet, les notes de version et le suivi des problèmes sont sur GitHub.',
+    docsLink: 'Ouvrir la documentation',
+    questions: [
+      {
+        q: 'Comment ajouter un compte ?',
+        a: 'Ouvre Réglages, puis Comptes, puis Ajouter un compte. Donne ton adresse : Plimail devine le serveur, et te demande seulement le mot de passe quand il ne le trouve pas.',
+      },
+      {
+        q: "Qu'est-ce qu'un mot de passe d'application ?",
+        a: "Gmail, iCloud, Outlook et d'autres refusent ton mot de passe habituel pour les logiciels de messagerie. Dans les réglages de sécurité de ton fournisseur, crée un mot de passe d'application (souvent après avoir activé la double authentification), et colle-le dans Plimail à la place.",
+      },
+      {
+        q: 'Pourquoi les images sont-elles bloquées ?',
+        a: "Une image distante peut dire à l'expéditeur que tu as ouvert le mail, et d'où. Plimail les bloque par défaut. Le bandeau au-dessus du mail permet de les afficher une fois, ou toujours pour cet expéditeur.",
+      },
+      {
+        q: "Comment fonctionne l'envoi programmé ?",
+        a: "Dans l'écran Écrire, choisis une date et une heure à côté du bouton Envoyer. Le mail part du serveur à l'heure dite, même si Plimail est fermé. Tu le retrouves, et tu peux l'annuler, dans le dossier Programmés tant qu'il n'est pas parti.",
+      },
+      {
+        q: "Que fait l'IA de mes données ?",
+        a: "Rien tant que tu n'as pas activé l'assistant dans Réglages, puis Assistant IA. Une fois actif, le texte du mail ouvert (ou du brouillon) n'est envoyé au modèle que quand tu lances une action, et seulement au fournisseur que tu as choisi. Aucun mail n'est envoyé en arrière-plan.",
+      },
+    ],
+  },
+  about: {
+    title: 'À propos',
+    sub: 'Plimail, un webmail unifié que tu héberges toi-même.',
+    versions: 'Versions',
+    web: 'Application web',
+    server: 'Serveur',
+    serverSha: 'Révision',
+    serverError: 'Indisponible',
+    loading: 'Chargement…',
+    license: 'Licence',
+    licenseText:
+      "Plimail est publié sous licence MIT : libre d'usage, de copie et de modification, sans édition payante.",
+    credits: 'Crédits',
+    creditsText:
+      "Écrit par @laupernoe et @Theroxat, avec l'aide de Claude. Construit avec React, TanStack, React Aria, Hono, PostgreSQL et la police Inter.",
+    source: 'Code source',
+    sourceLink: 'github.com/selfhostr/plimail',
+    news: 'Quoi de neuf',
+    newsOpen: 'Voir les nouveautés',
+  },
+  news: {
+    title: 'Quoi de neuf',
+    intro: (v: string) => `Plimail est passé à la version ${v}.`,
+    close: 'Compris',
+    closeLabel: 'Fermer',
+  },
+  menu: {
+    label: 'Menu du profil',
+    settings: 'Réglages',
+    help: 'Aide',
+    about: 'À propos',
+    news: 'Quoi de neuf',
+  },
+  titles: { notFound: 'Page introuvable', error: 'Erreur' },
+};
+export const DOCS_URL = 'https://github.com/selfhostr/plimail#readme';
+export const SOURCE_URL = 'https://github.com/selfhostr/plimail';

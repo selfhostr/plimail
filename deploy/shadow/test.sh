@@ -91,8 +91,11 @@ refused "api DATABASE_URL elsewhere" config \
 refused "process started without IMAP_READ_ONLY" running \
   'services: {api: {entrypoint: ["env", "-u", "IMAP_READ_ONLY", "node", "dist/server.mjs"]}}'
 if [ -n "${NOGUARD_TAG:-}" ]; then
-  refused "image $NOGUARD_TAG without every guard line" running "services: {api: {image: \"plimail-ts:$NOGUARD_TAG\"}}"
+  refused "image $NOGUARD_TAG without every guard line" config "services: {api: {image: \"plimail-ts:$NOGUARD_TAG\"}}"
 fi
+# An image with no shadow check at all (a plain node image): refused offline, before any copy.
+docker pull -q node:22-alpine >/dev/null
+refused "image without --check-config=shadow" config "services: {api: {image: node:22-alpine}}"
 
 out=$(start_with '') || fail "clean start refused: $out"
 grep -q 'shadow running' <<<"$out" || fail "no running line: $out"

@@ -26,6 +26,9 @@ GUARD_LOG_OAUTH='OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google 
 GUARD_LOG_SIEVE='SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server'
 # shellcheck disable=SC2034
 GUARD_LOG_CARDDAV='CARDDAV_READ_ONLY: no address book write is sent to any CardDAV server'
+# shellcheck disable=SC2034
+GUARD_LOGS=("$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV" "$GUARD_LOG_PUSH" "$GUARD_LOG_OAUTH"
+  "$GUARD_LOG_SIEVE" "$GUARD_LOG_CARDDAV")
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -33,11 +36,15 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 load_env() {
   local line key value
   if [ -f "$HERE/.env" ]; then
+    # It holds prod's ENCRYPTION_KEY: readable by its owner only.
+    [ $((8#$(stat -c %a "$HERE/.env") & 8#077)) = 0 ] || die "$HERE/.env is readable by others: chmod 600 it"
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in '' | '#'*) continue ;; esac
       key=${line%%=*}
       value=${line#*=}
       [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+      # An extra compose file can change the api's entrypoint: never from .env, see compose() below.
+      [ "$key" != SHADOW_OVERRIDE ] || continue
       # As compose reads .env: one pair of surrounding quotes is not part of the value.
       if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value=${BASH_REMATCH[1]}; fi
       [ -n "${!key+x}" ] || export "$key=$value"
@@ -47,7 +54,8 @@ load_env() {
   export SHADOW_UID=${SHADOW_UID:-$(id -u)} SHADOW_GID=${SHADOW_GID:-$(id -g)}
 }
 
-# SHADOW_OVERRIDE: an extra compose file (the lab rehearsal and test.sh use one).
+# SHADOW_OVERRIDE: an extra compose file, for test.sh and the lab rehearsal only. Taken from the
+# environment, never from .env; start.sh says so loudly when it is set.
 compose() {
   docker compose --project-directory "$HERE" -f "$HERE/compose.yml" \
     ${SHADOW_OVERRIDE:+-f "$SHADOW_OVERRIDE"} "$@"
@@ -154,7 +162,8 @@ SELECT current_user || ' is a member of ' || r
  WHERE pg_has_role(current_user, r, 'MEMBER')"
 compare_role_problems() {
   local out
-  out=$(docker run --rm --network host -e URL="$OLD_DATABASE_URL" -e SQL="$COMPARE_ROLE_SQL" postgres:16 \
+  # By name: the values come from the environment, so the role's password is never on docker's argv.
+  out=$(URL=$OLD_DATABASE_URL SQL=$COMPARE_ROLE_SQL docker run --rm --network host -e URL -e SQL postgres:16 \
     sh -c 'psql "$URL" -XAtq -v ON_ERROR_STOP=1 -c "$SQL"' 2>&1) ||
     { say "cannot connect with OLD_DATABASE_URL: $(tail -n 1 <<<"$out")"; return; }
   sed '/^$/d' <<<"$out"

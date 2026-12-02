@@ -7,15 +7,18 @@
 #      SMTP_DISABLED, CALDAV_READ_ONLY, PUSH_DISABLED, OAUTH_REFRESH_DISABLED, SIEVE_READ_ONLY and
 #      CARDDAV_READ_ONLY are 1, api and db sit
 #      on the project network alone and publish on [127.0.0.1] only, and the api's DATABASE_URL is the
-#      copy's;
-#   4. in the running process: the same switches in /proc/1/environ, the boot line of each, and
-#      `node dist/server.mjs --check-config=shadow` in the api container passes.
+#      copy's; and, still before anything runs, the image itself, offline (--network none, under a
+#      timeout): `node dist/server.mjs --check-config=shadow` with the created api's environment prints
+#      `config ok`, and its bundle holds the boot line of each switch;
+#   4. in the running process: the same switches in the environ of `node dist/server.mjs`, the boot
+#      line of each, and `--check-config=shadow` again, in the api container, under a timeout.
 # Settings: env.example. Usage: USAGE.txt.
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 load_env
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-120}
+PROBE_TIMEOUT=${PROBE_TIMEOUT:-30}
 IMAGE=plimail-ts:${PLIMAIL_TAG:-shadow}
 
 source_db
@@ -32,6 +35,9 @@ docker image inspect "$IMAGE" >/dev/null 2>&1 || die "image $IMAGE not found: do
 bad=$(compare_role_problems)
 [ -z "$bad" ] || die "REFUSED, the compare role could write to the old database: $(oneline <<<"$bad")"
 
+[ -z "${SHADOW_OVERRIDE:-}" ] ||
+  say "WARNING: SHADOW_OVERRIDE=$SHADOW_OVERRIDE adds a compose file; meant for test.sh and the lab only, never a real run"
+
 ok=0
 teardown() {
   [ "$ok" = 1 ] && return
@@ -40,7 +46,7 @@ teardown() {
 }
 trap teardown EXIT
 
-say "1/5 creating the containers (nothing runs yet)"
+say "1/5 creating the containers and checking the image offline (nothing runs yet)"
 out=$(compose create db api 2>&1) || die "docker compose create failed: $(tail -n 3 <<<"$out")"
 api=$(compose ps -a -q api)
 db=$(compose ps -a -q db)
@@ -50,6 +56,30 @@ want="postgres://plimail:$SHADOW_DB_PASSWORD@db:5432/plimail"
 grep -qxF "DATABASE_URL=$want" <<<"$env" ||
   bad+=$'\n'"the api's DATABASE_URL is not the copy's [$(sed -n 's/^DATABASE_URL=//p' <<<"$env" | sed 's#//[^@]*@#//***@#')]"
 [ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, in the created containers: $(oneline <<<"$bad")"
+
+# The image's own verdict, before anything runs: no network, so an image without the shadow mode (which
+# would start a full server) can reach nothing, and a timeout, so it cannot hang start.sh.
+# The created api's own image (by id), whatever compose resolved it to.
+image=$(docker inspect -f '{{.Image}}' "$api")
+probe="${COMPOSE_PROJECT_NAME:-plimail-shadow}-probe-$$"
+offline() {
+  local rc=0
+  timeout "$PROBE_TIMEOUT" docker run --rm --name "$probe" --network none "$@" || rc=$?
+  docker rm -f "$probe" >/dev/null 2>&1 || true
+  return "$rc"
+}
+# Exit 0 and `config ok` as the last line: an image without the shadow mode gives neither.
+if ! check=$(offline --env-file <(printf '%s\n' "$env") --entrypoint node "$image" dist/server.mjs --check-config=shadow 2>&1) ||
+  [ "$(sed '/^$/d' <<<"$check" | tail -n 1)" != 'config ok' ]; then
+  bad+=$'\n'"node dist/server.mjs --check-config=shadow failed offline in the api image: $(tail -n 3 <<<"$check")"
+fi
+# shellcheck disable=SC2016 # expanded by the image's sh
+missing=$(offline --entrypoint sh "$image" -c 'for l; do grep -qsF "$l" dist/*.mjs || printf "%s\n" "$l"; done' sh \
+  "${GUARD_LOGS[@]}" 2>&1) || bad+=$'\n'"could not read the bundle of the api image: $(tail -n 1 <<<"$missing")"
+while IFS= read -r line; do
+  [ -z "$line" ] || bad+=$'\n'"the api image does not have the boot line \"$line\""
+done <<<"$missing"
+[ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, the image: $(oneline <<<"$bad")"
 
 say "2/5 copying $SRC_DB from $SOURCE_CONTAINER (pg_dump, read-only session)"
 compose --progress quiet start db
@@ -83,15 +113,25 @@ until curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$SHADOW_PORT/api/health" 2>/
 done
 
 say "4/5 checking the guards in the running api"
-bad=$(missing_guards "$(docker exec "$api" cat /proc/1/environ | tr '\0' '\n')")
+# The environ of the server itself, not of tini at PID 1: `tini -- env -u X node ...` must not pass.
+# shellcheck disable=SC2016 # expanded by the container's sh
+if environ=$(timeout "$PROBE_TIMEOUT" docker exec "$api" sh -c '
+  for d in /proc/[0-9]*; do
+    [ "$(tr "\0" " " <"$d/cmdline" 2>/dev/null)" = "node dist/server.mjs " ] && { tr "\0" "\n" <"$d/environ"; exit 0; }
+  done
+  exit 1' 2>/dev/null); then
+  bad=$(missing_guards "$environ")
+else
+  bad="no node dist/server.mjs process in the api container"
+fi
 logs=$(docker logs "$api" 2>&1)
-for line in "$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV" "$GUARD_LOG_PUSH" "$GUARD_LOG_OAUTH" \
-  "$GUARD_LOG_SIEVE" "$GUARD_LOG_CARDDAV"; do
+for line in "${GUARD_LOGS[@]}"; do
   grep -qF "$line" <<<"$logs" || bad+=$'\n'"the api did not log \"$line\""
 done
-# The api's own verdict on the same environment (apps/api bootConfig.ts, shadow mode): every guard on.
-if ! check=$(docker exec "$api" node dist/server.mjs --check-config=shadow 2>&1); then
-  bad+=$'\n'"node dist/server.mjs --check-config=shadow failed: $(tail -n 5 <<<"$check")"
+# Defence in depth: the same verdict in the running container (the image passed it offline in step 1).
+if ! check=$(timeout "$PROBE_TIMEOUT" docker exec "$api" node dist/server.mjs --check-config=shadow 2>&1) ||
+  [ "$(sed '/^$/d' <<<"$check" | tail -n 1)" != 'config ok' ]; then
+  bad+=$'\n'"node dist/server.mjs --check-config=shadow failed in the api: $(tail -n 3 <<<"$check")"
 fi
 [ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, in the running api: $(oneline <<<"$bad")"
 

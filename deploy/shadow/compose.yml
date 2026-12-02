@@ -56,7 +56,8 @@ services:
   compare: &compare
     image: node:22-alpine
     network_mode: host
-    # /proc/1 is the api's process: its memory goes into compare.log.
+    # The api's process namespace: compare/serverRss.mjs finds `node dist/server.mjs` there (PID 1 is
+    # tini) and its memory goes into compare.log.
     pid: service:api
     user: "${SHADOW_UID:-1000}:${SHADOW_GID:-1000}"
     environment:

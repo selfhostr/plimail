@@ -190,8 +190,8 @@ Notes:
 - `deploy/shadow/compose.yml` sets all seven to `1`. `deploy/shadow/start.sh` requires each of them, runs
   `node dist/server.mjs --check-config=shadow` in the image and aborts unless it passes, clears `smtp_host` and
   `system_settings.system_email_config` in the copied database and leaves OAuth accounts off.
-- Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
-  the two engine variables below only take effect once the real engine is wired.
+- `main.ts` runs the real mail engine (`createMailEngine`), so `IMAP_READ_ONLY` and the two engine variables
+  below are in effect.
 
 ## Outbound network
 

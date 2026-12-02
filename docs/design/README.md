@@ -41,3 +41,7 @@ visual comparison for its own area.
 app and their pixel diff side by side (`f0-left-column-mockup-app-diff.png`, 0 differing pixels at
 1440 × 900), and the whole app on `/mail` (`f0-shell-mail.png`). The test regenerates them in
 `apps/web/test-results/visual/`.
+
+`mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open
+thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in
+`apps/web/test-results/visual-mail/`.

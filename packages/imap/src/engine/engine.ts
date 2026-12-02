@@ -29,7 +29,7 @@ import {
   copyMessages,
   deleteFolder,
   emptyFolder,
-  ensureFolder,
+  ensureFolderPath,
   FlagPushQueue,
   type FlagPushTarget,
   guardedExpunge,
@@ -935,10 +935,13 @@ export class ImapMailEngine implements MailEngine {
     return report;
   }
 
-  /** Creates the folder (an existing one is not an error) and returns the path the server uses. */
+  /**
+   * Creates the folder (an existing one is not an error) and returns the path the server uses. `path` is
+   * a whole path: `/` and the server's delimiter both separate its levels (see `ensureFolderPath`).
+   */
   async createFolder(accountId: string, path: string): Promise<string> {
     this.refuseIfReadOnly('createFolder');
-    const { path: real } = await ensureFolder(this.withClient, accountId, path);
+    const { path: real } = await ensureFolderPath(this.withClient, accountId, path);
     this.foldersInBackground(accountId);
     return real;
   }

@@ -16,6 +16,7 @@ import type {
   MarkAllReadOptions,
   MarkAllReadResult,
   MessageRef,
+  MoveGuard,
 } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
@@ -42,7 +43,10 @@ export class EngineUnsupportedError extends Error {
 /** Capabilities MailEngine does not declare. The fake engine has them. */
 export type EngineExtras = {
   copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
-  /** Creates the folder (an existing one is not an error) and returns its real server path. */
+  /**
+   * Creates the folder (an existing one is not an error) and returns its real server path. `path` names
+   * its levels with `/` (or the server delimiter); the engine joins them with the server delimiter.
+   */
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
@@ -122,7 +126,7 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
-  /** The header block as the server holds it: decode with `headerText` (mail/body.ts). */
+  /** The header block as the server holds it: decode with `headerText` (mail/body.ts, INV-13). */
   fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     return this.engine.fetchHeaders(ref);
   }
@@ -173,6 +177,19 @@ export class MailOps {
       }
     }
     return report;
+  }
+
+  /**
+   * I6: holds `refs` against sync from before `fn` (the move and the row update) until it settles, even
+   * when it throws. Moves go through here; `remove` does not need it.
+   */
+  async guarded<T>(refs: MessageRef[], fn: () => Promise<T>): Promise<T> {
+    const guard: MoveGuard = this.engine.guardMove(refs);
+    try {
+      return await fn();
+    } finally {
+      guard.release();
+    }
   }
 
   /** Permanent delete, checked by the engine (INV-01). A UID already gone counts as deleted. Never throws. */

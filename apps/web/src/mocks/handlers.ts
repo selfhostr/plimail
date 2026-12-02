@@ -1,9 +1,17 @@
 // MSW handlers built from contract routes: the path and method come from the route, so a moved route moves
 // its mock too.
+import interUrl from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
+import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { adminHandlers } from './admin.ts';
+import { aiHandlers } from './aiFixtures.ts';
+import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
+import * as mail from './mailFixtures.ts';
+import * as reactions from './reactions.ts';
+import { settingsHandlers } from './settings/index.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -16,7 +24,109 @@ export function mock(id: RouteId, resolve: Resolver, status = 200) {
   );
 }
 
-/** `/ws` accepts the connection and stays quiet; tests push events through it when they need to. */
+function path(id: RouteId): string {
+  return `*${contractRoute(id).path}`;
+}
+
+const notFound = () => HttpResponse.json({ error: 'Message not found' }, { status: 404 });
+
+/** The mail screen's routes, on the in-memory mailbox of `mailFixtures.ts`. */
+export const mailHandlers = [
+  http.get(path('mail.listMessages'), ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    return HttpResponse.json(
+      mail.threadedList(new Date(), {
+        accountId: q.get('accountId'),
+        folder: q.get('folder'),
+        offset: Number(q.get('offset') ?? 0),
+        limit: Number(q.get('limit') ?? 50),
+      }),
+    );
+  }),
+  http.get(path('mail.getThread'), ({ request }) =>
+    HttpResponse.json(mail.thread(new Date(), new URL(request.url).searchParams.get('id') ?? '')),
+  ),
+  http.get(path('mail.getMessage'), ({ params }) => {
+    const m = mail.findMail(String(params.id));
+    return m ? HttpResponse.json(mail.detail(new Date(), m)) : notFound();
+  }),
+  http.get(path('mail.getBody'), ({ params }) => {
+    const m = mail.findMail(String(params.id));
+    return m ? HttpResponse.json(mail.body(m)) : notFound();
+  }),
+  // `mail.renderBody` is not in the contract yet (asked on issue #49): its path is written out here.
+  http.get('*/api/mail/messages/:id/render', ({ params, request }) => {
+    const m = mail.findMail(String(params.id));
+    if (!m) return new HttpResponse('Not found', { status: 404 });
+    const theme = new URL(request.url).searchParams.get('theme') === 'light' ? 'light' : 'dark';
+    return new HttpResponse(mail.renderDocument(m, theme, new URL(interUrl, request.url).href), {
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  }),
+  http.get(path('senderFavicons.get'), ({ params }) => {
+    const svg = mail.faviconSvg(String(params.domain));
+    return svg
+      ? new HttpResponse(svg, { headers: { 'Content-Type': 'image/svg+xml' } })
+      : HttpResponse.json({ error: 'Not available' }, { status: 404 });
+  }),
+  http.get(path('search.messages'), ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const text = q.get('q') ?? '';
+    if (!text.trim()) return HttpResponse.json({ messages: [] });
+    return HttpResponse.json(
+      mail.searchResults(new Date(), text, {
+        accountId: q.get('accountId'),
+        folder: q.get('folder'),
+        offset: Number(q.get('offset') ?? 0),
+        limit: Number(q.get('limit') ?? 50),
+      }),
+    );
+  }),
+  http.get(path('mail.getReactions'), ({ params }) => {
+    const messageId = String(params.id);
+    return mail.findMail(messageId)
+      ? HttpResponse.json({ reactions: reactions.reactionsOf(messageId) })
+      : notFound();
+  }),
+  http.post(path('mailSend.sendReaction'), async ({ request }) => {
+    const { messageId, emoji } = (await request.json()) as { messageId: string; emoji: string };
+    if (!mail.findMail(messageId)) return notFound();
+    reactions.addReaction(messageId, emoji);
+    return HttpResponse.json({ ok: true, emoji });
+  }),
+  http.patch(path('mail.setRead'), async ({ params, request }) => {
+    const id = String(params.id);
+    if (!mail.findMail(id)) return notFound();
+    const { read } = (await request.json()) as { read: boolean };
+    mail.setRead(id, read);
+    return HttpResponse.json({ ok: true, is_read: read });
+  }),
+  http.patch(path('mail.setStar'), async ({ params, request }) => {
+    const id = String(params.id);
+    if (!mail.findMail(id)) return notFound();
+    const { starred } = (await request.json()) as { starred: boolean };
+    mail.setStarred(id, starred);
+    return HttpResponse.json({ ok: true, is_starred: starred });
+  }),
+  http.post(path('mail.bulkArchive'), async ({ request }) => {
+    const { ids } = (await request.json()) as { ids: string[] };
+    const archived = ids.filter((id) => mail.findMail(id));
+    for (const id of archived) mail.removeMail(id);
+    return HttpResponse.json({ ok: true, archived, noArchiveFolder: [] });
+  }),
+  http.delete(path('mail.deleteMessage'), ({ params }) => {
+    const id = String(params.id);
+    if (!mail.findMail(id)) return notFound();
+    mail.removeMail(id);
+    return HttpResponse.json({ ok: true });
+  }),
+];
+
+/**
+ * `/ws` accepts the connection, says `connected` as the hub does, then stays quiet; tests push events
+ * through it when they need to. A page that sets `window.__mockWsDown` before it loads has every connection
+ * closed at once instead (the "Reconnexion…" banner in Playwright).
+ */
 export const live = ws.link(/\/ws$/);
 
 function tasksHandlers() {
@@ -52,10 +162,69 @@ function tasksHandlers() {
   ];
 }
 
+/**
+ * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Creating is
+ * `aiHandlers`', which keeps the bodies for the assistant's tests: a second handler here would answer first.
+ */
+function calendarWriteHandlers() {
+  const path = (id: RouteId) => `*${contractRoute(id).path}`;
+  return [
+    http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
+    http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
+    http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),
+    http.get(path('search.contacts'), ({ request }) => {
+      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
+      const contacts = [
+        { name: 'Sophie Martin', email: 'sophie@example.org' },
+        { name: 'Marc Dubois', email: 'marc@example.org' },
+      ].filter((c) => c.name.toLowerCase().includes(q) || c.email.includes(q));
+      return HttpResponse.json({ contacts });
+    }),
+    http.get(path('calendar.searchEvents'), ({ request }) => {
+      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
+      const events = fx
+        .mockupWeekEvents()
+        .filter((e) => e.summary.toLowerCase().includes(q))
+        .map((e) => ({ ...e, upcoming: true }));
+      return HttpResponse.json({ events, truncated: false });
+    }),
+  ];
+}
+
+type Local = (typeof bookRoutes)[keyof typeof bookRoutes];
+
+/** Mocks a route that is not in the contract yet (see `screens/contacts/routes.ts`), same shape as `mock`. */
+export function mockLocal(r: Local, resolve: Resolver, status = 200) {
+  const method = r.method.toLowerCase() as 'get' | 'put';
+  return http[method](`*${r.path}`, ({ params }) =>
+    HttpResponse.json(resolve({ params }) as never, { status }),
+  );
+}
+
+/** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
+let preferences: Record<string, unknown> = { ...fx.preferences };
+/** The bodies of the PATCH requests it received, oldest first. */
+export const preferencePatches: Record<string, unknown>[] = [];
+export function resetPreferences() {
+  preferences = { ...fx.preferences };
+  preferencePatches.length = 0;
+}
+
 export const handlers = [
+  ...calendarWriteHandlers(),
   ...tasksHandlers(),
-  live.addEventListener('connection', () => {}),
+  live.addEventListener('connection', ({ client }) => {
+    if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
+    else client.send(JSON.stringify({ type: 'connected' }));
+  }),
   mock('auth.me', () => ({ user: fx.me })),
+  mock('auth.getPreferences', () => preferences),
+  http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
+    const patch = (await request.json()) as Record<string, unknown>;
+    preferencePatches.push(patch);
+    preferences = { ...preferences, ...patch };
+    return HttpResponse.json({ ok: true });
+  }),
   mock('accounts.list', () => fx.accounts),
   mock('mail.unreadCounts', () => fx.unreadCounts),
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),
@@ -77,4 +246,13 @@ export const handlers = [
     const events = fx.mockupWeekEvents().filter((e) => new Date(e.start) < to && new Date(e.end) > from);
     return HttpResponse.json({ events });
   }),
+  mockLocal(bookRoutes.list, () => cx.books),
+  mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
+  mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
+  ...mailHandlers,
+  ...aiHandlers,
+  ...adminHandlers,
+  mock('system.health', () => ({ status: 'degraded', accounts: [] })),
+  // Last: the routes only the settings call. A settings test puts its own section's handlers first.
+  ...settingsHandlers,
 ];

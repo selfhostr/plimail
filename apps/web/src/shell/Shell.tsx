@@ -1,16 +1,29 @@
-import { Button, cx, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
-import { Outlet, useRouterState } from '@tanstack/react-router';
+import { Button, cx, IconPlus } from '@plimail/ui';
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { AdminNav } from '../admin/AdminNav.tsx';
+import { Overlays } from '../palette/Overlays.tsx';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
+import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
+import { usePreferencesQuery } from '../settings/prefs.ts';
+import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { t } from '../strings.ts';
+import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
+import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
 import s from './Shell.module.css';
 import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
+  return first === 'calendar' ||
+    first === 'contacts' ||
+    first === 'tasks' ||
+    first === 'settings' ||
+    first === 'admin'
     ? first
     : 'mail';
 }
@@ -25,6 +38,14 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  const navigate = useNavigate();
+  const calendarView = useCalendarView();
+  const prefs = usePreferencesQuery().data;
+  // Until the preferences load, the theme theme-init.js took from the cache stays.
+  const theme = prefs ? toTheme(prefs.theme) : undefined;
+  useEffect(() => {
+    if (theme) applyTheme(theme);
+  }, [theme]);
   return (
     <div className={s.app}>
       <a className="skip" href="#main">
@@ -39,28 +60,28 @@ export function Shell() {
               variant="primary"
               icon={<IconPlus />}
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+              onPress={() => {
+                // The agenda opens its form when it sees `new` in its search.
+                if (app === 'calendar')
+                  void navigate({ to: '/calendar', search: (prev) => ({ ...prev, new: '1' as const }) });
+              }}
             >
               {action}
             </Button>
           )}
-          {app === 'calendar' && <CalendarNav />}
-          {app === 'settings' && (
-            <NavItem
-              href="/mail"
-              icon={<IconChevronLeft />}
-              className={s.back}
-              aria-label={`${t.back} : ${t.settings}`}
-            >
-              {t.settings}
-            </NavItem>
-          )}
+          {app === 'calendar' && <CalendarNav {...calendarView} />}
+          {app === 'contacts' && <ContactsNav />}
+          {app === 'settings' && <SettingsNav />}
+          {app === 'admin' && <AdminNav />}
         </div>
         {app === 'mail' && <Upcoming />}
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
+        <ConnectionBanner />
         <Outlet />
       </main>
+      <Overlays />
     </div>
   );
 }

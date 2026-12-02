@@ -4,6 +4,11 @@ import type { AccountHealth } from '@plimail/contract';
 /** An account unsynced for longer than this is degraded. */
 export const STALE_SYNC_MS = 10 * 60 * 1000;
 
+/**
+ * `state` is the engine's connection verdict: `syncing` is an IDLE-capable connection that is up but has not
+ * entered IDLE yet (about 3 s after connect), not a fault until the engine's own streak of missed health
+ * checks turns it into `polling` with a `problem`.
+ */
 export type ReportedHealth = AccountHealth;
 
 export type AccountReport = {

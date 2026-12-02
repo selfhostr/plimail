@@ -100,16 +100,37 @@ describe('pending_flag_pushes', () => {
   });
 });
 
+describe('user_session_epochs', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('exists beside users, and a user deleted by a plain DELETE takes its row along', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('carol', 'x') RETURNING id",
+    );
+    await t.pool.query('INSERT INTO user_session_epochs (user_id, epoch) VALUES ($1, 2)', [rows[0].id]);
+    await t.pool.query('DELETE FROM users WHERE id = $1', [rows[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM user_session_epochs')).rows).toEqual([
+      { n: 0 },
+    ]);
+  });
+});
+
 describe('MIGRATIONS', () => {
-  it('has unique names, in order, with the core ones last', () => {
+  it('has unique names, run in the order of their names (numbers may repeat), the core ones included', () => {
     const names = MIGRATIONS.map((m) => m.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([...names].sort());
-    expect(names.slice(-CORE_MIGRATIONS.length)).toEqual(CORE_MIGRATIONS.map((m) => m.name));
+    // One sequence for apps/api and @plimail/core, ordered by name. A number may be shared (several
+    // 0005_*): names already applied somewhere cannot be renamed, the full name keeps them apart.
+    for (const core of CORE_MIGRATIONS) expect(names).toContain(core.name);
   });
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
-    for (const m of MIGRATIONS) {
+    // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent.
+    for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
       for (const s of m.statements) {
         expect(s.trimStart()).toMatch(/^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|INSERT INTO)/);
       }
@@ -145,9 +166,13 @@ describe('applying to a database in each state', () => {
     await client.query("INSERT INTO users (username, password_hash) VALUES ('alice', 'x')");
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
+      'carddav_accounts',
+      'carddav_books',
+      'carddav_cards',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',
+      'user_session_epochs',
     ]);
     expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);
     expect((await client.query('SELECT username FROM users')).rows).toEqual([{ username: 'alice' }]);

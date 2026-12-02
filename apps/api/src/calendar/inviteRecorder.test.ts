@@ -37,10 +37,18 @@ async function setup() {
 
 async function seedMail(
   accountId: string,
-  opts: { ical: string; partId?: string; attachments?: unknown; raw?: string; date?: Date },
+  opts: {
+    ical: string;
+    partId?: string;
+    attachments?: unknown;
+    raw?: string;
+    date?: Date;
+    messageId?: string | null;
+  },
 ) {
   const partId = opts.partId ?? '1.2';
-  const messageId = `<m${Math.random().toString(36).slice(2)}@example.org>`;
+  const messageId =
+    opts.messageId === undefined ? `<m${Math.random().toString(36).slice(2)}@example.org>` : opts.messageId;
   const uid = kit.deps.engine.seed(accountId, FOLDER, {
     messageId,
     raw: opts.raw ? enc(opts.raw) : undefined,
@@ -315,5 +323,37 @@ describe('catch-up', () => {
         .where('message_id', '=', m.rowId)
         .execute(),
     ).toHaveLength(0);
+  });
+
+  it('names a message without a Message-ID by its folder UIDVALIDITY, for the probe and the part read', async () => {
+    // The real engine refuses a ref with no Message-ID and no UIDVALIDITY (`unprovable`): on the preview,
+    // every such message failed the catch-up at every start.
+    const acc = await setup();
+    const m = await seedMail(acc, {
+      ical: invite('REQUEST', 'no-id-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'no-id-1')),
+      messageId: null,
+    });
+    const uidValidity = m.ref.uidValidity;
+    expect(uidValidity).toBeTypeOf('number');
+    await kit.pg.db
+      .insertInto('folders')
+      .values({ account_id: acc, name: FOLDER, path: FOLDER, uid_validity: String(uidValidity) } as never)
+      .execute();
+
+    expect(await catchUpInvites(deps())).toEqual({ recorded: 1, probed: 1, failed: 0 });
+    const probe = kit.deps.engine.calls.find((c) => c.method === 'fetchRaw');
+    expect(probe?.args[0]).toEqual({
+      accountId: acc,
+      folder: FOLDER,
+      uid: m.uid,
+      uidValidity,
+      messageId: null,
+    });
+
+    expect((await list()).map((i) => i.uid)).toEqual(['no-id-1']);
+    const read = kit.deps.engine.calls.find((c) => c.method === 'fetchParts');
+    expect(read?.args[0]).toMatchObject({ uid: m.uid, uidValidity, messageId: null });
   });
 });

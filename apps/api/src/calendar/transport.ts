@@ -7,7 +7,8 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { assertCaldavMethodAllowed, type CaldavTransport, ResponseTooLargeError } from '@plimail/calendar';
-import { type HostResolver, isPrivateAddress, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
+import { isBlockedAddress } from '@plimail/core';
+import { type HostResolver, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 
 type Lookup = (
   hostname: string,
@@ -15,7 +16,7 @@ type Lookup = (
   cb: (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void,
 ) => void;
 
-type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean; maxBytes?: number };
+export type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean; maxBytes?: number };
 
 /** The most a remote answer may hold when the caller names no cap (the CalDAV listing cap). */
 export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
@@ -29,8 +30,8 @@ const PLAINTEXT_REFUSED = 'Plaintext HTTP is only allowed for a private address'
  * that resolves to one, needs HTTPS even when private hosts are allowed). Null means go ahead.
  */
 export function checkAddresses(addresses: readonly string[], policy: Policy, plain: boolean): string | null {
-  if (!policy.allowPrivate && addresses.some(isPrivateAddress)) return PRIVATE_REFUSED;
-  if (plain && policy.plaintextPrivateOnly && !addresses.every(isPrivateAddress)) return PLAINTEXT_REFUSED;
+  if (!policy.allowPrivate && addresses.some(isBlockedAddress)) return PRIVATE_REFUSED;
+  if (plain && policy.plaintextPrivateOnly && !addresses.every(isBlockedAddress)) return PLAINTEXT_REFUSED;
   return null;
 }
 
@@ -73,6 +74,28 @@ export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Pro
   } catch (err) {
     return Promise.reject(err);
   }
+  return pinnedRequest(url, init, policy);
+}
+
+/**
+ * pinnedFetch with another write switch: `assertAllowed` runs on the verb before any lookup or socket. The
+ * CardDAV transport passes CARDDAV_READ_ONLY's check here (addressBooks/transport.ts).
+ */
+export function guardedPinnedFetch(
+  assertAllowed: (method: string) => void,
+): (url: string, init: RequestInit, policy: Policy) => Promise<Response> {
+  return (url, init, policy) => {
+    // The network end of the point of control, whoever calls: before any lookup or socket.
+    try {
+      assertAllowed(init.method ?? 'GET');
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return pinnedRequest(url, init, policy);
+  };
+}
+
+function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<Response> {
   const target = new URL(url);
   const host = target.hostname.replace(/^\[|\]$/g, '');
   if (isIP(host) && !policy.allowPrivate && validateHostLiteral(host)) {
@@ -80,7 +103,7 @@ export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Pro
   }
   const plain = target.protocol === 'http:';
   // A literal is checked here; a name is checked on the addresses it resolves to, in the pinned lookup.
-  if (plain && policy.plaintextPrivateOnly && isIP(host) && !isPrivateAddress(host)) {
+  if (plain && policy.plaintextPrivateOnly && isIP(host) && !isBlockedAddress(host)) {
     return Promise.reject(new Error(PLAINTEXT_REFUSED));
   }
   return new Promise((resolve, reject) => {

@@ -35,11 +35,103 @@ export type ListOptions = {
   sort: 'date' | 'from' | 'subject';
   dir: 'asc' | 'desc';
   starredFirst: boolean;
+  /** Keyset position from `nextCursor` of the previous page; replaces `offset` (which must then be 0). */
+  cursor?: ListCursor;
 };
 
+/**
+ * `nextCursor` is present only on lists a cursor can page (`cursorPageable`): a string while rows may
+ * follow, null at the end. Absent on the others, which page with `offset` only.
+ */
 export type ListResult =
-  | { messages: Record<string, unknown>[]; total: number }
-  | { messages: Record<string, unknown>[]; total: number; threaded: true };
+  | { messages: Record<string, unknown>[]; total: number; nextCursor?: string | null }
+  | { messages: Record<string, unknown>[]; total: number; threaded: true; nextCursor?: string | null };
+
+/**
+ * The sort keys of the last row of a page, in the list's order (`orderBy`): starred first (when asked),
+ * date (UTC, microseconds, null for an undated row), then the unique key (message id, or thread key).
+ * `t`, `a`, `f` record the order it was taken from, so a cursor is only accepted by the same order.
+ */
+export type ListCursor = {
+  /** Threaded (1) or flat (0). */
+  t: 0 | 1;
+  /** `dir`: ascending (1) or descending (0). */
+  a: 0 | 1;
+  /** `starredFirst` (1) or not (0). */
+  f: 0 | 1;
+  /** Starred (flat) or any row starred (threaded); only with `f`. */
+  s?: boolean;
+  d: string | null;
+  k: string;
+};
+
+const CURSOR_DATE = /^\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A date as the cursor carries it: exact to the microsecond and independent of the session time zone. */
+const cursorDate = (col: RawBuilder<unknown>) =>
+  sql`to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/** Lists a cursor can page: sorted by date, and not the Snoozed view (ordered by snooze time). */
+export const cursorPageable = (o: Pick<ListOptions, 'folder' | 'sort'>) =>
+  o.sort === 'date' && o.folder !== SNOOZED_FOLDER;
+
+export function encodeCursor(c: ListCursor): string {
+  return Buffer.from(JSON.stringify(c)).toString('base64url');
+}
+
+/**
+ * The cursor of a request, checked against the order it is used with. Undefined when it is not one this
+ * server issued for that order (unreadable, or taken from a list with another `threaded`, `dir` or
+ * `starredFirst`): the route answers 400. Its values are only compared with rows of the user's own
+ * scope, never resolved, so a forged one can only move the page start.
+ */
+export function decodeCursor(
+  raw: string,
+  o: Pick<ListOptions, 'threaded' | 'dir' | 'starredFirst'>,
+): ListCursor | undefined {
+  let v: unknown;
+  try {
+    v = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+  } catch {
+    return undefined;
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const c = v as Record<string, unknown>;
+  const t = o.threaded ? 1 : 0;
+  const a = o.dir === 'asc' ? 1 : 0;
+  const f = o.starredFirst ? 1 : 0;
+  if (c.t !== t || c.a !== a || c.f !== f) return undefined;
+  if (f === 1 ? typeof c.s !== 'boolean' : c.s !== undefined) return undefined;
+  if (c.d !== null && !(typeof c.d === 'string' && CURSOR_DATE.test(c.d))) return undefined;
+  if (typeof c.k !== 'string' || c.k.length === 0 || c.k.length > 2000) return undefined;
+  if (t === 0 && !UUID.test(c.k)) return undefined;
+  return { t, a, f, ...(f === 1 ? { s: c.s as boolean } : {}), d: c.d, k: c.k };
+}
+
+/**
+ * Rows strictly after the cursor in the order of `orderBy` for `sort=date`: `[starred DESC,] date dir,
+ * key ASC`, where Postgres puts null dates first in DESC and last in ASC. Written as "the same up to
+ * key i, then after on key i" for each key. In the common case (descending, no starred key) it adds
+ * `date <= d`, a plain range the date indexes (`idx_messages_list`, `idx_messages_list_unread`) can
+ * start from, so a deep page costs what the first page costs.
+ */
+function afterCursor(
+  c: ListCursor,
+  keys: { starred: RawBuilder<unknown>; date: RawBuilder<unknown>; key: RawBuilder<unknown> },
+): RawBuilder<unknown> {
+  const d = c.d === null ? null : sql`${c.d}::timestamptz`;
+  const dateEq = d === null ? sql`${keys.date} IS NULL` : sql`${keys.date} = ${d}`;
+  let dateAfter: RawBuilder<unknown>;
+  if (c.a === 0) dateAfter = d === null ? sql`${keys.date} IS NOT NULL` : sql`${keys.date} < ${d}`;
+  else dateAfter = d === null ? sql`false` : sql`(${keys.date} > ${d} OR ${keys.date} IS NULL)`;
+  const keyAfter = sql`${keys.key} > ${c.k}`;
+  const afterDate = sql`(${dateAfter} OR (${dateEq} AND ${keyAfter}))`;
+  if (c.f === 0) return c.a === 0 && d !== null ? sql`${keys.date} <= ${d} AND ${afterDate}` : afterDate;
+  // starred DESC: after a starred row come the other starred ones, then every unstarred one.
+  return c.s
+    ? sql`(NOT ${keys.starred} OR (${keys.starred} AND ${afterDate}))`
+    : sql`(NOT ${keys.starred} AND ${afterDate})`;
+}
 
 /** `limit` 1..500 (default 50), `offset` >= 0, like the old parseInt-based clamps. */
 export function pageOf(limit: string | undefined, offset: string | undefined, max = 500) {
@@ -92,9 +184,9 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   const snoozedView = o.folder === SNOOZED_FOLDER;
   const scope = resolveScope(accounts, o.accountId);
   const ids = snoozedView && scope.accountId === null ? accounts.map((a) => a.id) : scope.ids;
-  if (ids.length === 0) return { messages: [], total: 0 };
+  if (ids.length === 0) return { messages: [], total: 0, ...(cursorPageable(o) ? { nextCursor: null } : {}) };
 
-  const conds: RawBuilder<unknown>[] = [sql`coalesce(m.is_deleted, false) = false`];
+  const conds: RawBuilder<unknown>[] = [sql`m.is_deleted = false`];
   if (scope.accountId !== null) {
     conds.push(sql`m.account_id = ${scope.accountId}`, sql`m.folder = ${o.folder}`);
   } else {
@@ -106,16 +198,19 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   const where = sql.join(conds, sql` AND `);
 
   const total = await countTotal(db, o, scope.accountId, ids, snoozedView, where).catch(() => 0);
+  const pageable = cursorPageable(o);
 
   if (o.threaded && !snoozedView) {
-    const { messages, total } = await threadedPage(db, o, ids, where);
-    if (messages.length > 0 || o.offset === 0) return { messages, total: total ?? 0, threaded: true };
+    const { messages, total, nextCursor } = await threadedPage(db, o, ids, where, pageable);
+    const tail = pageable ? { nextCursor } : {};
+    if (messages.length > 0 || (o.offset === 0 && !o.cursor))
+      return { messages, total: total ?? 0, threaded: true, ...tail };
     // Past the last page there is no row to carry the count: ask for it.
     const counted = await sql<{ n: number }>`
       SELECT count(DISTINCT m.thread_key)::int AS n FROM messages m WHERE ${where}`
       .execute(db)
       .catch(() => ({ rows: [{ n: 0 }] }));
-    return { messages, total: counted.rows[0]?.n ?? 0, threaded: true };
+    return { messages, total: counted.rows[0]?.n ?? 0, threaded: true, ...tail };
   }
 
   const order = snoozedView ? sql`sz.snooze_until ASC NULLS LAST, m.date DESC, m.id` : orderBy(o, false);
@@ -125,13 +220,41 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
         ORDER BY sm.snooze_until LIMIT 1) sz ON true`
     : sql``;
   const snoozeCols = snoozedView ? sql`, sz.snooze_until, sz.snoozed_folder` : sql``;
+  if (!pageable) {
+    const { rows } = await sql<Record<string, unknown>>`
+      SELECT ${ROW_COLUMNS}, ${LIST_EXTRA}, ${CONTACT_PHOTO} AS has_contact_photo ${snoozeCols}
+      FROM messages m JOIN email_accounts a ON a.id = m.account_id ${snooze}
+      WHERE ${where}
+      ORDER BY ${order}
+      LIMIT ${o.limit} OFFSET ${o.offset}`.execute(db);
+    return { messages: rows, total };
+  }
+  // One row more than the page says whether another page follows, so the last page ends on null.
+  const after = o.cursor
+    ? sql` AND ${afterCursor(o.cursor, { starred: sql`coalesce(m.is_starred, false)`, date: sql`m.date`, key: sql`m.id` })}`
+    : sql``;
   const { rows } = await sql<Record<string, unknown>>`
-    SELECT ${ROW_COLUMNS}, ${LIST_EXTRA}, ${CONTACT_PHOTO} AS has_contact_photo ${snoozeCols}
-    FROM messages m JOIN email_accounts a ON a.id = m.account_id ${snooze}
-    WHERE ${where}
+    SELECT ${ROW_COLUMNS}, ${LIST_EXTRA}, ${CONTACT_PHOTO} AS has_contact_photo,
+           ${cursorDate(sql`m.date`)} AS cursor_date
+    FROM messages m JOIN email_accounts a ON a.id = m.account_id
+    WHERE ${where}${after}
     ORDER BY ${order}
-    LIMIT ${o.limit} OFFSET ${o.offset}`.execute(db);
-  return { messages: rows, total };
+    LIMIT ${o.limit + 1} OFFSET ${o.cursor ? 0 : o.offset}`.execute(db);
+  const more = rows.length > o.limit;
+  const page = rows.slice(0, o.limit);
+  const last = page.at(-1);
+  const nextCursor =
+    more && last
+      ? encodeCursor({
+          t: 0,
+          a: o.dir === 'asc' ? 1 : 0,
+          f: o.starredFirst ? 1 : 0,
+          ...(o.starredFirst ? { s: last.is_starred === true } : {}),
+          d: (last.cursor_date as string | null) ?? null,
+          k: String(last.id),
+        })
+      : null;
+  return { messages: page.map(({ cursor_date: _d, ...row }) => row), total, nextCursor };
 }
 
 /** `total` of a flat list is the cached folder counter (not a row count); threaded counts threads. */
@@ -175,19 +298,36 @@ async function threadedPage(
   o: ListOptions,
   ids: string[],
   where: RawBuilder<unknown>,
-): Promise<{ messages: Record<string, unknown>[]; total: number | null }> {
+  pageable: boolean,
+): Promise<{ messages: Record<string, unknown>[]; total: number | null; nextCursor: string | null }> {
   const order = orderBy(o, true);
-  const { rows } = await sql<Record<string, unknown>>`
-    WITH page AS (
+  // With a cursor, the threads after it are kept once grouped: `total` and `pos` still count them all.
+  const page = o.cursor
+    ? sql`
+      SELECT g.tk, g.starred, g.pos, g.total, g.last_date, g.any_starred FROM (
+        SELECT m.thread_key AS tk,
+               count(*) FILTER (WHERE m.is_starred)::int AS starred,
+               max(m.date) AS last_date, bool_or(coalesce(m.is_starred, false)) AS any_starred,
+               row_number() OVER (ORDER BY ${order}) AS pos,
+               count(*) OVER ()::int AS total
+        FROM messages m WHERE ${where}
+        GROUP BY m.thread_key
+      ) g
+      WHERE ${afterCursor(o.cursor, { starred: sql`g.any_starred`, date: sql`g.last_date`, key: sql`g.tk` })}
+      ORDER BY g.pos
+      LIMIT ${o.limit + 1}`
+    : sql`
       SELECT m.thread_key AS tk,
              count(*) FILTER (WHERE m.is_starred)::int AS starred,
              row_number() OVER (ORDER BY ${order}) AS pos,
              count(*) OVER ()::int AS total
+             ${pageable ? sql`, max(m.date) AS last_date, bool_or(coalesce(m.is_starred, false)) AS any_starred` : sql``}
       FROM messages m WHERE ${where}
       GROUP BY m.thread_key
       ORDER BY ${order}
-      LIMIT ${o.limit} OFFSET ${o.offset}
-    ),
+      LIMIT ${pageable ? o.limit + 1 : o.limit} OFFSET ${o.offset}`;
+  const { rows } = await sql<Record<string, unknown>>`
+    WITH page AS (${page}),
     listed AS MATERIALIZED (
       SELECT DISTINCT ON (m.account_id, m.thread_key, coalesce(m.message_id, m.id::text))
              ${ROW_COLUMNS}, ${LIST_EXTRA}, m.thread_key, ${CONTACT_PHOTO} AS has_contact_photo
@@ -200,7 +340,7 @@ async function threadedPage(
     in_threads AS MATERIALIZED (
       SELECT m.account_id, m.message_id, m.thread_key, m.folder, m.flags
       FROM messages m
-      WHERE m.account_id = ANY(${ids}::uuid[]) AND coalesce(m.is_deleted, false) = false
+      WHERE m.account_id = ANY(${ids}::uuid[]) AND m.is_deleted = false
         AND m.message_id IS NOT NULL AND m.thread_key IN (SELECT tk FROM page)
     ),
     totals AS (
@@ -229,11 +369,30 @@ async function threadedPage(
            r.is_bulk, r.reaction_emoji, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,
            (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred, p.total AS list_total
+           ${pageable ? sql`, ${cursorDate(sql`p.last_date`)} AS cursor_date, p.any_starred AS cursor_starred` : sql``}
     FROM ranked r
     JOIN page p ON p.tk = r.thread_key
     LEFT JOIN totals t ON t.tk = r.thread_key
     WHERE r.rn = 1
     ORDER BY p.pos`.execute(db);
   const total = rows.length > 0 ? Number(rows[0]?.list_total) : null;
-  return { messages: rows.map(({ list_total: _t, ...row }) => row), total };
+  const strip = ({ list_total: _t, cursor_date: _d, cursor_starred: _s, ...row }: Record<string, unknown>) =>
+    row;
+  if (!pageable) return { messages: rows.map(strip), total, nextCursor: null };
+  // The page asked one thread more than `limit`: its presence says another page follows.
+  const more = rows.length > o.limit;
+  const kept = rows.slice(0, o.limit);
+  const last = kept.at(-1);
+  const nextCursor =
+    more && last
+      ? encodeCursor({
+          t: 1,
+          a: o.dir === 'asc' ? 1 : 0,
+          f: o.starredFirst ? 1 : 0,
+          ...(o.starredFirst ? { s: last.cursor_starred === true } : {}),
+          d: (last.cursor_date as string | null) ?? null,
+          k: String(last.thread_id),
+        })
+      : null;
+  return { messages: kept.map(strip), total, nextCursor };
 }

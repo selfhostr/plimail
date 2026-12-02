@@ -126,6 +126,14 @@ snooze) and making the message vanish until the destination synced. Code: `imapM
 **Test.** Unit: guard twice, release once, the UID is still guarded. Lab: Toxiproxy latency on a bulk
 move while reconcile runs; no row of the moved set is deleted by reconcile.
 
+**New backend (I6).** `MailEngine.guardMove(refs): MoveGuard` (contract, `{ release() }`, idempotent). Until
+release, a sync deletes none of the rows of `refs` and inserts none for the UIDs `move` gives them in the
+destination. The API takes it before `move` and releases it in a `finally` after the row update, through
+`MailOps.guarded` (`apps/api/src/mail/engine.ts`), for bulk move, archive, Trash moves, spam and ham, snooze
+and unsnooze. `remove` is not guarded. A guard never released expires after 10 minutes. `relocate` still
+handles "a sync already placed this UID" for the window where the destination UID is not yet known.
+Tests: `apps/api/src/mail/mail.test.ts` (`MailOps.guarded`), `apps/api/test/mail.pg.test.ts` (I6).
+
 ## INV-05
 
 **Reconcile never trusts an empty or short UID list.** Rows are deleted as "expunged elsewhere" only
@@ -533,7 +541,10 @@ the request. It looks the id up in a query filtered on the session's `user_id` (
 when there is no row, and builds what it hands on (`accountId`, `refOf(row)`, folder paths of that
 account) from the row it found. This covers background work a route starts (sync after a move, mark all
 read, rules run, recategorize, draft replacement, scheduled sends): it only receives ids resolved that
-way. Admin routes act on any user by design, behind the admin guard.
+way. Admin routes act on any user by design, behind the admin guard. A list cursor (`mail.listMessages`
+`cursor`) carries a message id or thread key only as a sort position: it is compared with the rows the
+user's own scope already selects and never resolved, so it needs no lookup (tested in
+`apps/api/test/mail.pg.test.ts`, cursor pages).
 
 An id that is not the user's gets the same answer as an id that does not exist (404 with the route's
 message, or what its spec gives: a bulk route lists it as `not_found`, a list falls back to the user's

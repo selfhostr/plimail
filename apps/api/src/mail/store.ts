@@ -90,7 +90,7 @@ export async function ownedMessages(db: Database, userId: string, ids: string[])
     .select((eb) => [
       eb.fn.coalesce('m.is_read', sql<boolean>`false`).as('is_read'),
       eb.fn.coalesce('m.is_starred', sql<boolean>`false`).as('is_starred'),
-      eb.fn.coalesce('m.is_deleted', sql<boolean>`false`).as('is_deleted'),
+      'm.is_deleted',
       eb.fn.coalesce('a.enabled', sql<boolean>`true`).as('account_enabled'),
       FOLDER_UID_VALIDITY.as('uid_validity'),
     ])
@@ -227,7 +227,11 @@ export async function adjustCounts(
     .catch(() => {});
 }
 
-/** Hides UID-only rows whose envelope has not been fetched yet (`m` is the messages alias). */
+/**
+ * Hides UID-only rows whose envelope has not been fetched yet (`m` is the messages alias). The predicate of
+ * `idx_messages_thread_page` (migration 0012) repeats it word for word: change both or the threaded list
+ * loses its index (mail/indexes.test.ts).
+ */
 export const NOT_PLACEHOLDER = sql`NOT (m.message_id IS NULL AND (m.subject IS NULL OR m.subject = '(no subject)') AND coalesce(m.snippet, '') = '')`;
 
 /** A draft: `\Draft` flag, or in a Drafts folder of its account (alias `m`). */

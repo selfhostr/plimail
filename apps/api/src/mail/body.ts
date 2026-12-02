@@ -5,10 +5,14 @@ import type { MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
+  detectInlinePgp,
+  dropLocalImageRefs,
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
+  PGP_ENCRYPTED_SNIPPET,
   parseHeadersOnly,
+  pgpBodyKind,
   proxyRemoteImages,
   sanitizeEmail,
   splitDarkScheme,
@@ -44,6 +48,7 @@ export type BodyRow = {
   uid: string;
   message_id: string | null;
   subject: string | null;
+  snippet: string | null;
   from_email: string | null;
   body_html: string | null;
   body_text: string | null;
@@ -79,6 +84,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.uid',
       'm.message_id',
       'm.subject',
+      'm.snippet',
       'm.from_email',
       'm.from_name',
       'm.body_html',
@@ -148,7 +154,11 @@ function addressesOf(value: unknown): Address[] {
     .map((a) => ({ name: typeof a.name === 'string' ? a.name : '', email: a.email as string }));
 }
 
-export type ImagePrefs = { block: boolean; addresses: string[]; domains: string[] };
+/**
+ * `never`: `remoteImages` is `never` (and `blockRemoteImages` agrees, as `effectivePreferences` reads
+ * the pair): nothing lets remote images through, neither the whitelist nor `?remoteImages=1`.
+ */
+export type ImagePrefs = { block: boolean; never?: boolean; addresses: string[]; domains: string[] };
 
 export async function imagePrefs(db: Database, userId: string): Promise<ImagePrefs> {
   const row = await db.selectFrom('users').select('preferences').where('id', '=', userId).executeTakeFirst();
@@ -158,6 +168,7 @@ export async function imagePrefs(db: Database, userId: string): Promise<ImagePre
     Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()) : [];
   return {
     block: p.blockRemoteImages !== false,
+    never: p.remoteImages === 'never' && p.blockRemoteImages !== false,
     addresses: strings(list.addresses),
     domains: strings(list.domains),
   };
@@ -165,6 +176,7 @@ export async function imagePrefs(db: Database, userId: string): Promise<ImagePre
 
 /** Remote images stay blocked unless the preference, the sender or its domain (or a parent) allows them. */
 export function imagesBlocked(prefs: ImagePrefs, sender: string | null, forceShow: boolean): boolean {
+  if (prefs.never) return true;
   if (forceShow || !prefs.block) return false;
   const from = (sender ?? '').toLowerCase();
   if (from && prefs.addresses.includes(from)) return false;
@@ -283,10 +295,10 @@ export async function inlineCids(
 async function storedSince(
   db: Database,
   row: BodyRow,
-): Promise<Pick<BodyRow, 'body_html' | 'body_text' | 'attachments'> | null> {
+): Promise<Pick<BodyRow, 'body_html' | 'body_text' | 'attachments' | 'snippet'> | null> {
   const now = await db
     .selectFrom('messages')
-    .select(['body_html', 'body_text', 'attachments', 'uid', 'folder'])
+    .select(['body_html', 'body_text', 'attachments', 'snippet', 'uid', 'folder'])
     .where('id', '=', row.id)
     .executeTakeFirst()
     .catch(() => undefined);
@@ -298,8 +310,32 @@ async function storedSince(
     now.body_text !== row.body_text ||
     JSON.stringify(list) !== JSON.stringify(attachmentsOf(row.attachments));
   return changed
-    ? { body_html: now.body_html, body_text: now.body_text, attachments: now.attachments }
+    ? {
+        body_html: now.body_html,
+        body_text: now.body_text,
+        attachments: now.attachments,
+        snippet: now.snippet,
+      }
     : null;
+}
+
+/**
+ * Whether the engine marked this message as encrypted while it fetched the body (it stores the marker as
+ * the snippet; MailEngine.fetchBody does not return it). Same row, same place as the message we fetched.
+ */
+async function engineMarked(db: Database, row: BodyRow): Promise<boolean> {
+  const now = await db
+    .selectFrom('messages')
+    .select(['snippet', 'uid', 'folder'])
+    .where('id', '=', row.id)
+    .executeTakeFirst()
+    .catch(() => undefined);
+  return (
+    !!now &&
+    String(now.uid) === String(row.uid) &&
+    now.folder === row.folder &&
+    now.snippet === PGP_ENCRYPTED_SNIPPET
+  );
 }
 
 /**
@@ -341,28 +377,54 @@ export async function fetchBodyInto(
       const kept = await keepBodySettled(db, row.id, over).catch(() => null);
       return kept ? { ...row, body_html: kept } : row;
     }
-    return { ...row, body_html: null, body_text: null, attachments: [] };
+    const snippet = (await engineMarked(db, row)) ? PGP_ENCRYPTED_SNIPPET : row.snippet;
+    return { ...row, body_html: null, body_text: null, attachments: [], snippet };
   }
   const stored = await storedSince(db, row);
   if (stored) return { ...row, ...stored };
-  const snippet = (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  // An encrypted message lists as the marker, and the marker is how its row remembers it (see pgpOf).
+  const snippet = (await engineMarked(db, row))
+    ? PGP_ENCRYPTED_SNIPPET
+    : (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
   await storeBody(db, row.id, { html, text, attachments, snippet, cidsComplete: complete }, { over }).catch(
     () => false,
   );
-  return { ...row, body_html: html, body_text: text, attachments };
+  return { ...row, body_html: html, body_text: text, attachments, snippet };
 }
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
  * The proxy URL of a reference as written. Encoded beyond encodeURIComponent (which keeps ! ' ( ) *)
  * so it is safe in an attribute, an inline style or a <style> block.
  */
 export function imageProxyPath(messageId: string, raw: string, width: number | null): string {
-  const u = encodeURIComponent(raw).replace(
+  // A lone surrogate would make encodeURIComponent throw (and the body answer 500): it becomes
+  // U+FFFD, so that reference matches nothing and its image is simply not served.
+  const wellFormed = raw.replace(LONE_SURROGATE, '\uFFFD');
+  const u = encodeURIComponent(wellFormed).replace(
     /[!'()*]/g,
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
   const w = width !== null && Number.isInteger(width) && width >= 1 && width <= 4000 ? `&w=${width}` : '';
   return `/api/mail/messages/${messageId}/image?u=${u}${w}`;
+}
+
+/**
+ * The `pgp` of a body: `"encrypted"`, `"signed"` or null. The server only recognizes OpenPGP mail
+ * (no keys); the browser decrypts or verifies from the raw message. Nothing but the snippet is stored for
+ * it: an encrypted message is recognized by its snippet marker (written at sync and at body fetch), a
+ * signed one by its text (inline) and its `application/pgp-signature` attachment (PGP/MIME).
+ */
+export function pgpOf(
+  row: Pick<BodyRow, 'snippet' | 'body_html' | 'body_text' | 'attachments'>,
+): 'encrypted' | 'signed' | null {
+  if (row.snippet === PGP_ENCRYPTED_SNIPPET) return 'encrypted';
+  return pgpBodyKind({
+    pgp: detectInlinePgp(row.body_text),
+    html: row.body_html,
+    attachments: attachmentsOf(row.attachments).map((a) => ({ contentType: a.type })),
+  });
 }
 
 /** The served body: dark CSS split out, remote images blocked or proxied for this response only. */
@@ -375,17 +437,23 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let trackers = 0;
   const stored = withoutCidMarker(row.body_html);
   if (stored) {
-    const parts = splitDarkScheme(stored);
-    darkCss = parts.darkCss;
-    lightOnly = parts.lightOnly;
+    // Local references go first (a body stored before the sanitizer dropped them), then remote images
+    // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment.
+    const local = dropLocalImageRefs(stored);
+    let shown: string;
     if (blocked) {
-      html = blockRemoteImages(parts.html);
-      hasBlocked = html !== parts.html;
+      shown = blockRemoteImages(local);
     } else {
       const stats: { trackers?: number } = {};
-      html = proxyRemoteImages(parts.html, (raw, width) => imageProxyPath(row.id, raw, width), stats);
+      shown = proxyRemoteImages(local, (raw, width) => imageProxyPath(row.id, raw, width), stats);
       trackers = stats.trackers ?? 0;
     }
+    const parts = splitDarkScheme(shown);
+    html = parts.html;
+    darkCss = parts.darkCss;
+    lightOnly = parts.lightOnly;
+    // What drives the "load images" button: a change to the HTML itself, as before.
+    hasBlocked = blocked && html !== splitDarkScheme(local).html;
   }
   const sender = row.sender_email && row.sender_email.toLowerCase() !== (row.from_email ?? '').toLowerCase();
   return {
@@ -395,7 +463,7 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     inlineImagesFitted: false,
     text: row.body_text,
     attachments: attachmentsOf(row.attachments),
-    pgp: null,
+    pgp: pgpOf(row),
     hasBlockedRemoteImages: hasBlocked,
     remoteImagesBlocked: blocked,
     remoteImagesProxied: !blocked,
@@ -520,16 +588,105 @@ export function safeFilename(name: string): string {
   return WINDOWS_RESERVED.test(stem.trimEnd()) ? `${stem}_${out.slice(stem.length)}` : out;
 }
 
-/** `attachment; filename="<ascii>"; filename*=UTF-8''<RFC 5987 encoded>`, with a cleaned name. */
-export function contentDisposition(name: string): string {
+// Types a browser would run or apply from a same-origin URL: markup that can hold script once
+// opened, and script and style that a `<script src>` or `<link>` would load (with nosniff, only the
+// declared type decides). A sender picks the type, so these are served as opaque bytes.
+const ACTIVE_TYPE =
+  /^(?:text\/(?:html|xml|xsl|css|javascript|ecmascript|jscript|livescript|x-javascript|x-ecmascript|vbscript)|application\/(?:[\w.+-]*\+xml|xml|xhtml\+xml|javascript|ecmascript|x-javascript|x-ecmascript|json\+javascript)|image\/svg\+xml|[\w.+-]+\/[\w.+-]*script)$/i;
+
+/** The type an attachment is served under: the sender's, unless it is active (see ACTIVE_TYPE). */
+export function servedAttachmentType(declared: string | null | undefined): string {
+  const type = (declared ?? '').split(';', 1)[0]?.trim() ?? '';
+  if (!/^[\w.+-]+\/[\w.+-]+$/.test(type) || ACTIVE_TYPE.test(type)) return 'application/octet-stream';
+  return declared?.trim() ?? type;
+}
+
+/**
+ * Headers for a file from a message served under Plimail's origin: never rendered inline, never
+ * sniffed, and sandboxed with nothing allowed if a browser shows it anyway.
+ */
+export const attachmentSafetyHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "sandbox; default-src 'none'",
+  'Cross-Origin-Resource-Policy': 'same-origin',
+} as const;
+
+/**
+ * `attachment; filename="<ascii>"; filename*=UTF-8''<RFC 5987 encoded>`, with a cleaned name; `inline; ...`
+ * for a previewable attachment (see previewType).
+ */
+export function contentDisposition(
+  name: string,
+  disposition: 'attachment' | 'inline' = 'attachment',
+): string {
   const cleaned = safeFilename(name);
   const ascii = cleaned.replace(/[^\x20-\x7e]|["\\]/g, '_');
   const encoded = encodeURIComponent(cleaned).replace(
     /['()*]/g,
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+  return `${disposition}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
+
+// ── Inline preview (`mail.getAttachment?inline=1`) ──
+//
+// Served inline under Plimail's origin, a file is a document of that origin: only types that can hold no
+// script are allowed. The PDF viewer iframe cannot carry `sandbox` (Chromium then shows an error page instead
+// of the PDF), so SVG, HTML, XML and text are never on the list, whatever the sender declares.
+
+const ascii = (s: string) => Array.from(s, (ch) => ch.charCodeAt(0));
+const startsWith = (b: Uint8Array, sig: number[], at = 0) =>
+  b.byteLength >= at + sig.length && sig.every((x, i) => b[at + i] === x);
+const text = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+
+/** An ISO BMFF `ftyp` box (first box of the file) whose major or a compatible brand is AVIF. */
+function isAvif(b: Uint8Array): boolean {
+  if (b.byteLength < 16 || text(b, 4, 8) !== 'ftyp') return false;
+  const size = ((b[0] ?? 0) << 24) | ((b[1] ?? 0) << 16) | ((b[2] ?? 0) << 8) | (b[3] ?? 0);
+  const end = Math.min(size >>> 0, b.byteLength, 4096);
+  if (end < 16) return false;
+  const brands = [text(b, 8, 12)];
+  for (let i = 16; i + 4 <= end; i += 4) brands.push(text(b, i, i + 4));
+  return brands.some((brand) => brand === 'avif' || brand === 'avis');
+}
+
+/** The previewable types, each with the check of its first bytes. */
+const PREVIEWABLE: Record<string, (b: Uint8Array) => boolean> = {
+  'application/pdf': (b) => startsWith(b, ascii('%PDF-')),
+  'image/png': (b) => startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/jpeg': (b) => startsWith(b, [0xff, 0xd8, 0xff]),
+  'image/gif': (b) => startsWith(b, ascii('GIF87a')) || startsWith(b, ascii('GIF89a')),
+  'image/webp': (b) => startsWith(b, ascii('RIFF')) && startsWith(b, ascii('WEBP'), 8),
+  'image/avif': isAvif,
+};
+
+/** Names some mailers put on a JPEG. */
+const ALIASES: Record<string, string> = { 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg' };
+
+/**
+ * The type an attachment is previewed under, from the type it is declared with in the body's list: one of
+ * PREVIEWABLE (parameters dropped, aliases folded), or null when it cannot be previewed.
+ */
+export function previewType(declared: string | null | undefined): string | null {
+  const type = (declared ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const canonical = ALIASES[type] ?? type;
+  return Object.hasOwn(PREVIEWABLE, canonical) ? canonical : null;
+}
+
+/** The bytes really are of `type` (one of PREVIEWABLE): a sender's declared type is not trusted alone. */
+export function bytesMatchPreviewType(type: string, bytes: Uint8Array): boolean {
+  const check = Object.hasOwn(PREVIEWABLE, type) ? PREVIEWABLE[type] : undefined;
+  return check ? check(bytes) : false;
+}
+
+/**
+ * CSP of a previewed file opened as a document: the browser's image document with its own inline style and
+ * nothing else, an opaque origin (`sandbox`), framed only by Plimail. Chromium's PDF viewer renders under it
+ * (checked in Chromium 159, top level and in an iframe without a `sandbox` attribute); what it refuses is the
+ * iframe's `sandbox` attribute, not this header.
+ */
+export const PREVIEW_CSP =
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'";
 
 /** Distinct names in one ZIP: `a.pdf`, `a (2).pdf`, `a (3).pdf`. */
 export function uniqueNames(names: string[]): string[] {

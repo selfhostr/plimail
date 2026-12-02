@@ -18,12 +18,14 @@ import {
   setFlags,
 } from '../mail/actions.ts';
 import {
+  attachmentSafetyHeaders,
   attachmentsOf,
   BODY_FETCH_TIMEOUT_MS,
   BODY_REPAIR_TIMEOUT_MS,
   bccFromHeaders,
   bodyRow,
   buildZip,
+  bytesMatchPreviewType,
   contentDisposition,
   FetchTimeoutError,
   fetchBodyInto,
@@ -36,10 +38,13 @@ import {
   MAX_ZIP_FILES,
   messageIdFromHeaders,
   needsRepair,
+  PREVIEW_CSP,
+  previewType,
   REPAIR_RETRY_MS,
   safeFilename,
   sameMessageId,
   serveBody,
+  servedAttachmentType,
   subjectFromHeaders,
   truncateName,
   uniqueNames,
@@ -57,17 +62,20 @@ import {
   imageRefsOf,
   proxyWidth,
 } from '../mail/imageProxy.ts';
-import { listMessages, pageOf } from '../mail/lists.ts';
+import { cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import {
   getMessage,
   getReactions,
   getThread,
   listFolders,
+  messageByMessageId,
+  messageIdForms,
   resolveMessage,
   unreadCounts,
 } from '../mail/reads.ts';
-import { searchMessages, suggestContacts } from '../mail/search.ts';
+import { RENDER_HEADERS, renderDocument } from '../mail/render.ts';
+import { SearchTimeoutError, searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
 import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages, refOf } from '../mail/store.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
@@ -83,7 +91,7 @@ function actionRoute<I extends ActionRoute['id']>(id: I): Extract<ActionRoute, {
   return mailActionsRoutes.find((r) => r.id === id) as Extract<ActionRoute, { id: I }>;
 }
 
-type Status = 400 | 404 | 409 | 413 | 422 | 429 | 500 | 502 | 503 | 504;
+type Status = 400 | 404 | 409 | 413 | 415 | 422 | 429 | 500 | 502 | 503 | 504;
 
 const fail = (c: Context<AppEnv>, status: Status, error: string, extra: Record<string, unknown> = {}) =>
   c.json({ error, ...extra }, status);
@@ -97,6 +105,12 @@ const invalidWith =
   };
 
 const fixed = (message: string) => invalidWith(() => message);
+
+/** A bad id gets `message`; a bad query the default `Invalid query: <field>: <issue>`. */
+const idOrQuery = (message: string) =>
+  invalidWith((part, _field, issue) =>
+    part === 'params' ? message : `Invalid ${part}: ${issue.path.join('.')}: ${issue.message}`,
+  );
 
 /** Bulk bodies: `ids` first, then the flag. */
 const bulkInvalid = (badIds: string, flag?: [string, string]) =>
@@ -114,9 +128,26 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
   new Response(bytes, {
     status: 200,
     headers: {
-      'Content-Type': type,
+      'Content-Type': servedAttachmentType(type),
       'Content-Disposition': contentDisposition(name),
       'Content-Length': String(bytes.byteLength),
+      ...attachmentSafetyHeaders,
+    },
+  });
+
+const NOT_PREVIEWABLE = 'Not previewable';
+
+/** A PDF or raster image shown in the reading pane: its type from the allowlist, never the sender's. */
+const inlinePreview = (bytes: Uint8Array, type: string, name: string) =>
+  new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': type,
+      'Content-Disposition': contentDisposition(name, 'inline'),
+      'Content-Length': String(bytes.byteLength),
+      ...attachmentSafetyHeaders,
+      'Content-Security-Policy': PREVIEW_CSP,
+      'Cache-Control': 'private, no-store',
     },
   });
 
@@ -270,17 +301,27 @@ function registerReads(api: Api, ctx: MailContext) {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
       if (/[\x00-\x1f\x7f]/.test(folder)) return fail(c, 400, 'Invalid folder name');
       const page = pageOf(query.limit, query.offset);
+      const order = {
+        threaded: query.threaded === 'true',
+        sort: query.sort ?? 'date',
+        dir: query.dir ?? 'desc',
+        starredFirst: query.starredFirst === 'true',
+      } as const;
+      // A cursor replaces `offset` (ignored with it); only a date-sorted list outside Snoozed takes one.
+      let cursor: ReturnType<typeof decodeCursor>;
+      if (query.cursor !== undefined) {
+        cursor = cursorPageable({ folder, sort: order.sort }) ? decodeCursor(query.cursor, order) : undefined;
+        if (!cursor) return fail(c, 400, 'Invalid cursor');
+      }
       return c.json(
         await listMessages(db, {
           userId: c.get('userId'),
           accountId: query.accountId,
           folder,
           ...page,
+          ...(cursor ? { offset: 0, cursor } : {}),
           unreadOnly: query.unreadOnly === 'true',
-          threaded: query.threaded === 'true',
-          sort: query.sort ?? 'date',
-          dir: query.dir ?? 'desc',
-          starredFirst: query.starredFirst === 'true',
+          ...order,
         }),
       );
     },
@@ -290,7 +331,9 @@ function registerReads(api: Api, ctx: MailContext) {
           ? 'Invalid sort'
           : field === 'dir'
             ? 'Invalid sort direction'
-            : 'Invalid folder name',
+            : field === 'cursor'
+              ? 'Invalid cursor'
+              : 'Invalid folder name',
       ),
     },
   );
@@ -308,6 +351,27 @@ function registerReads(api: Api, ctx: MailContext) {
   });
   api.route(readRoute('mail.getThreadByPath'), (c, { params, query }) =>
     thread(c, params.threadId, query.unified),
+  );
+
+  // Registered before `mail.getMessage`, whose `:id` would take `by-message-id` and answer 400.
+  api.route(
+    readRoute('mail.messageByMessageId'),
+    async (c, { query }) => {
+      const forms = messageIdForms(query.messageId);
+      if (!forms) return fail(c, 400, 'Invalid messageId');
+      try {
+        const row = await messageByMessageId(db, c.get('userId'), forms);
+        return row ? c.json(row) : fail(c, 404, 'Message not found');
+      } catch (err) {
+        ctx.log.error({ err }, 'message by Message-ID failed');
+        return fail(c, 500, 'Failed to find message');
+      }
+    },
+    {
+      onInvalid: invalidWith((_p, _f, issue) =>
+        issue.code === 'too_big' ? 'Invalid messageId' : 'messageId required',
+      ),
+    },
   );
 
   api.route(
@@ -338,53 +402,77 @@ function registerReads(api: Api, ctx: MailContext) {
     { onInvalid: invalidWith((_p, field) => (field === 'accountId' ? 'Invalid accountId' : 'Missing ref')) },
   );
 
+  type StoredRow = NonNullable<Awaited<ReturnType<typeof bodyRow>>>;
+  type BodyLoad =
+    | { row: StoredRow }
+    | { decline: 'later' | 'repair' }
+    | { status: 500 | 503 | 504; error: string; flag?: Record<string, true> };
+
+  /** The body to serve for a row, as mail.getBody loads it (stored, repaired or fetched). */
+  const loadBody = async (row: StoredRow, prefetch: boolean): Promise<BodyLoad> => {
+    if (hasStoredBody(row)) {
+      if (!needsRepair(row)) return { row };
+      const failedAt = ctx.runtime.repairFailed.get(row.id);
+      if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return { row };
+      if (prefetch) return { decline: 'repair' };
+      // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
+      const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
+      repair.catch(() => {});
+      try {
+        return { row: await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS) };
+      } catch (err) {
+        ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
+        ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
+        return { row };
+      }
+    }
+    if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return { decline: 'later' };
+    try {
+      return { row: await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch }) };
+    } catch (err) {
+      const refused = bodyFetchRefusal(err);
+      if (refused) return refused;
+      return { status: 500, error: err instanceof Error ? err.message || 'Unknown error' : 'Unknown error' };
+    }
+  };
+
   api.route(
     readRoute('mail.getBody'),
     async (c, { params, query }) => {
       const userId = c.get('userId');
       const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
-      const prefetch = query.prefetch === '1';
+      const loaded = await loadBody(row, query.prefetch === '1');
       // A prefetch that will not fetch: 204, nothing fetched or stored, and why.
-      const decline = (why: 'later' | 'repair') =>
-        c.body(null, 204, { 'X-Prefetch': why }) as unknown as Response;
-      const serve = async (loaded: typeof row) =>
-        c.json(
-          serveBody(loaded, await imagePrefs(db, userId), {
-            remoteImages: query.remoteImages === '1',
-            original: query.original === '1',
-          }),
-        );
-
-      if (hasStoredBody(row)) {
-        if (!needsRepair(row)) return serve(row);
-        const failedAt = ctx.runtime.repairFailed.get(row.id);
-        if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return serve(row);
-        if (prefetch) return decline('repair');
-        // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
-        const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
-        repair.catch(() => {});
-        try {
-          return serve(await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS));
-        } catch (err) {
-          ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
-          ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
-          return serve(row);
-        }
-      }
-
-      if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return decline('later');
-      let loaded: typeof row;
-      try {
-        loaded = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch });
-      } catch (err) {
-        const refused = bodyFetchRefusal(err);
-        if (refused) return fail(c, refused.status, refused.error, refused.flag);
-        return fail(c, 500, err instanceof Error ? err.message || 'Unknown error' : 'Unknown error');
-      }
-      return serve(loaded);
+      if ('decline' in loaded)
+        return c.body(null, 204, { 'X-Prefetch': loaded.decline }) as unknown as Response;
+      if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
+      return c.json(
+        serveBody(loaded.row, await imagePrefs(db, userId), {
+          remoteImages: query.remoteImages === '1',
+          original: query.original === '1',
+        }),
+      );
     },
     { onInvalid: fixed('Invalid message id') },
+  );
+
+  api.route(
+    readRoute('mail.renderBody'),
+    async (c, { params, query }) => {
+      const userId = c.get('userId');
+      const row = await bodyRow(db, userId, params.id);
+      if (!row) return fail(c, 404, 'Message not found');
+      const loaded = await loadBody(row, false);
+      if ('decline' in loaded) throw new Error('renderBody: a body load without prefetch declined');
+      if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
+      const served = serveBody(loaded.row, await imagePrefs(db, userId), {
+        remoteImages: query.remoteImages === '1',
+        original: false,
+      });
+      return c.body(renderDocument(served, query.theme ?? 'dark'), 200, RENDER_HEADERS);
+    },
+    { onInvalid: idOrQuery('Invalid message id') },
   );
 
   api.route(
@@ -472,6 +560,8 @@ function registerReads(api: Api, ctx: MailContext) {
     readRoute('mail.getImage'),
     async (c, { params, query }) => {
       const userId = c.get('userId');
+      // remoteImages 'never': the proxy loads nothing, whatever the reference.
+      if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;
@@ -520,16 +610,23 @@ function registerReads(api: Api, ctx: MailContext) {
 
   api.route(
     readRoute('mail.getAttachment'),
-    async (c, { params }) => {
+    async (c, { params, query }) => {
       const row = await bodyRow(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       const att = attachmentsOf(row.attachments).find((a) => a.part === params.part);
       if (!att) return fail(c, 404, 'Attachment not found');
       if (att.size > MAX_ATTACHMENT_BYTES)
         return fail(c, 413, 'Attachment exceeds the 50 MB download limit.');
+      // Inline only for a type that can hold no script, checked before any IMAP connection.
+      const preview = query.inline === '1' ? previewType(att.type) : null;
+      if (query.inline === '1' && !preview) return fail(c, 415, NOT_PREVIEWABLE);
       try {
         const part = await withTimeout(ctx.ops.fetchPart(refOf(row), att.part), BODY_FETCH_TIMEOUT_MS);
         if (!part) return fail(c, 404, 'Could not fetch attachment');
+        if (preview) {
+          if (!bytesMatchPreviewType(preview, part.content)) return fail(c, 415, NOT_PREVIEWABLE);
+          return inlinePreview(part.content, preview, att.filename);
+        }
         return download(part.content, att.type || 'application/octet-stream', att.filename);
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
@@ -540,7 +637,11 @@ function registerReads(api: Api, ctx: MailContext) {
     },
     {
       onInvalid: invalidWith((_p, field) =>
-        field === 'part' ? 'Invalid attachment part identifier' : 'Invalid message id',
+        field === 'part'
+          ? 'Invalid attachment part identifier'
+          : field === 'inline'
+            ? 'Invalid inline flag'
+            : 'Invalid message id',
       ),
     },
   );
@@ -643,9 +744,15 @@ function registerReads(api: Api, ctx: MailContext) {
         accountId: query.accountId,
         folder: query.folder,
         ...page,
+        timeoutMs: ctx.runtime.searchTimeoutMs,
       });
       return c.json(rows === null ? { messages: [] } : { messages: rows, query: q });
     } catch (err) {
+      // By name too: the engine's search (packages/imap) throws its own class of the same name.
+      if (err instanceof SearchTimeoutError || (err as Error | null)?.name === 'SearchTimeoutError') {
+        ctx.log.warn('search timed out');
+        return fail(c, 503, 'Search took too long. Try a more specific query.');
+      }
       ctx.log.error({ err }, 'search failed');
       return fail(c, 500, 'Search failed');
     }
@@ -1016,6 +1123,9 @@ function registerActions(api: Api, ctx: MailContext) {
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
+      // A disabled account of the user is found, so 200 like the old backend's ownership check, but it
+      // is not synced (the old backend's check did not filter on `enabled`; nothing reads the account).
+      if (ids.length === 0) return c.json({ ok: true as const });
       // One `sync_complete` after a successful on-demand sync (none after a failed one, as the old
       // backend): the list reloads on it. The engine sends it itself (MailEngine.syncFolder); ours only
       // stands in when the engine's did not reach the user.

@@ -1,5 +1,6 @@
 import type { MailEngine, MessageRef } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
+import { headerText } from './body.ts';
 import { EngineUnsupportedError, MailOps } from './engine.ts';
 
 // A hand-made engine: each test says exactly what the server answers.
@@ -110,6 +111,24 @@ describe('MailOps.setFlag', () => {
     const r = ref(1);
     await o.setFlag([r], 'seen', false);
     expect(seen).toEqual([[[r], ['\\Seen'], 'remove']]);
+  });
+});
+
+describe('fetchHeaders', () => {
+  const bytes = (...parts: Array<string | number>) =>
+    new Uint8Array(parts.flatMap((p) => (typeof p === 'number' ? [p] : [...Buffer.from(p, 'latin1')])));
+
+  // MailOps hands the bytes over untouched; the routes decode them with headerText (mail/body.ts).
+  const headers = (block: Uint8Array): Record<string, unknown> => ({ fetchHeaders: async () => block });
+
+  it('reads the bytes of the IMAP engine as UTF-8 when they are', async () => {
+    const o = ops(headers(bytes('Subject: ', 0xc3, 0xa9, '\r\n')));
+    expect(headerText(await o.fetchHeaders(ref(1)))).toBe('Subject: \u00e9\r\n');
+  });
+
+  it('reads raw 8-bit bytes as Windows-1252, not U+FFFD (INV-13)', async () => {
+    const o = ops(headers(bytes('Subject: ', 0xe9, '\r\n')));
+    expect(headerText(await o.fetchHeaders(ref(1)))).toBe('Subject: \u00e9\r\n');
   });
 });
 

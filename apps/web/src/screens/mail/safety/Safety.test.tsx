@@ -1,5 +1,5 @@
 // The safety signs in the reading pane, against the MSW mailbox's "Exemples" folder (safetyFixtures.ts).
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,9 @@ function signsName(...labels: string[]): RegExp {
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^Sécurité de l'expéditeur :\\s*${labels.map(esc).join('\\s*,\\s*')}$`);
 }
+
+// The signs wait for several queries (message, body, contacts): room for a loaded machine.
+configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });

@@ -18,6 +18,7 @@ import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
+import { SmartFolders } from '../search/SmartFolders.tsx';
 import { t } from '../strings.ts';
 import { type FolderRole, folderCount, folderRole, sidebarFolders } from './folders.ts';
 import s from './Shell.module.css';
@@ -82,6 +83,7 @@ export function MailNav() {
             />
           ))
         )}
+        <SmartFolders />
       </nav>
     </>
   );

@@ -5,7 +5,9 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { type DragEvent, useEffect, useState } from 'react';
 import { useAccounts, useFolders } from '../../app/api.ts';
+import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
+import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
@@ -44,11 +46,14 @@ export function MailScreen({
   scope,
   openId,
   q = '',
+  acc = '',
 }: {
   scope: Scope;
   openId: string | undefined;
   /** `?q=`: the search shown in the list instead of the folder. */
   q?: string;
+  /** `?acc=`: the account the search is limited to, from the filter panel. */
+  acc?: string;
 }) {
   const unified = !scope.accountId;
   const now = useNow();
@@ -75,7 +80,7 @@ export function MailScreen({
 
   const searching = q.length > 0;
   const folderList = useMessageList(scope, !searching);
-  const found = useSearchResults(q, scope);
+  const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
   const pages: ListPage[] = list.data?.pages ?? [];
   // A message whose archive, move or delete is held for the undo bar stays out, whatever a refetch says.
@@ -124,12 +129,16 @@ export function MailScreen({
   })();
 
   // The open message and the search both live in the URL: opening or closing one keeps the other.
-  const withQ = q ? { q } : {};
-  const hrefFor = (id: string) => `${pathname}?${new URLSearchParams(q ? { q, m: id } : { m: id })}`;
+  const withQ = q ? { q, ...(acc ? { acc } : {}) } : {};
+  const hrefFor = (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`;
   const openMessage = (id: string) => void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
   const closeMessage = () => void navigate({ to: pathname, search: withQ } as never);
-  const search = (next: string) =>
-    void navigate({ to: pathname, search: next ? { q: next } : {}, replace: true } as never);
+  const search = (next: string, account: string) =>
+    void navigate({
+      to: pathname,
+      search: next ? { q: next, ...(account ? { acc: account } : {}) } : {},
+      replace: true,
+    } as never);
 
   const moveCursor = (entry: Entry | undefined) => {
     if (!entry) return;
@@ -260,88 +269,90 @@ export function MailScreen({
   const permanent = pendingDelete ?? [];
 
   return (
-    <div className={s.screen}>
-      <h1 className="sr-only">{title}</h1>
-      <section aria-label={t.messages.list} className={s.listPane}>
-        <div className={s.searchWrap}>
-          {selected.length > 0 ? (
-            <BulkBar
-              selected={selected}
-              onClear={() => setSelection(emptySelection)}
-              onRead={(read) => actions.setRead(selected, read, { undo: true })}
-              onStar={(starred) => actions.setStar(selected, starred, { undo: true })}
-              onArchive={() => archive(selected)}
-              onDelete={() => void requestDelete(selected)}
-              onMove={(target) => move(selected, target.path, target.label)}
-            />
-          ) : (
-            <SearchBox q={q} onSearch={search} />
-          )}
-        </div>
-        <MessageList
-          items={items}
-          status={list.status}
-          onRetry={() => void list.refetch()}
-          errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
-          emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
-          hasNextPage={list.hasNextPage}
-          isFetchingNextPage={list.isFetchingNextPage}
-          nextPageError={list.isFetchNextPageError}
-          fetchNextPage={() => void list.fetchNextPage()}
-          selectedId={openId}
-          cursorId={cursorId}
-          focusRequest={focusRequest}
-          expanded={expanded}
-          onToggleThread={(id) =>
-            setExpanded((set) => {
-              const next = new Set(set);
-              if (!next.delete(id)) next.add(id);
-              return next;
-            })
-          }
-          onOpen={openMessage}
-          hrefFor={hrefFor}
-          onCursor={setCursorId}
-          onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
-          checked={selection.ids}
-          onPick={pick}
-          onDragStart={onDragStart}
-          onDragEnd={() => {
-            setDragging(null);
-            endDrag();
-          }}
+    <HighlightTerms terms={searching ? highlightTerms(q) : []}>
+      <div className={s.screen}>
+        <h1 className="sr-only">{title}</h1>
+        <section aria-label={t.messages.list} className={s.listPane}>
+          <div className={s.searchWrap}>
+            {selected.length > 0 ? (
+              <BulkBar
+                selected={selected}
+                onClear={() => setSelection(emptySelection)}
+                onRead={(read) => actions.setRead(selected, read, { undo: true })}
+                onStar={(starred) => actions.setStar(selected, starred, { undo: true })}
+                onArchive={() => archive(selected)}
+                onDelete={() => void requestDelete(selected)}
+                onMove={(target) => move(selected, target.path, target.label)}
+              />
+            ) : (
+              <SearchBox q={q} acc={acc} onSearch={search} />
+            )}
+          </div>
+          <MessageList
+            items={items}
+            status={list.status}
+            onRetry={() => void list.refetch()}
+            errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
+            emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
+            hasNextPage={list.hasNextPage}
+            isFetchingNextPage={list.isFetchingNextPage}
+            nextPageError={list.isFetchNextPageError}
+            fetchNextPage={() => void list.fetchNextPage()}
+            selectedId={openId}
+            cursorId={cursorId}
+            focusRequest={focusRequest}
+            expanded={expanded}
+            onToggleThread={(id) =>
+              setExpanded((set) => {
+                const next = new Set(set);
+                if (!next.delete(id)) next.add(id);
+                return next;
+              })
+            }
+            onOpen={openMessage}
+            hrefFor={hrefFor}
+            onCursor={setCursorId}
+            onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
+            checked={selection.ids}
+            onPick={pick}
+            onDragStart={onDragStart}
+            onDragEnd={() => {
+              setDragging(null);
+              endDrag();
+            }}
+            ownAddresses={ownAddresses}
+            now={now}
+          />
+        </section>
+        <ReadingPane
+          id={openId}
+          threadId={openThreadId}
+          unified={unified}
+          snoozed={!!scope.snoozed}
+          threadCount={threadCount}
           ownAddresses={ownAddresses}
           now={now}
+          actions={actions}
+          onArchive={(entry) => archive([entry])}
+          onDelete={(entry) => void requestDelete([entry])}
+          onMove={(entry, path, label) => move([entry], path, label)}
+          onLeave={(entry) => leave([entry])}
         />
-      </section>
-      <ReadingPane
-        id={openId}
-        threadId={openThreadId}
-        unified={unified}
-        snoozed={!!scope.snoozed}
-        threadCount={threadCount}
-        ownAddresses={ownAddresses}
-        now={now}
-        actions={actions}
-        onArchive={(entry) => archive([entry])}
-        onDelete={(entry) => void requestDelete([entry])}
-        onMove={(entry, path, label) => move([entry], path, label)}
-        onLeave={(entry) => leave([entry])}
-      />
-      <Notices />
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        title={t.messages.confirmDeleteTitle(permanent.length)}
-        body={t.messages.confirmDeleteBody}
-        confirm={t.messages.confirmDelete}
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => {
-          setPendingDelete(null);
-          leave(permanent);
-          actions.removeForGood(permanent);
-        }}
-      />
-    </div>
+        <Notices />
+        <ConfirmDialog
+          open={pendingDelete !== null}
+          title={t.messages.confirmDeleteTitle(permanent.length)}
+          body={t.messages.confirmDeleteBody}
+          confirm={t.messages.confirmDelete}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            setPendingDelete(null);
+            leave(permanent);
+            actions.removeForGood(permanent);
+          }}
+        />
+      </div>
+    </HighlightTerms>
   );
 }
 

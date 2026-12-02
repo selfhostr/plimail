@@ -62,6 +62,11 @@ async function addTo(text: string) {
   await userEvent.type(to, `${text}{Enter}`);
 }
 
+/** A subject, so that sending asks nothing (an empty one is confirmed first, see ComposeComplete.test). */
+async function addSubject(text = 'Point') {
+  await userEvent.type(screen.getByRole('textbox', { name: 'Objet' }), text);
+}
+
 describe('compose', () => {
   it('opens in place of the reading pane, from the default sender, with the mockup fields', async () => {
     const { pane } = await openNew();
@@ -216,6 +221,7 @@ describe('compose', () => {
   it('passes the draft it replaces to the send, so the server deletes it once sent', async () => {
     const { pane } = await openNew();
     await addTo('mathieu@selfhostr.test');
+    await addSubject();
     await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 2000 });
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
@@ -230,6 +236,7 @@ describe('compose', () => {
     localStorage.setItem('plimail.settings.local', JSON.stringify({ undoDelay: 0 }));
     const { pane } = await openNew();
     await addTo('mathieu@selfhostr.test');
+    await addSubject();
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     expect((composeState.sends[0] as Sent).undoSeconds).toBe(0);
@@ -240,6 +247,7 @@ describe('compose', () => {
   it('Plus tard schedules the send', async () => {
     const { pane } = await openNew();
     await addTo('mathieu@selfhostr.test');
+    await addSubject();
     await userEvent.click(within(pane).getByRole('button', { name: "Plus tard, programmer l'envoi" }));
     await userEvent.click(await screen.findByRole('button', { name: 'Demain, 08:00' }));
     await waitFor(() => expect(composeState.scheduled).toHaveLength(1));
@@ -263,6 +271,7 @@ describe('compose', () => {
   it('writes the body with the editor and sends its HTML', async () => {
     const { pane } = await openNew();
     await addTo('mathieu@selfhostr.test');
+    await addSubject();
     const editor = bodyEditor();
     await userEvent.click(editor);
     await userEvent.keyboard('Salut Mathieu');
@@ -288,7 +297,11 @@ describe('reply and forward', () => {
     expect((within(pane).getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe(
       'Re: shadow run G3',
     );
-    expect(within(pane).getByText("Le message d'origine sera cité à la suite.")).toBeTruthy();
+    // The original is folded under the text, and opens as text.
+    await userEvent.click(within(pane).getByRole('button', { name: "Afficher le message d'origine" }));
+    expect(within(pane).getByRole('region', { name: "Message d'origine" }).textContent).toContain(
+      "> J'ai relu la PR du shadow run, deux remarques.",
+    );
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     const sent = composeState.sends[0] as Sent;
@@ -310,7 +323,10 @@ describe('reply and forward', () => {
 
   it('Transférer starts empty, with the original and its files attached', async () => {
     const pane = await openWith('forward', 'Transfert');
-    expect(within(pane).queryByRole('button', { name: /^Retirer/ })).toBeNull();
+    expect(within(pane).queryByRole('button', { name: 'Retirer Mathieu' })).toBeNull();
+    // The original's files are shown as chips, and go with the forward.
+    const files = within(pane).getByRole('list', { name: 'Pièces jointes' });
+    expect(within(files).getByRole('listitem').textContent).toContain('mesures.csv');
     expect((within(pane).getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe(
       'Fwd: shadow run G3',
     );

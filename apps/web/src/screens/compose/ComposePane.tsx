@@ -3,34 +3,54 @@
 import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
+import { ConfirmSend } from './ConfirmSend.tsx';
+import { preSendWarnings, type Warning } from './checks.ts';
 import {
   type Attachment,
+  addRecipients,
   type ComposeDraft,
   clockLabel,
   draftBody,
   draftKeepsFiles,
   emptyDraft,
-  extLabel,
-  formatSize,
   isBlank,
-  SEND_MAX_BYTES,
+  type Recipient,
   scheduledBody,
   sendBody,
   senderOf,
   undoDelaySeconds,
 } from './draft.ts';
 import { EditorBody, Toolbar, useComposeEditor } from './Editor.tsx';
+import {
+  base64Of,
+  INLINE_MAX_BYTES,
+  INLINE_TYPES,
+  inlineImageBytes,
+  pastedName,
+  ReadCancelled,
+  readDataUrl,
+  roomLeft,
+  safeFilename,
+  TOTAL_MAX_BYTES,
+} from './files.ts';
 import { watchHeldSend } from './held.ts';
-import { IconChipClose, IconPaperclip, IconPopOut, IconSparkle } from './icons.tsx';
-import { RecipientRow } from './Recipients.tsx';
-import { type ComposeMode, replyDraft } from './reply.ts';
+import { IconPaperclip, IconPopOut, IconSparkle } from './icons.tsx';
+import { QuoteFold } from './Quote.tsx';
+import { type Field, RecipientRow } from './Recipients.tsx';
+import { rememberRecipients } from './recents.ts';
+import { type Body, type ComposeMode, replyDraft } from './reply.ts';
 import { ScheduleButton } from './Schedule.tsx';
+import { SignatureBlock } from './Signature.tsx';
+import { savedDraftOf } from './savedDraft.ts';
+import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
+import { tc } from './strings.ts';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
@@ -76,11 +96,31 @@ export function ComposePane() {
   return <ComposeLoader key={session.key} session={session} />;
 }
 
+/** The files of a saved draft, downloaded so they survive its replacement (savedDraft.ts). */
+async function draftFiles(id: string, body: Body | undefined, signal: AbortSignal): Promise<Attachment[]> {
+  const parts = (body?.attachments ?? []).filter((a) => a.disposition !== 'inline');
+  const out: Attachment[] = [];
+  for (const a of parts) {
+    const bytes = await api.call(route('mail.getAttachment'), { params: { id, part: a.part } }, { signal });
+    const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: a.type });
+    const content = base64Of(await readDataUrl(blob, () => {}, signal));
+    out.push({
+      id: crypto.randomUUID(),
+      filename: safeFilename(a.filename),
+      contentType: a.type || 'application/octet-stream',
+      size: blob.size,
+      content,
+    });
+  }
+  return out;
+}
+
 function ComposeLoader({ session }: { session: ComposeSession }) {
   const accounts = useAccounts();
   const prefs = usePreferences();
   const id = session.messageId;
   const needsMessage = session.mode !== 'new' && !!id && !session.restore;
+  const isDraft = session.mode === 'draft';
   const message = useQuery({
     queryKey: ['mail.getMessage', { id }],
     queryFn: ({ signal }) => api.call(route('mail.getMessage'), { params: { id: id ?? '' } }, { signal }),
@@ -91,23 +131,47 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     queryFn: ({ signal }) => api.call(route('mail.getBody'), { params: { id: id ?? '' } }, { signal }),
     enabled: needsMessage,
   });
-  const title = titleOf(session.mode, session.restore);
+  const files = useQuery({
+    queryKey: ['compose.draftFiles', { id }],
+    queryFn: ({ signal }) => draftFiles(id ?? '', body.data, signal),
+    enabled: isDraft && needsMessage && body.isSuccess,
+    gcTime: 0,
+    staleTime: 0,
+    retry: 1,
+  });
+  const title = isDraft ? t.composer.titleNew : titleOf(session.mode as ComposeMode, session.restore);
 
-  if (accounts.isError || (needsMessage && message.isError)) {
+  const failed =
+    accounts.isError ||
+    (needsMessage && message.isError) ||
+    // A draft opened without its body or its files would lose them at the next save.
+    (isDraft && (body.isError || files.isError));
+  if (failed) {
     return (
       <Frame title={title}>
         <p className={s.loadError} role="alert">
-          {accounts.isError ? t.accountsError : t.composer.loadFailed}
+          {accounts.isError
+            ? t.accountsError
+            : isDraft && files.isError
+              ? tc.filesFailed
+              : t.composer.loadFailed}
         </p>
       </Frame>
     );
   }
-  // The body is only for the quote: one that does not load is not worth blocking the reply.
+  // The body of a reply is only for the quote: one that does not load is not worth blocking the reply.
   const bodyReady = !needsMessage || !body.isPending;
-  if (accounts.isPending || prefs.isPending || (needsMessage && message.isPending) || !bodyReady) {
+  const filesReady = !isDraft || !needsMessage || files.isSuccess;
+  if (
+    accounts.isPending ||
+    prefs.isPending ||
+    (needsMessage && message.isPending) ||
+    !bodyReady ||
+    !filesReady
+  ) {
     return (
       <Frame title={title}>
-        <div className={s.loading} role="status" aria-label={t.loading}>
+        <div className={s.loading} role="status" aria-label={isDraft ? tc.loadingFiles : t.loading}>
           <Skeleton width={260} />
           <Skeleton width={180} />
           <Skeleton width={320} />
@@ -119,26 +183,38 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   const identities = identitiesOf(accounts.data);
   const preferred = prefs.data?.defaultSender;
   const fallback = identities.find((i) => i.value === preferred)?.value ?? identities[0]?.value ?? 'account:';
-  let initial = session.restore ?? emptyDraft(fallback);
+  let initial = session.restore ?? { ...emptyDraft(fallback), ...session.prefill };
   if (needsMessage && message.data) {
     const m = message.data;
-    const own = new Set(identities.map((i) => i.email.trim().toLowerCase()));
-    const addressed = [...(m.to_addresses ?? []), ...(m.cc_addresses ?? [])].map((a) =>
-      a.email.trim().toLowerCase(),
-    );
     const inAccount = identities.filter((i) => i.accountId === m.account_id);
-    const from =
-      inAccount.find((i) => i.value.startsWith('alias:') && addressed.includes(i.email.toLowerCase()))
-        ?.value ??
-      inAccount[0]?.value ??
-      fallback;
-    initial = replyDraft(session.mode as Exclude<ComposeMode, 'new'>, m, body.data ?? undefined, own, from);
+    if (isDraft) {
+      const sender = (m.from_email ?? '').trim().toLowerCase();
+      const from =
+        inAccount.find((i) => i.email.toLowerCase() === sender)?.value ?? inAccount[0]?.value ?? fallback;
+      initial = savedDraftOf(m, body.data ?? undefined, from, files.data ?? []);
+    } else {
+      const own = new Set(identities.map((i) => i.email.trim().toLowerCase()));
+      const addressed = [...(m.to_addresses ?? []), ...(m.cc_addresses ?? [])].map((a) =>
+        a.email.trim().toLowerCase(),
+      );
+      const from =
+        inAccount.find((i) => i.value.startsWith('alias:') && addressed.includes(i.email.toLowerCase()))
+          ?.value ??
+        inAccount[0]?.value ??
+        fallback;
+      initial = {
+        ...replyDraft(session.mode as Exclude<ComposeMode, 'new'>, m, body.data ?? undefined, own, from),
+        // A reply written by the assistant starts with its text.
+        ...session.prefill,
+      };
+    }
   }
   return (
     <ComposeForm
       title={title}
       initial={initial}
       identities={identities}
+      accounts={accounts.data}
       notice={session.notice}
       focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
     />
@@ -186,18 +262,6 @@ type SaveState =
   | { kind: 'saved'; at: Date; withoutFiles: boolean }
   | { kind: 'failed' };
 
-function readBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = String(reader.result);
-      resolve(url.slice(url.indexOf(',') + 1));
-    };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
 function errorText(err: unknown, fallback: string): string {
   return err instanceof ApiError && err.message && !err.message.startsWith('HTTP ')
     ? `${fallback} ${err.message}`
@@ -210,10 +274,11 @@ export function ComposeForm(props: {
   title: string;
   initial: ComposeDraft;
   identities: Identity[];
+  accounts: readonly Account[];
   notice: string | undefined;
   focusBody: boolean;
 }) {
-  const { title, initial, identities, notice, focusBody } = props;
+  const { title, initial, identities, accounts, notice, focusBody } = props;
   const closeCompose = useCompose((st) => st.closeCompose);
   const showToast = useCompose((st) => st.showToast);
 
@@ -224,6 +289,9 @@ export function ComposeForm(props: {
   const [invalid, setInvalid] = useState<Record<string, string | null>>({});
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null } | null>(null);
 
   // The latest content, read by saves and sends that start from timers and key handlers.
   const draftRef = useRef(initial);
@@ -232,12 +300,25 @@ export function ComposeForm(props: {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
   const fileInput = useRef<HTMLInputElement>(null);
+  const readers = useRef(new Map<string, AbortController>());
+  const reserved = useRef(0);
+  const dragDepth = useRef(0);
+
+  const signatureHtml = signatureOf(accounts, draft.from);
+  /** What leaves: no identity signature means none from the server either (turned off for the account). */
+  const outgoing = (d: ComposeDraft): ComposeDraft =>
+    d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;
+
+  const usedBytes = (d: ComposeDraft) =>
+    d.attachments.reduce((n, a) => n + a.size, 0) +
+    (d.reply?.forwardedAttachments ?? []).reduce((n, f) => n + (f.size ?? 0), 0) +
+    inlineImageBytes(d.html);
 
   const saveNow = (): Promise<boolean> => {
     clearTimeout(timer.current);
     chain.current = chain.current.then(async () => {
       if (finished.current || !dirty.current) return true;
-      const d = draftRef.current;
+      const d = outgoing(draftRef.current);
       if (isBlank(d) && !d.pointer) {
         dirty.current = false;
         return true;
@@ -275,32 +356,50 @@ export function ComposeForm(props: {
     timer.current = setTimeout(() => void saveNow(), AUTOSAVE_MS);
   };
 
-  // Leaving without closing (another message opened, another screen): what was written is saved.
+  // Leaving without closing (another message opened, another screen): what was written is saved, and
+  // files still being read are dropped.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once, on unmount; saveNow reads refs.
   useEffect(
     () => () => {
       clearTimeout(timer.current);
+      for (const c of readers.current.values()) c.abort();
       if (!finished.current && dirty.current) void saveNow();
     },
     [],
   );
 
-  const send = async () => {
-    if (busy) return;
+  /** Checks before anything leaves; null when it may go. */
+  const blocked = (): string | null => {
     const d = draftRef.current;
     const pending = Object.values(invalid).find(Boolean);
-    if (pending) return setError(t.composer.badRecipient(pending));
-    if (d.to.length === 0) return setError(t.composer.noRecipient);
-    if (!senderOf(d.from).accountId) return setError(t.composer.noAccount);
+    if (pending) return t.composer.badRecipient(pending);
+    if (d.to.length === 0) return t.composer.noRecipient;
+    if (!senderOf(d.from).accountId) return t.composer.noAccount;
+    if (readers.current.size > 0) return tc.waitFiles;
+    return null;
+  };
+
+  const warningsOf = (d: ComposeDraft) =>
+    preSendWarnings({
+      subject: d.subject,
+      text: d.text,
+      attachments: d.attachments.length,
+      forwarded: d.reply?.forwardedAttachments?.length ?? 0,
+    });
+
+  const recipientsOf = (d: ComposeDraft) => [...d.to, ...d.cc, ...d.bcc];
+
+  const doSend = async () => {
     setError(null);
     setBusy(true);
     clearTimeout(timer.current);
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
-    const ready = draftRef.current;
+    const ready = outgoing(draftRef.current);
     const undo = undoDelaySeconds(globalThis.localStorage);
     try {
       const res = await api.call(route('mailSend.send'), { body: sendBody(ready, undo) });
       finished.current = true;
+      rememberRecipients(recipientsOf(ready));
       closeCompose();
       if ('pending' in res && res.pending) {
         const until = Date.now() + Math.min(undo * 1000, res.remainingMs);
@@ -315,23 +414,18 @@ export function ComposeForm(props: {
     }
   };
 
-  const schedule = async (at: Date) => {
-    const d = draftRef.current;
-    if (d.to.length === 0) return setError(t.composer.noRecipient);
+  const doSchedule = async (at: Date) => {
     setError(null);
     setBusy(true);
     clearTimeout(timer.current);
     await chain.current;
+    const ready = outgoing(draftRef.current);
     try {
       await api.call(route('mailSend.createScheduled'), {
-        body: scheduledBody(
-          draftRef.current,
-          at,
-          Intl.DateTimeFormat().resolvedOptions().timeZone,
-          crypto.randomUUID(),
-        ),
+        body: scheduledBody(ready, at, Intl.DateTimeFormat().resolvedOptions().timeZone, crypto.randomUUID()),
       });
       finished.current = true;
+      rememberRecipients(recipientsOf(ready));
       closeCompose();
       showToast({
         text: t.composer.scheduled(
@@ -350,7 +444,24 @@ export function ComposeForm(props: {
     }
   };
 
+  /** Send now (`at` null) or later, once the checks pass and the warnings, if any, are confirmed. */
+  const request = (at: Date | null) => {
+    if (busy || confirm) return;
+    const stop = blocked();
+    if (stop) return setError(stop);
+    const warnings = warningsOf(draftRef.current);
+    if (warnings.length) return setConfirm({ warnings, at });
+    void (at ? doSchedule(at) : doSend());
+  };
+
+  const confirmed = () => {
+    const at = confirm?.at ?? null;
+    setConfirm(null);
+    void (at ? doSchedule(at) : doSend());
+  };
+
   const close = async () => {
+    for (const c of readers.current.values()) c.abort();
     if (dirty.current && !(await saveNow())) return;
     finished.current = true;
     closeCompose();
@@ -369,6 +480,7 @@ export function ComposeForm(props: {
           query: { accountId: pointer.accountId, folder: pointer.folder },
         });
       }
+      for (const c of readers.current.values()) c.abort();
       closeCompose();
     } catch (err) {
       finished.current = false;
@@ -377,44 +489,110 @@ export function ComposeForm(props: {
   };
 
   const askDelete = () => {
-    if (isBlank(draftRef.current) && !draftRef.current.pointer) {
+    if (isBlank(draftRef.current) && !draftRef.current.pointer && readers.current.size === 0) {
       finished.current = true;
       closeCompose();
     } else setConfirmDelete(true);
   };
 
-  const addFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const list = [...files];
-    const total =
-      draftRef.current.attachments.reduce((n, a) => n + a.size, 0) + list.reduce((n, f) => n + f.size, 0);
-    if (total > SEND_MAX_BYTES) return setError(t.composer.tooLarge);
-    const added: Attachment[] = [];
+  /** Reads files into attachments, each with its progress and a cancel, within the 25 MB of the message. */
+  const addFiles = (list: File[]) => {
     for (const f of list) {
-      try {
-        added.push({
-          id: crypto.randomUUID(),
-          filename: f.name,
-          contentType: f.type || 'application/octet-stream',
-          size: f.size,
-          content: await readBase64(f),
-        });
-      } catch {
-        setError(t.composer.readFailed(f.name));
+      const room = roomLeft(usedBytes(draftRef.current) + reserved.current);
+      if (f.size > room) {
+        setError(tc.tooLarge(f.name, room));
+        continue;
       }
+      const id = crypto.randomUUID();
+      const controller = new AbortController();
+      readers.current.set(id, controller);
+      reserved.current += f.size;
+      setUploads((u) => [...u, { id, name: f.name, size: f.size, progress: 0 }]);
+      const settle = () => {
+        readers.current.delete(id);
+        reserved.current -= f.size;
+        setUploads((u) => u.filter((x) => x.id !== id));
+      };
+      readDataUrl(
+        f,
+        (progress) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, progress } : x))),
+        controller.signal,
+      ).then(
+        (url) => {
+          settle();
+          if (finished.current) return;
+          update({
+            attachments: [
+              ...draftRef.current.attachments,
+              {
+                id,
+                filename: safeFilename(f.name),
+                contentType: f.type || 'application/octet-stream',
+                size: f.size,
+                content: base64Of(url),
+              },
+            ],
+          });
+        },
+        (err) => {
+          settle();
+          if (!(err instanceof ReadCancelled)) setError(t.composer.readFailed(f.name));
+        },
+      );
     }
-    if (added.length) update({ attachments: [...draftRef.current.attachments, ...added] });
+  };
+
+  const cancelUpload = (id: string) => readers.current.get(id)?.abort();
+
+  const editorRef = useRef<ReturnType<typeof useComposeEditor> | null>(null);
+
+  /** A pasted picture goes into the text; one too large for it is attached instead. */
+  const pasteImages = (images: File[]) => {
+    const now = new Date();
+    for (const img of images) {
+      const named = img.name && img.name !== 'image.png' ? img.name : pastedName(img.type, now);
+      const file = new File([img], named, { type: img.type });
+      const room = roomLeft(usedBytes(draftRef.current) + reserved.current);
+      if (!INLINE_TYPES.includes(img.type) || img.size > INLINE_MAX_BYTES || img.size > room) {
+        if (img.size <= room) setError(tc.pastedAttached(named));
+        addFiles([file]);
+        continue;
+      }
+      reserved.current += img.size;
+      readDataUrl(img, () => {}).then(
+        (src) => {
+          reserved.current -= img.size;
+          editorRef.current?.chain().focus().setImage({ src, alt: named }).run();
+        },
+        () => {
+          reserved.current -= img.size;
+          setError(t.composer.readFailed(named));
+        },
+      );
+    }
   };
 
   const editor = useComposeEditor({
     html: initial.html,
     onChange: ({ html, text }) => update({ html, text }),
-    onSend: () => void send(),
+    onSend: () => request(null),
+    onPasteImages: pasteImages,
+    onDropFiles: addFiles,
   });
+  editorRef.current = editor;
 
   useEffect(() => {
     if (focusBody) editor.commands.focus('start');
   }, [editor, focusBody]);
+
+  const moveChip = (to: Field) => (r: Recipient, from: Field) => {
+    const d = draftRef.current;
+    const key = r.email.toLowerCase();
+    update({
+      [from]: d[from].filter((x) => x.email.toLowerCase() !== key),
+      [to]: addRecipients(d[to], [r]),
+    });
+  };
 
   const status =
     error ??
@@ -426,8 +604,35 @@ export function ComposeForm(props: {
           ? (save.withoutFiles ? t.composer.savedWithoutFiles : t.composer.savedAt)(clockLabel(save.at))
           : '');
 
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+
   return (
-    <section aria-label={title} className={s.pane}>
+    <section
+      aria-label={title}
+      className={s.pane}
+      onDragEnter={(e) => {
+        if (!hasFiles(e)) return;
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDragLeave={(e) => {
+        if (!hasFiles(e)) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={(e) => {
+        dragDepth.current = 0;
+        setDragging(false);
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        addFiles([...e.dataTransfer.files]);
+      }}
+    >
       <header className={s.header}>
         <h2 className={s.title}>{title}</h2>
         <HeaderButtons onAttach={() => fileInput.current?.click()} onClose={() => void close()} />
@@ -439,7 +644,7 @@ export function ComposeForm(props: {
         hidden
         aria-label={t.composer.attach}
         onChange={(e) => {
-          void addFiles(e.currentTarget.files);
+          addFiles([...(e.currentTarget.files ?? [])]);
           e.currentTarget.value = '';
         }}
       />
@@ -447,12 +652,12 @@ export function ComposeForm(props: {
         className={s.form}
         onSubmit={(e) => {
           e.preventDefault();
-          void send();
+          request(null);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.defaultPrevented) {
             e.preventDefault();
-            void send();
+            request(null);
           }
         }}
       >
@@ -474,10 +679,12 @@ export function ComposeForm(props: {
           </select>
         </div>
         <RecipientRow
+          field="to"
           label={t.composer.to}
           value={draft.to}
           onChange={(to) => update({ to })}
           onInvalid={(text) => setInvalid((v) => ({ ...v, to: text }))}
+          onDropChip={moveChip('to')}
           autoFocus={!focusBody && draft.to.length === 0}
           trailing={
             showCc ? null : (
@@ -491,16 +698,20 @@ export function ComposeForm(props: {
         {showCc && (
           <>
             <RecipientRow
+              field="cc"
               label={t.composer.cc}
               value={draft.cc}
               onChange={(cc) => update({ cc })}
               onInvalid={(text) => setInvalid((v) => ({ ...v, cc: text }))}
+              onDropChip={moveChip('cc')}
             />
             <RecipientRow
+              field="bcc"
               label={t.composer.bcc}
               value={draft.bcc}
               onChange={(bcc) => update({ bcc })}
               onInvalid={(text) => setInvalid((v) => ({ ...v, bcc: text }))}
+              onDropChip={moveChip('bcc')}
             />
           </>
         )}
@@ -530,30 +741,34 @@ export function ComposeForm(props: {
           }}
         >
           <EditorBody editor={editor} />
-          {draft.reply?.quotedBody ? <p className={s.quoted}>{t.composer.quotedNote}</p> : null}
-          {draft.attachments.length > 0 && (
-            <ul aria-label={t.composer.attachments} className={s.files}>
-              {draft.attachments.map((a) => (
-                <li key={a.id} className={s.file}>
-                  <span aria-hidden="true" className={s.fileExt}>
-                    {extLabel(a.filename)}
-                  </span>
-                  {a.filename}
-                  <span className={s.fileSize}>{formatSize(a.size)}</span>
-                  <button
-                    type="button"
-                    className={s.fileX}
-                    aria-label={t.composer.removeAttachment(a.filename)}
-                    onClick={() =>
-                      update({ attachments: draftRef.current.attachments.filter((x) => x.id !== a.id) })
-                    }
-                  >
-                    <IconChipClose />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          {draft.signature !== 'inText' ? (
+            <SignatureBlock
+              html={signatureHtml}
+              off={draft.signature === 'off'}
+              onToggle={(off) => update({ signature: off ? 'off' : 'auto' })}
+            />
+          ) : null}
+          <QuoteFold text={draft.reply?.quotedBody} />
+          <Attachments
+            files={draft.attachments}
+            uploads={uploads}
+            forwarded={draft.reply?.forwardedAttachments ?? []}
+            usedBytes={usedBytes(draft)}
+            onRemove={(id) =>
+              update({ attachments: draftRef.current.attachments.filter((x) => x.id !== id) })
+            }
+            onCancel={cancelUpload}
+            onRemoveForwarded={(part) => {
+              const reply = draftRef.current.reply;
+              if (!reply) return;
+              update({
+                reply: {
+                  ...reply,
+                  forwardedAttachments: (reply.forwardedAttachments ?? []).filter((f) => f.part !== part),
+                },
+              });
+            }}
+          />
         </div>
 
         <footer className={s.footer}>
@@ -563,13 +778,28 @@ export function ComposeForm(props: {
           <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
             <IconTrash />
           </Button>
-          <ScheduleButton onSchedule={(at) => void schedule(at)} isDisabled={busy} />
+          <ScheduleButton onSchedule={(at) => request(at)} isDisabled={busy} />
           <button type="submit" className={s.send} disabled={busy}>
             {t.composer.send}
             <span className={s.sendKey}>{isMac() ? t.composer.sendKeyMac : t.composer.sendKeyOther}</span>
           </button>
         </footer>
       </form>
+
+      {dragging ? (
+        <div className={s.dropZone} aria-hidden="true">
+          <IconPaperclip />
+          <span>{tc.dropFiles}</span>
+          <span className={s.dropHint}>{tc.limitHint(TOTAL_MAX_BYTES)}</span>
+        </div>
+      ) : null}
+
+      <ConfirmSend
+        warnings={confirm?.warnings ?? null}
+        schedule={!!confirm?.at}
+        onCancel={() => setConfirm(null)}
+        onConfirm={confirmed}
+      />
 
       <ModalOverlay
         isOpen={confirmDelete}

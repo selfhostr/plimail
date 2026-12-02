@@ -1,5 +1,7 @@
-// Compose against docs/design/Ecrire.dc.html at 1440×900, an axe pass with compose open, and the journey
-// write → attach → send → undo → send again, on the MSW fixtures (`pnpm build:mock`).
+// Compose against docs/design/Ecrire.dc.html at 1440×900, axe with compose open in both themes, the journey
+// write → attach → send → undo → send again, and captures of the complete composer (suggestions, invalid
+// address, signature, file progress, drop zone, pasted picture, checks before sending, reopened draft,
+// folded quote, forward), on the MSW fixtures (`pnpm build:mock`).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -14,6 +16,8 @@ const mockup = renderMockup(
   readFileSync(new URL('../../../docs/design/Ecrire.dc.html', import.meta.url), 'utf8'),
 );
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual-compose');
+const shotsDir = join(import.meta.dirname, '..', 'test-results', 'compose-complete');
+const SELFHOSTR = '00000000-0000-4000-8000-000000000102';
 
 /** Largest share of differing pixels accepted between the app's compose pane and the mockup's. */
 const MAX_DIFF_RATIO = Number(process.env.COMPOSE_MAX_DIFF_RATIO ?? 0.01);
@@ -57,9 +61,33 @@ function sideBySide(images: PNG[], gap = 24): PNG {
   return out;
 }
 
-async function openCompose(page: Page) {
+/**
+ * axe on the page. `popover`: a suggestion list is open. React Aria then hides the rest of the page from
+ * assistive tech (`aria-hidden`, as for a modal) and portals the list out of every landmark, so the check
+ * runs on the list itself; the page is checked with the list closed.
+ */
+async function violations(page: Page, { popover = false } = {}) {
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  return page.evaluate(async (popover) => {
+    const axe = (
+      window as unknown as {
+        axe: { run: (c: unknown, o?: object) => Promise<{ violations: unknown[] }> };
+      }
+    ).axe;
+    const context = popover ? { include: [['[role="listbox"]']] } : document;
+    return (await axe.run(context, popover ? { rules: { region: { enabled: false } } } : {})).violations;
+  }, popover);
+}
+
+async function shot(page: Page, name: string) {
+  mkdirSync(shotsDir, { recursive: true });
+  await page.mouse.move(0, 899);
+  await page.screenshot({ path: join(shotsDir, `${name}.png`) });
+}
+
+async function openCompose(page: Page, path = '/mail') {
   await page.clock.setFixedTime(NOW);
-  await page.goto('/mail');
+  await page.goto(path);
   await page.evaluate(() => document.fonts.ready);
   await page.getByRole('button', { name: 'Écrire' }).click();
   const pane = page.getByRole('region', { name: 'Nouveau message' });
@@ -123,14 +151,28 @@ test.describe('compose', () => {
 
   test('axe finds no violation with compose open', async ({ page }) => {
     await writeMockupMessage(page);
-    await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-    const violations = await page.evaluate(async () => {
-      const axe = (
-        window as unknown as { axe: { run: (ctx: Document) => Promise<{ violations: unknown[] }> } }
-      ).axe;
-      return (await axe.run(document)).violations;
-    });
-    expect(violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('light theme: axe with compose open, and its capture', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto('/settings/general');
+    await page.getByText('Clair', { exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Applications' })
+      .getByRole('link', { name: 'Courrier' })
+      .click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.getByRole('button', { name: 'Écrire' }).click();
+    const pane = page.getByRole('region', { name: 'Nouveau message' });
+    await expect(pane.getByRole('combobox', { name: 'De' })).toBeVisible();
+    await pane.getByRole('combobox', { name: 'À' }).fill('Mathieu');
+    await page.getByRole('option', { name: /Mathieu/ }).click();
+    await pane.getByRole('textbox', { name: 'Objet' }).fill('Shadow run G3 : lancement ce soir');
+    await pane.locator('input[type="file"]').setInputFiles(PDF);
+    await expect(pane.getByRole('list', { name: 'Pièces jointes' })).toBeVisible();
+    await shot(page, 'light');
+    expect(await violations(page)).toEqual([]);
   });
 
   test('write, attach, send, undo, send again', async ({ page }) => {
@@ -157,5 +199,166 @@ test.describe('compose', () => {
     await expect(bar).toBeHidden({ timeout: 15_000 });
     await page.waitForTimeout(3_500);
     await expect(page.getByRole('region', { name: 'Nouveau message' })).toBeHidden();
+  });
+
+  test('recipients: recent ones first, an invalid address marked', async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        'plimail.compose.recents',
+        JSON.stringify([{ email: 'claire.rochat@atelier.test', name: 'Claire Rochat' }]),
+      ),
+    );
+    const pane = await openCompose(page);
+    await pane.getByRole('combobox', { name: 'À' }).fill('ma');
+    await expect(page.getByRole('option', { name: /Mathieu/ })).toBeVisible();
+    await page.getByRole('combobox', { name: 'À' }).fill('c');
+    await expect(page.getByRole('option', { name: /Claire Rochat/ })).toContainText('Récent');
+    await shot(page, 'suggestions');
+    expect(await violations(page, { popover: true })).toEqual([]);
+    await page.getByRole('combobox', { name: 'À' }).fill('mathieu@selfhostr');
+    await page.keyboard.press('Escape');
+    await pane.getByRole('textbox', { name: 'Objet' }).click();
+    await expect(pane.getByText('Adresse non valide')).toBeVisible();
+    await shot(page, 'invalid-address');
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('signature of the sender, files being read, the drop zone', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as { __mockSignatures?: boolean }).__mockSignatures = true;
+      // A file that stays at 40 % for the capture.
+      FileReader.prototype.abort = function (this: FileReader) {
+        this.onabort?.(new ProgressEvent('abort') as ProgressEvent<FileReader>);
+      };
+      FileReader.prototype.readAsDataURL = function (this: FileReader) {
+        this.onprogress?.(
+          new ProgressEvent('progress', {
+            lengthComputable: true,
+            loaded: 40,
+            total: 100,
+          }) as ProgressEvent<FileReader>,
+        );
+      };
+    });
+    const pane = await openCompose(page);
+    await expect(pane.getByRole('region', { name: 'Signature' })).toContainText('Noé Lauper');
+    await pane.getByRole('combobox', { name: 'À' }).fill('Mathieu');
+    await page.getByRole('option', { name: /Mathieu/ }).click();
+    await pane.getByRole('textbox', { name: 'Objet' }).fill('Mesures du shadow run');
+    await pane.getByRole('textbox', { name: 'Corps du message' }).click();
+    await page.keyboard.type('Voici les mesures de la nuit.');
+    await pane.locator('input[type="file"]').setInputFiles({
+      name: 'mesures-nuit.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.alloc(3 * 1024 * 1024, 0x41),
+    });
+    await expect(pane.getByRole('progressbar', { name: 'mesures-nuit.csv, 40 %' })).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await shot(page, 'signature-progress');
+    expect(await violations(page)).toEqual([]);
+    await pane.getByRole('button', { name: "Annuler l'ajout de mesures-nuit.csv" }).click();
+    await expect(pane.getByRole('progressbar')).toHaveCount(0);
+
+    await pane.evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'], 'plan.pdf', { type: 'application/pdf' }));
+      el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: dt }));
+    });
+    await expect(page.getByText('Dépose les fichiers pour les joindre')).toBeVisible();
+    await shot(page, 'drop-zone');
+  });
+
+  test('a pasted picture goes into the text', async ({ page }) => {
+    const pane = await openCompose(page);
+    await pane.getByRole('textbox', { name: 'Objet' }).fill('Capture');
+    const editor = pane.getByRole('textbox', { name: 'Corps du message' });
+    await editor.click();
+    await page.keyboard.type('Voici la capture :');
+    await page.keyboard.press('Enter');
+    await editor.evaluate(async (el) => {
+      const c = document.createElement('canvas');
+      c.width = 320;
+      c.height = 120;
+      const g = c.getContext('2d');
+      if (g) {
+        g.fillStyle = '#4b6bff';
+        g.fillRect(0, 0, 320, 120);
+        g.fillStyle = '#ffffff';
+        g.font = '600 28px sans-serif';
+        g.fillText('shadow run G3', 24, 72);
+      }
+      const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b as Blob), 'image/png'));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+    });
+    await expect(editor.locator('img[src^="data:image/png;base64,"]')).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await shot(page, 'pasted-picture');
+  });
+
+  test('before sending: no subject, a file mentioned but missing', async ({ page }) => {
+    const pane = await openCompose(page);
+    await pane.getByRole('combobox', { name: 'À' }).fill('Mathieu');
+    await page.getByRole('option', { name: /Mathieu/ }).click();
+    await pane.getByRole('textbox', { name: 'Corps du message' }).click();
+    await page.keyboard.type('Tu trouveras le devis ci-joint.');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    const dialog = page.getByRole('alertdialog', { name: 'Envoyer quand même ?' });
+    await expect(dialog).toContainText("Le message n'a pas d'objet.");
+    await expect(dialog).toContainText('aucun fichier n’est joint');
+    await shot(page, 'confirm-send');
+    expect(await violations(page)).toEqual([]);
+    await dialog.getByRole('button', { name: 'Revenir au message' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('a draft of Brouillons reopens in Écrire with its file', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto(`/mail/${SELFHOSTR}/Drafts`);
+    await page.getByRole('link', { name: /Devis atelier/ }).click();
+    const pane = page.getByRole('region', { name: 'Nouveau message' });
+    await expect(pane.getByRole('button', { name: 'Retirer Sophie Martin' })).toBeVisible();
+    await expect(pane.getByRole('list', { name: 'Pièces jointes' })).toContainText('devis.pdf');
+    await expect(pane.getByRole('textbox', { name: 'Corps du message' })).toContainText('Voici le devis');
+    await shot(page, 'draft-reopened');
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('reply with the original folded, forward with its files', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto('/mail');
+    await page
+      .getByRole('link', { name: /shadow run G3/ })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Répondre, répondre à tous ou transférer' }).click();
+    await page.getByRole('menuitem', { name: 'Répondre', exact: true }).click();
+    const reply = page.getByRole('region', { name: 'Réponse' });
+    await expect(reply.getByRole('button', { name: 'Retirer Mathieu' })).toBeVisible();
+    await reply.getByRole('button', { name: "Afficher le message d'origine" }).click();
+    await expect(reply.getByRole('region', { name: "Message d'origine" })).toContainText('a écrit');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await shot(page, 'reply-quote');
+    expect(await violations(page)).toEqual([]);
+
+    await reply.getByRole('button', { name: 'Fermer, le brouillon est gardé' }).click();
+    await page.getByRole('button', { name: 'Répondre, répondre à tous ou transférer' }).click();
+    await page.getByRole('menuitem', { name: 'Transférer' }).click();
+    const forward = page.getByRole('region', { name: 'Transfert' });
+    await expect(forward.getByRole('list', { name: 'Pièces jointes' })).toContainText(
+      'rapport-shadow-run.pdf',
+    );
+    await shot(page, 'forward-files');
+  });
+
+  test('a mailto link opens Écrire with its fields', async ({ page }) => {
+    await page.clock.setFixedTime(NOW);
+    await page.goto(
+      `/mail?mailto=${encodeURIComponent('mailto:info@atelier.test?subject=Horaires&body=Bonjour%2C')}`,
+    );
+    const pane = page.getByRole('region', { name: 'Nouveau message' });
+    await expect(pane.getByRole('button', { name: 'Retirer info@atelier.test' })).toBeVisible();
+    await expect(pane.getByRole('textbox', { name: 'Objet' })).toHaveValue('Horaires');
   });
 });

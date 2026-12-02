@@ -2,7 +2,7 @@
 // Sends, drafts and scheduled sends are kept in memory so the whole journey works: a held send stays
 // `pending` for its undo window, can be cancelled in it, and is `sent` after it.
 import { route as contractRoute, type RouteId } from '@plimail/client';
-import type { ContactSuggestion, MessageBody, MessageDetail, Preferences } from '@plimail/contract';
+import type { ContactSuggestion, MessageBody, MessageDetail } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
 import * as fx from './fixtures.ts';
@@ -11,8 +11,6 @@ type In<S extends z.ZodType> = z.input<S>;
 
 const selfhostr = fx.accounts[1];
 if (!selfhostr) throw new Error('no selfhostr account');
-
-export const preferences: In<typeof Preferences> = { defaultSender: `account:${selfhostr.id}` };
 
 export const contacts: In<typeof ContactSuggestion>[] = [
   { email: 'mathieu@selfhostr.test', name: 'Mathieu' },
@@ -23,7 +21,7 @@ export const contacts: In<typeof ContactSuggestion>[] = [
 
 /** The message the reply and forward tests start from. */
 export const message: In<typeof MessageDetail> = {
-  id: fx.id(7001),
+  id: fx.id(7901),
   uid: '412',
   folder: 'INBOX',
   message_id: '<shadow-run-g3@selfhostr.test>',
@@ -113,7 +111,6 @@ function heldStatus(id: string): Held['status'] | 'unknown' {
 }
 
 export const composeHandlers = [
-  on('auth.getPreferences', () => HttpResponse.json(preferences)),
   on('search.contacts', ({ request }) => {
     const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
     const found = contacts.filter(
@@ -121,8 +118,15 @@ export const composeHandlers = [
     );
     return HttpResponse.json({ contacts: found.slice(0, 10) });
   }),
-  on('mail.getMessage', () => HttpResponse.json(message)),
-  on('mail.getBody', () => HttpResponse.json(messageBody)),
+  // Only the compose tests' message: the mail screen's own handlers answer the others.
+  on('mail.getMessage', ({ params }) => (params.id === message.id ? HttpResponse.json(message) : undefined)),
+  on('mail.getBody', ({ params }) => (params.id === message.id ? HttpResponse.json(messageBody) : undefined)),
+  // Every attachment reads as its part name: enough to check that a reopened draft carries its files.
+  on('mail.getAttachment', ({ params }) =>
+    HttpResponse.arrayBuffer(new TextEncoder().encode(`part ${String(params.part)}`).buffer as ArrayBuffer, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }),
+  ),
   on('mailSend.saveDraft', async ({ request }) => {
     composeState.drafts.push(await request.json());
     return HttpResponse.json({ uid: composeState.nextUid++, folder: 'Drafts' });
@@ -173,3 +177,16 @@ export const composeHandlers = [
     );
   }),
 ];
+
+/** The accounts with signatures, as Réglages › Signatures assigns them: selfhostr has one, Perso has it off. */
+const signedId = selfhostr.id;
+
+export function signedAccounts() {
+  return fx.accounts.map((a) =>
+    a.id === signedId
+      ? { ...a, signature: '<p>Noé Lauper<br>selfhostr · infrastructure</p>', signature_enabled: true }
+      : a.id === fx.accounts[0]?.id
+        ? { ...a, signature: '<p>Noé</p>', signature_enabled: false }
+        : a,
+  );
+}

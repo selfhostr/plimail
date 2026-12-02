@@ -8,13 +8,22 @@ import { create } from 'zustand';
 import type { ComposeDraft } from './draft.ts';
 import type { ComposeMode } from './reply.ts';
 
-export type OpenRequest = { mode?: ComposeMode; messageId?: string };
+/** `draft` reopens a message of the Drafts folder. */
+export type OpenMode = ComposeMode | 'draft';
+
+export type OpenRequest = {
+  mode?: OpenMode;
+  messageId?: string;
+  /** Fields a new message starts with (a `mailto:` link). */
+  prefill?: Partial<Pick<ComposeDraft, 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'text'>>;
+};
 
 export type ComposeSession = {
   /** Changes on every open, so the form starts over. */
   key: number;
-  mode: ComposeMode;
+  mode: OpenMode;
   messageId: string | undefined;
+  prefill: OpenRequest['prefill'];
   /** The content to start from: a message whose send was undone or failed comes back as it was. */
   restore: ComposeDraft | undefined;
   /** Why it came back, shown in the form. */
@@ -43,14 +52,25 @@ let seq = 0;
 export const useCompose = create<ComposeState>()((set, get) => ({
   session: null,
   toast: null,
-  openCompose: ({ mode = 'new', messageId } = {}) => {
+  openCompose: ({ mode = 'new', messageId, prefill } = {}) => {
     const current = get().session;
-    // A second "new message" while one is open keeps the one being written.
-    if (current && mode === 'new' && current.mode === 'new') return;
-    set({ session: { key: ++seq, mode, messageId, restore: undefined, notice: undefined } });
+    // A second "new message" while one is open keeps the one being written; a link with fields does not.
+    if (current && mode === 'new' && current.mode === 'new' && !prefill) return;
+    // The draft being written is already open.
+    if (current && mode === 'draft' && current.mode === 'draft' && current.messageId === messageId) return;
+    set({ session: { key: ++seq, mode, messageId, prefill, restore: undefined, notice: undefined } });
   },
   reopen: (draft, notice) =>
-    set({ session: { key: ++seq, mode: 'new', messageId: undefined, restore: draft, notice } }),
+    set({
+      session: {
+        key: ++seq,
+        mode: 'new',
+        messageId: undefined,
+        prefill: undefined,
+        restore: draft,
+        notice,
+      },
+    }),
   closeCompose: () => set({ session: null }),
   showToast: (toast) => set({ toast: { ...toast, key: ++seq } }),
   dismissToast: (key) => {

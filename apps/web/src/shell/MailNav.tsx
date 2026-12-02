@@ -40,10 +40,10 @@ export function MailNav() {
   const accounts = useAccounts();
   const unread = useUnreadCounts();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
-  const params = useParams({ strict: false }) as { accountId?: string; folder?: string };
+  const params = useParams({ strict: false }) as { account?: string; folder?: string };
   // Open by default: the first account, and the one whose folder is shown.
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const isOpen = (a: Account, index: number) => open[a.id] ?? (index === 0 || params.accountId === a.id);
+  const isOpen = (a: Account, index: number) => open[a.id] ?? (index === 0 || params.account === a.id);
 
   return (
     <>
@@ -82,7 +82,7 @@ export function MailNav() {
               unread={unread.data?.byAccount[a.id] ?? null}
               isOpen={isOpen(a, i)}
               onToggle={() => setOpen((o) => ({ ...o, [a.id]: !isOpen(a, i) }))}
-              activeFolder={params.accountId === a.id ? params.folder : undefined}
+              activeFolder={params.account === a.id ? params.folder : undefined}
             />
           ))
         )}

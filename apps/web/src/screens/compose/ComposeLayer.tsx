@@ -1,11 +1,15 @@
-// What compose needs outside its pane, mounted once by the shell: the `c` shortcut and the bar that
-// follows a send ("Envoyé · Annuler" for the undo window).
+// What compose needs outside its pane, mounted once by the shell: the `c` shortcut and the palette's
+// "Écrire", `mailto:` links (in the app, or `/mail?mailto=…` as a registered handler opens it), and the bar
+// that follows a send ("Envoyé · Annuler" for the undo window).
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from 'react-aria-components';
+import { useCommand } from '../../palette/bus.ts';
+import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
 import { undoHeldSend } from './held.ts';
+import { openMailto } from './mailto.ts';
 import { useCompose } from './store.ts';
 
 /** How long a bar without undo stays. */
@@ -26,7 +30,7 @@ function useComposeShortcut() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.key !== 'c' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
-    if (isTyping(e.target)) return;
+    if (isTyping(e.target) || !shortcutsEnabled()) return;
     e.preventDefault();
     if (!pathname.startsWith('/mail')) void navigate({ to: '/mail' });
     useCompose.getState().openCompose({ mode: 'new' });
@@ -36,6 +40,42 @@ function useComposeShortcut() {
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
   }, []);
+}
+
+/** The palette's "Écrire", and `mailto:` links anywhere in the app or in the address (`?mailto=`). */
+function useComposeEntries() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (st) => st.location.pathname });
+  const mailtoParam = useRouterState({
+    select: (st) => new URLSearchParams(st.location.searchStr).get('mailto'),
+  });
+  const toMail = useEffectEvent(() => {
+    if (!pathname.startsWith('/mail')) void navigate({ to: '/mail' });
+  });
+  useCommand('compose', () => {
+    toMail();
+    useCompose.getState().openCompose({ mode: 'new' });
+  });
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = (e.target as Element | null)?.closest?.(
+        'a[href^="mailto:" i]',
+      ) as HTMLAnchorElement | null;
+      if (!link) return;
+      e.preventDefault();
+      toMail();
+      openMailto(link.href);
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!mailtoParam || handled.current === mailtoParam) return;
+    handled.current = mailtoParam;
+    if (openMailto(mailtoParam)) void navigate({ to: '/mail', replace: true });
+  }, [mailtoParam, navigate]);
 }
 
 function SendToast() {
@@ -76,5 +116,6 @@ function SendToast() {
 
 export function ComposeLayer() {
   useComposeShortcut();
+  useComposeEntries();
   return <SendToast />;
 }

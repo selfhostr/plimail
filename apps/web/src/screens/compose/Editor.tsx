@@ -1,6 +1,9 @@
 // The message body: Tiptap 3 (MIT core and StarterKit only) with the minimal bar of the mockup: bold,
-// italic, link, list, quote. Its output is the HTML the send route takes (`bodyIsHtml`).
+// italic, link, list, quote. Its output is the HTML the send route takes (`bodyIsHtml`). Pasted HTML is
+// cleaned first (paste.ts); a pasted picture goes into the text as a `data:` image, which the server turns
+// into an inline part of the message.
 import { Extension } from '@tiptap/core';
+import Image from '@tiptap/extension-image';
 import { EditorContent, type Editor as TiptapEditor, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -8,6 +11,7 @@ import { Button, Dialog, DialogTrigger, Input, Popover } from 'react-aria-compon
 import { t } from '../../strings.ts';
 import s from './Compose.module.css';
 import { IconLink, IconList, IconQuote } from './icons.tsx';
+import { cleanPastedHtml } from './paste.ts';
 
 export type EditorChange = { html: string; text: string };
 
@@ -21,10 +25,18 @@ export function normalizeHref(value: string): string | null {
   return `https://${v}`;
 }
 
+function filesOf(data: DataTransfer | null): File[] {
+  return data ? [...data.files] : [];
+}
+
 export function useComposeEditor(opts: {
   html: string;
   onChange: (change: EditorChange) => void;
   onSend: () => void;
+  /** Pictures pasted into the text. */
+  onPasteImages: (files: File[]) => void;
+  /** Files dropped on the text: they are attached. */
+  onDropFiles: (files: File[]) => void;
 }) {
   const latest = useRef(opts);
   useLayoutEffect(() => {
@@ -43,6 +55,7 @@ export function useComposeEditor(opts: {
         horizontalRule: false,
         link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
       }),
+      Image.configure({ allowBase64: true }),
       // Before HardBreak, which takes Mod-Enter for a line break.
       Extension.create({
         name: 'sendShortcut',
@@ -56,6 +69,20 @@ export function useComposeEditor(opts: {
       }),
     ],
     editorProps: {
+      transformPastedHTML: cleanPastedHtml,
+      handlePaste: (_view, event) => {
+        const images = filesOf(event.clipboardData).filter((f) => f.type.startsWith('image/'));
+        if (!images.length) return false;
+        latest.current.onPasteImages(images);
+        return true;
+      },
+      handleDrop: (_view, event, _slice, moved) => {
+        const files = moved ? [] : filesOf(event.dataTransfer);
+        if (!files.length) return false;
+        event.preventDefault();
+        latest.current.onDropFiles(files);
+        return true;
+      },
       attributes: {
         'aria-label': t.composer.body,
         'aria-multiline': 'true',

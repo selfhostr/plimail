@@ -109,8 +109,11 @@ Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
   (`forceRefresh`) and the send tried once more, never a third time; nothing can have been delivered.
   The old backend did not retry and answered `500` for a failed refresh. The same applies to calendar
   invitations sent from an OAuth account.
-- **Host check**: the SMTP host is resolved and checked against the admin connection policy (private
-  addresses refused unless allowed). Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
+- **Host check**: the SMTP host is resolved once and checked against the admin connection policy (private
+  addresses refused unless allowed, a port other than 25, 465 or 587 refused unless non-standard ports are
+  allowed). The connection goes to the addresses that were checked, with the host name as TLS servername,
+  never to the name again: a DNS answer that changes after the check is not followed. A name that does
+  not resolve answers `502`. Calendar invitations (iTIP) go through the same connector. Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
   `403 Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"` unless the policy
   allows insecure TLS. `secure` when `smtp_tls = 'SSL'` or port 465 (and not `none`); otherwise
   `requireTLS` unless insecure TLS is allowed, so a stripped STARTTLS never sends credentials in clear.
@@ -709,7 +712,9 @@ Source: `backend/src/routes/scheduled.js` l. 395-405; `scheduledSend.js` l. 219-
 **Params**: `index` 1 to 3 digits.
 
 **200**: the raw bytes, `Content-Type` as stored, `Content-Disposition: attachment; filename=...`,
-`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`.
+`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`. As for `mail.getAttachment` (stricter
+than the old backend on purpose): `Content-Security-Policy: sandbox; default-src 'none'`,
+`Cross-Origin-Resource-Policy: same-origin`, and an active type served as `application/octet-stream`.
 **Errors**: `404 Attachment not found`; `500 { code: "decrypt_failed" }` (a chunk missing, out of
 order, or failing its size or hash check).
 
@@ -897,7 +902,17 @@ Source: `backend/src/routes/scheduled.js` l. 858-868.
   folder), `not_in_sent` (recovery did not find it in Sent), `sent_lookup_failed` (the search or the
   APPEND failed), `account_missing` or `account_disabled` (the account was deleted or turned off
   before the bookkeeping). Cancelled rows purged after their 10 min window.
-- Failed, paused and uncertain outcomes send a Web Push (title = subject, `url: /?scheduled=<id>`).
+- Failed, paused and uncertain outcomes send a Web Push (title = subject, `url: /?scheduled=<id>`),
+  only once the outcome is final: a retry (`scheduled` again with backoff) sends none, and a sent
+  message sends none. Payload, as the legacy backend sent it:
+  `{ title: subject || "Scheduled message", body, icon: "/icon-512.png", badge: "/badge-96.png",
+  tag: "scheduled-<id>", url: "/?scheduled=<id>" }`, where `body` is a fixed sentence per failure code,
+  pause reason or `uncertain` (never any part of the message body, recipients or attachments: the subject
+  is the only message content). It goes to every `push_subscriptions` row of the user (TTL one day);
+  404/410 subscriptions are pruned, other device errors are logged (endpoint origin only) and never
+  fail the send. Nothing is sent while `PUSH_DISABLED` or `IMAP_READ_ONLY` is set, or without VAPID
+  keys. The account's notification mute does not apply: this alerts about the user's own outgoing mail,
+  and the legacy backend did not look at the mute either.
 - `SMTP_DISABLED`: holds still, see "Sending switched off".
 - Shutdown: stops claiming at once and waits for sends in flight (within the 25 s flush).
 

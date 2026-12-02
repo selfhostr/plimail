@@ -73,7 +73,7 @@ export function replyDraft(
         ...quote(m, body, 'forward'),
         forwardedAttachments: (body?.attachments ?? [])
           .filter((a) => a.disposition !== 'inline')
-          .map((a) => ({ messageId: m.id, part: a.part })),
+          .map((a) => ({ messageId: m.id, part: a.part, filename: a.filename, size: a.size })),
       },
     };
   }

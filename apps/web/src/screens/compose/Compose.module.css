@@ -623,3 +623,183 @@
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
 }
+
+/* The complete composer: invalid addresses, drops, recent suggestions, signature, folded quote, file
+   progress. Same tokens as the mockup's rows, chips and file chips. */
+
+.recipientInvalid {
+  color: var(--c-warning-ink);
+}
+
+.rowError {
+  color: var(--c-warning-ink);
+  font-size: var(--fs-sm);
+}
+
+.chip {
+  cursor: grab;
+}
+
+.chipsDrop {
+  border-radius: var(--radius-item);
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
+}
+
+.suggestionTag {
+  margin-left: var(--space-4);
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-item);
+}
+
+.prose img:global(.ProseMirror-selectednode) {
+  outline: 2px solid var(--c-line-strong);
+}
+
+.signature {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.signatureText {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.signatureNote {
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.signatureOff {
+  display: flex;
+}
+
+.linkBtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+}
+
+.linkBtn:hover {
+  color: var(--c-ink);
+}
+
+.quoteFold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.quoteToggle {
+  height: 20px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: var(--c-line);
+  color: var(--c-ink-2);
+  font: var(--fw-bold) 9px var(--font-ui);
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.quoteToggle:hover {
+  color: var(--c-ink);
+}
+
+.quoteText {
+  padding-left: var(--space-6);
+  border-left: 2px solid var(--c-line-strong);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.attachArea {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.attachLimit {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  line-height: normal;
+}
+
+.fileUploading {
+  color: var(--c-ink-2);
+}
+
+.fileProgress {
+  position: relative;
+  width: 48px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--c-line-strong);
+}
+
+.fileProgressBar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--c-ink-2);
+}
+
+.dropZone {
+  position: absolute;
+  inset: 56px 0 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  border-radius: var(--radius-card);
+  outline: 1px dashed var(--c-line-strong);
+  outline-offset: -16px;
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-base) var(--font-ui);
+  pointer-events: none;
+}
+
+.dropHint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+
+.primaryBtn {
+  height: 34px;
+  padding: 0 var(--space-7);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font: var(--fw-semibold) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.primaryBtn[data-focus-visible],
+.linkBtn:focus-visible,
+.quoteToggle:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}

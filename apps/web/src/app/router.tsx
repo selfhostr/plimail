@@ -1,4 +1,3 @@
-import { IconCalendar, IconContacts, IconSettings, IconTasks } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -9,10 +8,13 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
-import { MailWithCompose } from '../screens/compose/MailWithCompose.tsx';
-import { Placeholder } from '../screens/Placeholder.tsx';
+import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
+import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
+import { MailScreen } from '../screens/mail/MailScreen.tsx';
+import { TasksPage } from '../screens/tasks/TasksPage.tsx';
+import { SettingsPage } from '../settings/SettingsPage.tsx';
+import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
-import { t } from '../strings.ts';
 import { Gate } from './Gate.tsx';
 
 /** Lets React Aria links (`href`) navigate through the router instead of reloading the page. */
@@ -20,8 +22,8 @@ function AriaRouter({ children }: { children: ReactNode }) {
   const router = useRouter();
   return (
     <AriaRouterProvider
-      navigate={(href) => void router.navigate({ to: href as never })}
-      useHref={(href) => router.buildLocation({ to: href as never }).href}
+      navigate={(href) => router.history.push(href)}
+      useHref={(href) => router.history.createHref(href)}
     >
       {children}
     </AriaRouterProvider>
@@ -46,46 +48,102 @@ const index = createRoute({
   },
 });
 
+/** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
+function mailSearch(search: Record<string, unknown>): { m?: string; q?: string } {
+  const q = typeof search.q === 'string' ? search.q.trim() : '';
+  return {
+    ...(typeof search.m === 'string' && search.m ? { m: search.m } : {}),
+    ...(q ? { q } : {}),
+  };
+}
+
+/** "Toutes les boîtes": the INBOX of every account in the unified view. */
 const mail = createRoute({
   getParentRoute: () => root,
   path: '/mail',
-  component: () => <MailWithCompose title={t.mail} />,
+  validateSearch: mailSearch,
+  component: function UnifiedMail() {
+    const { m, q } = mail.useSearch();
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} />;
+  },
 });
 
 const mailFolder = createRoute({
   getParentRoute: () => root,
-  path: '/mail/$accountId/$folder',
+  path: '/mail/$account/$folder',
+  validateSearch: mailSearch,
   component: function MailFolder() {
-    const { folder } = mailFolder.useParams();
-    return <MailWithCompose title={folder} />;
+    const { account, folder } = mailFolder.useParams();
+    const { m, q } = mailFolder.useSearch();
+    // A new folder starts afresh: no open thread, no cursor from the previous one.
+    return (
+      <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} q={q} />
+    );
   },
 });
 
 const calendar = createRoute({
   getParentRoute: () => root,
   path: '/calendar',
-  component: () => <Placeholder title={t.calendar} icon={<IconCalendar />} />,
+  // `week` is any day of the week to show, as YYYY-MM-DD; anything else means this week.
+  validateSearch: (search: Record<string, unknown>): { week?: string } =>
+    typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
+  component: () => <CalendarScreen />,
 });
 
 const contacts = createRoute({
   getParentRoute: () => root,
   path: '/contacts',
-  component: () => <Placeholder title={t.contacts} icon={<IconContacts />} />,
+  validateSearch: (raw: Record<string, unknown>): { group?: string; c?: string } => ({
+    ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
+    ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
+  }),
+  component: function Contacts() {
+    return <ContactsPage search={contacts.useSearch()} />;
+  },
 });
 
 const tasks = createRoute({
   getParentRoute: () => root,
   path: '/tasks',
-  component: () => <Placeholder title={t.tasks} icon={<IconTasks />} />,
+  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list.
+  validateSearch: (search: Record<string, unknown>): { list?: string } =>
+    typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {},
+  component: () => <TasksPage />,
 });
 
 const settings = createRoute({
   getParentRoute: () => root,
   path: '/settings',
-  component: () => <Placeholder title={t.settings} icon={<IconSettings />} />,
+  beforeLoad: () => {
+    throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+  },
 });
 
-export const routeTree = root.addChildren([index, mail, mailFolder, calendar, contacts, tasks, settings]);
+const settingsSection = createRoute({
+  getParentRoute: () => root,
+  path: '/settings/$section',
+  beforeLoad: ({ params }) => {
+    if (!isSectionId(params.section)) {
+      throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+    }
+  },
+  component: function SettingsSection() {
+    const { section } = settingsSection.useParams();
+    return isSectionId(section) ? <SettingsPage section={section} /> : null;
+  },
+});
+
+export const routeTree = root.addChildren([
+  index,
+  mail,
+  mailFolder,
+  calendar,
+  contacts,
+  tasks,
+  settings,
+  settingsSection,
+]);
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history, defaultPreload: false });

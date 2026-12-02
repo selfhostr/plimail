@@ -31,8 +31,11 @@ export type ReplyContext = {
   references?: string;
   quotedBody?: string;
   quotedBodyHtml?: string;
-  forwardedAttachments?: { messageId: string; part: string }[];
+  /** Files of the original that go with a forward; name and size are for the chips and the limit. */
+  forwardedAttachments?: ForwardedFile[];
 };
+
+export type ForwardedFile = { messageId: string; part: string; filename?: string; size?: number };
 
 export type ComposeDraft = {
   /** `account:<id>` or `alias:<aliasId>:<accountId>`, the format of the `defaultSender` preference. */
@@ -48,7 +51,15 @@ export type ComposeDraft = {
   attachments: Attachment[];
   reply: ReplyContext | null;
   pointer: DraftPointer | null;
+  /**
+   * `auto`: the server adds the identity's signature. `off`: none (removed in the composer, or none for the
+   * identity). `inText`: a reopened draft, whose text already holds it. Except for `auto`, the server gets
+   * `editedSignature: ''` and adds nothing.
+   */
+  signature: SignatureMode;
 };
+
+export type SignatureMode = 'auto' | 'off' | 'inText';
 
 export const emptyDraft = (from: string): ComposeDraft => ({
   from,
@@ -61,6 +72,7 @@ export const emptyDraft = (from: string): ComposeDraft => ({
   attachments: [],
   reply: null,
   pointer: null,
+  signature: 'auto',
 });
 
 /** The server keeps at most 5 files and 15 MB with a draft (spec, `mailSend.saveDraft`). */
@@ -153,6 +165,7 @@ function replyFields(d: ComposeDraft) {
     ...(r?.references ? { references: r.references } : {}),
     ...(r?.quotedBody ? { quotedBody: r.quotedBody } : {}),
     ...(r?.quotedBodyHtml ? { quotedBodyHtml: r.quotedBodyHtml } : {}),
+    ...(d.signature !== 'auto' ? { editedSignature: '' } : {}),
   };
 }
 
@@ -177,7 +190,14 @@ function sendInput(d: ComposeDraft) {
           })),
         }
       : {}),
-    ...(d.reply?.forwardedAttachments?.length ? { forwardedAttachments: d.reply.forwardedAttachments } : {}),
+    ...(d.reply?.forwardedAttachments?.length
+      ? {
+          forwardedAttachments: d.reply.forwardedAttachments.map((f) => ({
+            messageId: f.messageId,
+            part: f.part,
+          })),
+        }
+      : {}),
   };
 }
 

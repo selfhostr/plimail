@@ -1,0 +1,469 @@
+// The mail of docs/design/Main.dc.html as API answers, for `vite --mode mock`, the component tests and the
+// visual test. A small in-memory mailbox: reads, stars, archives and deletes change it, and the next list,
+// thread or message answer shows the change, as the server would. `resetMailMock()` puts it back.
+import type {
+  MailAddress,
+  MessageBody,
+  MessageDetail,
+  ThreadListItem,
+  ThreadMessage,
+} from '@plimail/contract';
+import type { z } from 'zod';
+import { accounts, id } from './fixtures.ts';
+
+type In<S extends z.ZodType> = z.input<S>;
+
+type Account = (typeof accounts)[number];
+
+function account(index: number): Account {
+  const a = accounts[index];
+  if (!a) throw new Error(`no account ${index}`);
+  return a;
+}
+
+const perso = account(0);
+const selfhostr = account(1);
+const gmail = account(2);
+
+/** One message of the mailbox. `rank` is the mockup's list order, which the list answers keep. */
+type Mail = {
+  id: string;
+  rank: number;
+  account: Account;
+  folder: string;
+  threadId: string;
+  fromName: string;
+  fromEmail: string;
+  to: In<typeof MailAddress>[];
+  subject: string;
+  /** Days from today, then local hours and minutes. */
+  when: [number, number, number];
+  read: boolean;
+  snippet: string;
+  paragraphs: string[];
+  attachments?: { part: string; filename: string; type: string; size: number }[];
+};
+
+const G3 = '<g3@selfhostr.test>';
+
+const mails: Mail[] = [
+  {
+    id: id(7003),
+    rank: 0,
+    account: selfhostr,
+    folder: 'INBOX',
+    threadId: G3,
+    fromName: 'Mathieu',
+    fromEmail: 'mathieu@selfhostr.test',
+    to: [{ name: '', email: 'noe@selfhostr.ch' }],
+    subject: 'shadow run G3',
+    when: [-1, 17, 5],
+    read: true,
+    snippet: 'Voici la PR du shadow run pour G3.',
+    paragraphs: ['Salut,', 'Voici la PR du shadow run pour G3. Tu peux relire ?', 'Mathieu'],
+  },
+  {
+    id: id(7002),
+    rank: 0,
+    account: selfhostr,
+    folder: 'Sent',
+    threadId: G3,
+    fromName: 'Noé',
+    fromEmail: 'noe@selfhostr.test',
+    to: [{ name: 'Mathieu', email: 'mathieu@selfhostr.test' }],
+    subject: 'Re: shadow run G3',
+    when: [0, 8, 15],
+    read: true,
+    snippet: 'Je regarde ce matin.',
+    paragraphs: ['Je regarde ce matin.', 'Noé'],
+  },
+  {
+    id: id(7001),
+    rank: 0,
+    account: selfhostr,
+    folder: 'INBOX',
+    threadId: G3,
+    fromName: 'Mathieu',
+    fromEmail: 'mathieu@selfhostr.test',
+    to: [{ name: '', email: 'noe@selfhostr.ch' }],
+    subject: 'Re: shadow run G3',
+    when: [0, 9, 52],
+    read: false,
+    snippet: "J'ai relu la PR du shadow run, deux remarques…",
+    paragraphs: [
+      'Salut,',
+      "J'ai relu la PR du shadow run. Les garde-fous de démarrage sont bons, il me reste deux remarques sur le rôle en lecture seule et sur le désabonnement.",
+      'On peut le lancer ce soir si tu valides de ton côté.',
+      'Mathieu',
+    ],
+    attachments: [
+      { part: '2', filename: 'rapport-shadow-run.pdf', type: 'application/pdf', size: 240 * 1024 },
+      { part: '3', filename: 'compare.log', type: 'text/plain', size: 18 * 1024 },
+      { part: '4', filename: 'capture.png', type: 'image/png', size: Math.round(1.2 * 1024 * 1024) },
+    ],
+  },
+  // A draft of the Drafts folder: Écrire reopens it (screens/compose/savedDraft.ts).
+  {
+    id: id(7801),
+    rank: 0,
+    account: selfhostr,
+    folder: 'Drafts',
+    threadId: '<draft-devis@selfhostr.test>',
+    fromName: 'Noé',
+    fromEmail: 'noe@selfhostr.test',
+    to: [{ name: 'Sophie Martin', email: 'sophie.martin@perso.test' }],
+    subject: 'Devis atelier',
+    when: [0, 7, 40],
+    read: true,
+    snippet: "Voici le devis de l'atelier.",
+    paragraphs: ['Bonjour Sophie,', "Voici le devis de l'atelier."],
+    attachments: [{ part: '2', filename: 'devis.pdf', type: 'application/pdf', size: 12 }],
+  },
+  single(
+    7101,
+    1,
+    perso,
+    'Banque Raiffeisen',
+    'info@raiffeisen.ch',
+    "Calendrier de l'Avent",
+    [0, 11, 17],
+    false,
+    "Des cadeaux à gagner jusqu'à Noël",
+  ),
+  single(
+    7102,
+    2,
+    gmail,
+    'La Poste',
+    'noreply@post.ch',
+    'Distribution effectuée : colis de Digitec',
+    [0, 10, 34],
+    false,
+    'Votre envoi a été distribué ce matin',
+  ),
+  single(
+    7103,
+    3,
+    gmail,
+    'Recraft',
+    'hello@recraft.ai',
+    'Get to know Recraft Studio',
+    [0, 8, 40],
+    true,
+    'From your first generation to a finished asset',
+  ),
+  single(
+    7104,
+    4,
+    perso,
+    'Sophie Martin',
+    'sophie.martin@gmail.com',
+    'Photos du week-end',
+    [-1, 20, 41],
+    true,
+    'Je t’envoie le lien de l’album',
+  ),
+  single(
+    7105,
+    5,
+    perso,
+    'Board Game Arena',
+    'news@boardgamearena.com',
+    'Évolution de nos politiques',
+    [-1, 18, 2],
+    true,
+    'Nous mettons à jour notre politique de confidentialité',
+  ),
+  single(
+    7106,
+    6,
+    selfhostr,
+    'Vercel',
+    'ship@vercel.com',
+    'Domaines .com en promotion',
+    [-1, 14, 20],
+    true,
+    "Jusqu'à 98 % sur 30 extensions",
+  ),
+];
+
+function single(
+  n: number,
+  rank: number,
+  acc: Account,
+  fromName: string,
+  fromEmail: string,
+  subject: string,
+  when: [number, number, number],
+  read: boolean,
+  snippet: string,
+): Mail {
+  return {
+    id: id(n),
+    rank,
+    account: acc,
+    folder: 'INBOX',
+    threadId: `<${n}@mock.test>`,
+    fromName,
+    fromEmail,
+    to: [{ name: '', email: acc.email_address }],
+    subject,
+    when,
+    read,
+    snippet,
+    paragraphs: [`${snippet}.`],
+  };
+}
+
+/** What the user changed since the last reset. */
+const state = {
+  read: new Map<string, boolean>(),
+  starred: new Map<string, boolean>(),
+  gone: new Set<string>(),
+};
+
+export function resetMailMock() {
+  state.read.clear();
+  state.starred.clear();
+  state.gone.clear();
+}
+
+function live(): Mail[] {
+  return mails.filter((m) => !state.gone.has(m.id));
+}
+
+export function findMail(messageId: string): Mail | undefined {
+  return live().find((m) => m.id === messageId);
+}
+
+function isRead(m: Mail) {
+  return state.read.get(m.id) ?? m.read;
+}
+
+function isStarred(m: Mail) {
+  return state.starred.get(m.id) ?? false;
+}
+
+function dateOf(m: Mail, now: Date): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() + m.when[0]);
+  d.setHours(m.when[1], m.when[2], 0, 0);
+  return d.toISOString();
+}
+
+function base(m: Mail, now: Date) {
+  return {
+    id: m.id,
+    uid: String(1000 + Number(m.id.slice(-4))),
+    folder: m.folder,
+    message_id: m.threadId === G3 ? `<${m.id}@selfhostr.test>` : m.threadId,
+    subject: m.subject,
+    from_name: m.fromName,
+    from_email: m.fromEmail,
+    to_addresses: m.to,
+    cc_addresses: [],
+    reply_to: null,
+    in_reply_to: null,
+    thread_references: null,
+    date: dateOf(m, now),
+    snippet: m.snippet,
+    is_read: isRead(m),
+    is_starred: isStarred(m),
+    has_attachments: (m.attachments?.length ?? 0) > 0,
+    account_id: m.account.id,
+    account_name: m.account.name,
+    account_email: m.account.email_address,
+    account_color: m.account.color,
+    delivery_addresses: null,
+  };
+}
+
+const unsubscribe = { list_unsubscribe: null, list_unsubscribe_post: null };
+
+/** `mail.listMessages` with `threaded=true`: one row per thread, the newest message with the opener's subject. */
+export function threadedList(
+  now: Date,
+  query: { accountId?: string | null; folder?: string | null; offset?: number; limit?: number },
+): { messages: In<typeof ThreadListItem>[]; total: number; threaded: true } {
+  const own = accounts.find((a) => a.id === query.accountId);
+  const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
+  const listed = live().filter((m) => m.folder === folder && (!own || m.account.id === own.id));
+  const groups = new Map<string, Mail[]>();
+  for (const m of listed) groups.set(m.threadId, [...(groups.get(m.threadId) ?? []), m]);
+  const rows = [...groups.values()].map((group) => {
+    const byDate = [...group].sort((a, b) => dateOf(a, now).localeCompare(dateOf(b, now)));
+    const opener = byDate[0] as Mail;
+    const newest = byDate.at(-1) as Mail;
+    const row: In<typeof ThreadListItem> = {
+      ...base(newest, now),
+      subject: opener.subject,
+      from_name: opener.fromName,
+      from_email: opener.fromEmail,
+      thread_id: newest.threadId,
+      reply_from_name: newest.fromName,
+      reply_from_email: newest.fromEmail,
+      reply_subject: newest.subject,
+      category: null,
+      ...unsubscribe,
+      is_bulk: null,
+      reaction_emoji: null,
+      has_contact_photo: false,
+      message_count: live().filter((m) => m.threadId === newest.threadId).length,
+      unread_count: group.filter((m) => !isRead(m)).length,
+      others_starred: group.some((m) => m !== newest && isStarred(m)),
+    };
+    return { row, rank: Math.min(...group.map((m) => m.rank)) };
+  });
+  rows.sort((a, b) => a.rank - b.rank);
+  const offset = query.offset ?? 0;
+  const limit = query.limit ?? 50;
+  return {
+    messages: rows.slice(offset, offset + limit).map((r) => r.row),
+    total: rows.length,
+    threaded: true,
+  };
+}
+
+/** `mail.getThread`: every message of the thread, oldest first. */
+export function thread(now: Date, threadId: string): { messages: In<typeof ThreadMessage>[] } {
+  const messages = live()
+    .filter((m) => m.threadId === threadId)
+    .sort((a, b) => dateOf(a, now).localeCompare(dateOf(b, now)))
+    .map(
+      (m): In<typeof ThreadMessage> => ({
+        ...base(m, now),
+        thread_id: m.threadId,
+        category: null,
+        ...unsubscribe,
+        unsubscribed_at: null,
+        is_bulk: null,
+        reaction_emoji: null,
+        is_draft: false,
+        in_trash: false,
+      }),
+    );
+  return { messages };
+}
+
+export function detail(now: Date, m: Mail): In<typeof MessageDetail> {
+  return { ...base(m, now), category: null, ...unsubscribe, unsubscribed_at: null };
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+export function body(m: Mail): In<typeof MessageBody> {
+  return {
+    html: m.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join(''),
+    darkCss: null,
+    lightOnly: false,
+    inlineImagesFitted: false,
+    text: m.paragraphs.join('\n\n'),
+    attachments: (m.attachments ?? []).map((a) => ({ ...a, encoding: 'base64', disposition: 'attachment' })),
+    pgp: null,
+    hasBlockedRemoteImages: false,
+    remoteImagesBlocked: true,
+    remoteImagesProxied: false,
+    trackersBlocked: 0,
+    senderEmail: null,
+    senderName: null,
+    forwardedFromEmail: null,
+    forwardedFromName: null,
+    forwardedVia: null,
+    bccAddresses: [],
+  };
+}
+
+/**
+ * The render route's document, as asked on issue #49: the sanitized body in a page of its own, dark
+ * (transparent, `color-scheme: dark`) or light (its own white canvas). Styled like the mockup's body text.
+ */
+export function renderDocument(m: Mail, theme: 'dark' | 'light', fontUrl: string): string {
+  const dark = theme === 'dark';
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="color-scheme" content="${theme}"><style>
+@font-face{font-family:"Inter Variable";font-style:normal;font-weight:100 900;src:url(${fontUrl}) format("woff2-variations")}
+html{color-scheme:${theme};background:${dark ? 'transparent' : '#ffffff'}}
+body{margin:0;display:flex;flex-direction:column;gap:14px;font:15px/1.65 "Inter Variable",Inter,system-ui,sans-serif;color:${dark ? '#d4d7dc' : '#1f2329'};-webkit-font-smoothing:antialiased}
+p{margin:0}
+</style></head><body>${body(m).html}</body></html>`;
+}
+
+/** The favicons of the mockup's senders, drawn as it draws them: a letter on the brand's colour. */
+export const favicons: Record<string, { bg: string; fg: string; letter: string }> = {
+  'raiffeisen.ch': { bg: '#e30613', fg: '#ffffff', letter: 'R' },
+  'post.ch': { bg: '#ffcc00', fg: '#07080a', letter: 'P' },
+  'recraft.ai': { bg: '#eceef1', fg: '#07080a', letter: 'R' },
+  'boardgamearena.com': { bg: '#3d7bd9', fg: '#ffffff', letter: 'B' },
+  'vercel.com': { bg: '#eceef1', fg: '#07080a', letter: '▲' },
+};
+
+export function faviconSvg(domain: string): string | null {
+  const f = favicons[domain];
+  if (!f) return null;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" fill="${f.bg}"/><text x="16" y="20.5" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="${f.fg}">${f.letter}</text></svg>`;
+}
+
+export function setRead(messageId: string, read: boolean) {
+  state.read.set(messageId, read);
+}
+
+export function setStarred(messageId: string, starred: boolean) {
+  state.starred.set(messageId, starred);
+}
+
+export function removeMail(messageId: string) {
+  state.gone.add(messageId);
+}
+
+/** `search.messages`: the words and the `from:`, `to:`, `subject:`, `has:attachment`, `is:` operators of the spec. */
+export function searchResults(
+  now: Date,
+  q: string,
+  opts: { accountId?: string | null; folder?: string | null; offset?: number; limit?: number },
+): { messages: (ReturnType<typeof base> & { thread_id: string })[]; query: string } {
+  const words: string[] = [];
+  const tests: ((m: Mail) => boolean)[] = [];
+  for (const token of q.match(/(?:[^\s"]+:"[^"]*"|"[^"]*"|\S+)/g) ?? []) {
+    const negate = token.startsWith('-');
+    const raw = (negate ? token.slice(1) : token).replaceAll('"', '').toLowerCase();
+    const [key, ...rest] = raw.split(':');
+    const value = rest.join(':');
+    let test: ((m: Mail) => boolean) | null = null;
+    if (!value) {
+      if (raw.length > 1) words.push(raw);
+      continue;
+    }
+    if (key === 'from') test = (m) => `${m.fromName} ${m.fromEmail}`.toLowerCase().includes(value);
+    else if (key === 'to')
+      test = (m) => m.to.some((a) => `${a.name} ${a.email}`.toLowerCase().includes(value));
+    else if (key === 'subject') test = (m) => m.subject.toLowerCase().includes(value);
+    else if (key === 'has') test = (m) => (m.attachments?.length ?? 0) > 0;
+    else if (key === 'is' && value === 'unread') test = (m) => !isRead(m);
+    else if (key === 'is' && value === 'read') test = isRead;
+    else if (key === 'is' && value === 'starred') test = isStarred;
+    else words.push(raw);
+    if (test) {
+      const t = test;
+      tests.push(negate ? (m) => !t(m) : t);
+    }
+  }
+  const scoped = live().filter(
+    (m) => !opts.accountId || (m.account.id === opts.accountId && m.folder === (opts.folder ?? 'INBOX')),
+  );
+  const hits = scoped.filter(
+    (m) =>
+      tests.every((t) => t(m)) &&
+      words.every((w) =>
+        `${m.subject} ${m.fromName} ${m.fromEmail} ${m.snippet} ${m.paragraphs.join(' ')}`
+          .toLowerCase()
+          .includes(w),
+      ),
+  );
+  const offset = opts.offset ?? 0;
+  const limit = opts.limit ?? 50;
+  const rows = hits
+    .sort((a, b) => dateOf(b, now).localeCompare(dateOf(a, now)))
+    .slice(offset, offset + limit);
+  return { messages: rows.map((m) => ({ ...base(m, now), thread_id: m.threadId })), query: q };
+}

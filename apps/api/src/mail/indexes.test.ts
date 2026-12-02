@@ -1,0 +1,74 @@
+// The read indexes of migration 0012 are partial or on an expression: the planner uses them only while the
+// queries keep the exact predicate and expression they were built for. Without sequential and bitmap scans,
+// a query that can no longer use its index falls back to another one (or a disabled sequential scan), and
+// the plan no longer names it. The thread page reads `is_starred`, which only that index carries, so an
+// index-only scan of it is the cheapest path whenever its predicate holds.
+import { type RawBuilder, sql } from 'kysely';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDb, type TestDb } from '../testing/db.ts';
+import { NOT_PLACEHOLDER } from './store.ts';
+
+const ACC = '00000000-0000-4000-8000-0000000000a1';
+
+let t: TestDb;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  const { rows } = await t.pool.query(
+    "INSERT INTO users (username, password_hash) VALUES ('idx', 'x') RETURNING id",
+  );
+  await t.pool.query(
+    "INSERT INTO email_accounts (id, user_id, name, email_address) VALUES ($1, $2, 'w', 'w@example.test')",
+    [ACC, rows[0].id],
+  );
+  await t.pool.query(
+    `INSERT INTO messages (account_id, uid, folder, message_id, subject, date)
+     SELECT $1, g, 'INBOX', '<' || g || '@Example.TEST>', 's' || g, now() - g * interval '1 hour'
+     FROM generate_series(1, 50) g`,
+    [ACC],
+  );
+  await t.pool.query('VACUUM ANALYZE messages');
+});
+afterAll(() => t.close());
+
+/** The plan of `query` without sequential and bitmap scans. */
+async function planOf(query: RawBuilder<unknown>): Promise<string> {
+  // One pinned connection with session settings (PGlite ignores SET LOCAL through the dialect).
+  return t.db.connection().execute(async (conn) => {
+    const off = ['enable_seqscan', 'enable_bitmapscan'];
+    try {
+      for (const name of off) await sql`SELECT set_config(${name}, 'off', false)`.execute(conn);
+      const { rows } = await sql<{ 'QUERY PLAN': string }>`EXPLAIN ${query}`.execute(conn);
+      return rows.map((r) => r['QUERY PLAN']).join('\n');
+    } finally {
+      for (const name of off) await sql`SELECT set_config(${name}, 'on', false)`.execute(conn);
+    }
+  });
+}
+
+describe('idx_messages_thread_page', () => {
+  // The grouping step of threadedPage (mail/lists.ts): the conditions listMessages builds for one folder.
+  const page = (unread: boolean) => sql`
+    SELECT m.thread_key, count(*) FILTER (WHERE m.is_starred)::int AS starred, max(m.date) AS last_date
+    FROM messages m
+    WHERE m.is_deleted = false AND m.account_id = ${ACC} AND m.folder = ${'INBOX'}
+      ${unread ? sql`AND coalesce(m.is_read, false) = false` : sql``} AND ${NOT_PLACEHOLDER}
+    GROUP BY m.thread_key`;
+
+  it('serves the grouping of a threaded list from the index alone', async () => {
+    expect(await planOf(page(false))).toMatch(/Index Only Scan using idx_messages_thread_page/);
+  });
+
+  it('and with the unread filter', async () => {
+    expect(await planOf(page(true))).toMatch(/Index Only Scan using idx_messages_thread_page/);
+  });
+});
+
+describe('idx_messages_account_message_id_lower', () => {
+  it('answers the case-insensitive pass of mail.messageByMessageId', async () => {
+    const plan = await planOf(sql`
+      SELECT m.id FROM messages m
+      WHERE m.account_id = ${ACC} AND lower(m.message_id) = ANY(${['<1@example.test>']}::text[])`);
+    expect(plan).toMatch(/idx_messages_account_message_id_lower/);
+  });
+});

@@ -224,6 +224,8 @@ export class FakeMailEngine implements MailEngine {
   async syncFolder(accountId: string, folder: string): Promise<void> {
     this.record('syncFolder', [accountId, folder]);
     this.folder(accountId, folder, false);
+    // An on-demand run that ends normally always ends with one, as packages/imap (MailEngine.syncFolder).
+    this.emit({ type: 'sync_complete', accountId });
   }
 
   async syncFolders(accountId: string): Promise<void> {

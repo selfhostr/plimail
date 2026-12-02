@@ -1,6 +1,6 @@
 // What the mail routes share: the database, the engine adapter, the per-user WebSocket sender, the
 // in-flight guards, and the background work started after an answer (awaitable in tests).
-import type { WsServerEvent } from '@plimail/contract';
+import type { EngineEvent, WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import type { MailOps } from './engine.ts';
 import { ImageProxyState } from './imageProxy.ts';
@@ -12,6 +12,12 @@ export type MailContext = {
   ops: MailOps;
   log: Logger;
   notify(userId: string, event: WsServerEvent): void;
+  /**
+   * Engine events as they reach the user (the bus the engine publishes on, directly or through
+   * bridgeEngineToBus), until the returned function is called. Nothing arrives from an engine that is
+   * not on the bus (the fake engine of main.ts in phase 1).
+   */
+  listen(userId: string, fn: (event: EngineEvent) => void): () => void;
   runtime: MailRuntime;
   /** HTTPS to third parties named by an email (image proxy, one-click unsubscribe). */
   outbound: Outbound;

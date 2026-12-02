@@ -184,6 +184,7 @@ describe('FakeMailEngine events, as packages/imap after #122', () => {
       'backfill_progress',
       'backfill_complete',
       'backfill_all_complete',
+      'sync_complete',
     ] as const)
       engine.on(t, (e) =>
         seen.push(
@@ -237,6 +238,17 @@ describe('FakeMailEngine events, as packages/imap after #122', () => {
     await engine.syncFolders('acc');
     await engine.syncFolders('acc');
     expect(seen).toEqual(['folders_synced']);
+  });
+
+  it('ends each on-demand folder sync with one sync_complete, even when nothing changed', async () => {
+    const engine = new FakeMailEngine();
+    engine.addFolder('acc', 'INBOX');
+    const seen = record(engine);
+    await engine.syncFolder('acc', 'INBOX');
+    await engine.syncFolder('acc', 'INBOX');
+    expect(seen).toEqual(['sync_complete', 'sync_complete']);
+    await expect(engine.syncFolder('acc', 'Nope')).rejects.toThrow(NotFoundError);
+    expect(seen).toHaveLength(2);
   });
 
   it('sends flags_synced only when another client changed read or starred', () => {

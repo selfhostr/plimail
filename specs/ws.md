@@ -342,6 +342,13 @@ Who and when:
 
 No `folder` field.
 
+New backend: `MailEngine.syncFolder` ends each run that ends normally with one `sync_complete`, even when
+nothing changed (the old `syncFolderOnDemand`). So the API sends its own only when the engine's did not
+reach the user (engine not bridged to the bus yet, or an engine that announces only changes), and the old
+count is kept: `POST /api/mail/sync-folder`, one after a successful sync, none after a failed one;
+`POST /api/mail/sync` with an `accountId`, exactly one whatever happened (failed sync, disabled account);
+without `accountId`, the engine's per account then always the API's null one.
+
 Frontend: `mailflow:refresh`, `mailflow:sync_done`, `GET /api/mail/unread-counts`, and
 `GET /api/mail/folders/:accountId` when `accountId` is set and that account's folders are loaded.
 Because the open folder triggers an on-demand sync that ends with `sync_complete`, which refreshes the

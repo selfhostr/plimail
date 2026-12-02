@@ -511,6 +511,9 @@ closes the socket.
 
 **New-mail alerts only for new unread mail.** `new_messages` lists rows that are new to the database
 and unread; a message re-filed by a move, a read message, flag-only changes and backfill do not alert.
+A message another client moved into a folder is told by its Message-ID (cached in another folder of the
+account, or dropped from one within the last 10 minutes) and is not listed for a non-INBOX folder either, so
+it never pushes there. INBOX is not filtered this way: Gmail files one message in several folders.
 Toasts and sounds are for INBOX only (or mail a "Notify me" rule filed elsewhere, V1.1), and nothing
 alerts for a muted account (mute read fresh from the database, so it applies without reconnect).
 

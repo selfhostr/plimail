@@ -101,7 +101,7 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
   }
   const ollamaUrl = trimmed(env.AI_OLLAMA_URL);
   const compatibleUrl = trimmed(env.AI_OPENAI_COMPATIBLE_URL);
-  const model = (name: string) => trimmed(env[name]).slice(0, 200) || null;
+  const model = (value: string | undefined) => trimmed(value).slice(0, 200) || null;
 
   const build: Record<AiProviderId, () => AiProviderConfig> = {
     ollama: () => ({
@@ -112,7 +112,7 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
       trusted: Boolean(ollamaUrl),
       local: Boolean(ollamaUrl),
       needsKey: false,
-      defaultModel: model('AI_OLLAMA_MODEL'),
+      defaultModel: model(env.AI_OLLAMA_MODEL),
     }),
     'openai-compatible': () => ({
       id: 'openai-compatible',
@@ -122,7 +122,7 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
       trusted: Boolean(compatibleUrl),
       local: Boolean(compatibleUrl) && flag(trimmed(env.AI_OPENAI_COMPATIBLE_LOCAL)),
       needsKey: true,
-      defaultModel: model('AI_OPENAI_COMPATIBLE_MODEL'),
+      defaultModel: model(env.AI_OPENAI_COMPATIBLE_MODEL),
     }),
     mistral: () => ({
       id: 'mistral',
@@ -132,7 +132,7 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
       trusted: false,
       local: false,
       needsKey: true,
-      defaultModel: model('AI_MISTRAL_MODEL') ?? 'mistral-small-latest',
+      defaultModel: model(env.AI_MISTRAL_MODEL) ?? 'mistral-small-latest',
     }),
     anthropic: () => ({
       id: 'anthropic',
@@ -142,7 +142,7 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
       trusted: false,
       local: false,
       needsKey: true,
-      defaultModel: model('AI_ANTHROPIC_MODEL') ?? 'claude-opus-5-5',
+      defaultModel: model(env.AI_ANTHROPIC_MODEL) ?? 'claude-opus-5-5',
     }),
   };
   // A URL for a provider that is not listed is still checked: a typo should not wait for the day it is listed.

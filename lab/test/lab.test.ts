@@ -23,7 +23,8 @@ describe('dovecot', () => {
   });
 
   it('rejects a wrong password', async () => {
-    await expect(connect({ user: 'nobody' })).rejects.toThrow();
+    // any user name logs in with the lab password (labUser): only the password can be wrong
+    await expect(connect({ user: 'nobody', password: 'wrong' })).rejects.toThrow();
   });
 
   it('logs in through toxiproxy on 1144', async () => {

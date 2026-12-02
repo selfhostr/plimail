@@ -39,6 +39,7 @@ import {
   smtpDisabled,
   uploadedBytes,
 } from '@plimail/smtp';
+import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools } from './html.ts';
@@ -313,7 +314,8 @@ export function smtpConnector(
       host,
       options,
       ...(opts.createTransport ? { createTransport: opts.createTransport } : {}),
-      onRetry: (info) => log.warn({ accountId: account.id, ...info }, 'smtp retry'),
+      onRetry: (info) =>
+        log.warn({ accountId: account.id, ...info, error: scrubEmails(info.error) }, 'smtp retry'),
     };
     // An OAuth token the server rejects at AUTH is refreshed once and the send tried once more.
     if (tokens)

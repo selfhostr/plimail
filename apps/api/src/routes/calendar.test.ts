@@ -1,6 +1,8 @@
 import { encrypt } from '@plimail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DAV_PER_USER } from '../addressBooks/davSlots.ts';
 import { createCaldavDiscovery } from '../calendar/discovery.ts';
+import { MAX_PARALLEL_CALENDAR_SYNCS } from '../calendar/runtime.ts';
 import { createKit, ics, type Kit } from '../calendar/testKit.ts';
 
 let kit: Kit;
@@ -1366,5 +1368,63 @@ describe('invitations', () => {
     expect(await json(res)).toMatchObject({ ok: true, invitesSent: 1 });
     const row = await kit.pg.db.selectFrom('calendar_events').select('ical').executeTakeFirstOrThrow();
     expect(row.ical).toContain('PARTSTAT=ACCEPTED');
+  });
+});
+
+describe('limits on remote CalDAV work', () => {
+  /** Holds every request of the fake server until `open()`, and counts how many wait at once. */
+  function holdServer(k: Kit, only: (method: string) => boolean) {
+    const real = k.deps.calendar.dav.handler;
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const state = { inFlight: 0, most: 0, open: () => open() };
+    k.deps.calendar.dav.handler = async (req) => {
+      if (!only(req.method)) return real(req);
+      state.inFlight++;
+      state.most = Math.max(state.most, state.inFlight);
+      try {
+        await gate;
+        return await real(req);
+      } finally {
+        state.inFlight--;
+      }
+    };
+    return state;
+  }
+
+  it('runs at most DAV_PER_USER event writes of one user against the server at once', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    const held = holdServer(kit, (m) => m === 'PUT');
+    const pending = Array.from({ length: 5 }, (_, i) =>
+      kit.call('POST', '/api/calendar/events', create(cal, { summary: `Event ${i}` })),
+    );
+    await vi.waitFor(() => expect(held.inFlight).toBe(DAV_PER_USER));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(held.most).toBe(DAV_PER_USER);
+    held.open();
+    const statuses = await Promise.all(pending.map(async (p) => (await p).status));
+    expect(statuses).toEqual([200, 200, 200, 200, 200]);
+    expect(held.most).toBe(DAV_PER_USER);
+  });
+
+  it('runs at most MAX_PARALLEL_CALENDAR_SYNCS account syncs at once in the process', async () => {
+    kit = await createKit();
+    const accounts = [];
+    for (let i = 0; i < 5; i++)
+      accounts.push(await kit.seedCalendar({ name: `Cal ${i}`, username: `u${i}` }));
+    const held = holdServer(kit, () => true);
+    const syncs = accounts.map((a) => kit.runtime().sync.syncAccount(a.accountId, { discover: true }));
+    await vi.waitFor(() => expect(held.inFlight).toBe(MAX_PARALLEL_CALENDAR_SYNCS));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(held.most).toBe(MAX_PARALLEL_CALENDAR_SYNCS);
+    // A waiting sync already counts as running.
+    expect(kit.runtime().sync.isSyncing(accounts[4]?.accountId as string)).toBe(true);
+    held.open();
+    const results = await Promise.all(syncs);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true]);
+    expect(held.most).toBe(MAX_PARALLEL_CALENDAR_SYNCS);
   });
 });

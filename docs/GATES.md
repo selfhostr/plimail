@@ -331,7 +331,7 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       already installed in another schema, such as `extensions`, is left there and used). After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
       version it was built on).
-- [ ] **Shadow guards removed.** None of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
+- [ ] **Shadow guards removed.** None of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
       `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY` is left from the shadow `.env`, and none of their boot lines is in
       the log. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts stop
       after an hour).

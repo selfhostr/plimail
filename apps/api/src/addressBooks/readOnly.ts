@@ -2,7 +2,8 @@
 // "Address book writes switched off"). With `CARDDAV_READ_ONLY` set (the shadow run on real accounts), no
 // write verb leaves for a CardDAV server: the routes answer 503 before any local or remote write, and the
 // transport (transport.ts) refuses the verb again before any DNS lookup or socket. Reads and sync still work.
-// `readOnly.arch.test.ts` fails if a CardDAV client is built on anything but that transport.
+// `transport.test.ts` ("one point of control for CardDAV writes") fails if a CardDAV client is built on
+// anything but that transport.
 
 export const CARDDAV_READ_ONLY_CODE = 'carddav_read_only';
 /** The line `apps/api` logs at boot while address book writes are off; `deploy/shadow` greps for it. */

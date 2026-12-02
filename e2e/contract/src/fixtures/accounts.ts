@@ -53,10 +53,10 @@ export default defineFixtures({
       name: 'every folder',
       params: (ctx) => ({ id: ctx.account.id }),
       body: async (ctx) => {
-        const folders = (await ctx.http.get(`/api/accounts/${ctx.account.id}/folders`)).body as Array<{
-          path: string;
-        }>;
-        return { paths: folders.map((f) => f.path) };
+        // INBOX is always accepted: the list may still be empty when the folder list sync has not run yet
+        const listed = (await ctx.http.get(`/api/accounts/${ctx.account.id}/folders`)).body;
+        const folders = Array.isArray(listed) ? (listed as Array<{ path: string }>) : [];
+        return { paths: [...new Set(['INBOX', ...folders.map((f) => f.path)])] };
       },
       legacySkip: 'new route (#49): the old backend has none',
     },

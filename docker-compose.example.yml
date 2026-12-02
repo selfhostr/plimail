@@ -1,0 +1,48 @@
+# plimail for operators: the published image plus PostgreSQL. Not used by the repository's own tooling.
+#
+#   cp .env.example .env                       # then fill in the required block
+#   docker compose -f docker-compose.example.yml run --rm --no-deps -T plimail node dist/server.mjs --check-config
+#   docker compose -f docker-compose.example.yml up -d
+#
+# The check prints `config ok` or lists the problems (variable names only). It needs no database.
+# DB_USER and DB_NAME may be set in .env: both services read them. Put a reverse proxy with TLS in front of 127.0.0.1:3000 (docs/self-hosting.md). Pin an exact image
+# version once a release tag exists.
+name: plimail
+
+services:
+  plimail:
+    image: ghcr.io/selfhostr/plimail:${PLIMAIL_TAG:-latest}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    ports:
+      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+    # The image already defines the health check (GET /api/health); it is repeated here so a change of
+    # image does not drop it.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$${PORT:-3000}/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-mailflow}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-mailflow}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

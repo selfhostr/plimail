@@ -536,16 +536,82 @@ export const attachmentSafetyHeaders = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 } as const;
 
-/** `attachment; filename="<ascii>"; filename*=UTF-8''<RFC 5987 encoded>`, with a cleaned name. */
-export function contentDisposition(name: string): string {
+/**
+ * `attachment; filename="<ascii>"; filename*=UTF-8''<RFC 5987 encoded>`, with a cleaned name; `inline; ...`
+ * for a previewable attachment (see previewType).
+ */
+export function contentDisposition(
+  name: string,
+  disposition: 'attachment' | 'inline' = 'attachment',
+): string {
   const cleaned = safeFilename(name);
   const ascii = cleaned.replace(/[^\x20-\x7e]|["\\]/g, '_');
   const encoded = encodeURIComponent(cleaned).replace(
     /['()*]/g,
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+  return `${disposition}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
+
+// ── Inline preview (`mail.getAttachment?inline=1`) ──
+//
+// Served inline under Plimail's origin, a file is a document of that origin: only types that can hold no
+// script are allowed. The PDF viewer iframe cannot carry `sandbox` (Chromium then shows an error page instead
+// of the PDF), so SVG, HTML, XML and text are never on the list, whatever the sender declares.
+
+const ascii = (s: string) => Array.from(s, (ch) => ch.charCodeAt(0));
+const startsWith = (b: Uint8Array, sig: number[], at = 0) =>
+  b.byteLength >= at + sig.length && sig.every((x, i) => b[at + i] === x);
+const text = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+
+/** An ISO BMFF `ftyp` box (first box of the file) whose major or a compatible brand is AVIF. */
+function isAvif(b: Uint8Array): boolean {
+  if (b.byteLength < 16 || text(b, 4, 8) !== 'ftyp') return false;
+  const size = ((b[0] ?? 0) << 24) | ((b[1] ?? 0) << 16) | ((b[2] ?? 0) << 8) | (b[3] ?? 0);
+  const end = Math.min(size >>> 0, b.byteLength, 4096);
+  if (end < 16) return false;
+  const brands = [text(b, 8, 12)];
+  for (let i = 16; i + 4 <= end; i += 4) brands.push(text(b, i, i + 4));
+  return brands.some((brand) => brand === 'avif' || brand === 'avis');
+}
+
+/** The previewable types, each with the check of its first bytes. */
+const PREVIEWABLE: Record<string, (b: Uint8Array) => boolean> = {
+  'application/pdf': (b) => startsWith(b, ascii('%PDF-')),
+  'image/png': (b) => startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/jpeg': (b) => startsWith(b, [0xff, 0xd8, 0xff]),
+  'image/gif': (b) => startsWith(b, ascii('GIF87a')) || startsWith(b, ascii('GIF89a')),
+  'image/webp': (b) => startsWith(b, ascii('RIFF')) && startsWith(b, ascii('WEBP'), 8),
+  'image/avif': isAvif,
+};
+
+/** Names some mailers put on a JPEG. */
+const ALIASES: Record<string, string> = { 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg' };
+
+/**
+ * The type an attachment is previewed under, from the type it is declared with in the body's list: one of
+ * PREVIEWABLE (parameters dropped, aliases folded), or null when it cannot be previewed.
+ */
+export function previewType(declared: string | null | undefined): string | null {
+  const type = (declared ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const canonical = ALIASES[type] ?? type;
+  return Object.hasOwn(PREVIEWABLE, canonical) ? canonical : null;
+}
+
+/** The bytes really are of `type` (one of PREVIEWABLE): a sender's declared type is not trusted alone. */
+export function bytesMatchPreviewType(type: string, bytes: Uint8Array): boolean {
+  const check = Object.hasOwn(PREVIEWABLE, type) ? PREVIEWABLE[type] : undefined;
+  return check ? check(bytes) : false;
+}
+
+/**
+ * CSP of a previewed file opened as a document: the browser's image document with its own inline style and
+ * nothing else, an opaque origin (`sandbox`), framed only by Plimail. Chromium's PDF viewer renders under it
+ * (checked in Chromium 159, top level and in an iframe without a `sandbox` attribute); what it refuses is the
+ * iframe's `sandbox` attribute, not this header.
+ */
+export const PREVIEW_CSP =
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'";
 
 /** Distinct names in one ZIP: `a.pdf`, `a (2).pdf`, `a (3).pdf`. */
 export function uniqueNames(names: string[]): string[] {

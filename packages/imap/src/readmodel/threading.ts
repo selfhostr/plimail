@@ -1,7 +1,8 @@
-// Thread assignment for rows the sync writes: the header chain first, then the old subject
-// fallback for replies whose client dropped References and In-Reply-To, then the re-pointing of
-// rows that used a just-arrived message as their provisional root.
+// Thread assignment for rows the sync writes: Gmail's thread id or the header chain first, then
+// the old subject fallback for replies whose client dropped References and In-Reply-To, then the
+// merges a row reveals (rows that waited for it, threads it links).
 
+import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 
@@ -18,6 +19,8 @@ export type ThreadInput = {
   cc: readonly Addr[];
   isBulk: boolean | null;
   date: Date;
+  /** Gmail's X-GM-THRID, only from a label store. */
+  providerThreadId?: string | null;
 };
 
 /** Candidates the subject fallback looks at: a subject shared by more is a notification. */
@@ -31,12 +34,68 @@ const PREFIX = new RegExp(`^(?:${PREFIXES})\\s*:\\s*`, 'i');
 const STORED_PREFIX = new RegExp(`^(?:${PREFIXES})[ \\t\\n\\r\\f\\v]*:[ \\t\\n\\r\\f\\v]*`, 'i');
 const NO_REPLY_LOCAL = /^(?:no|do[-_.]?not)[-_.]?reply(?:[-_.+]|$)/;
 
-/** Message-IDs of the References chain, oldest first, then In-Reply-To. */
-export function threadCandidates(row: Pick<ThreadInput, 'references' | 'inReplyTo'>): string[] {
-  const ids = row.references?.match(/<[^>]+>/g) ?? [];
-  const out = [...new Set(ids)];
-  if (row.inReplyTo && !out.includes(row.inReplyTo)) out.push(row.inReplyTo);
+/** References kept per message: the root and the newest. RFC 5322 truncation keeps the same ends. */
+export const MAX_CHAIN = 100;
+/** Distinct known threads one message may merge. More is a forged or broken References list. */
+export const MAX_MERGED_THREADS = 4;
+
+const ANGLED = /<([^<>]*)>/g;
+
+const idOf = (inner: string): string | null => {
+  const id = inner.replace(/\s+/g, '');
+  return id ? `<${id}>` : null;
+};
+
+/**
+ * The form every comparison uses: one `<id>`, with any folding whitespace removed. A value
+ * without brackets is taken whole when it is a single token (`abc@host`); anything else that has
+ * no bracketed id (a sentence, `<>`) is no Message-ID at all.
+ */
+export function canonicalMessageId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  for (const m of raw.matchAll(ANGLED)) {
+    const id = idOf(m[1] as string);
+    if (id) return id;
+  }
+  const bare = raw.trim();
+  return bare && !/[\s<>]/.test(bare) ? `<${bare}>` : null;
+}
+
+/**
+ * Every id a References or In-Reply-To header names, in order. Bare tokens count only in
+ * References: an In-Reply-To without brackets is prose ("your message of ... to bob@x").
+ */
+function idsIn(header: string | null | undefined, bare: boolean): string[] {
+  if (!header) return [];
+  const out: string[] = [];
+  if (header.includes('<')) {
+    for (const m of header.matchAll(ANGLED)) {
+      const id = idOf(m[1] as string);
+      if (id) out.push(id);
+    }
+    return out;
+  }
+  if (!bare) return out;
+  for (const token of header.split(/[\s,]+/)) if (token.includes('@')) out.push(`<${token}>`);
   return out;
+}
+
+/**
+ * Message-IDs of the References chain, oldest first, then those of In-Reply-To, each once and
+ * never the message's own. A chain longer than MAX_CHAIN keeps its root and its newest ids.
+ */
+export function threadCandidates(
+  row: Pick<ThreadInput, 'references' | 'inReplyTo'> & { messageId?: string | null },
+): string[] {
+  const self = canonicalMessageId(row.messageId);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of [...idsIn(row.references, true), ...idsIn(row.inReplyTo, false)]) {
+    if (id === self || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out.length > MAX_CHAIN ? [out[0] as string, ...out.slice(out.length - MAX_CHAIN + 1)] : out;
 }
 
 /** The subject without any number of reply or forward prefixes, lowercased. */
@@ -108,15 +167,296 @@ export async function ownAddresses(db: Executor, accountId: string): Promise<Set
   return new Set(rows.map((r) => norm(r.addr)).filter(Boolean));
 }
 
+/** A thread as the plan sees it. A merged thread points at the one it joined (union-find). */
+type Thread = { id: string; into: Thread | null };
+
+function rootOf(t: Thread): Thread {
+  let r = t;
+  while (r.into) r = r.into;
+  for (let c = t; c.into && c.into !== r; ) {
+    const next: Thread = c.into;
+    c.into = r;
+    c = next;
+  }
+  return r;
+}
+
+function join(t: Thread, target: Thread): void {
+  const a = rootOf(t);
+  const b = rootOf(target);
+  if (a !== b) a.into = b;
+}
+
 type Candidate = {
   messageId: string | null;
-  threadId: string;
+  thread: Thread;
   fromEmail: string | null;
   to: readonly Addr[];
   cc: readonly Addr[];
   isBulk: boolean | null;
   date: number;
+  parties?: Parties;
 };
+
+/** A stored row that carries a Message-ID the batch asks about. */
+export type StoredMessage = {
+  messageId: string;
+  threadId: string;
+  fromEmail: string | null;
+  normalizedSubject: string | null;
+};
+
+/** A stored row the subject fallback may join. */
+export type StoredCandidate = Omit<Candidate, 'thread' | 'parties'> & { threadId: string };
+
+/** What the plan reads from the account's stored rows. */
+export type ThreadLookups = {
+  /** Rows with a thread, deleted ones included, whose Message-ID is one of `ids`, oldest first. */
+  byMessageIds(ids: readonly string[]): Promise<StoredMessage[]>;
+  /** Which of `ids` stored rows use as their thread id. */
+  usedThreadIds(ids: readonly string[]): Promise<string[]>;
+  /** Live rows of this normalized subject newer than `since`, oldest first, at most `limit`. */
+  bySubject(normalized: string, since: Date, limit: number): Promise<StoredCandidate[]>;
+  ownAddresses(): Promise<Set<string>>;
+};
+
+/** Stored rows whose thread id is `from` take `to`. */
+export type ThreadMerge = { from: string; to: string };
+export type ThreadPlan = { threadIds: (string | null)[]; merges: ThreadMerge[] };
+
+const GMAIL_THREAD = /^\d{1,20}$/;
+const gmailThread = (row: ThreadInput): string | null =>
+  row.providerThreadId && GMAIL_THREAD.test(row.providerThreadId) ? `gm:${row.providerThreadId}` : null;
+
+/** Subject fallback over one candidate list, oldest first (rules of #468, #649). */
+function pickBySubject(row: ThreadInput, mine: Parties, own: Set<string>, list: Candidate[]): Thread | null {
+  const replyPrefix = hasReplyPrefix(row.subject);
+  for (const c of list) {
+    c.parties ??= parties(c, own);
+    const theirs = c.parties;
+    if (c.isBulk === true || isNoReplySender(c.fromEmail)) {
+      // A bulk or no-reply message holds a thread only for mail addressed to its sender.
+      if (isExchange(mine, theirs) && mine.recipients.has(theirs.sender)) return c.thread;
+      continue;
+    }
+    if (isExchange(mine, theirs) || (replyPrefix && sameSender(mine, theirs))) return c.thread;
+  }
+  return null;
+}
+
+/** Inserts by date into a list kept oldest first and no longer than `cap`. */
+function insertByDate(list: Candidate[], c: Candidate, cap: number): void {
+  if (list.length >= cap && c.date >= (list.at(-1) as Candidate).date) return;
+  let i = list.length;
+  while (i > 0 && (list[i - 1] as Candidate).date > c.date) i--;
+  list.splice(i, 0, c);
+  if (list.length > cap) list.pop();
+}
+
+/** A thread id for a message whose Message-ID another, different message already uses. */
+function collisionId(mid: string, from: string, subject: string): string {
+  return `${mid}#${createHash('sha256').update(`${from}\n${subject}`).digest('hex').slice(0, 12)}`;
+}
+
+/**
+ * Thread ids for a batch of rows about to be written, in batch order, and the stored threads
+ * the batch merges. Rows earlier in the batch count as already stored, as they would if the
+ * batch were written one row at a time. The cost is linear in the batch.
+ *
+ * - Gmail's X-GM-THRID, when the row has one, names the thread (`gm:<id>`). Header threads it
+ *   links to are brought along; other Gmail threads are left to Gmail.
+ * - Header chain: the root's thread if known, else the newest known ancestor, else a copy of the
+ *   same message elsewhere, else the root's Message-ID as a provisional id.
+ * - No chain: a copy of the same message keeps its thread (a move, another folder); else the
+ *   subject fallback, which needs a shared correspondent, never joins bulk or no-reply mail, and
+ *   joins the same sender only with a reply prefix. Nothing matched starts a thread.
+ *
+ * Whatever the row links merges into its thread: the threads of its known ancestors (at most
+ * MAX_MERGED_THREADS of them), the provisional threads waiting for an ancestor that never came,
+ * and the rows waiting for this very message. A different message that reuses a Message-ID
+ * never takes over the thread of the first one.
+ */
+export async function planThreads(
+  lookups: ThreadLookups,
+  rows: readonly ThreadInput[],
+  now: number = Date.now(),
+): Promise<ThreadPlan> {
+  const since = now - SUBJECT_WINDOW_DAYS * 86_400_000;
+  const chains = rows.map((r) => threadCandidates(r));
+  const mids = rows.map((r) => canonicalMessageId(r.messageId));
+
+  // The thread an id names now, and the one it named in the database before this batch.
+  const live = new Map<string, Thread>();
+  const before = new Map<string, Thread>();
+  const thread = (id: string): Thread => {
+    const t = live.get(id);
+    if (t && !t.into) return t;
+    // An id merged away earlier in the batch starts afresh, as it would after that row's write.
+    const fresh: Thread = { id, into: null };
+    live.set(id, fresh);
+    if (!before.has(id)) before.set(id, fresh);
+    return fresh;
+  };
+  // Ids stored rows hold: the merges rewrite those.
+  const stored = new Set<string>();
+  const storedThread = (id: string): Thread => {
+    stored.add(id);
+    return before.get(id) ?? thread(id);
+  };
+
+  type Known = { thread: Thread; from: string; subject: string };
+  const known = new Map<string, Known[]>();
+  const remember = (mid: string, k: Known) => {
+    const list = known.get(mid);
+    if (list) list.push(k);
+    else known.set(mid, [k]);
+  };
+
+  const wanted = new Set<string>();
+  chains.forEach((chain, i) => {
+    for (const id of chain) wanted.add(id);
+    const mid = mids[i];
+    if (mid) wanted.add(mid);
+  });
+  const probe = new Set(wanted);
+  for (const r of rows) {
+    const gm = gmailThread(r);
+    if (gm) probe.add(gm);
+  }
+  if (wanted.size > 0)
+    for (const f of await lookups.byMessageIds([...wanted])) {
+      const mid = canonicalMessageId(f.messageId);
+      if (mid)
+        remember(mid, {
+          thread: storedThread(f.threadId),
+          from: norm(f.fromEmail),
+          subject: f.normalizedSubject ?? '',
+        });
+    }
+  if (probe.size > 0) for (const id of await lookups.usedThreadIds([...probe])) storedThread(id);
+
+  let own: Set<string> | null = null;
+  const bySubject = new Map<string, { list: Candidate[]; loaded: boolean }>();
+  const subjectEntry = (normalized: string) => {
+    let e = bySubject.get(normalized);
+    if (!e) {
+      e = { list: [], loaded: false };
+      bySubject.set(normalized, e);
+    }
+    return e;
+  };
+  // One more than the cap: the row's own Message-ID may be among them and is left out.
+  const cap = SUBJECT_CANDIDATE_LIMIT + 1;
+
+  const out: (Thread | null)[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i] as ThreadInput;
+    const mid = mids[i] ?? null;
+    const from = norm(row.fromEmail);
+    const subject = storedNormalizedSubject(row.subject);
+    const t = await assignOne(row, chains[i] ?? [], mid, from, subject);
+    out.push(t);
+    if (!t) continue;
+    if (mid) remember(mid, { thread: t, from, subject });
+    const date = row.date.getTime();
+    if (date > since)
+      insertByDate(
+        subjectEntry(subject).list,
+        {
+          messageId: mid,
+          thread: t,
+          fromEmail: row.fromEmail,
+          to: row.to,
+          cc: row.cc,
+          isBulk: row.isBulk,
+          date,
+        },
+        cap,
+      );
+  }
+
+  const merges: ThreadMerge[] = [];
+  for (const id of stored) {
+    const to = rootOf(before.get(id) as Thread).id;
+    if (to !== id) merges.push({ from: id, to });
+  }
+  return { threadIds: out.map((t) => (t ? rootOf(t).id : null)), merges };
+
+  async function assignOne(
+    row: ThreadInput,
+    chain: string[],
+    mid: string | null,
+    from: string,
+    subject: string,
+  ): Promise<Thread | null> {
+    const entries = mid ? known.get(mid) : undefined;
+    // Same sender and subject: a copy of this message (another folder, a move, a label).
+    const copy = entries?.find((e) => e.from === from && (!e.subject || !subject || e.subject === subject));
+    const collision = entries !== undefined && entries.length > 0 && !copy;
+    const waiting = mid && !collision ? thread(mid) : null;
+    const gm = gmailThread(row);
+
+    const linked = new Set<Thread>();
+    const phantoms: Thread[] = [];
+    let first: Thread | null = null;
+    let newest: Thread | null = null;
+    for (let i = 0; i < chain.length; i++) {
+      const id = chain[i] as string;
+      const k = known.get(id)?.[0];
+      if (!k) {
+        phantoms.push(thread(id));
+        continue;
+      }
+      const r = rootOf(k.thread);
+      if (i === 0) first = r;
+      newest = r;
+      linked.add(r);
+    }
+
+    let target: Thread | null;
+    if (gm) target = thread(gm);
+    else if (chain.length > 0)
+      target = first ?? newest ?? (copy ? rootOf(copy.thread) : (phantoms[0] ?? null));
+    else if (copy) target = rootOf(copy.thread);
+    else target = (await bySubjectFallback(row, mid)) ?? waiting;
+    if (!target && mid) {
+      const id = collisionId(mid, from, subject);
+      stored.add(id);
+      target = thread(id);
+    }
+    if (!target) return null;
+
+    for (const t of phantoms) join(t, target);
+    if (linked.size <= MAX_MERGED_THREADS)
+      for (const t of linked) if (!(gm && t.id.startsWith('gm:'))) join(t, target);
+    if (copy) join(copy.thread, target);
+    if (waiting) join(waiting, target);
+    return target;
+  }
+
+  async function bySubjectFallback(row: ThreadInput, mid: string | null): Promise<Thread | null> {
+    if (row.isBulk === true || isNoReplySender(row.fromEmail)) return null;
+    const normalized = normalizeSubject(row.subject);
+    if (!normalized) return null;
+    own ??= await lookups.ownAddresses();
+    const mine = parties(row, own);
+    if (!mine.sender && mine.recipients.size === 0) return null;
+    const entry = subjectEntry(normalized);
+    if (!entry.loaded) {
+      entry.loaded = true;
+      for (const { threadId, ...c } of await lookups.bySubject(normalized, new Date(since), cap))
+        insertByDate(
+          entry.list,
+          { ...c, messageId: canonicalMessageId(c.messageId), thread: storedThread(threadId) },
+          cap,
+        );
+    }
+    const list = entry.list
+      .filter((c) => mid === null || c.messageId !== mid)
+      .slice(0, SUBJECT_CANDIDATE_LIMIT);
+    return pickBySubject(row, mine, own, list);
+  }
+}
 
 const addrList = (v: unknown): Addr[] => {
   if (Array.isArray(v)) return v as Addr[];
@@ -131,172 +471,89 @@ const addrList = (v: unknown): Addr[] => {
   return [];
 };
 
-/** Subject fallback over one candidate list, oldest first (rules of #468, #649). */
-function pickBySubject(row: ThreadInput, mine: Parties, own: Set<string>, list: Candidate[]): string | null {
-  const replyPrefix = hasReplyPrefix(row.subject);
-  for (const c of list) {
-    const theirs = parties(c, own);
-    if (c.isBulk === true || isNoReplySender(c.fromEmail)) {
-      // A bulk or no-reply message holds a thread only for mail addressed to its sender.
-      if (isExchange(mine, theirs) && mine.recipients.has(theirs.sender)) return c.threadId;
-      continue;
-    }
-    if (isExchange(mine, theirs) || (replyPrefix && sameSender(mine, theirs))) return c.threadId;
-  }
-  return null;
+/** The plan's reads, against one account's rows only. */
+export function accountLookups(db: Executor, accountId: string): ThreadLookups {
+  return {
+    async byMessageIds(ids) {
+      // A stored Message-ID may lack its brackets: ask for both spellings.
+      const forms = [...new Set(ids.flatMap((id) => [id, id.slice(1, -1)]))];
+      const found = await db
+        .selectFrom('messages')
+        .select(['message_id', 'thread_id', 'from_email', 'normalized_subject'])
+        .where('account_id', '=', accountId)
+        .where('message_id', '=', sql<string>`ANY(${forms}::text[])`)
+        .where('thread_id', 'is not', null)
+        .orderBy('date', 'asc')
+        .orderBy('id', 'asc')
+        .execute();
+      return found.map((f) => ({
+        messageId: f.message_id as string,
+        threadId: f.thread_id as string,
+        fromEmail: f.from_email,
+        normalizedSubject: f.normalized_subject,
+      }));
+    },
+    async usedThreadIds(ids) {
+      const found = await db
+        .selectFrom('messages')
+        .select('thread_id')
+        .distinct()
+        .where('account_id', '=', accountId)
+        .where('thread_id', '=', sql<string>`ANY(${[...ids]}::text[])`)
+        .execute();
+      return found.map((f) => f.thread_id as string);
+    },
+    async bySubject(normalized, since, limit) {
+      const found = await db
+        .selectFrom('messages')
+        .select(['message_id', 'thread_id', 'from_email', 'to_addresses', 'cc_addresses', 'is_bulk', 'date'])
+        .where('account_id', '=', accountId)
+        .where('is_deleted', '=', false)
+        .where('thread_id', 'is not', null)
+        .where('normalized_subject', '=', normalized)
+        .where('date', '>', since)
+        .orderBy('date', 'asc')
+        .limit(limit)
+        .execute();
+      return found.map((f) => ({
+        messageId: f.message_id,
+        threadId: f.thread_id as string,
+        fromEmail: f.from_email,
+        to: addrList(f.to_addresses),
+        cc: addrList(f.cc_addresses),
+        isBulk: f.is_bulk,
+        date: f.date ? new Date(f.date).getTime() : 0,
+      }));
+    },
+    ownAddresses: () => ownAddresses(db, accountId),
+  };
 }
 
-/**
- * Thread ids for a batch of rows about to be written, in batch order. Rows earlier in the batch
- * count as already stored, as they would if the batch were written one row at a time.
- *
- * Header chain: the root's thread if known, else the newest known ancestor, else the root's
- * Message-ID as a provisional id (the root takes its own id when it arrives). No chain: the
- * subject fallback, which needs a shared correspondent, never joins bulk or no-reply mail, and
- * joins the same sender only with a reply prefix. Nothing matched starts a thread.
- */
-export async function assignThreadIds(
+/** `planThreads` over one account's stored rows. */
+export function assignThreadIds(
   db: Executor,
   accountId: string,
   rows: readonly ThreadInput[],
   now: number = Date.now(),
-): Promise<(string | null)[]> {
-  const wanted = [...new Set(rows.flatMap((r) => threadCandidates(r)))];
-  const known = new Map<string, string>();
-  if (wanted.length > 0) {
-    const found = await db
-      .selectFrom('messages')
-      .select(['message_id', 'thread_id'])
-      .where('account_id', '=', accountId)
-      .where('message_id', '=', sql<string>`ANY(${wanted}::text[])`)
-      .where('thread_id', 'is not', null)
-      .execute();
-    for (const f of found) if (f.message_id && f.thread_id) known.set(f.message_id, f.thread_id);
-  }
-
-  let own: Set<string> | null = null;
-  const stored = new Map<string, Candidate[]>();
-  const inBatch: Array<Candidate & { normalized: string }> = [];
-  const since = now - SUBJECT_WINDOW_DAYS * 86_400_000;
-
-  const storedCandidates = async (normalized: string): Promise<Candidate[]> => {
-    const cached = stored.get(normalized);
-    if (cached) return cached;
-    const found = await db
-      .selectFrom('messages')
-      .select(['message_id', 'thread_id', 'from_email', 'to_addresses', 'cc_addresses', 'is_bulk', 'date'])
-      .where('account_id', '=', accountId)
-      .where('is_deleted', '=', false)
-      .where('thread_id', 'is not', null)
-      .where('normalized_subject', '=', normalized)
-      .where('date', '>', new Date(since))
-      .orderBy('date', 'asc')
-      // One more than the cap: the row's own Message-ID may be among them and is left out below.
-      .limit(SUBJECT_CANDIDATE_LIMIT + 1)
-      .execute();
-    const list = found.map((f) => ({
-      messageId: f.message_id,
-      threadId: f.thread_id as string,
-      fromEmail: f.from_email,
-      to: addrList(f.to_addresses),
-      cc: addrList(f.cc_addresses),
-      isBulk: f.is_bulk,
-      date: f.date ? new Date(f.date).getTime() : 0,
-    }));
-    stored.set(normalized, list);
-    return list;
-  };
-
-  const out: (string | null)[] = [];
-  // What adoptProvisionalRoots does in the database, done on what this batch already read, so
-  // later rows see the same thread ids they would after a one-row-at-a-time write.
-  const retarget = (from: string, to: string) => {
-    for (const [mid, t] of known) if (t === from && mid !== from) known.set(mid, to);
-    for (const list of [...stored.values(), inBatch])
-      for (const c of list) if (c.threadId === from && c.messageId !== from) c.threadId = to;
-    out.forEach((t, i) => {
-      if (t === from && rows[i]?.messageId !== from) out[i] = to;
-    });
-  };
-  for (const row of rows) {
-    const threadId = await assignOne(row);
-    if (row.messageId && threadId && threadId !== row.messageId) retarget(row.messageId, threadId);
-    out.push(threadId);
-    if (row.messageId && threadId) {
-      if (!known.has(row.messageId)) known.set(row.messageId, threadId);
-      inBatch.push({
-        messageId: row.messageId,
-        threadId,
-        normalized: storedNormalizedSubject(row.subject),
-        fromEmail: row.fromEmail,
-        to: row.to,
-        cc: row.cc,
-        isBulk: row.isBulk,
-        date: row.date.getTime(),
-      });
-    }
-  }
-  return out;
-
-  async function assignOne(row: ThreadInput): Promise<string | null> {
-    if (!row.messageId) return null;
-    const chain = threadCandidates(row);
-    if (chain.length > 0) {
-      const root = chain[0] as string;
-      const rooted = known.get(root);
-      if (rooted) return rooted;
-      for (let i = chain.length - 1; i >= 0; i--) {
-        const t = known.get(chain[i] as string);
-        if (t) return t;
-      }
-      return root;
-    }
-
-    if (row.isBulk === true || isNoReplySender(row.fromEmail)) return row.messageId;
-    const normalized = normalizeSubject(row.subject);
-    if (!normalized) return row.messageId;
-    own ??= await ownAddresses(db, accountId);
-    const mine = parties(row, own);
-    if (!mine.sender && mine.recipients.size === 0) return row.messageId;
-
-    const self = row.messageId;
-    const fromDb = (await storedCandidates(normalized))
-      .filter((c) => c.messageId !== self)
-      .slice(0, SUBJECT_CANDIDATE_LIMIT);
-    const fromBatch = inBatch.filter(
-      (c) => c.normalized === normalized && c.messageId !== self && c.date > since,
-    );
-    const list = [...fromDb, ...fromBatch].sort((a, b) => a.date - b.date).slice(0, SUBJECT_CANDIDATE_LIMIT);
-    return pickBySubject(row, mine, own, list) ?? row.messageId;
-  }
+): Promise<ThreadPlan> {
+  return planThreads(accountLookups(db, accountId), rows, now);
 }
 
 /**
- * A message that turned out to belong to another thread takes along the rows that used it as
- * their provisional root (a reply synced before the message it answers). Deleted rows included:
- * the header chain reads them too, and a stale root left on one would split the next reply.
+ * Applies a plan's merges to the account's stored rows, deleted ones included: the header chain
+ * reads them too, and a stale thread left on one would split the next reply. Run it before the
+ * batch's own rows are written: those already carry their final thread ids.
  */
-export async function adoptProvisionalRoots(
+export async function applyThreadMerges(
   db: Executor,
   accountId: string,
-  assigned: ReadonlyArray<{ messageId: string | null; threadId: string | null }>,
+  merges: readonly ThreadMerge[],
 ): Promise<number> {
-  // The batch already applied these moves to its own thread ids (see assignThreadIds), so each
-  // target is final and one UPDATE does what one per message would.
-  const moves = new Map<string, string>();
-  for (const a of assigned) {
-    if (a.messageId && a.threadId && a.threadId !== a.messageId && !moves.has(a.messageId))
-      moves.set(a.messageId, a.threadId);
-  }
-  if (moves.size === 0) return 0;
-  const from = [...moves.keys()];
-  const to = [...moves.values()];
+  if (merges.length === 0) return 0;
   const res = await sql`
     UPDATE messages m SET thread_id = v.new_id
-      FROM unnest(${from}::text[], ${to}::text[]) AS v(old_id, new_id)
+      FROM unnest(${merges.map((m) => m.from)}::text[], ${merges.map((m) => m.to)}::text[]) AS v(old_id, new_id)
      WHERE m.account_id = ${accountId}
-       AND m.thread_id = v.old_id
-       AND m.message_id <> v.old_id
-       AND v.new_id <> v.old_id`.execute(db);
+       AND m.thread_id = v.old_id`.execute(db);
   return Number(res.numAffectedRows ?? 0);
 }

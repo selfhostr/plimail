@@ -39,7 +39,6 @@ import {
   needsRepair,
   PREVIEW_CSP,
   previewType,
-  REPAIR_RETRY_MS,
   safeFilename,
   sameMessageId,
   serveBody,
@@ -411,8 +410,7 @@ function registerReads(api: Api, ctx: MailContext) {
   const loadBody = async (row: StoredRow, prefetch: boolean): Promise<BodyLoad> => {
     if (hasStoredBody(row)) {
       if (!needsRepair(row)) return { row };
-      const failedAt = ctx.runtime.repairFailed.get(row.id);
-      if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return { row };
+      if (ctx.runtime.repairFailedRecently(row.id)) return { row };
       if (prefetch) return { decline: 'repair' };
       // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
       const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
@@ -420,7 +418,7 @@ function registerReads(api: Api, ctx: MailContext) {
       try {
         return { row: await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS) };
       } catch (err) {
-        ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
+        ctx.runtime.noteRepairFailed(row.id);
         ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
         return { row };
       }

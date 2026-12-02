@@ -8,6 +8,8 @@ import type { Api } from '../route.ts';
 
 /** Errors kept per account, most recent first. */
 export const RECENT_ERRORS_MAX = 10;
+/** Accounts whose errors are kept at most; the account that failed least recently goes first. */
+export const RECENT_ERRORS_ACCOUNTS_MAX = 5000;
 
 const STATES: ReadonlySet<string> = new Set<SyncState>([
   'idle',
@@ -33,7 +35,16 @@ export class RecentErrors {
     if (top && top.code === e.code && top.error === e.error) top.at = e.at;
     else list.unshift(e);
     if (list.length > RECENT_ERRORS_MAX) list.length = RECENT_ERRORS_MAX;
+    // re-inserted so the map stays in order of the latest failure: removed accounts age out first
+    this.byAccount.delete(accountId);
     this.byAccount.set(accountId, list);
+    if (this.byAccount.size > RECENT_ERRORS_ACCOUNTS_MAX)
+      this.byAccount.delete(this.byAccount.keys().next().value as string);
+  }
+
+  /** Accounts with errors kept (tests). */
+  get size(): number {
+    return this.byAccount.size;
   }
 
   of(accountId: string): RecentError[] {

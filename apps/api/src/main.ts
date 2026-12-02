@@ -248,6 +248,7 @@ const shutdown = createShutdown({
   stopTimers: () => {
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
+    calendar.sync.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();

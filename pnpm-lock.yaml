@@ -233,6 +233,9 @@ importers:
       '@plimail/push':
         specifier: workspace:*
         version: link:../../packages/push
+      '@plimail/sieve':
+        specifier: workspace:*
+        version: link:../../packages/sieve
       '@plimail/smtp':
         specifier: workspace:*
         version: link:../../packages/smtp

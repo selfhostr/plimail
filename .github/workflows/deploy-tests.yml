@@ -1,0 +1,38 @@
+name: Deploy tests
+# The G3/G4 tooling (shadow compare script, cutover and rollback scripts) against throwaway local containers only.
+# Path filtered so that it does not slow every PR. No secret, no network beyond Docker Hub pulls.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "deploy/**"
+      - "scripts/**"
+      - "Dockerfile"
+      - "apps/api/src/bootConfig.ts"
+      - "apps/api/src/bootGuards.ts"
+      - "apps/api/src/main.ts"
+      - ".github/workflows/deploy-tests.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:scripts
+      - name: Cutover and rollback scripts
+        run: bash deploy/cutover/test.sh
+      - name: Shadow test script
+        run: |
+          if [ -f deploy/shadow/test.sh ]; then bash deploy/shadow/test.sh; else echo "no deploy/shadow/test.sh"; fi

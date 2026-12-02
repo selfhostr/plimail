@@ -1,0 +1,222 @@
+import { route } from '@plimail/client';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { api } from '../../app/api.ts';
+import { Row as ControlRow, Segmented, Select, Toggle } from '../Controls.tsx';
+import {
+  Empty,
+  ErrorText,
+  Field,
+  FormDialog,
+  Grid,
+  Group,
+  List,
+  Loading,
+  Row,
+  RowMenu,
+  Status,
+  Swatch,
+} from '../kit/Kit.tsx';
+import { k } from '../kit/strings.ts';
+import { browserTimezone, setCalendarPref, useCalendarPrefs, type WeekStart } from './calendarPrefs.ts';
+import { c } from './strings.ts';
+
+type Cal = {
+  id: string;
+  accountId: string;
+  accountName: string;
+  name: string;
+  serverName: string;
+  displayName: string | null;
+  ignored: boolean;
+  color: string;
+  visible: boolean;
+  readOnly: boolean;
+};
+
+const LIST_KEY = 'calendar.listCalendars';
+
+function useCalendars() {
+  return useQuery({
+    queryKey: [LIST_KEY, { query: { all: '1' } }],
+    queryFn: ({ signal }) => api.call(route('calendar.listCalendars'), { query: { all: '1' } }, { signal }),
+  });
+}
+
+function useUpdate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: {
+      id: string;
+      patch: { visible?: boolean; color?: string; displayName?: string | null; ignored?: boolean };
+    }) => api.call(route('calendar.updateCalendar'), { params: { id: v.id }, body: v.patch }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: [LIST_KEY] }),
+  });
+}
+
+function EditDialog({ cal, onClose }: { cal: Cal; onClose: () => void }) {
+  const update = useUpdate();
+  const [name, setName] = useState(cal.displayName ?? '');
+  const [color, setColor] = useState(cal.color);
+  return (
+    <FormDialog
+      open
+      title={c.editTitle}
+      submitLabel={k.save}
+      pending={update.isPending}
+      error={update.isError ? k.saveError : null}
+      onClose={onClose}
+      onSubmit={() =>
+        update.mutate(
+          { id: cal.id, patch: { displayName: name.trim() === '' ? null : name.trim(), color } },
+          { onSuccess: onClose },
+        )
+      }
+    >
+      <Field
+        label={c.nameLabel}
+        hint={c.nameHint}
+        value={name}
+        onChange={setName}
+        placeholder={cal.serverName}
+      />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+        <span>{c.colorLabel}</span>
+        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+      </label>
+    </FormDialog>
+  );
+}
+
+function Calendars() {
+  const calendars = useCalendars();
+  const update = useUpdate();
+  const [editing, setEditing] = useState<Cal | null>(null);
+
+  const byAccount = useMemo(() => {
+    const groups = new Map<string, { name: string; items: Cal[] }>();
+    for (const cal of calendars.data ?? []) {
+      const g = groups.get(cal.accountId) ?? { name: cal.accountName, items: [] };
+      g.items.push(cal);
+      groups.set(cal.accountId, g);
+    }
+    return [...groups.entries()];
+  }, [calendars.data]);
+
+  if (calendars.isPending)
+    return (
+      <Group title={c.calendarsTitle} wide>
+        <Loading />
+      </Group>
+    );
+  if (calendars.isError)
+    return (
+      <Group title={c.calendarsTitle} wide>
+        <ErrorText>{k.loadError}</ErrorText>
+      </Group>
+    );
+  if (byAccount.length === 0)
+    return (
+      <Group title={c.calendarsTitle} hint={c.calendarsHint} wide>
+        <Empty>{c.empty}</Empty>
+      </Group>
+    );
+
+  return (
+    <>
+      {byAccount.map(([accountId, g], i) => (
+        <Group key={accountId} title={g.name} hint={i === 0 ? c.calendarsHint : undefined}>
+          <List label={c.listLabel(g.name)}>
+            {g.items.map((cal) => (
+              <li key={cal.id}>
+                <Row
+                  lead={<Swatch color={cal.color} />}
+                  label={cal.name}
+                  hint={cal.readOnly ? c.readOnly : undefined}
+                >
+                  {cal.ignored ? (
+                    <Status tone="muted">{c.ignored}</Status>
+                  ) : (
+                    <Toggle
+                      aria-label={c.visible(cal.name)}
+                      checked={cal.visible}
+                      onChange={(visible) => update.mutate({ id: cal.id, patch: { visible } })}
+                    />
+                  )}
+                  <RowMenu
+                    label={k.more(cal.name)}
+                    actions={[
+                      ...(cal.ignored
+                        ? []
+                        : [{ id: 'edit', label: c.rename, onAction: () => setEditing(cal) }]),
+                      {
+                        id: 'ignore',
+                        label: cal.ignored ? c.unignore : c.ignore,
+                        hint: cal.ignored ? undefined : c.ignoreHint,
+                        onAction: () => update.mutate({ id: cal.id, patch: { ignored: !cal.ignored } }),
+                      },
+                    ]}
+                  />
+                </Row>
+              </li>
+            ))}
+          </List>
+        </Group>
+      ))}
+      {update.isError && <ErrorText>{k.saveError}</ErrorText>}
+      {editing && <EditDialog key={editing.id} cal={editing} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+
+function Display() {
+  const prefs = useCalendarPrefs();
+  const zones = useMemo(() => {
+    let list: string[] = [];
+    try {
+      list = Intl.supportedValuesOf('timeZone');
+    } catch {
+      list = [];
+    }
+    for (const z of [browserTimezone(), prefs.timezone]) if (!list.includes(z)) list = [...list, z];
+    return list.map((z) => ({ value: z, label: z }));
+  }, [prefs.timezone]);
+  return (
+    <Group title={c.prefsTitle} hint={c.prefsHint}>
+      <ControlRow label={c.timezone} hint={c.timezoneHint}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={prefs.timezone}
+            options={zones}
+            onChange={(z) => setCalendarPref('timezone', z)}
+          />
+        )}
+      </ControlRow>
+      <ControlRow label={c.weekStart}>
+        {() => (
+          <Segmented<WeekStart>
+            legend={c.weekStart}
+            value={prefs.weekStart}
+            onChange={(w) => setCalendarPref('weekStart', w)}
+            options={[
+              { value: 'monday', label: c.weeks.monday },
+              { value: 'sunday', label: c.weeks.sunday },
+              { value: 'saturday', label: c.weeks.saturday },
+            ]}
+          />
+        )}
+      </ControlRow>
+    </Group>
+  );
+}
+
+/** Réglages > Agenda. */
+export function CalendarSection() {
+  return (
+    <Grid>
+      <Display />
+      <Calendars />
+    </Grid>
+  );
+}

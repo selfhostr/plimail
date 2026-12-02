@@ -7,6 +7,7 @@ import {
   monthTitle,
   parseIsoDay,
   startOfMonth,
+  startOfWeek,
   timeRange,
   wall,
   weekdayNarrow,
@@ -44,6 +45,13 @@ describe('zone', () => {
   it('starts weeks on Monday', () => {
     expect(isoDay(mondayOf(day('2026-12-06')))).toBe('2026-11-30');
     expect(isoDay(mondayOf(day('2026-11-30')))).toBe('2026-11-30');
+  });
+
+  it('starts weeks on Sunday or Saturday when asked', () => {
+    expect(isoDay(startOfWeek(day('2026-12-02'), 0))).toBe('2026-11-29');
+    expect(isoDay(startOfWeek(day('2026-11-29'), 0))).toBe('2026-11-29');
+    expect(isoDay(startOfWeek(day('2026-12-02'), 6))).toBe('2026-11-28');
+    expect(isoDay(startOfWeek(day('2026-12-05'), 6))).toBe('2026-12-05');
   });
 
   it('writes titles in French', () => {

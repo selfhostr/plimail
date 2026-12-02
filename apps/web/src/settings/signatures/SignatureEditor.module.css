@@ -1,0 +1,122 @@
+.box {
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+}
+
+.box:focus-within {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -1px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.toolbar button[aria-pressed="true"] {
+  background: var(--c-line);
+  color: var(--c-ink);
+}
+
+.bold {
+  font: var(--fw-bold) var(--fs-base) var(--font-ui);
+}
+
+.italic {
+  font:
+    italic var(--fw-medium) var(--fs-base) Georgia,
+    serif;
+}
+
+.editor {
+  display: block;
+  min-height: 120px;
+  max-height: 260px;
+  padding: var(--space-5) var(--space-6);
+  overflow-y: auto;
+  color: var(--c-ink-body);
+  font: var(--fs-base) / 1.55 var(--font-ui);
+  cursor: text;
+}
+
+/* ProseMirror's own rules (Tiptap's injected stylesheet is off: the app CSP has no inline styles). */
+.prose {
+  position: relative;
+  min-height: 100px;
+  outline: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-variant-ligatures: none;
+}
+
+.prose > *,
+.prose li > p {
+  margin: 0;
+}
+
+.prose > * + * {
+  margin-top: var(--space-3);
+}
+
+.prose ul,
+.prose ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.prose a {
+  color: var(--c-ink);
+  text-decoration: underline;
+}
+
+.prose :global(.ProseMirror-gapcursor) {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+
+.prose :global(.ProseMirror-hideselection *::selection) {
+  background: transparent;
+}
+
+.popover {
+  min-width: 260px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-family: var(--font-ui);
+}
+
+.dialog {
+  padding: var(--space-4);
+  outline: none;
+}
+
+.linkForm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.linkInput {
+  flex: 1;
+  height: 34px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+  box-sizing: border-box;
+}
+
+.linkInput:focus {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -1px;
+}

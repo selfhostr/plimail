@@ -74,13 +74,37 @@ export default defineFixtures({
         accountId: (await ensureList(ctx)).split('.')[0],
       }),
       expectStatus: 201,
+      after: (ctx, body) => void ctx.store.set('tasks:newList', (body as { id: string }).id),
       legacySkip: NEW,
     },
   ],
   'tasks.renameList': [
     { name: 'not found', params: UNKNOWN, body: { name: 'Contract' }, expectStatus: 404, legacySkip: NEW },
+    {
+      name: 'empty name',
+      params: list,
+      body: { name: '' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW,
+    },
+    {
+      name: 'ok',
+      params: (ctx) => ({ id: stored<string>(ctx, 'tasks:newList') }),
+      body: (ctx) => ({ name: `Contract renamed ${ctx.runId}` }),
+      expectStatus: 200,
+      legacySkip: NEW,
+    },
   ],
-  'tasks.deleteList': [{ name: 'not found', params: UNKNOWN, expectStatus: 404, legacySkip: NEW }],
+  'tasks.deleteList': [
+    { name: 'not found', params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
+    {
+      name: 'ok',
+      params: (ctx) => ({ id: stored<string>(ctx, 'tasks:newList') }),
+      expectStatus: 200,
+      legacySkip: NEW,
+    },
+  ],
   'tasks.listTasks': [
     { name: 'not found', params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
     { name: 'empty list', params: list, phase: 'write', legacySkip: NEW },

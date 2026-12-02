@@ -73,6 +73,8 @@ export type GuardedResponse = {
   url: string;
   /** Reads the body, at most `maxBytes`; throws OutboundError('too_large') past it. */
   read(maxBytes: number): Promise<Uint8Array>;
+  /** Reads at most the first `maxBytes` of the body and drops the rest (no error past it). */
+  readPrefix(maxBytes: number): Promise<Uint8Array>;
   cancel(): void;
 };
 
@@ -158,6 +160,7 @@ export async function guardedFetch(
       url: url.toString(),
       cancel: () => res.cancel(),
       read: (maxBytes) => readLimited(res, maxBytes, deadline),
+      readPrefix: (maxBytes) => readLimited(res, maxBytes, deadline, true),
     };
   }
 }
@@ -166,12 +169,19 @@ async function readLimited(
   res: TransportResponse,
   maxBytes: number,
   deadline: AbortSignal,
+  truncate = false,
 ): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
     for await (const chunk of res.body) {
       if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
+      if (truncate && size + chunk.byteLength >= maxBytes) {
+        chunks.push(chunk.subarray(0, maxBytes - size));
+        size = maxBytes;
+        res.cancel();
+        break;
+      }
       size += chunk.byteLength;
       if (size > maxBytes) throw new OutboundError('too_large', 'body too large');
       chunks.push(chunk);

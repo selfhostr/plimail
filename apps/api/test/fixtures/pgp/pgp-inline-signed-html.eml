@@ -1,0 +1,30 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <pgp-inline-signed-html@corpus.example.test>
+Subject: Signed text next to HTML
+Content-Type: multipart/alternative; boundary="alt-b"
+
+--alt-b
+Content-Type: text/plain; charset=us-ascii
+
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Hello Bob,
+- - a dashed line
+signed inline.
+-----BEGIN PGP SIGNATURE-----
+
+iIkEARYIADEWIQSUzrrbGunm+r5beLVo4N9j8QCTsQUCaw8khRMcYWxpY2VAZXhh
+bXBsZS50ZXN0AAoJEGjg32PxAJOxFrwBAOEXJTGCa6F2B2+ZpZ7/7bQFzjOhc6F3
++oeC2xEYU4x1AP9qf2QaqYqVAONO0FSbjq8P9T0SbfIW1Ipy9V8R+uAXCw==
+=xujx
+-----END PGP SIGNATURE-----
+
+--alt-b
+Content-Type: text/html; charset=us-ascii
+
+<p>Hello Bob, <b>unsigned</b> HTML.</p>
+--alt-b--

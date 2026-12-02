@@ -337,7 +337,13 @@ export async function probeScreen(
             // A list of one: its only choice is already made.
             else probe.current = true;
           }
-        : () => el.click({ timeout: 3000 });
+        : () =>
+            el.click({ timeout: 3000 }).catch(async () => {
+              // A button laid behind content (a day cell's empty part) is reached where nothing covers it.
+              const box = await el.boundingBox();
+              if (!box) throw new Error('no box');
+              await el.click({ timeout: 3000, position: { x: box.width - 3, y: box.height - 3 } });
+            });
     await measure(page, screen, probe, act, options);
   }
   return probes;
@@ -468,17 +474,21 @@ async function measure(
     probe.effects.push('close');
   }
   const focusAfter = await page
-    .evaluate((inOverlay) => {
-      const a = document.activeElement;
-      if (!a || a === document.body || a.hasAttribute('data-db-key')) return '';
-      if (!inOverlay) return a.outerHTML.slice(0, 200);
-      // Focus that only comes back to a trigger is not an effect; focus sent to a field or a new layer is.
-      const meaningful =
-        a.matches(
-          'input, textarea, select, [contenteditable="true"], main, [role="grid"], [role="dialog"]',
-        ) || !!a.closest('[role="dialog"], [role="alertdialog"]');
-      return meaningful && !a.closest('[data-db-overlay]') ? a.outerHTML.slice(0, 200) : '';
-    }, inOverlay)
+    .evaluate(
+      ({ inOverlay, key }) => {
+        const a = document.activeElement;
+        // The element clicked takes the focus itself: that is not an effect.
+        if (!a || a === document.body || a.getAttribute('data-db-key') === key) return '';
+        if (!inOverlay) return a.outerHTML.slice(0, 200);
+        // Focus that only comes back to a trigger is not an effect; focus sent to a field or a new layer is.
+        const meaningful =
+          a.matches(
+            'input, textarea, select, [contenteditable="true"], main, [role="grid"], [role="dialog"]',
+          ) || !!a.closest('[role="dialog"], [role="alertdialog"]');
+        return meaningful && !a.closest('[data-db-overlay]') ? a.outerHTML.slice(0, 200) : '';
+      },
+      { inOverlay, key: probe.key },
+    )
     .catch(() => '');
   if (focusAfter && focusAfter !== focusBefore) probe.effects.push('focus');
   const clip = await page

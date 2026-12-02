@@ -32,9 +32,12 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
   `null` for rows synced before it existed.
 - **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
   `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.
-- **V1.1 fields kept empty.** Categories and PGP are V1.1. The response fields the frontend reads for
-  them stay in the responses with their empty value: `category` is always `null`, `pgp` is always
-  `null`. The differential (G2) must ignore these two fields, since the old backend fills them.
+- **Category.** `category` is `messages.category` as stored: `null` (not chosen yet, shown as
+  `primary`) or one of `primary`, `newsletter`, `promotion`, `automated`, `social`
+  (`specs/api/categories.md`).
+- **V1.1 fields kept empty.** PGP is V1.1. The response field the frontend reads for it stays in the
+  responses with its empty value: `pgp` is always `null`. The differential (G2) must ignore it, since
+  the old backend fills it.
 
 ### Message row fields
 
@@ -60,7 +63,7 @@ columns. Each route returns a different subset; the table says which. `L` = flat
 | `is_read`, `is_starred`, `has_attachments`             | boolean                        | x                 | x          | x   | x   | x   | x   |
 | `account_id`                                           | uuid                           | x                 | x          | x   | x   | x   | x   |
 | `account_name`, `account_email`, `account_color`       | string                         | x                 | x          | x   | x   | x   | x   |
-| `category`                                             | null (V1.1)                    | x                 | x          | x   | x   | x   |     |
+| `category`                                             | string or null                 | x                 | x          | x   | x   | x   |     |
 | `list_unsubscribe`, `list_unsubscribe_post`            | string or null                 | x                 | x          | x   | x   | x   |     |
 | `unsubscribed_at`                                      | ISO string or null             |                   |            | x   | x   | x   |     |
 | `delivery_addresses`                                   | string[] or null               | x                 | x          | x   | x   | x   | x   |
@@ -161,14 +164,17 @@ Source: `backend/src/routes/mail.js:391-441`, `backend/src/routes/mail.js:2057-2
 
 `GET /api/mail/category-counts`
 
-**V1.1-empty.** The inbox category tabs (categories are V1.1).
+The badges of the inbox category tabs. Called only when categorization is on (preference
+`categorizationEnabled` or an account's `categorization_enabled`).
 
 - **Query.** `accountId` (optional uuid).
 - **400.** `{ "error": "Invalid account id" }` when `accountId` is present and not a UUID.
-- **200.** Header `Cache-Control: no-store`. The new backend answers `{ "counts": {}, "totals": {} }`.
-  The old backend returned, per category of the INBOX (`primary` for uncategorized), the unread count
-  in `counts` and the total in `totals`; when the user had no account in scope it returned
-  `{ "counts": {} }` without `totals`. The frontend reads `d.counts || {}` and `d.totals`.
+- **Scope.** As the INBOX list: the account when it is one of the user's enabled accounts, else the
+  unified scope (enabled accounts in All Inboxes).
+- **200.** Header `Cache-Control: no-store`. `{ "counts": { [category]: number }, "totals": { [category]:
+  number } }`: per `COALESCE(category, 'primary')` of the live, non-placeholder INBOX rows in scope, the
+  unread rows in `counts` and all rows in `totals`. A category with no row has no key. No account in
+  scope: `{ "counts": {} }`, without `totals`. The frontend reads `d.counts || {}` and `d.totals || {}`.
 
 Source: `backend/src/routes/mail.js:2535-2568`.
 
@@ -192,8 +198,9 @@ thread.
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.
   - `starredFirst`: `"true"` puts starred rows (threaded: threads with any starred row) first.
-  - `category`: V1.1. The old backend filtered INBOX by category (`primary` meaning null or primary).
-    The new backend ignores it. The frontend sends it only when categorization is enabled.
+  - `category`: one of the five categories keeps that category's rows only; `primary` keeps rows with a
+    NULL category too. Any other value is ignored (no filter, no 400). It applies to whatever list is
+    asked, the INBOX in practice: the frontend sends it on the category tabs only.
 - **Order.** `date` sorts by date, ties broken by `id` (threaded: newest date in the thread, ties by
   thread key). `from` sorts on the lowercased sender name, or address when the name is empty;
   `subject` on the subject without its reply/forward prefixes (`normalized_subject`); both with empty
@@ -210,6 +217,8 @@ thread.
     so it can differ from the rows actually listable.
   - Flat, unified: the sum of the cached INBOX `total_count` (or `unread_count`) of the accounts in
     scope.
+  - Flat with a `category` (not the Snoozed view): the number of matching rows, since the folder
+    counters count every category.
   - Threaded: the number of distinct thread keys among the matching rows.
   - Any failure of the count query gives 0, not an error.
   - The user has no account in scope: `{ "messages": [], "total": 0 }`.

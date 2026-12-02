@@ -178,6 +178,38 @@ describe('runConfigCheck', () => {
   });
 });
 
+describe('runConfigCheck unknown variables', () => {
+  const run = (env: Record<string, string | undefined>) => {
+    const err: string[] = [];
+    const out: string[] = [];
+    const code = runConfigCheck(env, { stdout: (l) => void out.push(l), stderr: (l) => void err.push(l) });
+    return { code, out, err };
+  };
+
+  it('warns on stderr about a typo and an unknown PLIMAIL_ name, and still passes', () => {
+    const r = run({ ...valid, SMTP_DISABELD: '1', PLIMAIL_STATIC_DIRR: 'x', PLIMAIL_NOPE: 'secret-value' });
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(['config ok']);
+    expect(r.err).toEqual([
+      'warning: PLIMAIL_NOPE is not read by plimail',
+      'warning: PLIMAIL_STATIC_DIRR is not read by plimail, did you mean PLIMAIL_STATIC_DIR?',
+      'warning: SMTP_DISABELD is not read by plimail, did you mean SMTP_DISABLED?',
+    ]);
+    expect(r.err.join('\n')).not.toContain('secret-value');
+  });
+
+  it('stays quiet for known, tooling and unrelated variables', () => {
+    const r = run({
+      ...valid,
+      PATH: '/bin',
+      HOME: '/root',
+      PLIMAIL_TEST_DATABASE_URL: 'x',
+      PLIMAIL_TAG: 'y',
+    });
+    expect(r.err).toEqual([]);
+  });
+});
+
 describe('cutover mode', () => {
   const run = (env: Record<string, string | undefined>, mode: 'start' | 'cutover') => {
     const out: string[] = [];

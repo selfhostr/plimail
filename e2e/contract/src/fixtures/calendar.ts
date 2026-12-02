@@ -128,6 +128,22 @@ export default defineFixtures({
       body: { color: '#10b981', displayName: 'Contract calendar', visible: true },
     },
   ],
+  'calendar.createCalendar': [
+    {
+      name: 'not found',
+      body: { accountId: NO_ID, name: 'Contract' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.deleteCalendar': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'calendar.listEvents': [
     { name: 'before any account', query: range },
     { name: 'with events', phase: 'write', query: range },
@@ -183,6 +199,22 @@ export default defineFixtures({
       name: 'planted invitation',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
       body: { status: 'TENTATIVE', timezone: TZ },
+    },
+  ],
+  'calendar.getMessageInvitation': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.addInvitation': [
+    {
+      name: 'gone',
+      body: { uid: 'missing@contract.plimail.test' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.replyInvitation': [

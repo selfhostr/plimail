@@ -8,6 +8,7 @@ import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
+import * as perf from './perfFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -31,7 +32,7 @@ export const mailHandlers = [
   http.get(path('mail.listMessages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     return HttpResponse.json(
-      mail.threadedList(new Date(), {
+      (perf.active() ? perf.threadedList : mail.threadedList)(new Date(), {
         accountId: q.get('accountId'),
         folder: q.get('folder'),
         offset: Number(q.get('offset') ?? 0),
@@ -40,21 +41,30 @@ export const mailHandlers = [
     );
   }),
   http.get(path('mail.getThread'), ({ request }) =>
-    HttpResponse.json(mail.thread(new Date(), new URL(request.url).searchParams.get('id') ?? '')),
+    HttpResponse.json(
+      (perf.active() ? perf.thread : mail.thread)(
+        new Date(),
+        new URL(request.url).searchParams.get('id') ?? '',
+      ),
+    ),
   ),
   http.get(path('mail.getMessage'), ({ params }) => {
+    if (perf.has(String(params.id))) return HttpResponse.json(perf.detail(new Date(), String(params.id)));
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.detail(new Date(), m)) : notFound();
   }),
   http.get(path('mail.getBody'), ({ params }) => {
+    if (perf.has(String(params.id))) return HttpResponse.json(perf.body(String(params.id)));
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.body(m)) : notFound();
   }),
   // `mail.renderBody` is not in the contract yet (asked on issue #49): its path is written out here.
   http.get('*/api/mail/messages/:id/render', ({ params, request }) => {
+    const theme = new URL(request.url).searchParams.get('theme') === 'light' ? 'light' : 'dark';
+    const large = perf.renderDocument(String(params.id), theme);
+    if (large) return new HttpResponse(large, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     const m = mail.findMail(String(params.id));
     if (!m) return new HttpResponse('Not found', { status: 404 });
-    const theme = new URL(request.url).searchParams.get('theme') === 'light' ? 'light' : 'dark';
     return new HttpResponse(mail.renderDocument(m, theme, new URL(interUrl, request.url).href), {
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
@@ -67,16 +77,18 @@ export const mailHandlers = [
   }),
   http.patch(path('mail.setRead'), async ({ params, request }) => {
     const id = String(params.id);
-    if (!mail.findMail(id)) return notFound();
     const { read } = (await request.json()) as { read: boolean };
-    mail.setRead(id, read);
+    if (perf.has(id)) perf.setRead(id, read);
+    else if (mail.findMail(id)) mail.setRead(id, read);
+    else return notFound();
     return HttpResponse.json({ ok: true, is_read: read });
   }),
   http.patch(path('mail.setStar'), async ({ params, request }) => {
     const id = String(params.id);
-    if (!mail.findMail(id)) return notFound();
     const { starred } = (await request.json()) as { starred: boolean };
-    mail.setStarred(id, starred);
+    if (perf.has(id)) perf.setStarred(id, starred);
+    else if (mail.findMail(id)) mail.setStarred(id, starred);
+    else return notFound();
     return HttpResponse.json({ ok: true, is_starred: starred });
   }),
   http.post(path('mail.bulkArchive'), async ({ request }) => {

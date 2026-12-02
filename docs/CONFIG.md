@@ -58,9 +58,10 @@ never printed, only variable names and rules. `PLIMAIL_CHECK_CONFIG` is on for `
 What it checks is exactly what a start refuses, from one function (`readBootConfig`,
 `apps/api/src/bootConfig.ts`) that `main.ts` calls first: the database, secret, port and log variables
 (`parseConfig` of `packages/core`), `TRUST_PROXY_HOPS`, `APP_URL` when `NODE_ENV=production`, and
-`HEALTH_TOKEN` (32 characters or more). It also reads the VAPID keys, the OAuth client variables and the
-shadow guards the same way a start does; those have no invalid value today (half a VAPID pair or a blank
-OAuth variable counts as unset, a guard fails closed). A rule added to the start belongs in that function, so
+`HEALTH_TOKEN` (32 characters or more), and the push relay (`PUSH_RELAY_URL` https, both relay variables or
+none, `PUSH_RELAY_TOKEN` 32 characters or more) when the VAPID pair is set, as the start does. It also reads the
+OAuth client variables and the shadow guards the same way a start does; those have no invalid value today (half a
+VAPID pair or a blank OAuth variable counts as unset, a guard fails closed). A rule added to the start belongs in that function, so
 the check follows. It does not check what needs the database or the network: migrations, the OAuth clients
 saved on the Settings page, the system email.
 
@@ -229,6 +230,11 @@ Notes:
 | `VAPID_PUBLIC_KEY`  | Public application server key given to browsers. | none                                          | string, trimmed. Push is off unless both keys are set | `apps/api` (`/api/auth/push/vapid-key`), `packages/push` (`loadVapid`) | no        |
 | `VAPID_PRIVATE_KEY` | Signs push requests.                             | none                                          | string, trimmed                                       | `packages/push` (`loadVapid`), presence checked by `apps/api`          | yes       |
 | `VAPID_SUBJECT`     | Contact claim in the VAPID token.                | `APP_URL`, else `mailto:admin@mailflow.local` | URL or `mailto:` string                               | `packages/push` (`loadVapid`)                                          | no        |
+
+| Variable           | Role                                                                  | Default | Accepted values and handling of invalid values                                                                                                | Reader                                                           | Sensitive |
+| ------------------ | --------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------- |
+| `PUSH_RELAY_URL`   | Push relay that serves native app endpoints (origin of the endpoint). | none    | `https` URL, set together with `PUSH_RELAY_TOKEN`. Checked only when the VAPID pair is set; invalid is fatal at start and in `--check-config` | `packages/push` (`loadPushRelay`), `apps/api` (`readBootConfig`) | no        |
+| `PUSH_RELAY_TOKEN` | Sent to the relay only, never to a browser's push service.            | none    | 32 characters or more, set together with `PUSH_RELAY_URL`; same handling                                                                      | same                                                             | yes       |
 
 Pushes are sent for new INBOX mail only, skip muted and disabled accounts, and are limited to 10 per user per
 minute (extra ones are dropped and logged). The old backend has no quiet hours, so there is no "do not disturb"

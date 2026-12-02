@@ -584,14 +584,6 @@ export const renderExplained: readonly Rule[] = [
       'follows from the concatenation of the inline parts (above): the euc-kr text part joins the HTML in one `<div>`',
   },
 
-  // ---- V1.1 (PGP) -----------------------------------------------------------------------------
-  {
-    route: ['pgp-mime-encrypted *', 'pgp-inline *'],
-    path: 'response.snippet',
-    reason:
-      'V1.1-empty: the old backend cut the snippet of PGP mail at the armor line (`-----BEGIN PGP MESSAGE-----`); PGP is V1.1',
-  },
-
   // ---- Same reader, different bytes ------------------------------------------------------------
   {
     route: '* body:default',

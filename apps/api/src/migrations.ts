@@ -1,7 +1,10 @@
-// Additive schema changes of the new backend (no data migration, docs/PLAN.md). Each statement is
-// idempotent and runs at startup, so the database the old backend left works as is, and the old
-// backend still runs on it after a rollback (it ignores the extra table).
-import type { Database } from '@plimail/core';
+// Schema changes of the new backend, run at startup. Each statement is idempotent (there is no applied-
+// versions table), so the database the old backend left works as is, and the old backend still runs on it
+// after a rollback (it ignores the extra tables). They only add, except 0003 and 0004, the one data
+// migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
+// NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
+// (G4, Migrations) for what to count and backfill before the cutover.
+import { CORE_MIGRATIONS, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
@@ -45,6 +48,99 @@ export const MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // Decision on #49 (option A): `messages.is_deleted` was nullable, so every read wrote
+    // `coalesce(is_deleted, false) = false` and the partial indexes declared `WHERE is_deleted = false`
+    // (idx_messages_list, ...) were never used. NULL is false, then the column cannot hold NULL again. The
+    // old backend never writes NULL there (its INSERTs omit the column, its UPDATEs set true or false), so it
+    // keeps working after a rollback.
+    // One DO block, one transaction, a no-op once the column is NOT NULL. It takes ACCESS EXCLUSIVE on
+    // `messages` first (SET NOT NULL needs it anyway; taking it up front avoids upgrading a lock mid-way), so
+    // nothing reads or writes `messages` until it commits. Harmless at startup, nothing else is connected.
+    // Duration: two scans of `messages` plus about 0.19 ms per NULL row (measured on #49: 36.8 s for 200 000
+    // NULL rows). It runs before the server listens, so it counts against the cutover's HEALTH_TIMEOUT, and a
+    // rollback.sh fired meanwhile starts the old backend while the UPDATE still runs server side (Postgres
+    // does not cancel it when the client goes). With many NULL rows, backfill them in batches before the
+    // cutover (apps/api/scripts/backfill-is-deleted.sql, safe while the old backend runs): this block then
+    // only checks and sets NOT NULL. If a NULL still gets in, SET NOT NULL fails and startup stops: loud,
+    // nothing is lost.
+    name: '0003_messages_is_deleted_not_null',
+    statements: [
+      `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                   AND table_name = 'messages' AND column_name = 'is_deleted' AND is_nullable = 'YES') THEN
+          LOCK TABLE messages IN ACCESS EXCLUSIVE MODE;
+          UPDATE messages SET is_deleted = false WHERE is_deleted IS NULL;
+          ALTER TABLE messages ALTER COLUMN is_deleted SET DEFAULT false, ALTER COLUMN is_deleted SET NOT NULL;
+        END IF;
+      END $$`,
+    ],
+  },
+  {
+    // Decision on #49: one account per recovery address (#102 already refuses a second holder with a 409
+    // and sends no reset link while several share one). Addresses that are already shared are resolved
+    // here: the OLDEST account (created_at, then id) keeps it, the others lose it, and every address taken
+    // away is recorded with the account that kept it in `recovery_email_displaced`. Their pending reset
+    // links and sign-in codes are dropped, as when an address is changed. All in one transaction (one DO
+    // block, SHARE ROW EXCLUSIVE on `users`: reads go on, writes wait): if the index still cannot be built,
+    // nothing is changed and startup stops with the database error. Skipped once the index exists.
+    //
+    // The admin learns about it from `logDisplacedRecoveryEmails` (a warning with the usernames at each
+    // start while the table has rows). Side effects for a displaced account:
+    // - no password reset by mail until the user sets a new address (confirmed by link, #153);
+    // - with `mfa_enforcement = required` and no TOTP, sign-in used to mail a code to the recovery address;
+    //   without one it falls back to `requiresMFAEnrollment`, that is TOTP enrollment after the password
+    //   alone (routes/auth.ts, login). Tell those users before, or check them first.
+    //
+    // After a rollback the index stays and the old backend hits it on an address already used: 500 on
+    // PATCH /profile/recovery-email, 409 "Username already taken" on the admin user edit (its handler maps
+    // every 23505 to that text), and a registration through an invite whose address is already used fails
+    // with the same 409. It no longer shares an address silently.
+    //
+    // `recovery_email_displaced` goes with its accounts (ON DELETE CASCADE; SET NULL for the one that kept
+    // the address). Drop it once the users have been told and no return to the old backend with the shared
+    // addresses is wanted. To give the addresses back (old backend only: the new one displaces them again at
+    // its next start):
+    //   DROP INDEX users_recovery_email_lower_key;
+    //   UPDATE users u SET recovery_email = d.email FROM recovery_email_displaced d
+    //     WHERE u.id = d.user_id AND u.recovery_email IS NULL;
+    //   DROP TABLE recovery_email_displaced;
+    name: '0004_users_recovery_email_unique',
+    statements: [
+      `DO $$ BEGIN
+        IF to_regclass('users_recovery_email_lower_key') IS NOT NULL THEN RETURN; END IF;
+        LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE;
+        CREATE TABLE IF NOT EXISTS recovery_email_displaced (
+          user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          email         TEXT NOT NULL,
+          kept_user_id  UUID REFERENCES users(id) ON DELETE SET NULL,
+          displaced_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        WITH ranked AS (
+          SELECT id, recovery_email,
+                 first_value(id) OVER w AS kept_id,
+                 row_number() OVER w AS rn
+          FROM users
+          WHERE recovery_email IS NOT NULL
+          WINDOW w AS (PARTITION BY lower(recovery_email) ORDER BY created_at NULLS LAST, id)
+        ), gone AS (
+          UPDATE users u SET recovery_email = NULL
+          FROM ranked r WHERE u.id = r.id AND r.rn > 1
+          RETURNING r.id, r.recovery_email AS email, r.kept_id
+        ), logged AS (
+          INSERT INTO recovery_email_displaced (user_id, email, kept_user_id)
+          SELECT id, email, kept_id FROM gone
+          ON CONFLICT (user_id) DO UPDATE
+            SET email = EXCLUDED.email, kept_user_id = EXCLUDED.kept_user_id, displaced_at = NOW()
+          RETURNING user_id
+        ), t1 AS (
+          DELETE FROM password_reset_tokens WHERE user_id IN (SELECT user_id FROM logged)
+        )
+        DELETE FROM email_otp_tokens WHERE user_id IN (SELECT user_id FROM logged);
+        CREATE UNIQUE INDEX users_recovery_email_lower_key ON users (lower(recovery_email)) WHERE recovery_email IS NOT NULL;
+      END $$`,
+    ],
+  },
+  {
     // specs/api/auth.md#authupdaterecoveryemail: a new recovery address waits here until the link mailed
     // to it is opened. Beside `users`, so a pending address is not under the unique index on
     // lower(users.recovery_email); the old backend ignores the table after a rollback.
@@ -60,10 +156,78 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
+    // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
+    // `users` is untouched and the old backend ignores it after a rollback. Named to sort before the core
+    // migrations, which come last.
+    name: '0005_user_session_epochs',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_session_epochs (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        epoch       INTEGER NOT NULL DEFAULT 0,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
+  ...CORE_MIGRATIONS,
 ];
 
+// Distinct from the base schema lock in baseline.ts: two replicas starting together run the migrations one
+// after the other (CREATE TABLE IF NOT EXISTS alone can still fail when two sessions race on it).
+const LOCK_KEY = 7_361_204_919;
+
+/**
+ * Runs MIGRATIONS in order in one transaction under an advisory lock: all or nothing, serialized across
+ * processes, and a no-op on a database that already has everything. There is no migrations table, the
+ * statements themselves are idempotent.
+ */
 export async function applyMigrations(db: Database): Promise<void> {
-  for (const m of MIGRATIONS) {
-    for (const statement of m.statements) await sql.raw(statement).execute(db);
-  }
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
+    for (const m of MIGRATIONS) {
+      for (const statement of m.statements) await sql.raw(statement).execute(trx);
+    }
+  });
+}
+
+/**
+ * One warning per start while `recovery_email_displaced` (migration 0004) has rows, with the usernames, so
+ * the admin can tell those users to set a new recovery address. A RAISE in the migration would reach no
+ * log. Usernames only: addresses stay out of the logs.
+ */
+export async function logDisplacedRecoveryEmails(
+  db: Database,
+  log: { warn(obj: object, msg: string): void },
+): Promise<number> {
+  const exists = await sql<{
+    t: string | null;
+  }>`SELECT to_regclass('recovery_email_displaced')::text AS t`.execute(db);
+  if (!exists.rows[0]?.t) return 0;
+  const { rows } = await sql<{ username: string; kept_by: string | null }>`
+    SELECT u.username, k.username AS kept_by
+    FROM recovery_email_displaced d
+    JOIN users u ON u.id = d.user_id
+    LEFT JOIN users k ON k.id = d.kept_user_id
+    ORDER BY u.username`.execute(db);
+  if (rows.length === 0) return 0;
+  const mfa = await sql<{ value: string | null }>`
+    SELECT value FROM system_settings WHERE key = 'mfa_enforcement'`.execute(db);
+  const mfaRequired = mfa.rows[0]?.value === 'required';
+  log.warn(
+    {
+      count: rows.length,
+      users: rows.map((r) => r.username),
+      keptBy: rows.map((r) => r.kept_by),
+      mfaRequired,
+    },
+    `recovery email removed from ${rows.length} account(s) that shared it with an older one (migration 0004): ` +
+      'they get no reset mail until they set a new address' +
+      (mfaRequired
+        ? ', and without TOTP they enroll TOTP after the password alone (mfa_enforcement=required)'
+        : '') +
+      '. Drop table recovery_email_displaced once they have been told.',
+  );
+  return rows.length;
 }

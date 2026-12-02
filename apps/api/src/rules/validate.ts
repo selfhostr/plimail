@@ -44,6 +44,18 @@ export function conditionProblem(
   return null;
 }
 
+/** The distinct non-blank regex patterns of these conditions, as written (the engine counts them the same way). */
+export function regexPatterns(conditions: unknown): Set<string> {
+  const out = new Set<string>();
+  if (!Array.isArray(conditions)) return out;
+  for (const raw of conditions) {
+    if (raw === null || typeof raw !== 'object') continue;
+    const c = raw as Record<string, unknown>;
+    if (c.operator === 'regex' && typeof c.value === 'string' && c.value.trim() !== '') out.add(c.value);
+  }
+  return out;
+}
+
 export type Action = { type: string; value?: unknown } & Record<string, unknown>;
 
 /** Drops malformed entries and repeats (one destination, one forward, one category, one notify); trims move and forward values. */

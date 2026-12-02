@@ -58,6 +58,16 @@ answers `400` with its message:
 5. A rule for every account (`accountId` empty) loses its `move` actions silently: a folder path only means
    something on one account. The UI already hides `move` there.
 
+6. On create and update of an enabled rule (`enabled` not `false`), the distinct regex patterns (operator
+   `regex`, non-blank value, compared as written) of the user's enabled rules, this rule's included and the
+   rule being updated counted once with its new conditions, may not exceed 100:
+   `A user may have at most 100 regex conditions across enabled rules`. Identical patterns count once.
+   Disabling a rule, deleting one and saving a disabled rule are always allowed. The check is not
+   atomic, so two simultaneous saves can overshoot; the engine ignores patterns beyond 100 per run anyway.
+   Not applied to the unsaved rule of `rules.test`. There is no import or duplicate route.
+   Difference with the old backend, on purpose: it had no cap (the engine of this server stops at 100
+   distinct patterns per run and logs `too_many`). No conformance fixture comes near 100.
+
 An empty `conditions` array is accepted (the rule then never matches); the form refuses it before sending.
 
 Source: `backend/src/routes/rules.js` l. 10-91, `backend/src/services/inboxRules.js` l. 24-46, 445;

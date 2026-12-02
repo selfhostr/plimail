@@ -203,6 +203,50 @@ describe('rules CRUD', () => {
   });
 });
 
+describe('regex pattern cap', () => {
+  const regexRule = (from: number, n: number, over: Record<string, unknown> = {}) =>
+    rule({
+      conditions: Array.from({ length: n }, (_, i) => ({
+        field: 'subject',
+        operator: 'regex',
+        value: `^p${from + i}$`,
+      })),
+      ...over,
+    });
+  const CAP_ERROR = { error: 'A user may have at most 100 regex conditions across enabled rules' };
+  const fill = async () => {
+    for (let k = 0; k < 5; k++) {
+      expect((await send('POST', '/api/rules', regexRule(k * 20, 20))).status).toBe(201);
+    }
+  };
+
+  test('refuses a create that passes 100 distinct patterns, counts identical ones once', async () => {
+    await fill();
+    const over = await send('POST', '/api/rules', regexRule(100, 1));
+    expect(over.status).toBe(400);
+    expect(await over.json()).toEqual(CAP_ERROR);
+    expect((await send('POST', '/api/rules', regexRule(0, 20))).status).toBe(201);
+    expect((await send('POST', '/api/rules', regexRule(100, 1, { enabled: false }))).status).toBe(201);
+  });
+
+  test('refuses an update or an enabling that passes the cap; disabling and deleting stay allowed', async () => {
+    await fill();
+    const off = await createRule(regexRule(100, 1, { enabled: false }) as never);
+    const grow = await send('PUT', `/api/rules/${off.id}`, regexRule(100, 1));
+    expect(grow.status).toBe(400);
+    expect(await grow.json()).toEqual(CAP_ERROR);
+    const first = (await (await call('/api/rules')).json()) as Array<{ id: string }>;
+    const edit = await send('PUT', `/api/rules/${first[0]?.id}`, regexRule(500, 20));
+    expect(edit.status).toBe(200);
+    expect((await send('PUT', `/api/rules/${off.id}`, regexRule(100, 1))).status).toBe(400);
+    expect(
+      (await send('PUT', `/api/rules/${first[1]?.id}`, regexRule(20, 20, { enabled: false }))).status,
+    ).toBe(200);
+    expect((await send('PUT', `/api/rules/${off.id}`, regexRule(100, 1))).status).toBe(200);
+    expect((await send('DELETE', `/api/rules/${first[2]?.id}`)).status).toBe(200);
+  });
+});
+
 describe('rules.run', () => {
   const completion = (spy: { mock: { calls: unknown[][] } }) =>
     vi.waitFor(() => {

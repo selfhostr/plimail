@@ -28,6 +28,8 @@ export const InboxRuleRow = z.object({
 
 /** Most conditions one rule may hold (a form rule has a handful; the old backend had no cap). */
 export const MAX_RULE_CONDITIONS = 20;
+/** Most distinct regex patterns one user may have across enabled rules (the engine ignores any beyond this). */
+export const MAX_RULE_REGEX_PATTERNS = 100;
 /** Longest condition value that is a regex pattern. */
 export const MAX_RULE_PATTERN_LENGTH = 200;
 

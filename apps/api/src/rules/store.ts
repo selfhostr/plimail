@@ -83,6 +83,18 @@ export function createRulesStore(db: Database) {
         .execute();
     },
 
+    /** Conditions of the user's enabled rules, except the rule `exceptId` (the one being changed). */
+    async enabledConditions(userId: string, exceptId: string | null): Promise<unknown[]> {
+      const rows = await db
+        .selectFrom('inbox_rules')
+        .select('conditions')
+        .where('user_id', '=', userId)
+        .where('enabled', '=', true)
+        .$if(exceptId !== null && isUuid(exceptId), (q) => q.where('id', '<>', exceptId as string))
+        .execute();
+      return rows.map((r) => r.conditions);
+    },
+
     async ownsAccount(userId: string, accountId: string): Promise<boolean> {
       if (!isUuid(accountId)) return false;
       const row = await db

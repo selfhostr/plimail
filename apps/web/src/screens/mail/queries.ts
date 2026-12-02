@@ -176,9 +176,11 @@ async function track<T>(qc: QueryClient, ids: string[], work: Promise<T>): Promi
 }
 
 async function cancelFor(qc: QueryClient, ids: string[]) {
-  await qc.cancelQueries({ queryKey: keys.lists });
-  await qc.cancelQueries({ queryKey: keys.threads });
-  for (const id of ids) await qc.cancelQueries({ queryKey: keys.message(id) });
+  await Promise.all([
+    qc.cancelQueries({ queryKey: keys.lists }),
+    qc.cancelQueries({ queryKey: keys.threads }),
+    ...ids.map((id) => qc.cancelQueries({ queryKey: keys.message(id) })),
+  ]);
 }
 
 async function sendFlags(ids: string[], flags: Flags): Promise<void> {

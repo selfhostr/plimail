@@ -188,7 +188,8 @@ describe('reading', () => {
       http.patch('*/api/mail/messages/:id/read', () => HttpResponse.json({ error: 'boom' }, { status: 500 })),
     );
     await renderApp(`/mail?m=${bank}`);
-    expect(await screen.findByRole('alert')).toHaveProperty(
+    // Open, load, mark read, fail: four round trips, slow when the whole suite runs at once.
+    expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveProperty(
       'textContent',
       "Le mail n'a pas pu être marqué comme lu.",
     );

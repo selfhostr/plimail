@@ -173,6 +173,17 @@ const justified: readonly Exemption[] = [
     want: 'success',
     reason: 'only for a scheduled send in the uncertain state, which the lab cannot produce',
   },
+  {
+    route: 'calendar.createCalendar',
+    want: 403,
+    reason: 'needs a CalDAV server that refuses MKCALENDAR (no right to create); the lab Radicale allows it',
+  },
+  {
+    route: 'calendar.deleteCalendar',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only or refuses to delete; the lab Radicale deletes anything',
+  },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {
     route: 'sieve.saveScript',

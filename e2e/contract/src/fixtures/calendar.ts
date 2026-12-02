@@ -130,6 +130,28 @@ export default defineFixtures({
   ],
   'calendar.createCalendar': [
     {
+      // After addAccount, in the write phase; deleteCalendar removes it again.
+      name: 'ok',
+      phase: 'write',
+      body: (ctx) => ({
+        accountId: stored<string>(ctx, 'calendarAccount'),
+        name: `Created ${ctx.runId}`,
+        color: '#3b82f6',
+      }),
+      legacySkip: 'new route (#49): the old backend has none',
+      after: (ctx, body) => {
+        ctx.store.set('createdCalendar', (body as { id: string }).id);
+      },
+    },
+    {
+      name: 'blank name',
+      phase: 'write',
+      body: (ctx) => ({ accountId: stored<string>(ctx, 'calendarAccount'), name: '   ' }),
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
       name: 'not found',
       body: { accountId: NO_ID, name: 'Contract' },
       expectStatus: 404,
@@ -137,6 +159,13 @@ export default defineFixtures({
     },
   ],
   'calendar.deleteCalendar': [
+    {
+      name: 'created by the run',
+      // Write phase: the destroy phase deletes the CalDAV account first, calendars with it.
+      phase: 'write',
+      params: (ctx) => ({ id: stored<string>(ctx, 'createdCalendar') }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
     {
       name: 'not found',
       params: { id: NO_ID },

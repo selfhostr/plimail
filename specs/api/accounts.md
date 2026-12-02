@@ -528,3 +528,28 @@ button).
 - `500 Failed to start reindex`.
 
 Source: `backend/src/routes/accounts.js` l. 575-590.
+
+## accounts.setSyncedFolders
+
+`PUT /api/accounts/:id/synced-folders`. Session. New in the new backend (asked on #49 for the first-run
+screen): which folders of the account are synced. The old backend synced every folder and had no such
+choice, no column and no route.
+
+- **Body.** `{ "paths": string[] }`: the IMAP paths (`MailFolder.path`, as `mail.listFolders` gives them)
+  to sync, 1 to 2000 of them, each 1 to 500 characters. Duplicates are ignored. `INBOX` is always synced,
+  listed or not.
+- **Effect.** Replaces the account's choice: every folder of the account (its `folders` rows) that is not
+  in `paths` stops being synced; the listed ones are synced again. A left-out folder is not walked by a
+  reindex, not polled with STATUS, not synced on demand nor after a move into it; its message rows stay as
+  they are and nothing is deleted on the IMAP server. A folder that appears on the server later is synced
+  (the choice stores the folders left out, `folder_sync_exclusions`). A folder taken back in is synced
+  right away. The engine reads the choice again before the answer (`reloadSyncSelection`, not in
+  MailEngine); a sync already running on a folder just left out finishes.
+- `200 { "ok": true }`.
+- `400 { "error": "Invalid id" }`: the id is not a UUID. `400 { "error": "paths must be a list of 1 to
+  2000 folder paths" }`: missing, empty, too long, or not a list of non-empty strings.
+  `400 { "error": "Unknown folder: <path>" }`: a path that is not a folder of the account (the first one).
+- `401`. `404 { "error": "Account not found" }`: not an account of the session's user (INV-24).
+- **Rollback.** The old backend ignores `folder_sync_exclusions` and syncs every folder again.
+
+Source: none in the old backend (new route, #49). Storage: core migration `0009_folder_sync_exclusions`.

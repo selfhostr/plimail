@@ -1,0 +1,65 @@
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.selectWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.selectLabel {
+  color: var(--c-ink-muted, var(--c-ink));
+  font-size: var(--fs-sm);
+}
+
+.select {
+  min-width: 140px;
+  max-width: 260px;
+}
+
+.file {
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  max-width: 100%;
+}
+
+.progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--c-ink);
+}
+
+.progressText {
+  margin: var(--space-3) 0 0;
+  font-size: var(--fs-sm);
+}
+
+.preview {
+  padding: var(--space-4) 0;
+  font-size: var(--fs-md);
+}
+
+.preview p {
+  margin: 0;
+}
+
+.previewMain {
+  font-weight: 600;
+}
+
+.previewList {
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-6, 20px);
+  font-size: var(--fs-sm);
+}
+
+.failure {
+  padding: var(--space-3) 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}

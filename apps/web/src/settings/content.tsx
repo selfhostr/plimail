@@ -5,6 +5,7 @@ import { AccountsSection } from './accounts/AccountsSection.tsx';
 import { AdvancedSection } from './advanced/AdvancedSection.tsx';
 import { CalendarSection } from './calendar/CalendarSection.tsx';
 import { ContactsSection } from './contacts/ContactsSection.tsx';
+import { DataSection } from './data/DataSection.tsx';
 import { GeneralFields } from './GeneralFields.tsx';
 import { NotificationsSection } from './notifications/NotificationsSection.tsx';
 import { RulesSection } from './rules/RulesSection.tsx';
@@ -23,4 +24,5 @@ export const sectionContent: Record<SectionId, ComponentType | null> = {
   security: SecuritySection,
   ai: AiFields,
   advanced: AdvancedSection,
+  data: DataSection,
 };

@@ -13,7 +13,8 @@ export type SectionId =
   | 'contacts'
   | 'security'
   | 'ai'
-  | 'advanced';
+  | 'advanced'
+  | 'data';
 
 export const sectionIds: readonly SectionId[] = [
   'general',
@@ -26,6 +27,7 @@ export const sectionIds: readonly SectionId[] = [
   'security',
   'ai',
   'advanced',
+  'data',
 ];
 
 export function isSectionId(value: string): value is SectionId {
@@ -61,6 +63,7 @@ const paths = {
   contacts: 'M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
   security: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   ai: 'M12 3l1.8 4.7L18 9.5l-4.2 1.8L12 16l-1.8-4.7L6 9.5l4.2-1.8zM19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z',
+  data: 'M12 4v11M7 11l5 5 5-5M4 20h16',
   advanced: 'M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14',
 } as const;
 

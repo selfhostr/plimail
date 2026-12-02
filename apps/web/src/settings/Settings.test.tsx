@@ -103,6 +103,7 @@ describe('settings page', () => {
       'Sécurité',
       'Assistant IA',
       'Avancé',
+      'Données',
     ]);
     expect(within(nav).getByRole('link', { name: 'Général' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('link', { name: 'Retour : Réglages' }).getAttribute('href')).toBe('/mail');

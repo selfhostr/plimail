@@ -1,6 +1,6 @@
 import { invitationUid } from '../seed.ts';
 import { plantCalendar } from './caldav.ts';
-import { stored } from './helpers.ts';
+import { seeded, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 // The CalDAV server is the Radicale of e2e/legacy. calendar.addAccount plants a calendar there
@@ -242,6 +242,11 @@ export default defineFixtures({
   ],
   'calendar.getMessageInvitation': [
     {
+      name: 'invitation mail',
+      params: async (ctx) => ({ id: (await seeded(ctx, 'invitation')).id }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
       name: 'not found',
       params: { id: NO_ID },
       expectStatus: 404,
@@ -249,6 +254,20 @@ export default defineFixtures({
     },
   ],
   'calendar.addInvitation': [
+    {
+      name: 'blank uid',
+      body: { uid: '' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      // Runs before the reply below (contract order): the invitation goes into the calendar and stays open.
+      name: 'mail invitation',
+      phase: 'write',
+      body: async (ctx) => ({ uid: invitationUid(ctx.runId), calendarId: await calendarId(ctx) }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
     {
       name: 'gone',
       body: { uid: 'missing@contract.plimail.test' },

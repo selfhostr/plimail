@@ -184,6 +184,18 @@ const justified: readonly Exemption[] = [
     reason:
       'needs a calendar the server marks read-only or refuses to delete; the lab Radicale deletes anything',
   },
+  {
+    route: 'calendar.addInvitation',
+    want: 403,
+    reason:
+      'needs a CalDAV server that refuses the write (no right on the calendar); the lab Radicale allows it',
+  },
+  {
+    route: 'calendar.addInvitation',
+    want: 409,
+    reason:
+      'needs a CalDAV object already at that URL that the run has not synced, or a second call in flight',
+  },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {
     route: 'sieve.saveScript',

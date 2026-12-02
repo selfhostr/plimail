@@ -163,8 +163,11 @@ export const WsServerEvent = z.discriminatedUnion('type', [
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];
 
-/** Events the frontend handles but V1 never sends (V1.1 or removed features). */
+/**
+ * Events the frontend handles but the backend never sends (not wired yet or removed features).
+ * `rules_run_complete` is sent by `apps/api/src/routes/rules.ts`, so it is not listed.
+ */
 export const WsEventsNotSentInV1 = [
-  'rules_run_complete',
+  'mail_import_progress',
   'secure_message_reply',
 ] as const satisfies readonly WsServerEventType[];

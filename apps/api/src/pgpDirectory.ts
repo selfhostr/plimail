@@ -54,13 +54,6 @@ export class MemoryPgpDirectory implements PgpDirectory {
   }
 }
 
-/** Until the auth domain (#15) is wired: nobody has a verifiable password. */
-export class NoPasswordVerifier implements PasswordVerifier {
-  async verify(): Promise<PasswordCheck> {
-    return { status: 'ok', hasPassword: false, ok: false };
-  }
-}
-
 /** For tests: `passwords` maps a user id to the right password; `limit` makes the limiter refuse. */
 export class MemoryPasswordVerifier implements PasswordVerifier {
   readonly passwords = new Map<string, string>();

@@ -7,9 +7,15 @@ import type {
   EngineEvent,
   EngineEventOf,
   EngineEventType,
+  FetchBodyOptions,
   FetchedPart,
   Flag,
+  HeadersWithFlags,
+  InboxRulesOptions,
+  InboxRulesOutcome,
   MailEngine,
+  MarkAllReadOptions,
+  MarkAllReadResult,
   MessageRef,
   MoveResult,
   RefusalReason,
@@ -74,6 +80,8 @@ export class FakeMailEngine implements MailEngine {
   private readonly walked = new Set<string>();
   /** Per account, the folder list `folders_synced` last announced. */
   private readonly announcedFolders = new Map<string, string>();
+  /** Accounts whose reindex runs now (`reindexRunning`). */
+  private readonly reindexes = new Set<string>();
 
   // ── Test helpers ──
 
@@ -209,16 +217,25 @@ export class FakeMailEngine implements MailEngine {
 
   async reindex(accountId: string): Promise<void> {
     this.record('reindex', [accountId]);
-    const folders = [...(this.accounts.get(accountId)?.values() ?? [])];
-    const total = folders.reduce((n, f) => n + f.messages.size, 0);
-    this.emit({ type: 'backfill_all_start', accountId });
-    let synced = 0;
-    for (const f of folders) {
-      synced += f.messages.size;
-      this.emit({ type: 'backfill_progress', accountId, synced, total });
+    this.reindexes.add(accountId);
+    try {
+      const folders = [...(this.accounts.get(accountId)?.values() ?? [])];
+      const total = folders.reduce((n, f) => n + f.messages.size, 0);
+      this.emit({ type: 'backfill_all_start', accountId });
+      let synced = 0;
+      for (const f of folders) {
+        synced += f.messages.size;
+        this.emit({ type: 'backfill_progress', accountId, synced, total });
+      }
+      this.emit({ type: 'backfill_complete', accountId });
+      this.emit({ type: 'backfill_all_complete', accountId });
+    } finally {
+      this.reindexes.delete(accountId);
     }
-    this.emit({ type: 'backfill_complete', accountId });
-    this.emit({ type: 'backfill_all_complete', accountId });
+  }
+
+  reindexRunning(accountId: string): boolean {
+    return this.reindexes.has(accountId);
   }
 
   async syncFolder(accountId: string, folder: string): Promise<void> {
@@ -233,8 +250,8 @@ export class FakeMailEngine implements MailEngine {
     this.announceFolders(accountId);
   }
 
-  async fetchBody(ref: MessageRef): Promise<StoredBody> {
-    this.record('fetchBody', [ref]);
+  async fetchBody(ref: MessageRef, opts: FetchBodyOptions = {}): Promise<StoredBody> {
+    this.record('fetchBody', [ref, opts]);
     return structuredClone(this.message(ref).body);
   }
 
@@ -341,16 +358,61 @@ export class FakeMailEngine implements MailEngine {
     return this.seed(accountId, folder, { messageId: null, flags, raw });
   }
 
+  /** The fake's own view is always "fine" while running: tests replace `health` to report a problem. */
   health(accountId: string): AccountHealth {
     const connected = this.running.has(accountId);
+    const error = this.errors.get(accountId) ?? null;
     return {
       connected,
       idling: connected,
       mode: connected ? 'idle' : null,
       lastSyncAt: null,
-      lastError: this.errors.get(accountId) ?? null,
+      lastError: error,
       cooldownUntil: this.cooldowns.get(accountId) ?? null,
+      state: connected ? 'idle' : error ? 'reconnecting' : 'stopped',
+      problem: connected ? null : error ? `error: ${error}` : 'not connected',
+      lastSyncAgeMs: 0,
     };
+  }
+
+  /**
+   * As packages/imap: `\Seen` on the unseen messages up to the ceiling (default: the folder's highest UID),
+   * refused for a folder renumbered since `uidValidity`. The fake has no cache, so nothing is skipped.
+   */
+  async markAllRead(
+    accountId: string,
+    folder: string,
+    options: MarkAllReadOptions = {},
+  ): Promise<MarkAllReadResult> {
+    this.record('markAllRead', [accountId, folder, options]);
+    const f = this.folder(accountId, folder, false);
+    if (options.uidValidity !== undefined && options.uidValidity !== f.uidValidity)
+      throw new MessageMismatchError(`${folder} was renumbered`, 'uidvalidity_changed');
+    const uidCeiling = options.uidCeiling ?? Math.max(0, ...f.messages.keys());
+    if (uidCeiling <= 0) return { marked: 0, skipped: 0, uidCeiling: 0 };
+    // The bracket, as packages/imap: begun when the operation is taken, ended once the server took it.
+    options.marker?.begin();
+    try {
+      let marked = 0;
+      for (const msg of f.messages.values()) {
+        if (msg.uid > uidCeiling || msg.flags.has('\\Seen')) continue;
+        msg.flags.add('\\Seen');
+        marked++;
+      }
+      return { marked, skipped: 0, uidCeiling };
+    } finally {
+      options.marker?.end();
+    }
+  }
+
+  /** The fake has no rules: every row stays where it is. */
+  async applyInboxRules(
+    accountId: string,
+    rowIds: string[],
+    options: InboxRulesOptions = {},
+  ): Promise<InboxRulesOutcome> {
+    this.record('applyInboxRules', [accountId, rowIds, options]);
+    return { remaining: [...rowIds], muted: [], notify: [] };
   }
 
   on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void {
@@ -365,12 +427,19 @@ export class FakeMailEngine implements MailEngine {
     return () => set.delete(listener);
   }
 
-  // ── Not in MailEngine (yet): headers, copy and folder management (see apps/api/src/mail/engine.ts) ──
-
-  async fetchHeaders(ref: MessageRef): Promise<string> {
-    this.record('fetchHeaders', [ref]);
-    return this.message(ref).headers;
+  /** `withFlags`: the server's flags too, sorted, as packages/imap. */
+  async fetchHeaders(ref: MessageRef): Promise<string>;
+  async fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
+  async fetchHeaders(
+    ref: MessageRef,
+    opts: { withFlags?: boolean } = {},
+  ): Promise<string | HeadersWithFlags> {
+    this.record('fetchHeaders', opts.withFlags ? [ref, opts] : [ref]);
+    const msg = this.message(ref);
+    return opts.withFlags ? { headers: msg.headers, flags: [...msg.flags].sort() } : msg.headers;
   }
+
+  // ── Not in MailEngine (yet): copy and folder management (see apps/api/src/mail/engine.ts) ──
 
   async copy(
     refs: MessageRef[],

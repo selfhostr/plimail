@@ -6,6 +6,7 @@ import type { WsServerEvent } from '@plimail/contract';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeEngineToBus } from '../src/engineBridge.ts';
+import { MessageMismatchError } from '../src/fakeEngine.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
@@ -766,6 +767,73 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await rowById(a.id))?.is_read).toBe(true);
       expect((await counts('INBOX'))?.unread_count).toBe(0);
       expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
+    });
+
+    it('marks the server read with one markAllRead, bounded by the rows the user saw', async () => {
+      const a = await msg('INBOX');
+      await msg('INBOX', { is_read: true });
+      // On the server, not synced yet: the user never saw it, so it stays unread.
+      const late = deps.engine.seed(acc, 'INBOX', { messageId: 'late@example.org' });
+      const { uidValidity } = deps.engine.ref(acc, 'INBOX', a.uid);
+      await q('UPDATE folders SET uid_validity = $1 WHERE account_id = $2 AND path = $3', [
+        uidValidity,
+        acc,
+        'INBOX',
+      ]);
+      const [top] = await q(
+        'SELECT max(uid) AS max FROM messages WHERE account_id = $1 AND folder = $2 AND NOT is_deleted',
+        [acc, 'INBOX'],
+      );
+      expect((await call('POST', '/api/mail/mark-all-read', { accountId: acc })).status).toBe(200);
+      expect(deps.engine.calls.filter((c) => c.method === 'markAllRead').map((c) => c.args)).toEqual([
+        [acc, 'INBOX', { uidCeiling: Number(top?.max), uidValidity }],
+      ]);
+      expect(deps.engine.calls.some((c) => c.method === 'setFlags')).toBe(false);
+      const seen = (uid: number) =>
+        deps.engine
+          .messages(acc, 'INBOX')
+          .find((m) => m.uid === uid)
+          ?.flags.has('\\Seen');
+      expect(seen(a.uid)).toBe(true);
+      expect(seen(late)).toBe(false);
+    });
+
+    it('answers ok and keeps the rows read when the server has not taken the change yet', async () => {
+      // The engine throws once its retries fail, and replays the operation on reconnect.
+      const a = await msg('INBOX');
+      deps.engine.failNext('markAllRead', new Error('connection lost'));
+      const { status, data } = await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect([status, data]).toEqual([200, { ok: true }]);
+      expect(deps.engine.calls.filter((c) => c.method === 'markAllRead')).toHaveLength(1);
+      expect((await rowById(a.id))?.is_read).toBe(true);
+      expect((await counts('INBOX'))?.unread_count).toBe(0);
+    });
+
+    it('logs a pass the engine queued as a warning, a refused one as an error', async () => {
+      const lines: Array<{ level: string; msg: unknown }> = [];
+      const at = (level: string) => (_obj: unknown, msg?: unknown) => void lines.push({ level, msg });
+      deps.log = {
+        warn: at('warn'),
+        error: at('error'),
+        info: at('info'),
+        debug: at('debug'),
+        trace: at('trace'),
+        fatal: at('fatal'),
+      } as never;
+      ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+      const marks = () => lines.filter((l) => String(l.msg).includes('mark'));
+      await msg('INBOX');
+      deps.engine.failNext('markAllRead', new Error('connection lost'));
+      await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect(marks()).toEqual([{ level: 'warn', msg: 'mark-all-read queued for retry' }]);
+      lines.length = 0;
+      await msg('INBOX');
+      deps.engine.failNext(
+        'markAllRead',
+        new MessageMismatchError('INBOX was renumbered', 'uidvalidity_changed'),
+      );
+      await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect(marks()).toEqual([{ level: 'error', msg: 'mark-all-read failed and will not be retried' }]);
     });
 
     it('INV-03: a delete moves to Trash under a new id, so a replay cannot expunge the copy', async () => {
@@ -1659,6 +1727,20 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const ok = await get(`/api/mail/messages/${m.id}/body?prefetch=1`);
       expect(ok.status).toBe(200);
       expect(ok.data.html).toContain('<p>');
+    });
+
+    it('fetches a prefetch in the background and a read in the foreground', async () => {
+      const pre = await msg('INBOX');
+      const read = await msg('INBOX');
+      expect((await get(`/api/mail/messages/${pre.id}/body?prefetch=1`)).status).toBe(200);
+      expect((await get(`/api/mail/messages/${read.id}/body`)).status).toBe(200);
+      const opts = deps.engine.calls
+        .filter((c) => c.method === 'fetchBody')
+        .map((c) => [(c.args[0] as { uid: number }).uid, c.args[1]]);
+      expect(opts).toEqual([
+        [pre.uid, { background: true }],
+        [read.uid, { background: false }],
+      ]);
     });
   });
 });

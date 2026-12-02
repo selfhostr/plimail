@@ -1,7 +1,9 @@
-// What the rules routes need from the rules engine (packages/imap/src/rules, PR #87): run the block list and
-// the rules on INBOX rows, and evaluate rules on one message without applying them. The types mirror
-// `packages/imap/src/rules/evaluate.ts`; once #87 is merged, main.ts wires the real one (see the PR) and these
-// mirrors can be replaced by imports from @plimail/imap.
+// What the rules routes need from the rules engine (packages/imap/src/rules): run the block list and the
+// rules on INBOX rows, and evaluate rules on one message without applying them. The types mirror
+// `packages/imap/src/rules/evaluate.ts`; `createEngineRulesRunner` below is the real one, wired in main.ts as
+// `deps.rules = createEngineRulesRunner(engine)`.
+import type { MailEngine } from '@plimail/contract';
+import { isUnsafePattern, planMessage } from '@plimail/imap';
 
 /** A rule as the engine evaluates it (`ruleFromRow` of a stored row). */
 export type RunnerRule = {
@@ -58,4 +60,22 @@ export interface RulesRunner {
   plan(message: RunnerMessage, rules: readonly RunnerRule[], blocked: ReadonlySet<string>): RunnerPlan;
   /** True for a regex the engine would refuse to run (`isUnsafePattern`). */
   isUnsafePattern(pattern: string): boolean;
+}
+
+/**
+ * The real runner: `MailEngine.applyInboxRules` for the runs (on the account's own connections, with the
+ * engine's move guards and forward ledger), the engine package's pure `planMessage` and `isUnsafePattern` for
+ * the dry runs and the pattern check, so the routes refuse exactly what the engine would refuse to run.
+ */
+export function createEngineRulesRunner(engine: Pick<MailEngine, 'applyInboxRules'>): RulesRunner {
+  return {
+    async applyToInbox(accountId, rowIds, options = {}) {
+      const outcome = await engine.applyInboxRules(accountId, [...rowIds], {
+        ...(options.skipBlockList === undefined ? {} : { skipBlockList: options.skipBlockList }),
+      });
+      return { remaining: outcome.remaining };
+    },
+    plan: (message, rules, blocked) => planMessage(message, rules, blocked),
+    isUnsafePattern: (pattern) => isUnsafePattern(pattern),
+  };
 }

@@ -227,32 +227,50 @@ export async function setFlags(
   return { found, changed };
 }
 
+/**
+ * The rows first, then one `markAllRead` on the server, bounded by the highest UID the user's rows hold now
+ * (and the folder's UIDVALIDITY): mail that arrives meanwhile stays unread, and the engine skips the rows the
+ * cache holds as unread again by the time its search runs.
+ */
 export async function markAllRead(ctx: MailContext, userId: string, accountId: string, folder: string) {
-  const unread = await ctx.db
-    .selectFrom('messages')
-    .select(['id', 'account_id', 'folder', 'uid', 'message_id'])
-    .where('account_id', '=', accountId)
-    .where('folder', '=', folder)
-    .where('is_deleted', '=', false)
-    .where('is_read', '=', false)
-    .execute();
-  await ctx.db
+  const rows = await ctx.db
     .updateTable('messages')
     .set({ is_read: true, read_changed_at: sql`now()` })
     .where('account_id', '=', accountId)
     .where('folder', '=', folder)
     .where('is_deleted', '=', false)
+    .returning('uid')
     .execute();
-  await ctx.db
+  const f = await ctx.db
     .updateTable('folders')
     .set({ unread_count: 0 })
     .where('account_id', '=', accountId)
     .where('path', '=', folder)
-    .execute();
+    .returning('uid_validity')
+    .executeTakeFirst();
   ctx.notify(userId, { type: 'sync_complete', accountId });
-  const refs = unread.map(refOf);
-  ctx.runtime.background(ctx.log, 'mark all read', () => ctx.ops.setFlag(refs, 'seen', true));
+  const uidCeiling = rows.reduce((max, r) => Math.max(max, Number(r.uid)), 0);
+  if (uidCeiling <= 0) return;
+  const uidValidity = f?.uid_validity == null ? undefined : Number(f.uid_validity);
+  ctx.runtime.background(ctx.log, 'mark all read', async () => {
+    try {
+      await ctx.ops.markAllRead(accountId, folder, {
+        uidCeiling,
+        ...(uidValidity === undefined ? {} : { uidValidity }),
+      });
+    } catch (err) {
+      const where = { err, accountId, folder, uidCeiling };
+      // The engine queues a pass its retries did not get to the server and replays it on reconnect (it logs
+      // that too): a warning. A renumbered folder or read-only mode is never retried: an error.
+      if (NOT_QUEUED.has(String((err as { name?: unknown } | null)?.name)))
+        ctx.log.error(where, 'mark-all-read failed and will not be retried');
+      else ctx.log.warn(where, 'mark-all-read queued for retry');
+    }
+  });
 }
+
+/** `markAllRead` errors the engine does not queue for a replay (packages/imap). */
+const NOT_QUEUED: ReadonlySet<string> = new Set(['MessageMismatchError', 'ReadOnlyError']);
 
 // ── Delete, move, archive ──────────────────────────────────────────────────────
 

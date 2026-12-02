@@ -336,3 +336,33 @@ describe('bridgeEngineToBus', () => {
     expect(orphans).toHaveLength(1);
   });
 });
+
+describe('markAllRead', () => {
+  it('marks up to the ceiling, inside the caller bracket, and refuses a renumbered folder', async () => {
+    const engine = new FakeMailEngine();
+    const a = engine.seed('acc', 'INBOX', { messageId: 'a@x' });
+    const late = engine.seed('acc', 'INBOX', { messageId: 'late@x' });
+    const { uidValidity } = engine.ref('acc', 'INBOX', a);
+    const bracket: string[] = [];
+    const marker = { begin: () => bracket.push('begin'), end: () => bracket.push('end') };
+    expect(await engine.markAllRead('acc', 'INBOX', { uidCeiling: a, uidValidity, marker })).toEqual({
+      marked: 1,
+      skipped: 0,
+      uidCeiling: a,
+    });
+    expect(bracket).toEqual(['begin', 'end']);
+    const seen = (uid: number) =>
+      engine
+        .messages('acc', 'INBOX')
+        .find((m) => m.uid === uid)
+        ?.flags.has('\\Seen');
+    expect([seen(a), seen(late)]).toEqual([true, false]);
+    engine.renumber('acc', 'INBOX');
+    await expect(engine.markAllRead('acc', 'INBOX', { uidCeiling: late, uidValidity })).rejects.toMatchObject(
+      {
+        code: 'uidvalidity_changed',
+      },
+    );
+    expect(seen(late)).toBe(false);
+  });
+});

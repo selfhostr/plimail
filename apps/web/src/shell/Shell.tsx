@@ -6,6 +6,8 @@ import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { applyTheme, type Theme, usePreferencesQuery } from '../settings/prefs.ts';
 import { SettingsNav } from '../settings/SettingsNav.tsx';
+import { AccountIssues } from '../status/AccountIssues.tsx';
+import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
@@ -58,7 +60,9 @@ export function Shell() {
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
+        <OfflineBanner />
         <ConnectionBanner />
+        <AccountIssues />
         <Outlet />
       </main>
     </div>

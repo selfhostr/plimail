@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
@@ -34,7 +35,9 @@ const root = createRootRoute({
   component: () => (
     <AriaRouter>
       <Gate>
-        <Shell />
+        <FirstRun>
+          <Shell />
+        </FirstRun>
       </Gate>
     </AriaRouter>
   ),

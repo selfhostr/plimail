@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
@@ -133,9 +134,7 @@ export function GeneralFields() {
         ))}
       </div>
       {h.query.isError && (
-        <p role="alert" className={s.error}>
-          {t.settingsPage.prefsError}
-        </p>
+        <LoadError message={t.settingsPage.prefsError} onRetry={() => void h.query.refetch()} />
       )}
       {h.patch.isError && (
         <p role="alert" className={s.error}>

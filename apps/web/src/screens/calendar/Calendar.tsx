@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { Button as AriaButton } from 'react-aria-components';
 import { useCalendars } from '../../app/api.ts';
+import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import s from './Calendar.module.css';
 import { Next, Prev, Search } from './icons.tsx';
@@ -63,11 +64,7 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
           <Search />
         </AriaButton>
       </header>
-      {events.isError && (
-        <p role="alert" className={s.error}>
-          {t.agenda.unavailable}
-        </p>
-      )}
+      {events.isError && <LoadError message={t.agenda.unavailable} onRetry={() => void events.refetch()} />}
       <WeekGrid monday={monday} now={now} zone={zone} events={visible} calendars={calendars.data ?? []} />
     </div>
   );

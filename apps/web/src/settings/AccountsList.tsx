@@ -1,5 +1,6 @@
 import { Skeleton } from '@plimail/ui';
 import { useAccounts } from '../app/api.ts';
+import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import s from './Fields.module.css';
 
@@ -7,7 +8,8 @@ import s from './Fields.module.css';
 export function AccountsList() {
   const accounts = useAccounts();
   if (accounts.isPending) return <Skeleton height={48} />;
-  if (accounts.isError) return <p className={s.error}>{t.settingsPage.accountsError}</p>;
+  if (accounts.isError)
+    return <LoadError message={t.settingsPage.accountsError} onRetry={() => void accounts.refetch()} />;
   if (accounts.data.length === 0) return <p className={s.hint}>{t.settingsPage.accountsEmpty}</p>;
   return (
     <ul className={s.page} style={{ margin: 0, padding: 0, listStyle: 'none' }}>

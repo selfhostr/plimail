@@ -6,7 +6,7 @@ const SPEC = 'specs/api/signatures.md';
 
 /** A signature library entry. `html` is sanitized and may be empty. */
 export const Signature = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   name: z.string().max(200),
   html: z.string(),
   created_at: z.string(),
@@ -27,9 +27,9 @@ export const UpdateSignatureBody = z.object({
 });
 
 export const AssignSignatureBody = z.object({
-  accountId: z.uuid(),
-  aliasId: z.uuid().nullish(),
-  signatureId: z.uuid().nullish(),
+  accountId: z.guid(),
+  aliasId: z.guid().nullish(),
+  signatureId: z.guid().nullish(),
 });
 
 /** `signature` is the sanitized copy now stored on the account or alias, null for none. */

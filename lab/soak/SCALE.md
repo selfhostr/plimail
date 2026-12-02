@@ -109,10 +109,61 @@ parallel); the first chaos round was skipped when the initial sync used up the r
 - The first fill is paced by the provider profile (generic: 100 headers every 1.5 s, about 2 400 messages
   a minute per folder): a 50 000-message INBOX takes about 20 minutes whatever the machine. Postgres and
   the event loop are far from the limit while it runs.
-- The other folders of a new account wait for its INBOX fill (the walk starts after it), so Archive, Work
-  and Trash of the big accounts arrive after 20 minutes too. `MailEngine.syncFolder('INBOX')` from the API
-  queues behind a running fill.
+- ~~The other folders of a new account wait for its INBOX fill, and `MailEngine.syncFolder('INBOX')` queues
+  behind it.~~ Fixed on `noe/backfill-fairness`, see "New mail and the other folders during a fill" below.
 - Each header batch recounts the folder (`refreshCachedCounts`, 14 ms mean on 50 000 rows, quadratic over a
   fill) and the snippet indexer writes one row per statement (100 k updates): together a quarter of the
   engine's Postgres time, not a bottleneck at this size.
 - The pg pool (10) queues briefly when 50 accounts start at once.
+
+## New mail and the other folders during a fill (`noe/backfill-fairness`)
+
+What the user sees of a new account while its big folders fill. The soak now appends one unread message to
+each 50 000-message INBOX while it fills (90, 150 and 210 s after the engine start), calls
+`syncFolder('INBOX')` right after as a refresh from the API would, and times the row in Postgres, the
+`new_messages` naming it and the refresh; it also times every folder's first row (`FillWatch` in
+`src/fill.ts`; the scale layout fills Sent with 10 messages). Same machine and seed as above, `--minutes=25`.
+Before: `noe/scale-soak` at 7e04bb6 with the new probes. After: this branch.
+
+|                                                              | before                     | after                  |
+| ------------------------------------------------------------ | -------------------------- | ---------------------- |
+| new mail during an INBOX fill: in Postgres / `new_messages`  | 1 215–1 335 s (fill's end) | 1–2 s                  |
+| refresh (`syncFolder('INBOX')`) during the fill returns after | 1 216–1 335 s              | 5–6 s                  |
+| first header in Sent, 50 000-message INBOX accounts          | 1 423–1 430 s              | 42–46 s                |
+| first header in Sent, accounts with a 10 000-message folder  | 291–298 s                  | 24 s                   |
+| first header in Sent, small accounts / poll-only `Big` account | 16–18 s / 192 s           | 18–20 s / 196 s        |
+| first sync, 50 000-message INBOX / poll-only `Big` account    | 1 454 s / 414 s            | 1 533–1 552 s / 459 s  |
+| IMAP sockets peak (budget 203), big accounts                 | 201, 3 each                | 201, 4–5 each          |
+| `fetchBody` / move during the fills, p50 / p95               | 98 / 868 ms, 69 / 444 ms   | 137 / 1 009 ms, 237 / 698 ms |
+| initial sync converged, chaos round                          | 1 434 s, 139 s, PASS       | 1 548 s, 124 s, PASS   |
+
+What was wrong:
+
+1. **New mail waited for the fill** (`sync/exec/folderSync.ts`, `engine/engine.ts`). The ticks left INBOX to
+   the fill past its tick, and a refresh or the status scheduler's INBOX request queued behind it (folder syncs
+   are serialized); the request also blocked the account's drain, so every other requested folder waited
+   too. A running sync now publishes the UIDNEXT its plan was made at, and `syncNewMail` fetches the UIDs
+   from there up beside it on a pool client, as new mail (inbox rules, `new_messages`). The running sync never
+   fetches those UIDs, its checkpoint stays its own plan's, and the folder's next sync waits for the new-mail
+   syncs, so no row is written twice and no plan is made under a write. A refresh or request waits 5 s for the
+   INBOX sync under way first (a short sync is waited for, as before; the 5 s are the refresh's 5–6 s above),
+   and a refresh stops at a batch boundary 20 s after its plan. Tests: `folderSync.pg.test.ts` (new mail
+   beside a paused fill; the next sync waits for it), `engine.test.ts` ("tick budget").
+2. **The other folders waited for INBOX** (`engine/engine.ts`, `engine/walk.ts`). The walk of a new account's
+   folders started after the INBOX fill and went folder by folder, so Sent came after the whole INBOX, or after
+   a 10 000-message folder sorted before it. It now starts as soon as the INBOX fill goes past its tick (INBOX
+   left to the fill), newest first across folders: one batch of each, then the rest in turns of one lent
+   client's worth of batches. A poll-only tick gives a filling INBOX half its 40 s budget and the rest to STATUS
+   and the other folders. Tests: `walk.test.ts`, `engine.test.ts`.
+
+Costs and limits:
+
+- The walk now runs beside the INBOX fill: a big account holds 4–5 IMAP sockets instead of 3 (its own budget is
+  5), its fill ends about 7 % later, and user actions on those accounts wait a little longer for a pool client.
+- A turn the walk ends logs "sync: incomplete, no checkpoint recorded" like any stopped sync (35 warnings
+  instead of 6 in this run); they are expected, not a failure.
+- A poll-only account's other folders still sync one after the other in its drain: Sent of soak50 still comes
+  after part of its `Big` folder (196 s). Its new mail is fetched first by the next tick's resumed fill, but as
+  part of the fill: no `new_messages` and no inbox rules for it.
+- A small account is unchanged: its INBOX sync ends inside the tick, the walk starts after it and every
+  folder is done in the first turn, so the events are those of before (`new_messages`, then `backfill_complete`).

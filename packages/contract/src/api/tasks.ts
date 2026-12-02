@@ -110,6 +110,18 @@ export const TaskListRenameBody = z.object({
     .optional(),
 });
 
+/** `POST /api/tasks/lists`. `accountId` may be left out when the user has exactly one CalDAV account. */
+export const TaskListCreateBody = z.object({
+  accountId: z.uuid().optional(),
+  name: lineText(100).pipe(z.string().min(1)),
+  /** `#RRGGBB`, sent as the Apple `calendar-color`. */
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional(),
+});
+
 const NotFound = ErrorBody;
 const writeErrors = {
   400: TaskError,

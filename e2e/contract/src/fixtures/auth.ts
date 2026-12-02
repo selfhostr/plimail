@@ -72,7 +72,44 @@ export default defineFixtures({
     params: { token: 'no-such-invite' },
     expectStatus: 404,
   },
-  'auth.patchPreferences': { body: { pageSize: '50' } },
+  'auth.patchPreferences': [
+    { name: 'ok', body: { pageSize: '50' } },
+    { name: 'not a boolean', body: { undoSend: 'yes' }, expectStatus: 400 },
+    {
+      name: 'new keys',
+      body: {
+        remoteImages: 'ask',
+        undoSendDelay: 10,
+        weekStart: 'monday',
+        calendarTimezone: 'Europe/Zurich',
+      },
+      legacySkip: 'new keys (#49): the old backend ignores them',
+    },
+    {
+      name: 'bad remoteImages',
+      body: { remoteImages: 'sometimes' },
+      expectStatus: 400,
+      legacySkip: 'new keys (#49): the old backend ignores them',
+    },
+    {
+      name: 'bad weekStart',
+      body: { weekStart: 'friday' },
+      expectStatus: 400,
+      legacySkip: 'new keys (#49): the old backend ignores them',
+    },
+    {
+      name: 'bad time zone',
+      body: { calendarTimezone: '+01:00' },
+      expectStatus: 400,
+      legacySkip: 'new keys (#49): the old backend ignores them',
+    },
+    {
+      name: 'bad undo delay',
+      body: { undoSendDelay: 7 },
+      expectStatus: 400,
+      legacySkip: 'new keys (#49): the old backend ignores them',
+    },
+  ],
   'auth.whitelistAdd': { body: { type: 'domain', value: 'contract.plimail.test' } },
   'auth.updateRecoveryEmail': {
     // The new backend asks for the current password (or a recent sign-in); the old one ignores it.
@@ -127,6 +164,43 @@ export default defineFixtures({
   },
   'auth.pushUnsubscribe': { body: (ctx) => ({ endpoint: pushEndpoint(ctx) }) },
   // The totp routes share a per-user budget of 5 calls per 15 minutes: a fresh user each run.
+  'auth.sessions': { name: 'ok', legacySkip: 'new route (#49): the old backend has none' },
+  'auth.revokeSession': [
+    {
+      name: 'unknown handle',
+      params: { id: '0'.repeat(32) },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      // A session of its own: the second one is still needed by lock and unlock.
+      name: 'another session',
+      params: async (ctx) => {
+        const other = await ctx.signIn();
+        // Its own list marks its own handle as `current`.
+        const list = await other.get('/api/auth/sessions');
+        const sessions = (list.body as { sessions?: { id: string; current: boolean }[] }).sessions ?? [];
+        const found = sessions.find((s) => s.current);
+        if (!found) throw new Error(`the new session does not list itself (${list.status})`);
+        return { id: found.id };
+      },
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'auth.revokeOtherSessions': {
+    name: 'invited user, no other session',
+    client: async (ctx) => (await invitedUser(ctx, 'sessions')).client,
+    legacySkip: 'new route (#49): the old backend has none',
+  },
+  'auth.events': [
+    { name: 'ok', query: { limit: '5' }, legacySkip: 'new route (#49): the old backend has none' },
+    {
+      name: 'bad date',
+      query: { before: 'yesterday' },
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'totp.enable': { name: 'wrong code', client: totpUser, body: { code: '000000' }, expectStatus: 400 },
   'totp.cancel': { client: totpUser },
   // Answers ok even when two-factor is off.

@@ -23,7 +23,13 @@ export const MailAddressList = z.array(MailAddress).nullable();
 /** V1.1 (categories): the new backend always sends `null`; the old one sent the stored category. */
 export const V11Category = z.string().nullable();
 
-const MessageIdParams = z.object({ id: z.uuid() });
+/**
+ * A message or account id as the old backend checks it: any 8-4-4-4-12 hex, whatever its version nibble
+ * (`z.uuid()` would refuse `11111111-1111-1111-1111-111111111111` with a 400 where the old routes looked it up).
+ */
+const LooseId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
+const MessageIdParams = z.object({ id: LooseId });
 
 // ── Message rows ────────────────────────────────────────────────────────────
 
@@ -182,18 +188,28 @@ export const ListMessagesQuery = z.object({
   starredFirst: QueryFlag.optional(),
   /** V1.1: ignored by the new backend. */
   category: z.string().optional(),
+  /** New backend only: `nextCursor` of the previous page, for `sort=date` outside Snoozed. Replaces `offset`. */
+  cursor: z.string().min(1).max(4096).optional(),
 });
+
+/**
+ * New backend only: where the next page starts (pass it back as `cursor`), null at the end of the list.
+ * Present on every `sort=date` list outside the Snoozed view, absent on the others (page with `offset`).
+ */
+export const NextCursor = z.string().nullable().optional();
 
 export const FlatMessageList = z.object({
   messages: z.array(MessageListItem),
   total: z.int().min(0),
   threaded: z.undefined().optional(),
+  nextCursor: NextCursor,
 });
 
 export const ThreadedMessageList = z.object({
   messages: z.array(ThreadListItem),
   total: z.int().min(0),
   threaded: z.literal(true),
+  nextCursor: NextCursor,
 });
 
 export const MessageListResponse = z.union([ThreadedMessageList, FlatMessageList]);
@@ -232,7 +248,7 @@ export const MessageBody = z.object({
   inlineImagesFitted: z.boolean(),
   text: z.string().nullable(),
   attachments: z.array(AttachmentInfo),
-  /** V1.1: the new backend always sends `null`. */
+  /** OpenPGP mail recognized without a key (decrypt and verify happen in the browser). */
   pgp: z.enum(['encrypted', 'signed']).nullable(),
   hasBlockedRemoteImages: z.boolean(),
   remoteImagesBlocked: z.boolean(),
@@ -349,7 +365,7 @@ export const mailReadRoutes = defineRoutes([
     method: 'GET',
     path: '/api/mail/category-counts',
     auth: 'session',
-    query: z.object({ accountId: z.uuid().optional() }),
+    query: z.object({ accountId: LooseId.optional() }),
     responses: { 200: CategoryCounts, 400: ErrorBody, 401: ErrorBody },
     spec: `${SPEC}#mailcategorycounts`,
   },
@@ -405,7 +421,7 @@ export const mailReadRoutes = defineRoutes([
     method: 'GET',
     path: '/api/mail/resolve-message',
     auth: 'session',
-    query: z.object({ ref: z.string().min(1), accountId: z.uuid().optional() }),
+    query: z.object({ ref: z.string().min(1), accountId: LooseId.optional() }),
     responses: { 200: ResolvedMessage, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#mailresolvemessage`,
   },
@@ -486,7 +502,7 @@ export const mailReadRoutes = defineRoutes([
     method: 'GET',
     path: '/api/mail/messages/:id/attachments/:part',
     auth: 'session',
-    params: z.object({ id: z.uuid(), part: z.string().min(1) }),
+    params: z.object({ id: LooseId, part: z.string().min(1) }),
     query: AttachmentQuery,
     responses: {
       ...binary,

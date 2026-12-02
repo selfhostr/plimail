@@ -13,7 +13,7 @@ export {
   serverMayOverwrite,
 } from './flagPush.ts';
 export { type FlagRefusal, type SetFlagsReport, setFlags } from './flags.ts';
-export { deleteFolder, emptyFolder, ensureFolder, renameFolder } from './folders.ts';
+export { deleteFolder, emptyFolder, ensureFolder, ensureFolderPath, renameFolder } from './folders.ts';
 export { compareMessageIds, type ExpectedFallback, normalizeMessageId } from './identity.ts';
 export { type MarkAllReadOptions, type MarkAllReadResult, markAllRead } from './markAllRead.ts';
 export {

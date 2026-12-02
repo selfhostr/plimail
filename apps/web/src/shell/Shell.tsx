@@ -1,5 +1,6 @@
 import { Button, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
+import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { MailNav } from './MailNav.tsx';
@@ -16,7 +17,6 @@ export function appOf(pathname: string): AppId {
 const primaryAction: Partial<Record<AppId, string>> = {
   calendar: t.newEvent,
   contacts: t.newContact,
-  tasks: t.newTask,
 };
 
 /** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
@@ -32,6 +32,7 @@ export function Shell() {
       <aside className={s.sidebar}>
         <div className={s.top}>
           {app === 'mail' && <MailNav />}
+          {app === 'tasks' && <TasksNav />}
           {action && (
             <Button variant="primary" icon={<IconPlus />} className={s.primary}>
               {action}

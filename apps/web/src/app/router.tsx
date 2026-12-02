@@ -8,12 +8,12 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { AdminPage } from '../admin/AdminPage.tsx';
+import { isAdminSectionId } from '../admin/strings.ts';
 import { AboutPage } from '../pages/AboutPage.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { HelpPage } from '../pages/HelpPage.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
-import { AdminPage } from '../admin/AdminPage.tsx';
-import { isAdminSectionId } from '../admin/strings.ts';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';

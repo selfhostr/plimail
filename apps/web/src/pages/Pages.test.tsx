@@ -91,11 +91,7 @@ describe('profile menu, admin', () => {
     expect(await screen.findByRole('menuitem', { name: 'Administration' })).toBeTruthy();
   });
   it('hides Administration from a user who is not one', async () => {
-    server.use(
-      http.get('*/api/auth/me', () =>
-        HttpResponse.json({ user: { ...fx.me, isAdmin: false } }),
-      ),
-    );
+    server.use(http.get('*/api/auth/me', () => HttpResponse.json({ user: { ...fx.me, isAdmin: false } })));
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     await screen.findByRole('menuitem', { name: 'Aide' });

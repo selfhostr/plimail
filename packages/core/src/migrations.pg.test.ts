@@ -87,11 +87,15 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await buildConcurrentIndexes(db)).toEqual([
       'idx_messages_search_trgm',
       'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
     ]);
     const { rows } = await pool.query(`SELECT c.relname, i.indisvalid FROM pg_index i
       JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`);
     expect(rows).toEqual([
+      { relname: 'idx_messages_search_from', indisvalid: true },
       { relname: 'idx_messages_search_order', indisvalid: true },
+      { relname: 'idx_messages_search_subject', indisvalid: true },
       { relname: 'idx_messages_search_trgm', indisvalid: true },
     ]);
   });
@@ -104,6 +108,8 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await buildConcurrentIndexes(db)).toEqual([
       'idx_messages_search_trgm',
       'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
     ]);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
     // what a pg_upgrade from 15 leaves: the index as it was built there
@@ -132,6 +138,8 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await buildConcurrentIndexes(db)).toEqual([
       'idx_messages_search_trgm',
       'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
     ]);
   });
 
@@ -167,6 +175,8 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await buildConcurrentIndexes(db)).toEqual([
       'idx_messages_search_trgm',
       'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
     ]);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
     const stamp = async () =>
@@ -174,13 +184,17 @@ describe.skipIf(!url)('search migration (postgres)', () => {
         .rows[0].c as string;
     expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+, no unaccent$/);
 
-    // The administrator runs the statement, Plimail restarts: the fold ignores accents, the index built on
-    // the old fold is rebuilt (and only that one).
+    // The administrator runs the statement, Plimail restarts: the fold ignores accents, the indexes built on
+    // the old fold are rebuilt (and only those).
     await adminPool.query('CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public');
     await migrate(pool);
     expect((await pool.query(`SELECT public.plimail_fold('Élève') AS f`)).rows[0].f).toBe('eleve');
     expect((await searchSetupGaps(db)).statements).toEqual([]);
-    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm']);
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
+    ]);
     expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+$/);
   });
 

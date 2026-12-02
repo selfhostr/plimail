@@ -427,8 +427,9 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       idempotent and run at start before the server listens, so the time counts against `HEALTH_TIMEOUT`. `0015`
       creates `unaccent` and `pg_trgm` `WITH SCHEMA public` when the role may (else it warns, see Disk for
       search) and the `IMMUTABLE` functions `public.plimail_fold`, `public.plimail_search_text` and
-      `public.plimail_search_recipients`; it builds no index, so it is quick. The two search indexes
-      (`idx_messages_search_trgm`, GIN about 1.5 times the text, and `idx_messages_search_order`) are built
+      `public.plimail_search_recipients`; it builds no index, so it is quick. The search indexes
+      (`idx_messages_search_trgm`, GIN about 1.5 times the text, `idx_messages_search_order`, and the small GIN
+      `idx_messages_search_subject` and `idx_messages_search_from`, about 45 MB together per 250 000 messages) are built
       afterwards in the background, `CREATE INDEX CONCURRENTLY`, one process at a time (advisory lock), without
       blocking writes: the server is healthy before they exist and search is correct but slow until then. The log
       says `search indexes built` (with the time, `ANALYZE messages` included, about 5 s per 250 000 messages)
@@ -476,8 +477,8 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers) and the new
   search functions and indexes stay and are harmless to the old backend (the old search indexes were kept). To
   get the disk back after a rollback that is meant to last:
-  `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
-  (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
+  `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`,
+  `idx_messages_search_subject` and `idx_messages_search_from` (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.
 - `messages.is_deleted` stays NOT NULL and the unique index on `lower(users.recovery_email)` stays (0003/0004):
   the old backend never writes NULL there, but on an address already used it answers 500 on

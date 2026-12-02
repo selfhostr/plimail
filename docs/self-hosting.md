@@ -50,7 +50,8 @@ them where they are.
 
 **Disk.** The search index takes about 1.5 times the text it covers: about 3 KB per message with a 2 KB
 body, so about 300 MB per 100 000 messages, and up to about 1.5 GB per 100 000 with 10 KB bodies (only the
-first 50 000 characters of a body are indexed). Check the free space before the update that brings
+first 50 000 characters of a body are indexed), plus two small ones on the subject and the sender (about
+20 MB per 100 000 messages). Check the free space before the update that brings
 search. The index is built in the background after the first start (about a minute per 100 000
 messages); search works meanwhile, only slower.
 

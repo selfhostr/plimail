@@ -154,6 +154,23 @@ export const SEARCH_INDEXES: ConcurrentIndex[] = [
     table: 'messages',
     definition: '(date DESC NULLS LAST, id) WHERE is_deleted = false',
   },
+  {
+    // subject: (about a tenth of idx_messages_search_trgm)
+    name: 'idx_messages_search_subject',
+    table: 'messages',
+    definition: 'USING gin (public.plimail_fold(subject) gin_trgm_ops)',
+    extension: 'pg_trgm',
+    folded: true,
+  },
+  {
+    // from: on the name and the address, one text on two lines
+    name: 'idx_messages_search_from',
+    table: 'messages',
+    definition: `USING gin (public.plimail_fold(coalesce(from_name, '') || E'\\n' || coalesce(from_email, ''))
+      gin_trgm_ops)`,
+    extension: 'pg_trgm',
+    folded: true,
+  },
 ];
 
 /** The extensions the search uses, as the migration creates them. */

@@ -38,6 +38,14 @@ export class SearchTimeoutError extends Error {
 /** Exactly the expression of idx_messages_search_trgm, so the planner can use it. */
 const SEARCH_TEXT = sql`public.plimail_search_text(m.subject, m.from_name, m.from_email, m.snippet, m.body_text)`;
 const RECIPIENTS = sql`public.plimail_search_recipients(m.to_addresses, m.cc_addresses)`;
+/**
+ * Exactly the expressions of idx_messages_search_subject and idx_messages_search_from. The sender is one
+ * text, name and address on two lines: a value never holds a line break (cleanSearchValue), so it matches
+ * that text when it matches either. Filtering `subject:` or `from:` through the whole search text instead
+ * read every message whose body has the word (600 ms for `subject:report` on 250 000 messages).
+ */
+const SUBJECT = sql`public.plimail_fold(m.subject)`;
+const SENDER = sql`public.plimail_fold(coalesce(m.from_name, '') || E'\\n' || coalesce(m.from_email, ''))`;
 /** Matches idx_messages_search_order; `id` makes the order total, so pages never overlap nor skip. */
 export const SEARCH_ORDER = sql`m.date DESC NULLS LAST, m.id`;
 
@@ -68,15 +76,10 @@ async function foldValues(db: Database, values: string[]): Promise<Folded> {
 function filterCondition(f: SearchFilter, folded: string): RawBuilder<unknown> | null {
   const like = contains(folded);
   switch (f.key) {
-    case 'from': {
-      const own = sql`(public.plimail_fold(m.from_name) LIKE ${like} OR public.plimail_fold(m.from_email) LIKE ${like})`;
-      // The search text holds the sender too: requiring it lets the trigram index find the candidates.
-      return f.negate ? maybeNot(own, true) : sql`(${SEARCH_TEXT} LIKE ${like} AND ${own})`;
-    }
-    case 'subject': {
-      const own = sql`public.plimail_fold(m.subject) LIKE ${like}`;
-      return f.negate ? maybeNot(own, true) : sql`(${SEARCH_TEXT} LIKE ${like} AND ${own})`;
-    }
+    case 'from':
+      return maybeNot(sql`${SENDER} LIKE ${like}`, f.negate);
+    case 'subject':
+      return maybeNot(sql`${SUBJECT} LIKE ${like}`, f.negate);
     case 'to':
       return maybeNot(sql`${RECIPIENTS} LIKE ${like}`, f.negate);
     case 'has':

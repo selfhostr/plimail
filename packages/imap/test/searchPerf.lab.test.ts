@@ -74,6 +74,8 @@ describe('search on 100 000 messages', () => {
     expect(await buildConcurrentIndexes(db)).toEqual([
       'idx_messages_search_trgm',
       'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
     ]);
     await pool.query('ANALYZE messages');
   }, 300_000);
@@ -90,7 +92,8 @@ describe('search on 100 000 messages', () => {
     ['a rare word', 'zebracorn', ['idx_messages_search_trgm']],
     ['a word in nearly every message', 'budget', ['idx_messages_search_order']],
     ['an address', 'sender77@d27.example.com', ['idx_messages_search_trgm']],
-    ['a sender', 'from:sender421@', ['idx_messages_search_trgm']],
+    ['a sender', 'from:sender421@', ['idx_messages_search_from']],
+    ['a subject', 'subject:#4242', ['idx_messages_search_subject']],
     ['Japanese in 1 % of the mail', '東京都', EITHER],
     ['two words', 'zebracorn sender', ['idx_messages_search_trgm']],
     ['a word and an operator', 'zebracorn is:read -has:attachment', ['idx_messages_search_trgm']],

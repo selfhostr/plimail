@@ -1,0 +1,221 @@
+/* The reading pane of docs/design/Main.dc.html. */
+
+.pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-3);
+  height: 56px;
+  padding: 0 var(--space-8);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.article {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 22px;
+  min-height: 0;
+  padding: 28px 48px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.subject {
+  margin: 0;
+  font-size: 24px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+}
+
+.sender {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  font-size: 16px;
+  font-weight: var(--fw-semibold);
+}
+
+.who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--fs-base);
+  font-weight: var(--fw-semibold);
+}
+
+.meta,
+.date {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.date {
+  white-space: nowrap;
+}
+
+.sender .small {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: -8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attachment {
+  display: flex;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 26px;
+  padding: 0 var(--space-5) 0 var(--space-3);
+  border-radius: var(--radius-chip);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+
+.chip:hover {
+  color: var(--c-ink-bright);
+  background: var(--c-line);
+}
+
+.ext {
+  width: 22px;
+  color: var(--c-ink-2);
+  font-size: 9px;
+  font-weight: var(--fw-bold);
+  text-align: center;
+}
+
+.size {
+  color: var(--c-ink-3);
+}
+
+.downloadAll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-item);
+  color: var(--c-ink-2);
+}
+
+.downloadAll:hover {
+  color: var(--c-ink);
+}
+
+/* The body: transparent so the pane shows through a dark body; a light body paints its own canvas. */
+.frame {
+  display: block;
+  flex-shrink: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color-scheme: dark;
+}
+
+.bodyState {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-12);
+}
+
+.error {
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}
+
+.popover {
+  min-width: 220px;
+  padding: var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  outline: none;
+}
+
+.menuItem {
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  outline: none;
+}
+
+.menuItem[data-focused] {
+  background: var(--c-line);
+}
+
+.menuItem[data-disabled] {
+  color: var(--c-ink-3);
+  cursor: default;
+}

@@ -4,11 +4,13 @@ import {
   emptyRemoteCssUrls,
   mapStyleBlocks,
   neutralizeScriptCss,
+  REMOTE_URL,
   rewriteCssUrls,
   upgradeCssHttp,
 } from './css.ts';
 import { declaresLightOnly, setDarkSchemeAside } from './darkScheme.ts';
 import { toBrowserTree } from './html5.ts';
+import { dropLocalCssUrls, keptSrcset, keptUrl } from './localUrls.ts';
 import { asBrowserUrl, indexOfCi, replaceElements, upgradeHttp } from './text.ts';
 
 export interface SanitizeEmailOptions {
@@ -109,11 +111,16 @@ type Attribs = Record<string, string>;
 function commonAttribs(tagName: string, attribs: Attribs): Attribs {
   const out = { ...attribs };
   if (out.background !== undefined) {
-    const background = backgroundValue(tagName, out.background);
+    const raw = backgroundValue(tagName, out.background);
+    const background = raw === null ? null : keptUrl(raw, 'store');
     if (background === null) delete out.background;
     else out.background = background;
   }
-  if (out.style) out.style = neutralizeScriptCss(upgradeCssHttp(out.style));
+  if (out.style) {
+    const style = dropLocalCssUrls(neutralizeScriptCss(upgradeCssHttp(out.style)), 'store');
+    if (style.trim() === '') delete out.style;
+    else out.style = style;
+  }
   return out;
 }
 
@@ -129,9 +136,18 @@ function anchorAttribs(attribs: Attribs): Attribs {
 
 function imageAttribs(attribs: Attribs): Attribs {
   const out = commonAttribs('img', attribs);
-  if (out.src) out.src = unwrapEbayImage(upgradeHttp(asBrowserUrl(out.src)));
-  // Only the scheme is touched: splitting on commas would cut data: URIs.
-  if (out.srcset) out.srcset = out.srcset.replace(/\bhttp:\/\//g, 'https://');
+  if (out.src) {
+    // Relative and other local references would load from Plimail itself (./localUrls.ts).
+    const src = keptUrl(unwrapEbayImage(upgradeHttp(asBrowserUrl(out.src))), 'store');
+    if (src === null) delete out.src;
+    else out.src = src;
+  }
+  if (out.srcset) {
+    // Only the scheme is touched: splitting on commas would cut data: URIs.
+    const srcset = keptSrcset(out.srcset.replace(/\bhttp:\/\//g, 'https://'), 'store');
+    if (srcset === null) delete out.srcset;
+    else out.srcset = srcset;
+  }
   // Remote images load lazily; cid: and data: ones are already here.
   if (!/^(?:cid|data):/i.test(out.src ?? '')) out.loading = 'lazy';
   out.decoding = 'async';
@@ -251,11 +267,15 @@ function emailOptions(draft: boolean): sanitizeHtml.IOptions {
 const EMAIL_OPTIONS = emailOptions(false);
 
 // <style> text at store time: http(s) url()s emptied and remote @imports dropped, so a stylesheet
-// loads nothing from the sender wherever the body is shown, CSP or not.
+// loads nothing from the sender wherever the body is shown, CSP or not. A remote URL written as
+// is and protocol-relative stays for serve time, as before; one that is remote only once escapes
+// are decoded or the URL is parsed (`\68ttps://`, `https:\\host`) is emptied too.
 const storedCss = (css: string): string =>
   neutralizeScriptCss(
     upgradeCssHttp(
-      rewriteCssUrls(emptyRemoteCssUrls(css), (kind, _url, token) => (kind === 'import' ? '' : token.text)),
+      rewriteCssUrls(emptyRemoteCssUrls(css), (kind, _url, token) =>
+        kind === 'import' ? '' : REMOTE_URL.test(token.value) ? token.text : token.before + token.after,
+      ),
     ),
   );
 const DRAFT_OPTIONS = emailOptions(true);
@@ -265,6 +285,6 @@ export function sanitizeEmail(html: string, options: SanitizeEmailOptions = {}):
   const warn = options.onWarning ?? ((message: string) => console.warn(message));
   const tree = stripEmailHead(toBrowserTree(html, warn));
   const sanitized = sanitizeHtml(tree, options.preserveDraftSignature ? DRAFT_OPTIONS : EMAIL_OPTIONS);
-  const styled = mapStyleBlocks(sanitized, storedCss);
+  const styled = mapStyleBlocks(sanitized, (css) => dropLocalCssUrls(storedCss(css), 'store'));
   return setDarkSchemeAside(styled, declaresLightOnly(html));
 }

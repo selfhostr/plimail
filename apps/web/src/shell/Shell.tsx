@@ -1,7 +1,14 @@
-import { Button, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
+import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
+import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
+import { TasksNav } from '../screens/tasks/TasksNav.tsx';
+import { applyTheme, type Theme, usePreferencesQuery } from '../settings/prefs.ts';
+import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
+import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
 import s from './Shell.module.css';
 import { Upcoming } from './Upcoming.tsx';
@@ -16,7 +23,6 @@ export function appOf(pathname: string): AppId {
 const primaryAction: Partial<Record<AppId, string>> = {
   calendar: t.newEvent,
   contacts: t.newContact,
-  tasks: t.newTask,
 };
 
 /** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
@@ -24,6 +30,8 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  const theme = usePreferencesQuery().data?.theme;
+  useEffect(() => applyTheme((theme as Theme | undefined) ?? 'dark'), [theme]);
   return (
     <div className={s.app}>
       <a className="skip" href="#main">
@@ -32,26 +40,25 @@ export function Shell() {
       <aside className={s.sidebar}>
         <div className={s.top}>
           {app === 'mail' && <MailNav />}
+          {app === 'tasks' && <TasksNav />}
           {action && (
-            <Button variant="primary" icon={<IconPlus />} className={s.primary}>
+            <Button
+              variant="primary"
+              icon={<IconPlus />}
+              className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+            >
               {action}
             </Button>
           )}
-          {app === 'settings' && (
-            <NavItem
-              href="/mail"
-              icon={<IconChevronLeft />}
-              className={s.back}
-              aria-label={`${t.back} : ${t.settings}`}
-            >
-              {t.settings}
-            </NavItem>
-          )}
+          {app === 'calendar' && <CalendarNav />}
+          {app === 'contacts' && <ContactsNav />}
+          {app === 'settings' && <SettingsNav />}
         </div>
         {app === 'mail' && <Upcoming />}
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
+        <ConnectionBanner />
         <Outlet />
       </main>
     </div>

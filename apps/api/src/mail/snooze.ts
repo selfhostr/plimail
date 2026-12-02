@@ -157,16 +157,18 @@ export async function snooze(
       })
       .returning('id')
       .executeTakeFirstOrThrow();
-    const report = await ctx.ops.move([refOf(m)], dest);
-    const [done] = report.moved;
+    const done = await ctx.ops.guarded([refOf(m)], async () => {
+      const [first] = (await ctx.ops.move([refOf(m)], dest)).moved;
+      if (!first) return null;
+      await relocate(ctx, m, dest, first.newUid, true);
+      await adjustCounts(ctx.db, m.account_id, m.folder, -1, m.is_read ? 0 : -1);
+      if (first.newUid !== null) await adjustCounts(ctx.db, m.account_id, dest, 1, m.is_read ? 0 : 1);
+      return first;
+    });
     if (!done) {
       await ctx.db.deleteFrom('snoozed_messages').where('id', '=', record.id).execute();
       if (m === row) return { status: 500, error: 'Failed to move message to Snoozed folder' };
-      continue;
     }
-    await relocate(ctx, m, dest, done.newUid, true);
-    await adjustCounts(ctx.db, m.account_id, m.folder, -1, m.is_read ? 0 : -1);
-    if (done.newUid !== null) await adjustCounts(ctx.db, m.account_id, dest, 1, m.is_read ? 0 : 1);
   }
   return null;
 }
@@ -219,21 +221,23 @@ export async function wakeSnoozed(
 ): Promise<boolean> {
   const original = await folderRow(ctx.db, msg.account_id, rec.original_folder);
   const dest = original && !original.no_select ? original.path : 'INBOX';
-  const report = await ctx.ops.move([refOf(msg)], dest);
-  const [done] = report.moved;
-  if (!done) return false;
-  const kept = await relocate(ctx, msg, dest, done.newUid, true);
-  if (markUnread) {
-    if (kept) await markUnreadOnWake(ctx, userId, kept);
-    else
-      ctx.runtime.background(ctx.log, 'snooze wake-up unread', () => unreadAfterSync(ctx, userId, msg, dest));
-  }
-  await ctx.db.deleteFrom('snoozed_messages').where('id', '=', rec.id).execute();
-  await adjustCounts(ctx.db, msg.account_id, msg.folder, -1, msg.is_read ? 0 : -1);
-  if (done.newUid !== null) {
-    await adjustCounts(ctx.db, msg.account_id, dest, 1, markUnread || !msg.is_read ? 1 : 0);
-  }
-  return true;
+  return ctx.ops.guarded([refOf(msg)], async () => {
+    const report = await ctx.ops.move([refOf(msg)], dest);
+    const [done] = report.moved;
+    if (!done) return false;
+    const kept = await relocate(ctx, msg, dest, done.newUid, true);
+    if (markUnread) {
+      if (kept) await markUnreadOnWake(ctx, userId, kept);
+      else
+        ctx.runtime.background(ctx.log, 'snooze wake-up unread', () => unreadAfterSync(ctx, userId, msg, dest));
+    }
+    await ctx.db.deleteFrom('snoozed_messages').where('id', '=', rec.id).execute();
+    await adjustCounts(ctx.db, msg.account_id, msg.folder, -1, msg.is_read ? 0 : -1);
+    if (done.newUid !== null) {
+      await adjustCounts(ctx.db, msg.account_id, dest, 1, markUnread || !msg.is_read ? 1 : 0);
+    }
+    return true;
+  });
 }
 
 /** Unread in the database first (a sync reading `\Seen` meanwhile cannot leave it read), then on the server. */

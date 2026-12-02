@@ -36,18 +36,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: pw
-        run: echo "version=$(pnpm --filter @plimail/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        id: pwcache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      # Browser binaries come from the cache; the system libraries are always installed.
-      - if: steps.pwcache.outputs.cache-hit != 'true'
-        run: pnpm --filter @plimail/web exec playwright install --with-deps chromium
-      - if: steps.pwcache.outputs.cache-hit == 'true'
-        run: pnpm --filter @plimail/web exec playwright install-deps chromium
+      - run: pnpm --filter @plimail/web exec playwright install --with-deps chromium
       # Left column against docs/design/Main.dc.html, and axe on every screen, against the MSW fixtures.
       - run: pnpm --filter @plimail/web e2e
       - if: always()

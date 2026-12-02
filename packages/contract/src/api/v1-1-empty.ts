@@ -3,7 +3,7 @@ import { ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 // Routes of V1.1 and removed features that the frontend still calls (rules and the block list are
-// implemented: `rules.ts`). Each answers the smallest thing the
+// implemented: `rules.ts`; server filters: `sieve.ts`). Each answers the smallest thing the
 // frontend accepts: reads are empty, writes are refused with `V11NotAvailable`. See
 // `specs/api/v1-1-empty.md` for who calls what and what the screen does with the answer.
 
@@ -23,12 +23,6 @@ export const V11EmptyBody = z.undefined();
 export const CategorySources = z.object({
   sources: V11EmptyList,
   builtinSets: V11EmptyList,
-});
-
-/** Sieve status of an account with no filter support. `reason` falls back to "unreachable" text in the front. */
-export const SieveUnsupported = z.object({
-  supported: z.literal(false),
-  reason: z.string(),
 });
 
 /** `GET /api/pgp/keys` and `GET /api/pgp/keyring`. */
@@ -153,62 +147,6 @@ export const v11EmptyRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#categoriesaiclassify',
-  },
-  {
-    id: 'sieve.status',
-    method: 'GET',
-    path: '/api/sieve/:accountId',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: SieveUnsupported },
-    spec: 'specs/api/v1-1-empty.md#sievestatus',
-  },
-  {
-    id: 'sieve.getScript',
-    method: 'GET',
-    path: '/api/sieve/:accountId/scripts/:name',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievegetscript',
-  },
-  {
-    id: 'sieve.check',
-    method: 'POST',
-    path: '/api/sieve/:accountId/check',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievecheck',
-  },
-  {
-    id: 'sieve.saveRules',
-    method: 'PUT',
-    path: '/api/sieve/:accountId/rules',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesaverules',
-  },
-  {
-    id: 'sieve.saveVacation',
-    method: 'PUT',
-    path: '/api/sieve/:accountId/vacation',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesavevacation',
-  },
-  {
-    id: 'sieve.saveScript',
-    method: 'PUT',
-    path: '/api/sieve/:accountId/scripts/:name',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesavescript',
-  },
-  {
-    id: 'sieve.setActive',
-    method: 'POST',
-    path: '/api/sieve/:accountId/active',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesetactive',
   },
   {
     id: 'pgp.listKeys',

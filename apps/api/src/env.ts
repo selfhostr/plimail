@@ -9,6 +9,7 @@ import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
 import type { Session, SessionStore } from './session.ts';
+import type { SieveConnectOptions } from './sieve/accountSieve.ts';
 import type { SignatureStore } from './signatureStore.ts';
 import type { SystemInfo } from './systemInfo.ts';
 import type { WsHub } from './ws/hub.ts';
@@ -77,6 +78,8 @@ export type AppDeps = {
    * dry run then answer 503 `rules_unavailable`; the lists work without it.
    */
   rules?: RulesRunner;
+  /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */
+  sieve?: SieveConnectOptions;
   /**
    * The CardDAV and CalDAV-task clients of routes/addressBooks.ts and routes/tasks.ts. Absent in production:
    * built from `calendar.transport` and `mailAccounts.resolveHost` (addressBooks/clients.ts). Tests set doubles.

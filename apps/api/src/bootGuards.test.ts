@@ -6,6 +6,7 @@ import { CARDDAV_READ_ONLY_BOOT_LINE } from './addressBooks/readOnly.ts';
 import { logShadowGuards } from './bootGuards.ts';
 import { OAUTH_REFRESH_DISABLED_BOOT_LINE } from './oauth/tokens.ts';
 import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
+import { SIEVE_READ_ONLY_BOOT_LINE } from './sieve/readOnly.ts';
 
 const lines = (env: NodeJS.ProcessEnv) => {
   const out: string[] = [];
@@ -22,6 +23,9 @@ describe('shadow run boot lines', () => {
       'CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server',
     );
     expect(PUSH_DISABLED_BOOT_LINE).toBe('PUSH_DISABLED: no Web Push notification is sent to any browser');
+    expect(SIEVE_READ_ONLY_BOOT_LINE).toBe(
+      'SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server',
+    );
   });
 
   it('logs one line per safeguard that is on, none when both are off', () => {
@@ -55,9 +59,17 @@ describe('shadow run boot lines', () => {
 
   it('logs the push line for PUSH_DISABLED and for IMAP_READ_ONLY', () => {
     expect(lines({ PUSH_DISABLED: '1' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
-    expect(lines({ IMAP_READ_ONLY: '1' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
-    expect(lines({ IMAP_READ_ONLY: 'yes' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
+    expect(lines({ IMAP_READ_ONLY: '1' })).toContain(PUSH_DISABLED_BOOT_LINE);
+    expect(lines({ IMAP_READ_ONLY: 'yes' })).toContain(PUSH_DISABLED_BOOT_LINE);
     expect(lines({ IMAP_READ_ONLY: '0' })).toEqual([]);
+  });
+
+  it('logs the Sieve line for SIEVE_READ_ONLY and for IMAP_READ_ONLY (the shadow run sets the latter)', () => {
+    expect(lines({ SIEVE_READ_ONLY: '1' })).toEqual([SIEVE_READ_ONLY_BOOT_LINE]);
+    expect(lines({ IMAP_READ_ONLY: '1' })).toEqual([PUSH_DISABLED_BOOT_LINE, SIEVE_READ_ONLY_BOOT_LINE]);
+    // fails closed, unlike the engine's own reading of IMAP_READ_ONLY
+    expect(lines({ IMAP_READ_ONLY: 'yes' })).toContain(SIEVE_READ_ONLY_BOOT_LINE);
+    expect(lines({ SIEVE_READ_ONLY: '0', IMAP_READ_ONLY: 'false' })).toEqual([]);
   });
 });
 
@@ -75,6 +87,7 @@ describe('shadow guards are wired everywhere', () => {
         'SMTP_DISABLED',
         'CALDAV_READ_ONLY',
         'CARDDAV_READ_ONLY',
+        'SIEVE_READ_ONLY',
         'OAUTH_REFRESH_DISABLED',
         'PUSH_DISABLED',
       ]),

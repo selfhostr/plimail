@@ -11,7 +11,6 @@ import {
   PgpKeys,
   PgpLookup,
   PgpVerifyPassword,
-  SieveUnsupported,
   V11EmptyList,
   V11NotAvailable,
   v11EmptyRoutes,
@@ -63,8 +62,6 @@ describe('v1-1-empty contract', () => {
     expect(V11EmptyList.parse([])).toEqual([]);
     expect(V11EmptyList.safeParse([{}]).success).toBe(false);
     expect(CategorySources.parse({ sources: [], builtinSets: [] })).toBeTruthy();
-    expect(SieveUnsupported.parse({ supported: false, reason: 'unreachable' })).toBeTruthy();
-    expect(SieveUnsupported.safeParse({ supported: true, reason: 'x' }).success).toBe(false);
     expect(PgpKeys.parse({ keys: [] })).toBeTruthy();
     expect(ContactGroupsEmpty.parse({ groups: [] })).toBeTruthy();
     expect(OauthResult.parse({ result: null })).toBeTruthy();

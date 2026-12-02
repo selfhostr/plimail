@@ -366,6 +366,13 @@ const sendBody = (v: Owned, extra: Row = {}) => ({
   ...extra,
 });
 
+function sieveCases(reqs: Record<string, Case['req']>): Record<string, Case> {
+  const noControl = 'the owner would connect to the fixture host over ManageSieve';
+  return Object.fromEntries(
+    Object.entries(reqs).map(([id, req]) => [id, { error: 'Not found', noControl, req } satisfies Case]),
+  );
+}
+
 const CASES: Record<string, Case> = {
   // Auth
   'auth.revokeSession': {
@@ -766,6 +773,18 @@ const CASES: Record<string, Case> = {
     req: (v) => put(`/api/signatures/${v.signatureId}`, { name: 's2', content: '<p>t</p>' }),
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
+
+  // Server filters (Sieve): the owner's own request would open a ManageSieve connection to the fixture's
+  // host, so there is no control; the bodies are valid, so the 404 is the account check (specs/api/sieve.md).
+  ...sieveCases({
+    'sieve.status': (v) => get(`/api/sieve/${v.accountId}`),
+    'sieve.getScript': (v) => get(`/api/sieve/${v.accountId}/scripts/plimail`),
+    'sieve.check': (v) => post(`/api/sieve/${v.accountId}/check`, { content: 'keep;' }),
+    'sieve.saveRules': (v) => put(`/api/sieve/${v.accountId}/rules`, { rules: [] }),
+    'sieve.saveVacation': (v) => put(`/api/sieve/${v.accountId}/vacation`, { vacation: {} }),
+    'sieve.saveScript': (v) => put(`/api/sieve/${v.accountId}/scripts/plimail`, { content: 'keep;' }),
+    'sieve.setActive': (v) => post(`/api/sieve/${v.accountId}/active`, { name: 'plimail' }),
+  }),
 };
 
 /** More requests of a route already in CASES, under a label of their own (the route id, then what differs). */

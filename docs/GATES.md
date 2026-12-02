@@ -327,6 +327,13 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
 - [ ] **`HEALTH_TOKEN`** set, 32 characters or more (`openssl rand -hex 32`). A shorter one stops the backend
       from starting, which `cutover.sh` reads as unhealthy and rolls back. `/api/health` answers 200 with
       `degraded` when an account is down, so read the detail with the token right after the switch.
+- [ ] **Configuration preflight.** The new image accepts the production environment:
+      `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config` (or
+      `-e PLIMAIL_CHECK_CONFIG=1`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every start-up
+      check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening the
+      database ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems,
+      never the values. `cutover.sh` calls it; it no longer greps the boot log for `database migrations failed`
+      (the base schema check fails first since #165, and that grep missed `HEALTH_TOKEN`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and

@@ -124,8 +124,11 @@ const INDEX_LOCK_KEY = 7_361_204_920;
 
 /**
  * Builds the missing indexes, one at a time, CONCURRENTLY. A build that died halfway leaves an INVALID
- * index that IF NOT EXISTS would keep forever: it is dropped and built again. Idempotent; returns the
- * names it built, or null when another process holds the lock (it is building them).
+ * index that IF NOT EXISTS would keep forever: it is dropped and built again. So is one built under
+ * another major version of PostgreSQL, whose unaccent rules and lower() may differ: the folded text it
+ * holds would no longer match what a search folds, and words would go missing without an error. Each
+ * index carries the major version it was built on as its comment. Idempotent; returns the names it
+ * built, or null when another process holds the lock (it is building them).
  */
 export async function buildConcurrentIndexes(
   db: Database,
@@ -145,15 +148,20 @@ export async function buildConcurrentIndexes(
           JOIN pg_namespace n ON n.oid = e.extnamespace WHERE n.nspname NOT IN ('public', 'pg_catalog'))), false)`.execute(
         conn,
       );
+      const { rows: version } = await sql<{ stamp: string }>`
+        SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS stamp`.execute(conn);
+      const stamp = version[0]?.stamp ?? '';
       for (const ix of indexes) {
-        const { rows: found } = await sql<{ valid: boolean }>`
-          SELECT i.indisvalid AS valid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+        const { rows: found } = await sql<{ valid: boolean; stamp: string | null }>`
+          SELECT i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp
+          FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
           WHERE c.relname = ${ix.name} AND c.relnamespace = 'public'::regnamespace`.execute(conn);
-        if (found[0]?.valid) continue;
+        if (found[0]?.valid && found[0].stamp === stamp) continue;
         if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
         await sql
           .raw(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${ix.table} ${ix.definition}`)
           .execute(conn);
+        await sql`COMMENT ON INDEX ${sql.id('public', ix.name)} IS ${sql.lit(stamp)}`.execute(conn);
         built.push(ix.name);
       }
     } finally {

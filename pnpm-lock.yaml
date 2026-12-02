@@ -267,6 +267,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.6.1
         version: 0.6.1
+      '@plimail/lab':
+        specifier: workspace:*
+        version: link:../../lab
       '@types/node':
         specifier: ^22.20.7
         version: 22.20.7
@@ -301,31 +304,6 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
-  e2e/api-soak:
-    dependencies:
-      '@plimail/e2e-contract':
-        specifier: workspace:*
-        version: link:../contract
-      imapflow:
-        specifier: ^2.12.2
-        version: 2.12.2
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-    devDependencies:
-      '@types/node':
-        specifier: ^22.20.7
-        version: 22.20.7
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
-
   apps/push-relay:
     dependencies:
       '@hono/node-server':
@@ -349,7 +327,32 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
+
+  e2e/api-soak:
+    dependencies:
+      '@plimail/e2e-contract':
+        specifier: workspace:*
+        version: link:../contract
+      imapflow:
+        specifier: ^2.12.2
+        version: 2.12.2
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   e2e/contract:
     dependencies:
@@ -377,7 +380,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   e2e/cutover:
     dependencies:
@@ -402,7 +405,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   e2e/diff:
     dependencies:
@@ -424,7 +427,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   e2e/har:
     devDependencies:
@@ -442,7 +445,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   lab:
     dependencies:
@@ -470,7 +473,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   lab/soak:
     dependencies:
@@ -501,7 +504,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/calendar:
     dependencies:
@@ -545,7 +548,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/contract:
     dependencies:
@@ -561,7 +564,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/core:
     dependencies:
@@ -595,7 +598,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/imap:
     dependencies:
@@ -632,7 +635,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/mime:
     dependencies:
@@ -672,7 +675,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/push:
     dependencies:
@@ -706,7 +709,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/sieve:
     dependencies:
@@ -725,7 +728,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
   packages/smtp:
     dependencies:
@@ -787,7 +790,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@22.20.7))
 
 packages:
 
@@ -3667,27 +3670,6 @@ snapshots:
     optionalDependencies:
       '@types/node': 22.20.7
       '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
-    transitivePeerDependencies:
-      - msw
-
-  vitest@5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)):
-    dependencies:
-      '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.0(@types/node@22.20.7))
-      chai: 6.3.0
-      es-module-lexer: 2.3.2
-      expect-type: 1.4.0
-      magic-string: 1.4.5
-      obug: 3.0.0
-      picomatch: 4.0.7
-      std-env: 4.3.0
-      tinybench: 6.2.5
-      tinyexec: 1.4.0
-      tinyglobby: 0.2.17
-      vite: 8.4.0(@types/node@22.20.7)
-      why-is-node-running: 3.2.1
-    optionalDependencies:
-      '@types/node': 22.20.7
     transitivePeerDependencies:
       - msw
 

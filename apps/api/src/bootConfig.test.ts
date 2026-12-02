@@ -15,6 +15,7 @@ import {
   SHADOW_GUARD_VARIABLES,
 } from './bootConfig.ts';
 import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
+import { SIEVE_READ_ONLY_BOOT_LINE } from './sieve/readOnly.ts';
 
 const SESSION_SECRET = 's'.repeat(40);
 const ENCRYPTION_KEY = 'ab'.repeat(32);
@@ -206,9 +207,10 @@ describe('cutover mode', () => {
     expect(cutoverIssues({ ...valid, SMTP_DISABLED: '1' })).toEqual([
       `${SMTP_DISABLED_BOOT_LINE} (shadow guard, unset it before the switch)`,
     ]);
-    // IMAP_READ_ONLY turns push off too: both are reported.
+    // IMAP_READ_ONLY turns push and Sieve writes off too: all are reported.
     expect(cutoverIssues({ ...valid, IMAP_READ_ONLY: '1' })).toEqual([
       `${PUSH_DISABLED_BOOT_LINE} (shadow guard, unset it before the switch)`,
+      `${SIEVE_READ_ONLY_BOOT_LINE} (shadow guard, unset it before the switch)`,
       'IMAP_READ_ONLY is on (shadow guard, unset it before the switch)',
     ]);
   });

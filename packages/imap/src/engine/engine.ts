@@ -1401,8 +1401,9 @@ export class ImapMailEngine implements MailEngine {
   }
 
   /**
-   * Checks the ref against the server under the folder's lock (UIDVALIDITY, then Message-ID), then runs
-   * `fn` on the same selection. A refusal is thrown after the client went back to the pool: a healthy
+   * Checks the ref against the server under the folder's lock (UIDVALIDITY, then Message-ID; a message
+   * without a Message-ID passes only on a ref that carries its UIDVALIDITY), then runs `fn` on the same
+   * selection. A refusal is thrown after the client went back to the pool: a healthy
    * session is not discarded because the message moved.
    */
   private async onServerMessage<T>(ref: MessageRef, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
@@ -1418,7 +1419,15 @@ export class ImapMailEngine implements MailEngine {
         const identity = await verifyIdentity(client, ref.uid, ids.get(ref.uid), ref.messageId);
         if (identity === 'absent')
           return { ok: false, error: new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`) };
-        if (identity !== 'match')
+        // No Message-ID on either side (some senders omit it): UID plus a checked UIDVALIDITY names the
+        // message (RFC 3501), as for setFlags and copy, and a read changes nothing.
+        const named =
+          identity === 'match' ||
+          (identity === 'unprovable' &&
+            ref.uidValidity !== undefined &&
+            client.mailbox !== false &&
+            client.mailbox.uidValidity != null);
+        if (!named)
           return {
             ok: false,
             error: new MessageMismatchError(

@@ -176,7 +176,9 @@ function sizeScore(sizes: string | undefined): number {
 export function iconLinks(html: string, pageUrl: string): string[] {
   const found: { url: string; score: number; at: number }[] = [];
   let at = 0;
-  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+  // `[^<>]`, not `[^>]`: a failed attempt stops at the next `<`, so a page of `<link` with no `>` is read in
+  // linear time (with `[^>]*` each attempt ran to the end of the 128 KB: over a second of blocked event loop).
+  for (const m of html.matchAll(/<link\b[^<>]*>/gi)) {
     const attrs = attributes(m[0]);
     const rel = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/);
     const touch = rel.includes('apple-touch-icon') || rel.includes('apple-touch-icon-precomposed');

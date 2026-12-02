@@ -87,7 +87,7 @@ describe.skipIf(!url)('invitations received during incremental sync (lab)', () =
     db,
     config: { encryptionKey: TEST_ENCRYPTION_KEY },
     log: silent,
-    env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+    policy: { allowInsecureTls: true, allowPrivateHosts: true },
     timings: { poolSize: 2 },
     backfill: { batchSize: 500, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
     onNewMessages: (e) => {

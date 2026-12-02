@@ -23,6 +23,9 @@ Source root of the old backend: `backend/src/` of the reference clone. Line numb
   `updateCalendar { visible: null }`, a numeric `lang`), and a body error wins over the 404 of an unknown
   calendar or event and over the 503 of `CALDAV_READ_ONLY`. The front always sends the documented types.
   Exceptions kept lenient on purpose: `scope` (any string) and the search `q` (length checked after the trim).
+  A malformed `:id` or `:eventId` is still the `404 Not found` of the old router, answered before any body
+  error. An attendee that is not an object with a string `email` is `400 Invalid attendee address` (code
+  `bad_attendee`), as in the old route, not `Invalid attendees`.
 - Calendar data lives on a remote CalDAV server. Plimail keeps a local copy (the raw iCalendar text plus
   `etag`, `uid`, `range_start`, `range_end`) refreshed by a background sync. Reads come from the local copy;
   writes go to the server first (guarded by the stored etag) and are stored locally only once it accepted them.

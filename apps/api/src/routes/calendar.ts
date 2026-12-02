@@ -35,10 +35,12 @@ import {
   UUID_RE,
 } from '../calendar/store.ts';
 import {
+  attendeeFirst,
   badZone,
   COLOR_RE,
   clampInterval,
   eventInput,
+  idFirst,
   MAX_WINDOW_MS,
   messages,
   RID_RE,
@@ -294,23 +296,27 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     },
   );
 
-  api.route(R['calendar.updateAccount'], async (c, { params, body }) => {
-    const userId = c.get('userId');
-    if (!UUID_RE.test(params.id) || !(await loadAccount(db, userId, params.id))) return notFound(c);
-    const set: { name?: string; interval_min?: number; password?: string } = {};
-    if (body.name?.trim()) set.name = body.name.trim().slice(0, FALLBACK_NAME_MAX);
-    if (body.intervalMin != null) set.interval_min = clampInterval(body.intervalMin);
-    if (body.password) set.password = encrypt(body.password, services.encryptionKey) as string;
-    if (Object.keys(set).length) {
-      await db
-        .updateTable('caldav_accounts')
-        .set(set)
-        .where('id', '=', params.id)
-        .where('user_id', '=', userId)
-        .execute();
-    }
-    return c.json(publicAccount((await loadAccount(db, userId, params.id)) as never), 200);
-  });
+  api.route(
+    R['calendar.updateAccount'],
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      if (!UUID_RE.test(params.id) || !(await loadAccount(db, userId, params.id))) return notFound(c);
+      const set: { name?: string; interval_min?: number; password?: string } = {};
+      if (body.name?.trim()) set.name = body.name.trim().slice(0, FALLBACK_NAME_MAX);
+      if (body.intervalMin != null) set.interval_min = clampInterval(body.intervalMin);
+      if (body.password) set.password = encrypt(body.password, services.encryptionKey) as string;
+      if (Object.keys(set).length) {
+        await db
+          .updateTable('caldav_accounts')
+          .set(set)
+          .where('id', '=', params.id)
+          .where('user_id', '=', userId)
+          .execute();
+      }
+      return c.json(publicAccount((await loadAccount(db, userId, params.id)) as never), 200);
+    },
+    { onInvalid: idFirst('id') },
+  );
 
   api.route(R['calendar.syncAccount'], async (c, { params }) => {
     const userId = c.get('userId');
@@ -391,14 +397,17 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       return c.json(publicCalendar(await loadCalendarRow(db, params.id)), 200);
     },
     {
-      onInvalid: messages(
-        {
-          color: 'Invalid color',
-          displayName: 'Invalid name',
-          ignored: 'Invalid value',
-          visible: 'Invalid value',
-        },
-        'Invalid request',
+      onInvalid: idFirst(
+        'id',
+        messages(
+          {
+            color: 'Invalid color',
+            displayName: 'Invalid name',
+            ignored: 'Invalid value',
+            visible: 'Invalid value',
+          },
+          'Invalid request',
+        ),
       ),
     },
   );
@@ -486,26 +495,31 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
 
   // ── Writing events ──
 
-  const invalidEvent = messages(
-    {
-      summary: 'Invalid title',
-      location: 'Invalid location',
-      description: 'Invalid description',
-      start: 'Invalid dates',
-      end: 'Invalid dates',
-      allDay: 'Invalid dates',
-      timezone: 'Invalid time zone',
-      recurrence: 'Invalid recurrence',
-      attendees: 'Invalid attendees',
-      reminderMinutes: 'Invalid reminder',
-      recurrenceId: 'Invalid occurrence',
-      status: 'Invalid answer',
-      calendarId: { error: 'Calendar not found', status: 404 },
-      lang: 'Invalid request',
-      mailLabels: 'Invalid request',
-    },
-    'Invalid request',
+  const invalidFields = attendeeFirst(
+    messages(
+      {
+        summary: 'Invalid title',
+        location: 'Invalid location',
+        description: 'Invalid description',
+        start: 'Invalid dates',
+        end: 'Invalid dates',
+        allDay: 'Invalid dates',
+        timezone: 'Invalid time zone',
+        recurrence: 'Invalid recurrence',
+        attendees: 'Invalid attendees',
+        reminderMinutes: 'Invalid reminder',
+        recurrenceId: 'Invalid occurrence',
+        status: 'Invalid answer',
+        calendarId: { error: 'Calendar not found', status: 404 },
+        lang: 'Invalid request',
+        mailLabels: 'Invalid request',
+      },
+      'Invalid request',
+    ),
   );
+  // Create has no event id; the routes on `/events/:eventId` reject a malformed one first, as the old router did.
+  const invalidEvent = invalidFields;
+  const invalidOnEvent = idFirst('eventId', invalidFields);
 
   api.route(
     R['calendar.createEvent'],
@@ -650,7 +664,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         return fail(c, await writeFailure(deps, err, event.account_id));
       }
     },
-    { onInvalid: invalidEvent },
+    { onInvalid: invalidOnEvent },
   );
 
   api.route(
@@ -706,7 +720,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         return fail(c, await writeFailure(deps, err, event.account_id));
       }
     },
-    { onInvalid: invalidEvent },
+    { onInvalid: invalidOnEvent },
   );
 
   api.route(
@@ -728,7 +742,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         return fail(c, await writeFailure(deps, err, event.account_id));
       }
     },
-    { onInvalid: invalidEvent },
+    { onInvalid: invalidOnEvent },
   );
 
   // ── Invitations ──

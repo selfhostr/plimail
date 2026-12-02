@@ -91,6 +91,8 @@ export const Preferences = z.object({
   calendarTimezone: z.string().optional(),
   /** New key: the first day of the calendar week. Absent: `monday`. */
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
+  /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
+  savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */

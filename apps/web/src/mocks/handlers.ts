@@ -5,6 +5,7 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { aiHandlers } from './aiFixtures.ts';
 import { authHandlers } from './authHandlers.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
@@ -192,4 +193,5 @@ export const handlers = [
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
+  ...aiHandlers,
 ];

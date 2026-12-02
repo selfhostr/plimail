@@ -1,8 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { route } from '@plimail/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { composeState, message, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { AUTOSAVE_MS } from './ComposePane.tsx';
 import { useCompose } from './store.ts';
@@ -233,7 +236,11 @@ describe('compose', () => {
   }, 15_000);
 
   it('uses the undo delay of the settings', async () => {
-    localStorage.setItem('plimail.settings.local', JSON.stringify({ undoDelay: 0 }));
+    server.use(
+      http.get(`*${route('auth.getPreferences').path}`, () =>
+        HttpResponse.json({ ...fx.preferences, undoSendDelay: 0, undoSend: false }),
+      ),
+    );
     const { pane } = await openNew();
     await addTo('mathieu@selfhostr.test');
     await addSubject();

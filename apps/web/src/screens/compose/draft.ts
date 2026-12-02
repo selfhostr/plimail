@@ -290,16 +290,11 @@ export function clockLabel(date: Date): string {
 }
 
 /**
- * The undo delay of the settings (`plimail.settings.local`, kept in this browser by the Settings screen):
- * 0, 5, 10 or 30 seconds, 10 when unset. The server caps it at 30.
+ * The undo delay of Réglages › Général (`undoSendDelay` of the preferences): 0, 5, 10 or 30 seconds, 10
+ * when unset or unknown. The server caps it at 30.
  */
-export function undoDelaySeconds(storage: Pick<Storage, 'getItem'> | undefined): number {
-  try {
-    const raw = storage?.getItem('plimail.settings.local');
-    const value = raw ? (JSON.parse(raw) as { undoDelay?: unknown }).undoDelay : undefined;
-    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return Math.min(value, 30);
-  } catch {
-    // An unreadable setting falls back to the default.
-  }
+export function undoDelayOf(prefs: { undoSendDelay?: number } | undefined): number {
+  const value = prefs?.undoSendDelay;
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return Math.min(value, 30);
   return 10;
 }

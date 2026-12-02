@@ -11,7 +11,7 @@ import {
   prefixSubject,
   sendBody,
   senderOf,
-  undoDelaySeconds,
+  undoDelayOf,
 } from './draft.ts';
 import { normalizeHref } from './Editor.tsx';
 import { outcomeOf } from './held.ts';
@@ -99,12 +99,12 @@ describe('compose draft', () => {
 
   it('reads the undo delay of the settings, 10 s by default, 30 s at most', () => {
     const store = (v: unknown) => ({ getItem: () => (v === undefined ? null : JSON.stringify(v)) });
-    expect(undoDelaySeconds(store(undefined))).toBe(10);
-    expect(undoDelaySeconds(store({ undoDelay: 0 }))).toBe(0);
-    expect(undoDelaySeconds(store({ undoDelay: 5 }))).toBe(5);
-    expect(undoDelaySeconds(store({ undoDelay: 90 }))).toBe(30);
-    expect(undoDelaySeconds(store({ undoDelay: 'x' }))).toBe(10);
-    expect(undoDelaySeconds({ getItem: () => '{' })).toBe(10);
+    expect(undoDelayOf(undefined)).toBe(10);
+    expect(undoDelayOf({})).toBe(10);
+    expect(undoDelayOf({ undoSendDelay: 0 })).toBe(0);
+    expect(undoDelayOf({ undoSendDelay: 5 })).toBe(5);
+    expect(undoDelayOf({ undoSendDelay: 90 })).toBe(30);
+    expect(undoDelayOf({ undoSendDelay: 1.5 })).toBe(10);
   });
 
   it('keeps only web and mail links', () => {

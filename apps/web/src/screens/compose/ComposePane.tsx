@@ -24,7 +24,7 @@ import {
   scheduledBody,
   sendBody,
   senderOf,
-  undoDelaySeconds,
+  undoDelayOf,
 } from './draft.ts';
 import { EditorBody, Toolbar, useComposeEditor } from './Editor.tsx';
 import {
@@ -217,6 +217,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       accounts={accounts.data}
       notice={session.notice}
       focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
+      undoSeconds={undoDelayOf(prefs.data)}
     />
   );
 }
@@ -277,8 +278,10 @@ export function ComposeForm(props: {
   accounts: readonly Account[];
   notice: string | undefined;
   focusBody: boolean;
+  /** How long a send is held for its undo. */
+  undoSeconds: number;
 }) {
-  const { title, initial, identities, accounts, notice, focusBody } = props;
+  const { title, initial, identities, accounts, notice, focusBody, undoSeconds } = props;
   const closeCompose = useCompose((st) => st.closeCompose);
   const showToast = useCompose((st) => st.showToast);
 
@@ -395,7 +398,7 @@ export function ComposeForm(props: {
     clearTimeout(timer.current);
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
     const ready = outgoing(draftRef.current);
-    const undo = undoDelaySeconds(globalThis.localStorage);
+    const undo = undoSeconds;
     try {
       const res = await api.call(route('mailSend.send'), { body: sendBody(ready, undo) });
       finished.current = true;

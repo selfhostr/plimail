@@ -138,6 +138,8 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
   // The folder being read is never hidden under a folded parent.
   const open = ancestorsOf(activeFolder, folders);
   const rows = folderTree(folders, paths(collapsed), open);
+  // Without any sub-folder the column is laid out as before: no room kept for a chevron.
+  const anyFold = rows.some((r) => r.expandable);
   return rows.map(({ folder: f, depth, expandable }) => {
     const folded = expandable && collapsed.has(key(f.path)) && !open.has(f.path);
     return (
@@ -153,7 +155,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             <span aria-hidden="true">{folded ? '▸' : '▾'}</span>
           </AriaButton>
         ) : (
-          <span className={s.fold} aria-hidden="true" />
+          anyFold && <span className={s.fold} aria-hidden="true" />
         )}
         {f.no_select ? (
           <AriaButton className={s.noselect} onPress={() => toggle(key(f.path))}>

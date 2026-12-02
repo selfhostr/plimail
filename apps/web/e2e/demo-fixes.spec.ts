@@ -6,6 +6,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { outDir } from './visual.ts';
 
 const require = createRequire(import.meta.url);
+const SIDEBAR = { x: 0, y: 0, width: 360, height: 760 };
 const NOW = new Date('2026-12-01T14:20:00+01:00');
 
 async function axe(page: Page) {
@@ -22,13 +23,13 @@ test('the Association folders are a tree that folds', async ({ page }) => {
   await page.goto('/mail/00000000-0000-4000-8000-000000000105/INBOX');
   const nav = page.getByRole('navigation', { name: 'Boîtes aux lettres' });
   await expect(nav.getByRole('link', { name: /^Copropriété/ })).toBeVisible();
-  await page.screenshot({ path: join(outDir, 'folders-tree.png'), clip: { x: 0, y: 0, width: 360, height: 760 } });
+  await page.screenshot({ path: join(outDir, 'folders-tree.png'), clip: SIDEBAR });
   expect(await axe(page)).toEqual([]);
   await nav.getByRole('button', { name: 'Replier Projets' }).click();
   await expect(nav.getByRole('link', { name: /^Copropriété/ })).toHaveCount(0);
   await page.reload();
   await expect(nav.getByRole('button', { name: 'Déplier Projets' })).toBeVisible();
-  await page.screenshot({ path: join(outDir, 'folders-tree-folded.png'), clip: { x: 0, y: 0, width: 360, height: 760 } });
+  await page.screenshot({ path: join(outDir, 'folders-tree-folded.png'), clip: SIDEBAR });
 });
 
 test('the events take the color of their calendar', async ({ page }) => {

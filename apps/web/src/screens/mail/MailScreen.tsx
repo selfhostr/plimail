@@ -1,0 +1,227 @@
+// Mail: the message list of a folder (or of every inbox) and the reading pane, from docs/design/Main.dc.html.
+// The open message is `?m=<id>` in the URL; the keyboard cursor is local.
+import { IconSearch } from '@plimail/ui';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
+import { useAccounts, useFolders } from '../../app/api.ts';
+import { folderLabel, folderRole } from '../../shell/folders.ts';
+import { t } from '../../strings.ts';
+import { ConfirmDelete } from './ConfirmDelete.tsx';
+import type { Row } from './cache.ts';
+import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
+import { useShortcuts } from './keyboard.ts';
+import s from './MailScreen.module.css';
+import { MessageList } from './MessageList.tsx';
+import { Notices, useNotices } from './Notices.tsx';
+import {
+  foldersQuery,
+  type Scope,
+  threadQuery,
+  useMailActions,
+  useMessage,
+  useMessageList,
+} from './queries.ts';
+import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
+
+/** The current time, moved on every minute so that "Aujourd'hui" and "Hier" stay right. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+export function MailScreen({ scope, openId }: { scope: Scope; openId: string | undefined }) {
+  const unified = !scope.accountId;
+  const now = useNow();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (st) => st.location.pathname });
+  const { notices, notify, dismiss } = useNotices();
+  const actions = useMailActions(notify);
+
+  const accounts = useAccounts();
+  const ownAddresses = new Set(
+    (accounts.data ?? []).flatMap((a) => [a.email_address, ...a.aliases.map((al) => al.email)].map(lower)),
+  );
+
+  const folders = useFolders(scope.accountId ?? '', !unified);
+  const account = accounts.data?.find((a) => a.id === scope.accountId);
+  const folder = folders.data?.find((f) => f.path === scope.folder);
+  const title = unified
+    ? t.allInboxes
+    : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
+
+  const list = useMessageList(scope);
+  const rows: Row[] = list.data?.pages.flatMap((p) => p.messages) ?? [];
+
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const expandedIds = [...expanded];
+  const threadResults = useQueries({ queries: expandedIds.map((id) => threadQuery(id, unified)) });
+  const threads = new Map<string, ThreadState>();
+  expandedIds.forEach((id, i) => {
+    const r = threadResults[i];
+    threads.set(
+      id,
+      r?.data
+        ? { status: 'success', messages: r.data.messages }
+        : { status: r?.isError ? 'error' : 'pending' },
+    );
+  });
+
+  const items = buildItems(rows, { now, expanded, threads, unified });
+  const order = entries(items);
+
+  const [cursorId, setCursorId] = useState<string | undefined>(openId);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<Entry | null>(null);
+
+  const open = useMessage(openId);
+  const openEntry = open.data && open.data.id === openId ? entryOfDetail(open.data) : undefined;
+  const byId = (id: string | undefined) => (id ? order.find((e) => e.id === id) : undefined);
+
+  const hrefFor = (id: string) => `${pathname}?m=${encodeURIComponent(id)}`;
+  const openMessage = (id: string) => void navigate({ to: pathname, search: { m: id } } as never);
+  const closeMessage = () => void navigate({ to: pathname, search: {} } as never);
+
+  const moveCursor = (entry: Entry | undefined) => {
+    if (!entry) return;
+    setCursorId(entry.id);
+    setFocusRequest((n) => n + 1);
+  };
+
+  /** Before a message leaves the list: the cursor goes to its neighbour, the pane closes if it was open. */
+  const leave = (entry: Entry) => {
+    const index = order.findIndex((e) => e.id === entry.id);
+    const neighbour = index < 0 ? undefined : (order[index + 1] ?? order[index - 1]);
+    if (openId === entry.id) closeMessage();
+    if (cursorId === entry.id || openId === entry.id) moveCursor(neighbour);
+  };
+
+  const archive = (entry: Entry) => {
+    leave(entry);
+    actions.archive(entry.id);
+  };
+
+  const remove = (entry: Entry) => {
+    leave(entry);
+    actions.remove(entry.id);
+  };
+
+  /** In Trash and Drafts the server deletes for good: ask first. Also ask when the folder is not known. */
+  const requestDelete = async (entry: Entry) => {
+    const folders = await qc.fetchQuery(foldersQuery(entry.accountId)).catch(() => null);
+    const folder = folders?.find((f) => f.path === entry.folder);
+    const role = folder ? folderRole(folder) : null;
+    if (role === null || role === 'trash' || role === 'drafts') setPendingDelete(entry);
+    else remove(entry);
+  };
+
+  const target = () => byId(cursorId) ?? byId(openId) ?? openEntry;
+
+  useShortcuts((shortcut) => {
+    if (pendingDelete) return;
+    const index = cursorId ? order.findIndex((e) => e.id === cursorId) : -1;
+    switch (shortcut) {
+      case 'next':
+        moveCursor(order[index < 0 ? 0 : Math.min(index + 1, order.length - 1)]);
+        return;
+      case 'previous':
+        moveCursor(order[index < 0 ? 0 : Math.max(index - 1, 0)]);
+        return;
+      case 'open': {
+        const entry = byId(cursorId);
+        if (entry) openMessage(entry.id);
+        return;
+      }
+      case 'archive': {
+        const entry = target();
+        if (entry) archive(entry);
+        return;
+      }
+      case 'delete': {
+        const entry = target();
+        if (entry) void requestDelete(entry);
+        return;
+      }
+      case 'star': {
+        const entry = target();
+        if (entry) actions.setStar(entry.id, !entry.isStarred);
+        return;
+      }
+    }
+  });
+
+  const threadCount = (() => {
+    for (const it of items) if (it.kind === 'row' && it.entry.id === openId) return it.count;
+    return 1;
+  })();
+
+  return (
+    <div className={s.screen}>
+      <h1 className="sr-only">{title}</h1>
+      <section aria-label={t.messages.list} className={s.listPane}>
+        <div className={s.searchWrap}>
+          {/* Search is its own screen; the field is laid out here as in the mockup. */}
+          <label className={s.search}>
+            <IconSearch />
+            <input className={s.searchInput} aria-label={t.messages.search} placeholder={t.messages.search} />
+            <span className={s.searchKey}>{t.messages.searchShortcut}</span>
+          </label>
+        </div>
+        <MessageList
+          items={items}
+          status={list.status}
+          onRetry={() => void list.refetch()}
+          hasNextPage={list.hasNextPage}
+          isFetchingNextPage={list.isFetchingNextPage}
+          nextPageError={list.isFetchNextPageError}
+          fetchNextPage={() => void list.fetchNextPage()}
+          selectedId={openId}
+          cursorId={cursorId}
+          focusRequest={focusRequest}
+          expanded={expanded}
+          onToggleThread={(id) =>
+            setExpanded((set) => {
+              const next = new Set(set);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })
+          }
+          onOpen={openMessage}
+          hrefFor={hrefFor}
+          onCursor={setCursorId}
+          onStar={(entry) => actions.setStar(entry.id, !entry.isStarred)}
+          ownAddresses={ownAddresses}
+          now={now}
+        />
+      </section>
+      <ReadingPane
+        id={openId}
+        threadCount={threadCount}
+        ownAddresses={ownAddresses}
+        now={now}
+        actions={actions}
+        onArchive={archive}
+        onDelete={(entry) => void requestDelete(entry)}
+      />
+      <Notices notices={notices} dismiss={dismiss} />
+      <ConfirmDelete
+        open={pendingDelete !== null}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          const entry = pendingDelete;
+          setPendingDelete(null);
+          if (entry) remove(entry);
+        }}
+      />
+    </div>
+  );
+}
+
+function lower(s: string): string {
+  return s.trim().toLowerCase();
+}

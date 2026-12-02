@@ -1,4 +1,4 @@
-import { IconCalendar, IconContacts, IconMail, IconSettings, IconTasks } from '@plimail/ui';
+import { IconCalendar, IconContacts, IconSettings, IconTasks } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { t } from '../strings.ts';
@@ -45,18 +46,31 @@ const index = createRoute({
   },
 });
 
+/** `?m=<id>`: the open message. Anything else in the query is dropped. */
+function mailSearch(search: Record<string, unknown>): { m?: string } {
+  return typeof search.m === 'string' && search.m ? { m: search.m } : {};
+}
+
+/** "Toutes les boîtes": the INBOX of every account in the unified view. */
 const mail = createRoute({
   getParentRoute: () => root,
   path: '/mail',
-  component: () => <Placeholder title={t.mail} icon={<IconMail />} />,
+  validateSearch: mailSearch,
+  component: function UnifiedMail() {
+    const { m } = mail.useSearch();
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} />;
+  },
 });
 
 const mailFolder = createRoute({
   getParentRoute: () => root,
-  path: '/mail/$accountId/$folder',
+  path: '/mail/$account/$folder',
+  validateSearch: mailSearch,
   component: function MailFolder() {
-    const { folder } = mailFolder.useParams();
-    return <Placeholder title={folder} icon={<IconMail />} />;
+    const { account, folder } = mailFolder.useParams();
+    const { m } = mailFolder.useSearch();
+    // A new folder starts afresh: no open thread, no cursor from the previous one.
+    return <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} />;
   },
 });
 

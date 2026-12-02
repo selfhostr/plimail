@@ -1,6 +1,7 @@
 import { CaldavError, CaldavReadOnlyError } from '@plimail/calendar';
 import { encrypt } from '@plimail/core';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DAV_PER_USER } from '../addressBooks/davSlots.ts';
 import { type FakeRemoteDav, fakeRemoteDav } from '../addressBooks/fakeRemoteDav.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
@@ -544,6 +545,36 @@ describe('/api/tasks', () => {
     expect([...(dav.lists.get(listUrl)?.tasks.values() ?? [])].some((t) => /\r(?!\n)/.test(t.ical))).toBe(
       false,
     );
+  });
+
+  it('runs at most DAV_PER_USER requests of one user against the servers at once, others wait', async () => {
+    dav.addList('Chores');
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let inFlight = 0;
+    let most = 0;
+    const real = dav.clients.tasks.discoverTaskLists.bind(dav.clients.tasks);
+    dav.clients.tasks.discoverTaskLists = async (...args) => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      try {
+        await gate;
+        return await real(...args);
+      } finally {
+        inFlight--;
+      }
+    };
+    const pending = Array.from({ length: 5 }, () => call('GET', '/api/tasks/lists'));
+    await vi.waitFor(() => expect(inFlight).toBe(DAV_PER_USER));
+    // Another user is not held by ann's slots.
+    expect((await call('GET', '/api/tasks/lists', undefined, 'bob')).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(most).toBe(DAV_PER_USER);
+    open();
+    const statuses = await Promise.all(pending.map(async (p) => (await p).status));
+    expect(statuses).toEqual([200, 200, 200, 200, 200]);
   });
 
   it('finds a CALDAV_READ_ONLY refusal through the cause the client wraps it in', () => {

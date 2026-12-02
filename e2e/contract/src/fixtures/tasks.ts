@@ -100,6 +100,8 @@ export default defineFixtures({
     { name: 'not found', params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
     {
       name: 'ok',
+      // Before the destroy phase removes the CalDAV account the list lives on.
+      phase: 'write',
       params: (ctx) => ({ id: stored<string>(ctx, 'tasks:newList') }),
       expectStatus: 200,
       legacySkip: NEW,

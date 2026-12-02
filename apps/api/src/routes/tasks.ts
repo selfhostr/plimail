@@ -22,6 +22,7 @@ import {
   type TaskList,
 } from '@plimail/tasks';
 import { remoteDavClients } from '../addressBooks/clients.ts';
+import { davRoute } from '../addressBooks/davSlots.ts';
 import { listAccounts, loadAccount } from '../calendar/store.ts';
 import type { AppDeps } from '../env.ts';
 import type { Api, RouteModule } from '../route.ts';
@@ -203,6 +204,8 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
   const { deps } = api;
   const { db } = deps;
   const client = () => remoteDavClients(deps).tasks;
+  // Every task route asks the CalDAV server: at most DAV_PER_USER at once per user.
+  const route = davRoute(api);
 
   async function credentials(account: AccountRow): Promise<CaldavCredentials> {
     const password = decrypt(account.password, deps.calendar.encryptionKey, deps.log);
@@ -295,6 +298,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     return { account: found.account, creds, task };
   }
 
+<<<<<<< HEAD
   const listInfo = (account: AccountRow, l: TaskList) => ({
     id: encodeRef(account.id, l.url),
     accountId: account.id,
@@ -321,6 +325,9 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     );
 
   api.route(R['tasks.listLists'], async (c) => {
+=======
+  route(R['tasks.listLists'], async (c) => {
+>>>>>>> origin/main
     const over = limited(c);
     if (over) return over;
     const accounts = await listAccounts(db, c.get('userId'));
@@ -344,7 +351,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     return c.json({ lists, errors }, 200);
   });
 
-  api.route(R['tasks.createList'], async (c, { body }) => {
+  route(R['tasks.createList'], async (c, { body }) => {
     // The account: the one named, else the user's only CalDAV account (INV-24: always one of theirs).
     const userId = c.get('userId');
     let account: AccountRow | null | undefined;
@@ -387,6 +394,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
+<<<<<<< HEAD
   api.route(R['tasks.renameList'], async (c, { params, body }) => {
     const found = await resolve(c, params.id, 'list');
     if (!found) return notFound(c);
@@ -439,6 +447,9 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
   });
 
   api.route(R['tasks.listTasks'], async (c, { params }) => {
+=======
+  route(R['tasks.listTasks'], async (c, { params }) => {
+>>>>>>> origin/main
     const over = limited(c);
     if (over) return over;
     const found = await resolve(c, params.id, 'list');
@@ -456,7 +467,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['tasks.createTask'], async (c, { params, body }) => {
+  route(R['tasks.createTask'], async (c, { params, body }) => {
     const found = await resolve(c, params.id, 'list');
     if (!found) return notFound(c);
     const off = calendarWritesOff(c);
@@ -472,7 +483,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['tasks.updateTask'], async (c, { params, body }) => {
+  route(R['tasks.updateTask'], async (c, { params, body }) => {
     const off = calendarWritesOff(c);
     if (off) {
       if (!(await resolve(c, params.id, 'task'))) return notFound(c);
@@ -490,7 +501,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['tasks.completeTask'], async (c, { params, body }) => {
+  route(R['tasks.completeTask'], async (c, { params, body }) => {
     const off = calendarWritesOff(c);
     if (off) {
       if (!(await resolve(c, params.id, 'task'))) return notFound(c);
@@ -506,7 +517,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['tasks.deleteTask'], async (c, { params, query }) => {
+  route(R['tasks.deleteTask'], async (c, { params, query }) => {
     const off = calendarWritesOff(c);
     if (off) {
       if (!(await resolve(c, params.id, 'task'))) return notFound(c);

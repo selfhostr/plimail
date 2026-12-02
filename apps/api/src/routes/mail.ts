@@ -2,7 +2,7 @@
 // mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy and the
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
 import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
-import { isConnectionRefusal } from '@plimail/imap';
+import { isConnectionRefusal, SearchTimeoutError } from '@plimail/imap';
 import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';

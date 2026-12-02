@@ -240,10 +240,17 @@ export class CarddavClient {
         if (err instanceof Error && err.name === 'TimeoutError') {
           throw new CarddavError('CardDAV server did not respond (timed out)', {}, { cause: err });
         }
-        const reason = (err as { cause?: { message?: string }; message?: string }) ?? {};
+        const reason =
+          (err as { cause?: { message?: string }; message?: string; code?: unknown; status?: unknown }) ?? {};
+        const code = typeof reason.code === 'string' ? reason.code : undefined;
+        // A refusal of the transport itself (CARDDAV_READ_ONLY answers 503 with a code) keeps its code and
+        // its own words: nothing was sent, the server was not unreachable.
+        if (code && typeof reason.status === 'number') {
+          throw new CarddavError(String(reason.message), { code }, { cause: err });
+        }
         throw new CarddavError(
           `Could not reach the CardDAV server: ${reason.cause?.message || reason.message}`,
-          {},
+          { code },
           { cause: err },
         );
       }

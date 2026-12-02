@@ -103,6 +103,10 @@ const ADMIN = new Set([
   'backup.download',
 ]);
 
+/** The old `pgp.lookup` answer to a body without up to 50 strings of at most 320 characters in `emails`. */
+const lookupInvalid = (c: Context<AppEnv>) =>
+  c.json({ error: 'emails must be an array of at most 50 addresses' }, 400);
+
 /**
  * Registers every route of `v11EmptyRoutes` except `skip` (default: the PGP routes V1 implements).
  * Pass the ids another module registers, e.g. the OIDC redirects, to avoid the double registration error.
@@ -117,6 +121,7 @@ export function registerV11EmptyRoutes(api: Api, skip: ReadonlySet<string> = PGP
       ...(ADMIN.has(contract.id) ? { guard: 'admin' as const } : {}),
       // The fixed answer reads no body: an upload or a malformed body gets it too.
       ...(special ? {} : { rawBody: true }),
+      ...(contract.id === 'pgp.lookup' ? { onInvalid: lookupInvalid } : {}),
     });
   }
 }

@@ -30,6 +30,8 @@ describe('settings saving', () => {
     expect(bodies).toEqual([{ theme: 'light' }, { threadedView: false }, { blockRemoteImages: false }]);
     expect(screen.getByRole('radio', { name: 'Clair' })).toHaveProperty('checked', true);
     expect(document.documentElement.dataset.theme).toBe('light');
+    // Cached for theme-init.js, so the next load starts light before the preferences arrive.
+    expect(localStorage.getItem('plimail.theme')).toBe('light');
   });
 
   it('keeps the undo delay in this browser, off the server', async () => {

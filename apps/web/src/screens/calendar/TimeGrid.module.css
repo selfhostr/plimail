@@ -1,6 +1,6 @@
 .head {
   display: grid;
-  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
   border-bottom: 1px solid var(--c-line);
 }
 
@@ -36,7 +36,7 @@
 
 .allDay {
   display: grid;
-  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
   border-bottom: 1px solid var(--c-line);
 }
 
@@ -93,7 +93,7 @@
 .body {
   position: relative;
   display: grid;
-  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
 }
 
 .hours {
@@ -168,7 +168,7 @@
 
 .nowLine {
   position: relative;
-  width: calc(100% / 7);
+  width: calc(100% / var(--cols, 7));
   border-top: 2px solid var(--c-warning);
 }
 
@@ -180,4 +180,43 @@
   height: 10px;
   border-radius: var(--radius-round);
   background: var(--c-warning);
+}
+
+.column[data-creating] {
+  cursor: ns-resize;
+}
+
+.ghost {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  border: 1px dashed var(--c-ink-2);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fw-semibold) var(--fs-sm) var(--font-ui);
+  pointer-events: none;
+}
+
+.event {
+  touch-action: none;
+}
+
+.event[data-dragging] {
+  z-index: 3;
+  border-color: var(--c-ink-2);
+  box-shadow: var(--shadow-float);
+  cursor: grabbing;
+}
+
+.resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 8px;
+  cursor: ns-resize;
 }

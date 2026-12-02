@@ -7,6 +7,7 @@ import {
   type EngineEventOf,
   type HeadersWithFlags,
   type MailEngine,
+  type MarkAllReadOptions,
   type MessageRef,
 } from './mailEngine.ts';
 import { WsServerEvent } from './ws.ts';
@@ -44,5 +45,9 @@ describe('MailEngine surface of the engine batch (#163)', () => {
     expectTypeOf<AccountHealth['problem']>().toEqualTypeOf<string | null>();
     expectTypeOf<AccountHealth['state']>().toEqualTypeOf<AccountState>();
     expectTypeOf<'poll'>().toExtend<AccountHealth['mode']>();
+  });
+
+  it('markAllRead takes the bracket the engine already accepts (begin, then end once the server confirmed)', () => {
+    expectTypeOf<NonNullable<MarkAllReadOptions['marker']>>().toEqualTypeOf<{ begin(): void; end(): void }>();
   });
 });

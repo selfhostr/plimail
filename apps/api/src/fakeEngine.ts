@@ -390,13 +390,19 @@ export class FakeMailEngine implements MailEngine {
       throw new MessageMismatchError(`${folder} was renumbered`, 'uidvalidity_changed');
     const uidCeiling = options.uidCeiling ?? Math.max(0, ...f.messages.keys());
     if (uidCeiling <= 0) return { marked: 0, skipped: 0, uidCeiling: 0 };
-    let marked = 0;
-    for (const msg of f.messages.values()) {
-      if (msg.uid > uidCeiling || msg.flags.has('\\Seen')) continue;
-      msg.flags.add('\\Seen');
-      marked++;
+    // The bracket, as packages/imap: begun when the operation is taken, ended once the server took it.
+    options.marker?.begin();
+    try {
+      let marked = 0;
+      for (const msg of f.messages.values()) {
+        if (msg.uid > uidCeiling || msg.flags.has('\\Seen')) continue;
+        msg.flags.add('\\Seen');
+        marked++;
+      }
+      return { marked, skipped: 0, uidCeiling };
+    } finally {
+      options.marker?.end();
     }
-    return { marked, skipped: 0, uidCeiling };
   }
 
   /** The fake has no rules: every row stays where it is. */

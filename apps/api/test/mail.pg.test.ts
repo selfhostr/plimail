@@ -816,6 +816,17 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(seen(late)).toBe(false);
     });
 
+    it('answers ok and keeps the rows read when the server has not taken the change yet', async () => {
+      // The engine throws once its retries fail, and replays the operation on reconnect.
+      const a = await msg('INBOX');
+      deps.engine.failNext('markAllRead', new Error('connection lost'));
+      const { status, data } = await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect([status, data]).toEqual([200, { ok: true }]);
+      expect(deps.engine.calls.filter((c) => c.method === 'markAllRead')).toHaveLength(1);
+      expect((await rowById(a.id))?.is_read).toBe(true);
+      expect((await counts('INBOX'))?.unread_count).toBe(0);
+    });
+
     it('INV-03: a delete moves to Trash under a new id, so a replay cannot expunge the copy', async () => {
       const a = await msg('INBOX');
       expect((await call('DELETE', `/api/mail/messages/${a.id}`)).data).toEqual({ ok: true });

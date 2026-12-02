@@ -99,7 +99,7 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       // A small pool: Dovecot counts connections per user, and the lab mailboxes are shared.
       timings: { poolSize: 2 },
       backfill: { batchSize: 500, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
@@ -173,7 +173,7 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       timings: { poolSize: 2 },
       backfill: { batchSize: 500, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
       onNewMessages: async (e) => {
@@ -248,7 +248,7 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       timings: { poolSize: 2 },
       backfill: { batchSize: 500, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
       onNewMessages: async (e) => {

@@ -60,7 +60,7 @@ describe.skipIf(!url)('folder counts on a 34-folder account', () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
     });
     try {
       await engine.start(accountId);

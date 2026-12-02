@@ -18,6 +18,7 @@ async function refusesWrites(value: string | undefined): Promise<boolean> {
     db: {} as Database,
     config: { encryptionKey: '0'.repeat(64) },
     log: silent,
+    policy: {},
     env: value === undefined ? {} : { IMAP_READ_ONLY: value },
   });
   try {

@@ -345,8 +345,9 @@ do not run `record` against production, it empties folders.
   backend from starting, which `cutover.sh` reads as an unhealthy stack and rolls back.
 - Rollback, what would break. The code path is `rollback.sh` (old image, same database); `cutover-check` step 4
   proves the old backend reads what the new one wrote. What stays different after a rollback: the data written
-  by the new backend remains (no restore); the `sessions` table and the `mail_invites` markers stay (harmless to
-  the old backend); the migrations of #110 stay (the old backend then gets a unique-index error when someone
+  by the new backend remains (no restore); the `sessions` and `pending_flag_pushes` (mail engine flag queue,
+  `ON DELETE CASCADE` on `email_accounts`, so the old backend deleting an account still works) tables and the
+  `mail_invites` markers stay (harmless to the old backend; unsent flag changes queued there are never sent); the migrations of #110 stay (the old backend then gets a unique-index error when someone
   saves an already used recovery email, and has no NULL `is_deleted` rows any more); users are signed out
   again (Redis sessions are the old ones, the cookies of the new backend are not valid there); mail sent
   between the cutover and the rollback is not undone, scheduled sends created by the new backend are sent by

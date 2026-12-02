@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
+import { createDb, EventBus, loadConfig } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
@@ -11,12 +11,15 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { ensureBaseSchema } from './baseline.ts';
+import { logShadowGuards } from './bootGuards.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
+import { createApiLogger } from './logging.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
@@ -31,7 +34,7 @@ import { systemInfoFromEnv } from './systemInfo.ts';
 import { PgUserDirectory } from './users.ts';
 
 const config = loadConfig();
-const log = createLogger(config);
+const log = createApiLogger(config);
 let api: ReturnType<typeof apiConfigFromEnv>;
 try {
   api = apiConfigFromEnv(process.env, config.sessionSecret, config.encryptionKey);
@@ -44,6 +47,12 @@ if (api.production && !api.appUrl) {
   process.exit(1);
 }
 const { db, pool } = createDb(config, log);
+try {
+  await ensureBaseSchema(db, log);
+} catch (err) {
+  log.fatal({ err }, `base schema not applied: ${(err as Error).message}`);
+  process.exit(1);
+}
 try {
   await applyMigrations(db);
 } catch (err) {
@@ -68,7 +77,7 @@ const engine = createMailEngine({
   bus,
   policy: engineHostPolicy(mailAccounts.policy, process.env),
 });
-if (smtpDisabled()) log.warn('SMTP_DISABLED: every send is refused and no SMTP server is contacted');
+logShadowGuards(log);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),

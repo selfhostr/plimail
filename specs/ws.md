@@ -217,6 +217,11 @@ alert (a "Notify me" rule filed mail elsewhere).
   account is muted. The mute flag is read fresh from the database, not from the cached account.
 - Also emitted for non-INBOX folders (on-demand folder sync, spam poll, backfill-driven syncs), with
   the same shape. Rules, block list and mute only apply in INBOX.
+- **First sync of a new account's INBOX** (#122): with an empty cache, the unread among the 20 newest
+  messages are announced, as the old connect sync of the newest 20 did, before `backfill_all_start` (the
+  walk of the other folders that follows). A resumed or reset first sync, and the first sync of any
+  other folder, announce nothing. Whether the block list and the inbox rules run on these rows before
+  the announcement, as on incremental syncs, is **to be confirmed by laupernoe** (INV-23).
 
 Frontend:
 
@@ -310,6 +315,11 @@ Source: `backend/src/services/imapManager.js:213,3772-3808`, `backend/src/servic
 Who: the engine, after the folder list was re-listed (periodic folder sync every 30 min by default, at
 connect, poll-only tick, spam poll, "Sync folders now").
 
+New backend: only when the list **changed** (a folder added or pruned, or another name, delimiter, role or
+selectability), as `MailEngine.syncFolders` documents (#122). A LIST that changed nothing sends nothing, so
+a poll-only tick or a reindex no longer reloads the folder tree. The first LIST of a new account does send
+it (its folders appear), which the old backend did not.
+
 Frontend: `GET /api/mail/folders/:accountId` and replaces that account's folder tree.
 
 Source: `backend/src/services/imapManager.js:3611,4004,6613,7994`, `frontend/src/hooks/useWebSocket.js:200-207`.
@@ -332,6 +342,13 @@ Who and when:
 
 No `folder` field.
 
+New backend: `MailEngine.syncFolder` ends each run that ends normally with one `sync_complete`, even when
+nothing changed (the old `syncFolderOnDemand`). So the API sends its own only when the engine's did not
+reach the user (engine not bridged to the bus yet, or an engine that announces only changes), and the old
+count is kept: `POST /api/mail/sync-folder`, one after a successful sync, none after a failed one;
+`POST /api/mail/sync` with an `accountId`, exactly one whatever happened (failed sync, disabled account);
+without `accountId`, the engine's per account then always the API's null one.
+
 Frontend: `mailflow:refresh`, `mailflow:sync_done`, `GET /api/mail/unread-counts`, and
 `GET /api/mail/folders/:accountId` when `accountId` is set and that account's folders are loaded.
 Because the open folder triggers an on-demand sync that ends with `sync_complete`, which refreshes the
@@ -350,6 +367,10 @@ Source: `backend/src/services/imapManager.js:3623-3625,3985-3987,6553,7966,8399-
 Who: the engine, when a sync pulled at least one flag change from the server (another client read or
 starred mail): CONDSTORE delta, sequence flag scan, range flag sync, observed-folder refresh. No
 `folder` field, so the count refresh side effect gets `undefined` as folder.
+
+New backend: only when a row's **read or starred state** changed (#122), as the old `_applyFlagUpdates`.
+`\Recent`, a keyword, or the server catching up with a read made through the API change no row the
+frontend shows, so they send nothing.
 
 Frontend: `mailflow:refresh`, `mailflow:sync_done`, `GET /api/mail/unread-counts`.
 
@@ -449,7 +470,9 @@ Source: `backend/src/routes/scheduled.js:87-93`, `backend/src/services/scheduled
 
 `{ "type": "backfill_all_start", "accountId": "<uuid>" }`
 
-Who: the engine, when a full backfill of every folder of an account starts. Frontend: progress
+Who: the engine, when a full backfill of every folder of an account starts: `POST
+/api/accounts/:id/reindex`, and by itself after the first INBOX fill of a new account (#122, once per
+process; the reindex route then answers `alreadyRunning: true`). Frontend: progress
 `{ synced: 0, total: null }` for that account (settings UI).
 
 Source: `backend/src/services/imapManager.js:5843-5850`, `frontend/src/hooks/useWebSocket.js:214-217`.

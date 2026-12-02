@@ -142,6 +142,7 @@ export class Connector {
         ? { user: creds.user, accessToken: creds.accessToken }
         : { user: creds.user, pass: creds.pass ?? '' },
       logger: false,
+      socketTimeout: this.t.socketTimeoutMs,
       tls: {
         ...(servername ? { servername } : {}),
         rejectUnauthorized: !(policy.allowInsecureTls && creds.skipTlsVerify),

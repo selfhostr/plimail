@@ -1,0 +1,26 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <calendar-ics-attachment@corpus.example.test>
+Subject: Invite as a file
+Content-Type: multipart/mixed; boundary="ics"
+
+--ics
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+see invite.ics
+--ics
+Content-Type: application/ics; name="invite.ics"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invite.ics"
+
+QkVHSU46VkNBTEVOREFSDQpWRVJTSU9OOjIuMA0KUFJPRElEOi0vL0NvcnB1cy8vRU4NCk1FVEhP
+RDpDQU5DRUwNCkJFR0lOOlZFVkVOVA0KVUlEOmNvcnB1cy0xQGV4YW1wbGUudGVzdA0KRFRTVEFS
+VDoyMDI2MTIxMFQwOTAwMDBaDQpEVEVORDoyMDI2MTIxMFQxMDAwMDBaDQpTVU1NQVJZOlBsYW5u
+aW5nIDxiPm1lZXRpbmc8L2I+DQpMT0NBVElPTjpSb29tIDQNCk9SR0FOSVpFUjtDTj1BbGljZTpt
+YWlsdG86YWxpY2VAZXhhbXBsZS50ZXN0DQpERVNDUklQVElPTjpBZ2VuZGE6XG4xLiA8c2NyaXB0
+PmFsZXJ0KDEpPC9zY3JpcHQ+XG4yLiBidWRnZXQNCkVORDpWRVZFTlQNCkVORDpWQ0FMRU5EQVIN
+Cg==
+--ics--

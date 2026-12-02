@@ -8,6 +8,7 @@ import {
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
+  parseHeadersOnly,
   proxyRemoteImages,
   sanitizeEmail,
   splitDarkScheme,
@@ -17,7 +18,7 @@ import {
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
 import { sniffImageType } from './imageProxy.ts';
-import { IS_DRAFT, refOf } from './store.ts';
+import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -60,6 +61,8 @@ export type BodyRow = {
   date: Date | null;
   in_reply_to: string | null;
   thread_references: string | null;
+  /** The folder's UIDVALIDITY, null when unknown (see `refOf`). */
+  uid_validity: string | null;
   /** Drafts are never repaired. */
   is_draft: boolean;
 };
@@ -95,6 +98,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.thread_references',
     ])
     .select(sql<boolean>`${IS_DRAFT}`.as('is_draft'))
+    .select(FOLDER_UID_VALIDITY.as('uid_validity'))
     .where('m.id', '=', id)
     .where('a.user_id', '=', userId)
     .executeTakeFirst();
@@ -429,19 +433,20 @@ export function headersFromRow(row: BodyRow): string {
   return lines.join('\r\n');
 }
 
-/** The Bcc header of a raw header block, unfolded and split into addresses. */
+/**
+ * The Bcc addresses of a raw header block: every Bcc line, encoded words decoded, addresses lowercased,
+ * entries without an address (`undisclosed-recipients:;`) left out.
+ */
 export function bccFromHeaders(headers: string): Address[] {
-  const unfolded = headers.replace(/\r?\n[ \t]+/g, ' ');
-  const line = unfolded.split(/\r?\n/).find((l) => /^bcc:/i.test(l));
-  if (!line) return [];
-  const value = line.slice(line.indexOf(':') + 1);
-  const out: Address[] = [];
-  for (const part of value.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
-    const m = part.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
-    if (m) out.push({ name: (m[1] ?? '').trim(), email: (m[2] ?? '').trim() });
-    else if (part.trim()) out.push({ name: '', email: part.trim() });
-  }
-  return out;
+  return parseHeadersOnly(new TextEncoder().encode(headers)).bcc.map((a) => ({
+    name: a.name,
+    email: a.email.toLowerCase(),
+  }));
+}
+
+/** The decoded Subject of a raw header block, or ''. */
+export function subjectFromHeaders(headers: string): string {
+  return parseHeadersOnly(new TextEncoder().encode(headers)).subject.trim();
 }
 
 /** The `Message-ID` header of a raw header block, or null. */
@@ -457,17 +462,48 @@ export const sameMessageId = (a: string | null, b: string | null) =>
 
 // ── Downloads ─────────────────────────────────────────────────────────────────
 
-/** `attachment; filename="<ascii>"; filename*=UTF-8''<encoded>`, with a cleaned name. */
+/**
+ * At most `max` UTF-16 units, never half of a surrogate pair: a lone surrogate makes `encodeURIComponent`
+ * throw, and the download would fail with a 500.
+ */
+export function truncateName(name: string, max: number): string {
+  if (name.length <= max) return name;
+  const last = name.charCodeAt(max - 1);
+  return name.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
+
+/** Device names Windows refuses as a file name, with or without an extension (`CON.txt`). */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/**
+ * A file name safe to show and to put in a ZIP: no path separator, colon, control character or bidi control
+ * (which could fake the extension), not `.` or `..`, no Windows device name (`CON.txt` becomes `CON_.txt`),
+ * Unicode kept, at most 255 units.
+ */
+export function safeFilename(name: string): string {
+  const cleaned = name
+    // Lone surrogates (a name already cut in half elsewhere) become U+FFFD, as String#toWellFormed does.
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd')
+    .replace(/[/\\:]/g, '_')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
+    .replace(/[\x00-\x1f\x7f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .trim();
+  const out = truncateName(cleaned, 255).trim();
+  if (!out || /^\.+$/.test(out)) return 'attachment';
+  const dot = out.indexOf('.');
+  const stem = dot < 0 ? out : out.slice(0, dot);
+  return WINDOWS_RESERVED.test(stem.trimEnd()) ? `${stem}_${out.slice(stem.length)}` : out;
+}
+
+/** `attachment; filename="<ascii>"; filename*=UTF-8''<RFC 5987 encoded>`, with a cleaned name. */
 export function contentDisposition(name: string): string {
-  const cleaned =
-    name
-      .replace(/[/\\]/g, '_')
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
-      .replace(/[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-      .slice(0, 255)
-      .trim() || 'attachment';
+  const cleaned = safeFilename(name);
   const ascii = cleaned.replace(/[^\x20-\x7e]|["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(cleaned)}`;
+  const encoded = encodeURIComponent(cleaned).replace(
+    /['()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
 /** Distinct names in one ZIP: `a.pdf`, `a (2).pdf`, `a (3).pdf`. */

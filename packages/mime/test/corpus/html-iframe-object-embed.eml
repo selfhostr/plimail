@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <html-iframe-object-embed@corpus.example.test>
+Subject: Iframes, objects, embeds
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<iframe src="https://evil.example.test/frame" srcdoc="<script>alert(1)</script>"></iframe><object data="https://evil.example.test/x.swf"><param name="movie" value="x.swf"></object><embed src="https://evil.example.test/x.swf"><frameset><frame src="javascript:alert(2)"></frameset><applet code="X.class"></applet><template><script>alert(3)</script></template><p>after</p>

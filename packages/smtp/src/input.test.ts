@@ -15,6 +15,9 @@ const fails = (body: object) => {
 describe('validateSendInput', () => {
   it('needs an account and a recipient first', () => {
     expect(missingSendFields({ accountId: 'a', to: [] })).toBe('accountId and to required');
+    for (const to of [{}, 5, true]) {
+      expect(missingSendFields({ accountId: 'a', to })).toBe('accountId and to required');
+    }
     expect(fails({ to: ['x@y'] })).toEqual([400, 'accountId and to required']);
   });
 

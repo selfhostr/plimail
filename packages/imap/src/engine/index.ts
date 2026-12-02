@@ -2,6 +2,8 @@ import type { Config, Database, EventBus, Logger } from '@plimail/core';
 import type { Timings } from '../conn/constants.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
 import type { HostPolicySource } from '../conn/types.ts';
+import type { RuleForwarder } from '../rules/index.ts';
+import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
 import { createEngineStore } from './store.ts';
@@ -43,6 +45,13 @@ export type CreateMailEngineOptions = {
   timings?: Partial<Timings>;
   /** Backfill pacing for every account instead of the provider profile's. */
   backfill?: BackfillTuning;
+  /** Sends the forwards of inbox rules (the SMTP side). Without it a forward fails and its message stays put. */
+  ruleForwarder?: RuleForwarder;
+  /**
+   * New messages carrying `text/calendar` / `application/ics` parts, once per written batch and folder
+   * (incremental syncs and backfill), parts read from BODYSTRUCTURE. Never awaited; a rejection is logged.
+   */
+  onNewMessages?: NewMessagesHook;
 };
 
 const truthy = (v: string | undefined) => v === '1' || v === 'true';
@@ -59,6 +68,8 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     readOnly,
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),
+    ...(opts.ruleForwarder ? { ruleForwarder: opts.ruleForwarder } : {}),
+    ...(opts.onNewMessages ? { onNewMessages: opts.onNewMessages } : {}),
     connect: ({ credentials, tick }) =>
       new ConnectionManager({
         credentials,

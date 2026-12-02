@@ -319,7 +319,8 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   replaced in the HTML by `data:` URIs of the parts. Unless `original=1`, data images over 256 KiB are
   shrunk for reading (`inlineImagesFitted: true` when any was). New backend: no shrinking yet (no image
   library), so `inlineImagesFitted` is always `false`; inline images over 10 MiB (30 MiB per body) and
-  non-raster parts (SVG included) are not embedded and keep their `cid:` reference.
+  non-raster parts (SVG included) are not embedded and keep their `cid:` reference; a part that is not
+  embedded stays in `attachments` (the old backend embedded SVG parts and left them out of the list).
 - **Dark mode.** Dark-scheme CSS found in the email is split out of the HTML into `darkCss`;
   `lightOnly` is true when the email declares itself light only (then `darkCss` is null).
 - **Where the body comes from.**
@@ -373,10 +374,16 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   (`cooldownUntil`); `never` is not answered (no per-provider prefetch profile).
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`. Deleted rows are still served if they belong to the user.
-- **503.** `{ "error": string, "throttled": true }` (the server says THROTTLED),
-  `{ "error": string, "providerLimited": true }` (the provider refuses more connections),
-  `{ "error": string, "busy": true }` (our own connection pool is exhausted).
-- **504.** `{ "error": string, "timeout": true }` when the IMAP fetch exceeds 40 s.
+- **503.** Fixed sentences, never the raw error, checked in this order:
+  `{ "error": "The mail server is temporarily throttling access. Please wait a few minutes and try again.", "throttled": true }`
+  (the error text contains `THROTTL`, any case);
+  `{ "error": "The mail server is limiting connections for this account. Plimail is backing off and will retry automatically; please try again shortly.", "providerLimited": true }`
+  (the engine's `providerRefusing` error, or a connection-refusal text);
+  `{ "error": "This account is busy with other mail operations. Please try again in a moment.", "busy": true }`
+  (the engine's `poolExhausted` error: our own connection pool is full).
+- **504.** `{ "error": "This message is taking too long to load, the mail server may be temporarily unreachable. Please try again.", "timeout": true }`
+  when the IMAP fetch exceeds 40 s. The old text had a dash where the comma is. It must not contain
+  `timed out`: the front retries a body error matching that (`utils/messageBody.js`), up to 3 x 40 s.
 - **500.** `{ "error": <raw error message> }` for any other fetch failure.
 - **Side effects.** IMAP FETCH of the body (marks user activity so background sync backs off), DB
   write of `body_html`, `body_text`, `attachments`, `snippet`. Does not set `\Seen` (marking read is a
@@ -412,12 +419,13 @@ The Bcc of a draft, for reopening it in the composer. Failing must be an error, 
 reopened draft would erase its Bcc.
 
 - **200.** `{ "bcc": [{ "name": string, "email": string }] }`. From the stored `bcc_addresses` when
-  the row has them (drafts Plimail saved); otherwise parsed from the `Bcc` header fetched from IMAP
-  (40 s limit).
+  the row has them (drafts Plimail saved); otherwise parsed from the `Bcc` headers fetched from IMAP
+  (40 s limit): every `Bcc` line, encoded words decoded, addresses lowercased, entries without an
+  address (`undisclosed-recipients:;`) left out.
 - **400.** `{ "error": "Invalid message id" }`. **404.** `{ "error": "Message not found" }`.
 - **409.** `{ "error": "This draft changed on the mail server. Refresh the folder and try again." }`
   when the UID now holds a message with another Message-ID (compared without angle brackets,
-  whitespace, case).
+  whitespace, case). A row without a Message-ID is never answered 409.
 - **502.** `{ "error": "Could not read this draft's Bcc recipients from the mail server." }` when the
   headers are empty or the fetch fails.
 
@@ -434,7 +442,7 @@ The emoji reactions (RFC 9078) to one message, for the single-message view.
   (INBOX copy preferred), at most 200. Each: `id`, `uid`, `folder`, `account_id`, `message_id`,
   `in_reply_to`, `from_name`, `from_email`, `date`, `is_read`, `reaction_emoji` (string). Reactions
   whose emoji is still unknown after a best-effort read are left out. `{ "reactions": [] }` when the
-  message has no Message-ID.
+  message has no Message-ID. A deleted target is still answered (the lookup ignores `is_deleted`).
 - **400.** `{ "error": "Invalid message ID" }`. **404.** `{ "error": "Message not found" }`.
 - **500.** `{ "error": "Failed to load reactions" }`.
 
@@ -468,10 +476,19 @@ Source: `backend/src/routes/mail.js:912-956`, `backend/src/utils/contentDisposit
 All attachments in one ZIP.
 
 - **200.** `Content-Type: application/zip`, `Content-Disposition` as above with the name
-  `<subject, at most 100 chars, or "attachments">-attachments.zip`. Streamed, deflate level 6.
-  Attachments over 50 MiB are skipped. Duplicate names get ` (2)`, ` (3)`... before the extension.
+  `<subject, at most 100 chars, or "attachments">-attachments.zip` (a cut never splits an emoji).
+  Streamed, deflate level 6. The 150 MB total is checked first, over every known size, then
+  attachments over 50 MiB are skipped. Entry names are cleaned like download names (path separators
+  become `_`, control and bidi characters removed). Duplicate names get ` (2)`, ` (3)`... before the
+  extension (the new backend compares them case-insensitively).
   Parts the server did not return are skipped.
+  The 150 MB limit is checked a second time on the bytes really read, part by part (a declared size can
+  be wrong): over it, `413` with the same message, nothing sent. Entry names (and download names) also
+  replace `:` with `_`, turn `.` and `..` into `attachment`, and get a `_` after a Windows device name
+  (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`, with or without extension: `nul.txt` becomes `nul_.txt`).
 - **400.** `{ "error": "Invalid message id" }`, `{ "error": "Too many attachments (max 100)" }`.
+- **429.** `{ "error": "A ZIP is already being prepared, try again shortly" }`: one ZIP at a time per user
+  (the ZIP is built in memory; the slot is per process and freed when the request ends).
 - **404.** `{ "error": "Message not found" }`, `{ "error": "No attachments" }`,
   `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachments" }`.
 - **413.** `{ "error": "Total attachment size exceeds the 150 MB ZIP limit." }`,
@@ -574,3 +591,32 @@ Recipient autocomplete in the composer.
 - **500.** `{ "error": "Failed to fetch contacts" }`.
 
 Source: `backend/src/routes/search.js:270-350`.
+
+## Known differences
+
+Deliberate or accepted differences from the old backend, found by the route-by-route audit (#25). The
+front does not depend on any of them.
+
+- **Body repair (getBody).** Unresolved `cid:` references and old `http://` images go through the 8 s
+  repair with the stored body as fallback, as written above; the old route sent those bodies to the
+  full 40 s fetch (503/504/500 on failure, prefetch verdict `later`). Legacy rows only.
+- **Stored body writes (getBody).** Serving a stored body rewrites nothing: the new sanitizer does at
+  store time what the old route patched at serve time. A stored `''`, or a body of attachments only,
+  counts as stored (S/MIME), where the old route fetched again. The snippet of a fetched body is
+  built from its text part only.
+- **Prefetch and user activity.** `MailEngine.fetchBody` has no `background` flag: a hover prefetch
+  counts as user activity in the engine, and getBcc no longer marks activity. Needs a contract change.
+- **Reactions with an unknown emoji** are not read from the server again (V1.1; the new sync always
+  stores the emoji with the reaction).
+- **Threads.** Rows without a Message-ID are kept one by one (the old `DISTINCT ON` merged them), and a
+  null date sorts last.
+- **Search.** Null dates sort last; `%` and `_` in a word match themselves; `to:` matches one address
+  entry, not the JSON text. Contact suggestions lowercase addresses, filter bulk mail per message and
+  use a broader machine-address pattern.
+- **Input strictness.** A repeated query key, `remoteImages=0`, `original=true` or an empty
+  `accountId` is a 400 (the old routes ignored them). A non-UUID account id on listFolders is 404 (old:
+  500). An undecodable attachment `part` is 404 `Attachment not found` (Hono decodes once and never
+  throws). The control-character check of `folder` runs after the `sort` and `dir` checks.
+- **Dark-scheme CSS** is split from the HTML before remote images are blocked or proxied; store-time
+  sanitizing already empties `url()` in it.
+- **Raw source.** A zero-byte source is 404 `Could not fetch message source` (old: an empty file).

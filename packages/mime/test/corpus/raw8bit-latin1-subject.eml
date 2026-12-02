@@ -1,0 +1,10 @@
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <raw8bit-latin1-subject@corpus.example.test>
+Subject: Réservation confirmée à Zürich
+From: Hélène Côté <helene@example.test>
+Content-Type: text/plain; charset=iso-8859-1
+Content-Transfer-Encoding: 8bit
+
+Corps en Latin-1: déjà vu.

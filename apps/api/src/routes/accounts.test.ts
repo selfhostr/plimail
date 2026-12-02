@@ -223,6 +223,36 @@ describe('accounts', () => {
     });
   });
 
+  it('runs the signature through the signature sanitizer: only uploaded relative images, // made https', async () => {
+    const { call, add } = await setup();
+    const a = await add({
+      signature: '<p>x</p><img src="/x.png"><img src="//cdn.example/a.png">',
+    });
+    for (const sig of [a.signature, (await call('GET', '/api/accounts')).json[0].signature]) {
+      expect(sig).not.toContain('/x.png');
+      expect(sig).toContain('src="https://cdn.example/a.png"');
+    }
+  });
+
+  it('keeps the labelled automatic Cc/Bcc type errors', async () => {
+    const { call, add } = await setup();
+    const a = await add();
+    const put = async (body: unknown) => (await call('PUT', `/api/accounts/${a.id}`, body)).json;
+    expect(await put({ auto_cc_addresses: 'a@b.co' })).toEqual({
+      error: 'Automatic Cc must be a list of email addresses',
+    });
+    expect(await put({ auto_bcc_addresses: ['a@b.co', 3] })).toEqual({
+      error: 'Automatic Bcc: entry 2 is not a string',
+    });
+  });
+
+  it('does not adopt a signature whose library name would pass 200 characters', async () => {
+    const { add } = await setup();
+    const a = await add({ name: 'x'.repeat(200), signature: '<p>s</p>' });
+    expect(a.signature_id).toBeNull();
+    expect(a.signature).toBe('<p>s</p>');
+  });
+
   it('keeps the account when the library refuses the signature', async () => {
     const { deps, add } = await setup();
     deps.mailAccounts.store.adoptSignature = async () => {
@@ -373,7 +403,7 @@ describe('accounts', () => {
       expect(deps.engine.calls).toEqual([]);
       await call('PUT', `/api/accounts/${a.id}`, { auth_pass: 'fixed' });
       await tick();
-      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'start']);
+      expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'reconnect']);
       deps.engine.calls.length = 0;
       await call('PUT', `/api/accounts/${a.id}`, { enabled: false });
       await tick();
@@ -470,6 +500,7 @@ describe('accounts', () => {
       const { deps, call, add, tick } = await setup();
       const a = await add();
       await tick();
+      deps.mailAccounts.reconnect = { waitMs: 60, pollMs: 5 };
       deps.engine.reconnect = async () => {}; // returns, never connects, records nothing
       deps.engine.health = () => ({
         connected: false,
@@ -488,6 +519,79 @@ describe('accounts', () => {
         ok: true,
         connection: 'connecting',
       });
+    });
+
+    // #132: the engine joins a connect under way and returns at once; the outcome comes later.
+    const joining = (deps: Awaited<ReturnType<typeof setup>>['deps']) => {
+      const state = { connected: false, lastError: null as string | null, calls: 0 };
+      deps.engine.reconnect = async () => {
+        state.calls++;
+      };
+      deps.engine.health = () => ({
+        connected: state.connected,
+        idling: state.connected,
+        mode: state.connected ? 'idle' : null,
+        lastSyncAt: null,
+        lastError: state.lastError,
+      });
+      return state;
+    };
+
+    it('with wait keeps looking at the health after the engine joined a connect under way', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      await tick();
+      deps.mailAccounts.reconnect = { waitMs: 2000, pollMs: 5 };
+      const state = joining(deps);
+      setTimeout(() => {
+        state.connected = true;
+      }, 40);
+      expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
+        ok: true,
+        connection: 'connected',
+      });
+    });
+
+    it('with wait reports an error the joined connect records later', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      await tick();
+      deps.mailAccounts.reconnect = { waitMs: 2000, pollMs: 5 };
+      joining(deps);
+      setTimeout(() => {
+        void deps.mailAccounts.store.setSyncError(
+          a.id,
+          'Command failed: AUTHENTICATIONFAILED',
+          'auth_failed',
+        );
+      }, 40);
+      expect((await call('POST', `/api/accounts/${a.id}/reconnect?wait=1`)).json).toEqual({
+        ok: true,
+        connection: 'failed',
+        code: 'auth_failed',
+        error: 'Command failed: AUTHENTICATIONFAILED',
+      });
+    });
+
+    it('queues a reconnect asked during a running attempt, and folds further ones into it', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      await tick();
+      deps.mailAccounts.reconnect = { waitMs: 2000, pollMs: 5 };
+      const state = joining(deps);
+      const path = `/api/accounts/${a.id}/reconnect`;
+      expect((await call('POST', path)).json).toEqual({ ok: true });
+      await tick();
+      expect(state.calls).toBe(1);
+      // The first attempt still waits for its connect: these two wait behind it, as one attempt.
+      expect((await call('POST', path)).json).toEqual({ ok: true });
+      expect((await call('POST', path)).json).toEqual({ ok: true });
+      await tick();
+      expect(state.calls).toBe(1);
+      state.connected = true;
+      await tick();
+      await tick();
+      expect(state.calls).toBe(2);
     });
   });
 
@@ -577,6 +681,21 @@ describe('accounts', () => {
       });
       expect(runs).toBe(1);
       release();
+    });
+
+    it("reports alreadyRunning for the engine's own reindex of a new account (#122) and starts none", async () => {
+      const { deps, call, add } = await setup();
+      const a = await add();
+      let runs = 0;
+      deps.engine.reindex = async () => {
+        runs++;
+      };
+      Object.assign(deps.engine, { reindexRunning: (id: string) => id === a.id });
+      expect((await call('POST', `/api/accounts/${a.id}/reindex`)).json).toEqual({
+        ok: true,
+        alreadyRunning: true,
+      });
+      expect(runs).toBe(0);
     });
 
     it('is 404 for a disabled account', async () => {

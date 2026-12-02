@@ -3,6 +3,7 @@
 import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import * as fx from './fixtures.ts';
+import { settingsHandlers } from './settings/index.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
 
@@ -27,6 +28,8 @@ export function resetPreferences() {
 }
 
 export const handlers = [
+  // First: the settings sections keep state (an added account shows in the list), so they answer first.
+  ...settingsHandlers,
   live.addEventListener('connection', () => {}),
   mock('auth.me', () => ({ user: fx.me })),
   mock('auth.getPreferences', () => preferences),

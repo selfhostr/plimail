@@ -189,17 +189,10 @@ describe('settings page', () => {
     expect(JSON.parse(localStorage.getItem('plimail.settings.local') ?? '{}').replyDefault).toBe('replyAll');
   });
 
-  it('lists the accounts of the contract in Comptes, read-only', async () => {
-    await renderApp('/settings/accounts');
-    expect(await screen.findByText('noe@perso.test')).toBeTruthy();
-    expect(screen.getAllByRole('listitem')).toHaveLength(6);
-    expect(screen.queryByRole('button', { name: /supprimer|modifier/i })).toBeNull();
-  });
-
-  it('shows Bientôt under the title of the other sections', async () => {
-    await renderApp('/settings/security');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sécurité' })).toBeTruthy();
-    expect(screen.getByText('Bientôt')).toBeTruthy();
+  it('keeps Assistant IA empty under its title', async () => {
+    await renderApp('/settings/ai');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Assistant IA' })).toBeTruthy();
+    expect(screen.getByText('Cette section arrive bientôt.')).toBeTruthy();
   });
 
   it('sends an unknown section back to Général', async () => {

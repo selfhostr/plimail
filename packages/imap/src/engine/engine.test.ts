@@ -352,6 +352,19 @@ describe('ImapMailEngine wiring', () => {
     expect(t.engine.health('down')).toMatchObject({ connected: false, mode: null, lastError: 'refused' });
   });
 
+  it('shows the parse-warning counters of the account in its health', () => {
+    const bodies = {
+      parseWarningCounts: (id: string) => (id === 'a' ? { 'unknown-charset': 2 } : {}),
+      parseWarningsSuppressed: () => 5,
+    } as unknown as BodyService;
+    const t = setup({ bodies });
+    expect(t.engine.health('a')).toMatchObject({
+      parseWarnings: { 'unknown-charset': 2 },
+      parseWarningLogsSuppressed: 5,
+    });
+    expect(t.engine.health('b')).toMatchObject({ parseWarnings: {} });
+  });
+
   it('reindexes every selectable folder once, INBOX first, between start and complete', async () => {
     const t = setup({
       folders: [{ path: 'Sent' }, { path: 'INBOX' }, { path: '[Root]', noSelect: true }, { path: 'Archive' }],

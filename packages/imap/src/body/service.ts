@@ -14,6 +14,7 @@ import {
 } from '@plimail/mime';
 import type { WithClient } from '../status/index.ts';
 import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
+import { createParseWarningReporter, type ParseWarningReporter } from './parseWarnings.ts';
 import { snippetFromBody } from './snippet.ts';
 
 /** The route's deadline for one body fetch. */
@@ -51,6 +52,8 @@ export interface BodyServiceDeps {
   /** A client from a brand-new login, for the one retry. Defaults to `withClient`. */
   withFreshClient?: WithClient;
   log: Pick<Logger, 'warn'>;
+  /** Tests hand in their own; the default logs through `log` with its own once-per-mail and per-minute limits. */
+  parseWarnings?: ParseWarningReporter;
 }
 
 const TRANSIENT = /^(command failed|command canceled)$|ECONNRESET|socket hang up|ETIMEDOUT|timed out|EPIPE/i;
@@ -73,6 +76,7 @@ export interface AttachmentStream {
 
 export function createBodyService(deps: BodyServiceDeps) {
   const { db, withClient, log } = deps;
+  const parseWarnings = deps.parseWarnings ?? createParseWarningReporter({ log });
   const withFresh = deps.withFreshClient ?? withClient;
   let lastUserActivity = 0;
 
@@ -145,7 +149,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null };
     }
 
-    const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => log.warn(m) }) : null;
+    const warnings = [...fetched.warnings];
+    const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => warnings.push(m) }) : null;
+    parseWarnings.report({ ...ref, messageId: fetched.messageId }, warnings);
     const snippet = snippetFromBody(fetched.text, fetched.html);
     const attachments: StoredAttachment[] = fetched.attachments.map((a) => ({ ...a }));
     const written = await storeBody(
@@ -212,6 +218,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       lastUserActivity = Date.now();
     },
     lastUserActivity: () => lastUserActivity,
+    /** Warnings of parsed mail since start, per kind, for one account (shown in the engine's health). */
+    parseWarningCounts: (accountId: string) => parseWarnings.counts(accountId),
+    parseWarningsSuppressed: () => parseWarnings.suppressedTotal(),
   };
 }
 

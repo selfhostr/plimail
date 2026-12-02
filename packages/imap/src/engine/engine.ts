@@ -42,6 +42,7 @@ import {
   type BodyService,
   BodyUidValidityError,
   createBodyService,
+  type ParseWarningCounts,
   prefetchRecentBodies,
   WARM_MAX_NEW_MESSAGES,
   warmNewBodies,
@@ -69,7 +70,13 @@ import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
 
 /** The contract's health, plus what the INBOX staleness probe (rule 37) last saw. */
-export type EngineHealth = AccountHealth & { staleness: StalenessHealth };
+export type EngineHealth = AccountHealth & {
+  staleness: StalenessHealth;
+  /** Mail of this account parsed with warnings since start, per kind: a rise means a degradation nobody sees. */
+  parseWarnings: ParseWarningCounts;
+  /** Parse-warning logs dropped by the per-minute cap since start, all accounts. */
+  parseWarningLogsSuppressed: number;
+};
 
 /** A setFlags with refused refs: their UID may name another message, so they were never touched. */
 export class FlagsRefusedError extends MessageMismatchError {
@@ -308,6 +315,8 @@ export class ImapMailEngine implements MailEngine {
     const h = this.conn.health(accountId);
     return {
       staleness: this.staleness.health(accountId),
+      parseWarnings: this.bodies.parseWarningCounts?.(accountId) ?? {},
+      parseWarningLogsSuppressed: this.bodies.parseWarningsSuppressed?.() ?? 0,
       connected: h.connected,
       idling: h.idling,
       mode: !h.connected ? null : h.mode === 'poll-only' ? 'poll' : h.mode === 'persistent' ? 'idle' : null,

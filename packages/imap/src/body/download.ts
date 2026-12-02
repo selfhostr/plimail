@@ -17,9 +17,20 @@ export interface ServerBody {
   attachments: AttachmentEntry[];
   /** Every referenced inline image was read (or deliberately left out), so a later view need not refetch. */
   cidsComplete: boolean;
+  /** What the MIME parser guessed or gave up on (`ParsedMessage.warnings`). */
+  warnings: string[];
+  /** The Message-ID header from the envelope, for log correlation only. */
+  messageId: string | null;
 }
 
-export const EMPTY_BODY: ServerBody = { html: null, text: null, attachments: [], cidsComplete: true };
+export const EMPTY_BODY: ServerBody = {
+  html: null,
+  text: null,
+  attachments: [],
+  cidsComplete: true,
+  warnings: [],
+  messageId: null,
+};
 
 export async function readStream(stream: AsyncIterable<Buffer | string> | undefined): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -73,7 +84,11 @@ function embedImages(html: string, images: Map<string, string>): string {
 
 /** Fetches what a reader needs of one message: its text and HTML, referenced inline images, attachment list. */
 export async function downloadBody(client: ImapFlow, uid: number | string): Promise<ServerBody | null> {
-  const msg = await client.fetchOne(String(uid), { uid: true, bodyStructure: true }, { uid: true });
+  const msg = await client.fetchOne(
+    String(uid),
+    { uid: true, bodyStructure: true, envelope: true },
+    { uid: true },
+  );
   const structure = msg ? msg.bodyStructure : undefined;
   if (!structure) return null;
   const analysis = analyzeStructure(structure as unknown as StructNode);
@@ -127,7 +142,8 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
   }
   if (html && images.size > 0) html = embedImages(html, images);
   attachments.sort((a, b) => partOrder(a.part, b.part));
-  return { html, text, attachments, cidsComplete };
+  const messageId = msg ? (msg.envelope?.messageId ?? null) : null;
+  return { html, text, attachments, cidsComplete, warnings: parsed?.warnings ?? [], messageId };
 }
 
 const safeDecode = (s: string): string => {

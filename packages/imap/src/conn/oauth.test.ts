@@ -159,6 +159,23 @@ describe('XOAUTH2 login', () => {
     expect((err as OAuthAuthError).code).toBe('oauth_app_config');
     expect(server.tokens).toEqual(['expired']);
   });
+  it("reads the provider's accountErrorCode before its text", async () => {
+    server = await startXoauthServer({ style: 'microsoft', validTokens: () => new Set() });
+    const tokens: TokenProvider = {
+      async getAccessToken(_id, { forceRefresh }) {
+        if (!forceRefresh) return 'expired';
+        // the text alone reads as transient
+        throw Object.assign(new Error('token endpoint answered 400'), {
+          accountErrorCode: 'oauth_app_config',
+        });
+      },
+    };
+    const err = await connector(tokens)
+      .open(oauthCreds(server.port, 'microsoft'), 'fresh', profiles.microsoft, { accountId: 'a1' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OAuthAuthError);
+    expect((err as OAuthAuthError).code).toBe('oauth_app_config');
+  });
 });
 
 describe('isTokenRejection', () => {
@@ -179,7 +196,7 @@ describe('isTokenRejection', () => {
 });
 
 describe('ConnectionManager with OAuth', () => {
-  it('a token rejected after a refresh marks the account loudly and does not retry in a loop', async () => {
+  it('a token rejected right after a refresh marks the account loudly as a connection error, without a loop', async () => {
     server = await startXoauthServer({ style: 'microsoft', validTokens: () => new Set() });
     const port = server.port;
     const { tokens, calls } = fakeTokens('expired', ['still-bad']);
@@ -194,9 +211,10 @@ describe('ConnectionManager with OAuth', () => {
       expect(await m.start('acc')).toBe(false);
       const errors = events.filter((e) => e.type === 'account_error');
       expect(errors).toHaveLength(1);
-      expect(errors[0]).toMatchObject({ accountId: 'acc', code: 'oauth_reauth' as AccountErrorCode });
+      // rule 77: signing in again right after a refresh would loop, so this is not a re-login
+      expect(errors[0]).toMatchObject({ accountId: 'acc', code: 'connection' as AccountErrorCode });
       const h = m.health('acc');
-      expect(h.lastErrorCode).toBe('oauth_reauth');
+      expect(h.lastErrorCode).toBe('connection');
       expect(h.connected).toBe(false);
       expect(h.cooldownUntil).not.toBeNull();
       // the health check leaves an account in auth cooldown alone

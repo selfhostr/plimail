@@ -26,11 +26,24 @@ export type OAuthFailureCode = 'oauth_reauth' | 'oauth_app_config';
  */
 export class OAuthAuthError extends Error {
   readonly code: OAuthFailureCode;
-  constructor(code: OAuthFailureCode, detail: string) {
+  /**
+   * The code is settled (a refresh that failed for good, no OAuth mechanism) and overrides rule 77's
+   * classification. A token rejected right after a refresh is not: rule 77 decides it from the text.
+   */
+  readonly terminal: boolean;
+  constructor(code: OAuthFailureCode, detail: string, terminal = true) {
     super(`[AUTHENTICATIONFAILED] ${detail}`);
     this.name = 'OAuthAuthError';
     this.code = code;
+    this.terminal = terminal;
   }
+}
+
+/** A refresh that cannot succeed until someone acts: the provider's own code first, else its text. */
+function refreshFailureCode(err: unknown, text: string): OAuthFailureCode | null {
+  const code = (err as { accountErrorCode?: unknown } | null)?.accountErrorCode;
+  if (code === 'oauth_reauth' || code === 'oauth_app_config') return code;
+  return classifyTokenRefreshError(text);
 }
 
 export const isOAuthAccount = (creds: Pick<ImapCredentials, 'oauthProvider'>): boolean =>
@@ -88,7 +101,7 @@ export async function oauthLogin<T>(
       token = await tokens.get(accountId);
     } catch (err) {
       const text = extractImapError(err);
-      const terminal = classifyTokenRefreshError(text);
+      const terminal = refreshFailureCode(err, text);
       if (terminal) throw new OAuthAuthError(terminal, `OAuth token refresh failed: ${text}`);
       // transient: the stored token may still be valid
       if (!creds.accessToken) throw err;
@@ -118,7 +131,7 @@ export async function oauthLogin<T>(
     fresh = await (tokens as TokenGate).refresh(accountId as string, token);
   } catch (err) {
     const text = extractImapError(err);
-    const terminal = classifyTokenRefreshError(text);
+    const terminal = refreshFailureCode(err, text);
     if (terminal) throw new OAuthAuthError(terminal, `OAuth token refresh failed: ${text}`);
     throw err;
   }
@@ -128,11 +141,11 @@ export async function oauthLogin<T>(
     if (!isTokenRejection(err)) throw err;
     const text = extractImapError(err);
     log?.error({ accountId, err: text }, 'OAuth token rejected again right after a refresh');
-    throw new OAuthAuthError('oauth_reauth', `OAuth token rejected after a refresh: ${text}`);
+    throw new OAuthAuthError('oauth_reauth', `OAuth token rejected after a refresh: ${text}`, false);
   }
 }
 
-/** The account error code an OAuthAuthError carries, for the classifier's `terminalRefresh`. */
+/** The settled code an OAuthAuthError carries, for the classifier's `terminalRefresh`. */
 export function oauthTerminal(err: unknown): { code: OAuthFailureCode; text: string } | null {
-  return err instanceof OAuthAuthError ? { code: err.code, text: err.message } : null;
+  return err instanceof OAuthAuthError && err.terminal ? { code: err.code, text: err.message } : null;
 }

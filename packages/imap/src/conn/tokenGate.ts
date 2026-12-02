@@ -47,6 +47,12 @@ export class TokenGate {
     }
   }
 
+  /** A forced refresh of the account succeeded within the last `ms`. */
+  refreshedWithin(accountId: string, ms: number): boolean {
+    const last = this.refreshed.get(accountId);
+    return last !== undefined && this.now() - last.at < ms;
+  }
+
   private run(accountId: string, forced: boolean): Promise<string> {
     const promise = this.provider
       .getAccessToken(accountId, { forceRefresh: forced })

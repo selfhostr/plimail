@@ -35,7 +35,7 @@ export function listQuery(scope: Scope) {
   };
 }
 
-export function useMessageList(scope: Scope) {
+export function useMessageList(scope: Scope, enabled = true) {
   const query = listQuery(scope);
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
@@ -46,6 +46,7 @@ export function useMessageList(scope: Scope) {
         { signal },
       ),
     initialPageParam: 0,
+    enabled,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.messages.length, 0);
       return last.messages.length > 0 && loaded < last.total ? loaded : undefined;

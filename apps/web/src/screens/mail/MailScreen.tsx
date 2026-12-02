@@ -1,14 +1,15 @@
 // Mail: the message list of a folder (or of every inbox) and the reading pane, from docs/design/Main.dc.html.
 // The open message is `?m=<id>` in the URL; the keyboard cursor is local.
-import { IconSearch } from '@plimail/ui';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { useAccounts, useFolders } from '../../app/api.ts';
+import { searchErrorText, useSearchResults } from '../../search/queries.ts';
+import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { ConfirmDelete } from './ConfirmDelete.tsx';
-import type { Row, ThreadResult } from './cache.ts';
+import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import s from './MailScreen.module.css';
@@ -36,7 +37,16 @@ function useNow(): Date {
   return now;
 }
 
-export function MailScreen({ scope, openId }: { scope: Scope; openId: string | undefined }) {
+export function MailScreen({
+  scope,
+  openId,
+  q = '',
+}: {
+  scope: Scope;
+  openId: string | undefined;
+  /** `?q=`: the search shown in the list instead of the folder. */
+  q?: string;
+}) {
   const unified = !scope.accountId;
   const now = useNow();
   const qc = useQueryClient();
@@ -57,8 +67,12 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
     ? t.allInboxes
     : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
-  const list = useMessageList(scope);
-  const rows = useMemo(() => list.data?.pages.flatMap((p): Row[] => p.messages) ?? [], [list.data]);
+  const searching = q.length > 0;
+  const folderList = useMessageList(scope, !searching);
+  const found = useSearchResults(q, scope);
+  const list = searching ? found : folderList;
+  const pages: ListPage[] | undefined = list.data?.pages;
+  const rows = useMemo(() => (pages ?? []).flatMap((p) => p.messages as Row[]), [pages]);
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const expandedIds = useMemo(() => [...expanded], [expanded]);
@@ -93,9 +107,13 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
   }, [qc, openLoaded, nextId]);
   const byId = (id: string | undefined) => (id ? order.find((e) => e.id === id) : undefined);
 
-  const hrefFor = (id: string) => `${pathname}?m=${encodeURIComponent(id)}`;
-  const openMessage = (id: string) => void navigate({ to: pathname, search: { m: id } } as never);
-  const closeMessage = () => void navigate({ to: pathname, search: {} } as never);
+  // The open message and the search both live in the URL: opening or closing one keeps the other.
+  const withQ = q ? { q } : {};
+  const hrefFor = (id: string) => `${pathname}?${new URLSearchParams(q ? { q, m: id } : { m: id })}`;
+  const openMessage = (id: string) => void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
+  const closeMessage = () => void navigate({ to: pathname, search: withQ } as never);
+  const search = (next: string) =>
+    void navigate({ to: pathname, search: next ? { q: next } : {}, replace: true } as never);
 
   const moveCursor = (entry: Entry | undefined) => {
     if (!entry) return;
@@ -175,17 +193,14 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
       <h1 className="sr-only">{title}</h1>
       <section aria-label={t.messages.list} className={s.listPane}>
         <div className={s.searchWrap}>
-          {/* Search is its own screen; the field is laid out here as in the mockup. */}
-          <label className={s.search}>
-            <IconSearch />
-            <input className={s.searchInput} aria-label={t.messages.search} placeholder={t.messages.search} />
-            <span className={s.searchKey}>{t.messages.searchShortcut}</span>
-          </label>
+          <SearchBox q={q} onSearch={search} />
         </div>
         <MessageList
           items={items}
           status={list.status}
           onRetry={() => void list.refetch()}
+          errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
+          emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
           hasNextPage={list.hasNextPage}
           isFetchingNextPage={list.isFetchingNextPage}
           nextPageError={list.isFetchNextPageError}

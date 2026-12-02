@@ -5,10 +5,17 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { configCheckRequested, readBootConfig } from './bootConfig.ts';
+import { KNOWN_ENV } from './knownEnv.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const example = readFileSync(join(root, '.env.example'), 'utf8');
 const documented = new Set([...example.matchAll(/^#?\s?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1] as string));
+
+const configDoc = readFileSync(join(root, 'docs/CONFIG.md'), 'utf8');
+const inConfigDoc = new Set([...configDoc.matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((m) => m[1] as string));
+
+/** Read by production code but deliberately undocumented: none today. Add a name here only with a reason. */
+const UNDOCUMENTED_ALLOWLIST = new Set<string>([]);
 
 /** Names the code looks up through an env object, found by reading production sources. */
 function namesInSources(): Set<string> {
@@ -69,6 +76,20 @@ describe('.env.example', () => {
     const read = new Set([...namesInSources(), ...namesReadAtBoot(), ...schemaNames]);
     const missing = [...read].filter((n) => /^[A-Z][A-Z0-9_]+$/.test(n) && !documented.has(n)).sort();
     expect(missing, `add to ${relative(root, join(root, '.env.example'))}`).toEqual([]);
+  });
+
+  it('is documented in docs/CONFIG.md and known to --check-config for every variable the code reads', () => {
+    const read = new Set([...namesInSources(), ...namesReadAtBoot(), ...schemaNames]);
+    const names = [...read].filter((n) => /^[A-Z][A-Z0-9_]+$/.test(n) && !UNDOCUMENTED_ALLOWLIST.has(n));
+    expect(names.filter((n) => !inConfigDoc.has(n)).sort(), 'add to docs/CONFIG.md').toEqual([]);
+    expect(
+      names.filter((n) => !(KNOWN_ENV as readonly string[]).includes(n)).sort(),
+      'add to knownEnv.ts',
+    ).toEqual([]);
+  });
+
+  it('documents nothing in .env.example that the server does not know', () => {
+    expect([...documented].filter((n) => !(KNOWN_ENV as readonly string[]).includes(n)).sort()).toEqual([]);
   });
 
   it('puts the required variables first, uncommented and empty of secrets', () => {

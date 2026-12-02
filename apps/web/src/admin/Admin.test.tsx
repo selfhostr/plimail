@@ -1,0 +1,301 @@
+import { route } from '@plimail/client';
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse } from 'msw';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
+import * as fx from '../mocks/fixtures.ts';
+import { server } from '../mocks/server.ts';
+import { mockRoute } from '../mocks/settings/route.ts';
+import { renderApp } from '../test/renderApp.tsx';
+import { listUsersRoute, statusRoute } from './proposedRoutes.ts';
+
+beforeEach(() => {
+  resetAdminMocks();
+  server.use(...adminHandlers);
+});
+
+const notAdmin = () =>
+  server.use(mockRoute(route('auth.me'), () => ({ user: { ...fx.me, isAdmin: false } })));
+
+async function open(section = 'users', heading = 'Utilisateurs') {
+  const user = userEvent.setup();
+  const view = await renderApp(`/admin/${section}`);
+  await screen.findByRole('heading', { level: 1, name: heading });
+  return { user, ...view };
+}
+
+function rowOf(name: string): HTMLElement {
+  const list = screen.getByRole('list', { name: 'Utilisateurs' });
+  const item = within(list)
+    .getAllByRole('listitem')
+    .find((li) => li.textContent?.startsWith(name.charAt(0).toUpperCase() + name));
+  if (!item) throw new Error(`no row for ${name}`);
+  return item;
+}
+
+async function menuAction(user: ReturnType<typeof userEvent.setup>, name: string, action: string) {
+  await user.click(within(rowOf(name)).getByRole('button', { name: `Actions pour ${name}` }));
+  await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${action}`) }));
+}
+
+describe('admin: access', () => {
+  it('shows « Accès réservé » to a user who is not an admin, and no link in Réglages', async () => {
+    notAdmin();
+    await renderApp('/admin/users');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Accès réservé' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Utilisateurs' })).toBeNull();
+  });
+
+  it('hides the Administration link from Réglages for a user who is not an admin', async () => {
+    notAdmin();
+    await renderApp('/settings/general');
+    await screen.findByRole('heading', { level: 1, name: 'Général' });
+    expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull();
+  });
+
+  it('links Réglages to the administration for an admin', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/settings/general');
+    await user.click(await screen.findByRole('link', { name: 'Administration' }));
+    await screen.findByRole('heading', { level: 1, name: 'Utilisateurs' });
+    expect(router.state.location.pathname).toBe('/admin/users');
+  });
+
+  it('shows « Accès réservé » when the server answers 403 (an admin demoted meanwhile)', async () => {
+    server.use(
+      mockRoute(listUsersRoute, () => HttpResponse.json({ error: 'Admin access required' }, { status: 403 })),
+    );
+    await renderApp('/admin/users');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Accès réservé' })).toBeTruthy();
+  });
+});
+
+describe('admin: users', () => {
+  it('lists every user with role, state and 2FA', async () => {
+    await open();
+    await screen.findByText('7 utilisateurs');
+    expect(within(rowOf('noe')).getByText('toi')).toBeTruthy();
+    expect(within(rowOf('theo')).getByText('Administrateur')).toBeTruthy();
+    expect(within(rowOf('marie')).getByText('Désactivé')).toBeTruthy();
+    expect(within(rowOf('julien')).getByText(/Sans 2FA/)).toBeTruthy();
+  });
+
+  it('searches by name or recovery address', async () => {
+    const { user } = await open();
+    await screen.findByText('7 utilisateurs');
+    await user.type(screen.getByRole('searchbox', { name: 'Rechercher un utilisateur' }), 'atelier-bois');
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
+    expect(rowOf('atelier')).toBeTruthy();
+  });
+
+  it('deletes a user only once their name is typed exactly', async () => {
+    const { user } = await open();
+    await screen.findByText('7 utilisateurs');
+    await menuAction(user, 'claire', 'Supprimer');
+    const d = await screen.findByRole('alertdialog', { name: 'Supprimer claire ?' });
+    const confirm = within(d).getByRole('button', { name: 'Supprimer définitivement' });
+    expect(confirm.hasAttribute('disabled') || confirm.getAttribute('aria-disabled') === 'true').toBe(true);
+    await user.type(within(d).getByLabelText('Tape « claire » pour confirmer'), 'Claire');
+    await user.click(confirm);
+    expect(adminMock.users.some((u) => u.username === 'claire')).toBe(true);
+    await user.clear(within(d).getByLabelText('Tape « claire » pour confirmer'));
+    await user.type(within(d).getByLabelText('Tape « claire » pour confirmer'), 'claire');
+    await user.click(within(d).getByRole('button', { name: 'Supprimer définitivement' }));
+    expect(await screen.findByText('claire est supprimé.')).toBeTruthy();
+    expect(adminMock.users.some((u) => u.username === 'claire')).toBe(false);
+    await waitFor(() => expect(screen.queryByText('claire.martin@gmail.com', { exact: false })).toBeNull());
+  });
+
+  it('disables and reactivates a user', async () => {
+    const { user } = await open();
+    await screen.findByText('7 utilisateurs');
+    await menuAction(user, 'julien', 'Désactiver');
+    const d = await screen.findByRole('alertdialog', { name: 'Désactiver julien ?' });
+    await user.click(within(d).getByRole('button', { name: 'Désactiver' }));
+    expect(await screen.findByText('julien est désactivé.')).toBeTruthy();
+    await waitFor(() => expect(within(rowOf('julien')).getByText('Désactivé')).toBeTruthy());
+    await menuAction(user, 'julien', 'Réactiver');
+    expect(await screen.findByText('julien est réactivé.')).toBeTruthy();
+    expect(adminMock.users.find((u) => u.username === 'julien')?.disabledAt).toBeNull();
+  });
+
+  it('resets 2FA, forces a sign-out and changes the role after a confirmation', async () => {
+    const { user } = await open();
+    await screen.findByText('7 utilisateurs');
+    await menuAction(user, 'claire', 'Réinitialiser la 2FA');
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Réinitialiser' }),
+    );
+    expect(await screen.findByText('2FA de claire réinitialisée.')).toBeTruthy();
+    expect(adminMock.users.find((u) => u.username === 'claire')?.totpEnabled).toBe(false);
+
+    await menuAction(user, 'claire', 'Forcer la déconnexion');
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Déconnecter' }),
+    );
+    expect(await screen.findByText('claire est déconnecté (2 sessions).')).toBeTruthy();
+    expect(adminMock.revoked).toEqual([fx.id(902)]);
+
+    await menuAction(user, 'claire', 'Rendre administrateur');
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Rendre administrateur' }),
+    );
+    expect(await screen.findByText('claire est administrateur.')).toBeTruthy();
+    expect(adminMock.users.find((u) => u.username === 'claire')?.isAdmin).toBe(true);
+  });
+
+  it('does not offer the destructive actions on your own account', async () => {
+    const { user } = await open();
+    await screen.findByText('7 utilisateurs');
+    await user.click(within(rowOf('noe')).getByRole('button', { name: 'Actions pour noe' }));
+    const menu = await screen.findByRole('menu');
+    for (const name of [/^Supprimer/, /^Désactiver/, /^Forcer la déconnexion/, /^Retirer le rôle/]) {
+      expect(within(menu).getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
+    }
+  });
+
+  it('creates a user and says when the name is taken', async () => {
+    const { user } = await open();
+    await screen.findByText('7 utilisateurs');
+    await user.click(screen.getByRole('button', { name: 'Créer un utilisateur' }));
+    const d = await screen.findByRole('dialog', { name: 'Créer un utilisateur' });
+    await user.type(within(d).getByLabelText("Nom d'utilisateur"), 'theo');
+    await user.type(within(d).getByLabelText(/^Mot de passe/), 'un-mot-de-passe');
+    await user.click(within(d).getByRole('button', { name: 'Créer' }));
+    expect(await within(d).findByText('Username already taken')).toBeTruthy();
+    await user.clear(within(d).getByLabelText("Nom d'utilisateur"));
+    await user.type(within(d).getByLabelText("Nom d'utilisateur"), 'Lea');
+    await user.click(within(d).getByRole('button', { name: 'Créer' }));
+    expect(await screen.findByText('lea est créé.')).toBeTruthy();
+    expect(await screen.findByText('8 utilisateurs')).toBeTruthy();
+  });
+
+  it('says a new route is not on this server yet instead of failing silently', async () => {
+    server.use(
+      mockRoute(route('admin.listInvites'), () => ({ invites: [], total: 0 })),
+      mockRoute({ method: 'POST', path: '/api/admin/users/:id/sessions/revoke' }, () =>
+        HttpResponse.json({ error: 'Not found' }, { status: 404 }),
+      ),
+    );
+    const { user } = await open();
+    await screen.findByText('7 utilisateurs');
+    await menuAction(user, 'claire', 'Forcer la déconnexion');
+    const d = await screen.findByRole('alertdialog');
+    await user.click(within(d).getByRole('button', { name: 'Déconnecter' }));
+    expect(await within(d).findByText('Pas encore disponible sur ce serveur.')).toBeTruthy();
+  });
+});
+
+describe('admin: sign-up', () => {
+  it('switches the mode and sends registration_open with it', async () => {
+    const { user } = await open('signup', 'Inscriptions');
+    const open_ = await screen.findByRole('radio', { name: 'Ouvertes' });
+    expect((screen.getByRole('radio', { name: 'Sur invitation' }) as HTMLInputElement).checked).toBe(true);
+    await user.click(open_);
+    await waitFor(() => expect(adminMock.settings.registration_mode).toBe('open'));
+    expect(adminMock.settings.registration_open).toBe('true');
+    await user.click(screen.getByRole('radio', { name: 'Fermées' }));
+    await waitFor(() => expect(adminMock.settings.registration_mode).toBe('closed'));
+    expect(adminMock.settings.registration_open).toBe('false');
+    expect(await screen.findByText(/Les inscriptions sont fermées/)).toBeTruthy();
+  });
+
+  it('reads the old boolean, and offers no « Fermées », on a server without modes', async () => {
+    adminMock.settings = { registration_open: 'true' };
+    await open('signup', 'Inscriptions');
+    expect(((await screen.findByRole('radio', { name: 'Ouvertes' })) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole('radio', { name: 'Fermées' })).toBeNull();
+    expect(screen.getByText(/« Fermées » n'est pas encore disponible/)).toBeTruthy();
+  });
+
+  it('splits pending invites from used or expired ones', async () => {
+    await open('signup', 'Inscriptions');
+    const pending = await screen.findByRole('list', { name: 'En attente' });
+    expect(within(pending).getByText('lea.dubois@gmail.com')).toBeTruthy();
+    expect(within(pending).queryByText('sam@kxn.ch')).toBeNull();
+    const past = screen.getByRole('list', { name: 'Utilisées ou expirées' });
+    expect(within(past).getByText(/Utilisée par sam/)).toBeTruthy();
+    expect(within(past).getByText('paul.n@outlook.com')).toBeTruthy();
+  });
+
+  it('creates an invite with its expiry and says the mail did not leave', async () => {
+    const { user } = await open('signup', 'Inscriptions');
+    await user.click(await screen.findByRole('button', { name: 'Nouvelle invitation' }));
+    const d = await screen.findByRole('dialog', { name: 'Inviter quelqu’un' });
+    await user.type(within(d).getByLabelText('Adresse e-mail'), 'nina@example.org');
+    await user.selectOptions(within(d).getByRole('combobox', { name: 'Expiration' }), '30 jours');
+    await user.click(within(d).getByRole('button', { name: "Créer l'invitation" }));
+    const done = await screen.findByRole('dialog', { name: 'Invitation créée' });
+    expect(within(done).getByRole('alert').textContent).toContain("Le mail n'est pas parti");
+    expect(within(done).getByText(/register\?invite=/)).toBeTruthy();
+    expect(adminMock.inviteBodies).toEqual([{ email: 'nina@example.org', expiresInDays: 30 }]);
+  });
+
+  it('revokes a pending invite after a confirmation', async () => {
+    const { user } = await open('signup', 'Inscriptions');
+    const pending = await screen.findByRole('list', { name: 'En attente' });
+    await user.click(within(pending).getByRole('button', { name: "Plus d'actions : lea.dubois@gmail.com" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Révoquer' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Révoquer' }),
+    );
+    await waitFor(() => expect(screen.queryByText('lea.dubois@gmail.com')).toBeNull());
+  });
+});
+
+describe('admin: health', () => {
+  it('shows each service and names the failing account with its cause', async () => {
+    await open('health', 'Santé');
+    const services = await screen.findByRole('list', { name: 'Services' });
+    expect(within(services).getByText('IDLE (temps réel)')).toBeTruthy();
+    expect(within(services).getByText('Dégradé')).toBeTruthy();
+    expect(screen.getByText('1 compte en échec', { selector: '[role=alert]' })).toBeTruthy();
+    expect(screen.getByText('contact@atelier-bois.ch (atelier)')).toBeTruthy();
+    expect(screen.getByText('Authentification refusée par le serveur depuis 5 h')).toBeTruthy();
+    expect(screen.getByText('0007_user_disabled', { exact: false })).toBeTruthy();
+  });
+
+  it('falls back on /api/health without admin.status, still naming failing accounts', async () => {
+    adminMock.status = null;
+    server.use(
+      mockRoute(route('system.health'), () => ({
+        status: 'degraded',
+        accounts: [
+          {
+            accountId: fx.id(13),
+            connected: false,
+            idling: false,
+            mode: 'idle',
+            lastSyncAt: null,
+            lastError: 'ETIMEDOUT',
+            problem: 'not connected',
+          },
+        ],
+      })),
+    );
+    await open('health', 'Santé');
+    expect(await screen.findByText(/n'expose pas encore le détail/)).toBeTruthy();
+    expect(await screen.findByText('not connected')).toBeTruthy();
+    expect(screen.getByText('Dégradé')).toBeTruthy();
+  });
+
+  it('does not hide an error behind the fallback', async () => {
+    server.use(mockRoute(statusRoute, () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
+    await open('health', 'Santé');
+    expect(await screen.findByText("Impossible de lire l'état de l'instance.")).toBeTruthy();
+  });
+});
+
+describe('admin: audit log', () => {
+  it('lists sign-ins and admin actions, and filters them', async () => {
+    const { user } = await open('audit', "Journal d'audit");
+    const list = await screen.findByRole('list', { name: 'Événements' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(list).getByText(/par theo/)).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: 'Échecs' }));
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    await user.click(screen.getByRole('radio', { name: 'Actions admin' }));
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+  });
+});

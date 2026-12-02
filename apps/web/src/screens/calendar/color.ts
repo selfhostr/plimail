@@ -9,6 +9,12 @@ const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
  * the server sends in another form than hex is ignored: the class falls back to a neutral one.
  */
 export function calendarVars(calendar: Pick<Calendar, 'color'> | undefined): CSSProperties {
+  const color = calendarColor(calendar);
+  return color ? ({ '--cal': color } as CSSProperties) : {};
+}
+
+/** The calendar's color when it is a hex color, else nothing. */
+export function calendarColor(calendar: Pick<Calendar, 'color'> | undefined): string | undefined {
   const color = calendar?.color.trim();
-  return color && HEX.test(color) ? ({ '--cal': color } as CSSProperties) : {};
+  return color && HEX.test(color) ? color : undefined;
 }

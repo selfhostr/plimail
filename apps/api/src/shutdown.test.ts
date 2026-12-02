@@ -48,4 +48,19 @@ describe('createShutdown', () => {
     await vi.waitFor(() => expect(calls.at(-1)).toBe('exit:0'));
     expect(calls.filter((c) => c === 'flushSends')).toHaveLength(1);
   });
+
+  it('exits with the code it was given', async () => {
+    const { calls, parts: p } = parts();
+    createShutdown(p)(1);
+    await vi.waitFor(() => expect(calls.at(-1)).toBe('exit:1'));
+  });
+
+  it('exits non-zero when a crash arrives during a stop started by a signal', async () => {
+    const { calls, parts: p } = parts();
+    const stop = createShutdown(p);
+    stop();
+    stop(1);
+    await vi.waitFor(() => expect(calls.at(-1)).toBe('exit:1'));
+    expect(calls.filter((c) => c === 'flushSends')).toHaveLength(1);
+  });
 });

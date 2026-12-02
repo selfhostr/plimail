@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
+import { resetSyncMock } from '../mocks/syncStatusFixtures.ts';
 
 const realFetch = globalThis.fetch;
 
@@ -24,6 +25,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMailMock();
   resetReactionsMock();
+  resetSyncMock();
 });
 afterAll(() => {
   server.close();

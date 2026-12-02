@@ -8,6 +8,7 @@ import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { t } from '../strings.ts';
+import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
@@ -17,6 +18,8 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
+  // État de la synchronisation sits with the settings: the left column lists their sections.
+  if (first === 'status') return 'settings';
   return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
     ? first
     : 'mail';
@@ -61,6 +64,7 @@ export function Shell() {
           {app === 'settings' && <SettingsNav />}
         </div>
         {app === 'mail' && <Upcoming />}
+        <NotificationBell />
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>

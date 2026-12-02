@@ -15,6 +15,7 @@ import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { SettingsPage } from '../settings/SettingsPage.tsx';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
+import { StatusPage } from '../syncstatus/StatusPage.tsx';
 import { Gate } from './Gate.tsx';
 
 /** Lets React Aria links (`href`) navigate through the router instead of reloading the page. */
@@ -134,6 +135,18 @@ const settingsSection = createRoute({
   },
 });
 
+/** État de la synchronisation. `?account=<id>`: the account to bring into view (from a dot or a notice). */
+const status = createRoute({
+  getParentRoute: () => root,
+  path: '/status',
+  validateSearch: (raw: Record<string, unknown>): { account?: string } =>
+    typeof raw.account === 'string' && raw.account ? { account: raw.account } : {},
+  component: function Status() {
+    const { account } = status.useSearch();
+    return <StatusPage key={account ?? ''} focus={account} />;
+  },
+});
+
 export const routeTree = root.addChildren([
   index,
   mail,
@@ -143,6 +156,7 @@ export const routeTree = root.addChildren([
   tasks,
   settings,
   settingsSection,
+  status,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

@@ -2,6 +2,7 @@ import { IconChevronLeft, NavItem } from '@plimail/ui';
 import { useParams } from '@tanstack/react-router';
 import s from '../shell/Shell.module.css';
 import { t } from '../strings.ts';
+import { StatusNavItem } from '../syncstatus/StatusNavItem.tsx';
 import { sectionIcon, sectionIds, sectionName } from './sections.tsx';
 
 /** The left column of the settings page: back to the app, then the sections. */
@@ -23,6 +24,7 @@ export function SettingsNav() {
             {sectionName(id)}
           </NavItem>
         ))}
+        <StatusNavItem />
       </nav>
     </>
   );

@@ -28,16 +28,21 @@ export const LINEAR_BUDGET = 2_000_000;
 /** The largest RE2 program accepted. */
 export const MAX_PROGRAM_SIZE = Math.floor(LINEAR_BUDGET / REGEX_INPUT_MAX);
 /**
- * Milliseconds the linear matches (and compilations) of one message may take together. Spent time is measured;
- * before a match, its worst case is estimated at WORK_PER_MS, so the last match cannot overrun it by much.
+ * Work the linear matches (and compilations) of one message may do together. Counted, never timed, so a loaded
+ * host gets the same plans as an idle one. At RE2's worst speed (about 25,000 units per ms, NFA on input built
+ * to defeat its DFA) it is some 600 ms; ordinary rules on ordinary mail run on the DFA, far faster.
  */
-export const MESSAGE_LINEAR_MS = 150;
-/** Linear work RE2 does per millisecond at worst (NFA on input built to defeat its DFA), on modest hardware. */
-export const WORK_PER_MS = 25_000;
+export const MESSAGE_LINEAR_WORK = 16_000_000;
+/** Compilation work charged per pattern character (about 1 ms for 50). */
+export const COMPILE_WORK_PER_CHAR = 500;
+/** Compilation work per code point of a class range: RE2 case-folds each one (65,536 take 3 to 5 ms). */
+export const FOLD_WORK_PER_CODE_POINT = 2;
+/** The most code points a pattern's class ranges may span together. */
+export const MAX_FOLD_SPAN = 200_000;
 /** How long one fallback match may run, and every fallback match of one message together. */
 export const FALLBACK_DEADLINE_MS = 50;
-/** Milliseconds a rules run may spend compiling patterns missing from the cache; the rest wait for a later run. */
-export const RUN_COMPILE_MS = 100;
+/** Compilation work a rules run may do for patterns missing from the cache; the rest wait for a later run. */
+export const RUN_COMPILE_WORK = 5_000_000;
 /** Distinct regex patterns one rules run prepares at most: rules past it are skipped (and logged). */
 export const MAX_RUN_PATTERNS = 100;
 
@@ -49,8 +54,8 @@ export type SkipReason = 'budget' | 'timed_out' | 'unavailable';
 export type RegexBudget = {
   /** Patterns a rules run compiled beforehand (`prepareRulePatterns`): they cost no compilation. */
   prepared?: RegexSet;
-  /** Milliseconds left for linear matches and compilations. */
-  linearMs: number;
+  /** Work left for linear matches and compilations. */
+  linearWork: number;
   fallbackMs: number;
   /** The most one fallback match may take. */
   deadlineMs: number;
@@ -58,11 +63,11 @@ export type RegexBudget = {
 };
 
 export function createRegexBudget(
-  o: { linearMs?: number; fallbackMs?: number; deadlineMs?: number; prepared?: RegexSet } = {},
+  o: { linearWork?: number; fallbackMs?: number; deadlineMs?: number; prepared?: RegexSet } = {},
 ): RegexBudget {
   return {
     ...(o.prepared ? { prepared: o.prepared } : {}),
-    linearMs: o.linearMs ?? MESSAGE_LINEAR_MS,
+    linearWork: o.linearWork ?? MESSAGE_LINEAR_WORK,
     fallbackMs: o.fallbackMs ?? FALLBACK_DEADLINE_MS,
     deadlineMs: o.deadlineMs ?? FALLBACK_DEADLINE_MS,
     skips: [],
@@ -76,18 +81,14 @@ function skip(budget: RegexBudget, pattern: string, reason: SkipReason): false {
   return false;
 }
 
+/** `cost`: the compilation work it took (see compileWork). */
 type Compiled =
-  | { kind: 'linear'; re: RE2JS; size: number; read: number }
-  | { kind: 'fallback'; source: string }
-  | { kind: 'unsafe'; reason: UnsafeReason };
+  | { kind: 'linear'; re: RE2JS; size: number; read: number; cost: number }
+  | { kind: 'fallback'; source: string; cost: number }
+  | { kind: 'unsafe'; reason: UnsafeReason; cost: number };
 
 /** The patterns of one rules run, compiled once for every message of the run. */
-export type RegexSet = {
-  readonly compiled: Map<string, Compiled>;
-  compileMsLeft: number;
-  /** Linear milliseconds each message of the run gets (MESSAGE_LINEAR_MS by default). */
-  readonly messageLinearMs?: number;
-};
+export type RegexSet = { readonly compiled: Map<string, Compiled>; compileWorkLeft: number };
 
 // Larger than what a few busy users' runs prepare together; a run never depends on it (it holds its own set).
 const CACHE_MAX = 4_000;
@@ -251,27 +252,78 @@ export function hasNestedQuantifier(pattern: string): boolean {
   return false;
 }
 
+/** The code point of the class item at `i`, if it can end a range, and the item's length. */
+function classItemAt(pattern: string, i: number): { cp: number | null; length: number } {
+  if (pattern[i] !== '\\') return { cp: pattern.charCodeAt(i), length: 1 };
+  const c = pattern[i + 1] ?? '';
+  const hex = (n: number) => {
+    const h = pattern.slice(i + 2, i + 2 + n);
+    return h.length === n && /^[0-9a-fA-F]+$/.test(h) ? Number.parseInt(h, 16) : null;
+  };
+  const named: Record<string, number> = { t: 9, n: 10, v: 11, f: 12, r: 13, '0': 0 };
+  if (c === 'x' && hex(2) !== null) return { cp: hex(2), length: 4 };
+  if (c === 'u' && hex(4) !== null) return { cp: hex(4), length: 6 };
+  if (c === 'c' && /[a-zA-Z]/.test(pattern[i + 2] ?? ''))
+    return { cp: pattern.charCodeAt(i + 2) % 32, length: 3 };
+  if (c in named) return { cp: named[c] ?? null, length: 2 };
+  return { cp: /[0-9a-zA-Z]/.test(c) ? null : c.charCodeAt(0), length: 2 };
+}
+
+/** How many code points the pattern's class ranges span together: RE2 case-folds each one when compiling. */
+export function foldSpan(pattern: string): number {
+  let span = 0;
+  for (let i = 0; i < pattern.length; i++) {
+    if (pattern[i] === '\\') {
+      i++;
+      continue;
+    }
+    if (pattern[i] !== '[') continue;
+    i++;
+    if (pattern[i] === '^') i++;
+    while (i < pattern.length && pattern[i] !== ']') {
+      const lo = classItemAt(pattern, i);
+      i += lo.length;
+      if (pattern[i] === '-' && i + 1 < pattern.length && pattern[i + 1] !== ']') {
+        const hi = classItemAt(pattern, i + 1);
+        i += 1 + hi.length;
+        if (lo.cp !== null && hi.cp !== null) span += Math.max(0, hi.cp - lo.cp + 1);
+      }
+    }
+  }
+  return span;
+}
+
+/** What compiling a pattern costs, counted from the pattern alone. */
+function compileWork(pattern: string, span: number): number {
+  return COMPILE_WORK_PER_CHAR * pattern.length + FOLD_WORK_PER_CODE_POINT * span;
+}
+
 function compileUncached(pattern: string): Compiled {
-  if (pattern.length === 0 || pattern.length > MAX_PATTERN) return { kind: 'unsafe', reason: 'length' };
+  if (pattern.length === 0 || pattern.length > MAX_PATTERN)
+    return { kind: 'unsafe', reason: 'length', cost: 0 };
   try {
     new RegExp(pattern, 'i');
   } catch {
-    return { kind: 'unsafe', reason: 'invalid' };
+    return { kind: 'unsafe', reason: 'invalid', cost: 0 };
   }
+  const span = foldSpan(pattern);
+  if (span > MAX_FOLD_SPAN) return { kind: 'unsafe', reason: 'too_large', cost: 0 };
+  const cost = compileWork(pattern, span);
   const re2 = toRe2Syntax(pattern);
   if (re2 !== null) {
     try {
       const re = RE2JS.compile(re2, RE2JS.CASE_INSENSITIVE | RE2JS.LOOKBEHINDS);
       const size = Math.max(re.programSize(), 1);
-      if (size > MAX_PROGRAM_SIZE) return { kind: 'unsafe', reason: 'too_large' };
-      return { kind: 'linear', re, size, read: Math.max(REGEX_INPUT_MAX, Math.floor(LINEAR_BUDGET / size)) };
+      if (size > MAX_PROGRAM_SIZE) return { kind: 'unsafe', reason: 'too_large', cost };
+      const read = Math.max(REGEX_INPUT_MAX, Math.floor(LINEAR_BUDGET / size));
+      return { kind: 'linear', re, size, read, cost };
     } catch {
       // RE2 cannot express it (a lookahead, a count over 1000…): the fallback runs it.
     }
   }
-  if (hasNestedQuantifier(pattern)) return { kind: 'unsafe', reason: 'backtracking' };
+  if (hasNestedQuantifier(pattern)) return { kind: 'unsafe', reason: 'backtracking', cost };
   startWorker(); // warm it up before the first match needs it
-  return { kind: 'fallback', source: pattern };
+  return { kind: 'fallback', source: pattern, cost };
 }
 
 function compile(pattern: string): Compiled {
@@ -289,26 +341,21 @@ function compile(pattern: string): Compiled {
   return c;
 }
 
-export function createRegexSet(compileMs = RUN_COMPILE_MS, messageLinearMs?: number): RegexSet {
-  return {
-    compiled: new Map(),
-    compileMsLeft: compileMs,
-    ...(messageLinearMs === undefined ? {} : { messageLinearMs }),
-  };
+export function createRegexSet(compileWork = RUN_COMPILE_WORK): RegexSet {
+  return { compiled: new Map(), compileWorkLeft: compileWork };
 }
 
-/** Compiles through the cache; `ms` is the time spent compiling (0 on a cache hit). */
-function compileTimed(pattern: string): { c: Compiled; ms: number } {
-  if (cache.has(pattern)) return { c: compile(pattern), ms: 0 };
-  const started = performance.now();
+/** Compiles through the cache; `cost` is the compilation work it took (0 on a cache hit). */
+function compileCounted(pattern: string): { c: Compiled; cost: number } {
+  const hit = cache.has(pattern);
   const c = compile(pattern);
-  return { c, ms: performance.now() - started };
+  return { c, cost: hit ? 0 : c.cost };
 }
 
 /**
  * Compiles the regex patterns of one rule into a run's set, all or none: null when the rule may run, or the
  * first pattern that keeps it from running: unsafe, past MAX_RUN_PATTERNS distinct patterns in the run, or
- * ('budget') not in the cache once the run spent RUN_COMPILE_MS compiling. What a run compiled stays in the
+ * ('budget') not in the cache once the run did RUN_COMPILE_WORK of compiling. What a run compiled stays in the
  * cache, so a later run gets further.
  */
 export function prepareRulePatterns(
@@ -318,9 +365,9 @@ export function prepareRulePatterns(
   const fresh = new Map<string, Compiled>();
   for (const pattern of patterns) {
     if (set.compiled.has(pattern) || fresh.has(pattern)) continue;
-    if (set.compileMsLeft <= 0 && !cache.has(pattern)) return { pattern, reason: 'budget' };
-    const { c, ms } = compileTimed(pattern);
-    set.compileMsLeft -= ms;
+    if (set.compileWorkLeft <= 0 && !cache.has(pattern)) return { pattern, reason: 'budget' };
+    const { c, cost } = compileCounted(pattern);
+    set.compileWorkLeft -= cost;
     if (c.kind === 'unsafe') return { pattern, reason: c.reason };
     fresh.set(pattern, c);
   }
@@ -456,22 +503,20 @@ export function regexMatches(
   let c = budget.prepared?.compiled.get(pattern) ?? cache.get(pattern);
   if (!c) {
     // Compiling costs too (milliseconds for a large class): it draws on the message's budget.
-    if (budget.linearMs <= 0) return skip(budget, pattern, 'budget');
-    const timed = compileTimed(pattern);
-    budget.linearMs -= timed.ms;
-    c = timed.c;
+    if (budget.linearWork <= 0) return skip(budget, pattern, 'budget');
+    const counted = compileCounted(pattern);
+    budget.linearWork -= counted.cost;
+    c = counted.c;
   }
   if (c.kind === 'unsafe') return false;
   if (c.kind === 'linear') {
-    // Read what the pattern's size and, at worst-case speed, the time left allow, but at least
-    // REGEX_INPUT_MAX characters (or the whole field): past that, skip rather than read less.
-    const affordable = Math.min(c.read, Math.floor((budget.linearMs * WORK_PER_MS) / c.size));
+    // Read what the pattern's size and the work left allow, but at least REGEX_INPUT_MAX characters (or the
+    // whole field): past that, skip rather than read less.
+    const affordable = Math.min(c.read, Math.floor(budget.linearWork / c.size));
     if (affordable < Math.min(input.length, REGEX_INPUT_MAX)) return skip(budget, pattern, 'budget');
     const text = input.length > affordable ? input.slice(0, affordable) : input;
-    const started = performance.now();
-    const found = c.re.test(text);
-    budget.linearMs -= performance.now() - started;
-    return found;
+    budget.linearWork -= c.size * Math.max(text.length, 1);
+    return c.re.test(text);
   }
   if (budget.fallbackMs <= 0) return skip(budget, pattern, 'budget');
   const started = performance.now();

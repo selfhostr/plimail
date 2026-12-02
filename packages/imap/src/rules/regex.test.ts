@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planMessage, type RuleMessage } from './evaluate.ts';
 import {
   createRegexBudget,
   createRegexSet,
   FALLBACK_DEADLINE_MS,
+  foldSpan,
   isUnsafePattern,
   LINEAR_BUDGET,
   MAX_RUN_PATTERNS,
+  MESSAGE_LINEAR_WORK,
   patternEngine,
   prepareRulePatterns,
   REGEX_INPUT_MAX,
@@ -15,7 +17,6 @@ import {
   stopFallbackWorker,
   toRe2Syntax,
   unsafeReason,
-  WORK_PER_MS,
 } from './regex.ts';
 
 // A generous wall-clock ceiling: the real bounds are the work and time budgets checked below; this only catches
@@ -166,7 +167,7 @@ describe('the budget of one message', () => {
   });
 
   it('draws linear work from the budget it is given', () => {
-    const budget = createRegexBudget({ linearMs: 0 });
+    const budget = createRegexBudget({ linearWork: 0 });
     expect(regexMatches('needle', 'x'.repeat(1_000), budget)).toBe(false);
     expect(budget.skips).toEqual([{ pattern: 'needle', reason: 'budget' }]);
   });
@@ -211,30 +212,64 @@ describe('long mail and many patterns', () => {
     stopProcessing: false,
   });
 
-  it('ten small body rules all read a 100,000-character body when the budget allows', () => {
-    const patterns = Array.from({ length: 10 }, (_, i) => `invoice\\s*#?${i}`);
-    const rules = patterns.map((p, i) => rule(`g${i}`, [{ field: 'body', operator: 'regex', value: p }]));
-    // The run's set fixes the budget, so a slow CI cannot turn this into a test of its speed: the point is that
-    // a small pattern reads the whole body rather than its first REGEX_INPUT_MAX characters.
-    const set = createRegexSet(Number.POSITIVE_INFINITY, 60_000);
-    for (const p of patterns) expect(prepareRulePatterns(set, [p])).toBeNull();
-    const bodyText = `${'x'.repeat(95_000)} ${Array.from({ length: 10 }, (_, i) => `invoice #${i}`).join(' ')}`;
-    const plan = planMessage(msg({ bodyText }), rules, new Set(), set);
-    expect(plan.regexSkips).toBeUndefined();
-    expect(plan.matched).toHaveLength(10);
+  const bodyPatterns = Array.from({ length: 10 }, (_, i) => `invoice\\s*#?${i}`);
+  const bodyRules = () =>
+    bodyPatterns.map((p, i) => rule(`g${i}`, [{ field: 'body', operator: 'regex', value: p }]));
+  const longBody = `${'x'.repeat(95_000)} ${Array.from({ length: 10 }, (_, i) => `invoice #${i}`).join(' ')}`;
+
+  it('ten small body rules all read a 100,000-character body, prepared or not', () => {
+    const rules = bodyRules();
+    const set = createRegexSet();
+    for (const p of bodyPatterns) expect(prepareRulePatterns(set, [p])).toBeNull();
+    for (const plan of [
+      planMessage(msg({ bodyText: longBody }), rules, new Set()),
+      planMessage(msg({ bodyText: longBody }), rules, new Set(), set),
+    ]) {
+      expect(plan.regexSkips).toBeUndefined();
+      expect(plan.matched).toHaveLength(10);
+    }
+  });
+
+  it('gives the same plans on a host however slow: the linear budget counts work, not time', () => {
+    const recipients = Array.from({ length: 500 }, (_, i) => ({
+      email: `r${i}@example.com`,
+      name: 'a'.repeat(5_000),
+    }));
+    const rules = [
+      ...bodyRules(),
+      rule('late', [{ field: 'body', operator: 'regex', value: 'invoice #9$' }]),
+      rule('to', [{ field: 'to', operator: 'regex', value: '(?<=a.{0,100})b' }]),
+    ];
+    const message = msg({ bodyText: longBody, to: recipients });
+    const fast = planMessage(message, rules, new Set());
+    // Every clock read now says a second has passed.
+    let now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
+      now += 1_000;
+      return now;
+    });
+    try {
+      const slow = planMessage(message, rules, new Set());
+      expect(slow).toEqual(fast);
+    } finally {
+      clock.mockRestore();
+    }
+    // The crafted recipients ran out of the budget, deterministically, and the long body still matched.
+    expect(fast.regexSkips).toEqual([{ ruleId: 'to', pattern: '(?<=a.{0,100})b', reason: 'budget' }]);
+    expect(fast.matched).toEqual([...bodyRules().map((r) => r.id), 'late']);
   });
 
   it('reads less of a field when the budget is low, never less than REGEX_INPUT_MAX', () => {
     const engine = patternEngine('needle');
     if (engine?.engine !== 'linear') throw new Error('needle should be linear');
     const field = `${'x'.repeat(REGEX_INPUT_MAX - 10)}needle${'x'.repeat(50_000)}`;
-    const msFor = (chars: number) => (chars * engine.size) / WORK_PER_MS;
+    const workFor = (chars: number) => chars * engine.size;
     // Enough for REGEX_INPUT_MAX characters, not for the whole field: reads the start and finds it.
-    const low = createRegexBudget({ linearMs: msFor(REGEX_INPUT_MAX + 100) });
+    const low = createRegexBudget({ linearWork: workFor(REGEX_INPUT_MAX + 100) });
     expect(regexMatches('needle', field, low)).toBe(true);
     expect(low.skips).toEqual([]);
     // Not even REGEX_INPUT_MAX characters: skipped.
-    const none = createRegexBudget({ linearMs: msFor(REGEX_INPUT_MAX - 100) });
+    const none = createRegexBudget({ linearWork: workFor(REGEX_INPUT_MAX - 100) });
     expect(regexMatches('needle', field, none)).toBe(false);
     expect(none.skips).toEqual([{ pattern: 'needle', reason: 'budget' }]);
   });
@@ -254,8 +289,20 @@ describe('long mail and many patterns', () => {
     for (let k = 0; k < 3; k++) {
       const { value: plan, ms } = timed(() => planMessage(msg({}), rules, new Set()));
       if (k === 0) expect(plan.regexSkips?.some((s) => s.reason === 'budget')).toBe(true);
-      expect(ms).toBeLessThan(SLOW_MS);
+      // About MESSAGE_LINEAR_WORK / 150,000 compilations of 3 to 5 ms each, then nothing: a sanity ceiling only.
+      expect(ms).toBeLessThan(5 * SLOW_MS);
     }
+  });
+
+  it('refuses class ranges too wide to case-fold quickly', () => {
+    expect(foldSpan('[\\u0100-\\uffff]')).toBe(0xffff - 0x100 + 1);
+    expect(foldSpan('[a-z\\d-]x[^A-Z]')).toBe(52);
+    expect(foldSpan('\\[a-z]')).toBe(0);
+    expect(unsafeReason('[\\u0100-\\uffff]{3}')).toBeNull();
+    expect(unsafeReason('[\\u0100-\\uffff][\\u0100-\\uffff][\\u0100-\\uffff][\\u0100-\\uffff]')).toBe(
+      'too_large',
+    );
+    expect(MESSAGE_LINEAR_WORK).toBeGreaterThan(10 * LINEAR_BUDGET * 0.7);
   });
 
   it('a run prepares at most MAX_RUN_PATTERNS distinct patterns, all of a rule or none', () => {

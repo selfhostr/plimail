@@ -162,7 +162,10 @@ one to the routes of `ID_ERRORS`, and the 403 of a non-admin session to every `a
 
 WebSocket: every event of `WsServerEvent` that V1 sends (all but `WsEventsNotSentInV1`) must be seen at least once
 during the run. The check needs the real engine (the fake one pushes only `connected`), so it is off unless
-`CONTRACT_WS_COVERAGE=1`; `wsExemptions` in the allowlist holds the events the lab cannot provoke.
+`CONTRACT_WS_COVERAGE=1`; `wsExemptions` in the allowlist holds the events the lab cannot provoke (`exists_hint`, which
+`apps/api` drops, and `rules_run_complete` until the rules engine is wired). The run provokes the rest: a `ping` for `pong`,
+a flag changed by a second IMAP client then `mail.syncNow` for `flags_synced`, a wrong password on the second account for
+`account_error`, a folder only that account's `reindex` discovers for `backfill_progress` and `backfill_complete`.
 
 Helpers (`fixtures/helpers.ts`): `seeded(ctx, key)` finds a message of `src/seed.ts`; add a `spare-*`
 key there for each case that moves or deletes a message. A new domain gets a file listed in

@@ -1,3 +1,4 @@
+import { connect } from '@plimail/lab';
 import { type SeedKey, seedMessageId } from '../seed.ts';
 import { listFolder, seeded, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
@@ -88,7 +89,24 @@ export default defineFixtures({
   'mail.setCategory': { params: id('plain'), body: { category: 'newsletter' } },
   // The html message has a mailto List-Unsubscribe: the backend only hands it back, nothing is sent.
   'mail.unsubscribe': { params: id('html') },
-  'mail.syncNow': { body: (ctx) => ({ accountId: ctx.account.id }) },
+  'mail.syncNow': [
+    { name: 'sync', body: (ctx) => ({ accountId: ctx.account.id }) },
+    {
+      // Another client stars a message in the mailbox, then a sync reads the new flag: `flags_synced`.
+      name: 'flags changed by another client',
+      before: async (ctx) => {
+        const { uid } = await seeded(ctx, 'receipt');
+        const imap = await connect({ user: ctx.env.mail.user });
+        try {
+          await imap.mailboxOpen('INBOX');
+          await imap.messageFlagsAdd(String(uid), ['\\Flagged'], { uid: true });
+        } finally {
+          await imap.logout();
+        }
+      },
+      body: (ctx) => ({ accountId: ctx.account.id }),
+    },
+  ],
   'mail.syncFolders': { body: (ctx) => ({ accountId: ctx.account.id }) },
   'mail.syncFolder': { body: (ctx) => ({ accountId: ctx.account.id, folder: 'INBOX' }) },
   'mail.deleteMessage': { params: id('spare-delete') },

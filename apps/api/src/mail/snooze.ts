@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 import { relocate } from './actions.ts';
 import type { MailContext } from './context.ts';
 import { SNOOZED_FOLDER } from './lists.ts';
-import { adjustCounts, folderRow, type OwnedMessage, ownedMessages, refOf } from './store.ts';
+import { adjustCounts, folderRow, LIVE_SNOOZE, type OwnedMessage, ownedMessages, refOf } from './store.ts';
 
 const MAX_SNOOZE_MS = 30 * 24 * 3600 * 1000;
 
@@ -45,16 +45,71 @@ async function snoozeFolder(ctx: MailContext, accountId: string): Promise<string
   return path;
 }
 
-/** The reply chain snoozed together: same account, folder and thread, with a Message-ID, not snoozed. */
+export type ChainNode = { message_id: string; in_reply_to: string | null; thread_references: string | null };
+
+/**
+ * The Message-IDs linked to `start` through Message-ID / In-Reply-To / References, `start` included: the
+ * connected part of an undirected graph over `pool`. A `thread_id` also groups by subject, so identical
+ * notifications share one; only header links make a conversation here.
+ */
+export function replyChain(pool: ChainNode[], start: string): Set<string> {
+  const links = new Map<string, Set<string>>();
+  const node = (id: string) => {
+    let set = links.get(id);
+    if (!set) {
+      set = new Set();
+      links.set(id, set);
+    }
+    return set;
+  };
+  node(start);
+  for (const r of pool) node(r.message_id);
+  for (const r of pool) {
+    const refs: string[] = [...((r.thread_references ?? '').match(/<[^>]+>/g) ?? [])];
+    if (r.in_reply_to) refs.push(r.in_reply_to);
+    for (const ref of refs) {
+      if (ref === r.message_id || !links.has(ref)) continue;
+      node(r.message_id).add(ref);
+      node(ref).add(r.message_id);
+    }
+  }
+  const seen = new Set([start]);
+  const queue = [start];
+  for (let cur = queue.shift(); cur !== undefined; cur = queue.shift()) {
+    for (const next of links.get(cur) ?? []) {
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  return seen;
+}
+
+/** The Message-IDs of `row`'s reply chain, over its thread in every folder (the links often sit in Sent). */
+async function chainIds(ctx: MailContext, row: OwnedMessage): Promise<Set<string>> {
+  const start = row.message_id as string;
+  const { rows: [thread] = [] } = await sql<{ thread_id: string | null }>`
+    SELECT thread_id FROM messages WHERE id = ${row.id}`.execute(ctx.db);
+  if (!thread?.thread_id) return new Set([start]);
+  const { rows: pool } = await sql<ChainNode>`
+    SELECT message_id, in_reply_to, thread_references FROM messages
+    WHERE account_id = ${row.account_id} AND thread_id = ${thread.thread_id} AND message_id IS NOT NULL`.execute(
+    ctx.db,
+  );
+  return replyChain(pool, start);
+}
+
+/** The reply chain snoozed together: its members in `row`'s folder, not already snoozed, `row` first. */
 async function chain(ctx: MailContext, userId: string, row: OwnedMessage): Promise<OwnedMessage[]> {
+  const ids = [...(await chainIds(ctx, row))].filter((id) => id !== row.message_id);
+  if (ids.length === 0) return [row];
   const { rows } = await sql<{ id: string }>`
     SELECT DISTINCT ON (m.message_id) m.id FROM messages m
-    WHERE m.account_id = ${row.account_id} AND m.folder = ${row.folder} AND coalesce(m.is_deleted, false) = false
-      AND m.message_id IS NOT NULL AND m.id <> ${row.id}
-      AND m.thread_key = coalesce(${row.thread_id}::text, ${row.id}::text)
-      AND m.message_id <> ${row.message_id}
+    WHERE m.account_id = ${row.account_id} AND m.folder = ${row.folder} AND m.is_deleted = false
+      AND m.message_id = ANY(${ids}::text[])
       AND NOT EXISTS (SELECT 1 FROM snoozed_messages sm WHERE sm.account_id = m.account_id
-        AND sm.message_id_header = m.message_id AND sm.snoozed_folder = m.folder)
+        AND sm.message_id_header = m.message_id AND ${LIVE_SNOOZE})
     ORDER BY m.message_id, m.date`.execute(ctx.db);
   const others = await ownedMessages(
     ctx.db,
@@ -116,15 +171,15 @@ export async function snooze(
   return null;
 }
 
-/** The live records snoozed together with this message: same folder, same wake time, same thread. */
+/** The live records snoozed together with this message: same folder, same wake time, same reply chain. */
 async function together(ctx: MailContext, userId: string, row: OwnedMessage, until: Date) {
+  const ids = [...(await chainIds(ctx, row))];
   const { rows } = await sql<{ id: string; message_id_header: string; original_folder: string }>`
     SELECT sm.id, sm.message_id_header, sm.original_folder FROM snoozed_messages sm
     WHERE sm.user_id = ${userId} AND sm.account_id = ${row.account_id} AND sm.snoozed_folder = ${row.folder}
-      AND sm.snooze_until = ${until}
-      AND EXISTS (SELECT 1 FROM messages m WHERE m.account_id = sm.account_id AND m.message_id = sm.message_id_header
-        AND m.folder = sm.snoozed_folder AND coalesce(m.is_deleted, false) = false
-        AND m.thread_key = coalesce(${row.thread_id}::text, ${row.id}::text))`.execute(ctx.db);
+      AND sm.snooze_until = ${until} AND sm.message_id_header = ANY(${ids}::text[]) AND ${LIVE_SNOOZE}`.execute(
+    ctx.db,
+  );
   return rows;
 }
 

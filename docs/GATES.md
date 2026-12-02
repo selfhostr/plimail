@@ -1,0 +1,389 @@
+# Validation gates, surface side
+
+One sheet per gate of `docs/PLAN.md` (G0 to G4): the criterion, the commands that check it in this repository
+today, what they need, how to read the result, where things stand and what is left. It covers the surface
+(`apps/api`, `packages/contract`, `packages/smtp`, `packages/calendar`, `e2e/`). The engine side (sync, IDLE,
+labo of `packages/imap`) is laupernoe's; the shadow run and the cutover scripts are hers too (`deploy/shadow`,
+`deploy/cutover`). G0 to G2 are check sheets; G3 and G4 are operational runbooks (prerequisites, pass
+criteria, how to measure, rollback) that reference the deployment files without repeating them.
+
+Figures are those known when the sheet was written (see the date in the last section). PR numbers are
+`selfhostr/plimail` pull requests; "open" means not on `main` yet, so the command may not exist on a fresh
+checkout until it merges.
+
+Common prerequisites of the `e2e/` runs:
+
+- `pnpm install --frozen-lockfile`, Docker, `pnpm lab:up` (Dovecot 1143, Mailpit 1025/8025, Toxiproxy,
+  Postgres 5433). The shared lab is also used by others: never stop it without saying so on #49.
+- Lab mailboxes are split by use so runs do not disturb each other: `u1` to `u3` belong to `lab:seed` and the
+  engine's tests, `u4` and `u5` to the contract tests, `u6` (old backend) and `u7` (new backend) to the HAR
+  journey, the render differential and the cutover check. If the shared Dovecot lacks `u6`/`u7`, run a private
+  one (see `e2e/README.md`, HAR section).
+- The old backend is the published image `ghcr.io/laupernoe/plimail:latest` (`e2e/legacy`); nothing is built.
+- Never talk to a real mail server and never send real mail. The lab has no TLS.
+- Stop what you start: `docker compose ... down -v`. The disk is tight; do not build images for nothing.
+
+## G0, contract
+
+**Criterion.** The contract tests pass 100 % against the **old** backend.
+
+**Command.**
+
+```bash
+pnpm lab:up
+docker compose -f e2e/legacy/docker-compose.yml up -d --wait      # needs e2e/legacy/.env (copy .env.example)
+pnpm test:contract                                                # CONTRACT_TARGET=legacy, the default
+CONTRACT_REPORT=report.json pnpm test:contract                    # also a JSON report
+docker compose -f e2e/legacy/docker-compose.yml down -v
+```
+
+The same suite runs against the new backend with `CONTRACT_TARGET=new` (it also runs the `legacySkip` cases,
+the V1.1-empty routes) and `CONTRACT_BASE_URL` pointing at `apps/api`; see `e2e/README.md` for the exact
+environment (`DATABASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `CONTRACT_MAIL_HOST=127.0.0.1`,
+`CONTRACT_SEED`). `CONTRACT_DOMAINS=auth,admin,...` restricts the run to some domains.
+
+**Prerequisites.** Lab, old backend and Radicale (both in `e2e/legacy`), mailbox `u5` (main account) and `u4`
+(second account, read only). A fresh backend: the first `POST /api/auth/register` becomes admin.
+
+**Reading the result.** A summary table per domain, with one of `pass`, `fail`, `skip` (the fixture says why)
+or `todo` (a route without a fixture). The run also checks that every route without a session answers 401 and
+that every WebSocket frame matches `WsServerEvent`.
+
+**Green means:** 0 `fail` and 0 `todo`. `skip` is allowed only with a stated reason (outside traffic such as
+Gravatar and autodiscover; V1.1-empty routes, which are `legacySkip`).
+
+**State.** Green: **222 pass, 0 fail, 0 todo, 103 skip** on the old backend, two runs in a row (#57, closes #6).
+The unit tests of the harness run in CI (`check`). Against the new backend the contract run is the first step
+of G2 (below); on the fake engine CI runs it for the non-mail domains (#113, open, its CI is green: 436
+passed, 4 skipped).
+
+**Left.** Merge #113. The mail domains are prepared in #147 (open, draft, depends on #113 and #80): with the real
+engine merged locally it gave 595 passed, 4 skipped, 1 failed (`calendar.replyInvitation [mail invitation]`,
+the invitation hook not wired in `main.ts` yet). Its job stays red until #80 is on `main`. Then `CONTRACT_SKIP`
+is dropped and the job runs with the lab and `CONTRACT_SEED=1`.
+
+## G1, package
+
+**Criterion.** Unit tests and lab tests of the package are green, at every merge.
+
+**Commands.**
+
+```bash
+pnpm check                                              # biome + typecheck + tests of affected packages
+pnpm biome ci .
+pnpm turbo run typecheck typecheck:test test            # what the CI job `check` runs
+pnpm turbo run test --filter=@plimail/api               # one package
+# with the lab (what the CI job `lab` runs):
+pnpm lab:up && pnpm lab:testdb
+export PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test
+pnpm turbo run test --concurrency=1                     # unit tests plus every *.pg.test.ts
+pnpm test:lab && pnpm --filter @plimail/imap test:lab && pnpm --filter @plimail/smtp test:lab
+pnpm --filter @plimail/api test:db                      # defaults to the lab Postgres on 5433
+pnpm test:scripts                                       # scripts/ (shadow-compare)
+```
+
+Surface performance, run by hand when a query changes (not a gate by itself, but a regression shows up here):
+
+```bash
+pnpm --filter @plimail/api perf                         # p50/p95 of every read query on 50 000 messages
+pnpm --filter @plimail/api load                         # WebSocket hub, reads, login burst, pool (about 6 min)
+pnpm --filter @plimail/api load --scenario ws           # ws | reads | login | pool
+```
+
+**Prerequisites.** Without `PLIMAIL_TEST_DATABASE_URL` the database tests run on an in-process PGlite (that is
+what `check` does). With it they use a throwaway database per test on the lab Postgres (the user needs
+`CREATEDB`). `mail-send.pg.test.ts` also needs Mailpit. `perf` and `load` need the lab Postgres only; they
+create and drop their own database.
+
+**Reading the result.** CI jobs (`.github/workflows`): `check` (`ci.yml`: biome, typecheck, tests on PGlite),
+`lab` (`lab.yml`: the same tests on the lab Postgres, then the lab tests of core, imap, smtp, and `test:db`),
+and `contract` (`contract.yml`, #113, open; the mail domains in #147, draft). `perf` prints a table (rows, p50, p95); `load` prints one table
+per scenario (read it: it does not enforce thresholds). Compare two runs made back to back, never numbers of
+different days or machines.
+
+**Green means:** both CI jobs green on the PR. For `load` (judged by a person): 0 lost WebSocket frames, 0
+errors, memory flat across cycles, no listener or handle leak.
+
+**State.** `check` and `lab` run on every PR. Load test (#128, merged), 200 users on the 6 vCPU VM shared with
+the generator: WebSocket 2 000 events/s then a 10 000 event burst, 0 lost, delivery p99 7 to 16 ms steady and
+85 to 110 ms in the burst, heap 40 to 42 MB after GC; mixed reads 50 and 100 req/s, 0 errors, p50 8 ms, p99 77
+to 90 ms; 50 simultaneous logins no longer block reads (read p95 13 s to 117 ms after moving bcrypt to worker
+threads); pool of 10 never errors up to 100 concurrent clients, queueing instead (p50 1.3 s at 100). Read
+queries (#103, merged; #112, open, needs #110): search in a body 4.5 s to 16-20 ms, threaded lists 364 to 55 ms
+and then to about 30 ms with `is_deleted = false` (#112).
+
+**Left.** #112 waits for #110. No automatic regression threshold on `perf` or `load` yet (numbers are read by
+a person). Route-by-route conformance to the specs is on `main` (#131, merged).
+
+## G2, integration
+
+**Criterion.** Old/new differential with no unexplained difference, and a green Playwright journey.
+
+**Commands.** All three need a fresh old backend and fresh new backends on the real engine. The long forms,
+with every variable, are in `e2e/README.md`.
+
+```bash
+pnpm lab:up
+COMPOSE_PROJECT_NAME=g2 LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+
+# 1. journey + HAR comparison + contract differential, reports in e2e/diff/out/ (har.md, contract.md, g2.md)
+NEW_BASE_URL=http://localhost:13101 NEW_CONTRACT_BASE_URL=http://localhost:13102 \
+  LAB_BACKEND_IMAP_HOST=127.0.0.1 LAB_BACKEND_SMTP_HOST=127.0.0.1 \
+  LAB_CALDAV_URL=http://localhost:15232/u7/lab/ LAB_CALDAV_HOST_URL=http://localhost:15232/u7/lab/ \
+  G2_ALIASES=u7=u6,1143=21143,127.0.0.1=host.docker.internal,localhost:15232=radicale:5232 \
+  CONTRACT_NEW_SEED=1 CONTRACT_NEW_MAIL_HOST=127.0.0.1 CONTRACT_NEW_CALDAV_URL=http://localhost:15232/ \
+  pnpm diff:g2
+# the steps one by one: G2_STEPS=replay,har,contract (har alone compares an existing new.har.json)
+
+# 2. render differential: the same corpus read by both backends, report in e2e/diff/out/render/render.md
+RENDER_NEW_URL=http://localhost:13101 pnpm diff:render
+
+# 3. the HAR journey alone (recording or replay) and the screen tour
+pnpm --filter @plimail/e2e-har exec playwright install chromium            # once
+pnpm --filter @plimail/e2e-har record                                      # old backend, writes legacy.har.json
+BASE_URL=http://localhost:13101 RECORDING_NAME=new pnpm --filter @plimail/e2e-har record
+pnpm --filter @plimail/e2e-har smoke                                       # 71 screens, see #121
+
+docker compose -f e2e/legacy/docker-compose.yml down -v
+```
+
+`G2_ALIASES` depends on how `legacy.har.json` was recorded: with a private Dovecot on 21143 the recording
+holds that port, so `1143=21143` is needed; check the recording's `imap_port` and `README.md`.
+
+**Prerequisites.**
+
+- The lab, the old backend and Radicale, Chromium (`playwright install-deps chromium` on a bare VM).
+- Each new backend on a **fresh database** (`createTestDb()`, or an empty Postgres: `apps/api` applies the
+  base schema `packages/core/test/schema.sql` to an empty database, then its migrations, and seeds
+  `system_settings` at start). The journey registers its own first user and the contract run registers `contract-admin`, so they
+  need two separate databases.
+- `ALLOW_PRIVATE_IMAP_HOSTS=true` on the new backend (the lab is private, plain, on port 1143).
+- The real engine (#80, open, changes requested); on the fake engine the HAR and render runs are meaningless (nothing syncs).
+- Mailboxes: `u6` (recording the old backend), `u7` (replay and render on the new backend), `u4`/`u5`
+  (contract). The journey empties the folders it uses: use a lab you can throw away.
+- For the smoke tour: its own compose file `e2e/har/smoke.compose.yml` and `PLIMAIL_STATIC_DIR` pointing at the
+  old image's `/app/public` (recipe in the README section added by #121, merged).
+
+**Reading the result.**
+
+- `pnpm diff:g2` exits 0 only when the journey is green and every difference is explained; the reports list
+  the unexplained differences first, then the explained ones by reason, then the allowlist rules that matched
+  nothing (remove them once the gate is green).
+- A difference has a kind: `missing-key`, `extra-key`, `null-vs-absent`, `type`, `length`, `value`,
+  `missing-call`, `extra-call`, `missing-item`, `extra-item`, `order`, or a lone status.
+- An explained difference is a commented rule in `e2e/diff/explained.ts` (V1.1-empty routes, UIDs, a 400 where
+  the old backend answered 500...). Adding a rule needs a reason a reviewer accepts. Never add one to hide an
+  engine bug.
+- `pnpm diff:render` exits 0 when everything is explained, 1 when something is not (or a message was not
+  listed), 2 when it could not run.
+- The smoke tour fails a screen on an `/api` answer of 500 or more, an uncaught exception, a visible error
+  screen or toast; it only warns on a 4xx or a `console.error`. Expected error answers are listed in
+  `EXPECTED`.
+
+**Green means:** `diff:g2` exit 0 (journey green, 0 unexplained in the HAR comparison and in the contract
+differential), `diff:render` exit 0, the smoke tour with 0 failed screens. The new backend's own contract run
+(`CONTRACT_TARGET=new`) has no failure.
+
+**State.** Runs 1 (#94), 2 (#120) and 3 (#152), on the real engine with the open engine branches of laupernoe
+merged locally (run 3: #80, #119, #122, #124, #125, #126, #132, #135, #141 and `noe/move-guard`; none of it is
+in the PRs):
+
+| Measure (unexplained)              | Run 1 (#94) | Run 2 (#120) | Run 3 (#152) |
+| ---------------------------------- | ----------- | ------------ | ------------ |
+| HAR journey                        | green, 198  | green, 108   | green, 44    |
+| Contract differential (574 cases)  | 108         | 104          | 86           |
+| Render (44 messages, 44/44 paired) | 31          | 41           | 32           |
+
+Run 3 measured the engine fixes; #152 only holds the tooling side (four commented allowlist rules: the
+`new_messages` preview, folder counts the old backend has not observed yet, `accounts.reconnect [wait]`,
+`exists_hint`; a test checks that no field the frontend reads is hidden by them). So G2 is **not green yet**:
+every difference left is on the engine side or comes from the wiring of #80 (WebSocket events of a new account,
+snippets filled by the indexer after the first reads, folder counters written at the end of a first sync,
+auto-contacts, mail invitations whose hook is not wired in `main.ts`, three MIME and attachment items of the
+render), listed on #49. Screen tour (#121, merged): 71 screens green on the real engine; it found one 500 on
+our side (folder rename), fixed in the same PR; #155 made its subject selectors exact. Contract on the new
+backend on the fake engine: 436 passed, 4 skipped, 0 failed (#113, open).
+
+**Left.**
+
+- A fourth run once the engine PRs (#80, #98, the batches of laupernoe) are on `main`. #115 (inbox rules and
+  invitations hooks) is merged but not wired in `main.ts` of #80 yet: #149 (draft) prepares that wiring.
+- Bring the unexplained count to 0, by fixing the engine or, for a wanted difference, by an allowlist rule.
+- Merge #113 (contract in CI), then #147 (mail domains in CI) after #80.
+- Record `legacy.har.json` again if the old image changes.
+
+## G3, shadow run (runbook)
+
+**Criterion.** One night on real accounts, read only: same UIDs, IDLE active, memory stable.
+
+The shadow stack is laupernoe's (`deploy/shadow`: `compose.yml`, `env.example`; the guarded launcher is #107).
+Read it there, it is not repeated here. The database comparison is `scripts/shadow-compare.ts` (exit 0 same,
+1 diff, 2 failure).
+
+### Prerequisites (tick all before the night)
+
+- [ ] Engine batch merged (#163, #167), then #149 (real engine wired in `apps/api`, replaces #80). Without it
+      the API runs the fake engine and nothing is measured.
+- [ ] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
+      `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
+- [ ] #172 (bounded regex rules), #173 and #187 (migrations and search indexes, see G4).
+- [ ] #107 (guarded launcher) merged, or the manual commands of `deploy/shadow/env.example` followed to the letter.
+- [ ] `ENCRYPTION_KEY` and `SESSION_SECRET` are the production values, on a **copy** of the database
+      (`pg_dump | pg_restore`) with `smtp_host` set to NULL.
+- [ ] `HEALTH_TOKEN` of 32 characters or more in the shadow `.env` (a shorter one stops the process at start).
+- [ ] Someone is named to read `compare.log` and the API log the next morning.
+
+### Guards: all on, and their boot lines
+
+Every guard fails closed (any value but empty, `0` or `false` turns it on) except `IMAP_READ_ONLY`, which the
+engine parses as `1`/`true` (#107 makes it fail closed). After the start, each line must be in the log of the
+running container:
+
+```bash
+docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|IMAP_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY'
+```
+
+| Variable                 | Boot line starts with                                         | Where                                   | On `main` |
+| ------------------------ | ------------------------------------------------------------- | --------------------------------------- | --------- |
+| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                        | `logShadowGuards`, `packages/smtp`      | yes       |
+| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`                 | `logShadowGuards`, `packages/calendar`  | yes       |
+| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox` | engine (`createMailEngine`)             | with #149 |
+| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`             | `logShadowGuards`, `apps/api/src/push`  | yes       |
+| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`         | `logShadowGuards`, `apps/api/src/oauth` | yes       |
+| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`                 | `logShadowGuards` (#156, draft)         | no        |
+
+- `SMTP_DISABLED` also blocks the one-click unsubscribe POST. `PUSH_DISABLED` is also on when `IMAP_READ_ONLY`
+  is on. `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
+- There is no `CARDDAV_READ_ONLY` anywhere in the code today, so no such line exists. CardDAV has no shadow
+  guard: decide with laupernoe whether the shadow accounts may write contacts, or add one before the night.
+- `deploy/shadow/compose.yml` on `main` sets only `IMAP_READ_ONLY` and `SMTP_DISABLED`. Add the others
+  to the service environment (or use #107) before the start. A guard whose line is missing means the night does not start.
+- `SIEVE_READ_ONLY` only matters once #156 merges (the ManageSieve routes are V1.1-empty on `main`).
+
+### Pass criteria
+
+| Measure        | Pass                                                                                |
+| -------------- | ----------------------------------------------------------------------------------- |
+| Heap after GC  | slope under 10 MB/h after a 10 minute warm-up                                       |
+| IDLE           | every account in IDLE outside injected faults (`GET /api/health` detail)            |
+| UIDs and flags | 0 persistent difference against Dovecot (`compare.log` ends on "OK: no difference") |
+| Duration       | one night (`docs/PLAN.md`: "une nuit"); the preview below ran 8 h                   |
+| Writes         | no send, no CalDAV write, no IMAP write; Dovecot flags and expunges unchanged       |
+| Errors         | no `degraded` after start-up; no 5xx on the reviewer's browsing                     |
+
+A folder that differs once right after new mail is normal (two backends sync seconds apart). A folder that
+differs twice in a row, 60 s apart, is a real gap: report it on issue #24.
+
+### How to measure
+
+- `GET /api/health` with `Authorization: Bearer <HEALTH_TOKEN>` (or an unlocked admin session) gives per account
+  `connected`, `idling`, `mode`, last sync and last error. Without the token the public route answers only
+  `{ "status": "ok" | "degraded" }` with HTTP 200 and cannot prove IDLE. Failed Bearer attempts are limited to
+  10 per minute per client address.
+- Memory: RSS of the container (`docker stats`) every minute is enough for a night; for a heap after a forced GC
+  use the inspector, as the soak does.
+- UIDs: `docker compose run --rm compare-once`, or the 15 minute `compare.log`.
+- `e2e/api-soak` (#161, merged; #188 open) is the reference tooling: it samples RSS, heap after GC, IMAP sockets
+  and health every minute, injects Toxiproxy faults, compares UIDs and flags with Dovecot every 10 minutes and
+  gives a verdict (exit 0 pass). Its README has the flags and the output files. It runs against the lab, never
+  against real accounts, and it is the model for what to read from the shadow run. #188 makes its fault driver
+  stop at the deadline (without it the quiet phase and the final comparison were skipped).
+
+### Preview result (soak, 2026-12-02, 8 h, `main` + #149 + #137, 10 accounts, 8 faults)
+
+PASS. Heap after GC 48.1 to 52.0 MB, 0.19 MB/h (limit 10); RSS 1.0 MB/h; IMAP sockets steady at 28 to 32;
+IDLE 100 % of samples outside faults; 47 UID comparisons, 0 persistent difference; 8 of 8 faults recovered,
+longest 94 s after the fault ended; 0 errors in the log. Two HTTP 500 of about 16 800 calls, both during an
+injected fault: `getBody` on a hung account (fixed by #189, now 503 `unreachable`; open) and `deleteMessage`
+on a cut account (500 as the spec says). Ten "staleness probe" recycles (missed IDLE caught by the probe, no
+UID gap). This is a lab result, not G3.
+
+**Next.** The prerequisites above, then the night.
+
+## G4, cutover (runbook)
+
+**Criterion.** Health checks and the journey are green on the production data; the rollback has been tested.
+
+Run by both developers on the production host from `deploy/cutover` (`cutover.sh`, `rollback.sh`, `lib.sh`,
+`test.sh`, `USAGE.txt`, and the rehearsal of #146), never from the dev VM. The deployment steps, `--dry-run` and
+`HEALTH_TIMEOUT` are laupernoe's and are in `USAGE.txt`; this sheet only adds the application side.
+
+### Check-list before the switch
+
+- [ ] **System email.** `APP_URL` set (the process exits at start without it with `NODE_ENV=production`),
+      `ENCRYPTION_KEY` is the production one (`SESSION_SECRET` may change, it only drops sessions),
+      `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
+      #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
+      could reset a password. Send one reset by hand.
+- [ ] **Disk for search.** The GIN search index (built in the background after the start by #187) takes about 1.5
+      times the text of the mails: about 300 MB per 100 000 messages of 2 KB, up to about 1.5 GB with 10 KB
+      bodies. Check free space on the PostgreSQL volume first. Postgres needs the `unaccent` and `pg_trgm`
+      extensions (trusted: the database owner is enough); a managed Postgres without CREATE rights needs them
+      created beforehand. After a major PostgreSQL upgrade, `REINDEX` the trigram index.
+- [ ] **Shadow guards removed.** None of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
+      `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY` is left from the shadow `.env`, and none of their boot lines is in
+      the log. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts stop
+      after an hour).
+- [ ] **`HEALTH_TOKEN`** set, 32 characters or more (`openssl rand -hex 32`). A shorter one stops the backend
+      from starting, which `cutover.sh` reads as unhealthy and rolls back. `/api/health` answers 200 with
+      `degraded` when an account is down, so read the detail with the token right after the switch.
+- [ ] **Configuration preflight.** The new image accepts the production environment:
+      `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config` (or
+      `-e PLIMAIL_CHECK_CONFIG=1`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every start-up
+      check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening the
+      database ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems,
+      never the values. `cutover.sh` calls it; it no longer greps the boot log for `database migrations failed`
+      (the base schema check fails first since #165, and that grep missed `HEALTH_TOKEN`).
+- [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
+      ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
+- [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
+      the search functions (`0007`, #187), all idempotent and run at start before the server listens, so the time
+      counts against `HEALTH_TIMEOUT`. Time them on a restored, production-sized copy of the dump and raise
+      `HEALTH_TIMEOUT` if close to 120 s. The old search indexes (`idx_messages_search_vector`, the three
+      `*_trgm`) stay as long as a return to the old backend is possible. #110 (`is_deleted` NOT NULL, unique recovery
+      email, open) is the one migration that is not additive: count the duplicate recovery emails beforehand.
+- [ ] **Cutover check, both ways, on the final image.**
+      `pnpm --filter @plimail/e2e-cutover cutover-check` (forward: old writes, new reads; reverse: new writes,
+      old reads) and `bash deploy/cutover/test.sh`. Local result of 2026-12-02: forward 35 pass, 0 fail, 1 expected
+      (the old backend's Redis sessions); reverse 18 pass, 0 fail. Green means 0 `fail`; the report is
+      `e2e/cutover/out/report.md`.
+- [ ] G2 green (0 unexplained) and G3 green, logs read.
+- [ ] Re-login announced: everybody signs in again (second factor and trusted device still work); SSO-only accounts
+      cannot sign in on V1.
+- [ ] `--dry-run` of `cutover.sh` and `rollback.sh` read by both developers; rollback rehearsed.
+
+After the switch: log in, send and receive a test mail, read `/api/health` with the token, watch the logs for an
+hour. The journey is the HAR/smoke tour with a test account on the production URL; never run `record` against
+production, it empties folders.
+
+### Rollback
+
+`rollback.sh` restores the saved override (old image, same database). The data is **not** restored; a restore from
+the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
+
+- Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
+- Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers) and the new
+  search functions and indexes stay and are harmless to the old backend (the old search indexes were kept).
+- **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
+  backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
+  are sent by the old one. Users are signed out again.
+- A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
+  part of the rollback.
+- **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192, open), do not roll back in the middle of a rotation.
+  The new backend never writes the `enc:v2` format by itself (only `rotate-encryption-key --format=v2`, an admin
+  action); if v2 was ever written, run `--format=v1` first, or the old backend cannot read those values.
+
+**Green means.** Check-list ticked, `cutover-check` 0 fail, `test.sh` green, health green after the real switch,
+a login, a send and a receive by hand, logs quiet for an hour.
+
+## Status at a glance
+
+| Gate | Command (short)                                    | Last known result                                            | Blocking                     |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------ | ---------------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                       | none, done                   |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                   | per PR; #112 after #110      |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152) | engine gaps, #149, next run  |
+| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap    | prerequisites above, a night |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                     | check-list above, G2, G3     |
+
+Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.

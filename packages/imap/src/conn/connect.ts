@@ -5,8 +5,10 @@ import type { Logger } from '@plimail/core';
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { Timings } from './constants.ts';
 import { extractImapError, isConnectionRefusal, TimeoutError } from './errors.ts';
+import { isOAuthAccount, oauthLogin, type TokenProvider } from './oauth.ts';
 import type { ProviderProfile } from './profiles.ts';
 import { KeyedSemaphore } from './semaphore.ts';
+import { TokenGate } from './tokenGate.ts';
 import type { ClientFactory, ConnKind, HostPolicy, ImapCredentials } from './types.ts';
 
 export type Address = { address: string; family: number };
@@ -60,7 +62,11 @@ export function idleOptions(profile: ProviderProfile, t: Timings): Partial<ImapF
   };
 }
 
-export type OpenOptions = { timeoutMs?: number };
+export type OpenOptions = {
+  timeoutMs?: number;
+  /** Who the OAuth token is asked for; without it an OAuth login uses the stored token and never refreshes. */
+  accountId?: string;
+};
 
 export class Connector {
   readonly admission: KeyedSemaphore;
@@ -69,6 +75,7 @@ export class Connector {
   private readonly policy: HostPolicy;
   private readonly lookup: Lookup;
   private readonly log: Logger | undefined;
+  private readonly tokens: TokenGate | undefined;
 
   constructor(deps: {
     factory: ClientFactory;
@@ -76,13 +83,20 @@ export class Connector {
     policy?: HostPolicy;
     lookup?: Lookup;
     logger?: Logger;
+    tokens?: TokenProvider;
   }) {
     this.factory = deps.factory;
     this.t = deps.timings;
     this.policy = deps.policy ?? {};
     this.lookup = deps.lookup ?? defaultLookup;
     this.log = deps.logger;
+    this.tokens = deps.tokens ? new TokenGate(deps.tokens) : undefined;
     this.admission = new KeyedSemaphore(deps.timings.connectConcurrencyPerHost);
+  }
+
+  /** The account's OAuth token was refreshed within the last `ms` (rule 77's "fresh token"). */
+  tokenRefreshedWithin(accountId: string, ms: number): boolean {
+    return this.tokens?.refreshedWithin(accountId, ms) ?? false;
   }
 
   /** Resolves only to an authenticated client; anything else is force-closed before it throws. */
@@ -96,6 +110,21 @@ export class Connector {
       throw new Error('Plain-text IMAP is disabled by the administrator');
     }
     const addresses = await this.resolve(creds.host);
+    if (!isOAuthAccount(creds)) return this.connectAny(creds, kind, profile, addresses, opts);
+    return oauthLogin(
+      creds,
+      { tokens: this.tokens, accountId: opts.accountId, log: this.log },
+      (accessToken) => this.connectAny({ ...creds, accessToken }, kind, profile, addresses, opts),
+    );
+  }
+
+  private async connectAny(
+    creds: ImapCredentials,
+    kind: ConnKind,
+    profile: ProviderProfile,
+    addresses: Address[],
+    opts: OpenOptions,
+  ): Promise<ImapFlow> {
     const first = addresses[0] as Address;
     try {
       return await this.attempt(creds, kind, profile, first.address, opts);
@@ -129,6 +158,9 @@ export class Connector {
     address: string,
     opts: OpenOptions,
   ): Promise<ImapFlow> {
+    const oauth = isOAuthAccount(creds);
+    // an OAuth account never falls back to a password login
+    if (oauth && !creds.accessToken) throw new Error('OAuth login without an access token');
     const hostKey = creds.host.toLowerCase();
     const release = await this.admission.acquire(hostKey);
     const servername = isIP(creds.host) ? undefined : creds.host;
@@ -137,10 +169,11 @@ export class Connector {
       port: creds.port,
       secure: creds.secure,
       ...(servername ? { servername } : {}),
-      auth: creds.accessToken
-        ? { user: creds.user, accessToken: creds.accessToken }
+      auth: oauth
+        ? { user: creds.user, accessToken: creds.accessToken as string }
         : { user: creds.user, pass: creds.pass ?? '' },
       logger: false,
+      socketTimeout: this.t.socketTimeoutMs,
       tls: {
         ...(servername ? { servername } : {}),
         rejectUnauthorized: !(this.policy.allowInsecureTls && creds.skipTlsVerify),

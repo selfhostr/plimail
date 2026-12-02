@@ -78,7 +78,8 @@ export function mountDav(app: Hono<AppEnv>): void {
     c.body(null, 200, { Allow: 'OPTIONS, GET, PUT, DELETE, PROPFIND, REPORT', DAV: '1, 2, 3, addressbook' }),
   );
 
-  dav.on('PROPFIND', '/carddav/', (c) => {
+  // Collections answer with and without their trailing slash, as Express (not strict) did.
+  dav.on('PROPFIND', ['/carddav/', '/carddav'], (c) => {
     const principal = `/carddav/${c.get('davUserId')}/`;
     return xml(
       c,
@@ -92,7 +93,7 @@ export function mountDav(app: Hono<AppEnv>): void {
     );
   });
 
-  dav.on('PROPFIND', '/carddav/:userId/', async (c) => {
+  dav.on('PROPFIND', ['/carddav/:userId/', '/carddav/:userId'], async (c) => {
     const userId = c.get('davUserId');
     if (c.req.param('userId') !== userId) return c.body(null, 403);
     const principal = `/carddav/${userId}/`;
@@ -119,7 +120,7 @@ export function mountDav(app: Hono<AppEnv>): void {
     );
   });
 
-  dav.on('PROPFIND', '/carddav/:userId/:bookId/', async (c) => {
+  dav.on('PROPFIND', ['/carddav/:userId/:bookId/', '/carddav/:userId/:bookId'], async (c) => {
     const userId = c.get('davUserId');
     if (c.req.param('userId') !== userId) return c.body(null, 403);
     const { db } = deps(c);
@@ -151,7 +152,7 @@ export function mountDav(app: Hono<AppEnv>): void {
   });
 
   // Filters are ignored: every card comes back, and the token only tells the client something changed.
-  dav.on('REPORT', '/carddav/:userId/:bookId/', async (c) => {
+  dav.on('REPORT', ['/carddav/:userId/:bookId/', '/carddav/:userId/:bookId'], async (c) => {
     const userId = c.get('davUserId');
     if (c.req.param('userId') !== userId) return c.body(null, 403);
     const { db } = deps(c);

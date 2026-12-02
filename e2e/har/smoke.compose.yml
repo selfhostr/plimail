@@ -1,0 +1,49 @@
+# The private stack of the screen tour (`pnpm --filter @plimail/e2e-har smoke`, see e2e/README.md): a
+# Dovecot of its own on this checkout's lab users, a throwaway Radicale and an empty PostgreSQL for the
+# new backend, which runs on the host. Sending goes to the shared lab Mailpit (`pnpm lab:up`).
+#
+#   COMPOSE_PROJECT_NAME=smoke docker compose -f e2e/har/smoke.compose.yml up -d --wait
+#   COMPOSE_PROJECT_NAME=smoke docker compose -f e2e/har/smoke.compose.yml down -v
+#
+# Throwaway data only (tmpfs). Radicale is GPL: a test image here, never a dependency of the code.
+services:
+  dovecot:
+    image: dovecot/dovecot:latest
+    pull_policy: missing
+    ports:
+      - "127.0.0.1:${SMOKE_IMAP_PORT:-21243}:143"
+    volumes:
+      - ../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ../../lab/dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  radicale:
+    image: tomsquest/docker-radicale:${RADICALE_TAG:-latest}
+    pull_policy: missing
+    ports:
+      - "127.0.0.1:${SMOKE_CALDAV_PORT:-25332}:5232"
+    tmpfs:
+      - /data
+
+  postgres:
+    image: postgres:16-alpine
+    pull_policy: missing
+    environment:
+      POSTGRES_USER: plimail
+      POSTGRES_PASSWORD: plimail
+      POSTGRES_DB: plimail
+    ports:
+      - "127.0.0.1:${SMOKE_DB_PORT:-15535}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plimail -d plimail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

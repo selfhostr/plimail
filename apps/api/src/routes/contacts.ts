@@ -13,6 +13,7 @@ import {
   isUniqueViolation,
   listContacts,
   photoDataFor,
+  primaryOf,
   updateContact,
 } from '../contacts/store.ts';
 import type { AppEnv } from '../env.ts';
@@ -101,6 +102,7 @@ export const registerContactsRoutes: RouteModule = (api) => {
     photoContract,
     async (c, { query }) => {
       try {
+        if (!query.email) return empty(c, 400);
         const data = await photoDataFor(deps.db, c.get('userId'), query.email);
         if (!data) return empty(c, 404);
         const photoOf = decodePhoto(data);
@@ -138,8 +140,8 @@ export const registerContactsRoutes: RouteModule = (api) => {
     create,
     async (c, { body }) => {
       const fields = await fieldsOf(c, body);
-      const primary = fields.emails?.[0]?.value;
-      if (!fields.displayName && !(typeof primary === 'string' && primary)) {
+      // Trimmed, as stored: an address made only of spaces is no address.
+      if (!fields.displayName && !primaryOf(fields.emails)) {
         return c.json({ error: 'A name or email address is required' }, 400);
       }
       try {

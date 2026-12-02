@@ -182,4 +182,22 @@ describe.skipIf(!url)('snippet indexer (postgres)', () => {
     expect(res.stopped).toBe('done');
     expect((await rows()).filter((r) => r.folder === 'INBOX').every(done)).toBe(true);
   });
+
+  it('indexes INBOX before a larger folder', async () => {
+    for (const uid of [1, 2, 3]) await insert('Archive', uid + 10);
+    server.boxes.set(
+      'Archive',
+      new Map([
+        [11, { plain: 'a' }],
+        [12, { plain: 'b' }],
+        [13, { plain: 'c' }],
+      ]),
+    );
+    await insert('INBOX', 1);
+    expect(await indexSnippets(deps, accountId, { batchSize: 1, maxBatches: 1 })).toMatchObject({
+      attempted: 1,
+      stopped: 'capped',
+    });
+    expect((await rows()).filter(done).map((r) => r.folder)).toEqual(['INBOX']);
+  });
 });

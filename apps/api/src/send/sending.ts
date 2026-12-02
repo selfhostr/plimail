@@ -15,10 +15,13 @@ import {
   type DraftBookkeeping,
   type DraftDeps,
   type DraftPointer,
+  type FailoverOptions,
   forwardedMessageAttachment,
   type HtmlTools,
   type Identity,
+  isOAuthProvider,
   MAX_ATTACHMENT_BYTES,
+  type OAuthTokenSource,
   Outbox,
   type OutgoingAttachment,
   type ScheduledSender,
@@ -28,6 +31,7 @@ import {
   SMTP_DISABLED_CODE,
   SMTP_DISABLED_TEXT,
   type SmtpSend,
+  sendWithOAuthRetry,
   sendWithRetry,
   sentRowMeta,
   serverAutoSavesSent,
@@ -36,6 +40,8 @@ import {
   uploadedBytes,
 } from '@plimail/smtp';
 import { isPrivateAddress } from '../accounts/hosts.ts';
+import { scrubEmails } from '../logging.ts';
+import { sendAccessToken } from '../oauth/sendToken.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools } from './html.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
@@ -245,7 +251,8 @@ export async function resolveForwarded(
   });
 
   const messages: OutgoingAttachment[] = [];
-  for (const id of input.forwardedMessages) {
+  // The same message asked twice is attached once.
+  for (const id of new Set(input.forwardedMessages)) {
     const row = await svc.store.message(userId, id);
     if (!row) throw new SendError(404, 'Forwarded message not found');
     const raw = await svc.mailbox
@@ -263,20 +270,32 @@ export async function resolveForwarded(
 
 const STANDARD_SMTP_PORTS = new Set([25, 465, 587]);
 
+/** What the connector can be given besides the store: OAuth tokens (main.ts) and, in tests, the transport. */
+export type SmtpConnectorOptions = {
+  /** Access tokens of OAuth accounts (oauth/tokens.ts). Without it an OAuth account answers 502. */
+  tokens?: OAuthTokenSource;
+  createTransport?: FailoverOptions['createTransport'];
+};
+
 /** The real connector: admin connection policy, resolved addresses, retry and failover of `@plimail/smtp`. */
 export function smtpConnector(
   store: SendStore,
   key: string,
   env: { SMTP_EHLO_NAME?: string; APP_URL?: string },
   log: Logger,
+  opts: SmtpConnectorOptions = {},
 ): SmtpConnector {
   return async (account) => {
-    // First: with sending off (SMTP_DISABLED), no host is looked up and no credential decrypted.
+    // First: with sending off (SMTP_DISABLED), no host is looked up, no credential decrypted and no
+    // OAuth token refreshed.
     if (smtpDisabled()) throw new SendError(503, SMTP_DISABLED_TEXT, SMTP_DISABLED_CODE);
     const policy = await store.connectionPolicy();
     const host = account.smtp_host?.trim();
     if (!host) throw new SendError(400, 'This account has no SMTP server configured');
-    const options = accountTransportOptions(account, policy, (v) => decrypt(v, key), env, host);
+    const tokens = isOAuthProvider(account.oauth_provider) ? opts.tokens : undefined;
+    // Before the message is built: a sign-in that must be renewed pauses a scheduled send (prepare phase).
+    const accessToken = tokens ? await sendAccessToken(tokens, account.id) : undefined;
+    const options = accountTransportOptions(account, policy, (v) => decrypt(v, key), env, host, accessToken);
     const port = Number(options.port);
     const refused = (message: string) => Object.assign(new SendError(403, message), { hostRefused: true });
     if (!policy.allowNonstandardPorts && !STANDARD_SMTP_PORTS.has(port)) {
@@ -291,13 +310,18 @@ export function smtpConnector(
     if (!policy.allowPrivateHosts && addresses.some(isPrivateAddress)) {
       throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
     }
-    return (mail) =>
-      sendWithRetry(mail, {
-        addresses,
-        host,
-        options,
-        onRetry: (info) => log.warn({ accountId: account.id, ...info }, 'smtp retry'),
-      });
+    const failover: FailoverOptions = {
+      addresses,
+      host,
+      options,
+      ...(opts.createTransport ? { createTransport: opts.createTransport } : {}),
+      onRetry: (info) =>
+        log.warn({ accountId: account.id, ...info, error: scrubEmails(info.error) }, 'smtp retry'),
+    };
+    // An OAuth token the server rejects at AUTH is refreshed once and the send tried once more.
+    if (tokens)
+      return (mail) => sendWithOAuthRetry(mail, failover, () => sendAccessToken(tokens, account.id, true));
+    return (mail) => sendWithRetry(mail, failover);
   };
 }
 
@@ -373,7 +397,7 @@ export function draftDeps(svc: SendServices, push: Push, log: Logger): DraftDeps
 // ── Building a delivery ─────────────────────────────────────────────────────
 
 /** The Gmail provider profile of the IMAP side, as far as the account row tells. */
-const googleImap = (a: AccountRow & { imap_host?: string | null }) =>
+export const googleImap = (a: AccountRow & { imap_host?: string | null }) =>
   /(^|\.)(gmail|googlemail)\.com$/i.test(a.imap_host ?? '') || a.oauth_provider === 'google';
 
 /** Builds the message for `input` from `identity` and opens the account's SMTP side. */

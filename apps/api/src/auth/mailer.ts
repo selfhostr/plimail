@@ -20,7 +20,8 @@ export type SystemMail = { to: string; subject: string; text: string; html?: str
 export type SendOptions = {
   /**
    * When the system email is not usable, send from this user's first enabled account with SMTP
-   * instead (invites: the admin's own account, as the old backend did).
+   * instead (invites only: the admin's own account, as the old backend did). Never for the reset link or
+   * a sign-in code: a personal account keeps a copy of each mail in its Sent folder.
    */
   fallbackUserId?: string;
 };
@@ -130,12 +131,12 @@ export class SettingsMailer implements SystemMailer {
   /** The user's first enabled account with SMTP, or null. */
   private async accountTransport(userId: string): Promise<Prepared | null> {
     const account = await this.db
-      .selectFrom('email_accounts')
-      .selectAll()
-      .where('user_id', '=', userId)
-      .where('enabled', '=', true)
-      .where('smtp_host', 'is not', null)
-      .orderBy('created_at')
+      .selectFrom('email_accounts as ea')
+      .selectAll('ea')
+      .where('ea.enabled', '=', true)
+      .where('ea.smtp_host', 'is not', null)
+      .where('ea.user_id', '=', userId)
+      .orderBy('ea.created_at')
       .limit(1)
       .executeTakeFirst();
     if (!account?.smtp_host) return null;

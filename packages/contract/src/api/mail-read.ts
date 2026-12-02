@@ -237,7 +237,7 @@ export const MessageBody = z.object({
   inlineImagesFitted: z.boolean(),
   text: z.string().nullable(),
   attachments: z.array(AttachmentInfo),
-  /** V1.1: the new backend always sends `null`. */
+  /** OpenPGP mail recognized without a key (decrypt and verify happen in the browser). */
   pgp: z.enum(['encrypted', 'signed']).nullable(),
   hasBlockedRemoteImages: z.boolean(),
   remoteImagesBlocked: z.boolean(),

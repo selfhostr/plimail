@@ -28,8 +28,8 @@ export type PendingFlagPushesTable = {
 
 export const CORE_MIGRATIONS: Migration[] = [
   {
-    // 0003 and 0004 are taken by apps/api (#110).
-    name: '0005_pending_flag_pushes',
+    // 0003 and 0004 are taken by apps/api (#110), 0005 too (#153).
+    name: '0006_pending_flag_pushes',
     statements: [
       `CREATE TABLE IF NOT EXISTS pending_flag_pushes (
         id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

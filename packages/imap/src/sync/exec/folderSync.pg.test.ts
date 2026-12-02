@@ -557,7 +557,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(seen[1]?.messages[0]?.rowId).toBe(rowId);
   });
 
-  it('announces the unread among the 20 newest messages of a first INBOX sync, nothing elsewhere, and reloads the lists', async () => {
+  it('announces the unread among the 20 newest messages of a first INBOX sync, nothing elsewhere, and reloads the lists once', async () => {
     for (let i = 0; i < 24; i++) box.add(`m${i}`, i === 22 ? ['\\Seen'] : []);
     await syncFolder(deps, accountId, 'INBOX', opts());
     const news = events.filter((e) => e.type === 'new_messages');
@@ -570,8 +570,13 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
       'm21',
       'm23',
     ]);
-    // a new account: every list reloads, not just the one new_messages names
-    expect(events).toContainEqual({ type: 'sync_complete', accountId });
+    // as the old connect: new_messages reloads the list shown and the counts, then backfill_complete every
+    // list; a sync_complete as well would reload the list and the counts a second time
+    const reloads = ['new_messages', 'backfill_complete', 'sync_complete'];
+    expect(events.map((e) => e.type).filter((t) => reloads.includes(t))).toEqual([
+      'new_messages',
+      'backfill_complete',
+    ]);
 
     events.length = 0;
     await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [
@@ -580,6 +585,17 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     await syncFolder(deps, accountId, 'Archive', opts());
     expect(events.some((e) => e.type === 'new_messages')).toBe(false);
     expect(events).toContainEqual({ type: 'sync_complete', accountId });
+  });
+
+  it('ends the first sync of a folder in the walk with backfill_complete only, as the old walk did', async () => {
+    await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [
+      accountId,
+    ]);
+    for (let i = 0; i < 3; i++) box.add(`a${i}`);
+    await syncFolder(deps, accountId, 'Archive', opts({ reportBackfill: true }));
+    const reloads = ['new_messages', 'backfill_complete', 'sync_complete'];
+    expect(events.map((e) => e.type).filter((t) => reloads.includes(t))).toEqual(['backfill_complete']);
+    expect(events.some((e) => e.type === 'backfill_progress')).toBe(true);
   });
 
   it('announces nothing when a first INBOX sync resumes over cached rows', async () => {
@@ -601,7 +617,8 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     box.add('a');
     box.add('b');
     await syncFolder(deps, accountId, 'INBOX', opts());
-    expect(events.some((e) => e.type.startsWith('backfill_'))).toBe(false);
+    // its news is closed by a backfill_complete, as the old connect's backfill did, but no progress shows
+    expect(events.some((e) => e.type === 'backfill_progress')).toBe(false);
 
     box.add('c');
     events.length = 0;

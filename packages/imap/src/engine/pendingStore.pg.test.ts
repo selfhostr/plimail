@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PendingWrite } from '../actions/index.ts';
 import { createPendingPushStore } from './pendingStore.ts';
 
-// The store before and after migration 0005: apps/api does not run CORE_MIGRATIONS yet, so the table can be
+// The store before and after migration 0006: apps/api does not run CORE_MIGRATIONS yet, so the table can be
 // missing. Everything lives in a schema of its own here, so no other suite's tables are involved.
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -70,7 +70,7 @@ describe.skipIf(!url)('pending flag push store without its table (postgres)', ()
     await store.remove(memoryId);
     await store.insert(write);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('0005');
+    expect(warnings[0]).toContain('0006');
 
     // the migration is applied, but the database is not asked again before the recheck is due
     await applyCoreMigrations(scopedDb.db);

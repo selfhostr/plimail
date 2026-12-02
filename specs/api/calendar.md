@@ -355,6 +355,41 @@ Side effects: `ignored: true` on a calendar that was not ignored deletes its loc
 untouched); `ignored: false` on an ignored one clears its `ctag` and starts a background sync of the account.
 Source: `routes/calendar.js` 262-298.
 
+## calendar.createCalendar
+
+`POST /api/calendar/calendars`. Auth: session. New in the rewrite (the old backend could not create a
+calendar; asked by the new web client on #49, 2026-12-02 18:39).
+
+Body: `accountId` (one of the user's CalDAV accounts, else 404 `Not found`), `name` (CR/LF turned into
+spaces, trimmed, 1 to 200 characters, else 400 `Invalid name`), `color` (optional `#RRGGBB`, else 400
+`Invalid color`). `CALDAV_READ_ONLY` refuses it first: 503 `{ error, code: "caldav_read_only" }`.
+
+Effect: in the account's calendar home (the one the sync keeps, else discovered again), a `MKCALENDAR`
+(RFC 4791 5.3.1) of `<home>/<new uuid>/` that sets the display name, the color (Apple `calendar-color`) and
+`VEVENT` as the only component. Only a `201` is a success. The row is then stored as the sync would store it
+(`calendars`, unique on account and URL, so the next sync updates the same row), with `color` set locally too
+when one was given (servers that ignore `calendar-color` keep the user's choice).
+
+Response 200: the calendar object, as `calendar.listCalendars` lists it. Errors: a server `403` is 403
+`{ error: "This calendar is read-only", code: "read_only" }` (no right to create there); any other server
+refusal or an unreachable server is 502 `{ error }`. Extended `MKCOL` (RFC 5689) is not tried.
+
+## calendar.deleteCalendar
+
+`DELETE /api/calendar/calendars/:id`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39).
+
+`:id` must be one of the user's calendars (ignored ones included), else 404 `Not found`. `CALDAV_READ_ONLY`:
+503 `caldav_read_only`, before anything else. A calendar the server lists as read-only is refused with 403
+`read_only` without asking the server.
+
+Effect: `DELETE` of the collection on the server, without a version (servers give collections no stable
+etag); `404` or `410` count as already deleted. Then the row and its events are removed locally. A server
+`403` (a server that keeps its default calendar, a shared calendar) is 403 `read_only`; any other refusal or
+an unreachable server is 502 and nothing local changes. The web asks for a confirmation that says the events
+go too, before sending it.
+
+Response 200 `{ "ok": true }`.
+
 ## calendar.listEvents
 
 `GET /api/calendar/events?from=<ISO>&to=<ISO>&tz=<IANA>`. Auth: session.

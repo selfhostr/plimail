@@ -703,6 +703,16 @@ const CASES: Record<string, Case> = {
     error: 'Not found',
     req: (v) => patch(`/api/calendar/calendars/${v.calendarId}`, { color: '#112233' }),
   },
+  'calendar.createCalendar': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CalDAV server',
+    req: (v) => post('/api/calendar/calendars', { accountId: v.caldavAccountId, name: 'x' }),
+  },
+  'calendar.deleteCalendar': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CalDAV server',
+    req: (v) => del(`/api/calendar/calendars/${v.calendarId}`),
+  },
   'calendar.createEvent': {
     error: 'Calendar not found',
     req: (v) =>

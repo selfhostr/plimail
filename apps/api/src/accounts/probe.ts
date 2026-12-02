@@ -1,6 +1,6 @@
 // Connection test of account settings that are not saved (specs/api/accounts.md#accountstest): one IMAP
-// login and one SMTP AUTH, each closed at once, nothing written. The engine's Connector is not exported by
-// @plimail/imap, so the IMAP side is opened here with the same rules: the host is resolved once, every
+// login and one SMTP AUTH, each closed at once, nothing written. The IMAP login is @plimail/imap's
+// probeImapLogin; the rules stay here: the host is resolved once, every
 // address is checked against core's blocked ranges, and the client connects to a checked address (the
 // name only as TLS servername), so a DNS answer that changes between the check and the connection is never
 // followed. The SMTP side goes through @plimail/smtp (createSmtpTransport, SMTP_DISABLED honoured).
@@ -8,7 +8,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { AccountErrorCode } from '@plimail/contract';
 import { isBlockedAddress } from '@plimail/core';
-import { extractImapError, forceClose, isAuthFailure } from '@plimail/imap';
+import { type ImapProbeClient, type ImapProbeOptions, probeImapLogin } from '@plimail/imap';
 import {
   accountTransportOptions,
   createSmtpTransport,
@@ -16,7 +16,6 @@ import {
   type SmtpTransport,
   smtpDisabled,
 } from '@plimail/smtp';
-import { ImapFlow, type ImapFlowOptions } from 'imapflow';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { classifyAccountError } from './errorCodes.ts';
 import type { ConnectionSettings } from './store.ts';
@@ -49,11 +48,9 @@ export type AccountProber = {
   smtp(target: SmtpProbeTarget, policy: ConnectionSettings, timeoutMs: number): Promise<ProbeResult>;
 };
 
-type ImapClient = Pick<ImapFlow, 'connect' | 'logout' | 'on'>;
-
 export type ProberOptions = {
   lookup?: (host: string) => Promise<string[]>;
-  createImapClient?: (options: ImapFlowOptions) => ImapClient;
+  createImapClient?: (options: ImapProbeOptions) => ImapProbeClient;
   createSmtpTransport?: (options: SMTPTransport.Options) => Pick<SmtpTransport, 'verify' | 'close'>;
   env?: { SMTP_EHLO_NAME?: string; APP_URL?: string };
 };
@@ -115,7 +112,6 @@ const failed = (email: string, error: string, authFailure: boolean): ProbeResult
 
 export function createAccountProber(opts: ProberOptions = {}): AccountProber {
   const resolve = opts.lookup ?? systemLookup;
-  const newImap = opts.createImapClient ?? ((o: ImapFlowOptions) => new ImapFlow(o));
   const newSmtp = opts.createSmtpTransport ?? createSmtpTransport;
 
   return {
@@ -123,36 +119,30 @@ export function createAccountProber(opts: ProberOptions = {}): AccountProber {
       const addresses = await checkedAddresses('IMAP', t.host, policy, resolve);
       if (typeof addresses === 'string') return failed(t.email, addresses, false);
       const servername = isIP(t.host) ? undefined : t.host;
-      const client = newImap({
-        host: addresses[0] as string,
-        port: t.port,
-        secure: t.secure,
-        ...(!t.secure && !policy.allowInsecureTls ? { doSTARTTLS: true } : {}),
-        ...(servername ? { servername } : {}),
-        auth: { user: t.user, pass: t.pass },
-        logger: false,
-        disableAutoIdle: true,
-        connectionTimeout: timeoutMs,
-        greetingTimeout: timeoutMs,
-        socketTimeout: timeoutMs,
-        tls: {
+      const r = await probeImapLogin(
+        {
+          host: addresses[0] as string,
+          port: t.port,
+          secure: t.secure,
+          ...(!t.secure && !policy.allowInsecureTls ? { doSTARTTLS: true } : {}),
           ...(servername ? { servername } : {}),
-          rejectUnauthorized: !(policy.allowInsecureTls && t.skipTlsVerify),
+          auth: { user: t.user, pass: t.pass },
+          logger: false,
+          disableAutoIdle: true,
+          connectionTimeout: timeoutMs,
+          greetingTimeout: timeoutMs,
+          socketTimeout: timeoutMs,
+          tls: {
+            ...(servername ? { servername } : {}),
+            rejectUnauthorized: !(policy.allowInsecureTls && t.skipTlsVerify),
+          },
         },
-      });
-      // An unhandled 'error' event would take the process down.
-      client.on('error', () => {});
-      try {
-        await within(client.connect(), timeoutMs, 'IMAP', () => forceClose(client as ImapFlow));
-      } catch (err) {
-        forceClose(client as ImapFlow);
-        const text = err instanceof ProbeTimeout ? err.message : `IMAP: ${extractImapError(err)}`;
-        const auth = (err as { authenticationFailed?: unknown })?.authenticationFailed === true;
-        return failed(t.email, scrubbedError(text, [t.pass]), auth || isAuthFailure(text));
+        timeoutMs,
+        opts.createImapClient,
+      );
+      if (!r.ok) {
+        return failed(t.email, scrubbedError(r.error, [t.pass]), r.authFailure);
       }
-      // Logged in: LOGOUT politely, bounded, then the socket goes whatever happens.
-      await within(client.logout(), 2_000, 'IMAP', () => {}).catch(() => {});
-      forceClose(client as ImapFlow);
       return { ok: true };
     },
 

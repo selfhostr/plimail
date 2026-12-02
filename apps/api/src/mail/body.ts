@@ -149,7 +149,11 @@ function addressesOf(value: unknown): Address[] {
     .map((a) => ({ name: typeof a.name === 'string' ? a.name : '', email: a.email as string }));
 }
 
-export type ImagePrefs = { block: boolean; addresses: string[]; domains: string[] };
+/**
+ * `never`: `remoteImages` is `never` (and `blockRemoteImages` agrees, as `effectivePreferences` reads
+ * the pair): nothing lets remote images through, neither the whitelist nor `?remoteImages=1`.
+ */
+export type ImagePrefs = { block: boolean; never?: boolean; addresses: string[]; domains: string[] };
 
 export async function imagePrefs(db: Database, userId: string): Promise<ImagePrefs> {
   const row = await db.selectFrom('users').select('preferences').where('id', '=', userId).executeTakeFirst();
@@ -159,6 +163,7 @@ export async function imagePrefs(db: Database, userId: string): Promise<ImagePre
     Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()) : [];
   return {
     block: p.blockRemoteImages !== false,
+    never: p.remoteImages === 'never' && p.blockRemoteImages !== false,
     addresses: strings(list.addresses),
     domains: strings(list.domains),
   };
@@ -166,6 +171,7 @@ export async function imagePrefs(db: Database, userId: string): Promise<ImagePre
 
 /** Remote images stay blocked unless the preference, the sender or its domain (or a parent) allows them. */
 export function imagesBlocked(prefs: ImagePrefs, sender: string | null, forceShow: boolean): boolean {
+  if (prefs.never) return true;
   if (forceShow || !prefs.block) return false;
   const from = (sender ?? '').toLowerCase();
   if (from && prefs.addresses.includes(from)) return false;

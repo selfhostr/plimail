@@ -110,6 +110,14 @@ export const MessageDetail = MessageRowBase.extend({
 /** `GET /api/mail/resolve-message`. */
 export const ResolvedMessage = MessageDetail.extend({ thread_id: z.string().nullable() });
 
+/** `GET /api/mail/messages/by-message-id`: where a synced message is, for a link from a task (#49). */
+export const MessageLocation = z.object({
+  id: z.uuid(),
+  accountId: z.uuid(),
+  folder: z.string(),
+  subject: z.string().nullable(),
+});
+
 /** A row of `GET /api/search`. */
 export const SearchResult = MessageRowBase.extend({ thread_id: z.string().nullable() });
 
@@ -369,6 +377,16 @@ export const mailReadRoutes = defineRoutes([
     query: z.object({ unified: z.string().optional() }),
     responses: { 200: ThreadResponse, 401: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#mailgetthreadbypath`,
+  },
+  {
+    // Before `mail.getMessage`: the static segment must win over `:id`.
+    id: 'mail.messageByMessageId',
+    method: 'GET',
+    path: '/api/mail/messages/by-message-id',
+    auth: 'session',
+    query: z.object({ messageId: z.string().min(1).max(1000) }),
+    responses: { 200: MessageLocation, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    spec: `${SPEC}#mailmessagebymessageid`,
   },
   {
     id: 'mail.getMessage',

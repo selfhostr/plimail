@@ -163,6 +163,23 @@ export const explained: readonly Rule[] = [
       'a new route (the dry run of an inbox rule, #93): the old backend has none and answers its HTML 404 page',
   },
   {
+    route: 'auth.getPreferences*',
+    path: [
+      'response.remoteImages',
+      'response.blockRemoteImages',
+      'response.undoSendDelay',
+      'response.undoSend',
+      'response.shortcutsEnabled',
+      'response.replyDefault',
+      'response.markReadBehavior',
+      'response.markReadDelay',
+    ],
+    kind: 'extra-key',
+    legacy: '(absent)',
+    reason:
+      'specs/api/auth.md#authgetpreferences: the new backend fills the effective value of these keys (the old defaults when unset) for the new frontend (#49); the old frontend reads the same defaults',
+  },
+  {
     route: 'auth.getRecoveryEmail*',
     path: 'response.pendingEmail',
     kind: ['null-vs-absent', 'extra-key'],

@@ -382,6 +382,45 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/messages/${archived.id}`)).status).toBe(404);
     });
 
+    it("finds a message by Message-ID: normalized, INBOX first then newest, only the user's (#49)", async () => {
+      const find = (id: string) =>
+        get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(id)}`);
+      const old = await msg('Archive', {
+        message_id: '<Task.1@Mail.Example.ORG>',
+        date: new Date('2026-01-01'),
+      });
+      const newer = await msg('Projects', {
+        message_id: '<Task.1@Mail.Example.ORG>',
+        date: new Date('2026-02-01'),
+      });
+      const other = await account('Home');
+      await folder('INBOX', {}, other);
+      expect((await find('Task.1@Mail.Example.ORG')).data).toEqual({
+        id: newer.id,
+        accountId: acc,
+        folder: 'Projects',
+        subject: expect.any(String),
+      });
+      const inbox = await msg('INBOX', { message_id: 'task.1@mail.example.org', subject: null }, other);
+      expect((await find('task.1@mail.example.org')).data).toEqual({
+        id: inbox.id,
+        accountId: other,
+        folder: 'INBOX',
+        subject: null,
+      });
+      // The domain is case-insensitive, the left part is not.
+      expect((await find('<Task.1@mail.example.org>')).data).toMatchObject({ id: newer.id });
+      expect((await find('<TASK.1@Mail.Example.ORG>')).status).toBe(404);
+      await q('UPDATE messages SET is_deleted = true WHERE id = ANY($1)', [[newer.id, inbox.id]]);
+      expect((await find('<Task.1@Mail.Example.ORG>')).data).toMatchObject({ id: old.id, folder: 'Archive' });
+      // Another user's copy is not found (INV-24).
+      await q(
+        'UPDATE email_accounts SET user_id = (SELECT id FROM users WHERE id <> $1 LIMIT 1) WHERE id = $2',
+        [userId, acc],
+      );
+      expect((await find('<Task.1@Mail.Example.ORG>')).status).toBe(404);
+    });
+
     it('fetches a missing body from the engine once, stores it, and blocks remote images', async () => {
       const m = await msg('INBOX');
       fakeAt('INBOX', m.uid, acc).body = {
@@ -1666,6 +1705,39 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       net.dns.set('cdn.example', ['93.184.216.34']);
       net.replies.set('https://cdn.example/a(1).png', { status: 200, body: PNG });
       expect((await call('GET', src.replace(/&amp;/g, '&'))).status).toBe(200);
+    });
+
+    it("remoteImages 'never': the body stays blocked whatever the whitelist or ?remoteImages=1, the proxy loads nothing", async () => {
+      const m = await msg('INBOX', {
+        from_email: 'news@cdn.example',
+        body_html: '<p><img src="https://cdn.example/a.png"></p>',
+      });
+      net.dns.set('cdn.example', ['93.184.216.34']);
+      net.replies.set('https://cdn.example/a.png', { status: 200, body: PNG });
+      const prefs = (p: Record<string, unknown>) =>
+        q('UPDATE users SET preferences = $1::jsonb WHERE id = $2', [JSON.stringify(p), userId]);
+      await prefs({
+        remoteImages: 'never',
+        blockRemoteImages: true,
+        imageWhitelist: { addresses: ['news@cdn.example'], domains: ['cdn.example'] },
+      });
+      const body = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
+      expect(body.data).toMatchObject({ remoteImagesBlocked: true, remoteImagesProxied: false });
+      expect(body.data.html).not.toContain('cdn.example');
+      const image = await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'));
+      expect(image.status).toBe(404);
+      expect(net.requests).toHaveLength(0);
+      // 'ask' with the same whitelist: the sender is allowed, the proxy loads it.
+      await prefs({
+        remoteImages: 'ask',
+        blockRemoteImages: true,
+        imageWhitelist: { addresses: ['news@cdn.example'], domains: [] },
+      });
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.remoteImagesBlocked).toBe(false);
+      expect((await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'))).status).toBe(200);
+      // The old backend turned images on after a rollback: its key decides, 'never' no longer holds.
+      await prefs({ remoteImages: 'never', blockRemoteImages: false });
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.remoteImagesBlocked).toBe(false);
     });
 
     it('unsubscribes in one click (RFC 8058) and records it', async () => {

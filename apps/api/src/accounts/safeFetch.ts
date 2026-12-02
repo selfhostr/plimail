@@ -45,7 +45,7 @@ function once(
   maxBytes: number,
   headers: Record<string, string>,
 ): Promise<Hop> {
-  return new Promise((resolve, reject) => {
+  return new Promise<Hop>((resolve, reject) => {
     const host = url.hostname.replace(/^\[|\]$/g, '');
     if (isIP(host) && !allowPrivate && validateHostLiteral(host)) {
       return reject(new Error('Host is a private or reserved IP address'));
@@ -87,6 +87,10 @@ function once(
         res.on('error', reject);
       },
     );
+    // `timeout` only bounds a silent socket: a server sending a byte now and then would never trip it.
+    // The deadline bounds the whole hop, headers and body.
+    const deadline = setTimeout(() => req.destroy(new Error('timeout')), timeoutMs);
+    req.on('close', () => clearTimeout(deadline));
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
     req.end();

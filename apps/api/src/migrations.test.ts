@@ -1,12 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
-import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import { CORE_MIGRATIONS, type DB } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureBaseSchema } from './baseline.ts';
-import { applyMigrations, MIGRATIONS } from './migrations.ts';
-import { createTestDb, type TestDb } from './testing/db.ts';
+import { applyMigrations, buildIndexesInBackground, MIGRATIONS } from './migrations.ts';
+import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
 
 const EXPECTED: Record<string, string> = {
   registration_open: 'true',
@@ -128,11 +127,19 @@ describe('MIGRATIONS', () => {
     for (const core of CORE_MIGRATIONS) expect(names).toContain(core.name);
   });
 
+  it('gives each migration a number of its own, apps/api and core together', () => {
+    const numbers = MIGRATIONS.map((m) => m.name.slice(0, 4));
+    expect(new Set(numbers).size).toBe(numbers.length);
+  });
+
   it('only creates objects or inserts, never alters or drops an existing table', () => {
     // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent.
     for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
       for (const s of m.statements) {
-        expect(s.trimStart()).toMatch(/^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|INSERT INTO)/);
+        // functions only under our own prefix, so CREATE OR REPLACE never replaces one of the old backend
+        expect(s.trimStart()).toMatch(
+          /^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/,
+        );
       }
     }
   });
@@ -140,7 +147,7 @@ describe('MIGRATIONS', () => {
 
 describe('applying to a database in each state', () => {
   const open = () => {
-    const client = new PGlite({ extensions: { pg_trgm } });
+    const client = new PGlite({ extensions: PGLITE_EXTENSIONS });
     return { client, db: new Kysely<DB>({ dialect: new PGliteDialect(client) }) };
   };
   const tableNames = async (client: PGlite) =>
@@ -237,5 +244,57 @@ describe('applying to a database in each state', () => {
     await applyMigrations(db);
     expect(await tableNames(client)).toContain('pending_flag_pushes');
     await client.close();
+  });
+});
+
+describe('buildIndexesInBackground', () => {
+  const logs = () => {
+    const lines: [string, unknown, string?][] = [];
+    const log = {
+      info: (a: unknown, b?: string) => lines.push(['info', a, b]),
+      error: (a: unknown, b?: string) => lines.push(['error', a, b]),
+    } as never;
+    return { lines, log };
+  };
+  const db = {} as never;
+
+  it('logs what it built, nothing when everything was there, and who holds the lock', async () => {
+    const { lines, log } = logs();
+    await buildIndexesInBackground(db, log, async () => ['idx_messages_search_trgm']);
+    await buildIndexesInBackground(db, log, async () => []);
+    await buildIndexesInBackground(db, log, async () => null);
+    expect(lines.map(([level, a, b]) => [level, b ?? a])).toEqual([
+      ['info', 'search indexes built'],
+      ['info', 'search indexes: another process is building them'],
+    ]);
+    expect((lines[0]?.[1] as { built?: string[] } | undefined)?.built).toEqual(['idx_messages_search_trgm']);
+  });
+
+  it('never rejects: a failed build is logged as an error', async () => {
+    const { lines, log } = logs();
+    const boom = new Error('canceling statement due to lock timeout');
+    await expect(
+      buildIndexesInBackground(db, log, async () => {
+        throw boom;
+      }),
+    ).resolves.toBeUndefined();
+    expect(lines).toEqual([
+      ['error', { err: boom }, 'search indexes not built: search works, but scans the messages'],
+    ]);
+  });
+});
+
+describe('search functions (0006_search_functions)', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('fold accents and case, and read recipients of any shape', async () => {
+    t = await createTestDb();
+    const { rows } = await t.pool.query(
+      `SELECT public.plimail_fold('Élève ÇA') AS f,
+         public.plimail_search_recipients('[{"name":"Zoë","email":"Z@X.org"}]'::jsonb, '{"email":"a"}'::jsonb) AS r,
+         public.plimail_search_recipients('"text"'::jsonb, NULL) AS none`,
+    );
+    expect(rows[0]).toEqual({ f: 'eleve ca', r: 'zoe\nz@x.org', none: '' });
   });
 });

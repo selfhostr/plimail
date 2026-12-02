@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import type { DB } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
@@ -15,6 +14,7 @@ import {
 import { applyMigrations } from './migrations.ts';
 import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
 import { registerAdminSettingsRoutes } from './routes/adminSettings.ts';
+import { PGLITE_EXTENSIONS } from './testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
 const ADMIN = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -24,7 +24,7 @@ afterEach(() => client?.close());
 
 /** An empty database, as `createDb` gives it at startup. */
 function emptyPglite() {
-  client = new PGlite({ extensions: { pg_trgm } });
+  client = new PGlite({ extensions: PGLITE_EXTENSIONS });
   return { client, db: new Kysely<DB>({ dialect: new PGliteDialect(client) }) };
 }
 

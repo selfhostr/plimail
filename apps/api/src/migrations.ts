@@ -4,7 +4,7 @@
 // migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
 // NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
 // (G4, Migrations) for what to count and backfill before the cutover.
-import { CORE_MIGRATIONS, type Database } from '@plimail/core';
+import { buildConcurrentIndexes, CORE_MIGRATIONS, type Database, type Logger } from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
@@ -310,4 +310,25 @@ export async function logDisplacedRecoveryEmails(
       '. Drop table recovery_email_displaced once they have been told.',
   );
   return rows.length;
+}
+
+/**
+ * Builds the indexes that are too slow for the startup transaction (the search indexes of
+ * @plimail/core, about a minute per 100 000 messages with bodies) without blocking writes. Called after
+ * applyMigrations and not awaited: search works meanwhile, only slower. Never rejects, it logs.
+ */
+export async function buildIndexesInBackground(
+  db: Database,
+  log: Pick<Logger, 'info' | 'error'>,
+  build: (db: Database) => Promise<string[] | null> = buildConcurrentIndexes,
+): Promise<void> {
+  const started = Date.now();
+  try {
+    const built = await build(db);
+    if (built === null) log.info('search indexes: another process is building them');
+    else if (built.length > 0) log.info({ built, ms: Date.now() - started }, 'search indexes built');
+  } catch (err) {
+    // The next start tries again (an index left INVALID is dropped and built anew).
+    log.error({ err }, 'search indexes not built: search works, but scans the messages');
+  }
 }

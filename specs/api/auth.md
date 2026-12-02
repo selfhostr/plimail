@@ -863,6 +863,9 @@ Missing parts: `400 "Invalid push subscription object."`. `endpoint` must parse 
 its host must pass the public host check (no private or reserved address, SSRF guard;
 `400 "Push endpoint host is not allowed."`). Upsert on `(user_id, endpoint)`.
 `200 { "ok": true }`; database failure `500 "Failed to save push subscription."`.
+The check at subscribe time is not the one that counts, since the name can be re-pointed afterwards:
+each push (`webPushSender` in `packages/push`) resolves the endpoint again, refuses it when any address is
+private or reserved or its port is not 443, and connects to the addresses it checked.
 
 Source: `backend/src/routes/auth.js:1347-1382`
 

@@ -7,7 +7,8 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { assertCaldavMethodAllowed, type CaldavTransport, ResponseTooLargeError } from '@plimail/calendar';
-import { type HostResolver, isPrivateAddress, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
+import { isBlockedAddress } from '@plimail/core';
+import { type HostResolver, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 
 type Lookup = (
   hostname: string,
@@ -29,8 +30,8 @@ const PLAINTEXT_REFUSED = 'Plaintext HTTP is only allowed for a private address'
  * that resolves to one, needs HTTPS even when private hosts are allowed). Null means go ahead.
  */
 export function checkAddresses(addresses: readonly string[], policy: Policy, plain: boolean): string | null {
-  if (!policy.allowPrivate && addresses.some(isPrivateAddress)) return PRIVATE_REFUSED;
-  if (plain && policy.plaintextPrivateOnly && !addresses.every(isPrivateAddress)) return PLAINTEXT_REFUSED;
+  if (!policy.allowPrivate && addresses.some(isBlockedAddress)) return PRIVATE_REFUSED;
+  if (plain && policy.plaintextPrivateOnly && !addresses.every(isBlockedAddress)) return PLAINTEXT_REFUSED;
   return null;
 }
 
@@ -80,7 +81,7 @@ export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Pro
   }
   const plain = target.protocol === 'http:';
   // A literal is checked here; a name is checked on the addresses it resolves to, in the pinned lookup.
-  if (plain && policy.plaintextPrivateOnly && isIP(host) && !isPrivateAddress(host)) {
+  if (plain && policy.plaintextPrivateOnly && isIP(host) && !isBlockedAddress(host)) {
     return Promise.reject(new Error(PLAINTEXT_REFUSED));
   }
   return new Promise((resolve, reject) => {

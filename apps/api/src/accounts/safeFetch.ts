@@ -5,7 +5,8 @@
 import dns from 'node:dns';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
-import { isPrivateAddress, validateHostLiteral } from './hosts.ts';
+import { isBlockedAddress } from '@plimail/core';
+import { validateHostLiteral } from './hosts.ts';
 
 export const FETCH_TIMEOUT_MS = 6000;
 export const FETCH_MAX_BYTES = 256 * 1024;
@@ -20,7 +21,7 @@ function guardedLookup(allowPrivate: boolean) {
   return (hostname: string, options: dns.LookupOptions, callback: LookupCallback): void => {
     dns.lookup(hostname, { all: true }, (err, addresses) => {
       if (err) return callback(err);
-      if (!allowPrivate && addresses.some((a) => isPrivateAddress(a.address))) {
+      if (!allowPrivate && addresses.some((a) => isBlockedAddress(a.address))) {
         return callback(
           Object.assign(new Error('Host resolves to a private or reserved IP address'), {
             code: 'ERR_BLOCKED_PRIVATE_IP',

@@ -14,7 +14,8 @@
 import { promises as dnsPromises } from 'node:dns';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
-import { isPrivateAddress, validateHostLiteral } from '../accounts/hosts.ts';
+import { isBlockedAddress } from '@plimail/core';
+import { validateHostLiteral } from '../accounts/hosts.ts';
 
 export type ResolvedAddress = { address: string; family: 4 | 6 };
 
@@ -82,7 +83,7 @@ export async function checkedAddress(url: URL, resolve: Resolve): Promise<Resolv
   if (validateHostLiteral(host)) throw new OutboundError('blocked', 'host not allowed');
   const family = isIP(host);
   if (family === 4 || family === 6) {
-    if (isPrivateAddress(host)) throw new OutboundError('blocked', 'host not allowed');
+    if (isBlockedAddress(host)) throw new OutboundError('blocked', 'host not allowed');
     return { address: host, family };
   }
   let addresses: ResolvedAddress[];
@@ -93,7 +94,7 @@ export async function checkedAddress(url: URL, resolve: Resolve): Promise<Resolv
   }
   const first = addresses[0];
   if (!first) throw new OutboundError('network', 'host not found');
-  if (addresses.some((a) => isPrivateAddress(a.address))) {
+  if (addresses.some((a) => isBlockedAddress(a.address))) {
     throw new OutboundError('blocked', 'host resolves to a private or reserved address');
   }
   return first;

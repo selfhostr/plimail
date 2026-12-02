@@ -1,6 +1,6 @@
 export { AccountErrors } from './accountErrors.ts';
 export { authDelayMs, Cooldowns, refusalDelayMs } from './backoff.ts';
-export { forceClose, idleOptions, isPrivateAddress } from './connect.ts';
+export { forceClose, idleOptions } from './connect.ts';
 export { defaultTimings, type Timings } from './constants.ts';
 export {
   classifyAccountError,

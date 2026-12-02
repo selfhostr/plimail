@@ -95,10 +95,12 @@ const mailAccounts = createAccountsDeps({
   allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
 });
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
+// One SMTP connector for every session opened with a user's account: sends and calendar invitations.
+const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log);
 const send = createSendServices({
   store: sendStore,
   mailbox: engineMailbox(engine),
-  smtp: smtpConnector(sendStore, config.encryptionKey, process.env, log),
+  smtp,
   key: config.encryptionKey,
   push: (userId, event) => hub.send(userId, event),
   log,
@@ -118,7 +120,7 @@ send.scheduler = new ScheduledSender({
 send.scheduler.start();
 const deps: AppDeps = {
   config: api,
-  calendar: createCalendarServices({ accounts: mailAccounts, engine, log }),
+  calendar: createCalendarServices({ accounts: mailAccounts, engine, log, smtp }),
   log,
   auth,
   sessions,

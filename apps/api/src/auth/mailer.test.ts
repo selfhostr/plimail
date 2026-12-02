@@ -56,6 +56,103 @@ describe('SettingsMailer and the SMTP_DISABLED environment variable', () => {
   });
 });
 
+describe('SettingsMailer: the system SMTP connects to the address it checked', () => {
+  async function setup(opts: {
+    answers: string[][];
+    config?: Record<string, unknown>;
+    allowPrivate?: boolean;
+  }) {
+    const t = await createTestDb();
+    await t.db
+      .insertInto('system_settings')
+      .values([
+        {
+          key: 'system_email_config',
+          value: JSON.stringify({
+            host: 'smtp.rebind.example',
+            user: 'sys',
+            pass: encrypt('pw', KEY),
+            ...opts.config,
+          }),
+        },
+        ...(opts.allowPrivate ? [{ key: 'allow_private_hosts', value: 'true' }] : []),
+      ])
+      .onConflict((oc) => oc.column('key').doUpdateSet((eb) => ({ value: eb.ref('excluded.value') })))
+      .execute();
+    const resolve = vi.fn(async () => opts.answers.shift() ?? []);
+    const connections: Array<{ host?: string; servername?: string }> = [];
+    const mailer = new SettingsMailer(t.db, KEY, log, {
+      resolve,
+      createTransport: (options) => {
+        connections.push({ host: options.host, servername: options.tls?.servername });
+        return { sendMail: async () => {}, verify: async () => {}, close: () => {} };
+      },
+    });
+    return { t, mailer, resolve, connections };
+  }
+  const mail = { to: 'a@example.com', subject: 's', text: 't' };
+
+  it('DNS rebinding: public at the check, private afterwards, the connection goes to the checked address', async () => {
+    const { t, mailer, resolve, connections } = await setup({ answers: [['93.184.216.34'], ['127.0.0.1']] });
+    try {
+      await mailer.send(mail);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(connections).toEqual([{ host: '93.184.216.34', servername: 'smtp.rebind.example' }]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('refuses a name that resolves to a private address, before any connection', async () => {
+    const { t, mailer, connections } = await setup({ answers: [['93.184.216.34', '169.254.169.254']] });
+    try {
+      await expect(mailer.verify()).rejects.toThrow('private or reserved');
+      expect(connections).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('a name that does not resolve is not handed to nodemailer to resolve again', async () => {
+    const { t, mailer, connections } = await setup({ answers: [[]] });
+    try {
+      await expect(mailer.verify()).rejects.toThrow('did not resolve');
+      expect(connections).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('a public literal is used as is, without a servername', async () => {
+    const { t, mailer, resolve, connections } = await setup({
+      answers: [],
+      config: { host: '93.184.216.34' },
+    });
+    try {
+      await mailer.verify();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(connections).toEqual([{ host: '93.184.216.34', servername: undefined }]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('allow_private_hosts keeps the name: the admin opt-out works as before', async () => {
+    const { t, mailer, resolve, connections } = await setup({
+      answers: [['10.0.0.5']],
+      config: { host: 'mail.lan' },
+      allowPrivate: true,
+    });
+    try {
+      await mailer.verify();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(connections).toEqual([{ host: 'mail.lan', servername: undefined }]);
+    } finally {
+      await t.close();
+    }
+  });
+});
+
 describe('SettingsMailer fallback accounts (forgot-password)', () => {
   async function setup() {
     const t = await createTestDb();
@@ -82,7 +179,7 @@ describe('SettingsMailer fallback accounts (forgot-password)', () => {
         .execute();
     const froms: string[] = [];
     const mailer = new SettingsMailer(t.db, KEY, log, {
-      isPublicHost: async () => true,
+      resolve: async () => ['93.184.216.34'],
       createTransport: () =>
         ({
           sendMail: async (m: { from: string }) => {
@@ -132,7 +229,7 @@ describe('SettingsMailer fallback accounts (forgot-password)', () => {
         .execute();
       // The system transport is built by the same stub, so make it fail for this host only.
       const failing = new SettingsMailer(t.db, KEY, log, {
-        isPublicHost: async (host) => host !== 'smtp.system.example',
+        resolve: async (host) => (host === 'smtp.system.example' ? ['10.0.0.1'] : ['93.184.216.34']),
         createTransport: () => {
           froms.push('personal transport made');
           return { sendMail: async () => {}, close: () => {} } as never;

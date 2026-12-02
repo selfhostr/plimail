@@ -1,31 +1,15 @@
-// InviteMailer on packages/smtp: an iTIP message goes out through the user's own mail account.
+// InviteMailer on packages/smtp: an iTIP message goes out through the user's own mail account, over the
+// same connector as any other send (send/sending.ts `smtpConnector`): the admin port and private-host
+// policy, the TLS rules, and a connection pinned to the addresses that were checked.
 import type { InviteMailer } from '@plimail/calendar';
-import { decrypt } from '@plimail/core';
-import {
-  accountTransportOptions,
-  isOAuthProvider,
-  isSmtpDisabledError,
-  type OAuthTokenSource,
-  SmtpDisabledError,
-  sendWithOAuthRetry,
-  sendWithRetry,
-  smtpDisabled,
-  userSmtpMessage,
-} from '@plimail/smtp';
+import { isSmtpDisabledError, SmtpDisabledError, smtpDisabled, userSmtpMessage } from '@plimail/smtp';
 import type { AccountStore } from '../accounts/store.ts';
-import { sendAccessToken } from '../oauth/sendToken.ts';
-
-type Policy = { get(): Promise<{ allowInsecureTls: boolean }> };
-type Log = { warn(obj: object, msg: string): void };
+import type { SmtpConnectorAccount, smtpConnector } from '../send/sending.ts';
 
 export function smtpInviteMailer(opts: {
   store: Pick<AccountStore, 'find'>;
-  policy: Policy;
-  encryptionKey: string;
-  log: Log;
-  resolveHost: (host: string) => Promise<string[]>;
-  /** Access tokens of OAuth accounts (oauth/tokens.ts); without it an OAuth account cannot send invitations. */
-  tokens?: OAuthTokenSource;
+  /** The send side's connector (OAuth tokens included when it was given them). */
+  smtp: ReturnType<typeof smtpConnector>;
 }): InviteMailer {
   return {
     async sendItip(mail) {
@@ -33,19 +17,6 @@ export function smtpInviteMailer(opts: {
       if (smtpDisabled()) throw new SmtpDisabledError();
       const account = await opts.store.find(mail.userId, mail.accountId);
       if (!account) throw new Error('The mail account is gone');
-      const { allowInsecureTls } = await opts.policy.get();
-      const tokens = isOAuthProvider(account.oauth_provider) ? opts.tokens : undefined;
-      const accessToken = tokens ? await sendAccessToken(tokens, account.id) : undefined;
-      const options = accountTransportOptions(
-        { ...account, oauth_access_token: null, imap_skip_tls_verify: account.imap_skip_tls_verify },
-        { allowInsecureTls },
-        (v) => decrypt(v, opts.encryptionKey, opts.log as never),
-        {},
-        undefined,
-        accessToken,
-      );
-      const host = account.smtp_host ?? '';
-      const addresses = await opts.resolveHost(host).catch(() => []);
       const from = mail.from.name ? { name: mail.from.name, address: mail.from.address } : mail.from.address;
       const message = {
         from,
@@ -63,11 +34,13 @@ export function smtpInviteMailer(opts: {
         ],
         envelope: { from: mail.from.address, to: mail.to },
       };
+      // Outside the try, as before: a refusal of the connector (port or private-host policy, plain-text
+      // SMTP, a credential that does not decrypt, an OAuth sign-in to renew) reaches the caller as it is.
+      // The accounts side never hands the stored OAuth token out: the connector asks the TokenProvider.
+      const row: SmtpConnectorAccount = { ...account, oauth_access_token: null };
+      const send = await opts.smtp(row);
       try {
-        const failover = { addresses, host, options: { ...options, host } };
-        const info = tokens
-          ? await sendWithOAuthRetry(message, failover, () => sendAccessToken(tokens, account.id, true))
-          : await sendWithRetry(message, failover);
+        const info = await send(message);
         return {
           rejected: (info.rejected ?? []).map((r) =>
             String(typeof r === 'string' ? r : (r as { address: string }).address),

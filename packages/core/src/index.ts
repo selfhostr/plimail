@@ -9,3 +9,4 @@ export {
   type Migration,
   type PendingFlagPushesTable,
 } from './migrations.ts';
+export { isBlockedAddress } from './net/blockedRanges.ts';

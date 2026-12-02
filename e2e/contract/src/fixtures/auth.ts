@@ -74,7 +74,10 @@ export default defineFixtures({
   },
   'auth.patchPreferences': { body: { pageSize: '50' } },
   'auth.whitelistAdd': { body: { type: 'domain', value: 'contract.plimail.test' } },
-  'auth.updateRecoveryEmail': { body: { email: null } },
+  'auth.updateRecoveryEmail': {
+    // The new backend asks for the current password (or a recent sign-in); the old one ignores it.
+    body: (ctx) => ({ email: null, currentPassword: ctx.admin.password }),
+  },
   'auth.recoveryEmailConfirmPage': {
     name: 'unknown token',
     anonymous: true,

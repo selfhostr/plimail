@@ -5,6 +5,7 @@ import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
+import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
 
 const realFetch = globalThis.fetch;
@@ -25,6 +26,7 @@ afterEach(() => {
   resetMailMock();
   resetOnboardingMock();
   (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
+  resetReactionsMock();
 });
 afterAll(() => {
   server.close();

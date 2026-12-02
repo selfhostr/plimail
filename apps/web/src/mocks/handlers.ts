@@ -10,6 +10,7 @@ import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
+import * as reactions from './reactions.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -66,6 +67,31 @@ export const mailHandlers = [
     return svg
       ? new HttpResponse(svg, { headers: { 'Content-Type': 'image/svg+xml' } })
       : HttpResponse.json({ error: 'Not available' }, { status: 404 });
+  }),
+  http.get(path('search.messages'), ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const text = q.get('q') ?? '';
+    if (!text.trim()) return HttpResponse.json({ messages: [] });
+    return HttpResponse.json(
+      mail.searchResults(new Date(), text, {
+        accountId: q.get('accountId'),
+        folder: q.get('folder'),
+        offset: Number(q.get('offset') ?? 0),
+        limit: Number(q.get('limit') ?? 50),
+      }),
+    );
+  }),
+  http.get(path('mail.getReactions'), ({ params }) => {
+    const messageId = String(params.id);
+    return mail.findMail(messageId)
+      ? HttpResponse.json({ reactions: reactions.reactionsOf(messageId) })
+      : notFound();
+  }),
+  http.post(path('mailSend.sendReaction'), async ({ request }) => {
+    const { messageId, emoji } = (await request.json()) as { messageId: string; emoji: string };
+    if (!mail.findMail(messageId)) return notFound();
+    reactions.addReaction(messageId, emoji);
+    return HttpResponse.json({ ok: true, emoji });
   }),
   http.patch(path('mail.setRead'), async ({ params, request }) => {
     const id = String(params.id);

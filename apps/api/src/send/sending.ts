@@ -4,7 +4,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, isBlockedAddress, type Logger } from '@plimail/core';
 import { sanitizeSignature } from '@plimail/mime';
 import {
   accountTransportOptions,
@@ -30,6 +30,7 @@ import {
   type SendInput,
   SMTP_DISABLED_CODE,
   SMTP_DISABLED_TEXT,
+  type SmtpAccount,
   type SmtpSend,
   sendWithOAuthRetry,
   sendWithRetry,
@@ -39,7 +40,6 @@ import {
   smtpDisabled,
   uploadedBytes,
 } from '@plimail/smtp';
-import { isPrivateAddress } from '../accounts/hosts.ts';
 import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
@@ -275,16 +275,30 @@ export type SmtpConnectorOptions = {
   /** Access tokens of OAuth accounts (oauth/tokens.ts). Without it an OAuth account answers 502. */
   tokens?: OAuthTokenSource;
   createTransport?: FailoverOptions['createTransport'];
+  /** Resolves the A and AAAA records of the SMTP host; tests inject it so they never touch the network. */
+  lookup?: (host: string) => Promise<string[]>;
 };
 
-/** The real connector: admin connection policy, resolved addresses, retry and failover of `@plimail/smtp`. */
+/** The account columns the connector reads: the transport's, and the id for OAuth tokens and logs. */
+export type SmtpConnectorAccount = SmtpAccount & { id: string };
+
+const systemLookup = async (host: string) => (await lookup(host, { all: true })).map((a) => a.address);
+
+/**
+ * The real connector: admin connection policy, resolved addresses, retry and failover of `@plimail/smtp`.
+ * The host is resolved once, every address is checked, and nodemailer connects to those checked addresses
+ * (the name only as TLS servername): a DNS answer that changes between the check and the connection is
+ * never followed. Every SMTP session the API opens with a user's account goes through here, the calendar
+ * invitations included.
+ */
 export function smtpConnector(
-  store: SendStore,
+  store: Pick<SendStore, 'connectionPolicy'>,
   key: string,
   env: { SMTP_EHLO_NAME?: string; APP_URL?: string },
   log: Logger,
   opts: SmtpConnectorOptions = {},
-): SmtpConnector {
+): (account: SmtpConnectorAccount) => Promise<SmtpSend> {
+  const resolve = opts.lookup ?? systemLookup;
   return async (account) => {
     // First: with sending off (SMTP_DISABLED), no host is looked up, no credential decrypted and no
     // OAuth token refreshed.
@@ -303,11 +317,15 @@ export function smtpConnector(
     }
     let addresses: string[];
     try {
-      addresses = isIP(host) ? [host] : (await lookup(host, { all: true })).map((a) => a.address);
+      addresses = isIP(host) ? [host] : await resolve(host);
     } catch {
       throw new SendError(502, 'Could not connect to the mail server. Check your SMTP settings.');
     }
-    if (!policy.allowPrivateHosts && addresses.some(isPrivateAddress)) {
+    // No address: never let nodemailer resolve the name again on its own (sendWithRetry falls back to it).
+    if (addresses.length === 0) {
+      throw new SendError(502, 'Could not connect to the mail server. Check your SMTP settings.');
+    }
+    if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
       throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
     }
     const failover: FailoverOptions = {

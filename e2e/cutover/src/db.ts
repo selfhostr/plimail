@@ -26,6 +26,12 @@ export type SchemaSnapshot = {
   indexes: string[];
   /** `key=value` of every system_settings row. */
   settings: string[];
+  /** `name schema` of every installed extension (0007 adds unaccent and pg_trgm). */
+  extensions: string[];
+  /** `name(arguments)` of the public schema's own functions, not those an extension installs. */
+  functions: string[];
+  /** `table.name: definition` of the check, foreign key, unique, primary key and exclusion constraints. */
+  constraints: string[];
 };
 
 export async function snapshot(cfg: CutoverConfig): Promise<SchemaSnapshot> {
@@ -40,10 +46,30 @@ export async function snapshot(cfg: CutoverConfig): Promise<SchemaSnapshot> {
     const settings = await db.query<{ c: string }>(
       `SELECT key || '=' || value AS c FROM system_settings ORDER BY 1`,
     );
+    const extensions = await db.query<{ c: string }>(
+      `SELECT e.extname || ' ' || n.nspname AS c
+         FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY 1`,
+    );
+    const functions = await db.query<{ c: string }>(
+      `SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS c
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+        ORDER BY 1`,
+    );
+    const constraints = await db.query<{ c: string }>(
+      `SELECT c.conrelid::regclass::text || '.' || c.conname || ': ' || pg_get_constraintdef(c.oid) AS c
+         FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+        WHERE n.nspname = 'public' AND c.contype IN ('c', 'f', 'u', 'p', 'x') ORDER BY 1`,
+    );
+    const rows = (r: { rows: { c: string }[] }) => r.rows.map((x) => x.c);
     return {
-      columns: columns.rows.map((r) => r.c),
-      indexes: indexes.rows.map((r) => r.c),
-      settings: settings.rows.map((r) => r.c),
+      columns: rows(columns),
+      indexes: rows(indexes),
+      settings: rows(settings),
+      extensions: rows(extensions),
+      functions: rows(functions),
+      constraints: rows(constraints),
     };
   });
 }

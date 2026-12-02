@@ -102,7 +102,7 @@ describe('selection and bulk actions', () => {
     await user.keyboard('x');
     expect(within(list()).getByText('1 sélectionné')).toBeTruthy();
     await user.click(within(list()).getByRole('button', { name: 'Tout désélectionner' }));
-    expect(within(list()).getByRole('textbox', { name: 'Rechercher' })).toBeTruthy();
+    expect(within(list()).getByRole('searchbox', { name: 'Rechercher' })).toBeTruthy();
   });
 
   it('archives the selection, holds it for the undo bar, and Annuler brings it back unsent', async () => {

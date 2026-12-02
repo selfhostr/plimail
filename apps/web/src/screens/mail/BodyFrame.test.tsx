@@ -7,8 +7,12 @@ afterEach(() => vi.restoreAllMocks());
 function loadedFrame() {
   const { container } = render(<BodyFrame id="m1" theme="dark" />);
   const frame = container.querySelector('iframe') as HTMLIFrameElement;
-  fireEvent.load(frame);
+  // jsdom loads no frame: the body is written in by hand, then the frame said loaded.
   const doc = frame.contentDocument as Document;
+  doc.open();
+  doc.write('<!doctype html><html><body><p>Hello</p></body></html>');
+  doc.close();
+  fireEvent.load(frame);
   return {
     click(href: string) {
       const a = doc.createElement('a');

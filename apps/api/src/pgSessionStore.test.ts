@@ -36,7 +36,12 @@ describe('PgSessionStore.update', () => {
       lockGen: 1,
     });
     await store.update('s', { username: 'u', sessionEpoch: 1 }, later, { unlock: true });
-    expect((await store.get('s'))?.data).toEqual({ username: 'u', sessionEpoch: 2, locked: false, lockGen: 2 });
+    expect((await store.get('s'))?.data).toEqual({
+      username: 'u',
+      sessionEpoch: 2,
+      locked: false,
+      lockGen: 2,
+    });
   });
 
   it('an unlock wins over a save from a request that loaded the session while locked', async () => {

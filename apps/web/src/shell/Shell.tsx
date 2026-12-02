@@ -1,0 +1,59 @@
+import { Button, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
+import { Outlet, useRouterState } from '@tanstack/react-router';
+import { t } from '../strings.ts';
+import { type AppId, BottomBar } from './BottomBar.tsx';
+import { MailNav } from './MailNav.tsx';
+import s from './Shell.module.css';
+import { Upcoming } from './Upcoming.tsx';
+
+export function appOf(pathname: string): AppId {
+  const first = pathname.split('/')[1];
+  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
+    ? first
+    : 'mail';
+}
+
+const primaryAction: Partial<Record<AppId, string>> = {
+  calendar: t.newEvent,
+  contacts: t.newContact,
+  tasks: t.newTask,
+};
+
+/** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
+export function Shell() {
+  const pathname = useRouterState({ select: (st) => st.location.pathname });
+  const app = appOf(pathname);
+  const action = primaryAction[app];
+  return (
+    <div className={s.app}>
+      <a className="skip" href="#main">
+        {t.skipToContent}
+      </a>
+      <aside className={s.sidebar}>
+        <div className={s.top}>
+          {app === 'mail' && <MailNav />}
+          {action && (
+            <Button variant="primary" icon={<IconPlus />} className={s.primary}>
+              {action}
+            </Button>
+          )}
+          {app === 'settings' && (
+            <NavItem
+              href="/mail"
+              icon={<IconChevronLeft />}
+              className={s.back}
+              aria-label={`${t.back} : ${t.settings}`}
+            >
+              {t.settings}
+            </NavItem>
+          )}
+        </div>
+        {app === 'mail' && <Upcoming />}
+        <BottomBar app={app} />
+      </aside>
+      <main id="main" className={s.main} tabIndex={-1}>
+        <Outlet />
+      </main>
+    </div>
+  );
+}

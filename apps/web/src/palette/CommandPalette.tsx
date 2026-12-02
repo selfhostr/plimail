@@ -150,12 +150,7 @@ function Body() {
       </SearchField>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box must be focusable for a keyboard to reach all of it (axe: scrollable-region-focusable) */}
       <div className={s.scroll} tabIndex={0}>
-        <Menu
-          aria-label={t.palette.list}
-          className={s.menu}
-          onAction={run}
-          disabledKeys={shown.filter((c) => c.soon).map((c) => c.id)}
-        >
+        <Menu aria-label={t.palette.list} className={s.menu} onAction={run}>
           {order.map((g) => {
             const items = shown.filter((c) => c.group === g);
             if (items.length === 0) return null;
@@ -163,7 +158,7 @@ function Body() {
               <MenuSection key={g} className={s.section}>
                 <Header className={s.heading}>{heading(g)}</Header>
                 {items.map((c) => (
-                  <MenuItem key={c.id} id={c.id} textValue={c.label} className={s.item}>
+                  <MenuItem key={c.id} id={c.id} textValue={c.label} className={s.item} isDisabled={c.soon}>
                     <span className={s.glyph}>{iconOf(c)}</span>
                     <span className={s.text}>
                       <span className={s.label}>{c.label}</span>

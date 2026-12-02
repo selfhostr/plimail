@@ -16,11 +16,12 @@ import {
 import { useParams, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
-import { type FolderRole, folderCount, folderLabel, folderRole, sidebarFolders } from './folders.ts';
+import { useCollapsedFolders } from './collapsed.ts';
+import { ancestorsOf, type FolderRole, folderCount, folderLabel, folderRole, folderTree } from './folders.ts';
 import s from './Shell.module.css';
 
 const roleIcon: Record<FolderRole, ReactNode> = {
@@ -121,23 +122,62 @@ function AccountFolders(props: {
           ) : folders.isError ? (
             <LoadError message={t.foldersError} onRetry={() => void folders.refetch()} />
           ) : (
-            sidebarFolders(folders.data).map((f) => (
-              <NavItem
-                key={f.id}
-                href={folderHref(account.id, f.path)}
-                icon={roleIcon[folderRole(f)]}
-                count={folderCount(f)}
-                countLabel={t.unread}
-                isActive={activeFolder === f.path}
-              >
-                {folderLabel(f)}
-              </NavItem>
-            ))
+            <FolderRows accountId={account.id} folders={folders.data} activeFolder={activeFolder} />
           )}
         </div>
       )}
     </>
   );
+}
+
+function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder: string | undefined }) {
+  const { accountId, folders, activeFolder } = props;
+  const { collapsed, toggle } = useCollapsedFolders();
+  const key = (path: string) => `${accountId}:${path}`;
+  const paths = (set: Set<string>) =>
+    new Set([...set].filter((k) => k.startsWith(`${accountId}:`)).map((k) => k.slice(accountId.length + 1)));
+  // The folder being read is never hidden under a folded parent.
+  const open = ancestorsOf(activeFolder, folders);
+  const rows = folderTree(folders, paths(collapsed), open);
+  // Without any sub-folder the column is laid out as before: no room kept for a chevron.
+  const anyFold = rows.some((r) => r.expandable);
+  return rows.map(({ folder: f, depth, expandable }) => {
+    const folded = expandable && collapsed.has(key(f.path)) && !open.has(f.path);
+    return (
+      <div key={f.id} className={s.folderRow} style={{ paddingLeft: depth * 14 }}>
+        {expandable ? (
+          <AriaButton
+            className={s.fold}
+            aria-expanded={!folded}
+            aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
+            isDisabled={open.has(f.path)}
+            onPress={() => toggle(key(f.path))}
+          >
+            <span aria-hidden="true">{folded ? '▸' : '▾'}</span>
+          </AriaButton>
+        ) : (
+          anyFold && <span className={s.fold} aria-hidden="true" />
+        )}
+        {f.no_select ? (
+          <AriaButton className={s.noselect} onPress={() => toggle(key(f.path))}>
+            <IconFolder />
+            <span className={s.noselectLabel}>{folderLabel(f)}</span>
+          </AriaButton>
+        ) : (
+          <NavItem
+            href={folderHref(accountId, f.path)}
+            icon={roleIcon[folderRole(f)]}
+            count={folderCount(f)}
+            countLabel={t.unread}
+            isActive={activeFolder === f.path}
+            className={s.folderLink}
+          >
+            {folderLabel(f)}
+          </NavItem>
+        )}
+      </div>
+    );
+  });
 }
 
 function AccountsSkeleton() {

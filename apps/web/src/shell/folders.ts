@@ -50,3 +50,103 @@ export function sidebarFolders<F extends Pick<Folder, 'path' | 'special_use' | '
   others.sort((a, b) => a.path.localeCompare(b.path));
   return [...specials, ...others];
 }
+
+export type TreeRow<F> = {
+  folder: F;
+  depth: number;
+  /** Has at least one row below it. */
+  expandable: boolean;
+};
+
+type TreeFolder = Pick<Folder, 'path' | 'special_use' | 'no_select' | 'delimiter'>;
+
+/** The path of the nearest ancestor of `path` that is in `known`, cut at the folder's own delimiter. */
+function nearestParent(path: string, delimiter: string | null, known: Set<string>): string | null {
+  if (!delimiter) return null;
+  let rest = path;
+  for (let at = rest.lastIndexOf(delimiter); at > 0; at = rest.lastIndexOf(delimiter)) {
+    rest = rest.slice(0, at);
+    if (known.has(rest)) return rest;
+  }
+  return null;
+}
+
+/**
+ * The sidebar as a tree: special folders stay at the top level in their fixed order; every other folder
+ * goes under its nearest ancestor the server lists, by the delimiter the server reported. Parents that
+ * cannot be opened (\Noselect) stay as rows to expand, but only when something selectable is under them.
+ * `collapsed` holds the paths whose children are hidden. A row is returned with its depth, in display order.
+ */
+export function folderTree<F extends TreeFolder>(
+  list: F[],
+  collapsed: ReadonlySet<string>,
+  alwaysOpen: ReadonlySet<string> = new Set(),
+): TreeRow<F>[] {
+  const flat = sidebarFolders(list);
+  const topLevel = new Set(
+    flat.filter((f) => folderRole(f) !== 'other' && !hasOtherRole(f, flat)).map((f) => f.path),
+  );
+  const byPath = new Map(list.map((f) => [f.path, f]));
+  const known = new Set(byPath.keys());
+  const children = new Map<string, F[]>();
+  const roots: F[] = [];
+  const place = (f: F) => {
+    const parent = topLevel.has(f.path) ? null : nearestParent(f.path, f.delimiter, known);
+    if (parent === null) roots.push(f);
+    else children.set(parent, [...(children.get(parent) ?? []), f]);
+  };
+  // Selectable folders, plus the unselectable ones that have a descendant to show.
+  const selectable = new Set(flat.map((f) => f.path));
+  const shown = new Set(selectable);
+  for (const f of flat) {
+    for (let p = nearestParent(f.path, f.delimiter, known); p !== null; ) {
+      const parent = byPath.get(p);
+      if (!parent) break;
+      shown.add(p);
+      p = nearestParent(p, parent.delimiter, known);
+    }
+  }
+  const ordered = [...shown].map((p) => byPath.get(p) as F);
+  const rank = new Map(flat.map((f, i) => [f.path, i]));
+  ordered.sort((a, b) => {
+    const ta = topLevel.has(a.path);
+    const tb = topLevel.has(b.path);
+    if (ta && tb) return (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0);
+    if (ta !== tb) return ta ? -1 : 1;
+    return a.path.localeCompare(b.path);
+  });
+  for (const f of ordered) place(f);
+  const rows: TreeRow<F>[] = [];
+  const walk = (f: F, depth: number) => {
+    const kids = children.get(f.path) ?? [];
+    rows.push({ folder: f, depth, expandable: kids.length > 0 });
+    if (kids.length > 0 && (!collapsed.has(f.path) || alwaysOpen.has(f.path))) {
+      for (const k of kids) walk(k, depth + 1);
+    }
+  };
+  for (const f of roots) walk(f, 0);
+  return rows;
+}
+
+function hasOtherRole<F extends Pick<Folder, 'path' | 'special_use'>>(f: F, flat: F[]): boolean {
+  // The first folder of a role is the special one; a second claimant is shown among the others.
+  return flat.find((x) => folderRole(x) === folderRole(f)) !== f;
+}
+
+/** The paths of the ancestors of `path`, to keep them open while it is the current folder. */
+export function ancestorsOf(
+  path: string | undefined,
+  list: Pick<Folder, 'path' | 'delimiter'>[],
+): Set<string> {
+  const out = new Set<string>();
+  const known = new Set(list.map((f) => f.path));
+  let cur = path;
+  const delimiter = list.find((f) => f.path === path)?.delimiter ?? null;
+  while (cur) {
+    const p = nearestParent(cur, delimiter, known);
+    if (p === null) break;
+    out.add(p);
+    cur = p;
+  }
+  return out;
+}

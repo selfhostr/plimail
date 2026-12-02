@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folderCount, folderLabel, folderRole, sidebarFolders } from './folders.ts';
+import { ancestorsOf, folderCount, folderLabel, folderRole, folderTree, sidebarFolders } from './folders.ts';
 
 const f = (
   path: string,
@@ -56,5 +56,62 @@ describe('folders', () => {
     expect(folderCount(f('Projets', null, { unread: 2 }))).toBe(2);
     expect(folderCount(f('Drafts', '\\Drafts', { unread: 4 }))).toBeNull();
     expect(folderCount(f('INBOX', '\\Inbox', { unread: 0 }))).toBeNull();
+  });
+});
+
+describe('folderTree', () => {
+  const g = (
+    path: string,
+    delimiter: string | null,
+    extra: { no_select?: boolean; special_use?: string } = {},
+  ) => ({
+    path,
+    name: path,
+    delimiter,
+    special_use: extra.special_use ?? null,
+    no_select: extra.no_select ?? false,
+  });
+  const shape = (rows: { folder: { path: string }; depth: number; expandable: boolean }[]) =>
+    rows.map((r) => `${r.depth}${r.expandable ? '+' : ' '}${r.folder.path}`);
+
+  it('nests by the delimiter the server reports and keeps specials on top', () => {
+    const list = [
+      g('Projets/Rénovation', '/'),
+      g('Projets', '/'),
+      g('Projets/Copropriété', '/'),
+      g('Sent', '/', { special_use: '\\Sent' }),
+      g('INBOX', '/', { special_use: '\\Inbox' }),
+    ];
+    expect(shape(folderTree(list, new Set()))).toEqual([
+      '0 INBOX',
+      '0 Sent',
+      '0+Projets',
+      '1 Projets/Copropriété',
+      '1 Projets/Rénovation',
+    ]);
+  });
+
+  it('works with a dot delimiter and hides the children of a collapsed folder', () => {
+    const list = [g('Projets', '.'), g('Projets.Copro', '.'), g('Projets.Copro.2026', '.')];
+    expect(shape(folderTree(list, new Set(['Projets'])))).toEqual(['0+Projets']);
+    expect(shape(folderTree(list, new Set(['Projets']), new Set(['Projets'])))).toEqual([
+      '0+Projets',
+      '1+Projets.Copro',
+      '2 Projets.Copro.2026',
+    ]);
+  });
+
+  it('keeps an unselectable parent as a row only when something selectable is under it', () => {
+    const list = [g('Vide', '/', { no_select: true }), g('A', '/', { no_select: true }), g('A/b', '/')];
+    expect(shape(folderTree(list, new Set()))).toEqual(['0+A', '1 A/b']);
+  });
+
+  it('does not nest when the server reports no delimiter', () => {
+    expect(shape(folderTree([g('A', null), g('A/b', null)], new Set()))).toEqual(['0 A', '0 A/b']);
+  });
+
+  it('lists the ancestors of the current folder', () => {
+    const list = [g('A', '/'), g('A/b', '/'), g('A/b/c', '/')];
+    expect([...ancestorsOf('A/b/c', list)].sort()).toEqual(['A', 'A/b']);
   });
 });

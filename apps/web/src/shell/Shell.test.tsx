@@ -8,6 +8,7 @@ import { renderApp } from '../test/renderApp.tsx';
 import { appOf } from './Shell.tsx';
 
 const perso = fx.accounts[0]?.id as string;
+const asso = fx.accounts[4]?.id as string;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -95,6 +96,22 @@ describe('mail sidebar', () => {
     await user.click(gmail);
     expect(gmail.getAttribute('aria-expanded')).toBe('false');
     expect(within(nav()).getAllByRole('link', { name: /^Réception/ })).toHaveLength(1);
+  });
+
+  it('shows sub-folders as a tree that folds, and remembers it', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await renderApp(`/mail/${asso}/INBOX`);
+    const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
+    expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
+    await user.click(fold);
+    expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
+    expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([
+      `${asso}:Projets`,
+    ]);
+    await user.click(within(nav()).getByRole('button', { name: 'Déplier Projets' }));
+    expect(within(nav()).getByRole('link', { name: 'Rénovation' })).toBeTruthy();
+    localStorage.clear();
   });
 
   it('navigates to a folder and marks it current', async () => {

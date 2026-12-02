@@ -17,6 +17,7 @@ import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-comp
 import { api } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
+import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
@@ -305,7 +306,9 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode }) {
     .reverse();
   return (
     <article className={s.article}>
-      <h2 className={s.subject}>{detail.subject?.trim() || t.messages.noSubject}</h2>
+      <h2 className={s.subject}>
+        <Marked text={detail.subject?.trim() || t.messages.noSubject} />
+      </h2>
       <MessageView {...props} m={detail} primary count={props.threadCount} ai={ai} />
       {others.length > 0 ? (
         <section aria-label={t.thread.others} className={s.others}>

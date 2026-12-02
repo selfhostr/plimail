@@ -524,6 +524,13 @@ export function searchResults(
     else if (key === 'is' && value === 'unread') test = (m) => !isRead(m);
     else if (key === 'is' && value === 'read') test = isRead;
     else if (key === 'is' && value === 'starred') test = isStarred;
+    else if ((key === 'after' || key === 'before') && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const day = new Date(`${value}T00:00:00`).getTime();
+      test = (m) =>
+        key === 'after'
+          ? new Date(dateOf(m, now)).getTime() >= day
+          : new Date(dateOf(m, now)).getTime() < day;
+    } else if (key === 'in') test = (m) => m.folder.toLowerCase().endsWith(value) || value === 'all';
     else words.push(raw);
     if (test) {
       const t = test;

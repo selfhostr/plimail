@@ -4,6 +4,8 @@ import { writeFileSync } from 'node:fs';
 import * as contract from '@plimail/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootstrap } from '../src/bootstrap.ts';
+import { wsGaps } from '../src/coverage.ts';
+import { wsExemptions } from '../src/coverage-allowlist.ts';
 import { readEnv } from '../src/env.ts';
 import { type CaseResult, probeUnauthenticated, runCase } from '../src/execute.ts';
 import { fixtureFiles } from '../src/fixtures/index.ts';
@@ -124,4 +126,18 @@ describe('websocket', () => {
     expect(report.total).toBeGreaterThan(0);
     if (report.problems.length) expect.fail(report.problems.join('\n'));
   });
+  // Off by default: the fake engine of CI pushes nothing but `connected`. Turn it on against the real engine.
+  it.skipIf(process.env.CONTRACT_WS_COVERAGE !== '1')(
+    'every event the backend sends in V1 was seen at least once',
+    () => {
+      const { missing, stale } = wsGaps(wsSeen, wsExemptions);
+      if (missing.length || stale.length) {
+        expect.fail(
+          [...missing.map((t) => `never seen: ${t}`), ...stale.map((t) => `stale exemption: ${t}`)].join(
+            '\n',
+          ),
+        );
+      }
+    },
+  );
 });

@@ -557,21 +557,22 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
       const other = await msg('Drafts');
       const fake = fakeAt('Drafts', other.uid, acc);
-      fake.headers = `Message-ID: <${other.messageId}>\r\nBcc: c@x`;
+      fake.headers = Buffer.from(`Message-ID: <${other.messageId}>\r\nBcc: c@x`);
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).data).toEqual({
         bcc: [{ name: '', email: 'c@x' }],
       });
-      fake.headers = 'Message-ID: <someone-else@x>\r\nBcc: c@x';
+      fake.headers = Buffer.from('Message-ID: <someone-else@x>\r\nBcc: c@x');
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(409);
-      fake.headers = '';
+      fake.headers = Buffer.from('');
       expect((await get(`/api/mail/messages/${other.id}/bcc`)).status).toBe(502);
     });
 
     it('reads Bcc like the old parser, and without a Message-ID on the row never answers 409', async () => {
       const draft = await msg('Drafts', { message_id: null, bcc_addresses: null });
       const fake = fakeAt('Drafts', draft.uid, acc);
-      fake.headers =
-        'Message-ID: <a@x>\r\nBcc: =?UTF-8?Q?Jos=C3=A9?= <J@X.org>, undisclosed-recipients:;\r\nBcc: k@x.org';
+      fake.headers = Buffer.from(
+        'Message-ID: <a@x>\r\nBcc: =?UTF-8?Q?Jos=C3=A9?= <J@X.org>, undisclosed-recipients:;\r\nBcc: k@x.org',
+      );
       expect(await get(`/api/mail/messages/${draft.id}/bcc`)).toMatchObject({
         status: 200,
         data: {
@@ -585,11 +586,13 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('repairs a missing subject from the server headers, and only a missing one', async () => {
       const m = await msg('INBOX', { subject: null });
-      fakeAt('INBOX', m.uid, acc).headers = `Message-ID: <${m.messageId}>\r\nSubject: =?UTF-8?Q?Caf=C3=A9?=`;
+      fakeAt('INBOX', m.uid, acc).headers = Buffer.from(
+        `Message-ID: <${m.messageId}>\r\nSubject: =?UTF-8?Q?Caf=C3=A9?=`,
+      );
       expect((await get(`/api/mail/messages/${m.id}/headers`)).data.subject).toBe('Café');
       expect((await rowById(m.id))?.subject).toBe('Café');
       const kept = await msg('INBOX', { subject: 'Shown' });
-      fakeAt('INBOX', kept.uid, acc).headers = 'Subject: Other';
+      fakeAt('INBOX', kept.uid, acc).headers = Buffer.from('Subject: Other');
       expect((await get(`/api/mail/messages/${kept.id}/headers`)).data.subject).toBe('Shown');
     });
 

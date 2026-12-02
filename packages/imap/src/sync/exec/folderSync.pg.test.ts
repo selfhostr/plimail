@@ -769,6 +769,36 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(types).not.toContain('backfill_complete');
   });
 
+  it('a first INBOX sync that failed announces its news without backfill_complete', async () => {
+    box.add('lost one');
+    box.add('written one');
+    let fetches = 0;
+    deps.withClient = async (_a, fn) => {
+      const client = box.client();
+      const fetchAll = client.fetchAll.bind(client);
+      client.fetchAll = (async (...args: Parameters<typeof fetchAll>) => {
+        const query = args[1] as { headers?: boolean };
+        if (query.headers && ++fetches > 1) {
+          (client as { usable: boolean }).usable = false;
+          throw new Error('Connection closed');
+        }
+        return fetchAll(...args);
+      }) as typeof client.fetchAll;
+      return fn(client);
+    };
+    await expect(
+      syncFolder(
+        deps,
+        accountId,
+        'INBOX',
+        opts({ backfill: { batchSize: 1, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 15 } }),
+      ),
+    ).rejects.toThrow('Connection closed');
+    const types = events.map((e) => e.type);
+    expect(types).toContain('new_messages');
+    expect(types).not.toContain('backfill_complete');
+  });
+
   it('screens and announces the INBOX rows already written when the connection drops mid-sync', async () => {
     box.add('old');
     await syncFolder(deps, accountId, 'INBOX', opts());

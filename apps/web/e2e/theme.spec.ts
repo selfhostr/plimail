@@ -1,0 +1,74 @@
+// The light theme: a screenshot of every screen on main (there is no light mockup, the captures go to the PR),
+// axe in both themes, `system` following the browser, and the theme applied before the app has rendered.
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+
+const require = createRequire(import.meta.url);
+const outDir = join(import.meta.dirname, '..', 'test-results', 'light');
+const NOW = new Date('2026-12-01T09:00:00+01:00');
+const screens = ['/mail', '/calendar', '/contacts', '/tasks', '/settings'];
+
+async function open(page: Page, path: string, theme?: string) {
+  if (theme) await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
+  await page.clock.setFixedTime(NOW);
+  await page.goto(path);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(
+    page
+      .getByRole('heading', { level: 1 })
+      .or(page.getByRole('link', { name: /Réception/ }))
+      .first(),
+  ).toBeVisible();
+  await page.waitForLoadState('networkidle');
+}
+
+async function violations(page: Page) {
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  return page.evaluate(async () => {
+    const axe = (window as unknown as { axe: { run: (c: Document) => Promise<{ violations: unknown[] }> } })
+      .axe;
+    return (await axe.run(document)).violations;
+  });
+}
+
+for (const path of screens) {
+  const name = path.slice(1);
+  test(`light ${path}: screenshot, axe`, async ({ page }) => {
+    mkdirSync(outDir, { recursive: true });
+    await open(page, path, 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
+      'rgb(252, 252, 252)',
+    );
+    await page.screenshot({ path: join(outDir, `${name}.png`) });
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test(`dark ${path}: axe`, async ({ page }) => {
+    await open(page, path);
+    expect(await violations(page)).toEqual([]);
+  });
+}
+
+test('system follows prefers-color-scheme', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await open(page, '/mail', 'system');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
+    'rgb(252, 252, 252)',
+  );
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect
+    .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+    .toBe('rgb(7, 8, 10)');
+});
+
+test('the theme is set before the app renders', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('plimail.theme', 'light'));
+  await page.route('**/src/main.tsx*', (r) => r.abort()); // no app: only the blocking head script ran
+  await page.route('**/assets/*.js', (r) => r.abort());
+  await page.goto('/mail');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await page.evaluate(() => document.getElementById('root')?.childElementCount)).toBe(0);
+});

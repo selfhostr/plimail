@@ -9,7 +9,7 @@ import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { t } from '../strings.ts';
 import { type Filters, type Period, periodOf, withPeriod } from './query.ts';
 import s from './Search.module.css';
-import { saveSearch } from './store.ts';
+import { useSavedSearchActions } from './store.ts';
 
 type Props = {
   filters: Filters;
@@ -110,6 +110,7 @@ export function FilterPanel({ filters: f, now, account, onChange, onAccount, onR
 function Save({ query }: { query: string }) {
   const [name, setName] = useState('');
   const [done, setDone] = useState(false);
+  const actions = useSavedSearchActions();
   const f = t.search.filters;
   const disabled = !query.trim();
   return (
@@ -118,7 +119,7 @@ function Save({ query }: { query: string }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (disabled || !name.trim()) return;
-        saveSearch(name, query);
+        if (!actions.save(name, query)) return;
         setName('');
         setDone(true);
       }}

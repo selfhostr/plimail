@@ -14,6 +14,7 @@ import {
   diffSize,
   type FolderDiff,
   type FolderState,
+  faultLoop,
   type HealthAccount,
   type HealthTally,
   parseFlags,
@@ -482,44 +483,51 @@ const FAULT_ROTATION: FaultKind[] = ['cut', 'latency', 'hang', 'cut', 'cut-all']
 
 async function faultDriver(): Promise<void> {
   if (!opt.faults) return;
-  let k = 0;
-  let next = started + Math.min(opt.faultEveryMs, 12 * 60_000);
-  while (!stopping) {
-    while (Date.now() < next && !stopping) await sleep(1_000);
-    if (stopping || Date.now() > deadline - Math.min(8 * 60_000, (deadline - started) * 0.3)) return;
-    const kind = FAULT_ROTATION[k % FAULT_ROTATION.length] as FaultKind;
-    const victims = kind === 'cut-all' ? accounts : [accounts[k % accounts.length] as Account];
-    const holdS =
-      kind === 'cut' ? (k % 2 === 0 ? 60 : 180) : kind === 'hang' ? 90 : kind === 'latency' ? 120 : 45;
-    k++;
-    for (const v of victims) underFault.add(v.id);
-    note('fault-start', { kind, accounts: victims.map((v) => v.user), seconds: holdS });
-    try {
-      for (const v of victims) {
-        if (kind === 'cut' || kind === 'cut-all')
-          await toxi(`/proxies/${v.user}`, { method: 'POST', body: JSON.stringify({ enabled: false }) });
-        else if (kind === 'latency') await addToxic(v.user, 'latency', { latency: 2500, jitter: 500 });
-        else await addToxic(v.user, 'timeout', { timeout: 0 });
-      }
-      await sleep(holdS * 1000);
-    } finally {
-      for (const v of victims) await heal(v.user).catch((err) => note('heal-failed', { err: String(err) }));
+  await faultLoop(
+    {
+      now: Date.now,
+      sleep: async (ms) => void (await sleep(ms)),
+      stopping: () => stopping,
+      started,
+      deadline,
+      firstAfterMs: Math.min(opt.faultEveryMs, 12 * 60_000),
+      everyMs: opt.faultEveryMs,
+    },
+    runFault,
+  );
+}
+
+async function runFault(k: number): Promise<void> {
+  const kind = FAULT_ROTATION[k % FAULT_ROTATION.length] as FaultKind;
+  const victims = kind === 'cut-all' ? accounts : [accounts[k % accounts.length] as Account];
+  const holdS =
+    kind === 'cut' ? (k % 2 === 0 ? 60 : 180) : kind === 'hang' ? 90 : kind === 'latency' ? 120 : 45;
+  for (const v of victims) underFault.add(v.id);
+  note('fault-start', { kind, accounts: victims.map((v) => v.user), seconds: holdS });
+  try {
+    for (const v of victims) {
+      if (kind === 'cut' || kind === 'cut-all')
+        await toxi(`/proxies/${v.user}`, { method: 'POST', body: JSON.stringify({ enabled: false }) });
+      else if (kind === 'latency') await addToxic(v.user, 'latency', { latency: 2500, jitter: 500 });
+      else await addToxic(v.user, 'timeout', { timeout: 0 });
     }
-    const recoveredMs = await waitHealthy(
-      victims.map((v) => v.id),
-      5 * 60_000,
-    );
-    for (const v of victims) underFault.delete(v.id);
-    faults.push({
-      min: Number(mins()),
-      kind,
-      accounts: victims.map((v) => v.user),
-      seconds: holdS,
-      recoveredMs,
-    });
-    note('fault-healed', { kind, recoveredSeconds: recoveredMs === null ? null : recoveredMs / 1000 });
-    next = Date.now() + opt.faultEveryMs;
+    await sleep(holdS * 1000);
+  } finally {
+    for (const v of victims) await heal(v.user).catch((err) => note('heal-failed', { err: String(err) }));
   }
+  const recoveredMs = await waitHealthy(
+    victims.map((v) => v.id),
+    5 * 60_000,
+  );
+  for (const v of victims) underFault.delete(v.id);
+  faults.push({
+    min: Number(mins()),
+    kind,
+    accounts: victims.map((v) => v.user),
+    seconds: holdS,
+    recoveredMs,
+  });
+  note('fault-healed', { kind, recoveredSeconds: recoveredMs === null ? null : recoveredMs / 1000 });
 }
 
 // ---------- UIDs: database against server ----------

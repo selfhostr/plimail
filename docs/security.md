@@ -53,14 +53,14 @@ The sanitizer is a maintainer-reviewed boundary: a change to it needs a test tha
 
 ## Encryption of secrets
 
-`ENCRYPTION_KEY` is 64 hexadecimal characters (32 bytes). Mail passwords, OAuth tokens and SMTP settings are
-stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, a separate key per purpose derived with
+`ENCRYPTION_KEY` is 64 hexadecimal characters (32 bytes). Mail passwords, OAuth tokens, SMTP settings and
+the users' AI assistant keys (`user_ai_settings.api_key`) are stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, a separate key per purpose derived with
 HKDF-SHA256). The format is the old backend's, so the same key reads data written by either.
 
 - Generate it with `openssl rand -hex 32` and keep a copy outside the server. Back it up together with, but
   not inside, your database dumps.
 - Changing or losing it does not corrupt anything but makes every stored credential unreadable: each account
-  must be signed in again. There is no key rotation command in this repository.
+  must be signed in again, and each user of the AI assistant must enter their provider key again. There is no key rotation command in this repository.
 - Values without the `enc:v1:` prefix are legacy plaintext and are returned unchanged.
 - `SESSION_SECRET` (32 characters or more) only signs session cookies. Changing it signs everyone out.
 - Logs are JSON on stdout; secrets and passwords are not logged.

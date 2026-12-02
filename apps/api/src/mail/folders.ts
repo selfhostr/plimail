@@ -93,6 +93,15 @@ async function repath(
   );
   await sql`UPDATE snoozed_messages SET snoozed_folder = ${renamed('snoozed_folder')}
     WHERE account_id = ${accountId} AND ${moved('snoozed_folder')}`.execute(ctx.db);
+  // The folders the account notifies about (a row only when the list was ever set): same rewrite, kept in
+  // order, without a duplicate when a racing sync already filed the new path.
+  await sql`UPDATE account_notification_folders SET folders = ARRAY(
+      SELECT f FROM (
+        SELECT CASE WHEN ${moved('u.f')} THEN ${renamed('u.f')} ELSE u.f END AS f, min(u.i) AS i
+        FROM unnest(folders) WITH ORDINALITY AS u(f, i) GROUP BY 1
+      ) t ORDER BY i)
+    WHERE account_id = ${accountId}
+      AND EXISTS (SELECT 1 FROM unnest(folders) AS u(f) WHERE ${moved('u.f')})`.execute(ctx.db);
   await sql`UPDATE snoozed_messages SET original_folder = ${renamed('original_folder')}
     WHERE account_id = ${accountId} AND ${moved('original_folder')}`.execute(ctx.db);
 }

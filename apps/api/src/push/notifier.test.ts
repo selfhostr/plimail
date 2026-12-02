@@ -97,6 +97,15 @@ describe('startBusPush', () => {
     expect(s.sent).toHaveLength(2);
   });
 
+  it('INBOX mail the account does not notify about never uses the rate budget either', async () => {
+    const s = setup({}, { folders: ['Clients'], max: 1 });
+    for (let i = 0; i < 5; i++) s.bus.publish('u1', ev());
+    s.bus.publish('u1', ev({ folder: 'Clients' }));
+    await s.settle();
+    expect(s.sent).toHaveLength(2);
+    expect(s.warns).toEqual([]);
+  });
+
   it('keeps PUSH_DISABLED and the mute for a notified folder', async () => {
     const off = setup({ PUSH_DISABLED: '1' }, { folders: ['Work'] });
     off.bus.publish('u1', ev({ folder: 'Work' }));

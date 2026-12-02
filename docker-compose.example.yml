@@ -32,6 +32,7 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    shm_size: 256mb # see docs/self-hosting.md: parallel queries and VACUUM need more than the 64 MB default
     environment:
       POSTGRES_USER: ${DB_USER:-mailflow}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}

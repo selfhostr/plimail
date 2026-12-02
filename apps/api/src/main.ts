@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, EventBus, loadConfig } from '@plimail/core';
+import { createDb, EventBus } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { createNewMailNotifier, loadPushRelay, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
@@ -13,11 +13,17 @@ import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { ensureBaseSchema } from './baseline.ts';
-import { logShadowGuards } from './bootGuards.ts';
+import {
+  type BootConfig,
+  BootConfigError,
+  configCheckRequested,
+  readBootConfig,
+  runConfigCheck,
+} from './bootConfig.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
-import { apiConfigFromEnv, envFlag } from './config.ts';
+import { envFlag } from './config.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
@@ -36,22 +42,27 @@ import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
-import { systemInfoFromEnv } from './systemInfo.ts';
 import { PgUserDirectory } from './users.ts';
 
-const config = loadConfig();
-const log = createApiLogger(config);
-let api: ReturnType<typeof apiConfigFromEnv>;
+// `--check-config` (or PLIMAIL_CHECK_CONFIG=1): the same checks as a boot, then exit before the database.
+if (configCheckRequested(process.argv, process.env)) {
+  process.exit(
+    runConfigCheck(process.env, {
+      stdout: (line) => process.stdout.write(`${line}\n`),
+      stderr: (line) => process.stderr.write(`${line}\n`),
+    }),
+  );
+}
+let boot: BootConfig;
 try {
-  api = apiConfigFromEnv(process.env, config.sessionSecret, config.encryptionKey);
+  boot = readBootConfig(process.env);
 } catch (err) {
-  log.fatal({ err }, (err as Error).message);
+  if (!(err instanceof BootConfigError)) throw err;
+  process.stderr.write(`${err.message}\n`);
   process.exit(1);
 }
-if (api.production && !api.appUrl) {
-  log.fatal('APP_URL must be set in production: the WebSocket refuses browsers without it');
-  process.exit(1);
-}
+const { config, api, system } = boot;
+const log = createApiLogger(config);
 const { db, pool } = createDb(config, log);
 try {
   await ensureBaseSchema(db, log);
@@ -113,7 +124,7 @@ const { engine, bindHooks } = createEngineWithHooks(createMailEngine, {
   tokens,
   policy: engineHostPolicy(mailAccounts.policy, process.env),
 });
-logShadowGuards(log);
+for (const line of boot.shadowGuards) log.warn(line);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
@@ -177,7 +188,7 @@ const deps: AppDeps = {
       return rows.map((r) => r.id);
     },
   },
-  system: systemInfoFromEnv(process.env),
+  system,
   db,
 };
 const app = createApp(deps);

@@ -42,6 +42,28 @@ APP_URL=https://mail.example.com  # required when NODE_ENV=production
 The backend refuses to start (exit code 1, message on stderr, values never printed) when a variable of the
 database, secret or port group is invalid. The container image sets `NODE_ENV=production` and `PORT=3000`.
 
+### Checking a configuration without starting
+
+```bash
+node dist/server.mjs --check-config        # in the image: docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config
+PLIMAIL_CHECK_CONFIG=1 node dist/server.mjs # same, for a runner that can only set the environment
+```
+
+It runs every configuration check of a normal start and stops before the database: it opens no database
+connection, makes no network request and does not start the mail engine, so it needs no Postgres and works
+with `network_mode: none`. It prints one line `config ok` on stdout and exits 0, or prints
+`Invalid configuration:` followed by one `  - <problem>` line per problem on stderr and exits 1. Values are
+never printed, only variable names and rules. `PLIMAIL_CHECK_CONFIG` is on for `1` or `true`.
+
+What it checks is exactly what a start refuses, from one function (`readBootConfig`,
+`apps/api/src/bootConfig.ts`) that `main.ts` calls first: the database, secret, port and log variables
+(`parseConfig` of `packages/core`), `TRUST_PROXY_HOPS`, `APP_URL` when `NODE_ENV=production`, and
+`HEALTH_TOKEN` (32 characters or more). It also reads the VAPID keys, the OAuth client variables and the
+shadow guards the same way a start does; those have no invalid value today (half a VAPID pair or a blank
+OAuth variable counts as unset, a guard fails closed). A rule added to the start belongs in that function, so
+the check follows. It does not check what needs the database or the network: migrations, the OAuth clients
+saved on the Settings page, the system email.
+
 ## Database and encryption
 
 Read by `loadConfig` in `packages/core/src/config.ts`, called from `apps/api/src/main.ts`. All errors are
@@ -65,7 +87,7 @@ Notes:
 
 - The database defaults are those of the old backend, so a compose file written for it keeps working.
 - When the URL is built from `DB_*`, user, password and name are percent-encoded.
-- Migrations run at every start (`applyMigrations`); a failure is fatal.
+- Migrations run at every start (`applyMigrations`), after every configuration check; a failure is fatal.
 - **`ENCRYPTION_KEY` compatibility.** The format is the old backend's: the key is 64 hex characters and
   values are stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, per-purpose keys derived with HKDF-SHA256
   and the `mailflow:<purpose>` info string, kept on purpose). Use the same key as the old backend and
@@ -241,13 +263,13 @@ passwords are not logged. Start-up failures (`ConfigError`, migrations, missing 
 
 Read by `systemInfoFromEnv` (`apps/api/src/systemInfo.ts`) for the admin "about" data.
 
-| Variable                | Role                                                                                                                                                  | Default                      | Accepted values                                                                                                                         | Sensitive |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `APP_VERSION`           | Version shown and compared with the latest release.                                                                                                   | `0.1.0`                      | any string; empty means default                                                                                                         | no        |
-| `BUILD_SHA`             | Build identifier shown next to the version.                                                                                                           | none                         | any string                                                                                                                              | no        |
-| `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours.                                                                      | the project's own repository | `owner/name`                                                                                                                            | no        |
-| `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                                                                                                    | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off                                                                         | no        |
-| `HEALTH_TOKEN`          | Bearer token that unlocks the per-account detail of `GET /api/health` for a monitor. Failed attempts are limited to 10 per minute per client address. | off                          | at least 32 characters (`openssl rand -hex 32`); a shorter one stops the process at start with an explicit error; unset or blank is off | yes       |
+| Variable                | Role                                                                                                                                                  | Default                      | Accepted values                                                                                                                                                                                   | Sensitive |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `APP_VERSION`           | Version shown and compared with the latest release.                                                                                                   | `0.1.0`                      | any string; empty means default                                                                                                                                                                   | no        |
+| `BUILD_SHA`             | Build identifier shown next to the version.                                                                                                           | none                         | any string                                                                                                                                                                                        | no        |
+| `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours.                                                                      | the project's own repository | `owner/name`                                                                                                                                                                                      | no        |
+| `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                                                                                                    | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off                                                                                                                                   | no        |
+| `HEALTH_TOKEN`          | Bearer token that unlocks the per-account detail of `GET /api/health` for a monitor. Failed attempts are limited to 10 per minute per client address. | off                          | at least 32 characters (`openssl rand -hex 32`); a shorter one stops the process at start, before the database, with an explicit error (also reported by `--check-config`); unset or blank is off | yes       |
 
 ## Tests, lab and tooling
 

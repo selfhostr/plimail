@@ -582,6 +582,42 @@ export const renderExplained: readonly Rule[] = [
       'an S/MIME encrypted message has no readable text: no snippet, where the old backend showed its base64',
   },
 
+  {
+    route: 'encoded-words-edge *',
+    path: 'response.subject',
+    kind: 'value',
+    legacy: 'café crème and ��[jǺend',
+    new: 'café crème and =?UTF-8?B?not base64!?= end',
+    reason:
+      'an encoded word whose base64 is invalid (`=?UTF-8?B?not base64!?=`) is kept as written, where the old backend decoded it into noise (mime/src/parse/headers.ts); wanted, agreed in issue #49',
+  },
+  {
+    route: 'cjk-mixed *',
+    path: ['response.snippet', 'response.html.text'],
+    kind: 'value',
+    legacy: (v) => v === '한국' || v === '日本',
+    new: (v) => v === '日本 한국',
+    reason:
+      'multipart/mixed: the inline parts are concatenated in order (RFC 2046, postal-mime), the HTML part and the euc-kr text part here; the old backend kept the HTML alone for `html` and the last text part for `text` and the snippet. Wanted, agreed in issue #49',
+  },
+  {
+    route: 'cjk-mixed body:*',
+    path: 'response.text',
+    kind: 'value',
+    legacy: '한국',
+    new: '日本\n\n한국',
+    reason:
+      'multipart/mixed: the inline text parts are concatenated (the HTML part converted to text, then the euc-kr part), where the old backend kept the last one only (RFC 2046). Wanted, agreed in issue #49',
+  },
+  {
+    route: 'cjk-mixed body:*',
+    path: 'response.html.tags.div',
+    kind: 'extra-key',
+    new: 1,
+    reason:
+      'follows from the concatenation of the inline parts (above): the euc-kr text part joins the HTML in one `<div>`',
+  },
+
   // ---- V1.1 (PGP) -----------------------------------------------------------------------------
   {
     route: ['pgp-mime-encrypted *', 'pgp-inline *'],

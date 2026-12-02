@@ -3,7 +3,7 @@
 import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import { createTestApp, createTestDeps, loginCookie } from '../testing.ts';
-import { mailRoutes } from './mail.ts';
+import { bodyFetchRefusal, mailRoutes } from './mail.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
 const ID = '6f1c1a54-8c7e-4c55-9d43-1b1f0b6a7f10';
@@ -171,5 +171,43 @@ describe('mail routes without data', () => {
     const res = await app.request('/api/search/contacts?q=ab', { headers: { cookie } });
     expect(res.status).toBe(429);
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+});
+
+describe('bodyFetchRefusal', () => {
+  const coded = (message: string, code?: string) => Object.assign(new Error(message), code ? { code } : {});
+
+  it('answers 503 unreachable for a greeting timeout and the other network failures', () => {
+    const errs = [
+      coded('Failed to receive greeting from server in required time', 'ETIMEOUT'),
+      coded('Failed to receive greeting from server in required time'),
+      coded('read ECONNRESET', 'ECONNRESET'),
+      coded('connect ETIMEDOUT 10.0.0.1:993', 'ETIMEDOUT'),
+      coded('connect ECONNREFUSED 10.0.0.1:993', 'ECONNREFUSED'),
+      coded('socket hang up'),
+      coded('getaddrinfo ENOTFOUND imap.example.test', 'ENOTFOUND'),
+      coded('No connection', 'NoConnection'),
+      coded('write EPIPE', 'EPIPE'),
+      coded('error:0A000438:SSL routines::tlsv1 alert internal error', 'ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR'),
+      coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT'),
+      Object.assign(new Error('IMAP command timed out: nothing received for 60s'), { name: 'StallError' }),
+      new Error('wrapped', { cause: coded('read ECONNRESET', 'ECONNRESET') }),
+      new AggregateError([coded('connect ETIMEDOUT', 'ETIMEDOUT')], 'all failed'),
+    ];
+    for (const err of errs) {
+      const r = bodyFetchRefusal(err);
+      expect(r?.status, String(err)).toBe(503);
+      expect(r?.flag).toEqual({ unreachable: true });
+      expect(r?.error).not.toMatch(/timed out/i);
+    }
+  });
+
+  it('keeps the existing answers first and a plain 500 for anything else', () => {
+    expect(bodyFetchRefusal(new Error('THROTTLED'))?.flag).toEqual({ throttled: true });
+    expect(bodyFetchRefusal(Object.assign(new Error('x'), { poolExhausted: true }))?.flag).toEqual({
+      busy: true,
+    });
+    expect(bodyFetchRefusal(new Error('Cannot read properties of undefined'))).toBeNull();
+    expect(bodyFetchRefusal(new Error('Command failed'))).toBeNull();
   });
 });

@@ -412,7 +412,12 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   `{ "error": "The mail server is limiting connections for this account. Plimail is backing off and will retry automatically; please try again shortly.", "providerLimited": true }`
   (the engine's `providerRefusing` error, or a connection-refusal text);
   `{ "error": "This account is busy with other mail operations. Please try again in a moment.", "busy": true }`
-  (the engine's `poolExhausted` error: our own connection pool is full).
+  (the engine's `poolExhausted` error: our own connection pool is full);
+  `{ "error": "The mail server could not be reached. Please try again in a moment.", "unreachable": true }`
+  (last: the network path to the server failed, e.g. imapflow's "Failed to receive greeting from server
+  in required time" when the server accepts the connection and never answers, a reset, a refusal, a DNS
+  or TLS failure, or a stalled connection; found by the 8 h soak, it used to be a 500. New backend only,
+  the old one answered 500). Only the body load does this: other routes keep their 500.
 - **504.** `{ "error": "This message is taking too long to load, the mail server may be temporarily unreachable. Please try again.", "timeout": true }`
   when the IMAP fetch exceeds 40 s. The old text had a dash where the comma is. It must not contain
   `timed out`: the front retries a body error matching that (`utils/messageBody.js`), up to 3 x 40 s.
@@ -664,4 +669,8 @@ front does not depend on any of them.
   throws). The control-character check of `folder` runs after the `sort` and `dir` checks.
 - **Dark-scheme CSS** is split from the HTML before remote images are blocked or proxied; store-time
   sanitizing already empties `url()` in it.
+- **Rendering (found by the render differential, G2).** An encoded-word whose base64 is invalid
+  (`=?UTF-8?B?not base64!?=`) stays as written in the subject, where the old route showed the decoded
+  noise. In a `multipart/mixed` message the inline parts are concatenated in order (RFC 2046) into
+  `html.text`, `text` and the snippet, where the old route took the HTML alone and the last text part.
 - **Raw source.** A zero-byte source is 404 `Could not fetch message source` (old: an empty file).

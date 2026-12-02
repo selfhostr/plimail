@@ -1,14 +1,15 @@
 import { applyCoreMigrations, createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient, toxiproxy } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient, toxiproxy } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
 
 // A read the server never took because of an outage, then a restart of the process while the outage
 // lasts: the new engine finds the change in `pending_flag_pushes` and pushes it once Dovecot is back.
-// The engine reaches Dovecot through a Toxiproxy proxy of this file's own. u3, in a folder of its own.
+// The engine reaches Dovecot through a Toxiproxy proxy of this file's own, as a mailbox user of its own.
 // PLIMAIL_LAB_PROXY_HOST: where the proxy's port is reachable when the lab does not publish 1150-1199.
-const USER = 'u3';
+const lease = labUser('flagrestart');
+const USER = lease.user;
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const PROXY_HOST = process.env.PLIMAIL_LAB_PROXY_HOST ?? lab.host;
@@ -28,8 +29,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 describe.skipIf(!url)('a flag change survives a restart during an outage', () => {
   const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, silent);
   const folder = `FlagRestart-${Date.now()}`;
-  const proxy = `flagrestart-${process.pid}-${Date.now()}`;
-  let port = 0;
+  let proxy: toxiproxy.LabProxy;
   let accountId = '';
   let other: OtherClient;
   let reader: ImapFlow;
@@ -63,17 +63,7 @@ describe.skipIf(!url)('a flag change survives a restart during an outage', () =>
 
   beforeAll(async () => {
     await applyCoreMigrations(db);
-    const start = Math.floor(Math.random() * 50);
-    for (let i = 0; i < 50 && !port; i++) {
-      const p = 1150 + ((start + i) % 50);
-      await toxiproxy.createProxy(proxy, p).then(
-        () => {
-          port = p;
-        },
-        () => {},
-      );
-    }
-    if (!port) throw new Error('no free Toxiproxy port in 1150-1199');
+    proxy = await toxiproxy.createProxy('flagrestart');
     other = await OtherClient.open({ user: USER });
     reader = await connect({ user: USER });
     await reader.mailboxCreate(folder);
@@ -82,8 +72,8 @@ describe.skipIf(!url)('a flag change survives a restart during an outage', () =>
     );
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
-       VALUES ($1, 'u3', 'u3@lab.test', $2, $3, false, $4, $5) RETURNING id`,
-      [u.rows[0].id, PROXY_HOST, port, USER, encrypt(lab.password, KEY)],
+       VALUES ($1, $4, $5, $2, $3, false, $4, $6) RETURNING id`,
+      [u.rows[0].id, PROXY_HOST, proxy.port, USER, `${USER}@lab.test`, encrypt(lab.password, KEY)],
     );
     accountId = a.rows[0].id;
   }, 120_000);
@@ -93,7 +83,8 @@ describe.skipIf(!url)('a flag change survives a restart during an outage', () =>
       await e.stop(accountId).catch(() => {});
       await e.shutdown().catch(() => {});
     }
-    if (port) await toxiproxy.deleteProxy(proxy).catch(() => {});
+    await proxy?.remove().catch(() => {});
+    await lease.dispose();
     await reader?.mailboxDelete(folder).catch(() => {});
     await other?.close();
     await reader?.logout().catch(() => {});
@@ -123,7 +114,7 @@ describe.skipIf(!url)('a flag change survives a restart during an outage', () =>
       [accountId, folder],
     );
 
-    await toxiproxy.cut(proxy);
+    await proxy.cut();
     const ref = { accountId, folder, uid, uidValidity: Number(row.uid_validity), messageId: row.message_id };
     await expect(first.setFlags([ref], ['\\Seen'], 'add')).rejects.toThrow();
     // the process stops while the server is still out of reach
@@ -131,7 +122,7 @@ describe.skipIf(!url)('a flag change survives a restart during an outage', () =>
     expect(await pending()).toEqual([{ uid: String(uid), add_flags: ['\\Seen'] }]);
     expect(await seenOnServer(uid)).toBe(false);
 
-    await toxiproxy.heal(proxy);
+    await proxy.heal();
     const second = engine();
     await second.start(accountId);
     // the flag queue runs every 15 s once the account is connected

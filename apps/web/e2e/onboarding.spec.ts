@@ -12,7 +12,8 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 async function axe(page: Page) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   const violations = await page.evaluate(async () => {
-    const a = (window as unknown as { axe: { run: (ctx: Document) => Promise<{ violations: unknown[] }> } }).axe;
+    const a = (window as unknown as { axe: { run: (ctx: Document) => Promise<{ violations: unknown[] }> } })
+      .axe;
     return (await a.run(document)).violations;
   });
   expect(violations).toEqual([]);
@@ -67,7 +68,10 @@ test('an account in error shows its cause and the action, and axe finds no viola
   await axe(page);
 });
 
-test('the offline banner shows when the network goes and leaves when it is back', async ({ page, context }) => {
+test('the offline banner shows when the network goes and leaves when it is back', async ({
+  page,
+  context,
+}) => {
   await page.goto('/mail');
   await expect(page.getByRole('link', { name: /Réception/ }).first()).toBeVisible();
   await context.setOffline(true);

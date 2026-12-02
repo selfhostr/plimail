@@ -243,6 +243,7 @@ export const BodyFetchError = ErrorBody.extend({
   throttled: z.literal(true).optional(),
   providerLimited: z.literal(true).optional(),
   busy: z.literal(true).optional(),
+  unreachable: z.literal(true).optional(),
   timeout: z.literal(true).optional(),
 });
 

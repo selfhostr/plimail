@@ -791,8 +791,8 @@ async function opensFirst(deps: SyncDeps, accountId: string, path: string): Prom
 async function unblocked(
   deps: SyncDeps,
   accountId: string,
-  news: FetchState['inserted'],
-): Promise<FetchState['inserted']> {
+  news: readonly InsertedRow[],
+): Promise<readonly InsertedRow[]> {
   if (news.length === 0) return news;
   try {
     const rows = await deps.db

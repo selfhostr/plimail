@@ -9,6 +9,7 @@
     "build:mock": "vite build --mode mock",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "budget": "node scripts/budget.ts",
     "test": "vitest run",
     "e2e": "playwright test"
   },

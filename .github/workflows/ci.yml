@@ -36,8 +36,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The first load of the production build against apps/web/bundle-budget.json (+10 % at most).
+      - run: pnpm --filter @plimail/web build && pnpm --filter @plimail/web budget
       - run: pnpm --filter @plimail/web exec playwright install --with-deps chromium
-      # Left column against docs/design/Main.dc.html, and axe on every screen, against the MSW fixtures.
+      # Screens against docs/design, axe on every screen, and the large-mailbox scenarios (perf.spec.ts),
+      # against the MSW fixtures.
       - run: pnpm --filter @plimail/web e2e
       - if: always()
         uses: actions/upload-artifact@v4

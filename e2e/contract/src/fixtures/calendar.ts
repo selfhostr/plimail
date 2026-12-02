@@ -19,6 +19,19 @@ const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
 type Occurrence = { eventId: string; summary: string };
 
+/**
+ * The old backend also answers 409 while a sync of the account runs, and addAccount starts one in the
+ * background. Waits (bounded) until a manual sync is accepted, so the case below asserts a real answer.
+ * Only a 409 is waited out: any other status ends the wait and the case judges it.
+ */
+async function waitForIdleSync(ctx: Ctx): Promise<void> {
+  const path = `/api/calendar/accounts/${stored<string>(ctx, 'calendarAccount')}/sync`;
+  const deadline = Date.now() + 60_000;
+  while ((await ctx.http.post(path)).status === 409 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 /** The run's calendar, as the backend lists it. */
 async function calendarId(ctx: Ctx): Promise<string> {
   const cached = ctx.store.get('calendar') as string | undefined;
@@ -96,7 +109,7 @@ export default defineFixtures({
   ],
   'calendar.syncAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
-    { name: 'ok', params: calendarAccount },
+    { name: 'ok', params: calendarAccount, before: waitForIdleSync },
   ],
   'calendar.removeAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
@@ -113,6 +126,22 @@ export default defineFixtures({
       name: 'ok',
       params: async (ctx) => ({ id: await calendarId(ctx) }),
       body: { color: '#10b981', displayName: 'Contract calendar', visible: true },
+    },
+  ],
+  'calendar.createCalendar': [
+    {
+      name: 'not found',
+      body: { accountId: NO_ID, name: 'Contract' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.deleteCalendar': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.listEvents': [
@@ -170,6 +199,22 @@ export default defineFixtures({
       name: 'planted invitation',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
       body: { status: 'TENTATIVE', timezone: TZ },
+    },
+  ],
+  'calendar.getMessageInvitation': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.addInvitation': [
+    {
+      name: 'gone',
+      body: { uid: 'missing@contract.plimail.test' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.replyInvitation': [

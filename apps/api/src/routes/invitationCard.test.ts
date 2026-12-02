@@ -1,0 +1,200 @@
+// calendar.getMessageInvitation and calendar.addInvitation (specs/api/calendar.md
+// #calendargetmessageinvitation, #calendaraddinvitation): the invitation card of one mail, and "add to
+// calendar" without answering.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { addUser } from '../calendar/testDb.ts';
+import { createKit, ics, type Kit } from '../calendar/testKit.ts';
+import { loginCookie } from '../testing.ts';
+
+let kit: Kit;
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await kit?.runtime().idle();
+  await kit?.close();
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: test helper reading loosely
+const json = (res: Response): Promise<any> => res.json();
+const ME = 'ann@example.org';
+let seq = 0;
+
+async function mailAccount(k: Kit) {
+  const row = await k.pg.db
+    .insertInto('email_accounts')
+    .values({ user_id: k.userId, name: 'Ann', email_address: ME, sender_name: 'Ann' })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  return row.id;
+}
+
+/** A mailed iTIP object: message row, `mail_invites` row, and the part bytes the engine would read. */
+async function mailed(k: Kit, accountId: string, method: string, o: Parameters<typeof ics>[0]) {
+  const msg = await k.pg.db
+    .insertInto('messages')
+    .values({
+      account_id: accountId,
+      folder: 'INBOX',
+      uid: String(++seq),
+      message_id: `<${o.uid}-${seq}@x>`,
+      date: new Date(),
+    })
+    .returning(['id', 'uid'])
+    .executeTakeFirstOrThrow();
+  await k.pg.db
+    .insertInto('mail_invites')
+    .values({
+      message_id: msg.id,
+      account_id: accountId,
+      parts: JSON.stringify([
+        { part: '1.2', type: 'text/calendar', encoding: '7bit', charset: 'utf-8', method },
+      ]),
+    })
+    .execute();
+  k.deps.calendar.partBytes.set(
+    `${accountId}/INBOX/${msg.uid}/1.2`,
+    new TextEncoder().encode(ics({ method, ...o })),
+  );
+  return msg.id;
+}
+
+const meeting = { uid: 'm1', summary: 'Board', organizer: 'boss@example.org', attendees: [{ email: ME }] };
+const card = async (id: string) => json(await kit.call('GET', `/api/calendar/invitations/by-message/${id}`));
+
+describe('calendar.getMessageInvitation', () => {
+  it('shows an open request as the list does, with conflicts and no earlier revision', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'own.ics', ics({ uid: 'own', summary: 'Clash' }));
+    const id = await mailed(kit, account, 'REQUEST', meeting);
+    const { invitation } = await card(id);
+    expect(invitation).toMatchObject({
+      uid: 'm1',
+      method: 'REQUEST',
+      status: 'NEEDS-ACTION',
+      summary: 'Board',
+      messageIds: [id],
+      updated: false,
+      previousStart: null,
+      replier: null,
+      conflicts: [{ summary: 'Clash' }],
+    });
+    expect(invitation).not.toHaveProperty('ical');
+  });
+
+  it('marks a request with a higher SEQUENCE as updated, with the earlier start', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await mailed(kit, account, 'REQUEST', meeting);
+    await kit.call('GET', '/api/calendar/invitations');
+    const id = await mailed(kit, account, 'REQUEST', {
+      ...meeting,
+      sequence: 1,
+      start: '20990302T090000Z',
+      end: '20990302T100000Z',
+    });
+    const { invitation } = await card(id);
+    expect(invitation).toMatchObject({
+      method: 'REQUEST',
+      sequence: 1,
+      start: '2099-03-02T09:00:00.000Z',
+      updated: true,
+      previousStart: '2099-03-01T09:00:00.000Z',
+    });
+  });
+
+  it('shows a cancellation with what it cancels', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const id = await mailed(kit, account, 'CANCEL', { ...meeting, sequence: 2, extra: ['STATUS:CANCELLED'] });
+    const { invitation } = await card(id);
+    expect(invitation).toMatchObject({
+      method: 'CANCEL',
+      summary: 'Board',
+      start: '2099-03-01T09:00:00.000Z',
+      organizer: { email: 'boss@example.org' },
+      updated: false,
+      replier: null,
+    });
+  });
+
+  it('shows who answered in a reply to a meeting of the user', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const id = await mailed(kit, account, 'REPLY', {
+      uid: 'mine',
+      summary: 'Review',
+      organizer: ME,
+      attendees: [{ email: 'guest@example.org', partstat: 'ACCEPTED' }],
+    });
+    const { invitation } = await card(id);
+    expect(invitation).toMatchObject({
+      method: 'REPLY',
+      summary: 'Review',
+      replier: { email: 'guest@example.org', status: 'ACCEPTED' },
+    });
+  });
+
+  it('answers null for a mail without an invitation, 404 for an unknown or foreign mail', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const plain = await kit.pg.db
+      .insertInto('messages')
+      .values({ account_id: account, folder: 'INBOX', uid: '999', message_id: '<p@x>', date: new Date() })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    expect(await card(plain.id)).toEqual({ invitation: null });
+    expect((await kit.call('GET', '/api/calendar/invitations/by-message/nope')).status).toBe(404);
+    expect(
+      (await kit.call('GET', '/api/calendar/invitations/by-message/00000000-0000-4000-8000-000000000000'))
+        .status,
+    ).toBe(404);
+    const id = await mailed(kit, account, 'REQUEST', meeting);
+    const bob = await addUser(kit.pg.db, 'bob');
+    kit.deps.users.add(bob);
+    const res = await kit.app.request(`/api/calendar/invitations/by-message/${id}`, {
+      headers: { cookie: await loginCookie(kit.deps, { userId: bob }) },
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('calendar.addInvitation', () => {
+  it('writes the mailed object into a calendar without answering or mailing', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await mailed(kit, account, 'REQUEST', meeting);
+    await kit.call('GET', '/api/calendar/invitations');
+    const res = await kit.call('POST', '/api/calendar/invitations/add', { uid: 'm1' });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(body).toMatchObject({ ok: true, calendarId: cal.calendarId });
+    const put = kit.deps.calendar.seen.find((r) => r.method === 'PUT');
+    expect(put?.body).toContain('PARTSTAT=NEEDS-ACTION');
+    expect(put?.body).not.toContain('METHOD:');
+    expect(kit.deps.calendar.sent).toEqual([]);
+    const replies = await kit.pg.db.selectFrom('calendar_invite_replies').selectAll().execute();
+    expect(replies).toEqual([]);
+    // Added twice: the copy already there is returned.
+    const again = await json(await kit.call('POST', '/api/calendar/invitations/add', { uid: 'm1' }));
+    expect(again.eventId).toBe(body.eventId);
+    expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('answers 404 gone, 404 no_calendar, and 503 under CALDAV_READ_ONLY', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const gone = await kit.call('POST', '/api/calendar/invitations/add', { uid: 'none' });
+    expect(gone.status).toBe(404);
+    expect((await json(gone)).code).toBe('gone');
+    await mailed(kit, account, 'REQUEST', meeting);
+    await kit.call('GET', '/api/calendar/invitations');
+    const none = await kit.call('POST', '/api/calendar/invitations/add', { uid: 'm1' });
+    expect(none.status).toBe(404);
+    expect((await json(none)).code).toBe('no_calendar');
+    vi.stubEnv('CALDAV_READ_ONLY', '1');
+    const off = await kit.call('POST', '/api/calendar/invitations/add', { uid: 'm1' });
+    expect(off.status).toBe(503);
+  });
+});

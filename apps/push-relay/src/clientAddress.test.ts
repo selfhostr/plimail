@@ -30,3 +30,20 @@ describe('clientAddress', () => {
     expect(clientAddress({ forwardedFor: ' , ', remote: undefined, trustProxy: true })).toBe('unknown');
   });
 });
+
+describe('clientAddress over IPv6', () => {
+  const key = (remote: string) => clientAddress({ forwardedFor: undefined, remote, trustProxy: false });
+
+  it('counts a whole /64 as one client: one host owns all of it', () => {
+    expect(key('2001:db8:1:2::1')).toBe(key('2001:db8:1:2:ffff:ffff:ffff:ffff'));
+    expect(key('2001:db8:1:2::1')).toBe(key('2001:0db8:0001:0002:0:0:0:abcd'));
+  });
+
+  it('keeps two /64s apart', () => {
+    expect(key('2001:db8:1:2::1')).not.toBe(key('2001:db8:1:3::1'));
+  });
+
+  it('reads an IPv4-mapped address as the IPv4 address', () => {
+    expect(key('::ffff:203.0.113.5')).toBe('203.0.113.5');
+  });
+});

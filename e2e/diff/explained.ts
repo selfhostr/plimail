@@ -216,6 +216,59 @@ export const explained: readonly Rule[] = [
     reason:
       'a new route (#232, specs/api/mail-read.md#mailmessagebymessageid): the old backend has none and takes `by-message-id` for the `:id` of `GET /api/mail/messages/:id`, which is not a UUID: 400 "Invalid message ID"',
   },
+  {
+    route: ['auth.sessions*', 'auth.revokeSession*', 'auth.revokeOtherSessions*', 'auth.events*'],
+    source: 'contract',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'new routes (#261, specs/api/auth.md#authsessions, #authrevokesession, #authrevokeothersessions, #authevents: own sessions and own security log): the old backend has none and answers 404',
+  },
+  {
+    route: 'auth.revokeSession [unknown handle]',
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: (v) => v === 'text/html' || (typeof v === 'string' && v.startsWith('<!DOCTYPE html>')),
+    reason:
+      'a new route (#261, specs/api/auth.md#authrevokesession): the old backend has none and answers a DELETE it does not know with its HTML 404 page, the new one with `{ error }`',
+  },
+  {
+    route: 'mail.getAttachment [text inline refused]',
+    source: 'contract',
+    kind: 'status',
+    legacy: 200,
+    new: 415,
+    reason:
+      'the inline preview is new (#262, specs/api/mail-read.md#mailgetattachment): the old backend ignores `inline=1` and serves the download, the new one previews only PDF and raster images and refuses a text file with 415',
+  },
+  {
+    route: 'sieve.status',
+    source: 'contract',
+    path: [
+      'response.supported',
+      'response.reason',
+      'response.implementation',
+      'response.extensions',
+      'response.scripts',
+      'response.active',
+      'response.otherActive',
+      'response.placement',
+      'response.canInclude',
+      'response.plimail',
+    ],
+    reason:
+      'specs/api/sieve.md#connection: the old backend requires STARTTLS, which the lab ManageSieve does not offer, and answers `{ supported: false, reason: "no_starttls" }`; the new one speaks plain text when the administrator allows insecure TLS (the contract bootstrap does) and reports the server',
+  },
+  {
+    route: ['sieve.check', 'sieve.saveRules', 'sieve.saveVacation', 'sieve.setActive', 'sieve.getScript'],
+    source: 'contract',
+    kind: 'status',
+    legacy: 502,
+    new: 200,
+    reason:
+      'specs/api/sieve.md#connection: the old backend refuses the lab ManageSieve without STARTTLS (502), the new one works with it in plain text as the administrator allows insecure TLS',
+  },
 
   {
     route: 'mail.listFolders*',
@@ -435,6 +488,22 @@ export const explained: readonly Rule[] = [
     kind: ['missing-key', 'extra-key'],
     reason:
       'the login page shown after the logout fires these calls and the journey navigates away at once: the browser records the answer of a call cut there without its body, on one side or the other. A body on both sides is still compared',
+  },
+  {
+    route: 'auth.logout',
+    source: 'har',
+    path: 'response',
+    kind: ['missing-key', 'extra-key'],
+    reason:
+      'the logout answer is cut by the navigation to the login page it triggers: the browser records it without its body on one side or the other (both backends answer `{ ok: true, endSessionUrl: null }`, specs/api/auth.md#authlogout). G2 run 9',
+  },
+  {
+    route: 'passkeys.status',
+    source: 'har',
+    kind: ['missing-call', 'extra-call'],
+    times: 1,
+    reason:
+      'the login page shown after the logout (above) may start once more while the navigation settles: the browser records one more status call, cut without its body, on one side only. Once only (G2 run 9)',
   },
   {
     route: 'passkeys.loginOptions',

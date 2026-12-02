@@ -493,6 +493,67 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
     expect(diffRecordings([inv], [inv, inv, inv], { rules: explained }).unexplained).toBe(1);
     expect(diffRecordings([inv, inv], [inv], { rules: explained }).unexplained).toBe(1);
   });
+
+  it('after the logout: its body cut on one side, and one more status call of the login page only', () => {
+    const logout = (body: Json | undefined) => ({
+      method: 'POST',
+      url: '/api/auth/logout',
+      status: 200,
+      responseBody: body,
+    });
+    const body = { ok: true, endSessionUrl: null };
+    expect(diffRecordings([logout(undefined)], [logout(body)], { rules: explained }).unexplained).toBe(0);
+    expect(
+      diffRecordings([logout(body)], [logout({ ok: true, endSessionUrl: 'x' })], { rules: explained })
+        .unexplained,
+    ).toBe(1);
+    const status = get('/api/passkeys/status', { available: true });
+    expect(diffRecordings([status], [status, status], { rules: explained }).unexplained).toBe(0);
+    expect(diffRecordings([status], [status, status, status], { rules: explained }).unexplained).toBe(1);
+  });
+
+  // G2 run 9: routes and a query that the old backend does not have, and ManageSieve without STARTTLS.
+  const status = (c: string, routeId: string, legacy: Json, neu: Json): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('own sessions and security log: the old 404 only', () => {
+    expect(unexplained([status('auth.sessions [ok]', 'auth.sessions', 404, 200)])).toBe(0);
+    expect(unexplained([status('auth.events [bad date]', 'auth.events', 404, 400)])).toBe(0);
+    expect(unexplained([status('auth.sessions [ok]', 'auth.sessions', 200, 500)])).toBe(1);
+    const html = (path: string, kind: Difference['kind'], legacy: Json, neu: Json): Difference => ({
+      ...status('auth.revokeSession [unknown handle]', 'auth.revokeSession', legacy, neu),
+      path,
+      kind,
+    });
+    expect(unexplained([html('content-type', 'content-type', 'text/html', 'application/json')])).toBe(0);
+    expect(unexplained([html('response', 'type', '<!DOCTYPE html>\n<html>', { error: 'x' })])).toBe(0);
+    expect(unexplained([html('content-type', 'content-type', 'application/json', 'text/html')])).toBe(1);
+  });
+
+  it('inline preview: the text file refused, nothing else', () => {
+    const c = 'mail.getAttachment [text inline refused]';
+    expect(unexplained([status(c, 'mail.getAttachment', 200, 415)])).toBe(0);
+    expect(unexplained([status(c, 'mail.getAttachment', 200, 500)])).toBe(1);
+    expect(unexplained([status('mail.getAttachment [text]', 'mail.getAttachment', 200, 415)])).toBe(1);
+  });
+
+  it('ManageSieve without STARTTLS: refused by the old backend, used by the new one', () => {
+    expect(unexplained([status('sieve.saveRules', 'sieve.saveRules', 502, 200)])).toBe(0);
+    expect(unexplained([status('sieve.saveRules', 'sieve.saveRules', 200, 502)])).toBe(1);
+    expect(unexplained([status('sieve.saveScript', 'sieve.saveScript', 502, 200)])).toBe(1);
+    expect(unexplained([contract('sieve.status', 'sieve.status', 'response.supported', false, true)])).toBe(
+      0,
+    );
+    expect(unexplained([contract('sieve.status', 'sieve.status', 'response.error', 'a', 'b')])).toBe(1);
+  });
 });
 
 describe('aliases', () => {

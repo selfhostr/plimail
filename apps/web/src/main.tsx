@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from './app/api.ts';
 import { makeRouter } from './app/router.tsx';
+import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
 import './styles/global.css';
 
 async function main() {
@@ -16,9 +17,11 @@ async function main() {
   const queryClient = createQueryClient();
   createRoot(root).render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={makeRouter()} />
-      </QueryClientProvider>
+      <ErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={makeRouter()} />
+        </QueryClientProvider>
+      </ErrorBoundary>
     </StrictMode>,
   );
 }

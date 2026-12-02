@@ -3,7 +3,7 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
-import { type ImagesMode, type Language, setLocalPref, type Theme, useGeneral } from './prefs.ts';
+import { type ImagesMode, type Language, type MarkRead, type Theme, useGeneral } from './prefs.ts';
 
 type Group = 'display' | 'reading' | 'sending';
 
@@ -20,7 +20,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           <Segmented<Theme>
             legend={g.theme}
             value={h.general.theme}
-            onChange={(theme) => h.patch.mutate({ theme })}
+            onChange={h.setTheme}
             options={[
               { value: 'dark', label: g.themeDark },
               { value: 'light', label: g.themeLight },
@@ -58,13 +58,13 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
     <>
       <Row label={g.markRead}>
         {(aria) => (
-          <Select
+          <Select<MarkRead>
             {...aria}
-            value={h.local.markRead}
-            onChange={(value) => setLocalPref('markRead', value)}
+            value={h.general.markRead}
+            onChange={h.setMarkRead}
             options={[
-              { value: 'open', label: g.markReadOptions.open },
-              { value: 'delay', label: g.markReadOptions.delay },
+              { value: 'immediate', label: g.markReadOptions.immediate },
+              { value: 'delay', label: g.markReadOptions.delay(h.general.markReadDelay) },
               { value: 'manual', label: g.markReadOptions.manual },
             ]}
           />
@@ -75,7 +75,7 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
           <Select<ImagesMode>
             {...aria}
             value={h.general.images}
-            onChange={h.setImages}
+            onChange={(remoteImages) => h.patch.mutate({ remoteImages })}
             options={[
               { value: 'ask', label: g.imagesAsk },
               { value: 'always', label: g.imagesAlways },
@@ -92,8 +92,8 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
         {(aria) => (
           <Select
             {...aria}
-            value={h.local.undoDelay}
-            onChange={(value) => setLocalPref('undoDelay', value)}
+            value={h.general.undoDelay}
+            onChange={(undoSendDelay) => h.patch.mutate({ undoSendDelay })}
             options={undoValues.map((value) => ({ value, label: g.undoDelays[value] }))}
           />
         )}
@@ -102,8 +102,8 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
         {() => (
           <Segmented
             legend={g.reply}
-            value={h.local.replyDefault}
-            onChange={(value) => setLocalPref('replyDefault', value)}
+            value={h.general.replyDefault}
+            onChange={(replyDefault) => h.patch.mutate({ replyDefault })}
             options={[
               { value: 'reply', label: g.replyOne },
               { value: 'replyAll', label: g.replyAll },
@@ -113,7 +113,11 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
       </Row>
       <Row label={g.shortcuts} hint={g.shortcutsHint}>
         {(aria) => (
-          <Toggle {...aria} checked={h.local.shortcuts} onChange={(on) => setLocalPref('shortcuts', on)} />
+          <Toggle
+            {...aria}
+            checked={h.general.shortcuts}
+            onChange={(shortcutsEnabled) => h.patch.mutate({ shortcutsEnabled })}
+          />
         )}
       </Row>
     </>

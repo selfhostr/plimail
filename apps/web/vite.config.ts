@@ -26,7 +26,12 @@ const themeInit: Plugin = {
   },
 };
 
+const webVersion =
+  (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string })
+    .version ?? 'dev';
+
 export default defineConfig(({ mode }) => ({
+  define: { 'import.meta.env.VITE_WEB_VERSION': JSON.stringify(webVersion) },
   plugins: [react(), babel({ presets: [reactCompilerPreset()] }), themeInit, renderBodyFont()],
   // `--mode mock` serves the API from MSW fixtures; its service worker must never ship in a real build.
   publicDir: mode === 'mock' ? 'mock-public' : false,

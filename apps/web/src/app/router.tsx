@@ -11,6 +11,10 @@ import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { AdminPage } from '../admin/AdminPage.tsx';
 import { isAdminSectionId } from '../admin/strings.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
+import { AboutPage } from '../pages/AboutPage.tsx';
+import { ErrorView } from '../pages/ErrorView.tsx';
+import { HelpPage } from '../pages/HelpPage.tsx';
+import { NotFound } from '../pages/NotFound.tsx';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
@@ -153,6 +157,8 @@ const settingsSection = createRoute({
   },
 });
 
+const help = createRoute({ getParentRoute: () => root, path: '/help', component: HelpPage });
+const about = createRoute({ getParentRoute: () => root, path: '/about', component: AboutPage });
 const admin = createRoute({
   getParentRoute: () => root,
   path: '/admin',
@@ -184,12 +190,20 @@ export const routeTree = root.addChildren([
   tasks,
   settings,
   settingsSection,
+  help,
+  about,
   admin,
   adminSection,
 ]);
 
 export function makeRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history, defaultPreload: false });
+  return createRouter({
+    routeTree,
+    history,
+    defaultPreload: false,
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: ({ error }) => <ErrorView error={error} />,
+  });
 }
 
 declare module '@tanstack/react-router' {

@@ -1,3 +1,5 @@
+import { route } from '@plimail/client';
+import { PLIMAIL_SIEVE_SCRIPT } from '@plimail/contract';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useFolders } from '../../app/api.ts';
@@ -22,8 +24,15 @@ import {
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import s from './Rules.module.css';
-import { loadErrorText, reasonText, sieveErrorText, useSieveSave, type useSieveStatus } from './sieveApi.tsx';
-import { PLIMAIL_SIEVE_SCRIPT, type SieveRuleT, type SieveSupported, sieveRoute } from './sieveRoutes.ts';
+import {
+  loadErrorText,
+  reasonText,
+  type SieveRuleT,
+  type SieveSupported,
+  sieveErrorText,
+  useSieveSave,
+  type useSieveStatus,
+} from './sieveApi.tsx';
 import { rt } from './strings.ts';
 
 /** What the server filters show for the picked account: not supported, rules, or a script Plimail did not write. */
@@ -77,7 +86,7 @@ function FilterEditor({ accountId, status }: { accountId: string; status: SieveS
   const [removing, setRemoving] = useState<number | null>(null);
   const dirty = JSON.stringify(rules) !== JSON.stringify(status.plimail.rules);
   const saver = useSieveSave(accountId, status, (flags) =>
-    api.call(sieveRoute('sieve.saveRules'), { params: { accountId }, body: { rules, ...flags } }),
+    api.call(route('sieve.saveRules'), { params: { accountId }, body: { rules, ...flags } }),
   );
   const removeIndex = removing;
 
@@ -258,14 +267,14 @@ function UnmanagedScript({ accountId, status }: { accountId: string; status: Sie
   const [text, setText] = useState(content);
   const [checked, setChecked] = useState<{ ok: boolean; text: string } | null>(null);
   const check = useMutation({
-    mutationFn: () => api.call(sieveRoute('sieve.check'), { params: { accountId }, body: { content: text } }),
+    mutationFn: () => api.call(route('sieve.check'), { params: { accountId }, body: { content: text } }),
     onMutate: () => setChecked(null),
     onSuccess: (out) =>
       setChecked({ ok: true, text: out.warnings ? rt.scriptWarn(out.warnings) : rt.scriptOk }),
     onError: (err) => setChecked({ ok: false, text: sieveErrorText(err) }),
   });
   const saver = useSieveSave(accountId, status, (flags) =>
-    api.call(sieveRoute('sieve.saveScript'), {
+    api.call(route('sieve.saveScript'), {
       params: { accountId, name: PLIMAIL_SIEVE_SCRIPT },
       body: { content: text, activate: true, ...flags },
     }),

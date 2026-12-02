@@ -25,6 +25,13 @@ export type ContractEnv = {
   caldav: { url: string; hostUrl: string; user: string; password: string };
   /** Append this run's messages to the lab INBOX first (through @plimail/lab, on the host ports). */
   seed: boolean;
+  /**
+   * `lmtp` (default): deliver the messages over LMTP as an MTA would, so Dovecot runs the user's Sieve and stamps its own
+   * INTERNALDATE; `append`: IMAP APPEND with the dates of `seedDate` (`CONTRACT_SEED_VIA=append`).
+   */
+  seedVia: 'lmtp' | 'append';
+  /** `CONTRACT_LMTP_PORT`: the lab's LMTP port on the host. */
+  lmtpPort: number;
   /** Send each session route once without a cookie and expect a 401. */
   authProbe: boolean;
   /** How long to wait for the seeded messages to show up through the API. */
@@ -56,6 +63,12 @@ function target(raw: string | undefined): 'legacy' | 'new' {
   throw new Error(`CONTRACT_TARGET must be legacy or new, got "${raw}"`);
 }
 
+function seedVia(raw: string | undefined): 'lmtp' | 'append' {
+  if (raw === undefined || raw === '' || raw === 'lmtp') return 'lmtp';
+  if (raw === 'append') return 'append';
+  throw new Error(`CONTRACT_SEED_VIA must be lmtp or append, got "${raw}"`);
+}
+
 export function readEnv(source: Source = process.env): ContractEnv {
   // u5: the lab mailbox nothing else uses (lab:seed fills u1, the lab's own tests use u2 to u4).
   const mailUser = source.CONTRACT_MAIL_USER || 'u5';
@@ -81,6 +94,8 @@ export function readEnv(source: Source = process.env): ContractEnv {
       password: source.CONTRACT_MAIL_PASSWORD || lab.password,
     },
     seed: source.CONTRACT_SEED !== '0',
+    seedVia: seedVia(source.CONTRACT_SEED_VIA),
+    lmtpPort: int(source, 'CONTRACT_LMTP_PORT', lab.lmtp.port),
     authProbe: source.CONTRACT_AUTH_PROBE !== '0',
     syncTimeoutMs: int(source, 'CONTRACT_SYNC_TIMEOUT_MS', 90_000),
     reportFile: source.CONTRACT_REPORT || undefined,

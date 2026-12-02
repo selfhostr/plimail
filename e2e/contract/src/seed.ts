@@ -6,6 +6,10 @@ export const SEED_KEYS = [
   'plain',
   'html',
   'attachment',
+  // Attachments of every previewable kind (PDF, PNG) and the ones that must not be (SVG).
+  'media',
+  // An HTML body with an inline image (cid), a remote image and a dark-scheme style: what the render route sanitizes.
+  'rich',
   'reply',
   // Asks for a read receipt (Disposition-Notification-To).
   'receipt',
@@ -30,6 +34,19 @@ export function seedSubject(runId: string, key: SeedKey): string {
 export function seedMessageId(runId: string, key: SeedKey): string {
   return `<${key}.${runId}@contract.plimail.test>`;
 }
+
+/** A one-page PDF, small enough to read at a glance (the preview serves it as is). */
+const PDF = [
+  '%PDF-1.4',
+  '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj',
+  '2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj',
+  '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj',
+  'trailer<</Root 1 0 R/Size 4>>',
+  '%%EOF',
+  '',
+].join('\n');
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><script>alert(1)</script><rect width="8" height="8"/></svg>';
 
 /** The iCalendar UID of the seeded invitation. */
 export function invitationUid(runId: string): string {
@@ -90,6 +107,54 @@ export function seedMessages(runId: string, to: string, now = new Date()): strin
       '',
       pixel,
       `--${boundary}--`,
+      '',
+    ].join('\r\n'),
+    [
+      head('media', [`Content-Type: multipart/mixed; boundary="m-${runId}"`]),
+      '',
+      `--m-${runId}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'A PDF, a PNG and an SVG.',
+      `--m-${runId}`,
+      'Content-Type: application/pdf; name="report.pdf"',
+      'Content-Disposition: attachment; filename="report.pdf"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      Buffer.from(PDF).toString('base64'),
+      `--m-${runId}`,
+      'Content-Type: image/png; name="pixel.png"',
+      'Content-Disposition: attachment; filename="pixel.png"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      pixel,
+      `--m-${runId}`,
+      'Content-Type: image/svg+xml; name="icon.svg"',
+      'Content-Disposition: attachment; filename="icon.svg"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      Buffer.from(SVG).toString('base64'),
+      `--m-${runId}--`,
+      '',
+    ].join('\r\n'),
+    [
+      head('rich', [`Content-Type: multipart/related; boundary="r-${runId}"`]),
+      '',
+      `--r-${runId}`,
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<html><head><style>p{color:#222}@media (prefers-color-scheme: dark){p{color:#eee}}</style></head>',
+      '<body><p>Rich <i>body</i> with <img src="cid:logo@contract" alt="logo">',
+      `and <img src="https://images.contract.plimail.test/hero-${runId}.png" alt="remote"></p>`,
+      '<script>alert(1)</script></body></html>',
+      `--r-${runId}`,
+      'Content-Type: image/png; name="logo.png"',
+      'Content-ID: <logo@contract>',
+      'Content-Disposition: inline; filename="logo.png"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      pixel,
+      `--r-${runId}--`,
       '',
     ].join('\r\n'),
     `${head('reply', [

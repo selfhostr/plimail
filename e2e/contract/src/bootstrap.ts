@@ -1,4 +1,4 @@
-import { connect } from '@plimail/lab';
+import { connect, deliver } from '@plimail/lab';
 import type { ContractEnv } from './env.ts';
 import type { Ctx } from './fixtures/types.ts';
 import { HttpClient, type HttpResponse } from './http.ts';
@@ -110,14 +110,22 @@ export type BootstrapHooks = {
 /** Appends this run's messages to the lab mailbox and waits until the backend lists them all. */
 export async function seedRun(ctx: Pick<Ctx, 'env' | 'http' | 'account' | 'runId'>): Promise<void> {
   if (!ctx.env.seed) return;
-  const imap = await connect({ user: ctx.env.mail.user });
-  try {
-    const now = new Date();
-    const raws = seedMessages(ctx.runId, ctx.env.mail.address, now);
-    for (const [i, raw] of raws.entries())
-      await imap.append('INBOX', raw, [], seedDate(SEED_KEYS[i] as SeedKey, now));
-  } finally {
-    await imap.logout();
+  const now = new Date();
+  const raws = seedMessages(ctx.runId, ctx.env.mail.address, now);
+  if (ctx.env.seedVia === 'lmtp') {
+    for (const [i, raw] of raws.entries()) {
+      await deliver(ctx.env.mail.user, raw, { port: ctx.env.lmtpPort, from: 'sender@contract.plimail.test' });
+      // Delivery time is the INTERNALDATE (whole seconds): the thread opener must be older than its reply.
+      if (i === 0) await new Promise((resolve) => setTimeout(resolve, 1_100));
+    }
+  } else {
+    const imap = await connect({ user: ctx.env.mail.user });
+    try {
+      for (const [i, raw] of raws.entries())
+        await imap.append('INBOX', raw, [], seedDate(SEED_KEYS[i] as SeedKey, now));
+    } finally {
+      await imap.logout();
+    }
   }
   await waitForSeed(ctx.http, ctx.env, ctx.account.id, ctx.runId);
 }

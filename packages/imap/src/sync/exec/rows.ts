@@ -2,6 +2,7 @@
 
 import { type Addr, parseHeadersOnly } from '@plimail/mime';
 import type { FetchMessageObject, MessageAddressObject, MessageStructureObject } from 'imapflow';
+import { type HeaderCategory, headerCategory, headerFields } from '../../categories/classify.ts';
 import { deliveryAddresses, distinctSender } from '../../readmodel/derive.ts';
 
 /** Columns are varchar(500): a runaway header must not make PostgreSQL reject the whole row. */
@@ -36,6 +37,10 @@ export type MessageRow = {
   isBulk: boolean;
   listUnsubscribe: string | null;
   listUnsubscribePost: string | null;
+  /** What the header block says about the category (applied only where categorization is on). */
+  headerCategory?: HeaderCategory | null;
+  /** Written on insert; an existing row keeps its own. */
+  category?: string | null;
   providerMsgid: string | null;
   /** The envelope Sender, only when it differs from From. */
   senderName: string | null;
@@ -114,6 +119,7 @@ export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): Me
     isStarred: flags.includes('\\Flagged'),
     hasAttachments: detectAttachments(msg.bodyStructure),
     isBulk: detectBulk(msg.headers),
+    headerCategory: headerCategory(headerFields(msg.headers)),
     listUnsubscribe: text(h.listUnsubscribe),
     listUnsubscribePost: text(h.listUnsubscribePost),
     providerMsgid: labelStore ? (msg.emailId ?? null) : null,

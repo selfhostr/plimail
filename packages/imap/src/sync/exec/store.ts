@@ -278,6 +278,7 @@ export async function upsertMessages(
       sender_name: r.senderName,
       sender_email: r.senderEmail,
       delivery_addresses: JSON.stringify(r.deliveryAddresses),
+      category: r.category ?? null,
       synced_at: sql<Date>`now()`,
     }));
 
@@ -312,6 +313,7 @@ export async function upsertMessages(
                               THEN excluded.thread_id
                               ELSE COALESCE(messages.thread_id, excluded.thread_id) END`,
           is_bulk: sql`COALESCE(messages.is_bulk, excluded.is_bulk)`,
+          category: sql`COALESCE(messages.category, excluded.category)`,
           list_unsubscribe: sql`COALESCE(messages.list_unsubscribe, excluded.list_unsubscribe)`,
           list_unsubscribe_post: sql`COALESCE(messages.list_unsubscribe_post, excluded.list_unsubscribe_post)`,
           delivery_addresses: sql`COALESCE(messages.delivery_addresses, excluded.delivery_addresses)`,

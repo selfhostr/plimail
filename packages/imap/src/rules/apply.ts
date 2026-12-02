@@ -3,6 +3,7 @@ import type { Database, Logger } from '@plimail/core';
 import { setFlags } from '../actions/flags.ts';
 import { type MoveTarget, moveMessages } from '../actions/move.ts';
 import type { ActionLogger, WithClient } from '../actions/types.ts';
+import type { MovedRowCarry } from '../categories/carry.ts';
 import type { FolderRoles } from '../sync/exec/roles.ts';
 import {
   type Destination,
@@ -39,6 +40,8 @@ export type RulesDeps = {
   queueFlagPush?: (ref: MessageRef, flag: '\\Seen' | '\\Flagged') => Promise<void> | void;
   /** Folders a rule moved mail out of or into: refresh their counts; sync a destination left without a UID. */
   onFoldersChanged?: (accountId: string, folders: string[]) => void;
+  /** Keeps the state of a row dropped by a move whose new UID is unknown, for the destination's sync. */
+  carry?: Pick<MovedRowCarry, 'remember'>;
 };
 
 /** A row the sync just inserted; `headers` (lower-cased names) adds to what the row itself holds. */
@@ -258,7 +261,9 @@ class Applier {
         return null;
       }
       const keep = !(dest.kind === 'archive' && (await this.store.isAllMail(this.accountId, target)));
-      await this.store.moved(this.accountId, c.id, target, moved.newUid, keep);
+      const dropped = await this.store.moved(this.accountId, c.id, target, moved.newUid, keep);
+      // Before the destination sync `changed` asks for: it files the message again and takes this back.
+      if (dropped && keep) this.deps.carry?.remember(target, [dropped]);
       changed([c.folder, target]);
       return target;
     } catch (err) {

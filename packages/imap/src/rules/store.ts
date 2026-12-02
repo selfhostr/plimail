@@ -1,5 +1,6 @@
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import type { DroppedRow } from '../categories/carry.ts';
 import { loadFolderRoles } from '../sync/exec/folderList.ts';
 import { type InboxRule, type RuleMessage, ruleFromRow } from './evaluate.ts';
 
@@ -167,6 +168,7 @@ export function createRulesStore(db: Database) {
     /**
      * The row follows its message to `dest`. Without a new UID (or into All Mail, which no sync keeps) the row
      * is dropped: the source UID may belong to another message there, and a sync of `dest` finds the real one.
+     * Returns the dropped row's state, for that sync to give back.
      */
     async moved(
       accountId: string,
@@ -174,11 +176,23 @@ export function createRulesStore(db: Database) {
       dest: string,
       newUid: number | null,
       keep: boolean,
-    ): Promise<void> {
-      await db.transaction().execute(async (trx) => {
+    ): Promise<DroppedRow | null> {
+      return db.transaction().execute(async (trx) => {
         if (newUid === null || !keep) {
-          await trx.deleteFrom('messages').where('id', '=', id).execute();
-          return;
+          const r = await trx
+            .deleteFrom('messages')
+            .where('id', '=', id)
+            .returning(['message_id', 'date', 'category', 'unsubscribed_at', 'bcc_addresses'])
+            .executeTakeFirst();
+          if (!r) return null;
+          return {
+            accountId,
+            messageId: r.message_id,
+            date: r.date === null ? null : new Date(r.date),
+            category: r.category,
+            unsubscribedAt: r.unsubscribed_at === null ? null : new Date(r.unsubscribed_at),
+            bccAddresses: r.bcc_addresses,
+          };
         }
         await trx
           .deleteFrom('messages')
@@ -192,6 +206,7 @@ export function createRulesStore(db: Database) {
           .set({ folder: dest, uid: String(newUid) })
           .where('id', '=', id)
           .execute();
+        return null;
       });
     },
 

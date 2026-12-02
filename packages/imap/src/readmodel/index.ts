@@ -17,7 +17,7 @@
 //   GENERATED columns; no trigger touches messages. Migrations 0057/0068 were one-off repairs
 //   of old data, the live rule they enforce is the subject fallback above.
 //   not done, owned elsewhere or not a sync derivation:
-//   - category (categorizer, per-user setting), spam verdict, block list and inbox rules.
+//   - spam verdict, block list and inbox rules (the category is categories/, applied by sync/exec).
 //   - forwarded_from_* / forwarded_via and the alias part of delivery_addresses (33Mail #475).
 //   - body_html / body_text / attachments (body service, opened or prefetched).
 //   - contacts collected on send (send_count, last_sent): the send path.

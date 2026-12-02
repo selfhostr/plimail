@@ -1,4 +1,6 @@
 import type { Database, Logger } from '@plimail/core';
+import type { CarriedState } from '../../categories/carry.ts';
+import type { Classifier } from '../../categories/store.ts';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
 import type { NewMessagesHook } from './calendarParts.ts';
@@ -33,6 +35,15 @@ export type SyncDeps = {
   onNewMessages?: NewMessagesHook;
   /** Waits between batches; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** The categorizer and the state of moved rows the destination files again. Without it, neither. */
+  categories?: SyncCategories;
+};
+
+export type SyncCategories = {
+  /** Null when categorization is off for the account. */
+  classifier(accountId: string): Promise<Classifier | null>;
+  /** The state a move left for this message (taken once), or null when it is new mail. */
+  take(accountId: string, folder: string, messageId: string | null, date: Date | null): CarriedState | null;
 };
 
 export type FolderSyncOptions = {

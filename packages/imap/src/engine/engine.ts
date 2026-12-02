@@ -46,6 +46,9 @@ import {
   WARM_MAX_NEW_MESSAGES,
   warmNewBodies,
 } from '../body/index.ts';
+import { MovedRowCarry } from '../categories/carry.ts';
+import type { MailCategory } from '../categories/classify.ts';
+import { CategorySettingsCache, movedRowState, recategorize, setCategory } from '../categories/store.ts';
 import type { ConnectionManager } from '../conn/manager.ts';
 import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
 import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
@@ -170,6 +173,10 @@ export class ImapMailEngine implements MailEngine {
   private readonly actionLog: ActionLogger;
   /** Account error writes and their events, in order per account. */
   private readonly errorOrder = new KeyedMutex();
+  /** Per-account categorization switch and social domains, for the sync's classifier. */
+  private readonly categorySettings: CategorySettingsCache;
+  /** What only Plimail knew about rows a move dropped, until the destination's sync files them again. */
+  private readonly carry = new MovedRowCarry();
 
   private readonly started = new Set<string>();
   private readonly owners = new Map<string, string>();
@@ -196,6 +203,7 @@ export class ImapMailEngine implements MailEngine {
     this.emitter = new EngineEmitter((err, event) =>
       this.log.error({ err, type: event.type }, 'mail engine listener threw'),
     );
+    this.categorySettings = new CategorySettingsCache(this.db);
     this.conn = deps.connect({ credentials: this.credentials, tick: this.tick });
     this.conn.on((e) => this.onConnEvent(e));
 
@@ -525,6 +533,8 @@ export class ImapMailEngine implements MailEngine {
       if (!first) continue;
       try {
         const out = await moveMessages(this.withClient, group, target, this.actionLog);
+        // Before the destination sync below: it files these again and must find their state.
+        await this.rememberUnpaired(first.accountId, first.folder, target, out.moved);
         result.moved.push(...out.moved);
         result.failed.push(...out.failed);
         if (out.staleUids.length > 0) this.syncInBackground(first.accountId, first.folder);
@@ -539,6 +549,48 @@ export class ImapMailEngine implements MailEngine {
       this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target]);
     }
     return result;
+  }
+
+  /**
+   * A moved message whose new UID is unknown loses its row (the caller drops it): its category and the
+   * rest of what only Plimail knew wait for the destination's sync. Never fails the move.
+   */
+  private async rememberUnpaired(
+    accountId: string,
+    folder: string,
+    target: string,
+    moved: ReadonlyArray<{ from: MessageRef; newUid: number | null }>,
+  ): Promise<void> {
+    const uids = moved.filter((m) => m.newUid === null).map((m) => m.from.uid);
+    if (uids.length === 0) return;
+    try {
+      this.carry.remember(target, await movedRowState(this.db, accountId, folder, uids));
+    } catch (err) {
+      this.log.warn({ err, accountId, folder, target }, 'move: state of unpaired messages not kept');
+    }
+  }
+
+  // ---- categories (V1.1). Plimail-side only: no IMAP keyword is read or written, as in the old backend.
+
+  /**
+   * Sets one category on messages of the user's accounts ('primary' is stored as chosen). Returns the row
+   * ids changed; another user's id is skipped.
+   */
+  setCategory(userId: string, messageRowIds: string[], category: MailCategory): Promise<string[]> {
+    return setCategory(this.db, userId, messageRowIds, category);
+  }
+
+  /**
+   * Gives the account's uncategorized rows what the row alone says (social domain, else the bulk verdict).
+   * Returns the rows examined, or null when categorization is off for the account.
+   */
+  recategorize(accountId: string): Promise<number | null> {
+    return recategorize(this.db, accountId);
+  }
+
+  /** The user changed a category source, the preference or an account's flag: the next sync reads them again. */
+  invalidateCategories(userId: string): void {
+    this.categorySettings.invalidate(userId);
   }
 
   async remove(refs: MessageRef[]): Promise<RemoveResult> {
@@ -689,6 +741,10 @@ export class ImapMailEngine implements MailEngine {
       withClient,
       log: this.log,
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
+      categories: {
+        classifier: (accountId) => this.categorySettings.classifier(accountId),
+        take: (accountId, folder, messageId, date) => this.carry.take(accountId, folder, messageId, date),
+      },
       ...(this.onNewMessages ? { onNewMessages: this.onNewMessages } : {}),
     };
   }
@@ -725,6 +781,7 @@ export class ImapMailEngine implements MailEngine {
         readOnly: this.readOnly,
         ...(this.ruleForwarder ? { forward: this.ruleForwarder } : {}),
         queueFlagPush: (ref, flag) => this.queueFlagPush([ref], [flag], true),
+        carry: this.carry,
         onFoldersChanged: (id, folders) => {
           this.scheduler.scheduleCountRefresh(id, folders);
           for (const f of folders) if (f !== 'INBOX') this.requestSync(id, f);

@@ -52,9 +52,7 @@ type Target = {
   title: string;
   guests: boolean;
 };
-type Pending =
-  | { kind: 'save' }
-  | { kind: 'delete'; target: Target; fromForm: boolean };
+type Pending = { kind: 'save' } | { kind: 'delete'; target: Target; fromForm: boolean };
 
 const VIEWS: { view: View; label: string }[] = [
   { view: 'day', label: t.agenda.day },
@@ -159,7 +157,10 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
 
   // « Nouvel événement » of the command palette, which brings the agenda up first: the same as the button.
   useCommand('newEvent', () => {
-    void navigate({ to: '/calendar', search: { ...searchFor(view, parseIsoDay(params.week ?? '')), new: '1' } });
+    void navigate({
+      to: '/calendar',
+      search: { ...searchFor(view, parseIsoDay(params.week ?? '')), new: '1' },
+    });
   });
 
   // The calendar list may load after the form opened.

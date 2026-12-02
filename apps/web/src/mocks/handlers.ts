@@ -7,9 +7,11 @@ import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
+import { calendarMoreHandlers } from './calendarMore.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
+import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { settingsHandlers } from './settings/index.ts';
 import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
@@ -55,8 +57,7 @@ export const mailHandlers = [
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.body(m)) : notFound();
   }),
-  // `mail.renderBody` is not in the contract yet (asked on issue #49): its path is written out here.
-  http.get('*/api/mail/messages/:id/render', ({ params, request }) => {
+  http.get(`*${contractRoute('mail.renderBody').path}`, ({ params, request }) => {
     const m = mail.findMail(String(params.id));
     if (!m) return new HttpResponse('Not found', { status: 404 });
     const theme = new URL(request.url).searchParams.get('theme') === 'light' ? 'light' : 'dark';
@@ -207,18 +208,20 @@ export function resetPreferences() {
 export const handlers = [
   ...syncHandlers,
   ...calendarWriteHandlers(),
+  ...calendarMoreHandlers,
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
     else client.send(JSON.stringify({ type: 'connected' }));
   }),
   syncSocket(live),
+  mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   mock('auth.me', () => ({ user: fx.me })),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
     const patch = (await request.json()) as Record<string, unknown>;
     preferencePatches.push(patch);
-    preferences = { ...preferences, ...patch };
+    preferences = applyPreferencesPatch(preferences, patch);
     return HttpResponse.json({ ok: true });
   }),
   mock('accounts.list', () => fx.accounts),

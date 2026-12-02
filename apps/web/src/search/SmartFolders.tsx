@@ -10,10 +10,11 @@ import { api } from '../app/api.ts';
 import { t } from '../strings.ts';
 import s from './Smart.module.css';
 import { COUNT_LIMIT, countQuery } from './smart.ts';
-import { deleteSearch, renameSearch, type SavedSearch, useSavedSearches } from './store.ts';
+import { type SavedSearch, useSavedSearchActions, useSavedSearches } from './store.ts';
 
 export function SmartFolders() {
   const saved = useSavedSearches();
+  const actions = useSavedSearchActions();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const current = useRouterState({ select: (st) => (st.location.search as { q?: string }).q });
   const counts = useQueries({
@@ -37,7 +38,7 @@ export function SmartFolders() {
       <h2 className={s.title}>{t.search.smart.title}</h2>
       {saved.map((x, i) =>
         renaming === x.id ? (
-          <Rename key={x.id} item={x} onDone={() => setRenaming(null)} />
+          <Rename key={x.id} item={x} rename={actions.rename} onDone={() => setRenaming(null)} />
         ) : (
           <div key={x.id} className={s.row}>
             <NavItem
@@ -59,7 +60,7 @@ export function SmartFolders() {
                   aria-label={t.search.smart.actions(x.name)}
                   onAction={(key) => {
                     if (key === 'rename') setRenaming(x.id);
-                    else deleteSearch(x.id);
+                    else actions.remove(x.id);
                   }}
                 >
                   <MenuItem id="rename" className={s.item}>
@@ -78,14 +79,22 @@ export function SmartFolders() {
   );
 }
 
-function Rename({ item, onDone }: { item: SavedSearch; onDone: () => void }) {
+function Rename({
+  item,
+  rename,
+  onDone,
+}: {
+  item: SavedSearch;
+  rename: (id: string, name: string) => void;
+  onDone: () => void;
+}) {
   const [name, setName] = useState(item.name);
   return (
     <form
       className={s.rename}
       onSubmit={(e) => {
         e.preventDefault();
-        renameSearch(item.id, name);
+        rename(item.id, name);
         onDone();
       }}
     >

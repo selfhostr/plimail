@@ -75,7 +75,6 @@ const html: HtmlTools = { sanitizeCompose: (h) => h, toText: (h) => h };
 function harness(found: number | null = null, extra: { sendingOff?: () => boolean } = {}) {
   const changes: string[] = [];
   const pushes: string[] = [];
-  const pushAccounts: (string | undefined)[] = [];
   const appended: string[] = [];
   const mailbox: OutgoingMailbox = {
     append: async (_a, folder) => {
@@ -101,10 +100,7 @@ function harness(found: number | null = null, extra: { sendingOff?: () => boolea
     sleep: async () => {},
     sentLookupDelaysMs: [0],
     changed: (_u, _id, status) => void changes.push(status),
-    push: async (_u, p, accountId) => {
-      pushes.push(p.body);
-      pushAccounts.push(accountId);
-    },
+    push: async (_u, p) => void pushes.push(p.body),
     mailer: {
       async prepare(job): Promise<Delivery> {
         const identity = {
@@ -134,7 +130,7 @@ function harness(found: number | null = null, extra: { sendingOff?: () => boolea
     },
     ...extra,
   });
-  return { sender, changes, pushes, pushAccounts, appended };
+  return { sender, changes, pushes, appended };
 }
 
 async function schedule(subject: string, sendAt = new Date(Date.now() - 1000)) {
@@ -326,13 +322,12 @@ describe('ScheduledSender', () => {
       .set({ payload_enc: seal({ v: 1 }, 'ff'.repeat(32), 'x') })
       .where('id', '=', id)
       .execute();
-    const { sender, pushes, pushAccounts } = harness();
+    const { sender, pushes } = harness();
     await sender.tick();
     await sender.idle();
     expect(await rowOf(id)).toMatchObject({ status: 'failed', failure_code: 'decrypt_failed' });
-    // A permanent failure alerts exactly once, for the account it was sent from.
+    // A permanent failure alerts exactly once.
     expect(pushes).toHaveLength(1);
-    expect(pushAccounts).toEqual([accountId]);
   });
 
   it('stores once per client key and counts the create rate in Postgres', async () => {

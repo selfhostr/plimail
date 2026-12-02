@@ -76,8 +76,7 @@ export type SenderDeps = DeliverDeps & {
   mailer: ScheduledMailer;
   /** `scheduled_changed` to the user's tabs. */
   changed(userId: string, id: string, status: string): void;
-  /** `accountId` is the account the message was sent from: it lets the receiver honour that account's mute. */
-  push(userId: string, payload: PushPayload, accountId?: string): Promise<void>;
+  push(userId: string, payload: PushPayload): Promise<void>;
   log?: Log;
   maxInFlight?: number;
   sentLookupDelaysMs?: number[];
@@ -780,7 +779,6 @@ export class ScheduledSender {
           sendAt: new Date(row.send_at),
           timeZone: row.time_zone,
         }),
-        row.account_id,
       );
     } catch (err) {
       this.log.warn({ err }, 'scheduled send push failed');

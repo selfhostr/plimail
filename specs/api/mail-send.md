@@ -905,9 +905,9 @@ Source: `backend/src/routes/scheduled.js` l. 858-868.
   pause reason or `uncertain` (never any part of the message body, recipients or attachments: the subject
   is the only message content). It goes to every `push_subscriptions` row of the user (TTL one day);
   404/410 subscriptions are pruned, other device errors are logged (endpoint origin only) and never
-  fail the send. Nothing is sent while `PUSH_DISABLED` or `IMAP_READ_ONLY` is set, without VAPID keys,
-  or for a muted or disabled account (`notifications_muted`, `enabled`). The mute check is new: the
-  legacy backend alerted regardless of it.
+  fail the send. Nothing is sent while `PUSH_DISABLED` or `IMAP_READ_ONLY` is set, or without VAPID
+  keys. The account's notification mute does not apply: this alerts about the user's own outgoing mail,
+  and the legacy backend did not look at the mute either.
 - `SMTP_DISABLED`: holds still, see "Sending switched off".
 - Shutdown: stops claiming at once and waits for sends in flight (within the 25 s flush).
 

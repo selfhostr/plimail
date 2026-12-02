@@ -164,7 +164,8 @@ function tasksHandlers() {
 }
 
 /**
- * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Creating is
+ * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Contact
+ * suggestions (guests) are `composeHandlers`', one list for every field that asks. Creating is
  * `aiHandlers`', which keeps the bodies for the assistant's tests: a second handler here would answer first.
  */
 function calendarWriteHandlers() {
@@ -173,14 +174,6 @@ function calendarWriteHandlers() {
     http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
     http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
     http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),
-    http.get(path('search.contacts'), ({ request }) => {
-      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
-      const contacts = [
-        { name: 'Sophie Martin', email: 'sophie@example.org' },
-        { name: 'Marc Dubois', email: 'marc@example.org' },
-      ].filter((c) => c.name.toLowerCase().includes(q) || c.email.includes(q));
-      return HttpResponse.json({ contacts });
-    }),
     http.get(path('calendar.searchEvents'), ({ request }) => {
       const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
       const events = fx

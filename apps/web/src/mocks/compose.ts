@@ -12,10 +12,11 @@ type In<S extends z.ZodType> = z.input<S>;
 const selfhostr = fx.accounts[1];
 if (!selfhostr) throw new Error('no selfhostr account');
 
+/** The suggestions of `search.contacts`, for compose's recipients and the agenda's guests. */
 export const contacts: In<typeof ContactSuggestion>[] = [
   { email: 'mathieu@selfhostr.test', name: 'Mathieu' },
-  { email: 'sophie.martin@perso.test', name: 'Sophie Martin' },
-  { email: 'marc@asso.test', name: 'Marc Dubois' },
+  { email: 'sophie@example.org', name: 'Sophie Martin' },
+  { email: 'marc@example.org', name: 'Marc Dubois' },
   { email: 'factures@digitec.test', name: null },
 ];
 

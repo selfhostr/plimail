@@ -135,9 +135,9 @@ describe('suggestions', () => {
     await renderApp('/mail');
     await user.click(field());
     await user.keyboard('from:marc');
-    const option = await within(list()).findByRole('option', { name: /Marc Dubois/ });
+    const option = await within(list()).findByRole('option', { name: /Marc Rochat/ });
     await user.click(option);
-    expect(field().value).toBe('from:marc@example.org ');
+    expect(field().value).toBe('from:marc.rochat@exemple.ch ');
   });
 
   it('remembers a search and offers it again, and forgets on demand', async () => {

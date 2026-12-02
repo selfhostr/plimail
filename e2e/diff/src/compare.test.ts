@@ -731,3 +731,129 @@ describe('shipped allowlist, malformed JSON body', () => {
     expect(result.differences[0]?.explainedBy).toContain('Invalid JSON body');
   });
 });
+
+describe('allowlist, pair', () => {
+  it('explains only the relation the rule names between the two values', () => {
+    const rule: Rule = {
+      route: 'x',
+      pair: (legacy, next) => (next as number) < (legacy as number),
+      reason: 'lower',
+    };
+    const d = (legacy: number, neu: number): Difference => ({
+      source: 'contract',
+      key: 'x',
+      path: 'response.n',
+      kind: 'value',
+      legacy,
+      new: neu,
+    });
+    expect(explain([d(4, 3)], [rule]).unexplained).toBe(0);
+    expect(explain([d(3, 4)], [rule]).unexplained).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 10: counts of #273, new routes and checks since run 9', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const har = (legacy: Entry[], neu: Entry[]) =>
+    diffRecordings(legacy, neu, { rules: explained }).unexplained;
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+
+  it('a badge one lower on the new side (the change just made), not higher, not two lower', () => {
+    const counts = (total: number) => get('/api/mail/unread-counts', { total });
+    expect(har([counts(4)], [counts(3)])).toBe(0);
+    expect(har([counts(3)], [counts(4)])).toBe(1);
+    expect(har([counts(4)], [counts(2)])).toBe(1);
+    const inbox = (n: number) => get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', unread_count: n }]);
+    expect(har([inbox(3)], [inbox(2)])).toBe(0);
+    expect(har([inbox(2)], [inbox(3)])).toBe(1);
+  });
+
+  it('two more badge calls at most, never a missing one', () => {
+    const c = get('/api/mail/unread-counts', { total: 1 });
+    expect(har([c], [c, c, c])).toBe(0);
+    expect(har([c], [c, c, c, c])).toBe(1);
+    expect(har([c, c], [c])).toBe(1);
+  });
+
+  it('STATUS counters of the journey differ, "0" against a count is still compared', () => {
+    const rev = (r: string) =>
+      get('/api/accounts/<uuid:1>/folders', [{ path: 'INBOX', status_attempt_revision: r }]);
+    expect(har([rev('8')], [rev('2')])).toBe(0);
+    expect(har([rev('2')], [rev('0')])).toBe(1);
+  });
+
+  it('new routes: the old 404 page or a case it could not run, not another old answer', () => {
+    expect(unexplained([contract('sync.status [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(
+      unexplained([contract('calendar.deleteCalendar [created by the run]', 'status', 'status', 0, 200)]),
+    ).toBe(0);
+    expect(unexplained([contract('accounts.test [lab server]', 'status', 'status', 200, 500)])).toBe(1);
+    const html = '<!DOCTYPE html>\n<html lang="en">';
+    expect(
+      unexplained([contract('calendar.addInvitation [gone]', 'response', 'type', html, { error: 'x' })]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract(
+          'mail.renderBody [unknown id]',
+          'content-type',
+          'content-type',
+          'text/html',
+          'application/json',
+        ),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract('mail.renderBody [ok]', 'content-type', 'content-type', 'text/html', 'application/json'),
+      ]),
+    ).toBe(1);
+  });
+
+  it('checks of the new backend, each only in its own direction', () => {
+    expect(
+      unexplained([contract('auth.patchPreferences [bad weekStart]', 'status', 'status', 200, 400)]),
+    ).toBe(0);
+    expect(unexplained([contract('auth.patchPreferences [ok]', 'status', 'status', 200, 400)])).toBe(1);
+    expect(
+      unexplained([contract('auth.updateRecoveryEmail [wrong password]', 'status', 'status', 200, 403)]),
+    ).toBe(0);
+    expect(unexplained([contract('dav.putCard [not a vCard]', 'status', 'status', 204, 400)])).toBe(0);
+    expect(unexplained([contract('dav.putCard [not a vCard]', 'status', 'status', 204, 500)])).toBe(1);
+    expect(unexplained([contract('sieve.check [not a script]', 'status', 'status', 502, 422)])).toBe(0);
+    expect(unexplained([contract('sieve.check [not a script]', 'status', 'status', 502, 500)])).toBe(1);
+    expect(
+      unexplained([contract('mail.getAttachment [svg inline refused]', 'status', 'status', 200, 415)]),
+    ).toBe(0);
+    const svg = (neu: string) =>
+      contract('mail.getAttachment [svg]', 'content-type', 'content-type', 'image/svg+xml', neu);
+    expect(unexplained([svg('application/octet-stream')])).toBe(0);
+    expect(unexplained([svg('text/html')])).toBe(1);
+  });
+
+  it('the reply to an invitation already added, and the first sync stamp, in one direction only', () => {
+    const reply = (kind: Difference['kind']) =>
+      contract('calendar.replyInvitation [mail invitation]', 'response.eventId', kind, '<uuid:2>', undefined);
+    expect(unexplained([reply('missing-key')])).toBe(0);
+    expect(unexplained([reply('value')])).toBe(1);
+    const stamp = (legacy: Json, neu: Json) =>
+      contract('accounts.update', 'response.last_sync', 'type', legacy, neu);
+    expect(unexplained([stamp('<date>', null)])).toBe(0);
+    expect(unexplained([stamp(null, '<date>')])).toBe(1);
+  });
+});

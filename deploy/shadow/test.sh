@@ -61,7 +61,7 @@ refused() { # name, expected step (role | config | running), override
 
 COMPARE_DB_USER=mailflow COMPARE_DB_PASSWORD=pw refused "compare as prod's superuser" role ''
 COMPARE_DB_USER=shadow_rw COMPARE_DB_PASSWORD=rw-pass refused "compare role that can write" role ''
-for g in IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY; do
+for g in IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED; do
   refused "$g removed" config "services: {api: {environment: {$g: !reset null}}}"
   refused "$g=0" config "services: {api: {environment: {$g: \"0\"}}}"
 done

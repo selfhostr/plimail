@@ -1,7 +1,7 @@
 # Shadow run (G3): the new backend runs a night on a COPY of the prod database and the real IMAP accounts,
 # read-only, next to the old backend, which keeps running. See USAGE.txt; start it with start.sh only:
 #   ./start.sh    fresh read-only pg_dump of the old database -> db, then api and the compare loop,
-#                 refusing unless the three switches, the ports, the networks and DATABASE_URL check out
+#                 refusing unless the five switches, the ports, the networks and DATABASE_URL check out
 #   ./compare.sh  one comparison now, with a readable report (exit 0 same, 1 diff, 2 failure)
 #   ./stop.sh     stops everything and deletes the copy (it holds real mail headers)
 # The compare loop runs scripts/shadow-compare.ts every 15 min into compare.log, with one api line.
@@ -44,6 +44,10 @@ services:
       SMTP_DISABLED: "1"
       # No calendar write leaves (packages/calendar/src/readOnly.ts).
       CALDAV_READ_ONLY: "1"
+      # No Web Push to the copy's real browser subscriptions (IMAP_READ_ONLY implies it; set anyway).
+      PUSH_DISABLED: "1"
+      # No OAuth refresh reaches Google or Microsoft (start.sh also leaves OAuth accounts off).
+      OAUTH_REFRESH_DISABLED: "1"
     restart: unless-stopped
 
   compare: &compare

@@ -4,19 +4,24 @@
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
-# The three switches of a shadow run. Each must be exactly "1" in the running process.
-GUARDS=(IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY)
+# The switches of a shadow run. Each must be exactly "1" in the running process.
+GUARDS=(IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED)
 # What the image prints at boot when it honours each switch, so an image that ignores one is caught:
-# IMAP_READ_ONLY_BOOT_LINE (packages/imap; readOnlyEnv.test.ts keeps this copy equal),
-# SMTP_DISABLED_BOOT_LINE (packages/smtp) and CALDAV_READ_ONLY_BOOT_LINE (packages/calendar). The
-# CalDAV line came with the fix that stops one-click unsubscribe POSTs under SMTP_DISABLED (#123): an
-# image without it is too old for a shadow run.
+# IMAP_READ_ONLY_BOOT_LINE (packages/imap; readOnlyEnv.test.ts keeps this copy equal), and
+# SMTP_DISABLED_BOOT_LINE, CALDAV_READ_ONLY_BOOT_LINE, PUSH_DISABLED_BOOT_LINE and
+# OAUTH_REFRESH_DISABLED_BOOT_LINE (apps/api bootGuards.test.ts keeps these copies equal). The CalDAV
+# line came with the fix that stops one-click unsubscribe POSTs under SMTP_DISABLED (#123): an image
+# without it is too old for a shadow run.
 # shellcheck disable=SC2034 # used by the scripts that source this file
 GUARD_LOG_IMAP='IMAP_READ_ONLY: the mail engine will not change any mailbox'
 # shellcheck disable=SC2034
 GUARD_LOG_SMTP='SMTP_DISABLED: every send is refused and no SMTP server is contacted'
 # shellcheck disable=SC2034
 GUARD_LOG_CALDAV='CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server'
+# shellcheck disable=SC2034
+GUARD_LOG_PUSH='PUSH_DISABLED: no Web Push notification is sent to any browser'
+# shellcheck disable=SC2034
+GUARD_LOG_OAUTH='OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }

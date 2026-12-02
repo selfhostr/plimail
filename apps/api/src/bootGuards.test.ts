@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { CALDAV_READ_ONLY_BOOT_LINE } from '@plimail/calendar';
 import { SMTP_DISABLED_BOOT_LINE } from '@plimail/smtp';
 import { describe, expect, it } from 'vitest';
@@ -48,4 +49,12 @@ describe('shadow run boot lines', () => {
     expect(lines({ IMAP_READ_ONLY: 'yes' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
     expect(lines({ IMAP_READ_ONLY: '0' })).toEqual([]);
   });
+});
+
+it('deploy/shadow/lib.sh checks the exact boot line of each guard', () => {
+  const lib = readFileSync(new URL('../../../deploy/shadow/lib.sh', import.meta.url), 'utf8');
+  expect(lib).toContain(`GUARD_LOG_SMTP='${SMTP_DISABLED_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_CALDAV='${CALDAV_READ_ONLY_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_PUSH='${PUSH_DISABLED_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_OAUTH='${OAUTH_REFRESH_DISABLED_BOOT_LINE}'`);
 });

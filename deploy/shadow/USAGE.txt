@@ -1,5 +1,5 @@
 Shadow run (G3, #23): the new backend syncs the real accounts read-only on a copy of prod's database, next to prod.
-Image: docker build -t plimail-ts:shadow . from a tree with the real engine (#80) and #123; start.sh refuses an image without all three guard lines.
+Image: docker build -t plimail-ts:shadow . from a tree with the real engine (#80) and #123; start.sh refuses an image without all five guard lines.
 Once, the compare role (the only write to prod, a role that can only read): docker exec mailflow-postgres-1 psql -U mailflow -d mailflow -c "CREATE ROLE shadow_ro LOGIN PASSWORD '<pw>'; GRANT pg_read_all_data TO shadow_ro" (DROP ROLE shadow_ro afterwards).
 Set: cp env.example .env; KEYS_FROM_CONTAINER=mailflow-plimail-1 (or ENCRYPTION_KEY), COMPARE_DB_PASSWORD=<pw>. Then ./start.sh: it refuses and removes everything unless the guards, ports, networks and roles check out.
 Each account gets a second set of IMAP connections (old + shadow): check provider connection limits; OAuth accounts stay off (tokens are not refreshed).

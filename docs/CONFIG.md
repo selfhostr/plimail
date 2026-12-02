@@ -119,7 +119,7 @@ without allowing it to change anything. Each safeguard is independent; set all o
 
 Notes:
 
-- All of them fail closed; `deploy/shadow/start.sh` still requires exactly `1` for each switch it sets.
+- All of them fail closed; `deploy/shadow/start.sh` still requires exactly `1` for each.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
 - The password reset link and the email sign-in code leave **only** through the system email (admin
@@ -129,8 +129,8 @@ Notes:
 - Each switch that is on logs one warn line at boot (`IMAP_READ_ONLY_BOOT_LINE`, `SMTP_DISABLED_BOOT_LINE`,
   `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`, `PUSH_DISABLED_BOOT_LINE`; the last one also
   when only `IMAP_READ_ONLY` is on); `deploy/shadow/start.sh` refuses to run an image that does not print
-  the lines of the switches it sets.
-- `deploy/shadow/compose.yml` sets all three to `1`; `start.sh` also clears `smtp_host` and
+  all five.
+- `deploy/shadow/compose.yml` sets all five to `1`; `start.sh` also clears `smtp_host` and
   `system_settings.system_email_config` in the copied database and leaves OAuth accounts off.
 - Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
   the two engine variables below only take effect once the real engine is wired.

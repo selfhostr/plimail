@@ -4,8 +4,9 @@
 # everything down, unless:
 #   0. OLD_DATABASE_URL's role cannot write (no superuser: a pg_read_all_data role);
 #   1. in the created containers, before anything runs or any dump is taken: IMAP_READ_ONLY,
-#      SMTP_DISABLED and CALDAV_READ_ONLY are 1, api and db sit on the project network alone and publish
-#      on [127.0.0.1] only, and the api's DATABASE_URL is the copy's;
+#      SMTP_DISABLED, CALDAV_READ_ONLY, PUSH_DISABLED and OAUTH_REFRESH_DISABLED are 1, api and db sit
+#      on the project network alone and publish on [127.0.0.1] only, and the api's DATABASE_URL is the
+#      copy's;
 #   4. in the running process: the same switches in /proc/1/environ, and the boot line of each.
 # Settings: env.example. Usage: USAGE.txt.
 set -euo pipefail
@@ -82,7 +83,7 @@ done
 say "4/5 checking the guards in the running api"
 bad=$(missing_guards "$(docker exec "$api" cat /proc/1/environ | tr '\0' '\n')")
 logs=$(docker logs "$api" 2>&1)
-for line in "$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV"; do
+for line in "$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV" "$GUARD_LOG_PUSH" "$GUARD_LOG_OAUTH"; do
   grep -qF "$line" <<<"$logs" || bad+=$'\n'"the api did not log \"$line\""
 done
 [ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, in the running api: $(oneline <<<"$bad")"
@@ -93,5 +94,5 @@ out=$(compose up -d --no-recreate compare 2>&1) || die "compare loop not started
 
 ok=1
 say "shadow running: api http://127.0.0.1:$SHADOW_PORT, copy 127.0.0.1:$SHADOW_DB_PORT"
-say "checked in the running process: IMAP_READ_ONLY=1 SMTP_DISABLED=1 CALDAV_READ_ONLY=1, with their boot lines"
+say "checked in the running process: $(printf '%s=1 ' "${GUARDS[@]}")with their boot lines"
 say "next: ./compare.sh (one comparison now), tail -f compare.log, ./stop.sh when done"

@@ -11,7 +11,12 @@ export interface FakePart {
 export function fakeBodyClient(
   structure: StructNode,
   parts: Record<string, Buffer>,
-  opts: { failFirst?: Error; uidValidity?: number } = {},
+  opts: {
+    failFirst?: Error;
+    uidValidity?: number;
+    /** The charset `download` reports per part: `utf-8` after converting, the label as received otherwise. */
+    charsets?: Record<string, string>;
+  } = {},
 ) {
   const calls: string[] = [];
   let failures = opts.failFirst ? 1 : 0;
@@ -30,7 +35,8 @@ export function fakeBodyClient(
     async download(_uid: string, part: string) {
       calls.push(`download ${part}`);
       const bytes = parts[part];
-      return { meta: {}, content: bytes ? Readable.from([bytes]) : undefined };
+      const charset = opts.charsets?.[part];
+      return { meta: charset ? { charset } : {}, content: bytes ? Readable.from([bytes]) : undefined };
     },
   };
   return { client: client as unknown as ImapFlow, calls };

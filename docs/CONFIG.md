@@ -50,6 +50,8 @@ node dist/server.mjs --check-config               # in the image: docker compose
 PLIMAIL_CHECK_CONFIG=1 node dist/server.mjs        # same, for a runner that can only set the environment
 node dist/server.mjs --check-config=cutover       # stricter, before the switch to production
 PLIMAIL_CHECK_CONFIG=cutover node dist/server.mjs # same
+node dist/server.mjs --check-config=shadow        # before a shadow run: every guard must be on
+PLIMAIL_CHECK_CONFIG=shadow node dist/server.mjs  # same
 ```
 
 It runs every configuration check of a normal start and stops before the database: it opens no database
@@ -57,7 +59,7 @@ connection, makes no network request and does not start the mail engine, so it n
 with `network_mode: none`. It prints `config ok` as the last line on stdout and exits 0, or prints
 `Invalid configuration:` followed by one `  - <problem>` line per problem on stderr and exits 1. Values are
 never printed, only variable names and rules. `PLIMAIL_CHECK_CONFIG` is on for `1` or `true`, and selects the
-cutover mode for `cutover`. An unknown `--check-config=<mode>` exits 1 and never starts the server.
+cutover mode for `cutover` and the shadow mode for `shadow`. An unknown `--check-config=<mode>` exits 1 and never starts the server.
 
 Two things are valid for a start but wrong for production, and the check reports them:
 
@@ -70,6 +72,10 @@ Plain `--check-config` prints each as a `warning: <problem>` line on stderr and 
 `--check-config=cutover` fails on them: `Not ready for the cutover:` followed by one `  - <problem>` line each
 on stderr, exit 1, after the `Invalid configuration:` block when there is one (one run lists everything).
 `deploy/cutover` and the G4 check-list of [GATES.md](GATES.md#g4-cutover-runbook) use the cutover mode.
+
+`--check-config=shadow` is the reverse, for a shadow run (G3, `deploy/shadow`): it fails unless all seven guards
+are on (`Not ready for a shadow run:` followed by one `  - <GUARD> is off` line each, exit 1), and does not
+warn about them. `apps/api/src/shadowCompose.test.ts` checks that `deploy/shadow/compose.yml` sets all seven.
 
 It also prints `warning: <NAME> is not read by plimail` on stderr for an unknown `PLIMAIL_*` variable, and adds
 `, did you mean <KNOWN>?` for a name within two edits of a known variable (`SMTP_DISABELD`). Warnings never

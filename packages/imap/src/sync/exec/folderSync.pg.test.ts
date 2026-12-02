@@ -634,6 +634,43 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(lost).toBeGreaterThan(0);
   });
 
+  it('hands the INBOX invitations already written to the hook when the connection drops mid-sync', async () => {
+    const invite = { type: 'application/ics', size: 300 };
+    const seen: NewMessagesEvent[] = [];
+    deps.onNewMessages = async (e) => {
+      seen.push(e);
+    };
+    box.add('old');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    box.add('invite 1', [], { structure: invite });
+    // newest first: the first batch writes this one, the second batch's FETCH dies with the connection
+    const written = box.add('invite 2', [], { structure: invite });
+    let fetches = 0;
+    deps.withClient = async (_a, fn) => {
+      const client = box.client();
+      const fetchAll = client.fetchAll.bind(client);
+      client.fetchAll = (async (...args: Parameters<typeof fetchAll>) => {
+        const query = args[1] as { headers?: boolean };
+        if (query.headers && ++fetches > 1) {
+          (client as { usable: boolean }).usable = false;
+          throw new Error('Connection closed');
+        }
+        return fetchAll(...args);
+      }) as typeof client.fetchAll;
+      return fn(client);
+    };
+    await expect(
+      syncFolder(
+        deps,
+        accountId,
+        'INBOX',
+        opts({ backfill: { batchSize: 1, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 15 } }),
+      ),
+    ).rejects.toThrow('Connection closed');
+    await new Promise((r) => setImmediate(r));
+    expect(seen.map((e) => e.messages.map((m) => [m.ref.folder, m.ref.uid]))).toEqual([[['INBOX', written]]]);
+  });
+
   it('remembers who wrote the newest unread INBOX mail of the first sync, then of new mail', async () => {
     const contacts = async () =>
       (

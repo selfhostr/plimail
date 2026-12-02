@@ -583,7 +583,13 @@ async function runFolderSync(
       }
     }
   } catch (err) {
-    if (!(err instanceof Incomplete)) throw err;
+    if (!(err instanceof Incomplete)) {
+      // The rules never ran for this sync, and the rows it wrote are not new to the next one: the
+      // invitations among them reach the hook now or never.
+      const held = (state as FetchState | null)?.invites ?? [];
+      if (held.length > 0) await releaseInvites(deps, accountId, held);
+      throw err;
+    }
     incompleteReason = err.message;
   }
 

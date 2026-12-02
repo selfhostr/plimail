@@ -1,8 +1,8 @@
 // What each settings section shows under its title. Each section lives in its own folder.
 import type { ComponentType } from 'react';
+import { AiFields } from './AiFields.tsx';
 import { AccountsSection } from './accounts/AccountsSection.tsx';
 import { AdvancedSection } from './advanced/AdvancedSection.tsx';
-import { AiFields } from './AiFields.tsx';
 import { CalendarSection } from './calendar/CalendarSection.tsx';
 import { ContactsSection } from './contacts/ContactsSection.tsx';
 import { GeneralFields } from './GeneralFields.tsx';

@@ -15,6 +15,7 @@ import {
   SMTP_DISABLED_CODE,
   saveDraft,
   serverAutoSavesSent,
+  singleUid,
   UUID_RE,
   validateDraftInput,
 } from '@plimail/smtp';
@@ -562,7 +563,14 @@ export function registerMailSendRoutes(api: Api): void {
         return sendError(c, err);
       }
     },
-    { onInvalid: (c) => c.json({ error: 'accountId and folder required' }, 400) },
+    {
+      // The uid is checked first, as the old route did: a bad uid with no query is `Invalid uid`.
+      onInvalid: (c) =>
+        c.json(
+          { error: singleUid(c.req.param('uid')) === null ? 'Invalid uid' : 'accountId and folder required' },
+          400,
+        ),
+    },
   );
 
   // ── Scheduled ──
@@ -612,6 +620,8 @@ export function registerMailSendRoutes(api: Api): void {
 
   api.route(byId['mailSend.getScheduledAttachment'], async (c) => {
     const svc = svcOf(c);
+    // A malformed id is 404 before the index is read (the old `validId` middleware).
+    if (!UUID_RE.test(param(c))) return answer(c, 404, { error: 'Scheduled message not found' });
     if (!svc.db) return answer(c, 503, { error: 'Scheduled sending is not available' });
     const a = await scheduled.getScheduledAttachment(
       { svc, db: svc.db, push: pushOf(c), log },
@@ -695,7 +705,8 @@ export function registerMailSendRoutes(api: Api): void {
       recent.push(now);
       uploads.set(userId, recent);
       const bytes = Buffer.from(await c.req.arrayBuffer());
-      if (!bytes.length) return answer(c, 400, { error: 'No image was uploaded' });
+      // An empty body is no image: the old raw parser left no buffer, and the answer was the 415.
+      if (!bytes.length) return answer(c, 415, { error: 'Use a PNG, JPEG, GIF or WebP image' });
       if (bytes.length > MAX_UPLOAD_BYTES) return answer(c, 413, { error: 'The image may be at most 5 MB' });
       const type = sniffImage(bytes);
       if (!type) return answer(c, 415, { error: 'Use a PNG, JPEG, GIF or WebP image' });

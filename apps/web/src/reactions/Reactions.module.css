@@ -1,0 +1,156 @@
+/* The picker uses the mail menus' surface (docs/design/Main.dc.html, the AI menu); the chips, the attachment chips'. */
+
+.trigger {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.popover {
+  width: 288px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  outline: none;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 38px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--c-canvas);
+  color: var(--c-ink-3);
+  font-size: var(--fs-base);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  outline: none;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::-webkit-search-cancel-button,
+.input::-webkit-search-decoration {
+  appearance: none;
+}
+
+.field:focus-within {
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
+}
+
+.input::placeholder {
+  color: var(--c-ink-3);
+}
+
+.heading {
+  margin: 0;
+  padding: var(--space-4) var(--space-4) 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-1);
+  max-height: 224px;
+  overflow-y: auto;
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.emoji {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  border-radius: var(--radius-control);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  outline: none;
+}
+
+.emoji[data-focused],
+.emoji[data-hovered] {
+  background: var(--c-line);
+}
+
+.none {
+  margin: 0;
+  padding: var(--space-5);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 26px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-chip);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+}
+
+.chip[data-own] {
+  box-shadow: inset 0 0 0 1px var(--c-selected-line);
+  background: var(--c-selected);
+}
+
+.count {
+  color: var(--c-ink-2);
+}
+
+.note,
+.error {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.note {
+  color: var(--c-ink-2);
+}
+
+.error {
+  color: var(--c-warning-ink);
+}

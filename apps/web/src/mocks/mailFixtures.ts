@@ -398,3 +398,55 @@ export function setStarred(messageId: string, starred: boolean) {
 export function removeMail(messageId: string) {
   state.gone.add(messageId);
 }
+
+/** `search.messages`: the words and the `from:`, `to:`, `subject:`, `has:attachment`, `is:` operators of the spec. */
+export function searchResults(
+  now: Date,
+  q: string,
+  opts: { accountId?: string | null; folder?: string | null; offset?: number; limit?: number },
+): { messages: (ReturnType<typeof base> & { thread_id: string })[]; query: string } {
+  const words: string[] = [];
+  const tests: ((m: Mail) => boolean)[] = [];
+  for (const token of q.match(/(?:[^\s"]+:"[^"]*"|"[^"]*"|\S+)/g) ?? []) {
+    const negate = token.startsWith('-');
+    const raw = (negate ? token.slice(1) : token).replaceAll('"', '').toLowerCase();
+    const [key, ...rest] = raw.split(':');
+    const value = rest.join(':');
+    let test: ((m: Mail) => boolean) | null = null;
+    if (!value) {
+      if (raw.length > 1) words.push(raw);
+      continue;
+    }
+    if (key === 'from') test = (m) => `${m.fromName} ${m.fromEmail}`.toLowerCase().includes(value);
+    else if (key === 'to')
+      test = (m) => m.to.some((a) => `${a.name} ${a.email}`.toLowerCase().includes(value));
+    else if (key === 'subject') test = (m) => m.subject.toLowerCase().includes(value);
+    else if (key === 'has') test = (m) => (m.attachments?.length ?? 0) > 0;
+    else if (key === 'is' && value === 'unread') test = (m) => !isRead(m);
+    else if (key === 'is' && value === 'read') test = isRead;
+    else if (key === 'is' && value === 'starred') test = isStarred;
+    else words.push(raw);
+    if (test) {
+      const t = test;
+      tests.push(negate ? (m) => !t(m) : t);
+    }
+  }
+  const scoped = live().filter(
+    (m) => !opts.accountId || (m.account.id === opts.accountId && m.folder === (opts.folder ?? 'INBOX')),
+  );
+  const hits = scoped.filter(
+    (m) =>
+      tests.every((t) => t(m)) &&
+      words.every((w) =>
+        `${m.subject} ${m.fromName} ${m.fromEmail} ${m.snippet} ${m.paragraphs.join(' ')}`
+          .toLowerCase()
+          .includes(w),
+      ),
+  );
+  const offset = opts.offset ?? 0;
+  const limit = opts.limit ?? 50;
+  const rows = hits
+    .sort((a, b) => dateOf(b, now).localeCompare(dateOf(a, now)))
+    .slice(offset, offset + limit);
+  return { messages: rows.map((m) => ({ ...base(m, now), thread_id: m.threadId })), query: q };
+}

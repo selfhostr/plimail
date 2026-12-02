@@ -1,5 +1,5 @@
 import { defineRoutes, ErrorBody } from '@plimail/contract';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { RouteModule } from './route.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
@@ -157,6 +157,23 @@ describe('api.route', () => {
   it('fails a response that does not match its contract when validation is on', async () => {
     const { app } = await setup();
     expect((await app.request('/api/demo/wrong')).status).toBe(500);
+  });
+
+  it('validates without Response.clone, so the answer stays readable after a GC on Node 22', async () => {
+    // On Node 22 (undici 6) a clone cancels the original's stream when the original is collected, and Hono
+    // keeps only that stream: a later GC left the body unreadable ("Body has already been read").
+    const { app, cookie } = await setup();
+    const clone = vi.spyOn(Response.prototype, 'clone');
+    try {
+      const res = await app.request(`/api/demo/items/${ID}`, { headers: { cookie } });
+      expect(clone).not.toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toMatch(/json/);
+      expect(res.headers.getSetCookie().length).toBe(1);
+      expect(await res.json()).toEqual({ id: ID });
+    } finally {
+      clone.mockRestore();
+    }
   });
 
   it('refuses to register the same route twice', () => {

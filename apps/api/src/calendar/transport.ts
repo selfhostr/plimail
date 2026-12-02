@@ -67,7 +67,13 @@ export function guardedLookup(
  * destroyed past `policy.maxBytes` (default 50 MB), rejecting with ResponseTooLargeError.
  */
 export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Promise<Response> {
-  return guardedPinnedFetch(assertCaldavMethodAllowed)(url, init, policy);
+  // The network end of the point of control (CALDAV_READ_ONLY), whoever calls: before any lookup or socket.
+  try {
+    assertCaldavMethodAllowed(init.method ?? 'GET');
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  return pinnedRequest(url, init, policy);
 }
 
 /**

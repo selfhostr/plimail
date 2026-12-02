@@ -12,6 +12,8 @@ import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { SettingsNav } from '../settings/SettingsNav.tsx';
+import { AccountIssues } from '../status/AccountIssues.tsx';
+import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
 import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
@@ -85,7 +87,9 @@ export function Shell() {
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
         <UpdateBanner />
+        <OfflineBanner />
         <ConnectionBanner />
+        <AccountIssues />
         <Outlet />
       </main>
       <Overlays />

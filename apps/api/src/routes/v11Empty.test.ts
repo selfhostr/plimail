@@ -135,6 +135,31 @@ describe('every route of v11EmptyRoutes', () => {
     });
   });
 
+  it('answers a bad lookup body with the old 400 text and ignores `local` unless it is true', async () => {
+    const { app, cookie } = await build();
+    const post = (body: unknown) =>
+      app.request('/api/pgp/lookup', {
+        method: 'POST',
+        headers: { ...H, cookie },
+        body: JSON.stringify(body),
+      });
+    const bad: unknown[] = [
+      {},
+      { emails: 'a@b.c' },
+      { emails: [5] },
+      { emails: ['a'.repeat(321)] },
+      { emails: Array.from({ length: 51 }, (_, i) => `u${i}@b.c`) },
+    ];
+    for (const body of bad) {
+      const res = await post(body);
+      expect(res.status, JSON.stringify(body).slice(0, 40)).toBe(400);
+      expect(await res.json()).toEqual({ error: 'emails must be an array of at most 50 addresses' });
+    }
+    for (const local of [false, 'yes', 1, null]) {
+      expect((await post({ emails: ['a@b.c'], local })).status, String(local)).toBe(200);
+    }
+  });
+
   it('keeps integrations.list for admins', async () => {
     const deps = createTestDeps();
     deps.users.add('u2');

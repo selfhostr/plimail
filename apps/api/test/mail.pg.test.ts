@@ -1503,6 +1503,23 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       ).toBe(500);
     });
 
+    it('create: hands the engine parentPath and name joined with "/", whatever delimiter the rows hold', async () => {
+      const dotted = await account('Dotted');
+      await q(
+        `INSERT INTO folders (account_id, name, path, delimiter) VALUES ($1, 'Work', 'INBOX.Work', '.')`,
+        [dotted],
+      );
+      const res = await call('POST', '/api/mail/folders', {
+        accountId: dotted,
+        name: 'Clients',
+        parentPath: 'INBOX.Work',
+      });
+      expect(res.status).toBe(200);
+      expect(deps.engine.calls.filter((c) => c.method === 'createFolder').map((c) => c.args)).toEqual([
+        [dotted, 'INBOX.Work/Clients'],
+      ]);
+    });
+
     it('rename: a folder sync that files the new path at the same time does not turn it into a 500', async () => {
       // The engine's folder sync sees the server's RENAME and files the new path in its own transaction.
       // Here that transaction inserts the row first and commits while the route's repath waits on it.

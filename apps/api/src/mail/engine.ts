@@ -44,7 +44,10 @@ export class EngineUnsupportedError extends Error {
 /** Capabilities MailEngine does not declare. The fake engine has them. */
 export type EngineExtras = {
   copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
-  /** Creates the folder (an existing one is not an error) and returns its real server path. */
+  /**
+   * Creates the folder (an existing one is not an error) and returns its real server path. `path` names
+   * its levels with `/` (or the server delimiter); the engine joins them with the server delimiter.
+   */
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;

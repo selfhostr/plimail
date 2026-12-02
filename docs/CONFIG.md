@@ -132,15 +132,15 @@ Notes:
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.
-- Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
-  the two engine variables below only take effect once the real engine is wired.
+- `main.ts` runs the real mail engine (`createMailEngine`), so `IMAP_READ_ONLY` and the engine variables below
+  take effect.
 
 ## Outbound network
 
-| Variable                   | Role                                                                                                                                                                                    | Default                                                                                                  | Accepted values                                       | Reader                                                                                          | Sensitive |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------- |
-| `ALLOW_PRIVATE_IMAP_HOSTS` | Lets people add mail servers on local, private or reserved addresses, and lets the account forms use non-standard ports (a mail host other than 143/993 for IMAP and 465/587 for SMTP). | off                                                                                                      | exactly `1` or `true`; any other value is off         | `apps/api` (`main.ts`, ports), `packages/imap` (`createMailEngine`, host policy of connections) | no        |
-| `SMTP_EHLO_NAME`           | Name announced in the SMTP `EHLO`.                                                                                                                                                      | host name of `APP_URL` if it is a dotted name and not an IPv4 literal, else the mailer library's default | any non-empty string (trimmed); blank counts as unset | `packages/smtp` (`ehloName`), `apps/api/src/send/sending.ts`                                    | no        |
+| Variable                   | Role                                                                                                                                                                                                                                                                                                                           | Default                                                                                                  | Accepted values                                       | Reader                                                                              | Sensitive |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------- | --------- |
+| `ALLOW_PRIVATE_IMAP_HOSTS` | In the account routes, lets the account forms use non-standard ports (a mail host other than 143/993 for IMAP and 465/587 for SMTP); private hosts there still follow the admin setting `allow_private_hosts`. In the mail engine, allows connections to local, private or reserved addresses whatever the admin setting says. | off                                                                                                      | exactly `1` or `true`; any other value is off         | `apps/api` (`main.ts`, ports; `engineWiring.ts`, `engineHostPolicy` for the engine) | no        |
+| `SMTP_EHLO_NAME`           | Name announced in the SMTP `EHLO`.                                                                                                                                                                                                                                                                                             | host name of `APP_URL` if it is a dotted name and not an IPv4 literal, else the mailer library's default | any non-empty string (trimmed); blank counts as unset | `packages/smtp` (`ehloName`), `apps/api/src/send/sending.ts`                        | no        |
 
 Notes:
 
@@ -148,8 +148,10 @@ Notes:
   and changed by an admin, not environment variables: `allow_private_hosts`, `allow_nonstandard_ports`,
   `allow_insecure_tls` (cached 30 s). The environment switch is an extra, as in the old backend. See
   `specs/api/accounts.md`, "Ports and hosts policy".
-- The mail engine currently connects with `allowInsecureTls: true`: the account's own TLS setting decides, as
-  in the old backend. There is no environment variable for TLS verification.
+- The mail engine reads `allow_insecure_tls` and `allow_private_hosts` before every connect, through the same
+  30 s cache as the routes (`engineHostPolicy` in `apps/api/src/engineWiring.ts`). Without
+  `allow_insecure_tls`, an account without TLS must upgrade with STARTTLS and `imap_skip_tls_verify` is
+  ignored (imap SPEC rule 8). There is no environment variable for TLS verification.
 - HTTP fetches the backend makes itself (autoconfig, CalDAV discovery) use a fetch that refuses private
   targets unless the instance allows them (`apps/api/src/accounts/safeFetch.ts`).
 

@@ -54,13 +54,14 @@ Against the new backend (`apps/api` on the host, a lab database at the current s
 
 ```bash
 DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> SESSION_SECRET=... ENCRYPTION_KEY=... \
-  PORT=13100 APP_URL=http://localhost:13100 TRUST_PROXY_HOPS=0 pnpm --filter @plimail/api start
-CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=127.0.0.1 \
-  CONTRACT_SEED=0 pnpm test:contract
+  ALLOW_PRIVATE_IMAP_HOSTS=true PORT=13100 APP_URL=http://localhost:13100 TRUST_PROXY_HOPS=0 \
+  pnpm --filter @plimail/api start
+CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=127.0.0.1 pnpm test:contract
 ```
 
-`CONTRACT_MAIL_HOST=127.0.0.1`: the API runs on the host, not in Docker. `CONTRACT_SEED=0` while the API
-runs on the fake engine, which never syncs the lab: the cases that need seeded messages then fail.
+`CONTRACT_MAIL_HOST=127.0.0.1`: the API runs on the host, not in Docker. `ALLOW_PRIVATE_IMAP_HOSTS=true`:
+the lab Dovecot is on a private address. The bootstrap turns the admin settings on as well, the variable
+keeps the engine connecting while a case changes them.
 
 What a run does:
 

@@ -7,8 +7,8 @@ import { ContactsSection } from './contacts/ContactsSection.tsx';
 import { GeneralFields } from './GeneralFields.tsx';
 import { NotificationsSection } from './notifications/NotificationsSection.tsx';
 import { RulesSection } from './rules/RulesSection.tsx';
-import { SecuritySection } from './security/SecuritySection.tsx';
 import type { SectionId } from './sections.tsx';
+import { SecuritySection } from './security/SecuritySection.tsx';
 import { SignaturesSection } from './signatures/SignaturesSection.tsx';
 
 /** Assistant IA stays empty here: another change fills it. */

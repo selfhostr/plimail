@@ -1,7 +1,368 @@
+// The mock server of Réglages > Accounts: mail accounts (with sync errors, a disabled one, aliases,
+// autodiscover, reconnect), CalDAV accounts and CardDAV accounts, all with state.
+import { route } from '@plimail/client';
+import type { AccountAlias, AccountWithAliases, CalendarAccount } from '@plimail/contract';
 import type { RequestHandler } from 'msw';
+import type { z } from 'zod';
+import { abRoute, type CarddavAccount } from '../../settings/kit/addressBooks.ts';
+import * as fx from '../fixtures.ts';
+import { body, fail, mockRoute } from './route.ts';
 
-/** The mock server of Réglages > Accounts. */
-export const accountsHandlers: RequestHandler[] = [];
+type MailAccount = z.input<typeof AccountWithAliases>;
+type Alias = z.input<typeof AccountAlias>;
+type Cal = z.input<typeof CalendarAccount>;
+
+const NOW = '2026-11-30T08:00:00.000Z';
+const uid = (n: number) => fx.id(9000 + n);
+
+let mail: MailAccount[] = [];
+let passwords: Record<string, string> = {};
+let caldav: Cal[] = [];
+let carddav: CarddavAccount[] = [];
+let next = 1;
+/** What the mock saw, newest last: tests read the bodies the screen sent. */
+export const accountCalls: { route: string; id?: string; body?: unknown }[] = [];
+
+function seed() {
+  next = 1;
+  accountCalls.length = 0;
+  mail = fx.accounts.map((acc) => ({ ...acc, aliases: [...acc.aliases] }));
+  const proton = mail[3];
+  if (proton) {
+    proton.sync_error = 'Invalid credentials (Failure)';
+    proton.sync_error_code = 'auth_failed';
+    proton.last_sync = '2026-11-29T09:00:00.000Z';
+  }
+  const asso = mail[4];
+  if (asso) asso.enabled = false;
+  const perso = mail[0];
+  if (perso) {
+    perso.aliases = [
+      {
+        id: uid(500),
+        account_id: perso.id,
+        name: 'Noé (pro)',
+        email: 'noe+pro@perso.test',
+        reply_to: null,
+        signature: null,
+        signature_id: null,
+        created_at: NOW,
+      },
+    ];
+  }
+  passwords = {};
+  caldav = [
+    {
+      id: uid(300),
+      name: 'Radicale',
+      serverUrl: 'https://agenda.perso.test/dav/',
+      username: 'noe',
+      intervalMin: 15,
+      lastSyncAt: NOW,
+      lastError: null,
+      calendarCount: 2,
+      eventCount: 120,
+    },
+  ];
+  carddav = [
+    {
+      id: uid(400),
+      name: 'Contacts perso',
+      serverUrl: 'https://contacts.perso.test/dav/',
+      username: 'noe',
+      lastSyncAt: NOW,
+      lastError: null,
+      bookCount: 1,
+      contactCount: 84,
+    },
+  ];
+}
+seed();
+
+/** The mock server's own set of accounts, for tests that need a count. */
+export const mailAccountCount = () => mail.length;
+
+const find = (id: string | readonly string[] | undefined) => mail.find((x) => x.id === id);
+const norm = (h: string | null | undefined) => (h ?? '').trim().toLowerCase().replace(/\.+$/, '');
+
+type Body = Record<string, unknown>;
+
+export const accountsHandlers: RequestHandler[] = [
+  mockRoute(route('accounts.list'), () => mail),
+  mockRoute(route('accounts.create'), async ({ request }) => {
+    const b = await body<Body>(request);
+    accountCalls.push({ route: 'accounts.create', body: b });
+    const tpl = fx.accounts[0];
+    if (!tpl) throw new Error('no fixture account');
+    const acc: MailAccount = {
+      ...tpl,
+      id: uid(next++),
+      name: String(b.name),
+      email_address: String(b.email_address),
+      sender_name: (b.sender_name as string | null) ?? null,
+      imap_host: (b.imap_host as string) ?? null,
+      imap_port: Number(b.imap_port ?? 993),
+      imap_tls: Number(b.imap_port ?? 993) === 993,
+      smtp_host: (b.smtp_host as string) ?? null,
+      smtp_port: Number(b.smtp_port ?? 587),
+      smtp_tls: (b.smtp_tls as string) ?? 'STARTTLS',
+      auth_user: (b.auth_user as string) ?? null,
+      last_sync: null,
+      sort_order: mail.length,
+      aliases: [],
+    };
+    passwords[acc.id] = String(b.auth_pass ?? '');
+    mail = [...mail, acc];
+    const { aliases: _a, ...plain } = acc;
+    return plain;
+  }),
+  mockRoute(route('accounts.update'), async ({ params, request }) => {
+    const b = await body<Body>(request);
+    accountCalls.push({ route: 'accounts.update', id: String(params.id), body: b });
+    const acc = find(params.id);
+    if (!acc) return fail(404, 'Account not found');
+    if ('imap_host' in b && norm(b.imap_host as string) !== norm(acc.imap_host) && !b.auth_pass)
+      return fail(400, 'Password required when the server changes', { code: 'password_required_for_host' });
+    if (typeof b.auth_pass === 'string' && b.auth_pass) passwords[acc.id] = b.auth_pass;
+    const { auth_pass: _p, ...fields } = b;
+    Object.assign(acc, fields);
+    if (typeof b.imap_port === 'number' || typeof b.imap_port === 'string')
+      acc.imap_tls = Number(b.imap_port) === 993;
+    mail = mail.map((m) => (m.id === acc.id ? { ...acc } : m));
+    const { aliases: _a, ...plain } = acc;
+    return plain;
+  }),
+  mockRoute(route('accounts.delete'), ({ params }) => {
+    accountCalls.push({ route: 'accounts.delete', id: String(params.id) });
+    if (!find(params.id)) return fail(404, 'Account not found');
+    mail = mail.filter((m) => m.id !== params.id);
+    return { ok: true };
+  }),
+  // The password "wrong" fails; a host that starts with "slow" never answers in time; any other connects.
+  mockRoute(route('accounts.reconnect'), ({ params, request }) => {
+    const acc = find(params.id);
+    accountCalls.push({
+      route: 'accounts.reconnect',
+      id: String(params.id),
+      body: new URL(request.url).search,
+    });
+    if (!acc) return fail(404, 'Account not found');
+    if (!new URL(request.url).searchParams.get('wait')) return { ok: true };
+    if (passwords[acc.id] === 'wrong') {
+      acc.sync_error = 'Invalid credentials (Failure)';
+      acc.sync_error_code = 'auth_failed';
+      return { ok: true, connection: 'failed', code: 'auth_failed', error: 'Invalid credentials (Failure)' };
+    }
+    if ((acc.imap_host ?? '').startsWith('slow')) return { ok: true, connection: 'connecting' };
+    acc.sync_error = null;
+    acc.sync_error_code = null;
+    acc.last_sync = new Date().toISOString();
+    return { ok: true, connection: 'connected' };
+  }),
+  mockRoute(route('accounts.autodiscover'), async ({ request }) => {
+    const { email } = await body<{ email: string }>(request);
+    accountCalls.push({ route: 'accounts.autodiscover', body: { email } });
+    const domain = email.split('@')[1]?.toLowerCase() ?? '';
+    if (!domain) return fail(400, 'A valid email address is required');
+    if (domain === 'limite.test') return fail(429, 'Too many lookups, try again in a minute');
+    if (domain === 'panne.test') return fail(502, 'Could not look up the settings for this address');
+    if (domain.includes('gmail'))
+      return {
+        source: 'ispdb',
+        domain,
+        imap: { host: 'imap.gmail.com', port: 993, tls: 'SSL' },
+        smtp: { host: 'smtp.gmail.com', port: 465, tls: 'SSL' },
+        username: email,
+        smtpUsername: null,
+        oauth: 'google',
+        caldavUrl: null,
+      };
+    return {
+      source: 'autoconfig',
+      domain,
+      imap: { host: `imap.${domain}`, port: 993, tls: 'SSL' },
+      smtp: { host: `smtp.${domain}`, port: 587, tls: 'STARTTLS' },
+      username: email,
+      smtpUsername: null,
+      oauth: null,
+      caldavUrl: null,
+    };
+  }),
+  mockRoute(
+    route('accounts.listAliases'),
+    ({ params }) => find(params.id)?.aliases ?? fail(404, 'Account not found'),
+  ),
+  mockRoute(route('accounts.createAlias'), async ({ params, request }) => {
+    const acc = find(params.id);
+    if (!acc) return fail(404, 'Account not found');
+    const b = await body<{ name: string; email: string; reply_to?: string | null }>(request);
+    accountCalls.push({ route: 'accounts.createAlias', id: acc.id, body: b });
+    const alias: Alias = {
+      id: uid(600 + next++),
+      account_id: acc.id,
+      name: b.name,
+      email: b.email,
+      reply_to: b.reply_to ?? null,
+      signature: null,
+      signature_id: null,
+      created_at: NOW,
+    };
+    acc.aliases = [...acc.aliases, alias];
+    return alias;
+  }),
+  mockRoute(route('accounts.updateAlias'), async ({ params, request }) => {
+    const acc = find(params.id);
+    const alias = acc?.aliases.find((x) => x.id === params.aliasId);
+    if (!acc || !alias) return fail(404, 'Alias not found');
+    const b = await body<{ name: string; email: string; reply_to?: string | null }>(request);
+    accountCalls.push({ route: 'accounts.updateAlias', id: alias.id, body: b });
+    Object.assign(alias, { name: b.name, email: b.email, reply_to: b.reply_to ?? null });
+    return alias;
+  }),
+  mockRoute(route('accounts.deleteAlias'), ({ params }) => {
+    const acc = find(params.id);
+    if (!acc) return fail(404, 'Account not found');
+    accountCalls.push({ route: 'accounts.deleteAlias', id: String(params.aliasId) });
+    acc.aliases = acc.aliases.filter((x) => x.id !== params.aliasId);
+    return { ok: true };
+  }),
+  // Nothing configured, as the server of this version answers.
+  mockRoute(route('integrations.status'), () => ({
+    microsoft: {
+      configured: false,
+      builtinApp: false,
+      builtinAppShipped: false,
+      personalAccounts: false,
+      personalVia: null,
+      workAccounts: false,
+      workRedirect: false,
+      personalRedirect: false,
+    },
+    google: { configured: false, signIn: false, envRedirectUri: false },
+  })),
+
+  // CalDAV
+  mockRoute(route('calendar.listAccounts'), () => caldav),
+  mockRoute(route('calendar.listMailAccounts'), () =>
+    mail
+      .filter((m) => m.enabled !== false)
+      .map((m) => ({
+        id: m.id,
+        email: m.email_address,
+        host: m.imap_host ?? '',
+        username: m.auth_user ?? '',
+        connected: !m.sync_error,
+      })),
+  ),
+  mockRoute(route('calendar.addAccount'), async ({ request }) => {
+    const b = await body<{ serverUrl?: string; username?: string; password?: string; name?: string }>(
+      request,
+    );
+    accountCalls.push({ route: 'calendar.addAccount', body: b });
+    if (!b.serverUrl || !b.username || !b.password)
+      return fail(400, 'Server URL, username, and password are required');
+    const acc: Cal = {
+      id: uid(310 + next++),
+      name: b.name || new URL(b.serverUrl).host,
+      serverUrl: b.serverUrl,
+      username: b.username,
+      intervalMin: 15,
+      lastSyncAt: null,
+      lastError: null,
+      calendarCount: 0,
+      eventCount: 0,
+    };
+    caldav = [...caldav, acc];
+    return acc;
+  }),
+  mockRoute(route('calendar.addAccountFromMail'), async ({ request }) => {
+    const b = await body<{ accountId: string }>(request);
+    accountCalls.push({ route: 'calendar.addAccountFromMail', body: b });
+    const m = find(b.accountId);
+    if (!m) return fail(404, 'Account not found');
+    const acc: Cal = {
+      id: uid(320 + next++),
+      name: m.email_address,
+      serverUrl: `https://dav.${m.email_address.split('@')[1]}/`,
+      username: m.auth_user ?? m.email_address,
+      intervalMin: 15,
+      lastSyncAt: null,
+      lastError: null,
+      calendarCount: 0,
+      eventCount: 0,
+    };
+    caldav = [...caldav, acc];
+    return acc;
+  }),
+  mockRoute(route('calendar.updateAccount'), async ({ params, request }) => {
+    const b = await body<Partial<Cal> & { password?: string }>(request);
+    accountCalls.push({ route: 'calendar.updateAccount', id: String(params.id), body: b });
+    const acc = caldav.find((x) => x.id === params.id);
+    if (!acc) return fail(404, 'Account not found');
+    if (b.name) acc.name = b.name;
+    if (b.intervalMin) acc.intervalMin = b.intervalMin;
+    return acc;
+  }),
+  mockRoute(route('calendar.syncAccount'), ({ params }) => {
+    const acc = caldav.find((x) => x.id === params.id);
+    if (!acc) return fail(404, 'Account not found');
+    accountCalls.push({ route: 'calendar.syncAccount', id: acc.id });
+    acc.lastSyncAt = new Date().toISOString();
+    return { ok: true, account: acc };
+  }),
+  mockRoute(route('calendar.removeAccount'), ({ params }) => {
+    accountCalls.push({ route: 'calendar.removeAccount', id: String(params.id) });
+    if (!caldav.some((x) => x.id === params.id)) return fail(404, 'Account not found');
+    caldav = caldav.filter((x) => x.id !== params.id);
+    return { ok: true };
+  }),
+
+  // CardDAV
+  mockRoute(abRoute('addressBooks.listAccounts'), () => carddav),
+  mockRoute(abRoute('addressBooks.addAccount'), async ({ request }) => {
+    const b = await body<{ serverUrl?: string; username?: string; password?: string; name?: string }>(
+      request,
+    );
+    accountCalls.push({ route: 'addressBooks.addAccount', body: b });
+    if (!b.serverUrl || !b.username || !b.password)
+      return fail(400, 'Server URL, username, and password are required');
+    const acc: CarddavAccount = {
+      id: uid(410 + next++),
+      name: b.name || new URL(b.serverUrl).host,
+      serverUrl: b.serverUrl,
+      username: b.username,
+      lastSyncAt: null,
+      lastError: null,
+      bookCount: 0,
+      contactCount: 0,
+    };
+    carddav = [...carddav, acc];
+    return acc;
+  }),
+  mockRoute(abRoute('addressBooks.updateAccount'), async ({ params, request }) => {
+    const b = await body<{ name?: string }>(request);
+    accountCalls.push({ route: 'addressBooks.updateAccount', id: String(params.id), body: b });
+    const acc = carddav.find((x) => x.id === params.id);
+    if (!acc) return fail(404, 'Account not found');
+    if (b.name) acc.name = b.name;
+    return acc;
+  }),
+  mockRoute(abRoute('addressBooks.syncAccount'), ({ params }) => {
+    const acc = carddav.find((x) => x.id === params.id);
+    if (!acc) return fail(404, 'Account not found');
+    accountCalls.push({ route: 'addressBooks.syncAccount', id: acc.id });
+    acc.lastSyncAt = new Date().toISOString();
+    return { ok: true, account: acc };
+  }),
+  mockRoute(abRoute('addressBooks.removeAccount'), ({ params }) => {
+    accountCalls.push({ route: 'addressBooks.removeAccount', id: String(params.id) });
+    if (!carddav.some((x) => x.id === params.id)) return fail(404, 'Account not found');
+    carddav = carddav.filter((x) => x.id !== params.id);
+    return { ok: true };
+  }),
+];
 
 /** Puts the mock state back as it was (between tests). */
-export function resetAccountsMocks() {}
+export function resetAccountsMocks() {
+  seed();
+}

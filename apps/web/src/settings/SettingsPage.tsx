@@ -1,6 +1,6 @@
-import s from './SettingsPage.module.css';
 import { sectionContent } from './content.tsx';
 import { k } from './kit/strings.ts';
+import s from './SettingsPage.module.css';
 import { type SectionId, sectionName } from './sections.tsx';
 
 /** One section of the settings as a full page, across the whole width right of the left column. */

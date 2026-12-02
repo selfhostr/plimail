@@ -1,0 +1,70 @@
+.errLine {
+  display: block;
+  color: var(--c-warning-ink);
+}
+
+.colorInput {
+  width: 44px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  cursor: pointer;
+}
+
+.colorInput:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.fieldLabel {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.sub {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--c-line);
+}
+
+.subHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.inline {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.inline > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.hintBox {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}

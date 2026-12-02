@@ -1,3 +1,6 @@
+// The agenda reads instants in the browser zone; the fixtures are written in Europe/Zurich.
+process.env.TZ = 'Europe/Zurich';
+
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { server } from '../mocks/server.ts';

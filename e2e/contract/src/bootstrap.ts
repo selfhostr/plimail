@@ -100,7 +100,27 @@ export type BootstrapHooks = {
    * the pace of the backend's sync.
    */
   beforeSeed?: (http: HttpClient) => Promise<void>;
+  /**
+   * Return before the messages are appended: the caller seeds later with `seedRun`. The G2 differential
+   * adds both backends' accounts first, so neither connects to a mailbox the other side already filled.
+   */
+  deferSeed?: boolean;
 };
+
+/** Appends this run's messages to the lab mailbox and waits until the backend lists them all. */
+export async function seedRun(ctx: Pick<Ctx, 'env' | 'http' | 'account' | 'runId'>): Promise<void> {
+  if (!ctx.env.seed) return;
+  const imap = await connect({ user: ctx.env.mail.user });
+  try {
+    const now = new Date();
+    const raws = seedMessages(ctx.runId, ctx.env.mail.address, now);
+    for (const [i, raw] of raws.entries())
+      await imap.append('INBOX', raw, [], seedDate(SEED_KEYS[i] as SeedKey, now));
+  } finally {
+    await imap.logout();
+  }
+  await waitForSeed(ctx.http, ctx.env, ctx.account.id, ctx.runId);
+}
 
 export async function bootstrap(env: ContractEnv, hooks: BootstrapHooks = {}): Promise<Ctx> {
   const http = new HttpClient(env.baseUrl);
@@ -113,18 +133,8 @@ export async function bootstrap(env: ContractEnv, hooks: BootstrapHooks = {}): P
   const accountId = await ensureAccount(http, env);
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   await hooks.beforeSeed?.(http);
-  if (env.seed) {
-    const imap = await connect({ user: env.mail.user });
-    try {
-      const now = new Date();
-      const raws = seedMessages(runId, env.mail.address, now);
-      for (const [i, raw] of raws.entries())
-        await imap.append('INBOX', raw, [], seedDate(SEED_KEYS[i] as SeedKey, now));
-    } finally {
-      await imap.logout();
-    }
-    await waitForSeed(http, env, accountId, runId);
-  }
+  if (!hooks.deferSeed)
+    await seedRun({ env, http, account: { id: accountId, email: env.mail.address }, runId });
   return {
     env,
     http,

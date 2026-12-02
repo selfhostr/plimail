@@ -517,14 +517,6 @@ export const v11EmptyRoutes = defineRoutes([
     spec: 'specs/api/v1-1-empty.md#oauthmicrosoftdevicepoll',
   },
   {
-    id: 'senderFavicons.get',
-    method: 'GET',
-    path: '/api/sender-favicons/:domain',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11EmptyBody },
-    spec: 'specs/api/v1-1-empty.md#senderfaviconsget',
-  },
-  {
     id: 'mailTransfer.export',
     method: 'GET',
     path: '/api/mail-transfer/export',

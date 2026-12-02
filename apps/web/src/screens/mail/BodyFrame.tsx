@@ -16,14 +16,23 @@ export const SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sa
 
 export type BodyTheme = 'dark' | 'light';
 
-export function renderUrl(id: string, theme: BodyTheme): string {
-  return buildPath(RENDER_PATH, { id }) + buildQuery({ theme });
+/** `remoteImages`: this view only, as `mail.getBody` takes it (the sender is not added to any list). */
+export function renderUrl(id: string, theme: BodyTheme, remoteImages = false): string {
+  return buildPath(RENDER_PATH, { id }) + buildQuery({ theme, remoteImages: remoteImages ? '1' : undefined });
 }
 
 const OPENABLE = /^(https?:|mailto:)/i;
 
-/** Keyed by message and theme by its parent, so that a new body starts from a fresh frame and height. */
-export function BodyFrame({ id, theme }: { id: string; theme: BodyTheme }) {
+/** Keyed by message, theme and images by its parent, so that a new body starts from a fresh frame. */
+export function BodyFrame({
+  id,
+  theme,
+  remoteImages = false,
+}: {
+  id: string;
+  theme: BodyTheme;
+  remoteImages?: boolean;
+}) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const cleanup = useRef<(() => void) | null>(null);
@@ -80,7 +89,7 @@ export function BodyFrame({ id, theme }: { id: string; theme: BodyTheme }) {
       ref={ref}
       className={s.frame}
       title={t.messages.bodyFrame}
-      src={renderUrl(id, theme)}
+      src={renderUrl(id, theme, remoteImages)}
       sandbox={SANDBOX}
       referrerPolicy="no-referrer"
       style={{ height }}

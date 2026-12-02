@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,12 @@ import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { resetFaviconCache } from './Favicon.tsx';
+import { flushHeld } from './undo.ts';
+
+/** Archive, move and delete wait for the undo bar; this lets them go now. */
+function send() {
+  act(() => flushHeld());
+}
 
 const thread = id(7001);
 const bank = id(7101);
@@ -240,6 +246,9 @@ describe('actions', () => {
     await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
     expect(router.state.location.search).toEqual({});
     expect(await within(reading()).findByText('Aucun mail ouvert')).toBeTruthy();
+    expect(await screen.findByText('Mail archivé.')).toBeTruthy();
+    expect(calls).not.toContain('POST /api/mail/messages/bulk-archive');
+    send();
     await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
     expect(mail.findMail(bank)).toBeUndefined();
   });
@@ -252,6 +261,7 @@ describe('actions', () => {
     );
     await renderApp(`/mail?m=${bank}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    send();
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       "Ce compte n'a pas de dossier d'archives : le mail n'a pas été archivé.",
@@ -270,6 +280,7 @@ describe('actions', () => {
     );
     await renderApp(`/mail?m=${bank}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Supprimer' }));
+    send();
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       "Ce mail a changé sur le serveur et n'a pas été supprimé. La liste a été rechargée.",
@@ -298,10 +309,12 @@ describe('keyboard', () => {
     await user.keyboard('j');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
     await user.keyboard('e');
+    send();
     await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
     // The cursor moves on to the next message, which # sends to the trash.
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^La Poste,/));
     await user.keyboard('#');
+    send();
     await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
   });
 

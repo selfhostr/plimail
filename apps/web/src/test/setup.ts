@@ -3,8 +3,11 @@ process.env.TZ = 'Europe/Zurich';
 
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
+import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { server } from '../mocks/server.ts';
+import { resetNotices } from '../screens/mail/Notices.tsx';
+import { resetUndo } from '../screens/mail/undo.ts';
 
 const realFetch = globalThis.fetch;
 
@@ -21,7 +24,10 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  resetUndo();
+  resetNotices();
   resetMailMock();
+  resetMailExtras();
 });
 afterAll(() => {
   server.close();

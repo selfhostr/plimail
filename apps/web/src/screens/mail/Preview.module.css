@@ -1,0 +1,137 @@
+/* Large dialogs of the reading pane: an attachment preview and the original headers. Same surface as the
+   mockup's menus, wider. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-12);
+  background: rgb(0 0 0 / 0.55);
+}
+
+.modal {
+  display: flex;
+  width: min(1040px, 100%);
+  height: min(860px, 100%);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+
+.dialog {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  outline: none;
+}
+
+.head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  height: 56px;
+  padding: 0 var(--space-4) 0 var(--space-10);
+  border-bottom: 1px solid var(--c-line-strong);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.size {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  white-space: nowrap;
+}
+
+.download {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--size-app-button);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.download:hover {
+  background: var(--c-line);
+}
+
+.download:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.stage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  background: var(--c-canvas);
+}
+
+.image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.pdf {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.raw {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-8) var(--space-10);
+  overflow: auto;
+  color: var(--c-ink-body);
+  font: var(--fs-sm) / 1.6 var(--font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.pre {
+  margin: 0;
+  font: inherit;
+  white-space: inherit;
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-8) var(--space-10);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.noteError {
+  color: var(--c-warning-ink);
+}

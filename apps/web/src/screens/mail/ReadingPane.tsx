@@ -1,3 +1,5 @@
+// The reading pane of docs/design/Main.dc.html: the open message, then the rest of its thread folded, the
+// toolbar's actions, the remote images bar, attachment previews and the original headers.
 import { ApiError, buildPath, route } from '@plimail/client';
 import {
   Button,
@@ -9,20 +11,52 @@ import {
   IconTrash,
   Skeleton,
 } from '@plimail/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { useQueryClient } from '@tanstack/react-query';
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
+import { api } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
-import type { Detail } from './cache.ts';
-import { extLabel, fileSize, fullDate, initial, readingDate, recipients, senderLabel } from './format.ts';
-import { IconContrast, IconMore, IconReact, IconReply, IconSparkle } from './icons.tsx';
+import type { Detail, ThreadMsg } from './cache.ts';
+import { ConfirmDialog } from './Dialogs.tsx';
+import {
+  extLabel,
+  fileSize,
+  fullDate,
+  initial,
+  readingDate,
+  recipients,
+  senderLabel,
+  threadTime,
+} from './format.ts';
+import { IconContrast, IconImage, IconMore, IconReact, IconReply, IconSparkle } from './icons.tsx';
 import type { Entry } from './items.ts';
-import type { MailActions } from './queries.ts';
-import { useBody, useMessage } from './queries.ts';
+import { useShortcuts } from './keyboard.ts';
+import { MovePopover } from './MoveMenu.tsx';
+import { notify } from './Notices.tsx';
+import { OriginalDialog } from './Original.tsx';
+import p from './Popover.module.css';
+import {
+  type MailActions,
+  remoteImagesMode,
+  SNOOZED,
+  useBody,
+  useMessage,
+  usePreferences,
+  useThread,
+} from './queries.ts';
 import s from './ReadingPane.module.css';
+import { SnoozePopover } from './snooze.tsx';
+import { useHiddenIds } from './undo.ts';
 
 type Props = {
   id: string | undefined;
+  /** The open message's thread, from its list row; null when it has none or is not listed. */
+  threadId: string | null;
+  unified: boolean;
+  /** The Snoozed view: "Plus tard" becomes "Réveiller maintenant". */
+  snoozed: boolean;
   /** Messages in the open message's thread, from its list row. */
   threadCount: number;
   ownAddresses: ReadonlySet<string>;
@@ -30,9 +64,29 @@ type Props = {
   actions: MailActions;
   onArchive: (entry: Entry) => void;
   onDelete: (entry: Entry) => void;
+  onMove: (entry: Entry, path: string, label: string) => void;
+  /** The message leaves the list (snoozed or woken): the screen moves the cursor and closes the pane. */
+  onLeave: (entry: Entry) => void;
 };
 
-export function entryOfDetail(d: Detail): Entry {
+/** What a message of the pane shows: the open one (`mail.getMessage`) or another of its thread. */
+type Shown = Pick<
+  Detail,
+  | 'id'
+  | 'subject'
+  | 'from_name'
+  | 'from_email'
+  | 'to_addresses'
+  | 'cc_addresses'
+  | 'date'
+  | 'snippet'
+  | 'is_read'
+  | 'is_starred'
+  | 'account_id'
+  | 'folder'
+>;
+
+export function entryOfDetail(d: Shown): Entry {
   return { id: d.id, accountId: d.account_id, folder: d.folder, isRead: d.is_read, isStarred: d.is_starred };
 }
 
@@ -47,14 +101,14 @@ export function ReadingPane(props: Props) {
   useEffect(() => {
     if (!detail || autoRead.current === detail.id) return;
     autoRead.current = detail.id;
-    if (!detail.is_read) actions.setRead(detail.id, true);
+    if (!detail.is_read) actions.setRead([entryOfDetail(detail)], true);
   }, [detail, actions]);
 
   return (
     <section className={s.pane} aria-label={t.messages.reading}>
       <header className={s.toolbar}>
         <div className={s.spacer} />
-        {detail ? <Toolbar detail={detail} {...props} /> : null}
+        {detail ? <Toolbar key={detail.id} detail={detail} {...props} /> : null}
       </header>
       {!id ? (
         <div className={s.empty}>
@@ -81,71 +135,261 @@ export function ReadingPane(props: Props) {
           <Skeleton width="90%" />
         </div>
       ) : (
-        <Message key={detail.id} detail={detail} {...props} />
+        <Conversation key={detail.id} detail={detail} {...props} />
       )}
     </section>
   );
 }
 
-function Toolbar({ detail, actions, onArchive, onDelete }: Props & { detail: Detail }) {
+type MenuKey = 'toggleRead' | 'snooze' | 'unsnooze' | 'move' | 'original' | 'unsubscribe';
+
+function Toolbar({
+  detail,
+  actions,
+  onArchive,
+  onDelete,
+  onMove,
+  onLeave,
+  snoozed,
+  now,
+}: Props & { detail: Detail }) {
   const entry = entryOfDetail(detail);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [popover, setPopover] = useState<'snooze' | 'move' | null>(null);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [confirmUnsubscribe, setConfirmUnsubscribe] = useState(false);
+  const isSnoozed = snoozed || detail.folder === SNOOZED;
+  const m = t.messages;
+
+  const onAction = (key: MenuKey) => {
+    switch (key) {
+      case 'toggleRead':
+        actions.setRead([entry], !detail.is_read);
+        return;
+      case 'snooze':
+      case 'move':
+        setPopover(key);
+        return;
+      case 'unsnooze':
+        onLeave(entry);
+        actions.unsnooze(entry);
+        return;
+      case 'original':
+        setShowOriginal(true);
+        return;
+      case 'unsubscribe':
+        setConfirmUnsubscribe(true);
+        return;
+    }
+  };
+
   return (
     <>
       <MenuTrigger>
-        <IconButton aria-label={t.messages.replyMenu} icon={<IconReply />} />
-        <Popover placement="bottom end" className={s.popover}>
+        <IconButton aria-label={m.replyMenu} icon={<IconReply />} />
+        <Popover placement="bottom end" className={p.popover}>
           {/* Compose is its own screen, not there yet: the choices are shown, not offered. */}
-          <Menu className={s.menu} disabledKeys={['reply', 'replyAll', 'forward']}>
-            <MenuItem id="reply" className={s.menuItem}>
-              {t.messages.reply}
+          <Menu className={p.menu} disabledKeys={['reply', 'replyAll', 'forward']}>
+            <MenuItem id="reply" className={p.item}>
+              {m.reply}
             </MenuItem>
-            <MenuItem id="replyAll" className={s.menuItem}>
-              {t.messages.replyAll}
+            <MenuItem id="replyAll" className={p.item}>
+              {m.replyAll}
             </MenuItem>
-            <MenuItem id="forward" className={s.menuItem}>
-              {t.messages.forward}
+            <MenuItem id="forward" className={p.item}>
+              {m.forward}
             </MenuItem>
           </Menu>
         </Popover>
       </MenuTrigger>
       {/* The AI assistant has no backend yet: the button is here, nothing behind it. */}
-      <IconButton aria-label={t.messages.ai} icon={<IconSparkle />} />
-      <IconButton aria-label={t.messages.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
-      <IconButton aria-label={t.messages.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
-      <MenuTrigger>
-        <IconButton aria-label={t.messages.more} icon={<IconMore />} />
-        <Popover placement="bottom end" className={s.popover}>
-          <Menu
-            className={s.menu}
-            onAction={(key) => {
-              if (key === 'toggleRead') actions.setRead(detail.id, !detail.is_read);
-            }}
-          >
-            <MenuItem id="toggleRead" className={s.menuItem}>
-              {detail.is_read ? t.messages.markUnread : t.messages.markRead}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      <IconButton aria-label={m.ai} icon={<IconSparkle />} />
+      <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
+      <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
+      <span ref={anchor} className={s.anchor}>
+        <MenuTrigger>
+          <IconButton aria-label={m.more} icon={<IconMore />} />
+          <Popover placement="bottom end" className={p.popover}>
+            <Menu className={p.menu} onAction={(key) => onAction(key as MenuKey)}>
+              <MenuItem id="toggleRead" className={p.item}>
+                {detail.is_read ? m.markUnread : m.markRead}
+              </MenuItem>
+              {isSnoozed ? (
+                <MenuItem id="unsnooze" className={p.item}>
+                  {t.snooze.wake}
+                </MenuItem>
+              ) : (
+                <MenuItem id="snooze" className={p.item}>
+                  {t.snooze.action}
+                </MenuItem>
+              )}
+              <MenuItem id="move" className={p.item}>
+                {t.move.action}
+              </MenuItem>
+              <Separator className={p.separator} />
+              <MenuItem id="original" className={p.item}>
+                {t.original.action}
+              </MenuItem>
+              {detail.list_unsubscribe ? (
+                <MenuItem id="unsubscribe" className={p.item} isDisabled={!!detail.unsubscribed_at}>
+                  {detail.unsubscribed_at ? t.unsubscribe.done : t.unsubscribe.action}
+                </MenuItem>
+              ) : null}
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      </span>
+      <SnoozePopover
+        now={now}
+        triggerRef={anchor}
+        isOpen={popover === 'snooze'}
+        onOpenChange={(open) => setPopover(open ? 'snooze' : null)}
+        onSnooze={(until, label) => {
+          onLeave(entry);
+          actions.snooze(entry, until, label);
+        }}
+      />
+      <MovePopover
+        accountId={detail.account_id}
+        currentFolders={[detail.folder]}
+        triggerRef={anchor}
+        isOpen={popover === 'move'}
+        onOpenChange={(open) => setPopover(open ? 'move' : null)}
+        onMove={(target) => onMove(entry, target.path, target.label)}
+      />
+      <OriginalDialog id={detail.id} open={showOriginal} onClose={() => setShowOriginal(false)} />
+      <ConfirmDialog
+        open={confirmUnsubscribe}
+        title={t.unsubscribe.title}
+        body={t.unsubscribe.body(detail.from_name || detail.from_email || '')}
+        confirm={t.unsubscribe.confirm}
+        onCancel={() => setConfirmUnsubscribe(false)}
+        onConfirm={() => {
+          setConfirmUnsubscribe(false);
+          void unsubscribe(detail.id);
+        }}
+      />
     </>
   );
 }
 
-function attachmentUrl(id: string, part: string): string {
-  return buildPath(route('mail.getAttachment').path, { id, part });
+/** One-click when the sender offers it; otherwise the link opens in a new tab, or the address is given. */
+async function unsubscribe(id: string) {
+  const u = t.unsubscribe;
+  try {
+    const res = await api.call(route('mail.unsubscribe'), { params: { id } });
+    if (res.type === 'one-click') notify(u.oneClick, 'info');
+    else if (res.url) {
+      window.open(res.url, '_blank', 'noopener,noreferrer');
+      notify(u.opened, 'info');
+    } else if (res.mailto) notify(u.mailto(res.mailto.replace(/^mailto:/i, '').split('?')[0] ?? ''), 'info');
+    else notify(u.none);
+  } catch (err) {
+    notify(err instanceof ApiError && err.status === 400 ? u.none : u.error);
+  }
 }
 
-function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: Detail }) {
-  const body = useBody(detail.id);
+/** The open message, then the other messages of its thread, newest first, folded until opened. */
+function Conversation(props: Props & { detail: Detail }) {
+  const { detail, threadId, unified } = props;
+  const thread = useThread(threadId, unified);
+  const hidden = useHiddenIds();
+  const others = (thread.data?.messages ?? [])
+    .filter((m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id))
+    .reverse();
+  return (
+    <article className={s.article}>
+      <h2 className={s.subject}>{detail.subject?.trim() || t.messages.noSubject}</h2>
+      <MessageView m={detail} primary count={props.threadCount} {...props} />
+      {others.length > 0 ? (
+        <section aria-label={t.thread.others} className={s.others}>
+          {others.map((m) => (
+            <FoldedMessage key={m.id} m={m} {...props} />
+          ))}
+        </section>
+      ) : null}
+    </article>
+  );
+}
+
+function FoldedMessage(props: Props & { m: ThreadMsg }) {
+  const { m, ownAddresses, now, actions } = props;
+  const [open, setOpen] = useState(false);
+  const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
+  if (open) {
+    return (
+      <div className={s.unfolded}>
+        <MessageView {...props} m={m} primary={false} count={1} onFold={() => setOpen(false)} />
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={s.folded}
+      aria-expanded={false}
+      data-unread={!m.is_read || undefined}
+      onClick={() => {
+        setOpen(true);
+        if (!m.is_read) actions.setRead([entryOfDetail(m)], true);
+      }}
+    >
+      <span aria-hidden="true" className={s.foldedAvatar}>
+        {initial(from)}
+      </span>
+      <span className={s.foldedFrom}>{from}</span>
+      <span className={s.foldedSnippet}>{m.snippet ?? ''}</span>
+      <time className={s.foldedDate} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
+        {threadTime(m.date, now)}
+      </time>
+    </button>
+  );
+}
+
+function MessageView({
+  m,
+  primary,
+  count,
+  onFold,
+  ownAddresses,
+  now,
+}: Props & { m: Shown; primary: boolean; count: number; onFold?: () => void }) {
+  const body = useBody(m.id);
+  const prefs = usePreferences();
+  const qc = useQueryClient();
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
+  const [images, setImages] = useState(false);
+  const [preview, setPreview] = useState<Attachment | null>(null);
   const loaded = body.data ?? null;
   const theme: BodyTheme = chosenTheme ?? (loaded?.lightOnly ? 'light' : 'dark');
-  const from = senderLabel({ name: detail.from_name, email: detail.from_email }, ownAddresses);
-  const to = recipients([detail.to_addresses, detail.cc_addresses]);
-  const meta = [to ? `${t.messages.to} ${to}` : '', threadCount > 1 ? t.messages.count(threadCount) : '']
+  const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
+  const to = recipients([m.to_addresses, m.cc_addresses]);
+  const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']
     .filter(Boolean)
     .join(', ');
   const attachments = loaded?.attachments ?? [];
+  const mode = remoteImagesMode(prefs.data as Record<string, unknown> | undefined);
+  // Only `ask` offers to show them: with `never` the bar would offer what the setting refuses.
+  const askImages = !!loaded?.hasBlockedRemoteImages && mode === 'ask' && !images;
+  const sender = loaded?.senderEmail ?? m.from_email;
+
+  useShortcuts((shortcut) => {
+    if (!(primary && shortcut === 'images' && askImages)) return false;
+    setImages(true);
+  });
+
+  const alwaysForSender = async () => {
+    if (!sender) return;
+    try {
+      await api.call(route('auth.whitelistAdd'), { body: { type: 'address', value: sender } });
+      setImages(true);
+      notify(t.images.allowed(sender), 'info');
+      void qc.invalidateQueries({ queryKey: ['auth.getPreferences'] });
+      void qc.invalidateQueries({ queryKey: ['mail.getBody'] });
+    } catch {
+      notify(t.images.allowError);
+    }
+  };
 
   let content: ReactNode;
   if (body.isError) {
@@ -166,23 +410,34 @@ function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: D
       </div>
     );
   } else {
-    content = <BodyFrame key={`${detail.id}:${theme}`} id={detail.id} theme={theme} />;
+    content = <BodyFrame key={`${m.id}:${theme}:${images}`} id={m.id} theme={theme} remoteImages={images} />;
   }
 
+  const senderRow = (
+    <>
+      <div aria-hidden="true" className={s.avatar}>
+        {initial(from)}
+      </div>
+      <div className={s.who}>
+        <span className={s.name}>{from}</span>
+        {meta ? <span className={s.meta}>{meta}</span> : null}
+      </div>
+      <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
+        {readingDate(m.date, now)}
+      </time>
+    </>
+  );
+
   return (
-    <article className={s.article}>
-      <h2 className={s.subject}>{detail.subject?.trim() || t.messages.noSubject}</h2>
+    <>
       <div className={s.sender}>
-        <div aria-hidden="true" className={s.avatar}>
-          {initial(from)}
-        </div>
-        <div className={s.who}>
-          <span className={s.name}>{from}</span>
-          {meta ? <span className={s.meta}>{meta}</span> : null}
-        </div>
-        <time className={s.date} dateTime={detail.date ?? undefined} title={fullDate(detail.date)}>
-          {readingDate(detail.date, now)}
-        </time>
+        {onFold ? (
+          <button type="button" className={s.foldButton} aria-expanded onClick={onFold}>
+            {senderRow}
+          </button>
+        ) : (
+          senderRow
+        )}
         <IconButton
           className={s.small}
           aria-label={t.messages.theme}
@@ -196,21 +451,35 @@ function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: D
       </div>
       {attachments.length > 0 ? (
         <ul className={s.attachments} aria-label={t.messages.attachments}>
-          {attachments.map((a) => (
-            <li key={a.part} className={s.attachment}>
-              <a className={s.chip} href={attachmentUrl(detail.id, a.part)} download={a.filename}>
-                <span aria-hidden="true" className={s.ext}>
-                  {extLabel(a.filename, a.type)}
-                </span>
-                {a.filename}
-                {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
-              </a>
-            </li>
-          ))}
+          {attachments.map((a) => {
+            const kind = previewKind(a);
+            return (
+              <li key={a.part} className={s.attachment}>
+                <a
+                  className={s.chip}
+                  href={attachmentUrl(m.id, a.part)}
+                  download={a.filename}
+                  aria-haspopup={kind ? 'dialog' : undefined}
+                  title={kind ? t.preview.open : undefined}
+                  onClick={(e: MouseEvent) => {
+                    if (!kind || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    setPreview(a);
+                  }}
+                >
+                  <span aria-hidden="true" className={s.ext}>
+                    {extLabel(a.filename, a.type)}
+                  </span>
+                  {a.filename}
+                  {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
+                </a>
+              </li>
+            );
+          })}
           <li className={s.attachment}>
             <a
               className={s.downloadAll}
-              href={buildPath(route('mail.getAttachmentsZip').path, { id: detail.id })}
+              href={buildPath(route('mail.getAttachmentsZip').path, { id: m.id })}
               download
               aria-label={t.messages.downloadAll}
             >
@@ -219,7 +488,30 @@ function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: D
           </li>
         </ul>
       ) : null}
+      {askImages ? (
+        <div className={s.images}>
+          <IconImage size="sm" />
+          <span className={s.imagesText}>{t.images.blocked}</span>
+          <span aria-hidden="true" className={s.imagesDot}>
+            ·
+          </span>
+          <button type="button" className={s.imagesAction} onClick={() => setImages(true)}>
+            {t.images.show}
+          </button>
+          {sender ? (
+            <>
+              <span aria-hidden="true" className={s.imagesDot}>
+                ·
+              </span>
+              <button type="button" className={s.imagesAction} onClick={() => void alwaysForSender()}>
+                {t.images.always}
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {content}
-    </article>
+      <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />
+    </>
   );
 }

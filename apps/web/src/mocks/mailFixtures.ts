@@ -5,6 +5,7 @@ import type {
   MailAddress,
   MessageBody,
   MessageDetail,
+  MessageListItem,
   ThreadListItem,
   ThreadMessage,
 } from '@plimail/contract';
@@ -42,6 +43,10 @@ type Mail = {
   snippet: string;
   paragraphs: string[];
   attachments?: { part: string; filename: string; type: string; size: number }[];
+  /** The body has remote images, blocked until asked for. */
+  remoteImages?: boolean;
+  /** The sender offers a one-click `List-Unsubscribe`. */
+  unsubscribe?: boolean;
 };
 
 const G3 = '<g3@selfhostr.test>';
@@ -124,17 +129,21 @@ const mails: Mail[] = [
     false,
     'Votre envoi a été distribué ce matin',
   ),
-  single(
-    7103,
-    3,
-    gmail,
-    'Recraft',
-    'hello@recraft.ai',
-    'Get to know Recraft Studio',
-    [0, 8, 40],
-    true,
-    'From your first generation to a finished asset',
-  ),
+  {
+    ...single(
+      7103,
+      3,
+      gmail,
+      'Recraft',
+      'hello@recraft.ai',
+      'Get to know Recraft Studio',
+      [0, 8, 40],
+      true,
+      'From your first generation to a finished asset',
+    ),
+    remoteImages: true,
+    unsubscribe: true,
+  },
   single(
     7104,
     4,
@@ -203,12 +212,23 @@ const state = {
   read: new Map<string, boolean>(),
   starred: new Map<string, boolean>(),
   gone: new Set<string>(),
+  /** Moved, archived, trashed or snoozed: the folder the message is in now. */
+  folder: new Map<string, string>(),
+  snoozed: new Map<string, { until: string; from: string }>(),
+  unsubscribed: new Set<string>(),
 };
 
 export function resetMailMock() {
   state.read.clear();
   state.starred.clear();
   state.gone.clear();
+  state.folder.clear();
+  state.snoozed.clear();
+  state.unsubscribed.clear();
+}
+
+export function folderOf(m: Mail): string {
+  return state.folder.get(m.id) ?? m.folder;
 }
 
 function live(): Mail[] {
@@ -238,7 +258,7 @@ function base(m: Mail, now: Date) {
   return {
     id: m.id,
     uid: String(1000 + Number(m.id.slice(-4))),
-    folder: m.folder,
+    folder: folderOf(m),
     message_id: m.threadId === G3 ? `<${m.id}@selfhostr.test>` : m.threadId,
     subject: m.subject,
     from_name: m.fromName,
@@ -261,7 +281,14 @@ function base(m: Mail, now: Date) {
   };
 }
 
-const unsubscribe = { list_unsubscribe: null, list_unsubscribe_post: null };
+function unsubscribe(m: Mail) {
+  return m.unsubscribe
+    ? {
+        list_unsubscribe: `<https://${m.fromEmail.split('@')[1]}/unsubscribe>`,
+        list_unsubscribe_post: 'List-Unsubscribe=One-Click',
+      }
+    : { list_unsubscribe: null, list_unsubscribe_post: null };
+}
 
 /** `mail.listMessages` with `threaded=true`: one row per thread, the newest message with the opener's subject. */
 export function threadedList(
@@ -270,7 +297,7 @@ export function threadedList(
 ): { messages: In<typeof ThreadListItem>[]; total: number; threaded: true } {
   const own = accounts.find((a) => a.id === query.accountId);
   const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
-  const listed = live().filter((m) => m.folder === folder && (!own || m.account.id === own.id));
+  const listed = live().filter((m) => folderOf(m) === folder && (!own || m.account.id === own.id));
   const groups = new Map<string, Mail[]>();
   for (const m of listed) groups.set(m.threadId, [...(groups.get(m.threadId) ?? []), m]);
   const rows = [...groups.values()].map((group) => {
@@ -287,7 +314,7 @@ export function threadedList(
       reply_from_email: newest.fromEmail,
       reply_subject: newest.subject,
       category: null,
-      ...unsubscribe,
+      ...unsubscribe(newest),
       is_bulk: null,
       reaction_emoji: null,
       has_contact_photo: false,
@@ -317,7 +344,7 @@ export function thread(now: Date, threadId: string): { messages: In<typeof Threa
         ...base(m, now),
         thread_id: m.threadId,
         category: null,
-        ...unsubscribe,
+        ...unsubscribe(m),
         unsubscribed_at: null,
         is_bulk: null,
         reaction_emoji: null,
@@ -329,7 +356,12 @@ export function thread(now: Date, threadId: string): { messages: In<typeof Threa
 }
 
 export function detail(now: Date, m: Mail): In<typeof MessageDetail> {
-  return { ...base(m, now), category: null, ...unsubscribe, unsubscribed_at: null };
+  return {
+    ...base(m, now),
+    category: null,
+    ...unsubscribe(m),
+    unsubscribed_at: state.unsubscribed.has(m.id) ? now.toISOString() : null,
+  };
 }
 
 function escapeHtml(s: string): string {
@@ -345,11 +377,11 @@ export function body(m: Mail): In<typeof MessageBody> {
     text: m.paragraphs.join('\n\n'),
     attachments: (m.attachments ?? []).map((a) => ({ ...a, encoding: 'base64', disposition: 'attachment' })),
     pgp: null,
-    hasBlockedRemoteImages: false,
+    hasBlockedRemoteImages: !!m.remoteImages,
     remoteImagesBlocked: true,
     remoteImagesProxied: false,
     trackersBlocked: 0,
-    senderEmail: null,
+    senderEmail: m.remoteImages ? m.fromEmail : null,
     senderName: null,
     forwardedFromEmail: null,
     forwardedFromName: null,
@@ -362,14 +394,19 @@ export function body(m: Mail): In<typeof MessageBody> {
  * The render route's document, as asked on issue #49: the sanitized body in a page of its own, dark
  * (transparent, `color-scheme: dark`) or light (its own white canvas). Styled like the mockup's body text.
  */
-export function renderDocument(m: Mail, theme: 'dark' | 'light', fontUrl: string): string {
+export function renderDocument(
+  m: Mail,
+  theme: 'dark' | 'light',
+  fontUrl: string,
+  remoteImages = false,
+): string {
   const dark = theme === 'dark';
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="color-scheme" content="${theme}"><style>
 @font-face{font-family:"Inter Variable";font-style:normal;font-weight:100 900;src:url(${fontUrl}) format("woff2-variations")}
 html{color-scheme:${theme};background:${dark ? 'transparent' : '#ffffff'}}
 body{margin:0;display:flex;flex-direction:column;gap:14px;font:15px/1.65 "Inter Variable",Inter,system-ui,sans-serif;color:${dark ? '#d4d7dc' : '#1f2329'};-webkit-font-smoothing:antialiased}
 p{margin:0}
-</style></head><body>${body(m).html}</body></html>`;
+</style></head><body>${body(m).html}${remoteImages && m.remoteImages ? '<p>[image distante chargée]</p>' : ''}</body></html>`;
 }
 
 /** The favicons of the mockup's senders, drawn as it draws them: a letter on the brand's colour. */
@@ -397,4 +434,66 @@ export function setStarred(messageId: string, starred: boolean) {
 
 export function removeMail(messageId: string) {
   state.gone.add(messageId);
+}
+
+export function moveMail(messageId: string, folder: string) {
+  state.folder.set(messageId, folder);
+}
+
+export function snoozeMail(messageId: string, until: string) {
+  const m = findMail(messageId);
+  if (!m) return;
+  state.snoozed.set(messageId, { until, from: folderOf(m) });
+  state.folder.set(messageId, 'Snoozed');
+}
+
+export function unsnoozeMail(messageId: string): boolean {
+  const snooze = state.snoozed.get(messageId);
+  if (!snooze) return false;
+  state.snoozed.delete(messageId);
+  state.folder.set(messageId, snooze.from);
+  return true;
+}
+
+export function unsubscribeMail(messageId: string) {
+  state.unsubscribed.add(messageId);
+}
+
+export function snoozedCount(): number {
+  return state.snoozed.size;
+}
+
+/** The Snoozed view: flat, soonest wake-up first, each row with its `snooze_until`. */
+export function snoozedList(now: Date): { messages: In<typeof MessageListItem>[]; total: number } {
+  const messages = live()
+    .filter((m) => state.snoozed.has(m.id))
+    .sort((a, b) =>
+      (state.snoozed.get(a.id)?.until ?? '').localeCompare(state.snoozed.get(b.id)?.until ?? ''),
+    )
+    .map(
+      (m): In<typeof MessageListItem> => ({
+        ...base(m, now),
+        category: null,
+        ...unsubscribe(m),
+        is_bulk: null,
+        reaction_emoji: null,
+        has_contact_photo: false,
+        snooze_until: state.snoozed.get(m.id)?.until ?? null,
+        snoozed_folder: 'Snoozed',
+      }),
+    );
+  return { messages, total: messages.length };
+}
+
+/** The raw header block of `mail.getHeaders`. */
+export function headers(now: Date, m: Mail): string {
+  return [
+    `From: ${m.fromName} <${m.fromEmail}>`,
+    `To: ${m.to.map((a) => a.email).join(', ')}`,
+    `Subject: ${m.subject}`,
+    `Date: ${new Date(dateOf(m, now)).toUTCString()}`,
+    `Message-ID: ${base(m, now).message_id}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8',
+  ].join('\r\n');
 }

@@ -1,0 +1,583 @@
+// Selection and bulk actions, undo, moves (menu and drag and drop), folders, the whole thread, remote
+// images, previews, the original, unsubscribe, snooze and scheduled sends, against the MSW mailbox.
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { accounts, id } from '../../mocks/fixtures.ts';
+import * as mail from '../../mocks/mailFixtures.ts';
+import { server } from '../../mocks/server.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { resetFaviconCache } from './Favicon.tsx';
+import { flushHeld } from './undo.ts';
+
+const thread = id(7001);
+const bank = id(7101);
+const poste = id(7102);
+const recraft = id(7103);
+const perso = accounts[0]?.id as string;
+
+/** Every request the app sends, as "METHOD /path", and the JSON bodies of the writes. */
+let calls: string[] = [];
+let bodies: { call: string; body: unknown }[] = [];
+
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
+  Element.prototype.scrollTo ??= () => {};
+});
+afterAll(() => {
+  if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 10, 30, 12, 0)); // Monday 30 November 2026, noon
+  calls = [];
+  bodies = [];
+  server.events.on('request:start', async ({ request }) => {
+    const call = `${request.method} ${new URL(request.url).pathname}`;
+    calls.push(call);
+    if (request.method !== 'GET') {
+      const text = await request.clone().text();
+      bodies.push({ call, body: text ? JSON.parse(text) : null });
+    }
+  });
+});
+afterEach(() => {
+  server.events.removeAllListeners();
+  resetFaviconCache();
+  vi.useRealTimers();
+});
+
+function list() {
+  return screen.getByRole('region', { name: 'Liste des mails' });
+}
+
+function reading() {
+  return screen.getByRole('region', { name: 'Lecture' });
+}
+
+function nav() {
+  return screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
+}
+
+function link(name: RegExp) {
+  return within(list()).findByRole('link', { name });
+}
+
+function send() {
+  act(() => flushHeld());
+}
+
+function bodyOf(call: string): unknown {
+  return bodies.find((b) => b.call === call)?.body;
+}
+
+const bankRow = /^Banque Raiffeisen, Calendrier de l'Avent/;
+const posteRow = /^La Poste,/;
+const recraftRow = /^Recraft,/;
+
+describe('selection and bulk actions', () => {
+  it('picks with Ctrl click, Shift click and x, and clears with Escape', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}');
+    await user.click(await link(bankRow));
+    await user.keyboard('{/Control}');
+    expect(within(list()).getByRole('toolbar', { name: 'Actions sur la sélection' })).toBeTruthy();
+    expect(within(list()).getByText('1 sélectionné')).toBeTruthy();
+    await user.keyboard('{Shift>}');
+    await user.click(await link(recraftRow));
+    await user.keyboard('{/Shift}');
+    expect(within(list()).getByText('3 sélectionnés')).toBeTruthy();
+    expect((await link(posteRow)).getAttribute('aria-label')).toMatch(/sélectionné$/);
+    // Ctrl click did not open anything.
+    expect(within(reading()).getByText('Aucun mail ouvert')).toBeTruthy();
+
+    await user.keyboard('{Escape}');
+    expect(within(list()).queryByRole('toolbar')).toBeNull();
+
+    await user.keyboard('j');
+    await user.keyboard('x');
+    expect(within(list()).getByText('1 sélectionné')).toBeTruthy();
+    await user.click(within(list()).getByRole('button', { name: 'Tout désélectionner' }));
+    expect(within(list()).getByRole('textbox', { name: 'Rechercher' })).toBeTruthy();
+  });
+
+  it('archives the selection, holds it for the undo bar, and Annuler brings it back unsent', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.click(
+      within((await link(bankRow)).closest('[data-row]') as HTMLElement).getByRole('button', {
+        name: /^Sélectionner/,
+      }),
+    );
+    await user.click(
+      within((await link(posteRow)).closest('[data-row]') as HTMLElement).getByRole('button', {
+        name: /^Sélectionner/,
+      }),
+    );
+    await user.click(within(list()).getByRole('button', { name: 'Archiver la sélection' }));
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    expect(within(list()).queryByRole('link', { name: posteRow })).toBeNull();
+    expect(await screen.findByText('2 mails archivés.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(await link(bankRow)).toBeTruthy();
+    expect(await link(posteRow)).toBeTruthy();
+    send();
+    expect(calls).not.toContain('POST /api/mail/messages/bulk-archive');
+  });
+
+  it('sends the held archive in one request once the bar lets it go', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}');
+    await user.click(await link(bankRow));
+    await user.click(await link(posteRow));
+    await user.keyboard('{/Control}');
+    await user.keyboard('e');
+    send();
+    await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-archive'));
+    expect(bodyOf('POST /api/mail/messages/bulk-archive')).toEqual({ ids: [bank, poste] });
+    expect(mail.findMail(bank)).toBeUndefined();
+  });
+
+  it('takes a held delete back with Ctrl+Z', async () => {
+    await renderApp(`/mail?m=${bank}`);
+    const user = userEvent.setup();
+    await user.click(await within(reading()).findByRole('button', { name: 'Supprimer' }));
+    expect(await screen.findByText('Mail mis à la corbeille.')).toBeTruthy();
+    await user.keyboard('{Control>}z{/Control}');
+    expect(await link(bankRow)).toBeTruthy();
+    send();
+    expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('marks the selection read in one request, and Annuler puts each back as it was', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}');
+    await user.click(await link(bankRow));
+    await user.click(await link(recraftRow));
+    await user.keyboard('{/Control}');
+    // One of the two is unread: the bar marks them read.
+    await user.click(within(list()).getByRole('button', { name: 'Marquer comme lus' }));
+    await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-read'));
+    expect(bodyOf('POST /api/mail/messages/bulk-read')).toEqual({ ids: [bank, recraft], read: true });
+    expect(await screen.findByText('2 mails marqués comme lus.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    // The bank message was unread, Recraft was read: only the bank goes back to unread.
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${bank}/read`));
+    expect(calls).not.toContain(`PATCH /api/mail/messages/${recraft}/read`);
+    await waitFor(async () =>
+      expect((await link(bankRow)).closest('[data-row]')?.hasAttribute('data-unread')).toBe(true),
+    );
+  });
+
+  it('puts back only what the server did not delete, and says why', async () => {
+    server.use(
+      http.post('*/api/mail/messages/bulk-delete', async ({ request }) => {
+        const { ids } = (await request.json()) as { ids: string[] };
+        mail.removeMail(ids[0] as string);
+        return HttpResponse.json({
+          ok: true,
+          deleted: [ids[0]],
+          failed: [{ id: ids[1], reason: 'changed' }],
+        });
+      }),
+    );
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}');
+    await user.click(await link(bankRow));
+    await user.click(await link(posteRow));
+    await user.keyboard('{/Control}');
+    await user.click(within(list()).getByRole('button', { name: 'Supprimer la sélection' }));
+    send();
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      "Ce mail a changé sur le serveur et n'a pas été supprimé. La liste a été rechargée.",
+    );
+    expect(await link(posteRow)).toBeTruthy();
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+  });
+
+  it('asks before deleting for good when part of the selection is in the trash', async () => {
+    server.use(
+      http.get('*/api/mail/messages', () => {
+        const page = mail.threadedList(new Date(), {});
+        return HttpResponse.json({
+          ...page,
+          messages: page.messages.map((m) => (m.id === bank ? { ...m, folder: 'Trash' } : m)),
+        });
+      }),
+    );
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}');
+    await user.click(await link(bankRow));
+    await user.click(await link(posteRow));
+    await user.keyboard('{/Control}');
+    await user.click(within(list()).getByRole('button', { name: 'Supprimer la sélection' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Supprimer définitivement 2 mails ?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(calls.some((c) => c.includes('bulk-delete'))).toBe(false);
+    expect(await link(bankRow)).toBeTruthy();
+  });
+
+  it('moves the selection to a folder picked from the menu', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}');
+    await user.click(await link(bankRow));
+    await user.keyboard('{/Control}');
+    await user.click(within(list()).getByRole('button', { name: 'Déplacer vers un dossier' }));
+    const field = await screen.findByRole('searchbox', { name: 'Chercher un dossier' });
+    await user.type(field, 'arch');
+    const menu = screen.getByRole('menu', { name: 'Dossiers' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((m) => m.textContent),
+    ).toEqual(['Archives']);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Archives' }));
+    expect(await screen.findByText('Mail déplacé dans « Archives ».')).toBeTruthy();
+    send();
+    await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-move'));
+    expect(bodyOf('POST /api/mail/messages/bulk-move')).toEqual({ ids: [bank], folder: 'Archive' });
+  });
+
+  it('cannot move a selection that spans two accounts', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}');
+    await user.click(await link(bankRow));
+    await user.click(await link(posteRow));
+    await user.keyboard('{/Control}');
+    expect(
+      within(list())
+        .getByRole('button', { name: /^Déplacer : choisis des mails/ })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+  });
+});
+
+describe('drag and drop', () => {
+  function dataTransfer() {
+    const data = new Map<string, string>();
+    return {
+      setData: (k: string, v: string) => data.set(k, v),
+      getData: (k: string) => data.get(k) ?? '',
+      effectAllowed: 'all',
+      dropEffect: 'none',
+      types: [] as string[],
+    };
+  }
+
+  it('moves a message dropped on a folder of its account, not on another account', async () => {
+    await renderApp('/mail');
+    const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
+    const archive = await within(nav()).findByRole('link', { name: 'Archives' });
+    const dt = dataTransfer();
+
+    // Perso's folders are open; the bank message is Perso's.
+    fireEvent.dragStart(row, { dataTransfer: dt });
+    const target = archive.parentElement as HTMLElement;
+    const over = fireEvent.dragOver(target, { dataTransfer: dt });
+    expect(over).toBe(false); // accepted: the default was prevented
+    fireEvent.drop(target, { dataTransfer: dt });
+    fireEvent.dragEnd(row, { dataTransfer: dt });
+    expect(await screen.findByText('Mail déplacé dans « Archives ».')).toBeTruthy();
+    send();
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/messages/bulk-move')).toEqual({ ids: [bank], folder: 'Archive' }),
+    );
+
+    // La Poste is Gmail's: Perso's folders refuse it.
+    const other = (await link(posteRow)).closest('[data-row]') as HTMLElement;
+    fireEvent.dragStart(other, { dataTransfer: dt });
+    expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(true);
+    fireEvent.dragEnd(other, { dataTransfer: dt });
+    expect(calls.filter((c) => c === 'POST /api/mail/messages/bulk-move')).toHaveLength(1);
+  });
+});
+
+describe('folders', () => {
+  async function folderMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(await within(nav()).findByRole('button', { name: `Actions du dossier ${name}` }));
+    return screen.findByRole('menu');
+  }
+
+  it('creates a subfolder as parent/name, then opens it', async () => {
+    const { router } = await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Archives');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Nouveau sous-dossier…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau dossier dans « Archives »' });
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    expect(within(dialog).getByRole('alert').textContent).toBe('Donne un nom au dossier.');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), '2026');
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    await waitFor(() => expect(calls).toContain('POST /api/mail/folders'));
+    expect(bodyOf('POST /api/mail/folders')).toEqual({
+      accountId: perso,
+      name: '2026',
+      parentPath: 'Archive',
+    });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/mail/${perso}/${encodeURIComponent('Archive/2026')}`),
+    );
+    expect(await within(nav()).findByRole('link', { name: '2026' })).toBeTruthy();
+  });
+
+  it('creates a folder at the top of an account from its menu', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.click(await within(nav()).findByRole('button', { name: 'Actions du compte Perso' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Nouveau dossier…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau dossier dans Perso' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), 'Factures{Enter}');
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/folders')).toEqual({
+        accountId: perso,
+        name: 'Factures',
+        parentPath: null,
+      }),
+    );
+  });
+
+  it('renames and deletes a folder of its own, after asking', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    let menu = await folderMenu(user, 'Archives');
+    // Special folders cannot be renamed or deleted.
+    expect(within(menu).queryByRole('menuitem', { name: 'Renommer…' })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    await user.click(await within(nav()).findByRole('button', { name: 'Actions du compte Perso' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Nouveau dossier…' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Nom' }), 'Vieux{Enter}');
+    await within(nav()).findByRole('link', { name: 'Vieux' });
+
+    menu = await folderMenu(user, 'Vieux');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Renommer…' }));
+    const rename = await screen.findByRole('dialog', { name: 'Renommer « Vieux »' });
+    const field = within(rename).getByRole('textbox', { name: 'Nom' });
+    await user.clear(field);
+    await user.type(field, 'Ancien{Enter}');
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/folders/rename')).toEqual({
+        accountId: perso,
+        oldPath: 'Vieux',
+        newName: 'Ancien',
+      }),
+    );
+
+    menu = await folderMenu(user, 'Ancien');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Supprimer le dossier…' }));
+    let confirm = await screen.findByRole('alertdialog', { name: 'Supprimer le dossier « Ancien » ?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
+    expect(calls).not.toContain('POST /api/mail/folders/delete');
+
+    menu = await folderMenu(user, 'Ancien');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Supprimer le dossier…' }));
+    confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Supprimer le dossier' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/folders/delete')).toEqual({ accountId: perso, path: 'Ancien' }),
+    );
+    await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Ancien' })).toBeNull());
+  });
+
+  it('empties the trash only after asking', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    const menu = await folderMenu(user, 'Corbeille');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Vider « Corbeille »…' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Vider « Corbeille » ?' });
+    expect(within(confirm).getByText(/Les 45 mails de ce dossier seront effacés/)).toBeTruthy();
+    await user.click(within(confirm).getByRole('button', { name: 'Vider' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/folders/empty')).toEqual({ accountId: perso, path: 'Trash' }),
+    );
+    expect(await screen.findByText('« Corbeille » est en train d’être vidé.')).toBeTruthy();
+  });
+});
+
+describe('reading', () => {
+  it('shows the rest of the thread folded under the open message, and opens one in place', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.click(await link(/^Mathieu \(3\), Re: shadow run G3/));
+    const others = await within(reading()).findByRole('region', { name: 'Autres messages du fil' });
+    const folded = within(others).getAllByRole('button', { expanded: false });
+    expect(folded.map((b) => b.textContent)).toEqual([
+      'MMoiJe regarde ce matin.08:15',
+      'MMathieuVoici la PR du shadow run pour G3.Hier',
+    ]);
+    expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(1);
+    await user.click(folded[1] as HTMLElement);
+    await waitFor(() => expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(2));
+    expect(within(reading()).getAllByTitle('Contenu du mail')[1]?.getAttribute('src')).toBe(
+      `/api/mail/messages/${id(7003)}/render?theme=dark`,
+    );
+    await user.click(within(others).getByRole('button', { expanded: true }));
+    expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(1);
+  });
+
+  it('says remote images are blocked, shows them once, or always for the sender', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const user = userEvent.setup();
+    expect(await within(reading()).findByText('Images distantes bloquées')).toBeTruthy();
+    await user.keyboard('i');
+    await waitFor(() =>
+      expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
+        `/api/mail/messages/${recraft}/render?theme=dark&remoteImages=1`,
+      ),
+    );
+    expect(within(reading()).queryByText('Images distantes bloquées')).toBeNull();
+    expect(calls).not.toContain('POST /api/auth/preferences/whitelist-add');
+  });
+
+  it('adds the sender to the trusted senders with "Toujours pour cet expéditeur"', async () => {
+    await renderApp(`/mail?m=${recraft}`);
+    const user = userEvent.setup();
+    await user.click(await within(reading()).findByRole('button', { name: 'Toujours pour cet expéditeur' }));
+    await waitFor(() =>
+      expect(bodyOf('POST /api/auth/preferences/whitelist-add')).toEqual({
+        type: 'address',
+        value: 'hello@recraft.ai',
+      }),
+    );
+    expect(await screen.findByText("Les images de hello@recraft.ai s'afficheront toujours.")).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain('remoteImages=1');
+  });
+
+  it('previews an image and a PDF', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    const user = userEvent.setup();
+    const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
+    // A log has no preview: it downloads.
+    expect(
+      within(files)
+        .getByRole('link', { name: /compare\.log/ })
+        .hasAttribute('aria-haspopup'),
+    ).toBe(false);
+    await user.click(within(files).getByRole('link', { name: /capture\.png/ }));
+    let dialog = await screen.findByRole('dialog', { name: 'capture.png' });
+    expect(within(dialog).getByRole('img', { name: 'capture.png' }).getAttribute('src')).toBe(
+      `/api/mail/messages/${thread}/attachments/4`,
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Fermer' }));
+
+    await user.click(within(files).getByRole('link', { name: /rapport-shadow-run\.pdf/ }));
+    dialog = await screen.findByRole('dialog', { name: 'rapport-shadow-run.pdf' });
+    const frame = within(dialog).getByTitle('rapport-shadow-run.pdf');
+    expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/attachments/2?inline=1`);
+    expect(within(dialog).getByRole('link', { name: 'Télécharger' }).getAttribute('href')).toBe(
+      `/api/mail/messages/${thread}/attachments/2`,
+    );
+  });
+
+  it('shows the original headers, with the .eml to download', async () => {
+    await renderApp(`/mail?m=${bank}`);
+    const user = userEvent.setup();
+    await user.click(await within(reading()).findByRole('button', { name: "Plus d'actions" }));
+    await user.click(await screen.findByRole('menuitem', { name: "Afficher l'original" }));
+    const dialog = await screen.findByRole('dialog', { name: 'Original du mail' });
+    expect(await within(dialog).findByText(/From: Banque Raiffeisen <info@raiffeisen\.ch>/)).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'Télécharger le .eml' }).getAttribute('href')).toBe(
+      `/api/mail/messages/${bank}/raw.eml`,
+    );
+  });
+
+  it('unsubscribes after asking, only where the sender offers it', async () => {
+    await renderApp(`/mail?m=${bank}`);
+    const user = userEvent.setup();
+    await user.click(await within(reading()).findByRole('button', { name: "Plus d'actions" }));
+    expect(screen.queryByRole('menuitem', { name: 'Se désinscrire' })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    await user.click(await link(recraftRow));
+    await within(reading()).findByRole('heading', { name: 'Get to know Recraft Studio' });
+    await user.click(within(reading()).getByRole('button', { name: "Plus d'actions" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Se désinscrire' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Se désinscrire de cette liste ?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Se désinscrire' }));
+    await waitFor(() => expect(calls).toContain(`POST /api/mail/messages/${recraft}/unsubscribe`));
+    expect(await screen.findByText('Désinscription envoyée.')).toBeTruthy();
+  });
+});
+
+describe('snooze', () => {
+  it('sets a message aside until tomorrow 08:00, lists it in Plus tard, and wakes it', async () => {
+    const { router } = await renderApp(`/mail?m=${bank}`);
+    const user = userEvent.setup();
+    await user.click(await within(reading()).findByRole('button', { name: "Plus d'actions" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Plus tard…' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Demain/ }));
+    await waitFor(() => expect(calls).toContain(`POST /api/mail/messages/${bank}/snooze`));
+    expect(bodyOf(`POST /api/mail/messages/${bank}/snooze`)).toEqual({
+      until: new Date(2026, 11, 1, 8, 0).toISOString(),
+    });
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    expect(router.state.location.search).toEqual({});
+
+    await user.click(await within(nav()).findByRole('link', { name: /^Plus tard/ }));
+    const row = await link(/^Banque Raiffeisen, Calendrier de l'Avent, jusqu'à mar\. 1 déc\./);
+    await user.click(row);
+    await user.click(await within(reading()).findByRole('button', { name: "Plus d'actions" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Remettre dans la boîte maintenant' }));
+    await waitFor(() => expect(calls).toContain(`POST /api/mail/messages/${bank}/unsnooze`));
+    expect(await screen.findByText('Mail remis dans sa boîte.')).toBeTruthy();
+  });
+});
+
+describe('scheduled sends', () => {
+  it('lists them, sends one now with an undo, and cancels one', async () => {
+    await renderApp('/mail/scheduled');
+    const user = userEvent.setup();
+    const items = await screen.findByRole('list', { name: 'Programmés' });
+    expect(within(items).getByText('Point shadow run')).toBeTruthy();
+    expect(within(items).getByText('Échec. 550 Mailbox unavailable')).toBeTruthy();
+
+    await user.click(within(items).getByRole('button', { name: 'Envoyer maintenant : Point shadow run' }));
+    expect(await screen.findByText('Envoi dans 10 secondes.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(calls).toContain(`POST /api/mail/scheduled/${id(8001)}/send-now/undo`));
+    expect(bodyOf(`POST /api/mail/scheduled/${id(8001)}/send-now/undo`)).toEqual({
+      undoToken: `undo-${id(8001)}`,
+    });
+
+    await user.click(within(items).getByRole('button', { name: "Annuler l'envoi : Facture novembre" }));
+    await waitFor(() => expect(calls).toContain(`POST /api/mail/scheduled/${id(8002)}/cancel`));
+    expect(await within(items).findByRole('button', { name: 'Rétablir : Facture novembre' })).toBeTruthy();
+  });
+
+  it('asks before sending one whose last attempt may have gone out', async () => {
+    let confirmed: unknown = null;
+    server.use(
+      http.post('*/api/mail/scheduled/:id/send-now', async ({ request }) => {
+        const body = (await request.json()) as { confirm?: boolean };
+        if (!body.confirm)
+          return HttpResponse.json({ error: 'confirm', code: 'confirm_uncertain' }, { status: 409 });
+        confirmed = body;
+        return HttpResponse.json({
+          status: 'scheduled',
+          sendAt: new Date().toISOString(),
+          undoToken: 't',
+          undoUntil: new Date().toISOString(),
+        });
+      }),
+    );
+    await renderApp('/mail/scheduled');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Envoyer maintenant : Facture novembre' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Envoyer quand même ?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Envoyer maintenant' }));
+    await waitFor(() => expect(confirmed).toEqual({ confirm: true }));
+  });
+});

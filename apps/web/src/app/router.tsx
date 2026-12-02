@@ -12,6 +12,7 @@ import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
+import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -65,6 +66,23 @@ const mail = createRoute({
   },
 });
 
+/** "Plus tard": snoozed mail of every account. */
+const mailSnoozed = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/snoozed',
+  validateSearch: mailSearch,
+  component: function SnoozedMail() {
+    const { m } = mailSnoozed.useSearch();
+    return <MailScreen key="snoozed" scope={{ folder: 'Snoozed', snoozed: true }} openId={m} />;
+  },
+});
+
+const mailScheduled = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/scheduled',
+  component: ScheduledScreen,
+});
+
 const mailFolder = createRoute({
   getParentRoute: () => root,
   path: '/mail/$account/$folder',
@@ -113,7 +131,17 @@ const settings = createRoute({
   component: () => <Placeholder title={t.settings} icon={<IconSettings />} />,
 });
 
-export const routeTree = root.addChildren([index, mail, mailFolder, calendar, contacts, tasks, settings]);
+export const routeTree = root.addChildren([
+  index,
+  mail,
+  mailSnoozed,
+  mailScheduled,
+  mailFolder,
+  calendar,
+  contacts,
+  tasks,
+  settings,
+]);
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history, defaultPreload: false });

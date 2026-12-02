@@ -237,3 +237,42 @@
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }
+
+/* The sender's square doubles as the row's checkbox: a click picks the row for a bulk action. */
+.pick {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pick:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.checkSquare {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-item);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.row[data-checked] {
+  background: var(--c-selected);
+}
+
+.row[draggable="true"] {
+  -webkit-user-drag: element;
+}

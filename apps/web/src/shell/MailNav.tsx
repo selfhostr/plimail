@@ -17,8 +17,9 @@ import { useParams, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
 import { t } from '../strings.ts';
-import { type FolderRole, folderCount, folderLabel, folderRole, sidebarFolders } from './folders.ts';
+import { type FolderRole, folderCount, folderRole, sidebarFolders } from './folders.ts';
 import s from './Shell.module.css';
 
 const roleIcon: Record<FolderRole, ReactNode> = {
@@ -59,6 +60,7 @@ export function MailNav() {
         >
           {t.allInboxes}
         </NavItem>
+        <MailViewsNav />
         <div className={s.spacer} />
         {accounts.isPending ? (
           <AccountsSkeleton />
@@ -97,22 +99,24 @@ function AccountFolders(props: {
   const folders = useFolders(account.id, isOpen);
   return (
     <>
-      <AriaButton
-        className={s.account}
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? panelId : undefined}
-        onPress={onToggle}
-      >
-        <span aria-hidden="true" className={s.chevron}>
-          {isOpen ? '▾' : '▸'}
-        </span>
-        <span className={s.accountName}>{account.name}</span>
-        {unread ? (
-          <Badge className={s.accountCount} label={t.unread(unread)}>
-            {unread}
-          </Badge>
-        ) : null}
-      </AriaButton>
+      <AccountRow accountId={account.id} accountName={account.name}>
+        <AriaButton
+          className={s.account}
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? panelId : undefined}
+          onPress={onToggle}
+        >
+          <span aria-hidden="true" className={s.chevron}>
+            {isOpen ? '▾' : '▸'}
+          </span>
+          <span className={s.accountName}>{account.name}</span>
+          {unread ? (
+            <Badge className={s.accountCount} label={t.unread(unread)}>
+              {unread}
+            </Badge>
+          ) : null}
+        </AriaButton>
+      </AccountRow>
       {isOpen && (
         <div id={panelId} className={s.folders}>
           {folders.isPending ? (
@@ -121,16 +125,15 @@ function AccountFolders(props: {
             <p className={s.note}>{t.foldersError}</p>
           ) : (
             sidebarFolders(folders.data).map((f) => (
-              <NavItem
+              <FolderNavItem
                 key={f.id}
+                folder={f}
                 href={folderHref(account.id, f.path)}
                 icon={roleIcon[folderRole(f)]}
                 count={folderCount(f)}
                 countLabel={t.unread}
                 isActive={activeFolder === f.path}
-              >
-                {folderLabel(f)}
-              </NavItem>
+              />
             ))
           )}
         </div>

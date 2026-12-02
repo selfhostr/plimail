@@ -13,6 +13,7 @@ import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { SettingsPage } from '../settings/SettingsPage.tsx';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -87,9 +88,13 @@ const calendar = createRoute({
   getParentRoute: () => root,
   path: '/calendar',
   // `week` is any day of the period to show, as YYYY-MM-DD (today when absent); `view` is `day` or `month`
-  // (the week when absent); `new` asks for the new event form.
+  // (the week when absent); `new` asks for the new event form. The zone and the first day of the week come
+  // from Réglages > Agenda.
   validateSearch: parseAgendaSearch,
-  component: () => <CalendarScreen />,
+  component: function Calendar() {
+    const view = useCalendarView();
+    return <CalendarScreen zone={view.zone} firstDay={view.firstDay} />;
+  },
 });
 
 const contacts = createRoute({

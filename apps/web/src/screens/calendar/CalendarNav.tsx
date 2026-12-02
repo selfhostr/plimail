@@ -15,22 +15,22 @@ import {
   dayLong,
   dayNumber,
   isoDay,
-  mondayOf,
   monthTitle,
   sameDay,
   startOfMonth,
+  startOfWeek,
   wall,
   weekdayNarrow,
 } from './zone.ts';
 
 /** The mini month (a day opens its week) and the list of calendars, in the left column of the agenda. */
-export function CalendarNav({ zone = browserZone() }: { zone?: string }) {
+export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: string; firstDay?: number }) {
   const now = useNow();
   const today = wall(now, zone).day;
   const params = useAgendaSearch();
   const view = params.view ?? 'week';
   const anchor = anchorOf(params.week, now, zone);
-  const monday = mondayOf(anchor);
+  const monday = startOfWeek(anchor, firstDay);
   const navigate = useNavigate();
 
   // The month of the week's Thursday (of the day or the month shown, in those views), until the user pages
@@ -41,7 +41,7 @@ export function CalendarNav({ zone = browserZone() }: { zone?: string }) {
   const month = paged && paged.week === weekKey ? paged.month : shown;
   const page = (n: number) => setPaged({ week: weekKey, month: addMonths(month, n) });
 
-  const first = mondayOf(month);
+  const first = startOfWeek(month, firstDay);
   const lead = (month.getTime() - first.getTime()) / 86_400_000;
   const days = Array.from({ length: Math.ceil((lead + daysIn(month)) / 7) * 7 }, (_, i) => addDays(first, i));
   const title = monthTitle(month);
@@ -74,7 +74,7 @@ export function CalendarNav({ zone = browserZone() }: { zone?: string }) {
             const inMonth = d.getUTCMonth() === month.getUTCMonth();
             const isToday = sameDay(d, today);
             const inPeriod =
-              view === 'week' ? sameDay(mondayOf(d), monday) : view === 'day' && sameDay(d, anchor);
+              view === 'week' ? sameDay(startOfWeek(d, firstDay), monday) : view === 'day' && sameDay(d, anchor);
             return (
               <AriaButton
                 key={d.getTime()}

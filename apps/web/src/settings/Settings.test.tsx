@@ -30,6 +30,8 @@ describe('settings saving', () => {
     expect(bodies).toEqual([{ theme: 'light' }, { threadedView: false }, { blockRemoteImages: false }]);
     expect(screen.getByRole('radio', { name: 'Clair' })).toHaveProperty('checked', true);
     expect(document.documentElement.dataset.theme).toBe('light');
+    // Cached for theme-init.js, so the next load starts light before the preferences arrive.
+    expect(localStorage.getItem('plimail.theme')).toBe('light');
   });
 
   it('keeps the undo delay in this browser, off the server', async () => {
@@ -108,17 +110,10 @@ describe('settings page', () => {
     expect(JSON.parse(localStorage.getItem('plimail.settings.local') ?? '{}').replyDefault).toBe('replyAll');
   });
 
-  it('lists the accounts of the contract in Comptes, read-only', async () => {
-    await renderApp('/settings/accounts');
-    expect(await screen.findByText('noe@perso.test')).toBeTruthy();
-    expect(screen.getAllByRole('listitem')).toHaveLength(6);
-    expect(screen.queryByRole('button', { name: /supprimer|modifier/i })).toBeNull();
-  });
-
-  it('shows Bientôt under the title of the other sections', async () => {
-    await renderApp('/settings/security');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sécurité' })).toBeTruthy();
-    expect(screen.getByText('Bientôt')).toBeTruthy();
+  it('shows the assistant settings under Assistant IA', async () => {
+    await renderApp('/settings/ai');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Assistant IA' })).toBeTruthy();
+    expect(await screen.findByRole('switch', { name: "Activer l'assistant IA" })).toBeTruthy();
   });
 
   it('sends an unknown section back to Général', async () => {

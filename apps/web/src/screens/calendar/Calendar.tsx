@@ -83,12 +83,12 @@ function targetOf(o: Occurrence): Target {
 }
 
 /** The agenda: day, week and month views, search, and the creation and edition of events. */
-export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
+export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: string; firstDay?: number }) {
   const now = useNow();
   const params = useAgendaSearch();
   const view: View = params.view ?? 'week';
   const anchor = anchorOf(params.week, now, zone);
-  const { first, count } = viewDays(view, anchor);
+  const { first, count } = viewDays(view, anchor, firstDay);
   const navigate = useNavigate();
   const events = useRangeEvents(first, count, zone);
   const calendarsQuery = useCalendars();

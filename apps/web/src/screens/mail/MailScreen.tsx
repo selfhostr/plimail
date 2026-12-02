@@ -213,6 +213,8 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
         return;
       }
       case 'clear':
+        // Escape with nothing selected is left to whoever else listens.
+        if (selected.length === 0) return false;
         setSelection(emptySelection);
         return;
       case 'archive': {

@@ -338,16 +338,41 @@ report it on issue #24.
   gives a verdict (exit 0 pass). Its README has the flags and the output files. It runs against the lab, never
   against real accounts, and it is the model for what to read from the shadow run.
 
-### Lab rehearsal (2026-12-02, 2 h, in progress)
+### Lab rehearsal (2026-12-02, 2 h, `main` + #149 + #107)
 
-### Preview result (soak, 2026-12-02, 8 h, `main` + #149 + #137, 10 accounts, 8 faults)
+PASS on every criterion that a lab can measure. This is not G3: the night on real accounts is still to run.
 
-PASS. Heap after GC 48.1 to 52.0 MB, 0.19 MB/h (limit 10); RSS 1.0 MB/h; IMAP sockets steady at 28 to 32;
-IDLE 100 % of samples outside faults; 47 UID comparisons, 0 persistent difference; 8 of 8 faults recovered,
-longest 94 s after the fault ended; 0 errors in the log. Two HTTP 500 of about 16 800 calls, both during an
-injected fault: `getBody` on a hung account (fixed by #189, now 503 `unreachable`) and `deleteMessage`
-on a cut account (500 as the spec says). Ten "staleness probe" recycles (missed IDLE caught by the probe, no
-UID gap). This is a lab result, not G3.
+- **Setup.** The image was built as above. The lab was private: Dovecot, Mailpit and Radicale (tmpfs). The old
+  backend (`e2e/legacy`) synced u1 to u7 and soak01 to soak10: 17 accounts, 4250 messages and one Radicale
+  calendar. Then `./start.sh` ran with `SOURCE_CONTAINER` and `KEYS_FROM_CONTAINER` on that old stack. Both
+  backends ran side by side for 2 h. Every minute, `doveadm` (never IMAP) delivered one message, every 2
+  minutes it set `\Seen \Flagged` on one message, and every 10 minutes it expunged one message from `Archive`:
+  121 deliveries, 60 flag changes and 12 expunges.
+- **Configuration.** `start.sh` passed all of its checks, and all seven boot lines were logged.
+  `--check-config` inside the running API printed `config ok`.
+- **Writes: none.** Dovecot ran with `mail_log` (save, copy, expunge, flag and mailbox events) and logged the
+  IMAP ID of each session (`log_debug = event=imap_id_received`). The shadow's 963 sessions (imapflow 2.x) were
+  told apart from the old backend's 4042 (imapflow 1.7.8). Neither backend made any write event; every
+  disconnect showed `deleted=0 expunged=0 trashed=0`. Radicale received only GET and PROPFIND. Mailpit got 0
+  messages and ManageSieve 0 connections. The API logged no refused write.
+- **IDLE.** 119 of 120 health samples showed `ok` with 17 of 17 accounts connected and idling. The one
+  exception was the first sample, 25 s after the start.
+- **UIDs and flags.** There were 9 loop runs, plus one `./compare.sh` in a quiet period. The final runs, the
+  quiet one included, reported "OK: no difference", and no folder differed in two runs in a row. The 5 runs with
+  a difference each showed one `Archive` folder with `missing_in_new=1` right after an expunge. In each case
+  Dovecot and the shadow agreed, and the old backend picked up the expunge late (it does not watch `Archive`).
+  So a diff can be the old side's lag. Before reporting one on #24, check the folder on the server
+  (`doveadm mailbox status` in a lab, a read-only IMAP `STATUS` on a real account).
+- **Memory.** Node's RSS was 126.8 MB at the start and stayed between 127.9 and 138.6 MB after the warm-up
+  (135.5 MB at the end, slope 0.12 MB/h). There were 0 restarts. The `rss_kb` of `compare.log` read 548 kB
+  all along (`tini`, see above).
+- **Errors.** No error or warning line in the API log after start-up, and no `degraded` after the first
+  minute.
+- **Runbook problems found.** Each one is fixed above or listed for #107: the image recipe, the compose file
+  on `main` without five of the seven guards (fixed in this PR), no `--check-config` step, `docker compose`
+  commands that fail from `deploy/shadow`, the health token that is never printed, `rss_kb` measuring `tini`,
+  and the meaning of "two runs in a row". Restarting a tmpfs lab container empties its mailboxes: recreate
+  the old backend too, or its database keeps the old messages.
 
 **Next.** The prerequisites above, then the night.
 

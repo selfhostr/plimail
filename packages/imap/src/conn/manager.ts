@@ -70,6 +70,8 @@ type Account = {
   retryAt: number;
   /** reconnectFailAfter attempts without a stable session: reported failed until one holds. */
   reconnectFailing: boolean;
+  /** Poll-only ticks failed in a row; reconnectFailAfter of them are reported like a failing reconnect. */
+  pollFailures: number;
   idleMissStreak: number;
   tickTimer: Timer | null;
   flagsTimer: Timer | null;
@@ -407,6 +409,7 @@ export class ConnectionManager {
       reconnectAttempts: 0,
       retryAt: 0,
       reconnectFailing: false,
+      pollFailures: 0,
       idleMissStreak: 0,
       tickTimer: null,
       flagsTimer: null,
@@ -465,6 +468,7 @@ export class ConnectionManager {
     for (const t of [a.tickTimer, a.flagsTimer, a.expungeTimer]) if (t) clearTimeout(t);
     a.tickTimer = a.flagsTimer = a.expungeTimer = null;
     a.throttleSkips = 0;
+    a.pollFailures = 0;
     a.pendingNewMail = false;
     a.idleMissStreak = 0;
     this.sessionEnded(a);
@@ -715,6 +719,7 @@ export class ConnectionManager {
       if (gen !== a.generation) return;
       a.lastSyncOkAt = Date.now();
       a.staleWarned = false;
+      a.pollFailures = 0;
       this.cooldowns.clearLive(a.id);
       this.clearError(a);
     } catch (err) {
@@ -725,6 +730,15 @@ export class ConnectionManager {
       if (cls === 'auth') this.cooldowns.auth(a.id);
       if (cls === 'refusal') this.cooldowns.refusal(a.id);
       if (cls !== 'other') this.recordError(a, text, err);
+      // One slow poll must not paint the account red, but polls that never succeed again are an
+      // account that stopped syncing, whatever the class of the failure.
+      a.pollFailures++;
+      if (a.pollFailures === this.t.reconnectFailAfter && !this.errors.shown(a.id)) {
+        const failing = `IMAP sync keeps failing: ${a.pollFailures} polls in a row failed (last: ${text})`;
+        this.log?.error({ accountId: a.id, failures: a.pollFailures }, failing);
+        this.emit({ type: 'warning', accountId: a.id, kind: 'reconnect_failing', message: failing });
+        this.recordError(a, failing);
+      }
     } finally {
       a.syncing = false;
     }

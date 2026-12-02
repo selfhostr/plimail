@@ -1,5 +1,6 @@
-import { Button, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
+import { Button, cx, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
+import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { MailNav } from './MailNav.tsx';
@@ -33,10 +34,15 @@ export function Shell() {
         <div className={s.top}>
           {app === 'mail' && <MailNav />}
           {action && (
-            <Button variant="primary" icon={<IconPlus />} className={s.primary}>
+            <Button
+              variant="primary"
+              icon={<IconPlus />}
+              className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+            >
               {action}
             </Button>
           )}
+          {app === 'calendar' && <CalendarNav />}
           {app === 'settings' && (
             <NavItem
               href="/mail"

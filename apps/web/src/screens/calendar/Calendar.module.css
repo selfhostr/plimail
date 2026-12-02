@@ -1,0 +1,109 @@
+.page {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  height: 56px;
+  padding: 0 var(--space-8) 0 var(--space-12);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.title {
+  margin: 0 var(--space-4) 0 0;
+  font-size: 18px;
+  font-weight: var(--fw-semibold);
+}
+
+.icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-app-button);
+  height: var(--size-app-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+  outline: none;
+}
+
+.icon[data-hovered],
+.icon[data-pressed] {
+  color: var(--c-ink);
+}
+
+.icon[data-disabled],
+.view[data-disabled] {
+  cursor: default;
+}
+
+.today {
+  height: 32px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.today[data-hovered] {
+  background: var(--c-line);
+}
+
+.icon[data-focus-visible],
+.today[data-focus-visible],
+.view[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.views {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+}
+
+.view {
+  padding: 5px var(--space-6);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.view[data-current] {
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+}
+
+.error {
+  margin: 0;
+  padding: var(--space-4) var(--space-12);
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}

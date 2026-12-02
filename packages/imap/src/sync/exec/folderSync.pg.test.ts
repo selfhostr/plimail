@@ -283,6 +283,35 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect((await folderRow()).total_count).toBe(6);
   });
 
+  it('keeps the cached folder counts current batch by batch, and after an incomplete run', async () => {
+    for (let i = 1; i <= 6; i++) box.add(`m${i}`, i === 6 ? ['\\Seen'] : []);
+    const between: Array<[number, number]> = [];
+    deps.sleep = async () => {
+      const f = await folderRow();
+      between.push([f.total_count ?? 0, f.unread_count ?? 0]);
+    };
+    await syncFolder(
+      deps,
+      accountId,
+      'INBOX',
+      opts({ backfill: { batchSize: 2, batchDelayMs: 1, errorDelayMs: 0, batchesPerConn: 15 } }),
+    );
+    // newest first: m6 (read) and m5, then m4 and m3, before the checkpoint
+    expect(between).toEqual([
+      [2, 1],
+      [4, 3],
+    ]);
+    expect(await folderRow()).toMatchObject({ total_count: 6, unread_count: 5 });
+
+    // read elsewhere, then a UID the server will not serve: no checkpoint, yet the counts follow
+    deps.sleep = async () => {};
+    (box.msgs.get(5) as { flags: string[] }).flags = ['\\Seen'];
+    box.add('refused', [], { refuse: true, headerless: true });
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res.complete).toBe(false);
+    expect(await folderRow()).toMatchObject({ total_count: 6, unread_count: 4 });
+  });
+
   it('stops without a checkpoint when UIDVALIDITY changes between client loans', async () => {
     for (let i = 1; i <= 4; i++) box.add(`m${i}`);
     let loans = 0;
@@ -511,7 +540,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(seen[1]?.messages[0]?.rowId).toBe(rowId);
   });
 
-  it('announces the unread among the 20 newest messages of a first INBOX sync, nothing elsewhere', async () => {
+  it('announces the unread among the 20 newest messages of a first INBOX sync, nothing elsewhere, and reloads the lists', async () => {
     for (let i = 0; i < 24; i++) box.add(`m${i}`, i === 22 ? ['\\Seen'] : []);
     await syncFolder(deps, accountId, 'INBOX', opts());
     const news = events.filter((e) => e.type === 'new_messages');
@@ -524,7 +553,8 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
       'm21',
       'm23',
     ]);
-    expect(events).not.toContainEqual({ type: 'sync_complete', accountId });
+    // a new account: every list reloads, not just the one new_messages names
+    expect(events).toContainEqual({ type: 'sync_complete', accountId });
 
     events.length = 0;
     await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [
@@ -716,6 +746,39 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     ]);
   });
 
+  const autoContacts = async () =>
+    (
+      await pool.query(
+        `SELECT c.primary_email FROM contacts c JOIN email_accounts a ON a.user_id = c.user_id
+          WHERE a.id = $1 AND c.is_auto ORDER BY 1`,
+        [accountId],
+      )
+    ).rows.map((r) => r.primary_email);
+
+  it('remembers the writers of a first sync as soon as its newest rows are in, not after the fill', async () => {
+    await pool.query(
+      'DELETE FROM contacts WHERE user_id = (SELECT user_id FROM email_accounts WHERE id = $1)',
+      [accountId],
+    );
+    box.add('old', [], { from: 'Old <old@p.example>' });
+    for (let i = 0; i < 9; i++) box.add(`older ${i}`, ['\\Seen']);
+    box.add('recent', [], { from: 'Bob <bob@p.example>' });
+    for (let i = 0; i < 19; i++) box.add(`filler ${i}`, ['\\Seen']);
+    const between: string[][] = [];
+    deps.sleep = async () => {
+      between.push(await autoContacts());
+    };
+    await syncFolder(
+      deps,
+      accountId,
+      'INBOX',
+      opts({ backfill: { batchSize: 5, batchDelayMs: 1, errorDelayMs: 0, batchesPerConn: 15 } }),
+    );
+    // six batches of five, newest first: the newest 20 are in after the fourth, two batches before the end
+    expect(between).toEqual([[], [], [], ['bob@p.example'], ['bob@p.example']]);
+    expect(await autoContacts()).toEqual(['bob@p.example']);
+  });
+
   it('remembers who wrote the newest unread INBOX mail of the first sync, then of new mail', async () => {
     const contacts = async () =>
       (
@@ -771,7 +834,7 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(await lastSync()).toEqual(before);
   });
 
-  it("reads the previews of a first sync's newest rows on its own client, then leaves the rest to the indexer", async () => {
+  it("reads the previews of a sync's newest new rows on its own client, and leaves older ones to the indexer", async () => {
     const snippets = async () =>
       (
         await pool.query(
@@ -790,11 +853,11 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(got.slice(2).every(([uid, snippet]) => snippet === `Hello number ${uid}`)).toBe(true);
     expect(box.downloads.length).toBe(20);
 
-    // incremental syncs leave previews to the indexer and the body prefetch
+    // new mail of an incremental sync too: the list its announcement reloads shows the text
     box.add('later', [], { text: 'Later' });
     await syncFolder(deps, accountId, 'INBOX', opts({ previews: true }));
-    expect((await snippets()).at(-1)).toEqual([23, null, false]);
-    expect(box.downloads.length).toBe(20);
+    expect((await snippets()).at(-1)).toEqual([23, 'Later', false]);
+    expect(box.downloads.length).toBe(21);
   });
 
   it('reads no preview when the profile does not ask for them', async () => {

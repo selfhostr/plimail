@@ -382,6 +382,28 @@ export async function repairReadState(
   return Number(res.numUpdatedRows);
 }
 
+/** The folder's cached counts, from its rows: what list totals and the old badges read, never proof of a sync. */
+function countsFromRows(accountId: string, path: string) {
+  const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
+  return {
+    total_count: sql<number>`(SELECT COUNT(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
+    unread_count: sql<number>`(SELECT COUNT(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
+  };
+}
+
+/**
+ * Recomputes the cached counts of a folder whose sync is still under way or ended without a checkpoint, as
+ * the old engine did after every pass: a large first sync shows its total as it fills, not 0 until its end.
+ */
+export async function refreshCachedCounts(db: Database, accountId: string, path: string): Promise<void> {
+  await db
+    .updateTable('folders')
+    .set(countsFromRows(accountId, path))
+    .where('account_id', '=', accountId)
+    .where('path', '=', path)
+    .execute();
+}
+
 /**
  * Last step, only after the whole plan was applied: record the checkpoint, recompute the cached
  * counts and stamp the account. Refused (false) when the folder's epoch changed meanwhile.
@@ -397,7 +419,6 @@ export async function recordCheckpoint(
   observedModSeq: bigint | null,
 ): Promise<boolean> {
   return db.transaction().execute(async (tx) => {
-    const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
     const res = await tx
       .updateTable('folders')
       .set({
@@ -406,8 +427,7 @@ export async function recordCheckpoint(
         status_synced_uid_validity: next.uidValidity,
         status_synced_modseq: observedModSeq === null ? null : observedModSeq.toString(),
         status_synced_at: next.lastMembershipCheckAt === null ? null : new Date(next.lastMembershipCheckAt),
-        total_count: sql`(SELECT COUNT(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
-        unread_count: sql`(SELECT COUNT(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
+        ...countsFromRows(accountId, path),
         updated_at: sql`now()`,
       })
       .where('account_id', '=', accountId)

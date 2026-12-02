@@ -37,6 +37,7 @@ import {
   prepareFolder,
   recordCheckpoint,
   recordUnfetchable,
+  refreshCachedCounts,
   repairReadState,
   stampFirstSync,
   upsertMessages,
@@ -68,10 +69,10 @@ const MEMBERSHIP_ATTEMPTS = 2;
 const PROGRESS_EVERY = 10;
 /** A first INBOX sync treats the unread among this many newest messages as new, as a connect did before. */
 const FIRST_SYNC_ANNOUNCED = 20;
-/** A first sync reads the preview of this many of its newest messages, so lists show text at once. */
-const FIRST_SYNC_PREVIEWS = 20;
+/** A sync reads the preview of this many of its newest new messages, so lists show text at once. */
+const NEW_ROW_PREVIEWS = 20;
 /** The start of a text part read for such a preview. */
-const FIRST_SYNC_PREVIEW_BYTES = 64 * 1024;
+const PREVIEW_BYTES = 64 * 1024;
 
 class Incomplete extends Error {}
 
@@ -219,7 +220,11 @@ type FetchState = {
   omitted: number;
   /** Set when a UID was skipped: the plan is then not fully applied. */
   skipped: number;
-  /** Previews still to read from the next written batch (a first sync's newest messages). */
+  /** A new account's first INBOX sync: the unread among its newest rows are news (see firstInboxNews). */
+  firstNews: boolean;
+  /** Their senders are still to be remembered: as soon as those rows are in, not after the whole fill. */
+  contactsDue: boolean;
+  /** Previews still to read from the next written batch (the sync's newest new messages). */
   previews: number;
   /** UIDs a move held (I6): not written, so the plan is not fully applied either. */
   held: number;
@@ -259,10 +264,10 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
 }
 
 /**
- * The previews of a first sync's newest new rows, read on the client that fetched them. A preview is a
+ * The previews of a sync's newest new rows, read on the client that fetched them. A preview is a
  * convenience: a failure leaves the rows to the snippet indexer and never fails the sync.
  */
-async function readFirstPreviews(
+async function readNewPreviews(
   deps: SyncDeps,
   client: ImapFlow,
   accountId: string,
@@ -276,7 +281,7 @@ async function readFirstPreviews(
     for (const uid of uids) {
       const structure = structures.get(uid);
       if (!structure) continue;
-      const snippet = await readSnippet(client, uid, structure, FIRST_SYNC_PREVIEW_BYTES);
+      const snippet = await readSnippet(client, uid, structure, PREVIEW_BYTES);
       tried.push(uid);
       if (snippet) snippets.set(uid, snippet.replaceAll('\u0000', ''));
     }
@@ -343,7 +348,7 @@ async function fetchRound(
       if (state.previews > 0 && fresh.length > 0) {
         const newest = fresh.sort((a, b) => b - a).slice(0, state.previews);
         state.previews = 0;
-        await readFirstPreviews(deps, client, accountId, path, newest, structures);
+        await readNewPreviews(deps, client, accountId, path, newest, structures);
       }
       if (path === 'INBOX') state.invites.push(...invites);
       else if (invites.length > 0) notifyNewMessages(deps, { accountId, folder: path, messages: invites });
@@ -357,6 +362,12 @@ async function fetchRound(
       state.queue.splice(0, batch.length);
       state.batchesDone++;
       if (state.batchesDone === 1) await stampFirstSync(deps.db, accountId);
+      if (written.length > 0) await countsAfter(deps, accountId, path);
+      // batches go newest first: once this many rows are in, the newest are among them
+      if (state.contactsDue && (state.inserted.length >= FIRST_SYNC_ANNOUNCED || state.queue.length === 0)) {
+        state.contactsDue = false;
+        await rememberWriters(deps, accountId, newestUnread(state));
+      }
       if (state.totalBatches > 1 && state.batchesDone % PROGRESS_EVERY === 0) {
         const synced = state.progressBase + state.inserted.length;
         deps.emit(accountId, ws.backfillProgress(accountId, synced, state.progressTotal));
@@ -380,6 +391,15 @@ async function fetchRound(
       }
       await sleep(verdict.delayMs);
     }
+  }
+}
+
+/** The cached counts are a convenience: failing to refresh them never fails the sync. */
+async function countsAfter(deps: SyncDeps, accountId: string, path: string): Promise<void> {
+  try {
+    await refreshCachedCounts(deps.db, accountId, path);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: cached folder counts not refreshed');
   }
 }
 
@@ -533,6 +553,9 @@ async function runFolderSync(
 
         const writtenOff = new Set(await writtenOffUids(deps.db, accountId, path, server.uidValidity));
         const queue = plan.fetchBatches.flatMap((b) => b.uids).filter((u) => !writtenOff.has(u));
+        // a resumed or reset first sync adds nothing: its newest rows were cached before
+        const firstNews =
+          path === 'INBOX' && plan.mode === 'initial' && !plan.resetCache && made.cached.messages.size === 0;
         state = {
           queue,
           ladder: new FetchLadder(backfill.batchSize, backfill.errorDelayMs),
@@ -545,7 +568,9 @@ async function runFolderSync(
           invites: [],
           omitted: 0,
           skipped: 0,
-          previews: plan.mode === 'initial' && options.previews === true ? FIRST_SYNC_PREVIEWS : 0,
+          firstNews,
+          contactsDue: firstNews,
+          previews: options.previews === true ? NEW_ROW_PREVIEWS : 0,
           held: kept.held.length,
         };
         state.reportsProgress =
@@ -631,6 +656,8 @@ async function runFolderSync(
       { accountId, folder: path, reason: incompleteReason },
       'sync: incomplete, no checkpoint recorded',
     );
+    // what this run deleted, flagged or wrote shows in the counts all the same
+    await countsAfter(deps, accountId, path);
   }
 
   const insertedIds = await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, options);
@@ -715,9 +742,11 @@ async function repairReadStateIfNeeded(
  * of a new account's INBOX are, as they were when the old engine's connect synced the newest 20.
  * A resumed or reset first sync adds nothing: its newest rows were cached before.
  */
-function firstInboxNews(path: string, p: Planned, st: FetchState): FetchState['inserted'] {
-  if (path !== 'INBOX' || p.plan.mode !== 'initial' || p.plan.resetCache || p.cached.messages.size > 0)
-    return [];
+function firstInboxNews(st: FetchState): FetchState['inserted'] {
+  return st.firstNews ? newestUnread(st) : [];
+}
+
+function newestUnread(st: FetchState): FetchState['inserted'] {
   return [...st.inserted]
     .sort((a, b) => b.row.uid - a.row.uid)
     .slice(0, FIRST_SYNC_ANNOUNCED)
@@ -757,7 +786,7 @@ async function announce(
       summary(accountId, path, m.id, screen?.muted.has(m.id) ? { ...m.row, isRead: true } : m.row),
     ),
     // A first sync is not screened: its rows are not new mail, no rule files them.
-    ...firstInboxNews(path, p, st).map((m) => summary(accountId, path, m.id, m.row)),
+    ...firstInboxNews(st).map((m) => summary(accountId, path, m.id, m.row)),
   ];
   const alerts =
     path === 'INBOX'
@@ -779,26 +808,35 @@ async function announce(
     );
   }
   const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
-  if (filed || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
+  // A first sync that filled rows reloads the lists, its news or not: new_messages only reloads the one shown.
+  const filled = p.plan.mode === 'initial' && inserted > 0;
+  if (filed || filled || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));
-  const writers = fresh.length > 0 ? fresh : firstInboxNews(path, p, st);
-  if (path === 'INBOX' && writers.length > 0) {
-    // Remembering who wrote is a convenience: it must never fail the sync.
-    try {
-      await collectAutoContacts(
-        deps.db,
-        accountId,
-        writers.map((m) => m.row),
-      );
-    } catch (err) {
-      deps.log.warn({ accountId, err }, 'sync: auto-contacts not collected');
-    }
-  }
+  // a first sync remembered its writers during the fetch, unless it stopped before its newest rows were in
+  if (path === 'INBOX') await rememberWriters(deps, accountId, st.contactsDue ? firstInboxNews(st) : fresh);
   if (inserted > 0 && path !== 'INBOX') {
     const roles = await loadFolderRoles(deps.db, accountId);
     if (roles.drafts === path) emit(ws.draftsChanged(accountId));
+  }
+}
+
+/** Remembering who wrote is a convenience: it must never fail the sync. */
+async function rememberWriters(
+  deps: SyncDeps,
+  accountId: string,
+  writers: ReadonlyArray<{ row: MessageRow }>,
+): Promise<void> {
+  if (writers.length === 0) return;
+  try {
+    await collectAutoContacts(
+      deps.db,
+      accountId,
+      writers.map((m) => m.row),
+    );
+  } catch (err) {
+    deps.log.warn({ accountId, err }, 'sync: auto-contacts not collected');
   }
 }
 

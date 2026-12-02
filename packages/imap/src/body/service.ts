@@ -156,13 +156,25 @@ export function createBodyService(deps: BodyServiceDeps) {
     return { ...stored, html: withoutCidMarker(stored.html), pgp: pgpOfStored(stored) };
   }
 
+  /** Body fetches under way, by row id: a second caller for the same row waits for the first. */
+  const inflight = new Map<string, Promise<ServedBody>>();
+
   /**
    * The body of one message: the stored one when it is there and settled, else downloaded, sanitized once,
    * stored and returned. `background` fetches (prefetch, hover) do not count as user activity and take the
-   * low-priority connection path.
+   * low-priority connection path. Concurrent calls for one row share a single fetch and its outcome, error
+   * included: two downloads would race to store, and the loser's guard would refuse its write.
    */
-  async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<ServedBody> {
+  function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<ServedBody> {
     if (!opts.background) lastUserActivity = Date.now();
+    const running = inflight.get(ref.id);
+    if (running) return running;
+    const run = loadBody(ref, opts.background === true).finally(() => inflight.delete(ref.id));
+    inflight.set(ref.id, run);
+    return run;
+  }
+
+  async function loadBody(ref: BodyRef, background: boolean): Promise<ServedBody> {
     const stored = await getStoredBody(db, ref.id);
     const hasBody =
       !!stored && (stored.html !== null || stored.text !== null || stored.attachments.length > 0);
@@ -175,7 +187,7 @@ export function createBodyService(deps: BodyServiceDeps) {
       return present(stored);
     }
 
-    const fetched = await downloadWithRetry(ref, opts.background === true);
+    const fetched = await downloadWithRetry(ref, background);
     const guard: BodyGuard | undefined = stored
       ? { html: stored.html, text: stored.text, uid: ref.uid, folder: ref.folder }
       : undefined;

@@ -9,6 +9,8 @@ import type pg from 'pg';
 export type Layout = (i: number) => Record<string, number>;
 
 const SMALL = { INBOX: 40, Archive: 15, Work: 10, Trash: 5 };
+/** The scale profile also fills Sent, so the first header of a folder other than INBOX can be timed. */
+const SCALE_SMALL = { ...SMALL, Sent: 10 };
 
 export type Profile = {
   accounts: number;
@@ -38,7 +40,11 @@ export const PROFILES: Record<'default' | 'scale', Profile> = {
     accounts: 50,
     maxPersistent: 40,
     layout: (i) =>
-      i < 3 ? { ...SMALL, INBOX: 50_000 } : (i >= 3 && i < 7) || i === 49 ? { ...SMALL, Big: 10_000 } : SMALL,
+      i < 3
+        ? { ...SCALE_SMALL, INBOX: 50_000 }
+        : (i >= 3 && i < 7) || i === 49
+          ? { ...SCALE_SMALL, Big: 10_000 }
+          : SCALE_SMALL,
     initialConvergeSeconds: 3600,
     probeMs: 1000,
     stack: 'scale',

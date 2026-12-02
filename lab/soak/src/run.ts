@@ -33,6 +33,7 @@ import {
   type Sample,
   trend,
 } from './checks.ts';
+import { FillWatch } from './fill.ts';
 import { createHarness } from './harness.ts';
 import {
   cacheState,
@@ -239,6 +240,21 @@ const timeline = new Timeline({
 });
 const engineStarted = Date.now();
 timeline.start();
+// new mail into each big INBOX while it fills (90 s in, then a minute apart), and every folder's first header
+const fills = profile.stack === 'scale' ? new FillWatch(harness.engine, probe.pool, engineStarted) : null;
+fills?.watch(accountIds);
+let bigInboxes = 0;
+for (let i = 0; i < nAccounts && fills; i++) {
+  if ((profile.layout(i).INBOX ?? 0) < BIG_FOLDER) continue;
+  const name = soak.user(i);
+  fills.scheduleNewMail(
+    engineStarted + 90_000 + bigInboxes++ * 60_000,
+    accountIds[i] as string,
+    name,
+    () => directClient(name),
+    30 * 60_000,
+  );
+}
 await harness.start(accountIds);
 const prober = new Prober(harness.engine, probe.pool, accountIds, profile.layout, random);
 let probing = probeMs > 0;
@@ -466,6 +482,7 @@ await minuteCheck();
 reportAccountErrors();
 timeline.stop();
 const pgTop = statements ? await topStatements(pool, engineRole) : null;
+await fills?.stop();
 await harness.stop();
 let leftover: number[] = [];
 for (let k = 0; k < 10; k++) {
@@ -537,6 +554,12 @@ const summary = {
     eldMax: Math.round(x.eldMax),
   })),
   actions: prober.summary(),
+  newMailDuringFill: fills?.newMail ?? null,
+  firstHeaderSeconds: fills
+    ? Object.fromEntries(
+        ['INBOX', 'Sent', 'Archive', 'Big'].map((f) => [f, fills.firstHeaderSeconds(accountIds, f)]),
+      )
+    : null,
   pgStatements: pgTop,
   engine: harness.stats,
   incompleteInbox,
@@ -582,6 +605,16 @@ const pk = (p: ReturnType<Timeline['peaks']>) =>
   `pg backends ${p.pgBackends}, event-loop delay p99 ${p.eldP99.toFixed(0)} ms max ${p.eldMax.toFixed(0)} ms`;
 console.log(`peaks during the initial sync: ${pk(initialPeaks)}`);
 console.log(`peaks afterwards: ${pk(timeline.peaks(initialEnd))}`);
+for (const s of summary.newMailDuringFill ?? [])
+  console.log(
+    `new mail during the ${s.account} INBOX fill: in Postgres after ${secs(s.visibleMs)}, new_messages after ${secs(s.announcedMs)}, ` +
+      `refresh returned after ${secs(s.refreshMs)}${s.refreshError ? ` (${s.refreshError})` : ''}`,
+  );
+if (summary.firstHeaderSeconds)
+  for (const [f, xs] of Object.entries(summary.firstHeaderSeconds))
+    console.log(
+      `first header in ${f}: ${xs.flatMap((x, i) => (x === null && f === 'Big' ? [] : [`${soak.user(i)} ${x === null ? 'never' : `${x}s`}`])).join(', ')}`,
+    );
 for (const [k, v] of Object.entries(summary.actions))
   console.log(
     `action ${k}: n ${v.n}, p50 ${v.p50.toFixed(0)} ms, p95 ${v.p95.toFixed(0)} ms, p99 ${v.p99.toFixed(0)} ms, max ${v.max.toFixed(0)} ms, errors ${v.errors}`,

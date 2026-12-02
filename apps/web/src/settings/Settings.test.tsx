@@ -111,7 +111,7 @@ describe('settings page', () => {
   it('shows the assistant settings under Assistant IA', async () => {
     await renderApp('/settings/ai');
     expect(await screen.findByRole('heading', { level: 1, name: 'Assistant IA' })).toBeTruthy();
-    expect(await screen.findByText("Activer l'assistant IA")).toBeTruthy();
+    expect(await screen.findByRole('switch', { name: "Activer l'assistant IA" })).toBeTruthy();
   });
 
   it('sends an unknown section back to Général', async () => {

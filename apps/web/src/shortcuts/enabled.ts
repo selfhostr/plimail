@@ -1,13 +1,12 @@
-// The "Raccourcis clavier" setting. It is one of the Général settings the contract has no key for, kept in
-// this browser by the settings screen under `plimail.settings.local` (settings/prefs.ts). It is read at
-// each key press, so the toggle there takes effect without a reload and without a shared store.
+// The "Raccourcis clavier" setting (`shortcutsEnabled` of the user's preferences). Key handlers read it at
+// each key press, without a hook, so the preferences query copies the value here (settings/prefs.ts) and the
+// toggle in Réglages takes effect at once. Until the preferences load the shortcuts are on, the default.
+let enabled = true;
+
+export function setShortcutsEnabled(on: boolean) {
+  enabled = on;
+}
 
 export function shortcutsEnabled(): boolean {
-  try {
-    const raw = localStorage.getItem('plimail.settings.local');
-    const stored = raw ? (JSON.parse(raw) as { shortcuts?: unknown }) : null;
-    return stored?.shortcuts !== false;
-  } catch {
-    return true;
-  }
+  return enabled;
 }

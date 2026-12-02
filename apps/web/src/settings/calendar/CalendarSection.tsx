@@ -18,7 +18,7 @@ import {
   Swatch,
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
-import { browserTimezone, setCalendarPref, useCalendarPrefs, type WeekStart } from './calendarPrefs.ts';
+import { browserTimezone, useCalendarPrefs, useSetCalendarPref, type WeekStart } from './calendarPrefs.ts';
 import { c } from './strings.ts';
 
 type Cal = {
@@ -171,6 +171,7 @@ function Calendars() {
 
 function Display() {
   const prefs = useCalendarPrefs();
+  const save = useSetCalendarPref();
   const zones = useMemo(() => {
     let list: string[] = [];
     try {
@@ -184,21 +185,14 @@ function Display() {
   return (
     <Group title={c.prefsTitle} hint={c.prefsHint}>
       <ControlRow label={c.timezone} hint={c.timezoneHint}>
-        {(aria) => (
-          <Select
-            {...aria}
-            value={prefs.timezone}
-            options={zones}
-            onChange={(z) => setCalendarPref('timezone', z)}
-          />
-        )}
+        {(aria) => <Select {...aria} value={prefs.timezone} options={zones} onChange={save.setTimezone} />}
       </ControlRow>
       <ControlRow label={c.weekStart}>
         {() => (
           <Segmented<WeekStart>
             legend={c.weekStart}
             value={prefs.weekStart}
-            onChange={(w) => setCalendarPref('weekStart', w)}
+            onChange={save.setWeekStart}
             options={[
               { value: 'monday', label: c.weeks.monday },
               { value: 'sunday', label: c.weeks.sunday },
@@ -207,6 +201,7 @@ function Display() {
           />
         )}
       </ControlRow>
+      {save.error && <ErrorText>{k.saveError}</ErrorText>}
     </Group>
   );
 }

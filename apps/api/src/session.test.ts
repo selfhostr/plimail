@@ -131,6 +131,21 @@ describe('MemorySessionStore', () => {
   });
 });
 
+describe('lock generation', () => {
+  it('an unlock wins over a save from a request that loaded the session while locked', async () => {
+    const store = new MemorySessionStore();
+    const later = new Date(Date.now() + 1000);
+    await store.create('a', { userId: 'u', locked: true }, later);
+    const loaded = (await store.get('a'))?.data ?? {};
+    await store.update('a', { ...loaded, locked: false }, later, { unlock: true });
+    await store.update('a', { ...loaded, seen: 1 }, later);
+    expect((await store.get('a'))?.data).toMatchObject({ locked: false, lockGen: 1, seen: 1 });
+    await store.update('a', { userId: 'u', locked: true, lockGen: 1 }, later);
+    await store.update('a', { ...loaded, locked: false }, later);
+    expect((await store.get('a'))?.data.locked).toBe(true);
+  });
+});
+
 describe('afterSave', () => {
   it('runs once the session is in the store', async () => {
     const store = new MemorySessionStore();

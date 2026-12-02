@@ -385,9 +385,10 @@ export const explained: readonly Rule[] = [
     path: 'response.error',
     kind: 'value',
     legacy: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
-    new: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
+    new: (v) =>
+      typeof v === 'string' && (CALDAV_REFUSED.test(v) || v === 'Could not reach the CalDAV server'),
     reason:
-      'the same refusal; the message ends with the address tried, which is the Docker gateway (an IP) for the old backend and the host name for the new one, on whatever port the lab gives the server',
+      'the same refusal; the message ends with the address tried, which is the Docker gateway (an IP) for the old backend and the host name for the new one, on whatever port the lab gives the server. calendar.addAccount leaves out the socket reason, which would tell a user which ports of a public host are open',
   },
   {
     route: ['mailSend.send', 'mailSend.send *'],

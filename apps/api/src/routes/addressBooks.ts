@@ -37,6 +37,7 @@ import {
 } from '../addressBooks/store.ts';
 import { AddressBookSync } from '../addressBooks/sync.ts';
 import type { AppDeps } from '../env.ts';
+import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
 import { byId, type Ctx, UUID_RE } from './helpers.ts';
 
@@ -192,7 +193,12 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
       const { home } = await client().discover(serverUrl, creds);
       await client().listAddressBooks(home, creds);
     } catch (err) {
-      if (err instanceof CarddavError) return bad(c, err.message);
+      if (err instanceof CarddavError) {
+        const unreachable = unreachableAnswer(err.message);
+        if (!unreachable) return bad(c, err.message);
+        deps.log.warn({ err }, 'address books: account check could not reach the server');
+        return bad(c, unreachable);
+      }
       deps.log.warn({ err }, 'address books: account check failed');
       return bad(c, 'Could not check the CardDAV server');
     }

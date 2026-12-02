@@ -414,6 +414,29 @@ const formatList = (v: unknown) =>
     .map((a) => (a.name ? `"${a.name.replace(/["\\]/g, '')}" <${a.email}>` : a.email))
     .join(', ');
 
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
+const win1252 = new TextDecoder('windows-1252');
+
+/**
+ * The header block as text, line by line: UTF-8 when the line is valid UTF-8, else Windows-1252 (the
+ * policy of `@plimail/mime`'s header reader), so a raw 8-bit Latin-1 line never turns into U+FFFD.
+ */
+export function headerText(block: Uint8Array): string {
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i <= block.length; i++) {
+    if (i !== block.length && block[i] !== 0x0a) continue;
+    const line = block.subarray(start, i);
+    try {
+      lines.push(strictUtf8.decode(line));
+    } catch {
+      lines.push(win1252.decode(line));
+    }
+    start = i + 1;
+  }
+  return lines.join('\n');
+}
+
 /** Headers rebuilt from the stored row, when the server gave none. */
 export function headersFromRow(row: BodyRow): string {
   const lines: string[] = [];

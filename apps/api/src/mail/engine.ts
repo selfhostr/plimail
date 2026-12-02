@@ -122,7 +122,8 @@ export class MailOps {
     return until && Date.parse(until) > Date.now() ? 'later' : 'yes';
   }
 
-  fetchHeaders(ref: MessageRef): Promise<string> {
+  /** The header block as the server holds it: decode with `headerText` (mail/body.ts). */
+  fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     return this.engine.fetchHeaders(ref);
   }
 

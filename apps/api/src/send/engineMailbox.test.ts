@@ -31,12 +31,19 @@ describe('the rest of the port', () => {
     const calls: unknown[][] = [];
     const fetchHeaders = async (...args: unknown[]) => {
       calls.push(args);
-      return { headers: 'Subject: é', flags: ['$MDNSent', '\\Seen'] };
+      return { headers: Buffer.from('Subject: é', 'utf8'), flags: ['$MDNSent', '\\Seen'] };
     };
     const { block, flags } = await mailbox({ fetchHeaders }).fetchHeadersAndFlags(ref);
-    expect(Buffer.from(block).toString('latin1')).toBe('Subject: é\r\n\r\n');
+    expect(Buffer.from(block)).toEqual(Buffer.from('Subject: é\r\n\r\n', 'utf8'));
     expect(flags).toEqual(['$MDNSent', '\\Seen']);
     expect(calls).toEqual([[ref, { withFlags: true }]]);
+  });
+
+  it('keeps a raw 8-bit header that is not UTF-8 byte for byte', async () => {
+    const headers = Buffer.from('Message-ID: <m@x>\r\nSubject: caf\xe9', 'latin1');
+    const fetchHeaders = async () => ({ headers, flags: [] });
+    const { block } = await mailbox({ fetchHeaders }).fetchHeadersAndFlags(ref);
+    expect(Buffer.from(block)).toEqual(Buffer.concat([headers, Buffer.from('\r\n\r\n')]));
   });
 
   it('never falls back to the synced flags: a failed read throws', async () => {

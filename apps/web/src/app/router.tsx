@@ -49,11 +49,13 @@ const index = createRoute({
 });
 
 /** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
-function mailSearch(search: Record<string, unknown>): { m?: string; q?: string } {
+function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; acc?: string } {
   const q = typeof search.q === 'string' ? search.q.trim() : '';
   return {
     ...(typeof search.m === 'string' && search.m ? { m: search.m } : {}),
     ...(q ? { q } : {}),
+    // `?acc=` is the account a search is limited to; it means nothing without a search.
+    ...(q && typeof search.acc === 'string' && search.acc ? { acc: search.acc } : {}),
   };
 }
 
@@ -63,8 +65,8 @@ const mail = createRoute({
   path: '/mail',
   validateSearch: mailSearch,
   component: function UnifiedMail() {
-    const { m, q } = mail.useSearch();
-    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} />;
+    const { m, q, acc } = mail.useSearch();
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} acc={acc} />;
   },
 });
 
@@ -74,10 +76,16 @@ const mailFolder = createRoute({
   validateSearch: mailSearch,
   component: function MailFolder() {
     const { account, folder } = mailFolder.useParams();
-    const { m, q } = mailFolder.useSearch();
+    const { m, q, acc } = mailFolder.useSearch();
     // A new folder starts afresh: no open thread, no cursor from the previous one.
     return (
-      <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} q={q} />
+      <MailScreen
+        key={`${account}/${folder}`}
+        scope={{ accountId: account, folder }}
+        openId={m}
+        q={q}
+        acc={acc}
+      />
     );
   },
 });

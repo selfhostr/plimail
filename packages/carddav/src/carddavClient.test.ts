@@ -396,6 +396,56 @@ describe('writes', () => {
     expect(seen.map((r) => [r.method, r.headers['If-Match']])).toEqual([['DELETE', '"e1"']]);
   });
 
+  it('sends an empty body with a delete, so the request has a Content-Length', async () => {
+    const bodies: unknown[] = [];
+    const transport: CarddavTransport = {
+      async fetch(_url, init) {
+        bodies.push(init.body);
+        return new Response(null, { status: 204 });
+      },
+      async validateHost() {
+        return null;
+      },
+    };
+    await new CarddavClient(transport).deleteCard(`${BOOK}a.vcf`, '"e1"', creds());
+    expect(bodies).toEqual(['']);
+  });
+
+  it('keeps the code of a transport refusal, so the caller can tell it from a network failure', async () => {
+    class Refused extends Error {
+      readonly code = 'carddav_read_only';
+      readonly status = 503;
+    }
+    const transport: CarddavTransport = {
+      async fetch() {
+        throw new Refused('Address book writes are turned off');
+      },
+      async validateHost() {
+        return null;
+      },
+    };
+    const err = await new CarddavClient(transport)
+      .deleteCard(`${BOOK}a.vcf`, '"e1"', creds())
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CarddavError);
+    expect(err).toMatchObject({ code: 'carddav_read_only', message: 'Address book writes are turned off' });
+    expect((err as Error).cause).toBeInstanceOf(Refused);
+    // A plain network failure keeps the usual words and carries no code.
+    const down: CarddavTransport = {
+      async fetch() {
+        throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') });
+      },
+      async validateHost() {
+        return null;
+      },
+    };
+    const failed = await new CarddavClient(down)
+      .deleteCard(`${BOOK}a.vcf`, '"e1"', creds())
+      .catch((e: unknown) => e);
+    expect(failed).toMatchObject({ message: 'Could not reach the CardDAV server: connect ECONNREFUSED' });
+    expect((failed as { code?: string }).code).toBeUndefined();
+  });
+
   it('refuses an update or delete with no known etag, without a request', async () => {
     const { transport, seen } = fakeTransport(() => new Response('', { status: 204 }));
     const client = new CarddavClient(transport);

@@ -4,6 +4,11 @@ export type CarddavErrorFlags = {
   tooLarge?: boolean;
   /** The URL on another origin the server pointed to. */
   otherOrigin?: string;
+  /**
+   * The `code` of the transport error this one wraps, e.g. `carddav_read_only` when the transport refused a
+   * write verb, so the caller can tell a refusal from a network failure.
+   */
+  code?: string;
 };
 
 /** Every failure of a CardDAV exchange. */
@@ -12,6 +17,7 @@ export class CarddavError extends Error {
   readonly notFound: boolean;
   readonly tooLarge: boolean;
   readonly otherOrigin?: string;
+  readonly code?: string;
   constructor(message: string, flags: CarddavErrorFlags = {}, options?: ErrorOptions) {
     super(message, options);
     this.name = 'CarddavError';
@@ -19,6 +25,7 @@ export class CarddavError extends Error {
     this.notFound = flags.notFound ?? false;
     this.tooLarge = flags.tooLarge ?? false;
     this.otherOrigin = flags.otherOrigin;
+    if (flags.code !== undefined) this.code = flags.code;
   }
 }
 

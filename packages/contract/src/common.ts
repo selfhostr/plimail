@@ -26,3 +26,23 @@ export const SmtpDisabledBody = ErrorBody.extend({ code: z.literal('smtp_disable
  * off (`CALDAV_READ_ONLY`, the shadow run): nothing was sent, nothing was written locally either.
  */
 export const CaldavReadOnlyBody = ErrorBody.extend({ code: z.literal('caldav_read_only') });
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+const NO_CONTROL = /^[^\x00-\x1f\x7f]*$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+const NO_CONTROL_BUT_LF = /^[^\x00-\x09\x0b-\x1f\x7f]*$/;
+
+/**
+ * A one-line text input: any control character (`\x00`-`\x1f`, `\x7f`) is refused with a 400, so none
+ * reaches a vCard, an iCalendar object or Postgres (which refuses NUL).
+ */
+export const lineText = (max: number) =>
+  z.string().trim().max(max).regex(NO_CONTROL, 'must not contain control characters');
+
+/** A multi-line text input: CRLF becomes LF, and LF is the only control character let through. */
+export const multilineText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .transform((s) => s.replace(/\r\n/g, '\n'))
+    .pipe(z.string().regex(NO_CONTROL_BUT_LF, 'must not contain control characters other than line breaks'));

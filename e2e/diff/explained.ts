@@ -158,6 +158,11 @@ export const explained: readonly Rule[] = [
       'V1.1-empty: no categories in V1, the category tabs get `{ counts: {}, totals: {} }` (specs/api/mail-read.md)',
   },
   {
+    route: ['addressBooks.*', 'tasks.*'],
+    reason:
+      'new V1.1 routes (remote CardDAV address books, CalDAV tasks): the old backend has no CardDAV client and no tasks, and answers its HTML 404 page',
+  },
+  {
     route: 'rules.test*',
     reason:
       'a new route (the dry run of an inbox rule, #93): the old backend has none and answers its HTML 404 page',

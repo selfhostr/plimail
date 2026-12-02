@@ -285,91 +285,91 @@ export function MailScreen({
   return (
     <HighlightTerms terms={searching ? highlightTerms(q) : []}>
       <ExtraProvider onLeave={leave}>
-      <div className={s.screen}>
-        <h1 className="sr-only">{title}</h1>
-        <section aria-label={t.messages.list} className={s.listPane}>
-          <div className={s.searchWrap}>
-            {selected.length > 0 ? (
-              <BulkBar
-                selected={selected}
-                onClear={() => setSelection(emptySelection)}
-                onRead={(read) => actions.setRead(selected, read, { undo: true })}
-                onStar={(starred) => actions.setStar(selected, starred, { undo: true })}
-                onArchive={() => archive(selected)}
-                onDelete={() => void requestDelete(selected)}
-                onMove={(target) => move(selected, target.path, target.label)}
-              />
-            ) : (
-              <div className={s.searchRow}>
-                <SearchBox q={q} acc={acc} onSearch={search} />
-                {searching ? null : <CategoryFilter value={cat} onChange={filterCategory} />}
-              </div>
-            )}
-          </div>
-          <MessageList
-            items={items}
-            status={list.status}
-            onRetry={() => void list.refetch()}
-            errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
-            emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
-            hasNextPage={list.hasNextPage}
-            isFetchingNextPage={list.isFetchingNextPage}
-            nextPageError={list.isFetchNextPageError}
-            fetchNextPage={() => void list.fetchNextPage()}
-            selectedId={openId}
-            cursorId={cursorId}
-            focusRequest={focusRequest}
-            expanded={expanded}
-            onToggleThread={(id) =>
-              setExpanded((set) => {
-                const next = new Set(set);
-                if (!next.delete(id)) next.add(id);
-                return next;
-              })
-            }
-            onOpen={openMessage}
-            hrefFor={hrefFor}
-            onCursor={setCursorId}
-            onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
-            checked={selection.ids}
-            onPick={pick}
-            onDragStart={onDragStart}
-            onDragEnd={() => {
-              setDragging(null);
-              endDrag();
-            }}
+        <div className={s.screen}>
+          <h1 className="sr-only">{title}</h1>
+          <section aria-label={t.messages.list} className={s.listPane}>
+            <div className={s.searchWrap}>
+              {selected.length > 0 ? (
+                <BulkBar
+                  selected={selected}
+                  onClear={() => setSelection(emptySelection)}
+                  onRead={(read) => actions.setRead(selected, read, { undo: true })}
+                  onStar={(starred) => actions.setStar(selected, starred, { undo: true })}
+                  onArchive={() => archive(selected)}
+                  onDelete={() => void requestDelete(selected)}
+                  onMove={(target) => move(selected, target.path, target.label)}
+                />
+              ) : (
+                <div className={s.searchRow}>
+                  <SearchBox q={q} acc={acc} onSearch={search} />
+                  {searching ? null : <CategoryFilter value={cat} onChange={filterCategory} />}
+                </div>
+              )}
+            </div>
+            <MessageList
+              items={items}
+              status={list.status}
+              onRetry={() => void list.refetch()}
+              errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
+              emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
+              hasNextPage={list.hasNextPage}
+              isFetchingNextPage={list.isFetchingNextPage}
+              nextPageError={list.isFetchNextPageError}
+              fetchNextPage={() => void list.fetchNextPage()}
+              selectedId={openId}
+              cursorId={cursorId}
+              focusRequest={focusRequest}
+              expanded={expanded}
+              onToggleThread={(id) =>
+                setExpanded((set) => {
+                  const next = new Set(set);
+                  if (!next.delete(id)) next.add(id);
+                  return next;
+                })
+              }
+              onOpen={openMessage}
+              hrefFor={hrefFor}
+              onCursor={setCursorId}
+              onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
+              checked={selection.ids}
+              onPick={pick}
+              onDragStart={onDragStart}
+              onDragEnd={() => {
+                setDragging(null);
+                endDrag();
+              }}
+              ownAddresses={ownAddresses}
+              now={now}
+            />
+          </section>
+          <ReadingPane
+            id={openId}
+            threadId={openThreadId}
+            unified={unified}
+            snoozed={!!scope.snoozed}
+            threadCount={threadCount}
             ownAddresses={ownAddresses}
             now={now}
+            actions={actions}
+            onArchive={(entry) => archive([entry])}
+            onDelete={(entry) => void requestDelete([entry])}
+            onMove={(entry, path, label) => move([entry], path, label)}
+            onLeave={(entry) => leave([entry])}
           />
-        </section>
-        <ReadingPane
-          id={openId}
-          threadId={openThreadId}
-          unified={unified}
-          snoozed={!!scope.snoozed}
-          threadCount={threadCount}
-          ownAddresses={ownAddresses}
-          now={now}
-          actions={actions}
-          onArchive={(entry) => archive([entry])}
-          onDelete={(entry) => void requestDelete([entry])}
-          onMove={(entry, path, label) => move([entry], path, label)}
-          onLeave={(entry) => leave([entry])}
-        />
-        <Notices />
-        <ConfirmDialog
-          open={pendingDelete !== null}
-          title={t.messages.confirmDeleteTitle(permanent.length)}
-          body={t.messages.confirmDeleteBody}
-          confirm={t.messages.confirmDelete}
-          onCancel={() => setPendingDelete(null)}
-          onConfirm={() => {
-            setPendingDelete(null);
-            leave(permanent);
-            actions.removeForGood(permanent);
-          }}
-        />
-      </div>
+          <Notices />
+          <ConfirmDialog
+            open={pendingDelete !== null}
+            title={t.messages.confirmDeleteTitle(permanent.length)}
+            body={t.messages.confirmDeleteBody}
+            confirm={t.messages.confirmDelete}
+            onCancel={() => setPendingDelete(null)}
+            onConfirm={() => {
+              setPendingDelete(null);
+              leave(permanent);
+              actions.removeForGood(permanent);
+            }}
+          />
+        </div>
       </ExtraProvider>
     </HighlightTerms>
   );

@@ -11,6 +11,23 @@ This page covers the common case; every variable is documented in full in [`CONF
 - Outbound access to your mail providers' IMAP and SMTP servers.
 - PostgreSQL 16 (the version CI and the lab use).
 
+## Ready-made files
+
+The repository root has [`docker-compose.example.yml`](../docker-compose.example.yml) (the image plus
+PostgreSQL with a volume and health checks) and [`.env.example`](../.env.example) (every variable an
+operator sets, required ones first). Copy the second to `.env`, fill in the four required values, then check
+the configuration before the first start. The check opens no database connection and makes no request:
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.example.yml run --rm --no-deps -T plimail node dist/server.mjs --check-config
+docker compose -f docker-compose.example.yml up -d
+```
+
+It prints `config ok`, or lists each problem by variable name (never by value) and exits 1; see
+[`CONFIG.md`](CONFIG.md#checking-a-configuration-without-starting). A test keeps `.env.example` in step with
+the variables the code reads. The compose snippet below is the same thing written out.
+
 ## Minimal compose
 
 The image is built by `.github/workflows/image.yml` and published as `ghcr.io/selfhostr/plimail`

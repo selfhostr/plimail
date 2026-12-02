@@ -61,9 +61,10 @@ for (const path of screens) {
     mkdirSync(outDir, { recursive: true });
     await openWithTheme(page, path, 'Clair');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
-      'rgb(252, 252, 252)',
-    );
+    // The preference is saved, then read again: wait for the page to settle on it.
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .toBe('rgb(252, 252, 252)');
     await page.screenshot({ path: join(outDir, `${name}.png`) });
     expect(await violations(page)).toEqual([]);
   });

@@ -16,6 +16,7 @@ import {
 import type { ImapFlow } from 'imapflow';
 import type { WithClient } from '../status/index.ts';
 import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
+import { createParseWarningReporter, type ParseWarningReporter } from './parseWarnings.ts';
 import { type BodyPgp, pgpOfStored } from './pgp.ts';
 import { snippetFromBody } from './snippet.ts';
 
@@ -60,6 +61,8 @@ export interface BodyServiceDeps {
   withBackgroundClient?: WithClient;
   withBackgroundFreshClient?: WithClient;
   log: Pick<Logger, 'warn'>;
+  /** Tests hand in their own; the default logs through `log` with its own once-per-mail and per-minute limits. */
+  parseWarnings?: ParseWarningReporter;
 }
 
 const TRANSIENT = /^(command failed|command canceled)$|ECONNRESET|socket hang up|ETIMEDOUT|timed out|EPIPE/i;
@@ -85,6 +88,7 @@ export type ServedBody = StoredBody & { pgp: BodyPgp };
 
 export function createBodyService(deps: BodyServiceDeps) {
   const { db, withClient, log } = deps;
+  const parseWarnings = deps.parseWarnings ?? createParseWarningReporter({ log });
   const withFresh = deps.withFreshClient ?? withClient;
   const paths = {
     user: { pooled: withClient, fresh: withFresh },
@@ -156,13 +160,25 @@ export function createBodyService(deps: BodyServiceDeps) {
     return { ...stored, html: withoutCidMarker(stored.html), pgp: pgpOfStored(stored) };
   }
 
+  /** Body fetches under way, by row id: a second caller for the same row waits for the first. */
+  const inflight = new Map<string, Promise<ServedBody>>();
+
   /**
    * The body of one message: the stored one when it is there and settled, else downloaded, sanitized once,
    * stored and returned. `background` fetches (prefetch, hover) do not count as user activity and take the
-   * low-priority connection path.
+   * low-priority connection path. Concurrent calls for one row share a single fetch and its outcome, error
+   * included: two downloads would race to store, and the loser's guard would refuse its write.
    */
-  async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<ServedBody> {
+  function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<ServedBody> {
     if (!opts.background) lastUserActivity = Date.now();
+    const running = inflight.get(ref.id);
+    if (running) return running;
+    const run = loadBody(ref, opts.background === true).finally(() => inflight.delete(ref.id));
+    inflight.set(ref.id, run);
+    return run;
+  }
+
+  async function loadBody(ref: BodyRef, background: boolean): Promise<ServedBody> {
     const stored = await getStoredBody(db, ref.id);
     const hasBody =
       !!stored && (stored.html !== null || stored.text !== null || stored.attachments.length > 0);
@@ -175,7 +191,7 @@ export function createBodyService(deps: BodyServiceDeps) {
       return present(stored);
     }
 
-    const fetched = await downloadWithRetry(ref, opts.background === true);
+    const fetched = await downloadWithRetry(ref, background);
     const guard: BodyGuard | undefined = stored
       ? { html: stored.html, text: stored.text, uid: ref.uid, folder: ref.folder }
       : undefined;
@@ -189,7 +205,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null, pgp: null };
     }
 
-    const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => log.warn(m) }) : null;
+    const warnings = [...fetched.warnings];
+    const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => warnings.push(m) }) : null;
+    parseWarnings.report({ ...ref, messageId: fetched.messageId }, warnings);
     // An encrypted message lists as the marker, not as ciphertext; the marker is also how the row remembers it.
     const snippet =
       fetched.pgp === 'encrypted' ? PGP_ENCRYPTED_SNIPPET : snippetFromBody(fetched.text, fetched.html);
@@ -266,6 +284,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       lastUserActivity = Date.now();
     },
     lastUserActivity: () => lastUserActivity,
+    /** Warnings of parsed mail since start, per kind, for one account (shown in the engine's health). */
+    parseWarningCounts: (accountId: string) => parseWarnings.counts(accountId),
+    parseWarningsSuppressed: () => parseWarnings.suppressedTotal(),
   };
 }
 

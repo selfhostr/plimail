@@ -3,15 +3,18 @@ import { lab } from './constants.ts';
 
 export interface ConnectOptions {
   user?: string;
+  /** Default: the lab password. */
+  password?: string;
   /** Go through Toxiproxy (port 1144) instead of straight to Dovecot (port 1143). */
   proxied?: boolean;
-  /** Another Dovecot than the lab's, e.g. a throwaway one with a new config. */
+  /** Another Dovecot than the lab's, or a proxy a test created for itself (toxiproxy.createProxy). */
   port?: number;
 }
 
 /** A logged-in imapflow session on the lab. The caller closes it. */
 export async function connect({
   user = 'u1',
+  password = lab.password,
   proxied = false,
   port,
 }: ConnectOptions = {}): Promise<ImapFlow> {
@@ -20,7 +23,7 @@ export async function connect({
     port: port ?? (proxied ? lab.imapProxied.port : lab.imap.port),
     secure: false,
     doSTARTTLS: false,
-    auth: { user, pass: lab.password },
+    auth: { user, pass: password },
     logger: false,
   });
   // an unhandled 'error' event would take the test process down

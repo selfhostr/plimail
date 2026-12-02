@@ -16,6 +16,7 @@ export type Lookup = (host: string) => Promise<Address[]>;
 
 const defaultLookup: Lookup = (host) => dnsLookup(host, { all: true, verbatim: true });
 
+// Private, loopback, link-local and reserved ranges (the documentation ranges stay reachable: tests use them).
 const privateRanges = new BlockList();
 for (const [net, prefix] of [
   ['0.0.0.0', 8],
@@ -24,14 +25,22 @@ for (const [net, prefix] of [
   ['127.0.0.0', 8],
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
   ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
 ] as const)
   privateRanges.addSubnet(net, prefix, 'ipv4');
 for (const [net, prefix] of [
   ['::', 128],
   ['::1', 128],
+  // NAT64 embeds an IPv4 address, 64:ff9b::a9fe:a9fe being 169.254.169.254
+  ['64:ff9b::', 96],
+  ['100::', 64],
   ['fc00::', 7],
   ['fe80::', 10],
+  ['ff00::', 8],
 ] as const)
   privateRanges.addSubnet(net, prefix, 'ipv6');
 
@@ -61,6 +70,20 @@ export function idleOptions(profile: ProviderProfile, t: Timings): Partial<ImapF
     maxIdleTime: profile.idleKeepaliveMs ?? t.defaultIdleKeepaliveMs,
   };
 }
+
+const MiB = 1024 * 1024;
+
+/**
+ * Caps on what one server response may make the client buffer. imapflow's defaults are 1 GiB per
+ * literal and 2 GiB per response, so a hostile or broken server could exhaust the shared process with
+ * a few connections. A literal is at most one whole message (fetchRaw); the largest providers accept
+ * 150 MB. A line without its literals holds at most a SEARCH answer for a huge folder.
+ */
+export const IMAP_RESPONSE_LIMITS = {
+  maxLiteralSize: 256 * MiB,
+  maxLineLength: 64 * MiB,
+  maxResponseSize: 320 * MiB,
+} as const;
 
 export type OpenOptions = {
   timeoutMs?: number;
@@ -173,6 +196,7 @@ export class Connector {
         ? { user: creds.user, accessToken: creds.accessToken as string }
         : { user: creds.user, pass: creds.pass ?? '' },
       logger: false,
+      ...IMAP_RESPONSE_LIMITS,
       socketTimeout: this.t.socketTimeoutMs,
       tls: {
         ...(servername ? { servername } : {}),

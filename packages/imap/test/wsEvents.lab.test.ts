@@ -1,12 +1,14 @@
 import type { EngineEvent } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { lab, OtherClient } from '@plimail/lab';
+import { lab, labUser, OtherClient } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine } from '../src/index.ts';
 
 // u2 (shared with the body, staleness and read-only tests; lab files run one at a time). Each run adds
 // a fresh account row, so the engine sees a new account, and one message it removes at the end.
-const USER = 'u2';
+const lease = labUser('wsevents');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -95,7 +97,8 @@ describe.skipIf(!url)('engine events of a new account on Dovecot', () => {
       // as before: the first INBOX sync is announced, then the walk of the folders runs
       expect(types().indexOf('new_messages')).toBeLessThan(types().indexOf('backfill_all_start'));
       expect(types().filter((t) => t === 'backfill_all_start')).toHaveLength(1);
-      expect(types().filter((t) => t === 'folders_synced')).toHaveLength(1);
+      // a new account's first LIST is not announced, as the old engine's connect did not
+      expect(types()).not.toContain('folders_synced');
       // Archive had mail to fetch: the walk reported it, inside start .. complete
       const walk = types().slice(types().indexOf('backfill_all_start'));
       expect(walk).toContain('backfill_progress');

@@ -7,15 +7,25 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:lab": "vitest run --config vitest.lab.config.ts"
   },
   "dependencies": {
     "@plimail/contract": "workspace:*",
+    "@tanstack/query-core": "^5.108.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@plimail/api": "workspace:*",
+    "@plimail/core": "workspace:*",
+    "@plimail/imap": "workspace:*",
+    "@plimail/lab": "workspace:*",
     "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.1"
   }
 }

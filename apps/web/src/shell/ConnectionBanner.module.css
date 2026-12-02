@@ -1,0 +1,25 @@
+.banner {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  height: 30px;
+  padding: 0 var(--space-8);
+  border-bottom: 1px solid var(--c-line);
+  font-size: var(--fs-sm);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--c-advisory);
+}
+
+.text {
+  color: var(--c-ink-2);
+}
+
+.last {
+  color: var(--c-ink-3);
+}

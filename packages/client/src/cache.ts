@@ -1,0 +1,222 @@
+// What each `/ws` event does to the TanStack Query cache (specs/ws.md, frontend plan §3). Query keys start
+// with the contract route id, then the route's input when it has one: `['mail.listFolders', { id }]`
+// (params), `['mail.listMessages', { accountId, folder, ... }]` (query, no `accountId` for the unified list).
+//
+// Most events are "something changed, refetch": they invalidate, which refetches the queries on screen and
+// marks the others stale. Invalidating too much costs a request; invalidating too little leaves a list
+// stale with no sign, which is the failure we refuse. Only data the event carries is written in place:
+// flags (`message_flags`), account errors, and the time of the last sync.
+import type { WsServerEvent, WsServerEventType } from '@plimail/contract';
+import type { InvalidateOptions, InvalidateQueryFilters, Query, QueryClient } from '@tanstack/query-core';
+
+export type CacheClient = Pick<QueryClient, 'invalidateQueries' | 'setQueriesData' | 'setQueryData'>;
+
+type Event<T extends WsServerEventType> = Extract<WsServerEvent, { type: T }>;
+type FlagChange = Event<'message_flags'>['changes'][number];
+
+/** A query whose data holds message rows (lists, threads, one message, search). */
+const MESSAGE_ROUTES = new Set([
+  'mail.getThread',
+  'mail.getThreadByPath',
+  'mail.getMessage',
+  'search.messages',
+]);
+
+function inputOf(query: Query): Record<string, unknown> {
+  const input = query.queryKey[1];
+  return input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+}
+
+/** Message lists of that account, and the unified ones (no `accountId`), which include it. All when null. */
+function listsOf(accountId: string | null | undefined): InvalidateQueryFilters {
+  return {
+    predicate: (q) => {
+      if (q.queryKey[0] !== 'mail.listMessages') return false;
+      const listed = inputOf(q).accountId;
+      return accountId == null || listed === undefined || listed === accountId;
+    },
+  };
+}
+
+const messages: InvalidateQueryFilters = { predicate: (q) => MESSAGE_ROUTES.has(String(q.queryKey[0])) };
+const counts: InvalidateQueryFilters = { queryKey: ['mail.unreadCounts'] };
+
+/** The folder tree (with its counts) of that account, or of every account. */
+const foldersOf = (accountId: string | null | undefined): InvalidateQueryFilters =>
+  accountId == null
+    ? { queryKey: ['mail.listFolders'] }
+    : { queryKey: ['mail.listFolders', { id: accountId }] };
+
+/** Everything mail content touches for an account: lists, threads and messages, counts, folder tree. */
+const mailOf = (accountId: string | null | undefined) => [
+  listsOf(accountId),
+  messages,
+  counts,
+  foldersOf(accountId),
+];
+
+type Effect = {
+  invalidate?: InvalidateQueryFilters[];
+  /**
+   * `false` keeps a refetch already running instead of restarting it. Only for events that come in bursts
+   * and are followed by one that refetches for real (`backfill_progress`, then `backfill_complete`).
+   */
+  cancelRefetch?: boolean;
+  /** The account had a successful sync now. */
+  synced?: string | null;
+  write?: (cache: CacheClient, now: number) => void;
+};
+
+type Account = {
+  id: string;
+  last_sync: string | null;
+  sync_error: string | null;
+  sync_error_code: string | null;
+};
+
+function patchAccount(cache: CacheClient, id: string, patch: (a: Account) => Partial<Account> | null) {
+  cache.setQueryData<Account[]>(['accounts.list'], (old) => {
+    if (!Array.isArray(old)) return old;
+    let changed = false;
+    const next = old.map((a) => {
+      const p = a.id === id ? patch(a) : null;
+      if (!p || Object.entries(p).every(([k, v]) => a[k as keyof Account] === v)) return a;
+      changed = true;
+      return { ...a, ...p };
+    });
+    return changed ? next : old;
+  });
+}
+
+/** One row per event of the contract: a new event fails the typecheck until it is mapped here. */
+const effects: { [T in WsServerEventType]: (event: Event<T>) => Effect } = {
+  connected: () => ({}),
+  pong: () => ({}),
+  // EXISTS counts messages, not unread ones: the sync that follows sends what matters.
+  exists_hint: () => ({}),
+  // The previews are not list rows (no uid, date, addresses...): the lists are refetched, not prepended to.
+  new_messages: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
+  // A STATUS cycle: no folder and no numbers in the event.
+  folder_counts: (e) => ({ invalidate: [counts, foldersOf(e.accountId)] }),
+  account_connected: (e) => ({
+    write: (cache) => patchAccount(cache, e.accountId, () => ({ sync_error: null, sync_error_code: null })),
+  }),
+  account_error: (e) => ({
+    write: (cache) =>
+      patchAccount(cache, e.accountId, () => ({ sync_error: e.error, sync_error_code: e.code })),
+  }),
+  folders_synced: (e) => ({ invalidate: [foldersOf(e.accountId)], synced: e.accountId }),
+  sync_complete: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
+  flags_synced: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
+  message_flags: (e) => ({
+    // Flat rows are patched in place; a threaded row also carries the thread's unread count, which only
+    // the server can recompute.
+    invalidate: [
+      counts,
+      foldersOf(e.accountId),
+      { predicate: (q) => q.queryKey[0] === 'mail.listMessages' && inputOf(q).threaded === 'true' },
+    ],
+    write: (cache) => {
+      const byId = new Map(e.changes.map((c) => [c.id, c]));
+      if (!byId.size) return;
+      cache.setQueriesData(
+        {
+          predicate: (q) =>
+            (q.queryKey[0] === 'mail.listMessages' && inputOf(q).threaded !== 'true') ||
+            MESSAGE_ROUTES.has(String(q.queryKey[0])),
+        },
+        (old: unknown) => patchFlags(old, byId),
+      );
+    },
+  }),
+  folder_updated: (e) => ({ invalidate: mailOf(e.accountId) }),
+  folder_emptied: (e) => ({ invalidate: mailOf(e.accountId) }),
+  drafts_changed: () => ({ invalidate: [{ queryKey: ['mailSend.replyDraftIndicators'] }] }),
+  snooze_wakeup: (e) => ({ invalidate: mailOf(e.accountId) }),
+  scheduled_changed: (e) => ({
+    invalidate: [
+      { queryKey: ['mailSend.listScheduled'] },
+      { queryKey: ['mailSend.countScheduled'] },
+      { queryKey: ['mailSend.getScheduled', { id: e.id }] },
+      // `unreadCounts` carries the scheduled counts of the sidebar.
+      counts,
+    ],
+  }),
+  // Progress lives in the sync state (syncState.ts), not in a query.
+  backfill_all_start: () => ({}),
+  backfill_progress: (e) => ({ invalidate: [listsOf(e.accountId)], cancelRefetch: false }),
+  // On a first INBOX sync of more than 20 messages it follows `new_messages` at once (INV-23): it must
+  // restart the list fetch that `new_messages` began, or the rows it filled would stay unseen.
+  backfill_complete: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
+  backfill_all_complete: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
+  mail_import_progress: (e) => (e.done ? { invalidate: mailOf(e.accountId) } : {}),
+  rules_run_complete: (e) => (e.ok ? { invalidate: mailOf(null) } : {}),
+  secure_message_reply: () => ({ invalidate: [{ queryKey: ['secureMessages.list'] }] }),
+};
+
+function patchRow(row: unknown, byId: Map<string, FlagChange>): unknown {
+  if (row === null || typeof row !== 'object') return row;
+  const r = row as Record<string, unknown>;
+  const change = typeof r.id === 'string' ? byId.get(r.id) : undefined;
+  if (!change) return row;
+  let next: Record<string, unknown> | null = null;
+  for (const key of ['is_read', 'is_starred'] as const) {
+    const value = change[key];
+    if (typeof value === 'boolean' && key in r && r[key] !== value) {
+      next ??= { ...r };
+      next[key] = value;
+    }
+  }
+  return next ?? row;
+}
+
+function mapSame<T>(items: readonly T[], fn: (item: T) => T): readonly T[] {
+  const out = items.map(fn);
+  return out.every((item, i) => item === items[i]) ? items : out;
+}
+
+/**
+ * The cached data with the flag changes applied to its rows: a list, thread or search answer
+ * (`{ messages }`), one message, or infinite pages. The same reference when nothing changed.
+ */
+export function patchFlags(data: unknown, byId: Map<string, FlagChange>): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  if (Array.isArray(data)) {
+    const next = mapSame(data, (row) => patchFlags(row, byId));
+    return next === data ? data : next;
+  }
+  const d = data as Record<string, unknown>;
+  for (const field of ['pages', 'messages'] as const) {
+    const items = d[field];
+    if (!Array.isArray(items)) continue;
+    const next = mapSame(items, (item) =>
+      field === 'pages' ? patchFlags(item, byId) : patchRow(item, byId),
+    );
+    return next === items ? data : { ...d, [field]: next };
+  }
+  return patchRow(data, byId);
+}
+
+export type ApplyOptions = {
+  /** The time of the event, `Date.now()` by default. */
+  now?: number;
+};
+
+/**
+ * Applies one server event to the cache: writes what the event carries, then invalidates what it made
+ * stale. The event must come from the connection manager, which drops invalid and unknown frames.
+ * Resolves once the refetches it started are done.
+ */
+export async function applyEvent(cache: CacheClient, event: WsServerEvent, options: ApplyOptions = {}) {
+  const now = options.now ?? Date.now();
+  const effect = (effects[event.type] as (e: WsServerEvent) => Effect)(event);
+  effect.write?.(cache, now);
+  if (effect.synced) {
+    const at = new Date(now).toISOString();
+    patchAccount(cache, effect.synced, (a) =>
+      a.last_sync !== null && a.last_sync >= at ? null : { last_sync: at },
+    );
+  }
+  const opts: InvalidateOptions = { cancelRefetch: effect.cancelRefetch ?? true };
+  await Promise.all((effect.invalidate ?? []).map((f) => cache.invalidateQueries(f, opts)));
+}

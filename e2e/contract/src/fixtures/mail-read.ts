@@ -82,6 +82,20 @@ export default defineFixtures({
   'mail.getAttachment': [
     { name: 'text', params: (ctx) => attachmentPart(ctx, 'notes.txt') },
     { name: 'image', params: (ctx) => attachmentPart(ctx, 'pixel.png') },
+    {
+      name: 'image inline',
+      params: (ctx) => attachmentPart(ctx, 'pixel.png'),
+      query: { inline: '1' },
+      expectStatus: 200,
+      legacySkip: 'new query: the old backend always answers `attachment`',
+    },
+    {
+      name: 'text inline refused',
+      params: (ctx) => attachmentPart(ctx, 'notes.txt'),
+      query: { inline: '1' },
+      expectStatus: 415,
+      legacySkip: 'new query: the old backend always answers `attachment`',
+    },
   ],
   'mail.getAttachmentsZip': { params: id('attachment') },
   'mail.getImage': {

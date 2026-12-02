@@ -12,6 +12,7 @@ import type {
   MailEngine,
   MessageCategory,
   MessageRef,
+  MoveGuard,
   MoveResult,
   RefusalReason,
   RemoveDraftOutcome,
@@ -299,6 +300,23 @@ export class FakeMailEngine implements MailEngine {
     }
   }
 
+  /** I6: records `guardMove` and `releaseGuard` in `calls`; `heldGuards` counts the guards not yet released. */
+  heldGuards = 0;
+
+  guardMove(refs: MessageRef[]): MoveGuard {
+    this.record('guardMove', [refs]);
+    this.heldGuards++;
+    let released = false;
+    return {
+      release: () => {
+        if (released) return;
+        released = true;
+        this.heldGuards--;
+        this.record('releaseGuard', [refs]);
+      },
+    };
+  }
+
   async move(refs: MessageRef[], target: string): Promise<MoveResult> {
     this.record('move', [refs, target]);
     const result: MoveResult = { moved: [], failed: [] };
@@ -401,9 +419,10 @@ export class FakeMailEngine implements MailEngine {
 
   // ── Not in MailEngine (yet): headers, copy and folder management (see apps/api/src/mail/engine.ts) ──
 
-  async fetchHeaders(ref: MessageRef): Promise<string> {
+  /** Bytes, as packages/imap answers: the test's header text, UTF-8 encoded. */
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array> {
     this.record('fetchHeaders', [ref]);
-    return this.message(ref).headers;
+    return new Uint8Array(Buffer.from(this.message(ref).headers, 'utf8'));
   }
 
   async copy(

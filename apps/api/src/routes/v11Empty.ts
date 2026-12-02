@@ -38,7 +38,6 @@ const redirect =
 
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
-  'sieve.status': json({ supported: false, reason: 'unreachable' }),
   'pgp.listKeys': json({ keys: [] }),
   'pgp.listKeyring': json({ keys: [] }),
   'pgp.lookup': (c, body) => {
@@ -75,8 +74,6 @@ const SPECIAL: Record<string, Answer> = {
   'oidc.callback': redirect(OIDC_REDIRECT),
   // 409, not 404: the browser reads it as "a key for this address exists elsewhere" and stops generating keys.
   'pgp.addKey': (c) => c.json(NOT_AVAILABLE, 409),
-  // An empty 404, as the old backend answered for a domain with no usable icon.
-  'senderFavicons.get': (c) => c.body(null, 404),
   // The only AI route that answers 200: every AI control reads `enabled`.
   'ai.status': json({
     enabled: false,

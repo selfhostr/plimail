@@ -50,7 +50,14 @@ describe('mail routes without data', () => {
       expect(res.status).toBe(200);
       return res.json();
     };
-    expect(await get('/api/mail/messages')).toEqual({ messages: [], total: 0 });
+    expect(await get('/api/mail/messages')).toEqual({ messages: [], total: 0, nextCursor: null });
+    expect(await get('/api/mail/messages?sort=from')).toEqual({ messages: [], total: 0 });
+    const cursor = Buffer.from(JSON.stringify({ t: 0, a: 0, f: 0, d: null, k: ID })).toString('base64url');
+    expect(await get(`/api/mail/messages?cursor=${cursor}`)).toEqual({
+      messages: [],
+      total: 0,
+      nextCursor: null,
+    });
     expect(await get('/api/mail/messages?threaded=true&folder=Snoozed')).toEqual({ messages: [], total: 0 });
     expect(await get('/api/mail/unread-counts')).toEqual({
       total: 0,
@@ -108,6 +115,49 @@ describe('mail routes without data', () => {
     });
   });
 
+  it('looks up an id of any version nibble like the old routes, instead of refusing it with a 400', async () => {
+    const { app, cookie } = await setup();
+    // 8-4-4-4-12 hex: valid for the old UUID_RE, refused by a strict RFC 4122 check (version 1, variant 1).
+    const loose = '11111111-1111-1111-1111-111111111111';
+    const get = (path: string) => app.request(path, { headers: { cookie } });
+    for (const path of [
+      '',
+      '/body',
+      '/headers',
+      '/bcc',
+      '/reactions',
+      '/attachments/2',
+      '/attachments.zip',
+      '/raw.eml',
+    ]) {
+      const r = await get(`/api/mail/messages/${loose}${path}`);
+      expect([path, r.status, await r.json()]).toEqual([path, 404, { error: 'Message not found' }]);
+    }
+    expect((await get(`/api/mail/messages/${loose}/image?u=https%3A%2F%2Fx.example%2Fa.png`)).status).toBe(
+      404,
+    );
+    expect((await get(`/api/mail/messages/${loose}/render`)).status).toBe(404);
+    const resolved = await get(`/api/mail/resolve-message?ref=x&accountId=${loose}`);
+    expect([resolved.status, await resolved.json()]).toEqual([404, { error: 'Message not found' }]);
+    const counts = await get(`/api/mail/category-counts?accountId=${loose}`);
+    expect([counts.status, await counts.json()]).toEqual([200, { counts: {}, totals: {} }]);
+    // Still a 400 for what is not an id at all.
+    expect((await get('/api/mail/messages/not-a-uuid')).status).toBe(400);
+    expect((await get('/api/mail/resolve-message?ref=x&accountId=nope')).status).toBe(400);
+  });
+
+  it('routes by-message-id before :id and answers 404 when nothing is synced', async () => {
+    const { app, cookie } = await setup();
+    const r = await app.request(
+      `/api/mail/messages/by-message-id?messageId=${encodeURIComponent('<a@b.org>')}`,
+      {
+        headers: { cookie, ...XRW },
+      },
+    );
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: 'Message not found' });
+  });
+
   it('answers bad input with the old error messages', async () => {
     const { app, cookie } = await setup();
     const send = async (method: string, path: string, body?: unknown) => {
@@ -122,9 +172,33 @@ describe('mail routes without data', () => {
     expect(await send('GET', '/api/mail/messages?sort=size')).toBe('Invalid sort');
     expect(await send('GET', '/api/mail/messages?dir=up')).toBe('Invalid sort direction');
     expect(await send('GET', '/api/mail/messages?folder=a%01b')).toBe('Invalid folder name');
+    const flat = Buffer.from(JSON.stringify({ t: 0, a: 0, f: 0, d: null, k: ID })).toString('base64url');
+    for (const q of [
+      'cursor=',
+      'cursor=%%%',
+      `cursor=${'x'.repeat(4097)}`,
+      `cursor=${flat}&threaded=true`,
+      `cursor=${flat}&dir=asc`,
+      `cursor=${flat}&starredFirst=true`,
+      `cursor=${flat}&sort=subject`,
+      `cursor=${flat}&folder=Snoozed`,
+      `cursor=${Buffer.from(JSON.stringify({ t: 0, a: 0, f: 0, d: null, k: 'not-a-uuid' })).toString('base64url')}`,
+    ]) {
+      expect([q, await send('GET', `/api/mail/messages?${q}`)]).toEqual([q, 'Invalid cursor']);
+    }
+
     expect(await send('GET', '/api/mail/messages/nope')).toBe('Invalid message ID');
     expect(await send('GET', '/api/mail/messages/nope/body')).toBe('Invalid message id');
+    expect(await send('GET', `/api/mail/messages/${ID}/attachments/2?inline=yes`)).toBe(
+      'Invalid inline flag',
+    );
     expect(await send('GET', '/api/mail/thread')).toBe('threadId required');
+    expect(await send('GET', '/api/mail/messages/by-message-id')).toBe('messageId required');
+    expect(await send('GET', '/api/mail/messages/by-message-id?messageId=')).toBe('messageId required');
+    expect(await send('GET', '/api/mail/messages/by-message-id?messageId=%3C%3E')).toBe('Invalid messageId');
+    expect(await send('GET', `/api/mail/messages/by-message-id?messageId=${'x'.repeat(1001)}`)).toBe(
+      'Invalid messageId',
+    );
     expect(await send('GET', '/api/mail/resolve-message')).toBe('Missing ref');
     expect(await send('GET', '/api/mail/resolve-message?ref=x&accountId=1')).toBe('Invalid accountId');
     expect(await send('GET', '/api/mail/category-counts?accountId=1')).toBe('Invalid account id');

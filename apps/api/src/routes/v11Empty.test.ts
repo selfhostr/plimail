@@ -12,7 +12,6 @@ const EXPECTED_STATUS: Record<string, number> = {
   'apiTokens.self': 401,
   'apiTokens.create': 403,
   'pgp.addKey': 409,
-  'senderFavicons.get': 404,
   'oauth.microsoftStart': 302,
   'oauth.googleStart': 302,
   'oauth.microsoftCallback': 302,
@@ -55,8 +54,7 @@ describe('every route of v11EmptyRoutes', () => {
       const status = expectedStatus(route);
       expect(res.status, `${route.id} status`).toBe(status);
       // validateResponses is on: a body that does not match the contract would have thrown above.
-      if (status === 404 && route.id !== 'senderFavicons.get')
-        expect(await res.json(), route.id).toEqual(NOT_AVAILABLE);
+      if (status === 404) expect(await res.json(), route.id).toEqual(NOT_AVAILABLE);
     }
   });
 

@@ -1,0 +1,462 @@
+/* The building blocks of the settings sections, in the visual language of docs/design/Reglages.dc.html
+   (rows, groups, selects) and Main.dc.html (the AI menu, text buttons). No new look: same tokens,
+   radii and sizes. */
+
+/* Groups side by side, as many on a line as 380 px each allows (Reglages.dc.html). */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 12px 48px;
+  align-items: start;
+}
+
+/* One group across the whole width, for long lists (accounts, rules, sessions). */
+.wide {
+  grid-column: 1 / -1;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  min-height: 22px;
+  margin: var(--space-4) 0 0;
+}
+
+.groupTitle {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.groupHint {
+  margin: var(--space-2) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+/* A row of Reglages.dc.html: label and hint on the left, the control on the right. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  min-height: 56px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.group > .row:last-child,
+.list > li:last-child > .row {
+  border-bottom: 0;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A long list in a wide group flows into as many columns as 520 px each allows, so a row never
+   stretches over the whole width of a 2560 px screen with its status far from its name. */
+.wide > .list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+  column-gap: 48px;
+}
+
+.lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+}
+
+.lbl > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.mono {
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+}
+
+.trail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* The account colour or a calendar colour: a small square like the mockups' avatars. */
+.swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* State as an icon (a dot) plus a word, never colour alone. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.status::before {
+  content: "";
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ok::before {
+  background: var(--c-signal);
+}
+
+.busy::before {
+  background: var(--c-info);
+}
+
+.warn {
+  color: var(--c-advisory);
+}
+
+.bad {
+  color: var(--c-warning-ink);
+}
+
+.muted::before {
+  background: var(--c-ink-3);
+}
+
+/* `.textbtn` of Main.dc.html, also the secondary Button of @plimail/ui. */
+.textBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--size-app-button);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.textBtn[data-hovered] {
+  background: var(--c-line);
+}
+
+.textBtn[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.textBtn[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.danger {
+  color: var(--c-warning-ink);
+}
+
+/* The light action of a dialog (primary is neutral, never the accent). */
+.primary {
+  border-color: var(--c-primary);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font-weight: var(--fw-semibold);
+}
+
+.primary[data-hovered] {
+  background: var(--c-ink-bright);
+}
+
+/* Fields: the `.sel` of Reglages.dc.html, as text inputs. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.input,
+.textarea {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+  box-sizing: border-box;
+}
+
+.textarea {
+  height: auto;
+  min-height: 96px;
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--c-ink-3);
+}
+
+.input[data-focused],
+.textarea[data-focused],
+.input:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -1px;
+}
+
+.input[data-invalid],
+.textarea[data-invalid] {
+  border-color: var(--c-warning);
+}
+
+.fieldError {
+  color: var(--c-warning-ink);
+  font-size: var(--fs-sm);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--c-ink);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: var(--space-6);
+}
+
+.formActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.formActions > .spacer {
+  flex: 1;
+}
+
+.message {
+  margin: var(--space-4) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.error {
+  margin: var(--space-4) 0 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.empty {
+  margin: 0;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+/* Dialogs: the confirm of the mail screen, wider for forms. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.55);
+}
+
+.modal {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+}
+
+.modalWide {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-10);
+  outline: none;
+}
+
+.dialogTitle {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.dialogText {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+/* Inside a dialog the inputs sit on the dialog's surface: one step darker, like the AI menu's input. */
+.dialog .input,
+.dialog .textarea {
+  background: var(--c-canvas);
+}
+
+/* The menu of Main.dc.html (AI menu): surface-2, strong line, 12 px radius, float shadow. */
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 220px;
+  max-width: 300px;
+  padding: var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  outline: none;
+}
+
+.menuItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  outline: none;
+}
+
+.menuItem[data-focused],
+.menuItem[data-hovered] {
+  background: var(--c-line-strong);
+}
+
+.menuItem[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.menuHint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.menuDanger {
+  color: var(--c-warning-ink);
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-icon-button);
+  height: var(--size-icon-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.iconBtn[data-hovered],
+.iconBtn[data-pressed],
+.iconBtn[aria-expanded="true"] {
+  color: var(--c-ink);
+}
+
+.iconBtn[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.code {
+  padding: var(--space-6);
+  border-radius: var(--radius-item);
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

@@ -14,22 +14,24 @@ same name.
 
 Every route has a `## <route id>` heading in its spec and one entry in the contract.
 
-| Spec                                       | Contract              | Scope                                                                               | Level      |
-| ------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------- | ---------- |
-| [api/auth.md](api/auth.md)                 | `api/auth.ts`         | `/api/auth`, `/api/totp`, `/api/passkeys`, OIDC read routes, session, request chain | V1         |
-| [api/accounts.md](api/accounts.md)         | `api/accounts.ts`     | `/api/accounts`: mail account CRUD, aliases, reconnect, order                       | V1         |
-| [api/mail-read.md](api/mail-read.md)       | `api/mail-read.ts`    | folders, counts, message lists, threads, bodies, attachments, search                | V1         |
-| [api/mail-actions.md](api/mail-actions.md) | `api/mail-actions.ts` | flags, move, delete, spam, snooze, folders, sync                                    | V1         |
-| [api/mail-send.md](api/mail-send.md)       | `api/mail-send.ts`    | send, drafts, scheduled sends, read receipts, signature images                      | V1         |
-| [api/signatures.md](api/signatures.md)     | `api/signatures.ts`   | the signature library                                                               | V1         |
-| [api/calendar.md](api/calendar.md)         | `api/calendar.ts`     | `/api/calendar`                                                                     | V1         |
-| [api/contacts.md](api/contacts.md)         | `api/contacts.ts`     | `/api/contacts` and the CardDAV server                                              | V1         |
-| [api/admin.md](api/admin.md)               | `api/admin.ts`        | `/api/admin`: users, invites, sign-in settings, backup, system email                | V1         |
-| [api/system.md](api/system.md)             | `api/system.ts`       | `/api/health`, `/api/version`, `/api/update`                                        | V1         |
-| [api/categories.md](api/categories.md)     | `api/categories.ts`   | `/api/categories`: category sources, Recategorize                                   | V1.1       |
-| [api/v1-1-empty.md](api/v1-1-empty.md)     | `api/v1-1-empty.ts`   | routes of V1.1 and removed features the frontend still calls                        | V1.1-empty |
-| [ws.md](ws.md)                             | `ws.ts`               | the `/ws` socket and its events                                                     | V1         |
-| [invariants.md](invariants.md)             | none                  | rules the engine and API must hold                                                  | V1         |
+| Spec                                         | Contract               | Scope                                                                               | Level      |
+| -------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------- | ---------- |
+| [api/auth.md](api/auth.md)                   | `api/auth.ts`          | `/api/auth`, `/api/totp`, `/api/passkeys`, OIDC read routes, session, request chain | V1         |
+| [api/accounts.md](api/accounts.md)           | `api/accounts.ts`      | `/api/accounts`: mail account CRUD, aliases, reconnect, order                       | V1         |
+| [api/mail-read.md](api/mail-read.md)         | `api/mail-read.ts`     | folders, counts, message lists, threads, bodies, attachments, search                | V1         |
+| [api/mail-actions.md](api/mail-actions.md)   | `api/mail-actions.ts`  | flags, move, delete, spam, snooze, folders, sync                                    | V1         |
+| [api/mail-send.md](api/mail-send.md)         | `api/mail-send.ts`     | send, drafts, scheduled sends, read receipts, signature images                      | V1         |
+| [api/signatures.md](api/signatures.md)       | `api/signatures.ts`    | the signature library                                                               | V1         |
+| [api/calendar.md](api/calendar.md)           | `api/calendar.ts`      | `/api/calendar`                                                                     | V1         |
+| [api/contacts.md](api/contacts.md)           | `api/contacts.ts`      | `/api/contacts` and the CardDAV server                                              | V1         |
+| [api/admin.md](api/admin.md)                 | `api/admin.ts`         | `/api/admin`: users, invites, sign-in settings, backup, system email                | V1         |
+| [api/system.md](api/system.md)               | `api/system.ts`        | `/api/health`, `/api/version`, `/api/update`                                        | V1         |
+| [api/address-books.md](api/address-books.md) | `api/address-books.ts` | `/api/address-books`: remote CardDAV address books (new, no old route)              | V1.1       |
+| [api/tasks.md](api/tasks.md)                 | `api/tasks.ts`         | `/api/tasks`: CalDAV task lists (new, no old route)                                 | V1.1       |
+| [api/categories.md](api/categories.md)       | `api/categories.ts`    | `/api/categories`: category sources, Recategorize                                   | V1.1       |
+| [api/v1-1-empty.md](api/v1-1-empty.md)       | `api/v1-1-empty.ts`    | routes of V1.1 and removed features the frontend still calls                        | V1.1-empty |
+| [ws.md](ws.md)                               | `ws.ts`                | the `/ws` socket and its events                                                     | V1         |
+| [invariants.md](invariants.md)               | none                   | rules the engine and API must hold                                                  | V1         |
 
 Shared schemas (`ErrorBody`, `CodedErrorBody`, `OkBody`, `BinaryBody`) live in `packages/contract/src/common.ts`.
 
@@ -110,7 +112,7 @@ checked against the contract when this table was written.
 | `/api/calendar`                              | `calendar.js`                                  | 17                 | [calendar.md](api/calendar.md)                                                                                                                                                                                              |
 | `/api`                                       | `ai.js`, `aiMessages.js`, `aiWritingStyle.js`  | 17                 | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                                                                                                |
 | `/api`                                       | `categories.js`                                | 7                  | [categories.md](api/categories.md) (but `categories.aiClassify`: [v1-1-empty.md](api/v1-1-empty.md)), [mail-read.md](api/mail-read.md) (`mail.categoryCounts`), [mail-actions.md](api/mail-actions.md) (`mail.setCategory`) |
-| `/api/sender-favicons`                       | `senderFavicons.js`                            | 1                  | [v1-1-empty.md](api/v1-1-empty.md)                                                                                                                                                                                          |
+| `/api/sender-favicons`                       | `senderFavicons.js`                            | 1                  | [sender-favicons.md](api/sender-favicons.md)                                                                                                                                                                                |
 | `/api/signature-images`                      | `signatureImages.js`                           | 2                  | [mail-send.md](api/mail-send.md)                                                                                                                                                                                            |
 | `/api/signatures`                            | `signatures.js`                                | 5                  | [signatures.md](api/signatures.md)                                                                                                                                                                                          |
 | `/api/secure-messages`, `/api/s`             | `secureMessages.js`, `secureMessagesPublic.js` | 9                  | [v1-1-empty.md](api/v1-1-empty.md) (removed)                                                                                                                                                                                |

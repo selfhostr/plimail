@@ -1,0 +1,154 @@
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useRef,
+  useState,
+} from 'react';
+import { Dialog, Popover } from 'react-aria-components';
+import type { Calendar } from '../../app/api.ts';
+import { t } from '../../strings.ts';
+import { useActions } from './actions.ts';
+import { DRAG_THRESHOLD, moveSpan, resizeSpan, snap } from './drag.ts';
+import { EventDetails } from './EventDetails.tsx';
+import s from './EventPopover.module.css';
+import type { Segment } from './layout.ts';
+import g from './TimeGrid.module.css';
+import { addDays, instantAt, sameDay, wall } from './zone.ts';
+
+type Props = {
+  segment: Pick<Segment, 'occurrence'> & Partial<Pick<Segment, 'start' | 'end'>>;
+  calendar: Calendar | undefined;
+  style: CSSProperties;
+  className?: string;
+  /** The face of the event inside the grid. */
+  children: ReactNode;
+  /** Timed events of the day grid can be moved and resized with the mouse. */
+  draggable?: boolean;
+};
+
+type Drag = {
+  x: number;
+  y: number;
+  mode: 'move' | 'resize';
+  column: number;
+  moved: boolean;
+};
+
+type Preview = { days: number; start: number; end: number; mode: 'move' | 'resize' };
+
+/** An event of a grid that opens its details in a popover, and (in the day grid) follows the mouse. */
+export function EventPopover({ segment, calendar, style, className, children, draggable = false }: Props) {
+  const { zone, move } = useActions();
+  const o = segment.occurrence;
+  const title = o.summary || t.agenda.untitled;
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const justDragged = useRef(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+
+  const startDay = wall(new Date(o.start), zone).day;
+  const sameDayEvent = !o.allDay && sameDay(startDay, wall(new Date(o.end), zone).day);
+  const canDrag =
+    draggable && sameDayEvent && !o.readOnly && segment.start !== undefined && segment.end !== undefined;
+  const span = { start: segment.start ?? 0, end: segment.end ?? 0 };
+
+  const previewOf = (d: Drag, e: PointerEvent): Preview => {
+    const dy = e.clientY - d.y;
+    if (d.mode === 'resize') return { days: 0, ...resizeSpan(span, dy), mode: 'resize' };
+    const days = d.column > 0 ? Math.round((e.clientX - d.x) / d.column) : 0;
+    return { days, ...moveSpan(span, snap(dy)), mode: 'move' };
+  };
+
+  const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (!canDrag || e.button !== 0) return;
+    const resize = (e.target as HTMLElement).dataset.resize === 'true';
+    drag.current = {
+      x: e.clientX,
+      y: e.clientY,
+      mode: resize ? 'resize' : 'move',
+      column: button.current?.parentElement?.getBoundingClientRect().width ?? 0,
+      moved: false,
+    };
+    button.current?.setPointerCapture?.(e.pointerId);
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
+    d.moved = true;
+    setPreview(previewOf(d, e));
+  };
+
+  const finish = (apply: boolean, e?: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    setPreview(null);
+    if (!d?.moved) return;
+    // The click that follows the release must not open the popover.
+    justDragged.current = true;
+    setTimeout(() => {
+      justDragged.current = false;
+    }, 0);
+    if (!apply || !e) return;
+    const p = previewOf(d, e);
+    if (p.days === 0 && p.start === span.start && p.end === span.end) return;
+    const day = addDays(startDay, p.days);
+    move(o, instantAt(day, p.start, zone), instantAt(day, p.end, zone));
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && drag.current) {
+      e.stopPropagation();
+      finish(false);
+    }
+  };
+
+  const shown: CSSProperties = { ...style };
+  if (preview) {
+    const left = preview.mode === 'move' ? (drag.current?.column ?? 0) * preview.days : 0;
+    shown.top = preview.start + 2;
+    shown.height = Math.max(preview.end - preview.start - 4, 18);
+    shown.transform = left ? `translateX(${left}px)` : undefined;
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={className}
+        style={shown}
+        data-dragging={preview ? true : undefined}
+        onClick={() => {
+          if (!justDragged.current) setOpen(true);
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(e) => finish(true, e)}
+        onPointerCancel={() => finish(false)}
+        onKeyDown={onKeyDown}
+      >
+        {children}
+        {canDrag && <span aria-hidden="true" data-resize="true" className={g.resize} />}
+      </button>
+      <Popover
+        triggerRef={button}
+        isOpen={open}
+        onOpenChange={setOpen}
+        placement="right top"
+        offset={8}
+        className={s.popover}
+        // Inside <main>, so the open dialog is still within a landmark.
+        UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
+      >
+        <Dialog aria-label={title} className={s.dialog}>
+          <EventDetails occurrence={o} calendar={calendar} close={() => setOpen(false)} />
+        </Dialog>
+      </Popover>
+    </>
+  );
+}

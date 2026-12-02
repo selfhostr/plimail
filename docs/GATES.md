@@ -188,11 +188,19 @@ differential), `diff:render` exit 0, the smoke tour with 0 failed screens. The n
 merged locally (run 3: #80, #119, #122, #124, #125, #126, #132, #135, #141 and `noe/move-guard`; none of it is
 in the PRs):
 
-| Measure (unexplained)              | Run 1 (#94) | Run 2 (#120) | Run 3 (#152) |
-| ---------------------------------- | ----------- | ------------ | ------------ |
-| HAR journey                        | green, 198  | green, 108   | green, 44    |
-| Contract differential (574 cases)  | 108         | 104          | 86           |
-| Render (44 messages, 44/44 paired) | 31          | 41           | 32           |
+| Measure (unexplained)              | Run 1 (#94) | Run 2 (#120) | Run 3 (#152) | Run 8, main + #149 | Run 8, + #272 + #274 |
+| ---------------------------------- | ----------- | ------------ | ------------ | ------------------ | -------------------- |
+| HAR journey                        | green, 198  | green, 108   | green, 44    | green, 0           | green, 0             |
+| Contract differential              | 108         | 104          | 86           | 10                 | 0 (4 runs: 0 each)   |
+| Render (44 messages, 44/44 paired) | 31          | 41           | 32           | 7                  | 0                    |
+
+**Run 8 (2026-12-02)**, on origin/main 40690bb4 with #149 (the real engine wiring, open) merged locally. Of the
+17 differences, 5 were a bug (the engine's header block is bytes: `mail.getHeaders`, `mail.getBcc` 500, the read
+receipt routes 409), fixed by #272 (merged); the other 12 are wanted and explained by #274 (the new routes
+`mail.renderBody` and `mail.messageByMessageId`, the local image references of #233, an invitation of the shared
+box u5 not yet synced by the old backend). **0 unexplained holds only with #149, #272 and #274 together**; on
+`main` alone the engine is the fake one and the HAR and render runs are meaningless. #150 (PGP filled on the
+body) landed after run 8: the next run confirms it. The text below describes run 3.
 
 Run 3 measured the engine fixes; #152 only holds the tooling side (four commented allowlist rules: the
 `new_messages` preview, folder counts the old backend has not observed yet, `accounts.reconnect [wait]`,
@@ -206,9 +214,7 @@ backend on the fake engine: 436 passed, 4 skipped, 0 failed (#113, open).
 
 **Left.**
 
-- A fourth run once the engine PRs (#80, #98, the batches of laupernoe) are on `main`. #115 (inbox rules and
-  invitations hooks) is merged but not wired in `main.ts` of #80 yet: #149 (draft) prepares that wiring.
-- Bring the unexplained count to 0, by fixing the engine or, for a wanted difference, by an allowlist rule.
+- Merge #149 (the real engine in `main.ts`), then run 9 on `main` alone to confirm run 8's 0 unexplained.
 - Merge #113 (contract in CI), then #147 (mail domains in CI) after #80.
 - Record `legacy.har.json` again if the old image changes.
 
@@ -331,20 +337,24 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       already installed in another schema, such as `extensions`, is left there and used). After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
       version it was built on).
-- [ ] **Shadow guards removed.** None of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
-      `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY` is left from the shadow `.env`, and none of their boot lines is in
-      the log. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts stop
-      after an hour).
-- [ ] **`HEALTH_TOKEN`** set, 32 characters or more (`openssl rand -hex 32`). A shorter one stops the backend
-      from starting, which `cutover.sh` reads as unhealthy and rolls back. `/api/health` answers 200 with
-      `degraded` when an account is down, so read the detail with the token right after the switch.
-- [ ] **Configuration preflight.** The new image accepts the production environment:
-      `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config` (or
-      `-e PLIMAIL_CHECK_CONFIG=1`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every start-up
-      check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening the
-      database ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems,
-      never the values. `cutover.sh` calls it; it no longer greps the boot log for `database migrations failed`
-      (the base schema check fails first since #165, and that grep missed `HEALTH_TOKEN`).
+- [ ] **Shadow guards removed.** Automatic: the cutover preflight below checks it. None of `SMTP_DISABLED`,
+      `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY`,
+      `CARDDAV_READ_ONLY` may be left from the shadow `.env`: `--check-config=cutover` fails on any of them that is
+      on, naming it. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts
+      stop after an hour). After the switch, none of their boot lines may be in the log.
+- [ ] **`HEALTH_TOKEN`** set. Automatic: the cutover preflight below checks it. `--check-config=cutover` fails
+      when it is unset, and every check refuses one under 32 characters (`openssl rand -hex 32`), which would
+      also stop the backend from starting. `/api/health` answers 200 with `degraded` when an account is down, so read the
+      detail with the token right after the switch.
+- [ ] **Configuration preflight.** The new image accepts the production environment for the switch:
+      `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config=cutover` (or
+      `-e PLIMAIL_CHECK_CONFIG=cutover`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every
+      start-up check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening
+      the database, and in this mode also fails on a shadow guard left on or a missing `HEALTH_TOKEN`
+      ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems, never the
+      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it; `cutover.sh` no
+      longer greps the boot log for `database migrations failed` (the base schema check fails first since #165,
+      and that grep missed `HEALTH_TOKEN`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
@@ -359,12 +369,28 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
       production-sized copy of the dump and raise `HEALTH_TIMEOUT` if the migrations come close to 120 s. The old
       search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
-      backend is possible. #110 (`is_deleted` NOT NULL, unique recovery email, open) is the one migration that is
-      not additive: count the duplicate recovery emails beforehand.
+      backend is possible. 0003 and 0004 (#110, decision on #49) are the ones that change data:
+  - [ ] Count, read-only, on the shadow copy and again on production the day before:
+        `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
+        `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users
+        WHERE recovery_email IS NOT NULL GROUP BY 1 HAVING count(*) > 1;` (the first username keeps the address).
+  - [ ] `is_deleted` backfill. 0003 costs about 0.19 ms per NULL row (36.8 s for 200 000), so 120 s is reached
+        near 600 000 NULL rows, and a rollback fired meanwhile starts the old backend while the UPDATE still runs
+        server side. With more than about 100 000 NULL rows, run `apps/api/scripts/backfill-is-deleted.sql`
+        with psql before the cutover (batches of 10 000, one commit each, safe while the old backend runs; it
+        prints the counts before and after). The second count must be 0; 0003 then only sets NOT NULL.
+  - [ ] Displaced recovery addresses. Each account in the list above but the first loses its address: no reset
+        mail until it sets a new one, and with `mfa_enforcement = required` and no TOTP it goes to TOTP
+        enrollment after the password alone (it used to get a code by mail). Tell those users, or fix the
+        addresses by hand before. After the start, the log has a warning `recovery email removed from N
+        account(s)` with the usernames, repeated at each start until `recovery_email_displaced` is dropped.
 - [ ] **Cutover check, both ways, on the final image.**
       `pnpm --filter @plimail/e2e-cutover cutover-check` (forward: old writes, new reads; reverse: new writes,
-      old reads) and `bash deploy/cutover/test.sh`. Local result of 2026-12-02: forward 35 pass, 0 fail, 1 expected
-      (the old backend's Redis sessions); reverse 18 pass, 0 fail. Green means 0 `fail`; the report is
+      old reads; roll forward: the `TRUNCATE sessions;` step of the rollback below) and
+      `bash deploy/cutover/test.sh`. Local result of 2026-12-02 on `main` with #149, #260 (0009) and #275 (0010)
+      merged locally: forward 37 pass, 0 fail, 1 expected (the old backend's Redis sessions); reverse 18 pass,
+      0 fail; roll forward 4 pass, 0 fail, 1 expected (without the TRUNCATE, a session opened on the new backend
+      survives a password reset made by the old one). Green means 0 `fail`; the report is
       `e2e/cutover/out/report.md`.
 - [ ] G2 green (0 unexplained) and G3 green, logs read.
 - [ ] Re-login announced: everybody signs in again (second factor and trusted device still work); SSO-only accounts
@@ -387,26 +413,37 @@ the dump loses everything written since the cutover and is a decision, not a scr
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
   (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.
+- `messages.is_deleted` stays NOT NULL and the unique index on `lower(users.recovery_email)` stays (0003/0004):
+  the old backend never writes NULL there, but on an address already used it answers 500 on
+  `PATCH /profile/recovery-email`, 409 "Username already taken" on the admin user edit, and the same 409 on a
+  registration through an invite whose address is taken. The restore query for the displaced addresses is in
+  `apps/api/src/migrations.ts` (0004).
 - **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
   backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
   are sent by the old one. Users are signed out again.
+- **Sessions after a rollback and a roll-forward.** The old backend keeps its sessions in Redis and never
+  touches `sessions` or `user_session_epochs`: a password changed or reset under the old backend neither
+  deletes the new backend's `sessions` rows nor moves the epoch. Before starting the new backend again,
+  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover; `cutover-check` step 5 proves both the
+  need and the step). A session row signed in without
+  an epoch counts as epoch 0, so a user whose epoch is above 0 cannot keep such a row anyway.
 - A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
   part of the rollback.
-- **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192, open), do not roll back in the middle of a rotation.
+- **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192 was merged into `noe/security-followups`, not into `main`: `main` does not read it yet), do not roll back in the middle of a rotation.
   The new backend never writes the `enc:v2` format by itself (only `rotate-encryption-key --format=v2`, an admin
-  action); if v2 was ever written, run `--format=v1` first, or the old backend cannot read those values.
+  action that is not on `main` yet); if v2 was ever written, run `--format=v1` first, or the old backend cannot read those values.
 
 **Green means.** Check-list ticked, `cutover-check` 0 fail, `test.sh` green, health green after the real switch,
 a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                            | Blocking                     |
-| ---- | -------------------------------------------------- | ------------------------------------------------------------ | ---------------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                       | none, done                   |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                   | per PR; #112 after #110      |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152) | engine gaps, #149, next run  |
-| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap    | prerequisites above, a night |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                     | check-list above, G2, G3     |
+| Gate | Command (short)                                    | Last known result                                          | Blocking                     |
+| ---- | -------------------------------------------------- | ---------------------------------------------------------- | ---------------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                     | none, done                   |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                 | per PR; #112 after #110      |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 8: HAR 0, contract 0, render 0 (with #149, #272, #274) | #149, #274, run 9 on main    |
+| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap  | prerequisites above, a night |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1           | check-list above, G2, G3     |
 
 Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.

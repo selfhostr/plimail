@@ -23,9 +23,11 @@ Read `docs/PLAN.md` first.
 | `packages/imap`     | laupernoe | connections, IDLE, sync, actions; implements `MailEngine`            |
 | `packages/sieve`    | laupernoe | ManageSieve client, Plimail's own Sieve script and its include       |
 | `packages/smtp`     | Theroxat  | sending, 421 retry, undo send, scheduled send                        |
-| `packages/calendar` | Theroxat  | CalDAV, CardDAV, invitations                                         |
+| `packages/calendar` | Theroxat  | CalDAV, invitations, vCard for the contacts API and CardDAV server   |
+| `packages/carddav`  | laupernoe | CardDAV client of remote address books, contact suggestions          |
+| `packages/tasks`    | laupernoe | CalDAV task lists (VTODO)                                            |
 | `apps/api`          | Theroxat  | Hono routes, auth, WebSocket hub, wiring                             |
-| `lab/`              | laupernoe | local Dovecot, Mailpit, Toxiproxy, Postgres for tests                |
+| `lab/`              | laupernoe | local Dovecot, Mailpit, Toxiproxy, Postgres, Radicale for tests      |
 | `specs/`            | Theroxat  | behaviour specs extracted from the old backend                       |
 
 Dependencies go one way: `contract` ← `core` ← `mime`, `imap`, `smtp`, `calendar` ← `apps/api`. No cycles.

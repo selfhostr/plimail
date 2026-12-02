@@ -39,7 +39,6 @@ import {
   needsRepair,
   PREVIEW_CSP,
   previewType,
-  REPAIR_RETRY_MS,
   safeFilename,
   sameMessageId,
   serveBody,
@@ -61,7 +60,7 @@ import {
   imageRefsOf,
   proxyWidth,
 } from '../mail/imageProxy.ts';
-import { listMessages, pageOf } from '../mail/lists.ts';
+import { cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import {
   getMessage,
@@ -300,17 +299,27 @@ function registerReads(api: Api, ctx: MailContext) {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
       if (/[\x00-\x1f\x7f]/.test(folder)) return fail(c, 400, 'Invalid folder name');
       const page = pageOf(query.limit, query.offset);
+      const order = {
+        threaded: query.threaded === 'true',
+        sort: query.sort ?? 'date',
+        dir: query.dir ?? 'desc',
+        starredFirst: query.starredFirst === 'true',
+      } as const;
+      // A cursor replaces `offset` (ignored with it); only a date-sorted list outside Snoozed takes one.
+      let cursor: ReturnType<typeof decodeCursor>;
+      if (query.cursor !== undefined) {
+        cursor = cursorPageable({ folder, sort: order.sort }) ? decodeCursor(query.cursor, order) : undefined;
+        if (!cursor) return fail(c, 400, 'Invalid cursor');
+      }
       return c.json(
         await listMessages(db, {
           userId: c.get('userId'),
           accountId: query.accountId,
           folder,
           ...page,
+          ...(cursor ? { offset: 0, cursor } : {}),
           unreadOnly: query.unreadOnly === 'true',
-          threaded: query.threaded === 'true',
-          sort: query.sort ?? 'date',
-          dir: query.dir ?? 'desc',
-          starredFirst: query.starredFirst === 'true',
+          ...order,
         }),
       );
     },
@@ -320,7 +329,9 @@ function registerReads(api: Api, ctx: MailContext) {
           ? 'Invalid sort'
           : field === 'dir'
             ? 'Invalid sort direction'
-            : 'Invalid folder name',
+            : field === 'cursor'
+              ? 'Invalid cursor'
+              : 'Invalid folder name',
       ),
     },
   );
@@ -399,8 +410,7 @@ function registerReads(api: Api, ctx: MailContext) {
   const loadBody = async (row: StoredRow, prefetch: boolean): Promise<BodyLoad> => {
     if (hasStoredBody(row)) {
       if (!needsRepair(row)) return { row };
-      const failedAt = ctx.runtime.repairFailed.get(row.id);
-      if (failedAt !== undefined && ctx.runtime.now() - failedAt < REPAIR_RETRY_MS) return { row };
+      if (ctx.runtime.repairFailedRecently(row.id)) return { row };
       if (prefetch) return { decline: 'repair' };
       // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
       const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
@@ -408,7 +418,7 @@ function registerReads(api: Api, ctx: MailContext) {
       try {
         return { row: await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS) };
       } catch (err) {
-        ctx.runtime.repairFailed.set(row.id, ctx.runtime.now());
+        ctx.runtime.noteRepairFailed(row.id);
         ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
         return { row };
       }

@@ -36,6 +36,30 @@ describe('idleOptions', () => {
   });
 });
 
+describe('Connector.open host resolution (INV-18)', () => {
+  it('gives up on a resolver that never answers after 15 s, without connecting', async () => {
+    vi.useFakeTimers();
+    try {
+      const { c, created } = connector([], () => new Promise(() => {}));
+      const out = c.open(creds, 'pool', profiles.generic).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(14_999);
+      let settled = false;
+      void out.then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const err = await out;
+      expect((err as Error).name).toBe('TimeoutError');
+      expect((err as Error).message).toMatch(/resolution timeout after 15s/);
+      expect(created).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('Connector.open', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());

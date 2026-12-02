@@ -13,6 +13,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
+import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { textToParagraphs } from '../compose/mailto.ts';
@@ -189,7 +190,9 @@ function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detai
 
   return (
     <article className={s.article}>
-      <h2 className={s.subject}>{detail.subject?.trim() || t.messages.noSubject}</h2>
+      <h2 className={s.subject}>
+        <Marked text={detail.subject?.trim() || t.messages.noSubject} />
+      </h2>
       <div className={s.sender}>
         <div aria-hidden="true" className={s.avatar}>
           {initial(from)}

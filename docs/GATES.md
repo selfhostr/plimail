@@ -247,7 +247,7 @@ docker build -t plimail-ts:shadow .
       is measured.
 - [x] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
-- [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4).
+- [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4; carried by the search takeover PR).
 - [ ] #107 (guarded launcher) merged. There is no manual path: start the run with `./start.sh` only.
 - [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
       backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
@@ -394,9 +394,12 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
 - [ ] **Disk for search.** The GIN search index `idx_messages_search_trgm` (built in the background after the
       start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
       messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
-      Postgres needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
-      the database owner is enough); a managed Postgres without CREATE rights needs them created beforehand (one
-      already installed in another schema, such as `extensions`, is left there and used). After a major
+      Postgres needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0015` (trusted:
+      the database owner is enough). A role that may not create them no longer stops the start: the log says
+      `search extensions or indexes missing` with the SQL to run as an administrator, then restart (search works
+      meanwhile, slower, and minds accents without `unaccent`). One already installed in another schema, such as
+      `extensions`, is left there and used. Check before the switch, on the production database, as the
+      Plimail role: `SELECT extname FROM pg_extension WHERE extname IN ('unaccent', 'pg_trgm');`. After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
       version it was built on).
 - [ ] **Shadow guards removed.** Automatic: the cutover preflight below checks it. None of `SMTP_DISABLED`,
@@ -420,15 +423,16 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
-      `0007_search_functions` (laupernoe's search batch, wired by #187), all idempotent and run at start before
-      the server listens, so the time counts against `HEALTH_TIMEOUT`. `0007` creates `unaccent` and `pg_trgm`
-      `WITH SCHEMA public` and the `IMMUTABLE` functions `public.plimail_fold`, `public.plimail_search_text` and
+      `0015_search_functions` (laupernoe's search batch, wired by the search takeover of #187 and #204), all
+      idempotent and run at start before the server listens, so the time counts against `HEALTH_TIMEOUT`. `0015`
+      creates `unaccent` and `pg_trgm` `WITH SCHEMA public` when the role may (else it warns, see Disk for
+      search) and the `IMMUTABLE` functions `public.plimail_fold`, `public.plimail_search_text` and
       `public.plimail_search_recipients`; it builds no index, so it is quick. The two search indexes
       (`idx_messages_search_trgm`, GIN about 1.5 times the text, and `idx_messages_search_order`) are built
       afterwards in the background, `CREATE INDEX CONCURRENTLY`, one process at a time (advisory lock), without
       blocking writes: the server is healthy before they exist and search is correct but slow until then. The log
-      says `search indexes built` (with the time) or `search indexes not built` (the next start tries again; an
-      index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
+      says `search indexes built` (with the time, `ANALYZE messages` included, about 5 s per 250 000 messages)
+      or `search indexes not built` (the next start tries again; an index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
       production-sized copy of the dump and raise `HEALTH_TIMEOUT` if the migrations come close to 120 s. The old
       search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
       backend is possible. 0003 and 0004 (#110, decision on #49) are the ones that change data:

@@ -32,11 +32,13 @@ and `PORT` (published on `127.0.0.1`, default `3000`).
 
 ## PostgreSQL rights and disk
 
-**Rights.** The database user must own the database; it does not need to be a superuser. At start,
-Plimail runs `CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public` and the same for `pg_trgm` (mail
-search). Both are trusted extensions, so the owner of the database may create them. On a managed
-PostgreSQL where the user cannot create extensions, have an administrator run once, in the Plimail
-database:
+**Rights.** The database user should own the database and the `messages` table; it does not need to be a
+superuser. At start, Plimail runs `CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public` and the same
+for `pg_trgm` (mail search). Both are trusted extensions, so the owner of the database may create them. When
+the user may not (a managed PostgreSQL, a user that does not own the database), Plimail still starts: search
+works, slower, and without `unaccent` it does not ignore accents. The log then says `search extensions or
+indexes missing` with the SQL to run. Have an administrator run it once, in the Plimail database, then restart
+Plimail:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;

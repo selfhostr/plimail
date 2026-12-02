@@ -1,5 +1,5 @@
 import { createDb } from '@plimail/core';
-import { connect, lab, OtherClient, seed } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient, seed } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -11,9 +11,10 @@ import {
   type WsEvent,
 } from '../src/index.ts';
 
-// u3 (shared with actions.lab.test.ts; lab files run one at a time). The database is a disposable
-// PostgreSQL loaded with the schema.
-const USER = 'u3';
+// A mailbox of this file's own, seeded from scratch: nobody else touches it, so there is nothing to reuse.
+// The database is the run's disposable PostgreSQL (labSetup.ts).
+const lease = labUser('sync');
+const USER = lease.user;
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
   debug() {},
@@ -40,7 +41,7 @@ const fast: FolderSyncOptions = {
 };
 
 const mail = (id: string, subject: string) =>
-  `Message-ID: <${id}>\r\nFrom: Other <other@lab.test>\r\nTo: u3@lab.test\r\nSubject: ${subject}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
+  `Message-ID: <${id}>\r\nFrom: Other <other@lab.test>\r\nTo: ${USER}@lab.test\r\nSubject: ${subject}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
 const unique = () => `${Date.now()}.${Math.random().toString(36).slice(2)}@lab.test`;
 
 describe.skipIf(!url)('folder sync on Dovecot', () => {
@@ -103,26 +104,7 @@ describe.skipIf(!url)('folder sync on Dovecot', () => {
   }
 
   beforeAll(async () => {
-    const probe = await connect({ user: USER });
-    try {
-      const bulk = await probe.status(lab.bulkFolder, { messages: true }).catch(() => null);
-      if (!bulk || bulk.messages !== lab.bulkCount) await seed({ user: USER });
-      else {
-        // Reseeding 10 000 messages is slow: reuse them, with the flags an earlier run set cleared.
-        await seed({ user: USER, bulk: 0 });
-        const lock = await probe.getMailboxLock(lab.bulkFolder);
-        try {
-          await probe.messageFlagsRemove('1:*', ['\\Seen', '\\Flagged']);
-        } finally {
-          lock.release();
-        }
-      }
-      for (const f of ['SyncEpoch', 'SyncPrune']) {
-        if ((await probe.list()).some((m) => m.path === f)) await probe.mailboxDelete(f);
-      }
-    } finally {
-      await probe.logout().catch(() => {});
-    }
+    await seed({ user: USER });
     other = await OtherClient.open({ user: USER });
     reader = await connect({ user: USER });
     const u = await pool.query(
@@ -138,6 +120,7 @@ describe.skipIf(!url)('folder sync on Dovecot', () => {
   afterAll(async () => {
     await other?.close();
     await reader?.logout().catch(() => {});
+    await lease.dispose();
     await pool.end();
   });
 

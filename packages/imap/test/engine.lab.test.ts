@@ -1,13 +1,14 @@
 import type { EngineEvent, MessageRef } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
 
-// u1 (shared with conn.lab.test.ts; lab files run one at a time). The database is a disposable
-// PostgreSQL loaded with the schema; the account row carries the lab password encrypted with a test key.
-const USER = 'u1';
+// A mailbox of this file's own (and a second one for the poll-only account). The database is the run's
+// disposable PostgreSQL (labSetup.ts); the account row carries the lab password encrypted with a test key.
+const lease = labUser('engine');
+const USER = lease.user;
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -116,6 +117,7 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
   afterAll(async () => {
     await other?.close();
     await reader?.logout().catch(() => {});
+    await lease.dispose();
     await pool.end();
   });
 
@@ -259,18 +261,19 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
   }, 120_000);
 
   it('past IMAP_MAX_PERSISTENT_PER_HOST=1 the second account polls, and still gets new mail and folder counts', async () => {
-    // u2 is created after u1, so it is the one over the budget; a 15 s interval keeps the test short
+    // this account is created after the first one, so it is the one over the budget; a 15 s interval keeps the test short
+    const lease2 = labUser('engine-poll');
     const u = await pool.query(
       `INSERT INTO users (username, password_hash, preferences)
        VALUES ('engine-lab-poll-' || gen_random_uuid(), 'x', '{"syncInterval":15}') RETURNING id`,
     );
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
-       VALUES ($1, 'u2', 'u2@lab.test', $2, $3, false, 'u2', $4) RETURNING id`,
-      [u.rows[0].id, lab.host, lab.imap.port, encrypt(lab.password, KEY)],
+       VALUES ($1, 'u2', 'u2@lab.test', $2, $3, false, $5, $4) RETURNING id`,
+      [u.rows[0].id, lab.host, lab.imap.port, encrypt(lab.password, KEY), lease2.user],
     );
     const polled: string = a.rows[0].id;
-    const other2 = await OtherClient.open({ user: 'u2' });
+    const other2 = await OtherClient.open({ user: lease2.user });
     const engine = newEngine({ IMAP_MAX_PERSISTENT_PER_HOST: '1' }, { maxTickJitterMs: 1_000 });
     const events: EngineEvent[] = [];
     engine.on('new_messages', (e) => events.push(e));
@@ -301,7 +304,7 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
       added.push(['INBOX', await other2.add('INBOX', mail(inboxId, `poll ${inboxId}`))]);
       const archiveId = unique();
       added.push(['Archive', await other2.add('Archive', mail(archiveId, `archived ${archiveId}`))]);
-      const look = await connect({ user: 'u2' });
+      const look = await connect({ user: lease2.user });
       const status = await look.status('Archive', { messages: true });
       const archiveTotal = status ? status.messages : undefined;
       await look.logout();
@@ -345,6 +348,7 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
       await engine.shutdown();
       for (const [folder, uid] of added) await other2.expunge(folder, uid);
       await other2.close();
+      await lease2.dispose();
     }
   }, 120_000);
 

@@ -5,7 +5,7 @@ export interface ConnectOptions {
   user?: string;
   /** Go through Toxiproxy (port 1144) instead of straight to Dovecot (port 1143). */
   proxied?: boolean;
-  /** Another Dovecot than the lab's, e.g. a throwaway one with a new config. */
+  /** Another Dovecot than the lab's, or a proxy a test created for itself (toxiproxy.createProxy). */
   port?: number;
 }
 

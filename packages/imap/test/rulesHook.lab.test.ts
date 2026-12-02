@@ -1,13 +1,14 @@
 import type { EngineEvent } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type NewMessagesEvent } from '../src/index.ts';
 
-// u2 (shared with other lab files; lab files run one at a time). Needs a disposable
-// PostgreSQL with the schema. The engine runs the inbox rules on new INBOX mail before announcing it.
-const USER = 'u2';
+// A mailbox of this file's own; the run's disposable PostgreSQL comes from labSetup.ts.
+// The engine runs the inbox rules on new INBOX mail before announcing it.
+const lease = labUser('rules-hook');
+const USER = lease.user;
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -76,6 +77,7 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
   afterAll(async () => {
     await other?.close().catch(() => {});
     await reader?.logout().catch(() => {});
+    await lease.dispose();
     await pool.end();
   });
 

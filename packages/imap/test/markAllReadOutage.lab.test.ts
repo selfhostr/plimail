@@ -1,5 +1,5 @@
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient, toxiproxy } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient, toxiproxy } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
@@ -8,7 +8,8 @@ import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
 // 30 s local-wins window. The engine reaches Dovecot through a Toxiproxy proxy of this file's own, so the
 // cut touches neither the shared `imap` proxy nor another test. u3, in a folder of its own.
 // PLIMAIL_LAB_PROXY_HOST: where the proxy's port is reachable when the lab does not publish 1150-1199.
-const USER = 'u3';
+const lease = labUser('markallread');
+const USER = lease.user;
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const PROXY_HOST = process.env.PLIMAIL_LAB_PROXY_HOST ?? lab.host;
@@ -30,8 +31,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 describe.skipIf(!url)('mark all read through an outage longer than its retries', () => {
   const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, silent);
   const folder = `MarkAllRead-${Date.now()}`;
-  const proxy = `markallread-${process.pid}-${Date.now()}`;
-  let port = 0;
+  let proxy: toxiproxy.LabProxy;
   let accountId = '';
   let other: OtherClient;
   let reader: ImapFlow;
@@ -62,18 +62,7 @@ describe.skipIf(!url)('mark all read through an outage longer than its retries',
   }
 
   beforeAll(async () => {
-    // a free port in the published range: another file may hold one
-    const start = Math.floor(Math.random() * 50);
-    for (let i = 0; i < 50 && !port; i++) {
-      const p = 1150 + ((start + i) % 50);
-      await toxiproxy.createProxy(proxy, p).then(
-        () => {
-          port = p;
-        },
-        () => {},
-      );
-    }
-    if (!port) throw new Error('no free Toxiproxy port in 1150-1199');
+    proxy = await toxiproxy.createProxy('markallread');
     other = await OtherClient.open({ user: USER });
     reader = await connect({ user: USER });
     await reader.mailboxCreate(folder);
@@ -83,7 +72,7 @@ describe.skipIf(!url)('mark all read through an outage longer than its retries',
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
        VALUES ($1, 'u3', 'u3@lab.test', $2, $3, false, $4, $5) RETURNING id`,
-      [u.rows[0].id, PROXY_HOST, port, USER, encrypt(lab.password, KEY)],
+      [u.rows[0].id, PROXY_HOST, proxy.port, USER, encrypt(lab.password, KEY)],
     );
     accountId = a.rows[0].id;
     engine = createMailEngine({
@@ -99,7 +88,8 @@ describe.skipIf(!url)('mark all read through an outage longer than its retries',
   afterAll(async () => {
     await engine?.stop(accountId);
     await engine?.shutdown();
-    if (port) await toxiproxy.deleteProxy(proxy).catch(() => {});
+    await proxy?.remove().catch(() => {});
+    await lease.dispose();
     await reader?.mailboxDelete(folder).catch(() => {});
     await other?.close();
     await reader?.logout().catch(() => {});
@@ -120,7 +110,7 @@ describe.skipIf(!url)('mark all read through an outage longer than its retries',
       `UPDATE messages SET is_read = true, read_changed_at = now() WHERE account_id = $1 AND folder = $2`,
       [accountId, folder],
     );
-    await toxiproxy.cut(proxy);
+    await proxy.cut();
     const clickedAt = Date.now();
     // every retry (0 s, +5 s, +30 s) meets the cut: the call fails, the operation stays queued
     await expect(engine.markAllRead(accountId, folder)).rejects.toThrow();
@@ -135,7 +125,7 @@ describe.skipIf(!url)('mark all read through an outage longer than its retries',
     }
     expect(await seen()).toEqual([]);
 
-    await toxiproxy.heal(proxy);
+    await proxy.heal();
     await engine.reconnect(accountId);
     for (let i = 0; i < 60 && (await seen()).length < uids.length; i++) await sleep(500);
     expect(await seen()).toEqual(uids);

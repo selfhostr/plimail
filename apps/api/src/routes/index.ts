@@ -2,10 +2,12 @@
 // `api.route(contract, handler)`. Keep this list sorted so parallel branches add lines, not conflicts.
 import type { RouteModule } from '../route.ts';
 import { registerAccountRoutes } from './accounts.ts';
+import { registerAddressBookRoutes } from './addressBooks.ts';
 import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAiRoutes } from './ai.ts';
 import { registerAuthRoutes } from './auth.ts';
+import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { mailRoutes } from './mail.ts';
@@ -15,13 +17,16 @@ import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
 import { registerRulesRoutes } from './rules.ts';
 import { senderFaviconRoutes } from './senderFavicons.ts';
+import { registerSieveRoutes } from './sieve.ts';
 import { registerSignatureRoutes } from './signatures.ts';
 import { registerSystemRoutes } from './system.ts';
+import { registerTaskRoutes } from './tasks.ts';
 import { registerTotpRoutes } from './totp.ts';
 import { registerV11EmptyRoutes } from './v11Empty.ts';
 
 export const routeModules: RouteModule[] = [
   registerAccountRoutes,
+  registerAddressBookRoutes,
   registerCalendarRoutes,
   registerContactsRoutes,
   mailRoutes(),
@@ -30,13 +35,16 @@ export const routeModules: RouteModule[] = [
   registerAdminUserRoutes,
   registerAiRoutes,
   registerAuthRoutes,
+  registerAuthSessionRoutes,
   registerOidcRoutes,
   registerPasskeyRoutes,
   registerPgpRoutes,
   registerRulesRoutes,
+  registerSieveRoutes,
   senderFaviconRoutes(),
   registerSignatureRoutes,
   registerSystemRoutes,
+  registerTaskRoutes,
   registerTotpRoutes,
   registerV11EmptyRoutes,
 ];

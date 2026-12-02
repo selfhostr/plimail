@@ -2,6 +2,7 @@
 // and `--check-config` runs it alone, so the two cannot drift. Nothing here opens the database, the
 // network or the mail engine.
 import { type Config, ConfigError, parseConfig } from '@plimail/core';
+import { loadPushRelay, loadVapid, type PushRelay } from '@plimail/push';
 import { type AiConfig, aiConfigFromEnv } from './ai/config.ts';
 import { shadowGuardLines } from './bootGuards.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
@@ -15,6 +16,11 @@ export type BootConfig = {
   system: SystemInfo;
   /** OAuth clients from the environment (the Settings page values in the database come later). */
   oauth: OAuthClients;
+  /**
+   * The push relay, validated: null when push is off (no VAPID pair) or no relay is set. The engine wiring
+   * takes it from here instead of calling `loadPushRelay` again.
+   */
+  pushRelay: PushRelay | null;
   /** One boot line per shadow-run safeguard that is on. */
   shadowGuards: string[];
   /** The AI assistant's providers and limits (`AI_*`); no provider: off. */
@@ -63,6 +69,16 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   } catch (err) {
     issues.push(message(err));
   }
+  // The relay is read only when push is on, like the boot: a relay without VAPID keys is never used.
+  let pushRelay: PushRelay | null = null;
+  if (loadVapid(env)) {
+    try {
+      pushRelay = loadPushRelay(env);
+    } catch (err) {
+      // `new URL` would put the value in its message: name the variable instead.
+      issues.push(err instanceof TypeError ? 'PUSH_RELAY_URL must be a valid https URL' : message(err));
+    }
+  }
   let ai: AiConfig | undefined;
   try {
     ai = aiConfigFromEnv(env);
@@ -72,7 +88,7 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   const oauth = oauthClientsFromEnv(env);
   const shadowGuards = shadowGuardLines(env);
   if (issues.length > 0 || !config || !api || !system || !ai) throw new BootConfigError(issues);
-  return { config, api, system, oauth, shadowGuards, ai };
+  return { config, api, system, oauth, pushRelay, shadowGuards, ai };
 }
 
 /** `--check-config` on the command line, or `PLIMAIL_CHECK_CONFIG` set to `1` or `true`. */

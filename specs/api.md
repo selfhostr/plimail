@@ -60,6 +60,11 @@ Shared schemas (`ErrorBody`, `CodedErrorBody`, `OkBody`, `BinaryBody`) live in `
   `null`, never dropped; an optional field is omitted when the old code omitted it. Contract objects are not
   strict (`z.object`): they validate what the frontend reads, and extra fields are tolerated. Do not
   "tidy" a `null` into an absent field or an empty string; the screens test for it.
+- **Malformed JSON.** A body sent as `application/json` that does not parse answers
+  `400 { "error": "Invalid JSON body" }` before any validation or lookup, on every route that reads a
+  JSON body. The old backend answered `500 { "error": "Internal server error" }` (its error handler ignored
+  the parser's status). Intended: bad input is a `400`, never a `500` (e2e/diff/explained.ts, Errors).
+  Source: `backend/src/index.js:235-238` (error handler); new code in `apps/api/src/route.ts` (`readJsonBody`).
 - **Limits.** JSON bodies are capped at 1 MB on auth routes; the larger limits for send and import are
   per route (`413 { "error": ... }`).
 

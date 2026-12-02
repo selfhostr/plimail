@@ -33,6 +33,15 @@ export type SyncDeps = {
   onNewMessages?: NewMessagesHook;
   /** Waits between batches; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** I6: UIDs a move has in flight. Without it nothing is held. */
+  moveGuard?: MoveGuardView;
+};
+
+/** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */
+export type MoveGuardView = {
+  isHeld(accountId: string, folder: string, uid: number): boolean;
+  /** The sync left these UIDs alone: sync the folder again once nothing holds them. */
+  spared(accountId: string, folder: string, uids: readonly number[]): void;
 };
 
 export type FolderSyncOptions = {
@@ -50,8 +59,18 @@ export type FolderSyncOptions = {
    * repaired from UID SEARCH UNSEEN, unless this matches the cached unread count.
    */
   serverUnseen?: number;
+  /**
+   * Part of a walk of every folder (`backfill_all_start` .. `backfill_all_complete`): any fetch, not
+   * only a multi-batch one, is reported with `backfill_progress` and `backfill_complete`.
+   */
+  reportBackfill?: boolean;
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
+  /**
+   * Profile `snippetIndex`: a first sync reads the previews of its newest new rows on the same client,
+   * so they show before the snippet indexer gets to them.
+   */
+  previews?: boolean;
   /**
    * INBOX: the inbox rules, run once on the rows an incremental sync inserted, before they are announced.
    * `new_messages` then names only mail left in INBOX, alerts for none a rule silenced, and alerts for mail

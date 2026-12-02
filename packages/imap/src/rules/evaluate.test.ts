@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   conditionMatches,
   type InboxRule,
-  isUnsafePattern,
   planMessage,
   type RuleAction,
   type RuleMessage,
@@ -73,24 +72,13 @@ describe('operators', () => {
 
   it('an invalid or unsafe regex never matches', () => {
     expect(subject('regex', '(unclosed')).toBe(false);
-    expect(subject('regex', '(a+)+$', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(false);
+    expect(subject('regex', '(a+)+\\1', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(false);
   });
-});
 
-describe('isUnsafePattern', () => {
-  it.each(['(a+)+', '(a|a)+', '(a{1,9}){1,9}', '(a*)?', '((a+)b)*', 'x'.repeat(201), '['])(
-    'refuses %s',
-    (p) => {
-      expect(isUnsafePattern(p)).toBe(true);
-    },
-  );
-
-  it.each(['^invoice-\\d+$', '(?:foo|bar)', 'a+b+', '[(+)]+', '(abc)+', 'news(letter)?'])(
-    'accepts %s',
-    (p) => {
-      expect(isUnsafePattern(p)).toBe(false);
-    },
-  );
+  it('a pattern that backtracks exponentially in JavaScript runs in linear time', () => {
+    expect(subject('regex', '(a+)+$', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(false);
+    expect(subject('regex', '(a+)+!$', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(true);
+  });
 });
 
 describe('fields', () => {

@@ -391,6 +391,58 @@ describe('applyEvent in the order the backend sends (specs/ws.md, INV-23)', () =
   });
 });
 
+describe('message_flags while a fetch of the list is running', () => {
+  type Rows = { messages: ReturnType<typeof row>[] };
+
+  function listOnScreen() {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetches: Array<ReturnType<typeof deferred<Rows>>> = [];
+    const observer = new QueryObserver(qc, {
+      queryKey: keys.listA,
+      queryFn: () => {
+        const d = deferred<Rows>();
+        fetches.push(d);
+        return d.promise;
+      },
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    const off = observer.subscribe(() => {});
+    return { qc, fetches, off, data: () => qc.getQueryData<Rows>(keys.listA)?.messages };
+  }
+
+  it('does not let a fetch that read the rows before the change put the old flags back', async () => {
+    const { qc, fetches, off, data } = listOnScreen();
+    fetches[0]?.resolve({ messages: [row('m1')] });
+    await vi.waitFor(() => expect(data()).toEqual([row('m1')]));
+
+    // A sync refetches the list; the server reads m1 as unread, then another device marks it read.
+    void qc.invalidateQueries({ queryKey: keys.listA });
+    expect(fetches).toHaveLength(2);
+    const applied = applyEvent(
+      qc,
+      ev({ type: 'message_flags', accountId: A, changes: [{ id: 'm1', is_read: true }] }),
+    );
+    expect(data()).toEqual([row('m1', { is_read: true })]);
+
+    fetches[1]?.resolve({ messages: [row('m1')] });
+    fetches[2]?.resolve({ messages: [row('m1', { is_read: true })] });
+    await applied;
+    await vi.waitFor(() => expect(qc.isFetching()).toBe(0));
+    expect(data()).toEqual([row('m1', { is_read: true })]);
+    off();
+  });
+
+  it('does not refetch a list that is not loading', async () => {
+    const { qc, fetches, off, data } = listOnScreen();
+    fetches[0]?.resolve({ messages: [row('m1')] });
+    await vi.waitFor(() => expect(data()).toEqual([row('m1')]));
+    await applyEvent(qc, ev({ type: 'message_flags', accountId: A, changes: [{ id: 'm1', is_read: true }] }));
+    expect(fetches).toHaveLength(1);
+    expect(data()).toEqual([row('m1', { is_read: true })]);
+    off();
+  });
+});
+
 class FakeSocket implements WebSocketLike {
   readyState = 0;
   onopen: WebSocketLike['onopen'] = null;

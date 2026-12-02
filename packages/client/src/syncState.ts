@@ -41,7 +41,9 @@ function withBackfill(state: SyncState, accountId: string, progress: BackfillPro
 export function reduceSync(state: SyncState, event: WsServerEvent): SyncState {
   switch (event.type) {
     case 'connected':
-      return state.downSince === null ? state : { ...state, downSince: null };
+      // After a cut, a backfill's progress may be stale: its `backfill_all_complete` may have been sent while
+      // the socket was down. A backfill still running sends its progress again soon; a finished one never does.
+      return state.downSince === null ? state : { ...state, downSince: null, backfill: {} };
     case 'backfill_all_start':
       return withBackfill(state, event.accountId, { synced: 0, total: null });
     case 'backfill_progress':

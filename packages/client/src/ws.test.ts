@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BACKOFF_MAX_MS, backoffDelay, createWsManager, PING_INTERVAL_MS, type WebSocketLike } from './ws.ts';
+import {
+  BACKOFF_MAX_MS,
+  backoffDelay,
+  createWsManager,
+  PING_INTERVAL_MS,
+  PROBE_TIMEOUT_MS,
+  STALE_AFTER_MS,
+  type WebSocketLike,
+} from './ws.ts';
 
 class FakeSocket implements WebSocketLike {
   static all: FakeSocket[] = [];
@@ -101,10 +109,11 @@ describe('createWsManager', () => {
     expect(onInvalidFrame).toHaveBeenCalledTimes(2);
   });
 
-  it('reconnects with growing backoff and invalidates every query after the reconnect, not before', () => {
+  it('reconnects with growing backoff and invalidates every query once the server accepts again', () => {
     const { manager, invalidateAll, statuses } = setup();
     manager.start();
     last().open();
+    last().receive({ type: 'connected' });
     expect(invalidateAll).not.toHaveBeenCalled();
 
     last().drop();
@@ -122,13 +131,115 @@ describe('createWsManager', () => {
     expect(invalidateAll).not.toHaveBeenCalled();
 
     last().open();
+    last().receive({ type: 'connected' });
     expect(invalidateAll).toHaveBeenCalledTimes(1);
     expect(statuses).toEqual(['connecting', 'open', 'reconnecting', 'open']);
 
-    last().drop(); // the backoff starts again from 1 s after a successful open
+    last().drop(); // the backoff starts again from 1 s after the server accepted the session
     vi.advanceTimersByTime(1000);
     last().open();
+    last().receive({ type: 'connected' });
     expect(invalidateAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("catches up on the server's connected frame, not on open: events before it are not sent to the socket", () => {
+    const { manager, invalidateAll, onEvent } = setup();
+    manager.start();
+    last().open();
+    last().receive({ type: 'connected' });
+    last().drop();
+    vi.advanceTimersByTime(1000);
+    last().open();
+    // The server is still checking the session: a refetch now could miss what happens until `connected`.
+    expect(invalidateAll).not.toHaveBeenCalled();
+    last().receive({ type: 'connected' });
+    expect(invalidateAll).toHaveBeenCalledTimes(1);
+    expect(onEvent).toHaveBeenLastCalledWith({ type: 'connected' });
+  });
+
+  it('catches up when the first connection only succeeds after failed attempts', () => {
+    const { manager, invalidateAll } = setup();
+    manager.start();
+    last().drop(); // the server is restarting while the page loads its data
+    vi.advanceTimersByTime(1000);
+    last().open();
+    last().receive({ type: 'connected' });
+    expect(invalidateAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not catch up on the first connect when nothing failed', () => {
+    const { manager, invalidateAll } = setup();
+    manager.start();
+    last().open();
+    last().receive({ type: 'connected' });
+    expect(invalidateAll).not.toHaveBeenCalled();
+  });
+
+  it('keeps backing off when the server opens sockets then refuses the session', () => {
+    const { manager, invalidateAll } = setup();
+    manager.start();
+    for (const wait of [1000, 2000, 4000, 8000]) {
+      last().open();
+      last().drop(1008); // locked or signed out: refused after the upgrade
+      const before = FakeSocket.all.length;
+      vi.advanceTimersByTime(wait - 1);
+      expect(FakeSocket.all).toHaveLength(before);
+      vi.advanceTimersByTime(1);
+      expect(FakeSocket.all).toHaveLength(before + 1);
+    }
+    expect(invalidateAll).not.toHaveBeenCalled();
+  });
+
+  it('replaces an open socket that has received nothing for 75 s, and catches up', () => {
+    const { manager, invalidateAll } = setup();
+    manager.start();
+    const dead = last();
+    dead.open();
+    dead.receive({ type: 'connected' });
+    vi.advanceTimersByTime(STALE_AFTER_MS - 1);
+    expect(FakeSocket.all).toHaveLength(1);
+    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(dead.closed?.code).toBe(4000);
+    dead.drop(); // its close event comes late, if ever: it must not start a third socket
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all).toHaveLength(2);
+    last().open();
+    last().receive({ type: 'connected' });
+    expect(invalidateAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an open socket that answers its pings', () => {
+    const { manager } = setup();
+    manager.start();
+    last().open();
+    last().receive({ type: 'connected' });
+    for (let i = 0; i < 10; i++) {
+      vi.advanceTimersByTime(PING_INTERVAL_MS);
+      last().receive({ type: 'pong' });
+    }
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(manager.status).toBe('open');
+  });
+
+  it('revive() pings an open socket and replaces it when no answer comes within 8 s', () => {
+    const { manager } = setup();
+    manager.start();
+    const s = last();
+    s.open();
+    s.receive({ type: 'connected' });
+    manager.revive();
+    expect(s.sent).toEqual(['{"type":"ping"}']);
+    s.receive({ type: 'pong' });
+    vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+    expect(FakeSocket.all).toHaveLength(1);
+
+    manager.revive(); // back from sleep: the socket says open but the connection is gone
+    vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1);
+    expect(FakeSocket.all).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(s.closed?.code).toBe(4000);
   });
 
   it('stops pinging once the socket is gone', () => {

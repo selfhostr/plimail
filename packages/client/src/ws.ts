@@ -1,11 +1,17 @@
 // The `/ws` connection: connect, ping every 25 s, reconnect with backoff, and invalidate every cached query
 // after a reconnect, because the server does not replay the events missed while the socket was down.
+// The server's `connected` frame, not the socket's open, is what counts as connected: the server checks the
+// session after the upgrade, may still refuse it (1008), and only sends events from that frame on.
 // No DOM import: the WebSocket constructor and the timers are injected, so the same code runs in React Native.
 import { WsServerEvent } from '@plimail/contract';
 
 export const PING_INTERVAL_MS = 25_000;
 export const BACKOFF_MIN_MS = 1_000;
 export const BACKOFF_MAX_MS = 30_000;
+/** An open socket that received nothing for this long is dead (a sleep, a NAT that forgot it): replace it. */
+export const STALE_AFTER_MS = 75_000;
+/** After a wake-up or going back online, an open socket must answer a ping within this. */
+export const PROBE_TIMEOUT_MS = 8_000;
 /** Close codes after which reconnecting cannot help (the old front's contract; specs/ws.md). */
 export const WS_STOP_CODES: readonly number[] = [4001, 4003];
 
@@ -27,7 +33,10 @@ export type WsManagerOptions = {
   createSocket?: (url: string) => WebSocketLike;
   /** Each valid server event. The cache reducer (`applyEvent`) plugs in here. */
   onEvent: (event: WsServerEvent) => void;
-  /** Called after every reconnect (not the first connect): refetch everything that is cached. */
+  /**
+   * Called when the server accepts a socket after one was lost or refused (not on the first connect when
+   * nothing failed): refetch everything that is cached.
+   */
   invalidateAll: () => void;
   onStatus?: (status: WsStatus) => void;
   /** A frame that is not valid JSON or not a known event. Logged, never applied. */
@@ -38,11 +47,16 @@ export type WsManagerOptions = {
   clearTimeout?: (handle: unknown) => void;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (handle: unknown) => void;
+  /** Clock of the liveness check, `Date.now` by default. */
+  now?: () => number;
 };
 
 export type WsManager = {
   start(): void;
-  /** Reconnect now if the socket is down (tab visible again, back online). */
+  /**
+   * Tab visible again or back online: reconnect now if the socket is down, and check that an open one is
+   * still alive (a ping that must be answered within 8 s).
+   */
   revive(): void;
   /** Close for good (logout). */
   stop(): void;
@@ -71,13 +85,18 @@ export function createWsManager(options: WsManagerOptions): WsManager {
   const clearI =
     options.clearInterval ?? ((h) => globalThis.clearInterval(h as ReturnType<typeof setInterval>));
   const random = options.random ?? Math.random;
+  const now = options.now ?? Date.now;
 
   let socket: WebSocketLike | null = null;
   let status: WsStatus = 'idle';
   let attempt = 0;
   let everOpened = false;
+  /** A socket was lost or refused since the last `connected`: what it would have carried must be refetched. */
+  let behind = false;
+  let lastFrameAt = 0;
   let pingTimer: unknown = null;
   let retryTimer: unknown = null;
+  let probeTimer: unknown = null;
 
   function setStatus(next: WsStatus) {
     if (status === next) return;
@@ -88,8 +107,20 @@ export function createWsManager(options: WsManagerOptions): WsManager {
   function clearTimers() {
     if (pingTimer !== null) clearI(pingTimer);
     if (retryTimer !== null) clearT(retryTimer);
+    if (probeTimer !== null) clearT(probeTimer);
     pingTimer = null;
     retryTimer = null;
+    probeTimer = null;
+  }
+
+  /** The socket still says open but nothing comes through: close it and open another at once. */
+  function replace(ws: WebSocketLike) {
+    if (socket !== ws) return;
+    socket = null;
+    clearTimers();
+    ws.close(4000, 'no answer');
+    behind = true;
+    connect();
   }
 
   function onMessage(raw: unknown) {
@@ -105,10 +136,20 @@ export function createWsManager(options: WsManagerOptions): WsManager {
       options.onInvalidFrame?.(raw, 'not a known event');
       return;
     }
+    if (parsed.data.type === 'connected') {
+      // Only an accepted session ends the backoff: a server that opens then refuses is retried slower each time.
+      attempt = 0;
+      const catchUp = behind;
+      behind = false;
+      options.onEvent(parsed.data);
+      if (catchUp) options.invalidateAll();
+      return;
+    }
     options.onEvent(parsed.data);
   }
 
   function scheduleReconnect() {
+    behind = true;
     setStatus('reconnecting');
     retryTimer = setT(
       () => {
@@ -133,17 +174,20 @@ export function createWsManager(options: WsManagerOptions): WsManager {
     socket = ws;
     ws.onopen = () => {
       if (socket !== ws) return;
-      const reconnected = everOpened;
       everOpened = true;
-      attempt = 0;
+      lastFrameAt = now();
       setStatus('open');
       pingTimer = setI(() => {
-        if (ws.readyState === OPEN) ws.send(JSON.stringify({ type: 'ping' }));
+        if (now() - lastFrameAt >= STALE_AFTER_MS) replace(ws);
+        else if (ws.readyState === OPEN) ws.send(JSON.stringify({ type: 'ping' }));
       }, PING_INTERVAL_MS);
-      if (reconnected) options.invalidateAll();
     };
     ws.onmessage = (ev) => {
-      if (socket === ws) onMessage(ev.data);
+      if (socket !== ws) return;
+      lastFrameAt = now();
+      if (probeTimer !== null) clearT(probeTimer);
+      probeTimer = null;
+      onMessage(ev.data);
     };
     ws.onerror = () => {
       // A close event always follows; reconnecting is decided there.
@@ -167,6 +211,16 @@ export function createWsManager(options: WsManagerOptions): WsManager {
       connect();
     },
     revive() {
+      const ws = socket;
+      if (status === 'open' && ws) {
+        if (probeTimer !== null || ws.readyState !== OPEN) return;
+        ws.send(JSON.stringify({ type: 'ping' }));
+        probeTimer = setT(() => {
+          probeTimer = null;
+          replace(ws);
+        }, PROBE_TIMEOUT_MS);
+        return;
+      }
       if (status !== 'reconnecting' || socket) return;
       clearTimers();
       attempt = 0;

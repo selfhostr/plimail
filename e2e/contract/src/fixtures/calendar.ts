@@ -1,6 +1,6 @@
 import { invitationUid } from '../seed.ts';
 import { plantCalendar } from './caldav.ts';
-import { stored } from './helpers.ts';
+import { seeded, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 // The CalDAV server is the Radicale of e2e/legacy. calendar.addAccount plants a calendar there
@@ -18,6 +18,19 @@ const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccoun
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
 type Occurrence = { eventId: string; summary: string };
+
+/**
+ * The old backend also answers 409 while a sync of the account runs, and addAccount starts one in the
+ * background. Waits (bounded) until a manual sync is accepted, so the case below asserts a real answer.
+ * Only a 409 is waited out: any other status ends the wait and the case judges it.
+ */
+async function waitForIdleSync(ctx: Ctx): Promise<void> {
+  const path = `/api/calendar/accounts/${stored<string>(ctx, 'calendarAccount')}/sync`;
+  const deadline = Date.now() + 60_000;
+  while ((await ctx.http.post(path)).status === 409 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
 
 /** The run's calendar, as the backend lists it. */
 async function calendarId(ctx: Ctx): Promise<string> {
@@ -96,7 +109,7 @@ export default defineFixtures({
   ],
   'calendar.syncAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
-    { name: 'ok', params: calendarAccount },
+    { name: 'ok', params: calendarAccount, before: waitForIdleSync },
   ],
   'calendar.removeAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
@@ -113,6 +126,51 @@ export default defineFixtures({
       name: 'ok',
       params: async (ctx) => ({ id: await calendarId(ctx) }),
       body: { color: '#10b981', displayName: 'Contract calendar', visible: true },
+    },
+  ],
+  'calendar.createCalendar': [
+    {
+      // After addAccount, in the write phase; deleteCalendar removes it again.
+      name: 'ok',
+      phase: 'write',
+      body: (ctx) => ({
+        accountId: stored<string>(ctx, 'calendarAccount'),
+        name: `Created ${ctx.runId}`,
+        color: '#3b82f6',
+      }),
+      legacySkip: 'new route (#49): the old backend has none',
+      after: (ctx, body) => {
+        ctx.store.set('createdCalendar', (body as { id: string }).id);
+      },
+    },
+    {
+      name: 'blank name',
+      phase: 'write',
+      body: (ctx) => ({ accountId: stored<string>(ctx, 'calendarAccount'), name: '   ' }),
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      body: { accountId: NO_ID, name: 'Contract' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.deleteCalendar': [
+    {
+      name: 'created by the run',
+      // Write phase: the destroy phase deletes the CalDAV account first, calendars with it.
+      phase: 'write',
+      params: (ctx) => ({ id: stored<string>(ctx, 'createdCalendar') }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.listEvents': [
@@ -133,6 +191,16 @@ export default defineFixtures({
         end: new Date().toISOString(),
       },
       expectStatus: 404,
+    },
+    {
+      name: 'ends before it starts',
+      phase: 'write',
+      body: async (ctx) => {
+        const event = await newEvent(ctx, 'backwards');
+        return { ...event, end: new Date(Date.parse(event.start) - 3600_000).toISOString() };
+      },
+      invalidInput: true,
+      expectStatus: 400,
     },
     {
       name: 'ok',
@@ -170,6 +238,41 @@ export default defineFixtures({
       name: 'planted invitation',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
       body: { status: 'TENTATIVE', timezone: TZ },
+    },
+  ],
+  'calendar.getMessageInvitation': [
+    {
+      name: 'invitation mail',
+      params: async (ctx) => ({ id: (await seeded(ctx, 'invitation')).id }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.addInvitation': [
+    {
+      name: 'blank uid',
+      body: { uid: '' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      // Runs before the reply below (contract order): the invitation goes into the calendar and stays open.
+      name: 'mail invitation',
+      phase: 'write',
+      body: async (ctx) => ({ uid: invitationUid(ctx.runId), calendarId: await calendarId(ctx) }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'gone',
+      body: { uid: 'missing@contract.plimail.test' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.replyInvitation': [

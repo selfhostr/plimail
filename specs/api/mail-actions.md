@@ -23,6 +23,10 @@ Contract: `packages/contract/src/api/mail-actions.ts`.
 - **Ownership.** A message or account that is not the session user's is answered exactly like a
   missing one (404, or left out of a bulk result). It is never a 403 (`backend/src/services/ownership.js`
   l. 49-66).
+- **Deleted rows.** A row with `is_deleted = true` (a message an inbox rule expunged: flagged `\Deleted`
+  on the server, hidden from every list) is answered like a missing message, `404 Message not found`,
+  on every route of this file, and left out of a bulk result. See Known differences for the routes where
+  the old backend still found it.
 - **Bulk limit.** Bulk routes take 1 to 500 ids. The front sends at most 500 per request
   (`frontend/src/utils/bulkDelete.js` l. 4).
 - **Count refresh.** After most mutations the server schedules a recount of the touched folders on the
@@ -244,7 +248,8 @@ missing from `moved`, `deleted` or `archived` is shown again.
 - Params: `id` UUID.
 - 200 `{ "ok": true }`.
 - 400 `Invalid message id`. 404 `Message not found`. 409 `This message is already being deleted` (same
-  user and id in flight). 409 `This message changed on the server and was not deleted. Refresh and try
+  user and id in flight, case-insensitive; checked before the lookup, so it wins over the 404 when the
+  first request already moved or dropped the row, as in `mail.js` l. 2434-2441). 409 `This message changed on the server and was not deleted. Refresh and try
   again.` (I1 refusal). 422 `No Trash folder configured for this account`. 500 `Failed to delete draft`,
   `Failed to delete message`.
 - Effects, by where the message is:
@@ -420,6 +425,39 @@ goes into a user folder.
   already running for a record is not repeated (`imapManager.js` l. 8012-8205). Count refresh.
 - Source: `mail.js` l. 2300-2321; `imapManager.js` l. 8018-8205.
 
+## Snooze wake-up
+
+Not a route: the background job of `apps/api` (`apps/api/src/mail/snoozeWaker.ts`, started in `main.ts`,
+stopped on shutdown before the pool closes). The old backend ran it in the IMAP manager.
+
+- Timing: a sweep at start, then every 60 s (old: every 60 s, the first one a minute after start). A sweep
+  still running is not doubled.
+- Due: a live record (its message still in the snoozed folder, `LIVE_SNOOZE`) with `snooze_until <= now()`
+  (database clock).
+- Several processes: a sweep claims due records in batches of 50 (`FOR UPDATE SKIP LOCKED`) and writes a
+  lease into `snooze_until` (now + 5 min), so another process does not see them as due. A failed wake gives
+  the record its time back (unless it was changed meanwhile) and the next sweep tries it again; a process
+  that died mid-wake leaves a lease that falls due again after 5 minutes. A record tried once is not claimed
+  again in the same sweep. The old backend had one process and an in-memory "being woken" set instead.
+- Per record, as `mail.unsnooze` (original folder gone or `\Noselect`: INBOX; move (I3, I4); row repointed,
+  or dropped and the destination synced when the server named no UID; record deleted; counts adjusted), but
+  the message comes back **unread**: `is_read = false`, `read_changed_at = now()` in the database first,
+  then `\Seen` removed on the server (a refused STORE is logged; the engine keeps it for retry). Moved
+  without a new UID: once the destination sync filed it, marked unread only if exactly one message of that
+  folder carries its Message-ID. Counts: the snoozed folder -1 (unread -1 if it was unread), the destination
+  +1 and unread +1.
+- Then `snooze_wakeup { accountId }` to the record's user, one per message woken. A failure on one message
+  is logged and does not stop the others.
+- Orphans: records 5 minutes past due whose message is no longer in the snoozed folder are deleted at the
+  end of each sweep.
+- `IMAP_READ_ONLY` (shadow run, fail-closed): nothing is claimed, moved, flagged or deleted; the number of
+  due records is logged as a warning.
+- Known differences: the guard of the source UID against a concurrent expunge reconcile (INV-04, `guardMove`)
+  is not applied here yet, as in the other moves of `apps/api`; the count refresh after `snooze_wakeup` is
+  the one `apps/api` does for every such event.
+- Source: `imapManager.js` l. 8001-8010 (`startSnoozeWatcher`), l. 8016-8205 (`wakeSnoozed`), l. 8208-8232
+  (`_runSnoozeWakeup`), `index.js` l. 276.
+
 ## mail.createFolder
 
 `POST /api/mail/folders`, session.
@@ -575,6 +613,13 @@ Found by the route-by-route audit (#25). The front does not depend on any of the
   key order decides between two bad fields. A numeric snooze `until` is refused. `createFolder` refuses an
   empty `parentPath` (old: ignored). A falsy `accountId` on the sync routes is a 400 (old: all accounts;
   the front sends `{}`).
+- **Deleted rows: 404 (intended).** The old `delete`, `spam`, `ham`, `snooze`, `PATCH snooze` and
+  `unsnooze` looked the message up without the `is_deleted` filter (`backend/src/services/ownership.js`
+  l. 47-55, `mail.js` l. 2182, 2341, 2451, 2520, 2674), so they still acted on a row an inbox rule had
+  expunged; `copy` and `unsubscribe` already answered 404 (`live: true`, `mail.js` l. 1877-1881,
+  2606-2609). The new backend answers 404 on all of them: the front never shows such a row (it is out
+  of every list), and moving a message flagged `\Deleted` to Trash, Spam or Snoozed would only carry a
+  message the server is about to expunge.
 - **Errors.** spam/ham 502 send fixed details, not the raw IMAP message; the bulk routes answer
   `500 Internal server error` instead of their own `Failed to ...` sentence.
 - **Unsnooze** of a message the destination sync already filed keeps the Snoozed row's id (the synced row

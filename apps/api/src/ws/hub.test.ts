@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { EngineEvent } from '@plimail/contract';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
 import type { WsHub } from './hub.ts';
@@ -425,5 +425,31 @@ describe('WsHub session re-check (security audit, findings 1 and 9)', () => {
     await deps.hub.recheck();
     expect(o.ws.readyState).toBe(WebSocket.OPEN);
     o.ws.close();
+  });
+});
+
+describe('WsHub error listeners (INV-21)', () => {
+  it('logs an error of the WebSocket server instead of crashing', async () => {
+    const { hub, deps } = await start();
+    const spy = vi.spyOn(deps.log, 'error');
+    expect(hub.wss.listenerCount('error')).toBeGreaterThan(0);
+    expect(() => hub.wss.emit('error', new Error('boom'))).not.toThrow();
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), expect.any(String));
+  });
+
+  it('closes only the socket that errored', async () => {
+    const { hub, url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'u1' });
+    const a = await connected(url, cookie);
+    const b = await connected(url, cookie);
+    await until(() => hub.count('u1') === 2);
+    const [victim] = [...hub.wss.clients];
+    expect(() => victim?.emit('error', new Error('reset'))).not.toThrow();
+    await until(() => hub.count('u1') === 1);
+    const closed = await Promise.race([a.closed, b.closed]);
+    expect(closed).toBeDefined();
+    expect(hub.count('u1')).toBe(1);
+    const survivor = a.ws.readyState === a.ws.OPEN ? a : b;
+    expect(survivor.ws.readyState).toBe(survivor.ws.OPEN);
   });
 });

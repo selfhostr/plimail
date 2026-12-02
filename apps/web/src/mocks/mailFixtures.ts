@@ -11,6 +11,7 @@ import type {
 } from '@plimail/contract';
 import type { z } from 'zod';
 import { accounts, id } from './fixtures.ts';
+import { safetyMails } from './safetyFixtures.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -27,7 +28,7 @@ const selfhostr = account(1);
 const gmail = account(2);
 
 /** One message of the mailbox. `rank` is the mockup's list order, which the list answers keep. */
-type Mail = {
+export type Mail = {
   id: string;
   rank: number;
   account: Account;
@@ -47,6 +48,12 @@ type Mail = {
   remoteImages?: boolean;
   /** The sender offers a one-click `List-Unsubscribe`. */
   unsubscribe?: boolean;
+  /** A body of its own instead of the paragraphs (links, for the safety signs). */
+  html?: string;
+  /** `risk` of an attachment by part, and the body's safety fields: asked on issue #49 (`safetyFixtures.ts`). */
+  risks?: Record<string, 'block' | 'warn'>;
+  pgp?: 'encrypted' | 'signed';
+  safety?: Record<string, unknown>;
 };
 
 const G3 = '<g3@selfhostr.test>';
@@ -177,6 +184,7 @@ const mails: Mail[] = [
     true,
     "Jusqu'à 98 % sur 30 extensions",
   ),
+  ...safetyMails,
 ];
 
 function single(
@@ -370,13 +378,18 @@ function escapeHtml(s: string): string {
 
 export function body(m: Mail): In<typeof MessageBody> {
   return {
-    html: m.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join(''),
+    html: m.html ?? m.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join(''),
     darkCss: null,
     lightOnly: false,
     inlineImagesFitted: false,
     text: m.paragraphs.join('\n\n'),
-    attachments: (m.attachments ?? []).map((a) => ({ ...a, encoding: 'base64', disposition: 'attachment' })),
-    pgp: null,
+    attachments: (m.attachments ?? []).map((a) => ({
+      ...a,
+      encoding: 'base64',
+      disposition: 'attachment',
+      ...(m.risks ? { risk: m.risks[a.part] ?? null } : {}),
+    })),
+    pgp: m.pgp ?? null,
     hasBlockedRemoteImages: !!m.remoteImages,
     remoteImagesBlocked: true,
     remoteImagesProxied: false,
@@ -387,6 +400,7 @@ export function body(m: Mail): In<typeof MessageBody> {
     forwardedFromName: null,
     forwardedVia: null,
     bccAddresses: [],
+    ...m.safety,
   };
 }
 

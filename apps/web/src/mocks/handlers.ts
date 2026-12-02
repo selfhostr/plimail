@@ -11,6 +11,7 @@ import * as fx from './fixtures.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import * as reactions from './reactions.ts';
+import { searchContacts } from './safetyFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -31,6 +32,9 @@ const notFound = () => HttpResponse.json({ error: 'Message not found' }, { statu
 
 /** The mail screen's routes, on the in-memory mailbox of `mailFixtures.ts`. */
 export const mailHandlers = [
+  http.get(path('contacts.list'), ({ request }) =>
+    HttpResponse.json(searchContacts(new URL(request.url).searchParams.get('q'))),
+  ),
   http.get(path('mail.listMessages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     if (q.get('folder') === 'Snoozed') return HttpResponse.json(mail.snoozedList(new Date()));

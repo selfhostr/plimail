@@ -302,6 +302,72 @@ export const t = {
     allowed: (sender: string) => `Les images de ${sender} s'afficheront toujours.`,
     allowError: "L'expéditeur n'a pas pu être ajouté aux expéditeurs de confiance.",
   },
+  safety: {
+    // Sender
+    signsLabel: "Sécurité de l'expéditeur : ",
+    details: "Sécurité de l'expéditeur",
+    verified: 'Vérifié',
+    failed: 'Non authentifié',
+    relayed: 'Via un relais',
+    firstContact: 'Premier contact',
+    external: 'Externe',
+    encrypted: 'Chiffré',
+    signed: 'Signé',
+    authBy: (server: string) => `Authentification vérifiée par ${server}`,
+    verdict: {
+      pass: 'réussi',
+      fail: 'échoué',
+      softfail: 'douteux',
+      neutral: 'neutre',
+      none: 'absent',
+      policy: 'refusé par la politique',
+      temperror: 'erreur temporaire',
+      permerror: 'erreur',
+    } as Record<string, string>,
+    noVerdict: '—',
+    passText: (domain: string) => `Ce mail vient bien de ${domain}.`,
+    failText: (domain: string) =>
+      `L'expéditeur n'a pas pu être authentifié : ce mail ne vient peut-être pas de ${domain}.`,
+    relayedText: (domain: string) =>
+      `Le contrôle de ${domain} échoue, mais un relais (liste de diffusion, transfert) dit l'avoir vérifié avant de le modifier.`,
+    firstContactText: "C'est le premier mail que tu reçois de cette adresse, et tu ne lui as jamais écrit.",
+    externalText: (domain: string) => `Ce mail vient de l'extérieur de ${domain}.`,
+    pgpEncrypted: 'Chiffré avec OpenPGP. Le déchiffrement dans Plimail viendra plus tard.',
+    pgpSigned: 'Signé avec OpenPGP. Plimail ne vérifie pas encore la signature : elle ne prouve rien ici.',
+    smimeEncrypted: 'Chiffré avec S/MIME. Plimail ne sait pas encore le déchiffrer.',
+    smimeSigned: 'Signé avec S/MIME. Plimail ne vérifie pas encore la signature : elle ne prouve rien ici.',
+    addressInName: (shown: string, real: string) =>
+      `Le nom affiché contient l'adresse ${shown}, mais ce mail vient de ${real}.`,
+    contactName: (name: string, theirs: string, real: string) =>
+      `${name} est dans tes contacts avec ${theirs}, mais ce mail vient de ${real}.`,
+    selfName: (name: string, real: string) =>
+      `Ce mail porte ton nom, ${name}, mais vient de ${real}, qui n'est pas une de tes adresses.`,
+    // Links
+    linkTo: 'Mène à',
+    linkWarning: 'Lien suspect',
+    linkTitle: 'Ce lien ne mène peut-être pas où tu crois',
+    mismatch: (shown: string, real: string) => `Le texte du lien affiche ${shown}, mais il mène à ${real}.`,
+    lookalike: (host: string, ascii: string) =>
+      `Le domaine ${host} imite des lettres latines avec un autre alphabet (son vrai nom : ${ascii}).`,
+    userinfo: (real: string) => `L'adresse cache sa destination derrière un « @ » : elle mène à ${real}.`,
+    ip: (real: string) => `Le lien mène à une adresse IP, ${real}, et non au nom d'un site.`,
+    destination: 'Adresse complète',
+    openAnyway: 'Ouvrir quand même',
+    // Attachments
+    risky: 'Fichier à risque',
+    downloadTitle: (name: string) => `Télécharger « ${name} » ?`,
+    block: (ext: string) =>
+      `C'est un programme ou un script (${ext}). L'ouvrir peut installer un logiciel malveillant. Ne le fais que si tu attendais ce fichier de cet expéditeur.`,
+    warn: (ext: string) =>
+      `Ce type de fichier (${ext}) peut contenir des macros ou du code. Ouvre-le seulement si tu l'attendais de cet expéditeur.`,
+    noExt: 'sans extension',
+    disguised: (name: string) =>
+      `Son nom est écrit pour paraître autre chose : son vrai nom est « ${name} ».`,
+    zipTitle: 'Télécharger toutes les pièces jointes ?',
+    zipBody: (names: string) =>
+      `L'archive contient des fichiers à risque : ${names}. Ne les ouvre que si tu les attendais de cet expéditeur.`,
+    downloadAnyway: 'Télécharger quand même',
+  },
   preview: {
     open: 'Aperçu',
     download: 'Télécharger',

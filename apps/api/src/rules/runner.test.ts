@@ -55,7 +55,8 @@ describe('createEngineRulesRunner', () => {
     };
     const plan = runner.plan(message, [rule], new Set(['news@shop.example']));
     expect(plan).toMatchObject({ blocked: true, matched: ['r1'], markRead: true });
-    expect(runner.isUnsafePattern('(a+)+$')).toBe(true);
+    // a backreference cannot run on the linear engine, so its nested quantifier is refused (#172)
+    expect(runner.isUnsafePattern('(a+)+\\1')).toBe(true);
     expect(runner.isUnsafePattern('^deals')).toBe(false);
   });
 });

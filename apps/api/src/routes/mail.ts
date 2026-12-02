@@ -919,8 +919,11 @@ function registerActions(api: Api, ctx: MailContext) {
   api.route(
     actionRoute('mail.setCategory'),
     async (c, { params, body }) => {
-      // Database only (no IMAP keyword): the engine skips a message of another user.
-      const changed = await ctx.ops.setCategory(c.get('userId'), [params.id], body.category);
+      // The row is the user's before the engine sees its id (INV-24); the engine also skips another
+      // user's message. Database only (no IMAP keyword).
+      const userId = c.get('userId');
+      if (!(await ownedMessage(db, userId, params.id))) return fail(c, 404, 'Message not found');
+      const changed = await ctx.ops.setCategory(userId, [params.id], body.category);
       if (changed.length === 0) return fail(c, 404, 'Message not found');
       return c.json({ ok: true as const, category: body.category });
     },

@@ -636,6 +636,8 @@ async function runFolderSync(
       const p = planned as Planned | null;
       const st = state as FetchState | null;
       if (p && st && st.inserted.length > 0) {
+        // It did not fill the folder: no backfill_complete, which would read as the end of the backfill.
+        st.reportsProgress = false;
         try {
           await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, {
             ...options,

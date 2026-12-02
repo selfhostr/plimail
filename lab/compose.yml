@@ -4,7 +4,7 @@
 #   pnpm lab:seed          APPEND the .eml corpus (+ 10000-message folder) to u1
 #   pnpm lab:other-client  second IMAP session helper (add, flag, move, expunge)
 #   pnpm test:lab          integration tests (need the lab up)
-# Ports: IMAP 1143, ManageSieve 4190 (no STARTTLS), LMTP 2424 (Sieve runs for u1..u3), IMAP via Toxiproxy 1144, Toxiproxy API 8474, SMTP 1025, Mailpit API 8025, Postgres 5433, CardDAV 5232.
+# Ports: IMAP 1143, ManageSieve 4190 (no STARTTLS), LMTP 2424 (Sieve runs for u1..u3 and u5), IMAP via Toxiproxy 1144, Toxiproxy API 8474, SMTP 1025, Mailpit API 8025, Postgres 5433, CardDAV 5232.
 # Logins: u1..u5 / test (IMAP and CardDAV).  Postgres: plimail / plimail / plimail.
 name: plimail-lab
 

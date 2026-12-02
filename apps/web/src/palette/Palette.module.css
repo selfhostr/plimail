@@ -8,7 +8,7 @@
   align-items: flex-start;
   justify-content: center;
   padding-top: 14vh;
-  background: rgb(0 0 0 / 0.55);
+  background: var(--shadow-scrim);
 }
 
 .modal {

@@ -23,6 +23,10 @@ Contract: `packages/contract/src/api/mail-actions.ts`.
 - **Ownership.** A message or account that is not the session user's is answered exactly like a
   missing one (404, or left out of a bulk result). It is never a 403 (`backend/src/services/ownership.js`
   l. 49-66).
+- **Deleted rows.** A row with `is_deleted = true` (a message an inbox rule expunged: flagged `\Deleted`
+  on the server, hidden from every list) is answered like a missing message, `404 Message not found`,
+  on every route of this file, and left out of a bulk result. See Known differences for the routes where
+  the old backend still found it.
 - **Bulk limit.** Bulk routes take 1 to 500 ids. The front sends at most 500 per request
   (`frontend/src/utils/bulkDelete.js` l. 4).
 - **Count refresh.** After most mutations the server schedules a recount of the touched folders on the
@@ -244,7 +248,8 @@ missing from `moved`, `deleted` or `archived` is shown again.
 - Params: `id` UUID.
 - 200 `{ "ok": true }`.
 - 400 `Invalid message id`. 404 `Message not found`. 409 `This message is already being deleted` (same
-  user and id in flight). 409 `This message changed on the server and was not deleted. Refresh and try
+  user and id in flight, case-insensitive; checked before the lookup, so it wins over the 404 when the
+  first request already moved or dropped the row, as in `mail.js` l. 2434-2441). 409 `This message changed on the server and was not deleted. Refresh and try
   again.` (I1 refusal). 422 `No Trash folder configured for this account`. 500 `Failed to delete draft`,
   `Failed to delete message`.
 - Effects, by where the message is:
@@ -514,8 +519,9 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 - 400 `accountId and path required`, `Invalid folder path`. 404 `Account not found`.
   409 `This folder is already being emptied` (same account and path in flight).
 - Effects, in the background: IMAP delete of every uid in the folder, in chunks of 500 by uid with one
-  retry per chunk (I2 applies to each chunk); then every row of the folder deleted and its counts set to
-  0; `folder_emptied { accountId, folder, ok: true }` and `sync_complete { accountId }`. On failure the
+  retry per chunk (I2 applies to each chunk); then the rows of the folder up to the highest uid the
+  database held before the IMAP pass are deleted (a mail that arrives and is synced meanwhile keeps its
+  row; old: every row) and the counts are recomputed from what is left (usually 0); `folder_emptied { accountId, folder, ok: true }` and `sync_complete { accountId }`. On failure the
   rows are left (the next sync reconciles) and `folder_emptied { ..., ok: false }`. The front reloads the
   list, counts and folders on `folder_emptied` (`frontend/src/hooks/useWebSocket.js` l. 288-300).
 - Sharp edges: no Message-ID check (whole folder by design). Not limited to Trash or Spam on the server
@@ -608,6 +614,13 @@ Found by the route-by-route audit (#25). The front does not depend on any of the
   key order decides between two bad fields. A numeric snooze `until` is refused. `createFolder` refuses an
   empty `parentPath` (old: ignored). A falsy `accountId` on the sync routes is a 400 (old: all accounts;
   the front sends `{}`).
+- **Deleted rows: 404 (intended).** The old `delete`, `spam`, `ham`, `snooze`, `PATCH snooze` and
+  `unsnooze` looked the message up without the `is_deleted` filter (`backend/src/services/ownership.js`
+  l. 47-55, `mail.js` l. 2182, 2341, 2451, 2520, 2674), so they still acted on a row an inbox rule had
+  expunged; `copy` and `unsubscribe` already answered 404 (`live: true`, `mail.js` l. 1877-1881,
+  2606-2609). The new backend answers 404 on all of them: the front never shows such a row (it is out
+  of every list), and moving a message flagged `\Deleted` to Trash, Spam or Snoozed would only carry a
+  message the server is about to expunge.
 - **Errors.** spam/ham 502 send fixed details, not the raw IMAP message; the bulk routes answer
   `500 Internal server error` instead of their own `Failed to ...` sentence.
 - **Unsnooze** of a message the destination sync already filed keeps the Snoozed row's id (the synced row

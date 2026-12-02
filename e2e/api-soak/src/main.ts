@@ -33,7 +33,7 @@ import {
   soakMessage,
   withClient,
 } from './mail.ts';
-import { Inspector, rssBytes, socketsByRemotePort } from './probe.ts';
+import { freePorts, Inspector, type LoopDelay, rssBytes, socketsByRemotePort } from './probe.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -52,8 +52,9 @@ const opt = {
   seed: num('seed', Math.floor(Math.random() * 1e9)),
   seedMessages: num('seed-messages', 100),
   apiEntry: resolve(str('api-entry', join(repo, 'apps/api/src/main.ts'))),
-  apiPort: num('api-port', 13190),
-  inspectPort: num('inspect-port', 9339),
+  // 0: a free port picked at start, so soaks running side by side do not collide
+  apiPort: num('api-port', 0),
+  inspectPort: num('inspect-port', 0),
   pgAdminUrl: str('pg-admin-url', 'postgres://plimail:plimail@127.0.0.1:5433/plimail'),
   schema: resolve(str('schema', join(repo, 'packages/core/test/schema.sql'))),
   keepDb: flags.has('keep-db'),
@@ -74,6 +75,12 @@ const opt = {
     str('out', join(tmpdir(), 'plimail-api-soak', new Date().toISOString().replace(/[:.]/g, '-'))),
   ),
 };
+
+{
+  const [apiFree, inspectFree] = await freePorts(2);
+  if (opt.apiPort === 0) opt.apiPort = apiFree as number;
+  if (opt.inspectPort === 0) opt.inspectPort = inspectFree as number;
+}
 
 const random = rng(opt.seed);
 const pick = (n: number) => Math.floor(random() * n);
@@ -640,6 +647,10 @@ type Sample = {
   imapByAccount: Record<string, number>;
   sockets: number | null;
   status: string | null;
+  /** Event loop lag of the API since the previous sample (ms). */
+  loop: LoopDelay | null;
+  /** Server connections to the soak database (pg_stat_activity), the API's pool and the soak's reader. */
+  dbConnections: number | null;
   notIdling: string[];
   problems: Record<string, string>;
   underFault: string[];
@@ -661,6 +672,16 @@ async function sampleOnce(): Promise<void> {
   const socks = socketsByRemotePort(pid, [...new Set(ports)]);
   const h = await health();
   if (h) tallyHealth(tallies, h.accounts, underFault);
+  let loop: LoopDelay | null = null;
+  try {
+    loop = inspector ? await inspector.loopDelay() : null;
+  } catch (err) {
+    note('loop-sample-failed', { err: String(err) });
+  }
+  const dbConnections = await adminPool
+    .query<{ n: number }>('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1', [dbName])
+    .then((r) => r.rows[0]?.n ?? null)
+    .catch(() => null);
   const byAccount: Record<string, number> = {};
   if (socks && opt.faults)
     for (const a of accounts) byAccount[a.user] = socks.byPort.get(proxyPort(a.index)) ?? 0;
@@ -675,6 +696,8 @@ async function sampleOnce(): Promise<void> {
     imapByAccount: byAccount,
     sockets: socks?.total ?? null,
     status: h?.status ?? null,
+    loop,
+    dbConnections,
     notIdling: (h?.accounts ?? []).filter((a) => !a.idling).map((a) => accountName(a.accountId)),
     problems: Object.fromEntries(
       (h?.accounts ?? [])
@@ -689,6 +712,7 @@ async function sampleOnce(): Promise<void> {
   const mb = (v: number | null) => (v === null ? '?' : (v / 1048576).toFixed(1));
   console.log(
     `[${s.min} min] rss=${mb(s.rss)}MB heap=${mb(s.heapUsed)}MB imap=${s.imapSockets} status=${s.status}` +
+      ` lag p99/max=${s.loop?.p99 ?? '?'}/${s.loop?.max ?? '?'}ms db=${s.dbConnections ?? '?'}` +
       ` notIdling=[${s.notIdling.join(',')}] ws=${s.wsOpen}/${sessions.length}` +
       (Object.keys(s.problems).length ? ` problems=${JSON.stringify(s.problems)}` : ''),
   );
@@ -731,6 +755,19 @@ function summarize(): { text: string; ok: boolean; json: unknown } {
   );
   const imap = samples.map((s) => s.imapSockets).filter((x): x is number => x !== null);
   lines.push(`IMAP sockets: min ${Math.min(...imap)}, max ${Math.max(...imap)}, last ${imap.at(-1)}`);
+  const loops = samples.map((s) => s.loop).filter((x): x is LoopDelay => x !== null);
+  if (loops.length)
+    lines.push(
+      `Event loop lag (ms, per sample window): p50 median ${percentile(
+        loops.map((l) => l.p50),
+        50,
+      )}, p99 worst ${Math.max(...loops.map((l) => l.p99))}, max worst ${Math.max(...loops.map((l) => l.max))}`,
+    );
+  const db = samples.map((s) => s.dbConnections).filter((x): x is number => x !== null);
+  if (db.length)
+    lines.push(
+      `DB connections: min ${Math.min(...db)}, median ${percentile(db, 50)}, max ${Math.max(...db)}, last ${db.at(-1)}`,
+    );
   lines.push('Health per account (samples outside faults): idling / samples, poll, problems');
   for (const a of accounts) {
     const t = tallies.get(a.id);
@@ -836,6 +873,8 @@ async function main(): Promise<number> {
   api = startApi();
   inspector = new Inspector();
   await inspector.connect(opt.inspectPort);
+  await inspector.startLoopDelay();
+  note('ports', { api: opt.apiPort, inspect: opt.inspectPort });
   await waitForApi();
   await setUp();
   note('accounts-created', { accounts: accounts.map((a) => `${a.user}=${a.id}`) });

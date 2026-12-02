@@ -37,6 +37,7 @@ import { SoonTag } from '../soon/Soon.tsx';
 import { t } from '../strings.ts';
 import { emitCommand } from './bus.ts';
 import { buildCommands, type Command, type Group, matches } from './commands.ts';
+import { GlobalHits, globalTarget, isGlobalId } from './GlobalHits.tsx';
 import { closeLayer, useLayer } from './openState.ts';
 import s from './Palette.module.css';
 
@@ -115,6 +116,11 @@ function Body() {
     closeLayer();
     if (id === 'mail:search') {
       void navigate({ to: '/mail', search: { q } } as never);
+      return;
+    }
+    if (isGlobalId(id)) {
+      const target = globalTarget(id);
+      if (target) void navigate({ to: target.to, search: target.search } as never);
       return;
     }
     if (id.startsWith('mail:')) {
@@ -196,6 +202,7 @@ function Body() {
               ))}
             </MenuSection>
           )}
+          {q.length >= 2 && <GlobalHits q={q} typed={typed} />}
         </Menu>
       </div>
       {hits.isError && typed === q && (

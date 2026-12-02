@@ -1,6 +1,6 @@
 import { invitationUid } from '../seed.ts';
 import { plantCalendar } from './caldav.ts';
-import { stored } from './helpers.ts';
+import { seeded, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 // The CalDAV server is the Radicale of e2e/legacy. calendar.addAccount plants a calendar there
@@ -130,6 +130,28 @@ export default defineFixtures({
   ],
   'calendar.createCalendar': [
     {
+      // After addAccount, in the write phase; deleteCalendar removes it again.
+      name: 'ok',
+      phase: 'write',
+      body: (ctx) => ({
+        accountId: stored<string>(ctx, 'calendarAccount'),
+        name: `Created ${ctx.runId}`,
+        color: '#3b82f6',
+      }),
+      legacySkip: 'new route (#49): the old backend has none',
+      after: (ctx, body) => {
+        ctx.store.set('createdCalendar', (body as { id: string }).id);
+      },
+    },
+    {
+      name: 'blank name',
+      phase: 'write',
+      body: (ctx) => ({ accountId: stored<string>(ctx, 'calendarAccount'), name: '   ' }),
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
       name: 'not found',
       body: { accountId: NO_ID, name: 'Contract' },
       expectStatus: 404,
@@ -137,6 +159,13 @@ export default defineFixtures({
     },
   ],
   'calendar.deleteCalendar': [
+    {
+      name: 'created by the run',
+      // Write phase: the destroy phase deletes the CalDAV account first, calendars with it.
+      phase: 'write',
+      params: (ctx) => ({ id: stored<string>(ctx, 'createdCalendar') }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
     {
       name: 'not found',
       params: { id: NO_ID },
@@ -162,6 +191,16 @@ export default defineFixtures({
         end: new Date().toISOString(),
       },
       expectStatus: 404,
+    },
+    {
+      name: 'ends before it starts',
+      phase: 'write',
+      body: async (ctx) => {
+        const event = await newEvent(ctx, 'backwards');
+        return { ...event, end: new Date(Date.parse(event.start) - 3600_000).toISOString() };
+      },
+      invalidInput: true,
+      expectStatus: 400,
     },
     {
       name: 'ok',
@@ -195,10 +234,59 @@ export default defineFixtures({
   ],
   'calendar.replyEvent': [
     { name: 'not found', params: { eventId: NO_ID }, body: { status: 'ACCEPTED' }, expectStatus: 404 },
+    // The old router rejected a malformed :eventId with its generic 404 before it read the body.
+    {
+      name: 'malformed id',
+      params: { eventId: 'not-an-id' },
+      body: { status: 'ACCEPTED' },
+      expectStatus: 404,
+    },
+    {
+      name: 'invalid answer',
+      params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
+      body: { status: 'MAYBE' },
+      invalidInput: true,
+      expectStatus: 400,
+    },
     {
       name: 'planted invitation',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
       body: { status: 'TENTATIVE', timezone: TZ },
+    },
+  ],
+  'calendar.getMessageInvitation': [
+    {
+      name: 'invitation mail',
+      params: async (ctx) => ({ id: (await seeded(ctx, 'invitation')).id }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.addInvitation': [
+    {
+      name: 'blank uid',
+      body: { uid: '' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      // Runs before the reply below (contract order): the invitation goes into the calendar and stays open.
+      name: 'mail invitation',
+      phase: 'write',
+      body: async (ctx) => ({ uid: invitationUid(ctx.runId), calendarId: await calendarId(ctx) }),
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'gone',
+      body: { uid: 'missing@contract.plimail.test' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
     },
   ],
   'calendar.replyInvitation': [

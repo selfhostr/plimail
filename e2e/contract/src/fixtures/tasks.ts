@@ -57,6 +57,26 @@ export default defineFixtures({
       legacySkip: NEW,
     },
   ],
+  'tasks.createList': [
+    {
+      name: 'unknown account',
+      body: { name: 'Contract', accountId: NO_ID },
+      expectStatus: 404,
+      legacySkip: NEW,
+    },
+    { name: 'empty name', body: { name: '' }, invalidInput: true, expectStatus: 400, legacySkip: NEW },
+    {
+      name: 'ok',
+      phase: 'write',
+      // On the run's CalDAV account (the one the planted list lives on): a list id starts with its account.
+      body: async (ctx) => ({
+        name: `Contract list ${ctx.runId}`,
+        accountId: (await ensureList(ctx)).split('.')[0],
+      }),
+      expectStatus: 201,
+      legacySkip: NEW,
+    },
+  ],
   'tasks.listTasks': [
     { name: 'not found', params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
     { name: 'empty list', params: list, phase: 'write', legacySkip: NEW },

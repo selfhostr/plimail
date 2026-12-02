@@ -176,6 +176,60 @@ describe('/api/tasks', () => {
     expect((await call('POST', `/api/tasks/lists/${list.id}/tasks`, {})).status).toBe(400);
   });
 
+  it('creates a task list on the account, usable at once', async () => {
+    const res = await call('POST', '/api/tasks/lists', { name: '  Errands  ', color: '#3366ff' });
+    expect(res.status).toBe(201);
+    const made = await jsonOf(res);
+    expect(made).toMatchObject({
+      accountId,
+      accountName: 'Home',
+      name: 'Errands',
+      color: '#3366ff',
+      readOnly: false,
+    });
+    expect(dav.calls.filter((c) => c.method === 'MKCALENDAR')).toHaveLength(1);
+    const before = dav.calls.length;
+    const task = await call('POST', `/api/tasks/lists/${made.id}/tasks`, { summary: 'Post the letter' });
+    expect(task.status).toBe(201);
+    expect(dav.calls.slice(before).map((c) => c.method)).toEqual(['PUT']);
+    const named = await call('POST', '/api/tasks/lists', { name: 'Work', accountId });
+    expect(named.status).toBe(201);
+  });
+
+  it("creating a list: the account is the user's, or the only one, else 400 or 404", async () => {
+    expect(await jsonOf(await call('POST', '/api/tasks/lists', { name: 'x' }, 'bob'))).toEqual({
+      error: 'Add a CalDAV account first',
+    });
+    const before = dav.calls.length;
+    const foreign = await call('POST', '/api/tasks/lists', { name: 'x', accountId }, 'bob');
+    expect(foreign.status).toBe(404);
+    expect(dav.calls.length).toBe(before);
+    await pg.db
+      .insertInto('caldav_accounts')
+      .values({
+        user_id: ann,
+        name: 'Work',
+        server_url: `${dav.origin}/work/`,
+        username: 'ann2',
+        password: encrypt('pw', deps.calendar.encryptionKey) as string,
+      })
+      .execute();
+    expect(await jsonOf(await call('POST', '/api/tasks/lists', { name: 'x' }))).toEqual({
+      error: 'Choose the account of the new list',
+    });
+    expect((await call('POST', '/api/tasks/lists', { name: '' })).status).toBe(400);
+    expect((await call('POST', '/api/tasks/lists', { name: 'x', color: 'red' })).status).toBe(400);
+    expect((await call('POST', '/api/tasks/lists', { name: 'a\u0007b', accountId })).status).toBe(400);
+    expect(dav.calls.length).toBe(before);
+  });
+
+  it('creating a list: a server failure is a 502', async () => {
+    dav.state.failWith = 'CalDAV request failed (403 Forbidden)';
+    const res = await call('POST', '/api/tasks/lists', { name: 'x' });
+    expect(res.status).toBe(502);
+    expect(await jsonOf(res)).toEqual({ error: 'CalDAV request failed (403 Forbidden)' });
+  });
+
   it('CALDAV_READ_ONLY: writes answer 503 and nothing reaches the server', async () => {
     const { list, tasks } = await seeded();
     process.env.CALDAV_READ_ONLY = '1';
@@ -183,6 +237,8 @@ describe('/api/tasks', () => {
     const t = tasks[0];
     const writes = [
       call('POST', `/api/tasks/lists/${list.id}/tasks`, { summary: 'x' }),
+      call('POST', '/api/tasks/lists', { name: 'New' }),
+      call('POST', '/api/tasks/lists', { name: 'New', accountId }),
       call('PUT', `/api/tasks/items/${t.id}`, { etag: t.etag, summary: 'x' }),
       call('POST', `/api/tasks/items/${t.id}/complete`, { etag: t.etag }),
       call('DELETE', `/api/tasks/items/${t.id}?etag=${encodeURIComponent(t.etag)}`),

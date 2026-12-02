@@ -73,6 +73,18 @@ export const TaskInputBody = z.object({
   messageId: lineText(998).nullable().optional(),
 });
 
+/** `POST /api/tasks/lists`. `accountId` may be left out when the user has exactly one CalDAV account. */
+export const TaskListCreateBody = z.object({
+  accountId: z.uuid().optional(),
+  name: lineText(100).pipe(z.string().min(1)),
+  /** `#RRGGBB`, sent as the Apple `calendar-color`. */
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional(),
+});
+
 const NotFound = ErrorBody;
 const writeErrors = {
   400: TaskError,
@@ -98,6 +110,22 @@ export const tasksRoutes = defineRoutes([
       429: ErrorBody,
     },
     spec: anchor('tasks.listLists'),
+  },
+  {
+    id: 'tasks.createList',
+    method: 'POST',
+    path: '/api/tasks/lists',
+    auth: 'session',
+    body: TaskListCreateBody,
+    responses: {
+      201: TaskListInfo,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: anchor('tasks.createList'),
   },
   {
     id: 'tasks.listTasks',

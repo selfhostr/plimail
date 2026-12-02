@@ -151,7 +151,9 @@ describe('the budget of one message', () => {
     const { value: plan, ms } = timed(() => planMessage(msg({ to: names }), [toRule(pattern)], new Set()));
     expect(plan.matched).toEqual([]);
     expect(plan.regexSkips).toEqual([{ ruleId: 'r1', pattern, reason: 'budget' }]);
-    expect(ms).toBeLessThan(SLOW_MS);
+    // The whole MESSAGE_LINEAR_WORK at NFA speed: about 0.6 s on the dev VM, 2.3 s on a GitHub runner. The
+    // bound that matters is the skip above (a count); this ceiling only catches an unbounded loop.
+    expect(ms).toBeLessThan(5 * SLOW_MS);
   });
 
   it('caps the fallback time of every regex of a message together', () => {

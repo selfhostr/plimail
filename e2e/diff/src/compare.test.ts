@@ -512,7 +512,7 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
     expect(diffRecordings([status], [status, status, status], { rules: explained }).unexplained).toBe(1);
   });
 
-  // G2 run 9: routes and a query that the old backend does not have, and ManageSieve without STARTTLS.
+  // G2 run 9: routes and a query that the old backend does not have.
   const status = (c: string, routeId: string, legacy: Json, neu: Json): Difference => ({
     source: 'contract',
     key: '(contract)',
@@ -543,16 +543,6 @@ describe('shipped allowlist, G2 run 4 (issue #49)', () => {
     expect(unexplained([status(c, 'mail.getAttachment', 200, 415)])).toBe(0);
     expect(unexplained([status(c, 'mail.getAttachment', 200, 500)])).toBe(1);
     expect(unexplained([status('mail.getAttachment [text]', 'mail.getAttachment', 200, 415)])).toBe(1);
-  });
-
-  it('ManageSieve without STARTTLS: refused by the old backend, used by the new one', () => {
-    expect(unexplained([status('sieve.saveRules', 'sieve.saveRules', 502, 200)])).toBe(0);
-    expect(unexplained([status('sieve.saveRules', 'sieve.saveRules', 200, 502)])).toBe(1);
-    expect(unexplained([status('sieve.saveScript', 'sieve.saveScript', 502, 200)])).toBe(1);
-    expect(unexplained([contract('sieve.status', 'sieve.status', 'response.supported', false, true)])).toBe(
-      0,
-    );
-    expect(unexplained([contract('sieve.status', 'sieve.status', 'response.error', 'a', 'b')])).toBe(1);
   });
 });
 
@@ -669,5 +659,56 @@ describe('shipped allowlist, G2 run 8: new routes of the new frontend, the share
     expect(unexplained([item('extra-item')])).toBe(0);
     expect(unexplained([item('extra-item'), item('extra-item')])).toBe(1);
     expect(unexplained([item('missing-item')])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 5 (issue #49): ManageSieve without STARTTLS in the lab', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const diff = (
+    routeId: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: routeId,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+
+  it('the old no_starttls status against the status of the server the new backend reached', () => {
+    expect(
+      unexplained([
+        diff('sieve.status', 'response.supported', 'value', false, true),
+        diff('sieve.status', 'response.reason', 'missing-key', 'no_starttls', undefined),
+        diff('sieve.status', 'response.scripts', 'extra-key', undefined, []),
+        diff('sieve.status', 'response.active', 'null-vs-absent', undefined, null),
+        diff('sieve.status', 'response.plimail', 'extra-key', undefined, { exists: false }),
+      ]),
+    ).toBe(0);
+    // The new backend losing Sieve, another refusal reason, or a changed field stays reported.
+    expect(unexplained([diff('sieve.status', 'response.supported', 'value', true, false)])).toBe(1);
+    expect(unexplained([diff('sieve.status', 'response.reason', 'missing-key', 'timeout', undefined)])).toBe(
+      1,
+    );
+    expect(unexplained([diff('sieve.status', 'response.scripts', 'length', ['a'], [])])).toBe(1);
+  });
+
+  it('the writes the old backend refused with 502, only when the new one succeeded', () => {
+    for (const id of [
+      'sieve.check',
+      'sieve.getScript',
+      'sieve.saveRules',
+      'sieve.saveVacation',
+      'sieve.setActive',
+    ])
+      expect(unexplained([diff(id, 'status', 'status', 502, 200)])).toBe(0);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 502, 503)])).toBe(1);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 200, 502)])).toBe(1);
   });
 });

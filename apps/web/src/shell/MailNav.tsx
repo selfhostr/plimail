@@ -18,6 +18,7 @@ import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { SmartFolders } from '../search/SmartFolders.tsx';
+import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { type FolderRole, folderCount, folderLabel, folderRole, sidebarFolders } from './folders.ts';
 import s from './Shell.module.css';
@@ -64,9 +65,7 @@ export function MailNav() {
         {accounts.isPending ? (
           <AccountsSkeleton />
         ) : accounts.isError ? (
-          <p className={s.note} role="alert">
-            {t.accountsError}
-          </p>
+          <LoadError message={t.accountsError} onRetry={() => void accounts.refetch()} />
         ) : accounts.data.length === 0 ? (
           <EmptyState level={2} title={t.noAccounts} description={t.noAccountsHint} />
         ) : (
@@ -120,7 +119,7 @@ function AccountFolders(props: {
           {folders.isPending ? (
             <Skeleton height={14} className={s.skeletonRow} />
           ) : folders.isError ? (
-            <p className={s.note}>{t.foldersError}</p>
+            <LoadError message={t.foldersError} onRetry={() => void folders.refetch()} />
           ) : (
             sidebarFolders(folders.data).map((f) => (
               <NavItem

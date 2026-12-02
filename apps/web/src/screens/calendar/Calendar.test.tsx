@@ -101,9 +101,9 @@ describe('agenda, week view', () => {
       ),
     );
     await renderApp(week);
-    expect((await screen.findByRole('alert', {}, { timeout: 5000 })).textContent).toBe(
-      "Impossible de charger l'agenda.",
-    );
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(alert.textContent).toContain("Impossible de charger l'agenda.");
+    expect(within(alert).getByRole('button', { name: 'Réessayer' })).toBeTruthy();
   });
 
   it('shows an all-day event in its own row', async () => {

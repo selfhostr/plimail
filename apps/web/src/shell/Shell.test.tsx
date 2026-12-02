@@ -123,16 +123,18 @@ describe('mail sidebar', () => {
     ).toBeTruthy();
   });
 
-  it('says when there is no account', async () => {
+  it('opens the add-account flow instead of an empty sidebar when there is no account', async () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
     await renderApp('/mail');
-    expect(await screen.findByRole('heading', { name: 'Aucun compte' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Ajoute ta première boîte mail' })).toBeTruthy();
   });
 
   it('says when accounts cannot be loaded', async () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
     await renderApp('/mail');
-    expect((await screen.findByRole('alert')).textContent).toBe('Impossible de charger les comptes.');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Impossible de charger les comptes.');
+    expect(within(alert).getByRole('button', { name: 'Réessayer' })).toBeTruthy();
   });
 });
 

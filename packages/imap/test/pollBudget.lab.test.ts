@@ -213,7 +213,9 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
             const newUid = moved[0]?.newUid;
             if (newUid) {
               added.push([user, 'Archive', newUid]);
-              const [copy] = await engine.copy([{ ...ref, folder: 'Archive', uid: newUid }], 'Trash');
+              // the INBOX UIDVALIDITY says nothing of Archive's: the copy proves the message by its Message-ID
+              const { uidValidity: _inbox, ...moved } = ref;
+              const [copy] = await engine.copy([{ ...moved, folder: 'Archive', uid: newUid }], 'Trash');
               if (copy?.newUid) added.push([user, 'Trash', copy.newUid]);
               done.push((ref.messageId ?? '').slice(1, -1));
             }

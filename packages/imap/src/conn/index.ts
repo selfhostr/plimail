@@ -27,6 +27,12 @@ export {
   type TokenProvider,
 } from './oauth.ts';
 export type { LeaseOptions } from './pool.ts';
+export {
+  type ImapProbeClient,
+  type ImapProbeOptions,
+  type ImapProbeResult,
+  probeImapLogin,
+} from './probe.ts';
 export { type ProviderProfile, providerProfile } from './profiles.ts';
 export {
   createInboxReader,

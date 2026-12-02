@@ -7,6 +7,5 @@ export * from './events/index.ts';
 export * from './readmodel/index.ts';
 export * from './readonly.ts';
 export * from './rules/index.ts';
-export * from './search/index.ts';
 export * from './status/index.ts';
 export * from './sync/index.ts';

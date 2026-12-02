@@ -1,6 +1,7 @@
 // Version and update check of specs/api/system.md. The browser never talks to the release feed: the
 // server asks it at most once per window and keeps the last good answer when a check fails.
 import { readBounded } from './boundedBody.ts';
+import { envFlag } from './config.ts';
 
 export type UpdateStatus = {
   current: string;
@@ -123,7 +124,7 @@ export function systemInfoFromEnv(env: Record<string, string | undefined>): Syst
     version: env.APP_VERSION || '0.1.0',
     sha: env.BUILD_SHA,
     repo: env.UPDATE_CHECK_REPO,
-    disabled: /^(1|true|yes|on)$/i.test(env.UPDATE_CHECK_DISABLED ?? ''),
+    disabled: envFlag(env.UPDATE_CHECK_DISABLED, 'words'),
     healthToken: env.HEALTH_TOKEN?.trim() || undefined,
   });
 }

@@ -133,6 +133,11 @@ describe('WsServerEvent', () => {
   it('lists only known events as not sent in V1', () => {
     for (const type of WsEventsNotSentInV1) expect(examples[type]).toBeDefined();
   });
+
+  it('does not list events the backend sends', () => {
+    expect(WsEventsNotSentInV1).not.toContain('rules_run_complete');
+    expect(WsEventsNotSentInV1).toEqual(['mail_import_progress', 'secure_message_reply']);
+  });
 });
 
 describe('WsClientMessage', () => {

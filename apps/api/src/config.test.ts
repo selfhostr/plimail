@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiConfigFromEnv, envFlag, parseTrustProxyHops } from './config.ts';
+import { apiConfigFromEnv, type EnvFlagRule, envFlag, parseTrustProxyHops } from './config.ts';
 
 describe('TRUST_PROXY_HOPS', () => {
   it('defaults to one proxy, also when set but empty', () => {
@@ -21,11 +21,121 @@ describe('TRUST_PROXY_HOPS', () => {
 });
 
 describe('envFlag', () => {
-  it('is on for exactly 1 or true, as the mail engine reads ALLOW_PRIVATE_IMAP_HOSTS', () => {
+  it('is on for exactly 1 or true by default, as the mail engine reads ALLOW_PRIVATE_IMAP_HOSTS', () => {
     expect(envFlag('1')).toBe(true);
     expect(envFlag('true')).toBe(true);
     for (const off of [undefined, '', '0', 'false', 'yes', 'TRUE', ' true']) expect(envFlag(off)).toBe(false);
   });
+
+  // Each row is the legacy outcome of the reader that now goes through envFlag, value by value.
+  const values = [
+    undefined,
+    '',
+    ' ',
+    '0',
+    'false',
+    'FALSE',
+    ' False ',
+    '1',
+    'true',
+    'TRUE',
+    ' true',
+    'yes',
+    'on',
+    'ON',
+    'off',
+    'no',
+    '2',
+    'x',
+  ];
+  const table: Record<EnvFlagRule, boolean[]> = {
+    //            undef  ''     ' '    0      false  FALSE  ' False '  1     true  TRUE  ' true' yes   on    ON    off   no    2     x
+    strict: [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ],
+    failClosed: [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ],
+    words: [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ],
+    defaultOn: [
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ],
+  };
+  for (const rule of Object.keys(table) as EnvFlagRule[]) {
+    it(`reads ${rule} like the legacy readers`, () => {
+      expect(values.map((v) => envFlag(v, rule))).toEqual(table[rule]);
+    });
+  }
 });
 
 describe('VAPID keys', () => {

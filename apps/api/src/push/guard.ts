@@ -1,10 +1,7 @@
+import { envFlag } from '../config.ts';
+
 /** The line `apps/api` logs at boot while Web Push is off; `deploy/shadow` greps for it. */
 export const PUSH_DISABLED_BOOT_LINE = 'PUSH_DISABLED: no Web Push notification is sent to any browser';
-
-const on = (v: string | undefined) => {
-  const t = v?.trim().toLowerCase();
-  return t !== undefined && t !== '' && t !== '0' && t !== 'false';
-};
 
 /**
  * Whether sending Web Push is switched off. A push to a real browser is an external write, so the
@@ -13,5 +10,5 @@ const on = (v: string | undefined) => {
  * Read from the environment at every call.
  */
 export function pushDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return on(env.PUSH_DISABLED) || on(env.IMAP_READ_ONLY);
+  return envFlag(env.PUSH_DISABLED, 'failClosed') || envFlag(env.IMAP_READ_ONLY, 'failClosed');
 }

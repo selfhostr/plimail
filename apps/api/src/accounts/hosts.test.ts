@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPrivateAddress, sameHost, validateHost, validateHostLiteral, validatePort } from './hosts.ts';
+import { sameHost, validateHost, validateHostLiteral, validatePort } from './hosts.ts';
 
 describe('validateHostLiteral', () => {
   it.each([
@@ -61,16 +61,6 @@ describe('validateHost', () => {
     };
     expect(await validateHost('a.example', async () => ['10.0.0.9'], { allowPrivate: true })).toBeNull();
     expect(await validateHost('93.184.216.34', never)).toBeNull();
-  });
-});
-
-describe('isPrivateAddress', () => {
-  it('classifies', () => {
-    expect(isPrivateAddress('8.8.8.8')).toBe(false);
-    expect(isPrivateAddress('172.32.0.1')).toBe(false);
-    expect(isPrivateAddress('172.16.0.1')).toBe(true);
-    expect(isPrivateAddress('fe80::1%eth0')).toBe(true);
-    expect(isPrivateAddress('not an address')).toBe(false);
   });
 });
 

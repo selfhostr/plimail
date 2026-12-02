@@ -194,13 +194,15 @@ admin changes them; admin API is out of this spec).
   (or the env switch `ALLOW_PRIVATE_IMAP_HOSTS=true`) the port must be 143 or 993 for IMAP and 465 or 587
   for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`. **Decision:** the 1 to 65535 range holds even
   with `allow_nonstandard_ports` (the old code skipped every port check then and saved `70000`).
-- Reserved ranges (one list, `apps/api/src/accounts/hosts.ts`, shared by accounts, CalDAV, SMTP, the image
-  proxy and the unsubscribe call): IPv4 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24,
+- Reserved ranges (one list, `isBlockedAddress` of `packages/core/src/net/blockedRanges.ts`, shared by
+  accounts, CalDAV, SMTP, the system email and push hosts, the image proxy, the unsubscribe call and the mail
+  engine): IPv4 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24,
   192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 (multicast), 240/4
   (includes 255.255.255.255); IPv6 `::/96` (unspecified, loopback, IPv4-compatible), 100::/64, 2001::/32
-  (Teredo), 2001:2::/48, 2001:db8::/32, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8. An
-  IPv4 address carried in IPv6 must itself be public: `::ffff:0:0/96`, `::ffff:0:0:0/96`, `64:ff9b::/96`,
-  `64:ff9b:1::/48` (RFC 8215, IPv4 in bits 48-63 and 72-87; a non-zero bits 64-71 is refused) and 2002::/16.
+  (Teredo), 2001:2::/48, 2001:db8::/32, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8, and
+  the NAT64 prefixes `64:ff9b::/96` and `64:ff9b:1::/48` whatever IPv4 address they carry (the translator is
+  a gateway on the instance's own network). An IPv4 address carried in IPv6 must itself be public:
+  `::ffff:0:0/96`, `::ffff:0:0:0/96` and 2002::/16. Anything that is not an IP address counts as blocked.
 - The error is returned as `400 { "error": "IMAP: <text>" }` or `"SMTP: <text>"`.
 - `imap_skip_tls_verify=true` is refused on `POST`, and on `PUT` when it turns the flag on, while
   `allow_insecure_tls` is false: `400 { "error": "Skipping TLS verification is not allowed: admin must enable

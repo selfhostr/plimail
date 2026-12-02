@@ -3,7 +3,7 @@
 // this side loads the message, refuses a loop, builds the forward and sends it through the account's
 // SMTP connector (so `SMTP_DISABLED`, the admin connection policy and the 421 retry apply as for any send).
 import { createHmac } from 'node:crypto';
-import { type Database, deriveKey, type Logger } from '@plimail/core';
+import { type Database, deriveKey, type KeyInput, type Logger } from '@plimail/core';
 import { parseMessage, sanitizeEmail, withoutDarkScheme } from '@plimail/mime';
 import {
   assertSmtpEnabled,
@@ -64,8 +64,8 @@ export type RuleForwarderDeps = {
   ownerOf(accountId: string): Promise<string | null>;
   mailbox: Pick<SendMailbox, 'fetchRaw' | 'fetchPart'>;
   smtp: SmtpConnector;
-  /** The instance ENCRYPTION_KEY (loop tokens). */
-  key: string;
+  /** The instance ENCRYPTION_KEY or its keyring (loop tokens, always under the current key). */
+  key: KeyInput;
   log?: Pick<Logger, 'info' | 'warn'>;
   /** Per-rule hourly cap; defaults to {@link MAX_FORWARDS_PER_RULE_PER_HOUR}. Tests inject their own. */
   limiter?: ReturnType<typeof createForwardLimiter>;
@@ -89,7 +89,7 @@ const escapeHtml = (s: string) =>
  * address but not the key, so cannot make a mailbox's rules skip its mail. Same derivation as the old
  * backend, so both recognise each other's tokens while they share a mailbox.
  */
-export function loopToken(key: string, accountEmail: string): string {
+export function loopToken(key: KeyInput, accountEmail: string): string {
   return createHmac('sha256', deriveKey(key, 'rule-forward-loop'))
     .update(accountEmail.trim().toLowerCase())
     .digest('hex')

@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, createLogger, EventBus, loadConfig } from '@plimail/core';
+import { createDb, createLogger, EventBus, encryptionKeyring, loadConfig } from '@plimail/core';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -33,9 +33,12 @@ import { WsHub } from './ws/hub.ts';
 
 const config = loadConfig();
 const log = createLogger(config);
+// Every encrypt and decrypt gets the keyring: the current key seals, and during a rotation
+// (ENCRYPTION_KEY_PREVIOUS set) what the previous key sealed still opens. See docs/CONFIG.md.
+const encryptionKey = encryptionKeyring(config);
 let api: ReturnType<typeof apiConfigFromEnv>;
 try {
-  api = apiConfigFromEnv(process.env, config.sessionSecret, config.encryptionKey);
+  api = apiConfigFromEnv(process.env, config.sessionSecret, encryptionKey);
 } catch (err) {
   log.fatal({ err }, (err as Error).message);
   process.exit(1);
@@ -66,7 +69,7 @@ const engine = new FakeMailEngine();
 logShadowGuards(log);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
-  new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
+  new SettingsMailer(db, encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
 const hub = new WsHub({
@@ -79,15 +82,15 @@ const hub = new WsHub({
 hub.relay(bus);
 const mailAccounts = createAccountsDeps({
   store: new PgAccountStore(db),
-  encryptionKey: config.encryptionKey,
+  encryptionKey,
   allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
 });
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 const send = createSendServices({
   store: sendStore,
   mailbox: engineMailbox(engine),
-  smtp: smtpConnector(sendStore, config.encryptionKey, process.env, log),
-  key: config.encryptionKey,
+  smtp: smtpConnector(sendStore, encryptionKey, process.env, log),
+  key: encryptionKey,
   push: (userId, event) => hub.send(userId, event),
   log,
   db,
@@ -96,7 +99,7 @@ const send = createSendServices({
 send.scheduler = new ScheduledSender({
   ...send.deliver,
   db,
-  key: config.encryptionKey,
+  key: encryptionKey,
   mailer: scheduledMailer(send, log),
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
   // Web Push is not wired yet: the tab still gets scheduled_changed.

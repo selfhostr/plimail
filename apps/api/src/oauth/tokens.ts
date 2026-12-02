@@ -18,7 +18,7 @@
 // The token endpoints are fixed hosts (no URL comes from a user), so the outbound guard of mail/outbound.ts
 // is not used; the Microsoft tenant, the only variable part, is checked to be a plain name.
 
-import type { Database, Logger } from '@plimail/core';
+import type { Database, KeyInput, Logger } from '@plimail/core';
 import { decrypt, encrypt } from '@plimail/core';
 
 /** Same shape as packages/imap's TokenProvider (#130) and packages/smtp's OAuthTokenSource. */
@@ -98,7 +98,7 @@ export function oauthClientsFromEnv(env: Record<string, string | undefined>): OA
 export async function loadOAuthClients(
   db: Database,
   env: Record<string, string | undefined>,
-  encryptionKey: string,
+  encryptionKey: KeyInput,
   log?: Pick<Logger, 'warn' | 'error'>,
 ): Promise<OAuthClients> {
   const clients = oauthClientsFromEnv(env);
@@ -302,7 +302,7 @@ const answerText = (a: TokenAnswer, status: number) => {
 export type TokenProviderDeps = {
   store: OAuthTokenStore;
   clients: OAuthClients;
-  encryptionKey: string;
+  encryptionKey: KeyInput;
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** Injected in tests; never the network there. */
   fetch?: typeof fetch;
@@ -544,7 +544,7 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
 export async function createOAuthTokens(opts: {
   db: Database;
   env: Record<string, string | undefined>;
-  encryptionKey: string;
+  encryptionKey: KeyInput;
   log: Logger;
   onTerminal?: TokenProviderDeps['onTerminal'];
 }): Promise<TokenProvider> {

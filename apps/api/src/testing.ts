@@ -109,9 +109,12 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     ...config,
   };
   const users = new MemoryUserDirectory();
+  // The hub reads `deps.users` at each check, so a test that swaps the directory (for PgUserDirectory)
+  // swaps it for the sockets too: a socket of a user the hub cannot find is closed as unauthorized.
+  let deps: TestDeps | undefined;
   const hub = new WsHub({
     sessions,
-    users,
+    users: { find: (userId) => (deps?.users ?? users).find(userId) },
     sessionSecret: full.sessionSecret,
     appUrl: full.appUrl,
     production: full.production,
@@ -132,7 +135,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     // Bookkeeping that would wait (Sent syncs and lookups) is dropped in tests.
     later: () => {},
   });
-  return {
+  deps = {
     config: full,
     log,
     auth: createTestAuthServices(),
@@ -158,6 +161,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),
     db,
   };
+  return deps;
 }
 
 /**

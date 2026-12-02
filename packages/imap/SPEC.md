@@ -128,7 +128,8 @@ Runs under the folder's mailbox lock. Returns `{insertedCount, broadcastedNewMes
     - Trash: `\Trash`, or (name in `trash|deleted|deleted items|deleted messages`, case-insensitive, AND top level: `path = name` or `path = INBOX<delim>name`). Deleting from Trash/Drafts is a permanent expunge, so nested "Clients/Drafts" or "Blog drafts" must not match.
     - Drafts: `\Drafts`, or name `drafts|draft` at top level (same rule).
     - Spam: `\Junk`, or lowercased name matches `spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata` (no top-level rule); `\Junk` is preferred.
-    - Sent: `\Sent` only (mapping first). Archive: `\Archive` first, then name containing "archive", `\All` (Gmail All Mail) last.
+    - Name fallbacks (Trash, Drafts, Sent) compare the whole name folded for case and accents (`Envoyés`, `Gesendet`, `Sent Items`, `Corbeille`, `Papierkorb`, `Entwürfe`, ...), at the top level, under INBOX or under `[Gmail]` / `[Google Mail]`. Two folders that both qualify: none is picked (the user maps it), never a guess.
+    - Sent: `\Sent`, or a name above (mapping first). Archive: `\Archive` first, then name containing "archive", `\All` (Gmail All Mail) last.
     - Snoozed: folder named `Snoozed` at top level, or a folder a snooze record names.
 50. **Spam folder sync** runs after each periodic folder sync (rule 32.5) for the resolved spam path.
 

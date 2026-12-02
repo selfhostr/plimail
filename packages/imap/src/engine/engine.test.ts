@@ -696,7 +696,10 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.start('a');
     t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
     for (const uid of [1, 2, 3, 4, 5]) await t.engine.move([ref(uid, `<${uid}@x>`, 7)], 'Archive');
-    Object.assign(client, { mailboxCreate: async (path: string) => ({ path, created: true }) });
+    Object.assign(client, {
+      list: async () => [{ path: 'INBOX', delimiter: '/' }],
+      mailboxCreate: async (path: string) => ({ path, created: true }),
+    });
     await t.engine.createFolder('a', 'Later');
     await new Promise((r) => setTimeout(r, 30));
     expect(peak).toBe(1);

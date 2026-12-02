@@ -560,15 +560,15 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 
 ## Scope in V1
 
-| Event                                                                                                                                                    | Emitted by the new backend                      | Producer                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------- |
-| `connected`, `pong`                                                                                                                                      | yes                                             | hub                                 |
-| `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                             | engine events, mapped by `apps/api` |
-| `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                             | `apps/api` routes and schedulers    |
-| `exists_hint`                                                                                                                                            | optional (the frontend ignores it)              | engine                              |
-| `mail_import_progress`                                                                                                                                   | to decide (mail-transfer is not in the V1 list) | `apps/api`                          |
-| `rules_run_complete`                                                                                                                                     | no (V1.1)                                       |                                     |
-| `secure_message_reply`                                                                                                                                   | no (removed)                                    |                                     |
+| Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------- |
+| `connected`, `pong`                                                                                                                                      | yes                                      | hub                                 |
+| `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                      | engine events, mapped by `apps/api` |
+| `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                      | `apps/api` routes and schedulers    |
+| `exists_hint`                                                                                                                                            | optional (the frontend ignores it)       | engine                              |
+| `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
+| `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |
+| `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).

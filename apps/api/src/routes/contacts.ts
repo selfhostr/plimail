@@ -85,8 +85,9 @@ export const registerContactsRoutes: RouteModule = (api) => {
   const log = (c: Context<AppEnv>, err: unknown, msg: string) => c.get('deps').log.error({ err }, msg);
 
   api.route(list, async (c, { query }) => {
-    const limit = Math.min(Number.parseInt(query.limit ?? '', 10) || 50, 500);
-    const offset = Math.max(0, Number.parseInt(query.offset ?? '', 10) || 0);
+    // `String` of a repeated key is `1,2`, which parses as 1, as in the old route.
+    const limit = Math.min(Number.parseInt(String(query.limit ?? ''), 10) || 50, 500);
+    const offset = Math.max(0, Number.parseInt(String(query.offset ?? ''), 10) || 0);
     const isAuto = query.is_auto === 'true' ? true : query.is_auto === 'false' ? false : null;
     try {
       const out = await listContacts(deps.db, c.get('userId'), { q: query.q, limit, offset, isAuto });

@@ -170,6 +170,25 @@ describe('contacts: old backend edge cases', () => {
     expect(await res.json()).toEqual({ error: 'A name or email address is required' });
   });
 
+  test('list: a repeated limit or offset reads as parseInt of its text', async () => {
+    for (const name of ['a', 'b', 'c']) await create({ displayName: name });
+    const res = await call('/api/contacts?limit=1&limit=2&offset=1&offset=9');
+    expect(res.status).toBe(200);
+    const page = (await res.json()) as { contacts: { display_name: string }[]; total: number };
+    expect(page.total).toBe(3);
+    expect(page.contacts.map((c) => c.display_name)).toEqual(['b']);
+  });
+
+  test('a body sent as a list reads as an empty object', async () => {
+    const res = await post([]);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'A name or email address is required' });
+    const c = await create({ displayName: 'Ann' });
+    const same = await patch(c.id, []);
+    expect(same.status).toBe(200);
+    expect(await same.json()).toMatchObject({ id: c.id, display_name: 'Ann' });
+  });
+
   test('photo: an empty email is a 400 with no body', async () => {
     const res = await call('/api/contacts/photo?email=');
     expect(res.status).toBe(400);

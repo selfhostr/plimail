@@ -53,6 +53,15 @@ export const ContactInput = z.object({
 
 const IdParams = z.object({ id: z.string() });
 
+/**
+ * A body sent as a JSON list reads as `{}`, as the old routes destructured it (`const { ... } = req.body`): the
+ * create answers `A name or email address is required`, the update changes nothing.
+ */
+const ContactBody = z.preprocess((v) => (Array.isArray(v) ? {} : v), ContactInput);
+
+/** A repeated key (`?limit=1&limit=2`) arrives as an array: the old backend read `parseInt` of its text, so it passes. */
+const PagingValue = z.union([z.string(), z.array(z.string())]).optional();
+
 export const contactsRoutes = defineRoutes([
   {
     id: 'contacts.list',
@@ -61,8 +70,8 @@ export const contactsRoutes = defineRoutes([
     auth: 'session',
     query: z.object({
       q: z.string().optional(),
-      limit: z.string().optional(),
-      offset: z.string().optional(),
+      limit: PagingValue,
+      offset: PagingValue,
       is_auto: z.string().optional(),
     }),
     responses: {
@@ -106,7 +115,7 @@ export const contactsRoutes = defineRoutes([
     method: 'POST',
     path: '/api/contacts',
     auth: 'session',
-    body: ContactInput,
+    body: ContactBody,
     responses: { 201: Contact, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody },
     spec: `${SPEC}#contactscreate`,
   },
@@ -116,7 +125,7 @@ export const contactsRoutes = defineRoutes([
     path: '/api/contacts/:id',
     auth: 'session',
     params: IdParams,
-    body: ContactInput,
+    body: ContactBody,
     responses: { 200: Contact, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 409: ErrorBody },
     spec: `${SPEC}#contactsupdate`,
   },

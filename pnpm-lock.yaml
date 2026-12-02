@@ -215,6 +215,9 @@ importers:
       '@plimail/calendar':
         specifier: workspace:*
         version: link:../../packages/calendar
+      '@plimail/carddav':
+        specifier: workspace:*
+        version: link:../../packages/carddav
       '@plimail/contract':
         specifier: workspace:*
         version: link:../../packages/contract
@@ -230,9 +233,15 @@ importers:
       '@plimail/push':
         specifier: workspace:*
         version: link:../../packages/push
+      '@plimail/sieve':
+        specifier: workspace:*
+        version: link:../../packages/sieve
       '@plimail/smtp':
         specifier: workspace:*
         version: link:../../packages/smtp
+      '@plimail/tasks':
+        specifier: workspace:*
+        version: link:../../packages/tasks
       '@simplewebauthn/server':
         specifier: ^14.1.0
         version: 14.1.0
@@ -245,6 +254,9 @@ importers:
       hono:
         specifier: ^4.13.23
         version: 4.13.23
+      imapflow:
+        specifier: ^2.12.2
+        version: 2.12.2
       kysely:
         specifier: ^0.29.9
         version: 0.29.9

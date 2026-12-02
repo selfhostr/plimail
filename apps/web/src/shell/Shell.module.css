@@ -127,7 +127,3 @@
 .primaryAgenda {
   margin-bottom: var(--space-8);
 }
-
-.dimmed {
-  opacity: 0.35;
-}

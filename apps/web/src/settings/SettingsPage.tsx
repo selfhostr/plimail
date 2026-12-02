@@ -16,8 +16,8 @@ export function SettingsPage({ section }: { section: SectionId }) {
       <div className={s.column}>
         <h1 className={s.title}>{sectionName(section)}</h1>
         <p className={s.sub}>{subtitle[section] ?? t.soon}</p>
-        {section === 'general' && <GeneralFields variant="page" />}
-        {section === 'accounts' && <AccountsList variant="page" />}
+        {section === 'general' && <GeneralFields />}
+        {section === 'accounts' && <AccountsList />}
       </div>
     </div>
   );

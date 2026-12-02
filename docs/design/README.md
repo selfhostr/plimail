@@ -11,7 +11,7 @@ disagree with the tokens of the selfhostr guidelines, the mockups win.
 | `Contacts.dc.html`        | Contacts                                                               |
 | `Taches.dc.html`          | Tasks                                                                  |
 | `Reglages.dc.html`        | Settings as a full page                                                |
-| `ReglagesPanneau.dc.html` | Settings as a panel on the right                                       |
+| `ReglagesPanneau.dc.html` | Settings as a panel on the right: dropped, settings are a full page    |
 | `canvas.json`             | The design canvas that lays the boards out; not needed to read a board |
 
 The other boards of the canvas (Focus, Triage, Comptes) were dropped and are not kept here.

@@ -226,7 +226,8 @@ missing from `moved`, `deleted` or `archived` is shown again.
   the server": the server may confirm much later. When the retries fail the engine keeps the rows read in
   its cache (no sync reverts them), queues the operation and replays it, same ceiling and same UIDVALIDITY
   check, once the account is connected again (one per folder: a later click replaces an earlier one, with
-  the higher ceiling). The API logs the first failure as a warning. It is given up only on a renumbered
+  the higher ceiling). The API logs that queued failure as a warning (`mark-all-read queued for retry`), and a
+  failure the engine never retries (renumbered folder, read-only mode) as an error. It is given up only on a renumbered
   folder or after the engine's attempt limit; the next sync then takes the server's state. The API passes
   no `marker`: it is a begin/end bracket, not an identifier, and a client retry of the route is harmless
   (a second pass finds nothing unseen under the ceiling).

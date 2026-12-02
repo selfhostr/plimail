@@ -120,7 +120,7 @@ sealed. The rotation script ships in the image as `dist/rotate-encryption-key.mj
 `packages/core/scripts/rotate-encryption-key.ts`, `pnpm --filter @plimail/core rotate-encryption-key` from a
 checkout). It rewrites, under the current key, every encrypted column it knows: `email_accounts` (IMAP and
 SMTP passwords, OAuth tokens), `users.totp_secret`, `oidc_providers.client_secret`, `caldav_accounts.password`,
-`ai_codex_credentials`, and the secrets inside `integration_config.config` and `system_settings.value` (the
+`carddav_accounts.password`, `user_ai_settings.api_key`, `ai_codex_credentials`, and the secrets inside `integration_config.config` and `system_settings.value` (the
 system email password). It is idempotent, works in batches, and never overwrites a value changed meanwhile.
 
 1. Back up the database and the current key. Generate the new key (`openssl rand -hex 32`).

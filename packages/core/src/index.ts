@@ -28,3 +28,4 @@ export {
   SEARCH_INDEXES,
 } from './migrations.ts';
 export { isBlockedAddress } from './net/blockedRanges.ts';
+export { ENCRYPTED_COLUMNS, type EncryptedColumn } from './rotate.ts';

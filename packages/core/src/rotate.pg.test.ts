@@ -24,6 +24,9 @@ describe.skipIf(!url)('rotateEncryptionKey (postgres)', () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
     for (const table of new Set(ENCRYPTED_COLUMNS.map((c) => c.table))) {
       if (table === 'oidc_providers') continue; // left out on purpose: a missing table is skipped
+      // tables of apps/api migrations, absent from this package's schema dump: skipped as missing too
+      const { rows } = await admin.query('SELECT to_regclass($1) IS NOT NULL AS ok', [`public.${table}`]);
+      if (!rows[0].ok) continue;
       await q(`CREATE TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS)`);
     }
     // Only the key and the encrypted columns are filled in.

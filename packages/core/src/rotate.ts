@@ -13,7 +13,11 @@ export type EncryptedColumn = {
   kind: 'text' | 'jsonb' | 'json-text';
 };
 
-/** Every column the old backend and this one write with `encrypt()`. */
+/**
+ * Every column the old backend and this one write with `encrypt()`. A table this database does not have
+ * (yet) is reported `missing` and skipped, so a column can be listed before the migration that creates it.
+ * apps/api `keyRotation.test.ts` fails when code encrypts into a column missing here.
+ */
 export const ENCRYPTED_COLUMNS: readonly EncryptedColumn[] = [
   { table: 'email_accounts', key: 'id', column: 'auth_pass', kind: 'text' },
   { table: 'email_accounts', key: 'id', column: 'smtp_auth_pass', kind: 'text' },
@@ -22,6 +26,10 @@ export const ENCRYPTED_COLUMNS: readonly EncryptedColumn[] = [
   { table: 'users', key: 'id', column: 'totp_secret', kind: 'text' },
   { table: 'oidc_providers', key: 'id', column: 'client_secret', kind: 'text' },
   { table: 'caldav_accounts', key: 'id', column: 'password', kind: 'text' },
+  // apps/api migration 0008 (remote CardDAV address books)
+  { table: 'carddav_accounts', key: 'id', column: 'password', kind: 'text' },
+  // the user's own AI provider key (#244)
+  { table: 'user_ai_settings', key: 'user_id', column: 'api_key', kind: 'text' },
   { table: 'ai_codex_credentials', key: 'singleton', column: 'encrypted_payload', kind: 'text' },
   // OAuth client secrets, Todoist tokens, CardDAV passwords
   { table: 'integration_config', key: 'id', column: 'config', kind: 'jsonb' },

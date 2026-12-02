@@ -10,6 +10,10 @@ import {
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { isAdminSectionId } from '../admin/strings.ts';
+import { AboutPage } from '../pages/AboutPage.tsx';
+import { ErrorView } from '../pages/ErrorView.tsx';
+import { HelpPage } from '../pages/HelpPage.tsx';
+import { NotFound } from '../pages/NotFound.tsx';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
@@ -168,6 +172,8 @@ const settingsSection = createRoute({
   },
 });
 
+const help = createRoute({ getParentRoute: () => root, path: '/help', component: HelpPage });
+const about = createRoute({ getParentRoute: () => root, path: '/about', component: AboutPage });
 const admin = createRoute({
   getParentRoute: () => root,
   path: '/admin',
@@ -201,12 +207,20 @@ export const routeTree = root.addChildren([
   tasks,
   settings,
   settingsSection,
+  help,
+  about,
   admin,
   adminSection,
 ]);
 
 export function makeRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history, defaultPreload: false });
+  return createRouter({
+    routeTree,
+    history,
+    defaultPreload: false,
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: ({ error }) => <ErrorView error={error} />,
+  });
 }
 
 declare module '@tanstack/react-router' {

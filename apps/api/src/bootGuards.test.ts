@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { CALDAV_READ_ONLY_BOOT_LINE } from '@plimail/calendar';
 import { SMTP_DISABLED_BOOT_LINE } from '@plimail/smtp';
 import { describe, expect, it } from 'vitest';
+import { CARDDAV_READ_ONLY_BOOT_LINE } from './addressBooks/readOnly.ts';
 import { logShadowGuards } from './bootGuards.ts';
 import { OAUTH_REFRESH_DISABLED_BOOT_LINE } from './oauth/tokens.ts';
 import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
@@ -37,6 +39,15 @@ describe('shadow run boot lines', () => {
     ]);
   });
 
+  it('logs CARDDAV_READ_ONLY with the same on/off rule', () => {
+    expect(CARDDAV_READ_ONLY_BOOT_LINE).toBe(
+      'CARDDAV_READ_ONLY: no address book write is sent to any CardDAV server',
+    );
+    expect(lines({ CARDDAV_READ_ONLY: '0' })).toEqual([]);
+    expect(lines({ CARDDAV_READ_ONLY: 'false' })).toEqual([]);
+    expect(lines({ CARDDAV_READ_ONLY: 'yes' })).toEqual([CARDDAV_READ_ONLY_BOOT_LINE]);
+  });
+
   it('logs OAUTH_REFRESH_DISABLED with the same on/off rule', () => {
     expect(OAUTH_REFRESH_DISABLED_BOOT_LINE).toBe(
       'OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted',
@@ -59,5 +70,42 @@ describe('shadow run boot lines', () => {
     // fails closed, unlike the engine's own reading of IMAP_READ_ONLY
     expect(lines({ IMAP_READ_ONLY: 'yes' })).toContain(SIEVE_READ_ONLY_BOOT_LINE);
     expect(lines({ SIEVE_READ_ONLY: '0', IMAP_READ_ONLY: 'false' })).toEqual([]);
+  });
+});
+
+// Every guard with a boot line is in the G3 instructions (docs/GATES.md: description, the grep line, the
+// production checklist) and on in the soak, which runs with the shadow guards except IMAP_READ_ONLY.
+describe('shadow guards are wired everywhere', () => {
+  const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+  const guards = [...read('apps/api/src/bootGuards.ts').matchAll(/\b([A-Z_]+)_BOOT_LINE\b/g)].map((m) =>
+    String(m[1]),
+  );
+
+  it('finds the guards', () => {
+    expect(new Set(guards)).toEqual(
+      new Set([
+        'SMTP_DISABLED',
+        'CALDAV_READ_ONLY',
+        'CARDDAV_READ_ONLY',
+        'OAUTH_REFRESH_DISABLED',
+        'PUSH_DISABLED',
+      ]),
+    );
+  });
+
+  it('docs/GATES.md lists each one, greps its boot line and checks it is off in production', () => {
+    const gates = read('docs/GATES.md');
+    const grep = gates.match(/grep -E '([^']+)'/)?.[1]?.split('|') ?? [];
+    const production = gates.slice(gates.indexOf('none of the shadow guards'));
+    for (const g of guards) {
+      expect(gates, g).toContain(`- \`${g}=1\``);
+      expect(grep, g).toContain(g);
+      expect(production.slice(0, 400), g).toContain(`\`${g}\``);
+    }
+  });
+
+  it('the soak turns each one on', () => {
+    const soak = read('e2e/api-soak/src/main.ts');
+    for (const g of guards) expect(soak, g).toMatch(new RegExp(`\\b${g}: '1'`));
   });
 });

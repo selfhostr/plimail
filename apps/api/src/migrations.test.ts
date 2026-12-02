@@ -101,11 +101,11 @@ describe('pending_flag_pushes', () => {
 });
 
 describe('MIGRATIONS', () => {
-  it('has unique names, in order, with the core ones last', () => {
+  it('has unique names, in order, the core ones included', () => {
     const names = MIGRATIONS.map((m) => m.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([...names].sort());
-    expect(names.slice(-CORE_MIGRATIONS.length)).toEqual(CORE_MIGRATIONS.map((m) => m.name));
+    expect(names).toEqual(expect.arrayContaining(CORE_MIGRATIONS.map((m) => m.name)));
   });
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
@@ -145,6 +145,9 @@ describe('applying to a database in each state', () => {
     await client.query("INSERT INTO users (username, password_hash) VALUES ('alice', 'x')");
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
+      'carddav_accounts',
+      'carddav_books',
+      'carddav_cards',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',

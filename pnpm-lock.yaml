@@ -215,6 +215,9 @@ importers:
       '@plimail/calendar':
         specifier: workspace:*
         version: link:../../packages/calendar
+      '@plimail/carddav':
+        specifier: workspace:*
+        version: link:../../packages/carddav
       '@plimail/contract':
         specifier: workspace:*
         version: link:../../packages/contract
@@ -236,6 +239,9 @@ importers:
       '@plimail/smtp':
         specifier: workspace:*
         version: link:../../packages/smtp
+      '@plimail/tasks':
+        specifier: workspace:*
+        version: link:../../packages/tasks
       '@simplewebauthn/server':
         specifier: ^14.1.0
         version: 14.1.0

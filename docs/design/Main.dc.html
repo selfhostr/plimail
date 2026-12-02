@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Plimail, boîte de réception</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07080a}
+a{color:#eceef1}a:hover{color:#ffffff}
+.ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sico{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.item{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:#8a919c;font-size:14px;text-decoration:none}
+.acc{display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:#eceef1;font:500 14px Inter,sans-serif;cursor:pointer;text-align:left}
+.row{display:grid;grid-template-columns:14px 32px minmax(0,1fr);gap:10px;padding:12px 14px 12px 6px;border-radius:10px;text-decoration:none;color:#8a919c}
+.fav{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.iconbtn{width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.textbtn{display:flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid #23272e;border-radius:9px;background:transparent;color:#eceef1;font:500 13px Inter,sans-serif;cursor:pointer}
+.appbtn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.menuitem{display:grid;grid-template-columns:18px minmax(0,1fr);gap:12px;align-items:start;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:#eceef1;font:14px Inter,sans-serif;text-align:left;cursor:pointer}
+</style>
+</helmet>
+<div style="display: flex; width: 100%; height: 900px; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; overflow: hidden; position: relative">
+
+  <aside style="width: 260px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid #16191e">
+    <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px">
+      <button style="height: 40px; border: 0; border-radius: 10px; background: #eceef1; color: #07080a; font: 600 14px Inter, sans-serif; display: flex; align-items: center; gap: 8px; padding: 0 14px; cursor: pointer; margin-bottom: 10px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="m13.5 6.5 4 4"></path></svg>Écrire</button>
+      <a class="item" href="#" style="background: #16191e; color: #eceef1; font-weight: 500"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h5l1.5 3h5L16 13h5"></path><path d="M5 5h14l2 8v6H3v-6z"></path></svg><span style="flex: 1">Toutes les boîtes</span><span style="font-size: 12px">12</span></a>
+      <div style="height: 10px"></div>
+      <sc-for list="{{accounts}}" as="a" hint-placeholder-count="5">
+        <button class="acc" aria-expanded="{{a.expanded}}" onClick="{{a.toggle}}">
+          <span aria-hidden="true" style="width: 14px; display: flex; color: #7a818c">{{a.chevron}}</span>
+          <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.name}}</span>
+          <span style="font-size: 12px; color: #8a919c; font-weight: 400">{{a.unreadText}}</span>
+        </button>
+        <sc-if value="{{a.isOpen}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 1px; padding-left: 24px; margin-bottom: 6px">
+            <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h5l1.5 3h5L16 13h5"></path><path d="M5 5h14l2 8v6H3v-6z"></path></svg>Réception<span style="flex: 1"></span><span style="font-size: 12px">3</span></a>
+            <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-3-7z"></path></svg>Envoyés</a>
+            <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7z"></path><path d="M14 3v4h4M9 13h6M9 17h4"></path></svg>Brouillons</a>
+            <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10h14V9M10 13h4"></path></svg>Archives</a>
+            <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg>Corbeille</a>
+          </div>
+        </sc-if>
+      </sc-for>
+    </div>
+
+    <section aria-label="À venir" style="margin: 0 12px 10px; border-radius: 10px; background: #0b0d10; border: 1px solid #16191e">
+      <button aria-expanded="true" style="display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 12px; border: 0; background: transparent; color: #eceef1; font: 500 13px Inter, sans-serif; cursor: pointer">
+        <span style="flex: 1; text-align: left">À venir</span>
+        <svg class="sico" viewBox="0 0 24 24" aria-hidden="true" style="color: #7a818c"><path d="m7 14 5-5 5 5"></path></svg>
+      </button>
+      <div style="display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px">
+        <div style="display: flex; gap: 10px; font-size: 13px">
+          <span style="width: 3px; border-radius: 2px; background: #4b6bff"></span>
+          <span style="display: flex; flex-direction: column; gap: 1px"><span>Point shadow run</span><span style="color: #8a919c; font-size: 12px">Demain, 10:00</span></span>
+        </div>
+        <div style="display: flex; gap: 10px; font-size: 13px">
+          <span style="width: 3px; border-radius: 2px; background: #2fd17c"></span>
+          <span style="display: flex; flex-direction: column; gap: 1px"><span>Dentiste</span><span style="color: #8a919c; font-size: 12px">Jeudi, 14:30</span></span>
+        </div>
+      </div>
+    </section>
+
+    <div style="display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 10px 0 12px; border-top: 1px solid #16191e">
+      <button aria-label="Profil et réglages" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: #eceef1; font: 500 14px Inter, sans-serif; cursor: pointer">
+        <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 50%; background: #23272e; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">N</span>Noé
+      </button>
+      <button class="appbtn" aria-label="Courrier" style="color: #eceef1; background: #16191e"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg></button>
+      <button class="appbtn" aria-label="Agenda"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg></button>
+      <button class="appbtn" aria-label="Contacts"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg></button>
+      <button class="appbtn" aria-label="Tâches"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="m8.5 12 2.5 2.5 4.5-5"></path></svg></button>
+    </div>
+  </aside>
+
+  <section aria-label="Liste des mails" style="width: 400px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid #16191e">
+    <div style="padding: 16px 16px 8px">
+      <label style="display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 10px; background: #111419; color: #7a818c; font-size: 14px">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+        <input aria-label="Rechercher" placeholder="Rechercher" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #eceef1; font: 14px Inter, sans-serif; outline: none">
+        <span style="font-size: 12px">⌘K</span>
+      </label>
+    </div>
+    <div style="display: flex; flex-direction: column; padding: 0 8px; overflow: hidden">
+      <p style="margin: 10px 14px 4px; font-size: 12px; color: #7a818c">Aujourd'hui</p>
+      <sc-for list="{{today}}" as="m" hint-placeholder-count="4">
+        <a class="row" href="#" style="{{m.style}}">
+          <span style="display: flex; align-items: center; justify-content: center"><sc-if value="{{m.thread}}" hint-placeholder-val="{{ false }}"><button aria-label="Afficher les mails du fil" aria-expanded="{{m.threadOpen}}" style="width: 14px; height: 24px; padding: 0; border: 0; background: transparent; color: #8a919c; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="{{m.chevPath}}"></path></svg></button></sc-if></span>
+          <span class="fav" aria-label="{{m.favLabel}}" style="background: {{m.favBg}}; color: {{m.favFg}}"><sc-if value="{{m.person}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"><circle cx="12" cy="9" r="3.6"></circle><path d="M5 20c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"></path></svg></sc-if><sc-if value="{{m.brand}}" hint-placeholder-val="{{ true }}">{{m.fav}}</sc-if></span>
+          <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+            <span style="display: flex; align-items: center; gap: 8px">
+              <span style="flex: 1; font-size: 14px; font-weight: {{m.weight}}; color: #eceef1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.from}}</span>
+              <sc-if value="{{m.hover}}" hint-placeholder-val="{{ false }}"><button aria-label="Suivre ce mail" style="width: 24px; height: 20px; padding: 0; border: 0; background: transparent; color: #eceef1; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg></button></sc-if>
+              <span style="font-size: 12px">{{m.time}}</span>
+            </span>
+            <span style="font-size: 14px; color: #c9cdd3; font-weight: {{m.weight}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span>
+          </span>
+        </a>
+        <sc-if value="{{m.threadOpen}}" hint-placeholder-val="{{ false }}">
+          <sc-for list="{{m.children}}" as="c" hint-placeholder-count="2">
+          <div style="position: relative; padding-left: 26px"><svg viewBox="0 0 24 32" aria-hidden="true" style="position: absolute; left: 4px; top: 0; width: 20px; height: 32px; fill: none; stroke: #4b5563; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round"><path d="M4 0v18h14"></path><path d="m14 14 4 4-4 4"></path></svg>
+          <a class="row" href="#" style="{{c.style}}">
+          <span style="display: flex; align-items: center; justify-content: center"></span>
+          <span class="fav" aria-label="{{c.favLabel}}" style="background: {{c.favBg}}; color: {{c.favFg}}"><sc-if value="{{c.person}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"><circle cx="12" cy="9" r="3.6"></circle><path d="M5 20c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"></path></svg></sc-if><sc-if value="{{c.brand}}" hint-placeholder-val="{{ true }}">{{c.fav}}</sc-if></span>
+          <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+            <span style="display: flex; align-items: center; gap: 8px">
+              <span style="flex: 1; font-size: 14px; font-weight: {{c.weight}}; color: #eceef1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.from}}</span>
+              <sc-if value="{{c.hover}}" hint-placeholder-val="{{ false }}"><button aria-label="Suivre ce mail" style="width: 24px; height: 20px; padding: 0; border: 0; background: transparent; color: #eceef1; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg></button></sc-if>
+              <span style="font-size: 12px">{{c.time}}</span>
+            </span>
+            <span style="font-size: 14px; color: #c9cdd3; font-weight: {{c.weight}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.subject}}</span>
+          </span>
+        </a>
+          </div>
+          </sc-for>
+        </sc-if>
+      </sc-for>
+      <p style="margin: 10px 14px 4px; font-size: 12px; color: #7a818c">Hier</p>
+      <sc-for list="{{yesterday}}" as="m" hint-placeholder-count="3">
+        <a class="row" href="#" style="{{m.style}}">
+          <span style="display: flex; align-items: center; justify-content: center"><sc-if value="{{m.thread}}" hint-placeholder-val="{{ false }}"><button aria-label="Afficher les mails du fil" aria-expanded="{{m.threadOpen}}" style="width: 14px; height: 24px; padding: 0; border: 0; background: transparent; color: #8a919c; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"><path d="{{m.chevPath}}"></path></svg></button></sc-if></span>
+          <span class="fav" aria-label="{{m.favLabel}}" style="background: {{m.favBg}}; color: {{m.favFg}}"><sc-if value="{{m.person}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"><circle cx="12" cy="9" r="3.6"></circle><path d="M5 20c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"></path></svg></sc-if><sc-if value="{{m.brand}}" hint-placeholder-val="{{ true }}">{{m.fav}}</sc-if></span>
+          <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+            <span style="display: flex; align-items: center; gap: 8px">
+              <span style="flex: 1; font-size: 14px; font-weight: {{m.weight}}; color: #eceef1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.from}}</span>
+              <sc-if value="{{m.hover}}" hint-placeholder-val="{{ false }}"><button aria-label="Suivre ce mail" style="width: 24px; height: 20px; padding: 0; border: 0; background: transparent; color: #eceef1; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg></button></sc-if>
+              <span style="font-size: 12px">{{m.time}}</span>
+            </span>
+            <span style="font-size: 14px; color: #c9cdd3; font-weight: {{m.weight}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span>
+          </span>
+        </a>
+      </sc-for>
+    </div>
+  </section>
+
+  <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative">
+    <header style="display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 16px; border-bottom: 1px solid #16191e">
+      <div style="flex: 1"></div>
+      <button class="iconbtn" aria-label="Répondre, répondre à tous ou transférer" aria-haspopup="menu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h11a5 5 0 0 1 5 5v5"></path></svg></button>
+      <button class="iconbtn" aria-label="Assistant IA" aria-expanded="{{aiOpen}}" onClick="{{toggleAi}}" style="{{aiBtnStyle}}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"></path></svg></button>
+      <button class="iconbtn" aria-label="Archiver"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"></rect><path d="M5 9v10h14V9M10 13h4"></path></svg></button>
+      <button class="iconbtn" aria-label="Supprimer"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg></button>
+      <button class="iconbtn" aria-label="Plus d'actions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg></button>
+    </header>
+
+    <sc-if value="{{aiOpen}}" hint-placeholder-val="{{ false }}">
+      <div role="menu" aria-label="Assistant IA" style="position: absolute; right: 124px; top: 52px; z-index: 2; width: 300px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px; background: #111419; border: 1px solid #23272e; box-shadow: 0 2px 8px rgba(0,0,0,0.5), 0 24px 48px -16px rgba(0,0,0,0.8)">
+        <label style="display: flex; align-items: center; gap: 8px; height: 38px; margin-bottom: 4px; padding: 0 10px; border-radius: 9px; background: #07080a; font-size: 14px">
+          <input aria-label="Demander à l'IA" placeholder="Demander quelque chose sur ce mail…" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #eceef1; font: 14px Inter, sans-serif; outline: none">
+        </label>
+        <sc-for list="{{aiActions}}" as="x" hint-placeholder-count="5">
+          <button class="menuitem" role="menuitem">
+            <span style="color: #8a919c; display: flex; padding-top: 1px">{{x.glyph}}</span>
+            <span style="display: flex; flex-direction: column; gap: 2px"><span>{{x.label}}</span><span style="font-size: 12px; color: #8a919c">{{x.hint}}</span></span>
+          </button>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <article style="flex: 1; overflow: hidden; padding: 28px 48px; display: flex; flex-direction: column; gap: 22px; max-width: 760px">
+      <h2 style="margin: 0; font-size: 24px; font-weight: 600; line-height: 1.3">Re: shadow run G3</h2>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <div aria-hidden="true" style="width: 40px; height: 40px; border-radius: 50%; background: #23272e; display: flex; align-items: center; justify-content: center; font-weight: 600">M</div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+          <span style="font-size: 14px; font-weight: 600">Mathieu</span>
+          <span style="font-size: 13px; color: #8a919c">à noe@selfhostr.ch, 3 messages</span>
+        </div>
+        <span style="font-size: 13px; color: #8a919c">09:52</span>
+        <button class="iconbtn" aria-label="Afficher ce mail en clair ou en sombre" style="width: 28px; height: 28px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"></path></svg></button>
+        <button aria-label="Réagir avec un emoji" class="iconbtn" style="width: 28px; height: 28px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="12" r="8"></circle><path d="M8 14c.8 1.2 1.8 1.8 3 1.8s2.2-.6 3-1.8M8.5 9.5h.01M13.5 9.5h.01M19 3v4M17 5h4"></path></svg></button>
+      </div>
+      <div aria-label="Pièces jointes" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -8px">
+        <a href="#" style="display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 6px; border-radius: 7px; background: #111419; text-decoration: none; color: #eceef1; font-size: 12px"><span aria-hidden="true" style="font-size: 9px; font-weight: 700; color: #8a919c; width: 22px; text-align: center">PDF</span>rapport-shadow-run.pdf<span style="color: #7a818c">240 Ko</span></a>
+        <a href="#" style="display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 6px; border-radius: 7px; background: #111419; text-decoration: none; color: #eceef1; font-size: 12px"><span aria-hidden="true" style="font-size: 9px; font-weight: 700; color: #8a919c; width: 22px; text-align: center">LOG</span>compare.log<span style="color: #7a818c">18 Ko</span></a>
+        <a href="#" style="display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 6px; border-radius: 7px; background: #111419; text-decoration: none; color: #eceef1; font-size: 12px"><span aria-hidden="true" style="font-size: 9px; font-weight: 700; color: #8a919c; width: 22px; text-align: center">PNG</span>capture.png<span style="color: #7a818c">1,2 Mo</span></a>
+        <button aria-label="Tout télécharger" class="iconbtn" style="width: 26px; height: 26px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg></button>
+      </div>
+      <div style="font-size: 15px; line-height: 1.65; color: #d4d7dc; display: flex; flex-direction: column; gap: 14px">
+        <p style="margin: 0">Salut,</p>
+        <p style="margin: 0">J'ai relu la PR du shadow run. Les garde-fous de démarrage sont bons, il me reste deux remarques sur le rôle en lecture seule et sur le désabonnement.</p>
+        <p style="margin: 0">On peut le lancer ce soir si tu valides de ton côté.</p>
+        <p style="margin: 0">Mathieu</p>
+      </div>
+    </article>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"showAi":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const aiOpen = this.state.aiOpen ?? (this.props.showAi ?? false);
+    const open = this.state.open ?? { perso: true };
+    const list = [
+      { id: 'perso', name: 'Perso', color: '#2fd17c', unread: 3 },
+      { id: 'selfhostr', name: 'selfhostr', color: '#4b6bff', unread: 2 },
+      { id: 'gmail', name: 'Gmail', color: '#ff5c5c', unread: 5 },
+      { id: 'proton', name: 'Proton', color: '#a98bff', unread: 1 },
+      { id: 'asso', name: 'Association', color: '#f2b033', unread: 1 },
+      { id: 'factures', name: 'Factures', color: '#8a919c', unread: 0 }
+    ];
+    const accounts = list.map((a) => ({
+      ...a,
+      isOpen: !!open[a.id],
+      expanded: open[a.id] ? 'true' : 'false',
+      chevron: open[a.id] ? '▾' : '▸',
+      unreadText: a.unread ? String(a.unread) : '',
+      toggle: () => this.setState({ open: { ...open, [a.id]: !open[a.id] } })
+    }));
+    const right = 'm10 7 5 5-5 5';
+    const acct = { perso: '#2fd17c', gmail: '#ff5c5c', selfhostr: '#4b6bff' };
+    return {
+      accounts,
+      aiOpen,
+      toggleAi: () => this.setState({ aiOpen: !aiOpen }),
+      aiBtnStyle: aiOpen ? 'background: #eceef1; color: #07080a' : '',
+      aiActions: [
+        { glyph: '≡', label: 'Résumer', hint: 'Les points clés du fil en 3 lignes' },
+        { glyph: '↩', label: 'Rédiger une réponse', hint: 'Un brouillon à relire avant envoi' },
+        { glyph: 'A', label: 'Traduire', hint: 'Dans la langue de ton choix' },
+        { glyph: '✓', label: 'Extraire les tâches', hint: 'Dates, demandes, rendez-vous' },
+        { glyph: '◷', label: 'Ajouter à l’agenda', hint: 'Si le mail parle d’un rendez-vous' }
+      ],
+      today: [
+        { fav: 'M', person: true, thread: true, threadOpen: true, chevPath: 'm7 10 5 5 5-5', children: [{ person: true, favLabel: 'Toi', favBg: '#23272e', favFg: '#eceef1', from: 'Moi', subject: 'Re: shadow run G3', time: '08:15', weight: 400, style: '' }, { person: true, favLabel: 'Mathieu', favBg: '#23272e', favFg: '#eceef1', from: 'Mathieu', subject: 'shadow run G3', time: 'Hier', weight: 400, style: '' }], favLabel: 'Mathieu', favBg: '#23272e', favFg: '#eceef1', from: 'Mathieu (3)', subject: 'Re: shadow run G3', snippet: "J'ai relu la PR du shadow run, deux remarques…", time: '09:52', weight: 600, acct: acct.selfhostr, acctLabel: 'Compte selfhostr', hover: true, style: 'background: #1d2128; box-shadow: inset 0 0 0 1px #2c3340' },
+        { fav: 'R', brand: true, favLabel: 'Favicon raiffeisen.ch', favBg: '#e30613', favFg: '#ffffff', from: 'Banque Raiffeisen', subject: "Calendrier de l'Avent", snippet: "Des cadeaux à gagner jusqu'à Noël", time: '11:17', weight: 600, acct: acct.perso, acctLabel: 'Compte Perso', style: '' },
+        { fav: 'P', brand: true, favLabel: 'Favicon post.ch', favBg: '#ffcc00', favFg: '#07080a', from: 'La Poste', subject: 'Distribution effectuée : colis de Digitec', snippet: 'Votre envoi a été distribué ce matin', time: '10:34', weight: 600, acct: acct.gmail, acctLabel: 'Compte Gmail', style: '' },
+        { fav: 'R', brand: true, favLabel: 'Favicon recraft.ai', favBg: '#eceef1', favFg: '#07080a', from: 'Recraft', subject: 'Get to know Recraft Studio', snippet: 'From your first generation to a finished asset', time: '08:40', weight: 400, acct: acct.gmail, acctLabel: 'Compte Gmail', style: '' }
+      ],
+      yesterday: [
+        { fav: 'S', person: true, favLabel: 'Sophie Martin', favBg: '#23272e', favFg: '#eceef1', from: 'Sophie Martin', subject: 'Photos du week-end', snippet: 'Je t’envoie le lien de l’album', time: '20:41' },
+        { fav: 'B', brand: true, favLabel: 'Favicon boardgamearena.com', favBg: '#3d7bd9', favFg: '#ffffff', from: 'Board Game Arena', subject: 'Évolution de nos politiques', snippet: 'Nous mettons à jour notre politique de confidentialité', time: '18:02', acct: acct.perso, acctLabel: 'Compte Perso' },
+        { fav: '▲', brand: true, favLabel: 'Favicon vercel.com', favBg: '#eceef1', favFg: '#07080a', from: 'Vercel', subject: 'Domaines .com en promotion', snippet: "Jusqu'à 98 % sur 30 extensions", time: '14:20', acct: acct.selfhostr, acctLabel: 'Compte selfhostr' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

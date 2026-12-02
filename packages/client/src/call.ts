@@ -1,0 +1,190 @@
+// `call(route, { params, query, body })`: one typed fetch for every contract route. Input and result types
+// come from the route's zod schemas (`z.input` / `z.output`), with no code generation.
+import { BinaryBody, ErrorBody, type RouteContract } from '@plimail/contract';
+import type { z } from 'zod';
+
+type InputOf<S> = S extends z.ZodType ? z.input<S> : never;
+
+/** A part is required when its schema has a required key, optional otherwise, absent when not declared. */
+type Part<R, K extends 'params' | 'query' | 'body'> = R extends { [P in K]: z.ZodType }
+  ? Record<string, never> extends InputOf<R[K]>
+    ? { [P in K]?: InputOf<R[K]> }
+    : undefined extends InputOf<R[K]>
+      ? { [P in K]?: InputOf<R[K]> }
+      : { [P in K]: InputOf<R[K]> }
+  : { [P in K]?: undefined };
+
+export type CallInput<R extends RouteContract> = Part<R, 'params'> & Part<R, 'query'> & Part<R, 'body'>;
+
+type SuccessStatus = 200 | 201 | 202 | 204;
+type Responses<R extends RouteContract> = R['responses'];
+
+/** The parsed body of any documented 2xx answer of the route. */
+export type CallResult<R extends RouteContract> = {
+  [S in keyof Responses<R> & SuccessStatus]: Responses<R>[S] extends z.ZodType
+    ? z.output<Responses<R>[S]>
+    : never;
+}[keyof Responses<R> & SuccessStatus];
+
+type Args<R extends RouteContract> =
+  Record<string, never> extends CallInput<R>
+    ? [input?: CallInput<R>, init?: CallInit]
+    : [input: CallInput<R>, init?: CallInit];
+
+export type CallInit = { signal?: AbortSignal };
+
+/** A 4xx or 5xx answer. `message` and `code` come from the contract's error body when there is one. */
+export class ApiError extends Error {
+  override name = 'ApiError';
+  readonly status: number;
+  readonly code: string | undefined;
+  readonly body: unknown;
+  readonly routeId: string;
+  constructor(routeId: string, status: number, body: unknown) {
+    const parsed = ErrorBody.safeParse(body);
+    super(parsed.success ? parsed.data.error : `HTTP ${status}`);
+    this.routeId = routeId;
+    this.status = status;
+    this.body = body;
+    const code = (body as { code?: unknown } | null)?.code;
+    this.code = typeof code === 'string' ? code : undefined;
+  }
+}
+
+/** 401: the session is gone; the app goes back to sign-in. */
+export class SessionExpiredError extends ApiError {
+  override name = 'SessionExpiredError';
+}
+
+/** 423: the session is locked; the app shows the lock screen. */
+export class LockedError extends ApiError {
+  override name = 'LockedError';
+}
+
+/** The request never got an answer (offline, DNS, connection reset). */
+export class NetworkError extends Error {
+  override name = 'NetworkError';
+  readonly routeId: string;
+  constructor(routeId: string, cause: unknown) {
+    super(`network error on ${routeId}`, { cause });
+    this.routeId = routeId;
+  }
+}
+
+/** A 2xx body that does not match the contract: front and back have drifted. */
+export class ResponseMismatchError extends Error {
+  override name = 'ResponseMismatchError';
+  readonly routeId: string;
+  readonly status: number;
+  readonly issues: readonly z.core.$ZodIssue[];
+  constructor(routeId: string, status: number, issues: readonly z.core.$ZodIssue[]) {
+    super(`response of ${routeId} (${status}) does not match the contract`);
+    this.routeId = routeId;
+    this.status = status;
+    this.issues = issues;
+  }
+}
+
+export type ClientOptions = {
+  /** Prefix of every path, `''` (same origin) by default. */
+  baseUrl?: string;
+  fetch?: typeof fetch;
+  /**
+   * What a 2xx body that breaks the contract does: `throw` (dev and tests) or `report` (production: the
+   * body is still returned, `onMismatch` is called). Never silent.
+   */
+  onResponseMismatch?: 'throw' | 'report';
+  onMismatch?: (error: ResponseMismatchError) => void;
+};
+
+export type Client = {
+  call<R extends RouteContract>(route: R, ...args: Args<R>): Promise<CallResult<R>>;
+};
+
+/** `/api/accounts/:id/folders` + `{ id }` → `/api/accounts/<id>/folders`. */
+export function buildPath(path: string, params: Record<string, unknown> | undefined): string {
+  return path.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, (_, name: string) => {
+    const value = params?.[name];
+    if (value === undefined || value === null || value === '') throw new Error(`missing path param :${name}`);
+    return encodeURIComponent(String(value));
+  });
+}
+
+export function buildQuery(query: Record<string, unknown> | undefined): string {
+  if (!query) return '';
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value)) for (const item of value) search.append(key, String(item));
+    else search.append(key, String(value));
+  }
+  const s = search.toString();
+  return s ? `?${s}` : '';
+}
+
+async function readBody(res: Response, binary: boolean): Promise<unknown> {
+  if (res.status === 204 || res.status === 304) return undefined;
+  if (binary) return new Uint8Array(await res.arrayBuffer());
+  const text = await res.text();
+  if (text === '') return undefined;
+  const type = res.headers.get('content-type') ?? '';
+  if (type.includes('json')) return JSON.parse(text);
+  return text;
+}
+
+export function createClient(options: ClientOptions = {}): Client {
+  const baseUrl = options.baseUrl ?? '';
+  const doFetch = options.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const mode = options.onResponseMismatch ?? 'throw';
+
+  async function call(route: RouteContract, input?: CallInput<RouteContract>, init?: CallInit) {
+    const { params, query, body } = (input ?? {}) as {
+      params?: Record<string, unknown>;
+      query?: Record<string, unknown>;
+      body?: unknown;
+    };
+    const url = baseUrl + buildPath(route.path, params) + buildQuery(query);
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (route.method !== 'GET') headers['X-Requested-With'] = 'Plimail';
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+    let res: Response;
+    try {
+      res = await doFetch(url, {
+        method: route.method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: 'same-origin',
+        signal: init?.signal,
+      });
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') throw err;
+      throw new NetworkError(route.id, err);
+    }
+
+    const schema = route.responses[res.status];
+    const data = await readBody(res, schema === BinaryBody);
+
+    if (res.status === 401) throw new SessionExpiredError(route.id, res.status, data);
+    if (res.status === 423) throw new LockedError(route.id, res.status, data);
+    if (!res.ok) throw new ApiError(route.id, res.status, data);
+
+    const parsed = schema
+      ? schema.safeParse(data)
+      : ({
+          success: false,
+          error: { issues: [{ code: 'custom', message: 'undocumented status', path: [], input: data }] },
+        } as const);
+    if (parsed.success) return parsed.data;
+    const mismatch = new ResponseMismatchError(
+      route.id,
+      res.status,
+      parsed.error.issues as readonly z.core.$ZodIssue[],
+    );
+    if (mode === 'throw') throw mismatch;
+    options.onMismatch?.(mismatch);
+    return data;
+  }
+
+  return { call: call as Client['call'] };
+}

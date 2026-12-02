@@ -1,0 +1,43 @@
+# Design reference
+
+The validated mockups of the web app (French UI, dark theme, 1440 × 900). They are the visual reference
+for every screen: colours, Inter, sizes, spacing and icons are taken from them as they are. Where they
+disagree with the tokens of the selfhostr guidelines, the mockups win.
+
+| File                      | Screen                                                                 |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `Main.dc.html`            | Mail: left column, message list, reading pane                          |
+| `Agenda.dc.html`          | Calendar                                                               |
+| `Contacts.dc.html`        | Contacts                                                               |
+| `Taches.dc.html`          | Tasks                                                                  |
+| `Reglages.dc.html`        | Settings as a full page                                                |
+| `ReglagesPanneau.dc.html` | Settings as a panel on the right                                       |
+| `canvas.json`             | The design canvas that lays the boards out; not needed to read a board |
+
+The other boards of the canvas (Focus, Triage, Comptes) were dropped and are not kept here.
+
+## Reading a mockup
+
+Each file is a board of the design tool: plain HTML and inline styles, with `<sc-for>`, `<sc-if>` and
+`{{…}}` templates filled by the `<script type="text/x-dc">` at the bottom (its `renderVals()` holds the
+sample data and the default state). Opened directly in a browser, the templates show unexpanded.
+`apps/web/e2e/dc-render.ts` expands them the way the tool does, which is what the visual test uses.
+
+## How the app uses them
+
+- `packages/tokens` holds the values read off these files (`tokens.ts`, generated `tokens.css`), with a
+  contrast test of every text pair they use.
+- `packages/ui` icons are the SVG paths of these files; a test fails if an icon is not drawn here
+  (except `Folder` and `Spam`, which the mockups do not show).
+- `apps/web/e2e/shell.spec.ts` renders `Main.dc.html` and the app's left column at 1440 × 900 in
+  Chromium, with the same Inter files, and compares them pixel by pixel (`test-results/visual/`).
+
+A new screen starts from its board here, uses the tokens and `packages/ui`, and adds the same kind of
+visual comparison for its own area.
+
+## Captures
+
+`captures/` holds what the F0 shell looked like when it was merged: the left column of the mockup, of the
+app and their pixel diff side by side (`f0-left-column-mockup-app-diff.png`, 0 differing pixels at
+1440 × 900), and the whole app on `/mail` (`f0-shell-mail.png`). The test regenerates them in
+`apps/web/test-results/visual/`.

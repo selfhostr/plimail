@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Plimail, réglages en panneau</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07080a}
+a{color:#eceef1}a:hover{color:#ffffff}
+.ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sico{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.item{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:#8a919c;font-size:14px;text-decoration:none}
+.mail{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:12px;height:56px;padding:0 16px;border-radius:10px;font-size:14px}
+.sec{display:flex;align-items:center;gap:12px;width:100%;height:48px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:#eceef1;font:14px Inter,sans-serif;text-align:left;cursor:pointer}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;min-height:48px;padding:6px 0}
+.lbl{display:flex;flex-direction:column;gap:2px;font-size:13px;color:#eceef1}
+.hint{font-size:12px;color:#8a919c;line-height:1.4}
+.seg{display:inline-flex;padding:3px;border:0;margin:0;border-radius:9px;background:#07080a;gap:2px}
+.seg label{display:flex;align-items:center;height:28px;padding:0 10px;border-radius:7px;font-size:12px;color:#8a919c;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.sel{height:32px;padding:0 8px;border:1px solid #23272e;border-radius:8px;background:#07080a;color:#eceef1;font:13px Inter,sans-serif}
+.tog{position:relative;width:38px;height:22px}
+.tog input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.tog span{position:absolute;inset:0;border-radius:11px;background:#23272e;pointer-events:none}
+.tog span::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#8a919c}
+.tog.on span{background:#eceef1}
+.tog.on span::after{left:19px;background:#07080a}
+</style>
+</helmet>
+<div style="position: relative; display: flex; width: 100%; height: 900px; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <aside style="width: 260px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid #16191e">
+    <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px">
+      <button style="height: 40px; border: 0; border-radius: 10px; background: #eceef1; color: #07080a; font: 600 14px Inter, sans-serif; display: flex; align-items: center; gap: 8px; padding: 0 14px; margin-bottom: 10px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg>Écrire</button>
+      <a class="item" href="#" style="background: #16191e; color: #eceef1; font-weight: 500"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z"></path></svg><span style="flex: 1">Toutes les boîtes</span><span style="font-size: 12px">12</span></a>
+      <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>Perso</a>
+      <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>selfhostr</a>
+    </div>
+    <div style="display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 10px 0 12px; border-top: 1px solid #16191e">
+      <button aria-label="Profil et réglages" aria-expanded="true" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px; border: 0; border-radius: 9px; background: #16191e; color: #eceef1; font: 500 14px Inter, sans-serif">
+        <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 50%; background: #23272e; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">N</span>Noé
+      </button>
+    </div>
+  </aside>
+
+  <main aria-hidden="true" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; opacity: 0.35">
+    <sc-for list="{{mails}}" as="m" hint-placeholder-count="8">
+      <div class="mail">
+        <span style="width: 28px; height: 28px; border-radius: 50%; background: #16191e"></span>
+        <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0"><span style="font-weight: 500">{{m.from}}</span><span style="color: #8a919c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span></span>
+        <span style="font-size: 12px; color: #8a919c">{{m.time}}</span>
+      </div>
+    </sc-for>
+  </main>
+
+  <section aria-label="Réglages" style="position: absolute; top: 0; right: 0; bottom: 0; width: 440px; display: flex; flex-direction: column; background: #0d0f12; border-left: 1px solid #16191e; box-shadow: -24px 0 48px rgba(0,0,0,0.45)">
+    <header style="display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 12px 0 20px; border-bottom: 1px solid #16191e">
+      <h1 style="flex: 1; margin: 0; font-size: 16px; font-weight: 600">Réglages</h1>
+      <a href="#" style="font-size: 13px; color: #8a919c; text-decoration: none; padding: 0 8px">Ouvrir en grand</a>
+      <button aria-label="Fermer les réglages" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #8a919c; display: flex; align-items: center; justify-content: center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+    </header>
+
+    <div style="padding: 14px 16px 6px">
+      <label style="display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 9px; background: #16191e; color: #8a919c">
+        <svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input aria-label="Chercher un réglage" placeholder="Chercher un réglage" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #eceef1; font: 13px Inter, sans-serif; outline: none">
+      </label>
+    </div>
+
+    <div style="flex: 1; min-height: 0; overflow: auto; padding: 6px 8px 16px">
+      <button class="sec" aria-expanded="true" style="background: #16191e"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg><span style="flex: 1; font-weight: 500">Général</span><svg class="sico" viewBox="0 0 24 24" aria-hidden="true" style="color: #8a919c"><path d="m6 9 6 6 6-6"></path></svg></button>
+      <div style="margin: 4px 4px 10px; padding: 4px 14px; border-radius: 10px; background: #111419">
+        <div class="row">
+          <span class="lbl">Thème</span>
+          <fieldset class="seg">
+            <legend style="position: absolute; width: 1px; height: 1px; overflow: hidden">Thème</legend>
+            <label style="background: #23272e; color: #eceef1"><input type="radio" name="ptheme" checked="">Sombre</label>
+            <label><input type="radio" name="ptheme">Clair</label>
+            <label><input type="radio" name="ptheme">Système</label>
+          </fieldset>
+        </div>
+        <div class="row">
+          <span class="lbl">Regrouper en fils</span>
+          <span class="tog on"><input type="checkbox" checked="" aria-label="Regrouper en fils"><span></span></span>
+        </div>
+        <div class="row">
+          <span class="lbl">Images distantes<span class="hint">Bloquées, l'expéditeur ne sait pas que tu as lu.</span></span>
+          <select class="sel" aria-label="Images distantes"><option>Demander</option><option>Toujours</option><option>Jamais</option></select>
+        </div>
+        <div class="row">
+          <span class="lbl">Annuler l'envoi</span>
+          <select class="sel" aria-label="Annuler l'envoi"><option>10 s</option><option>5 s</option><option>30 s</option><option>Désactivé</option></select>
+        </div>
+      </div>
+
+      <sc-for list="{{sections}}" as="s" hint-placeholder-count="8">
+        <button class="sec" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" style="color: #8a919c"><path d="{{s.icon}}"></path></svg><span style="flex: 1">{{s.name}}</span><span style="font-size: 12px; color: #8a919c">{{s.meta}}</span><svg class="sico" viewBox="0 0 24 24" aria-hidden="true" style="color: #8a919c"><path d="m9 6 6 6-6 6"></path></svg></button>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      mails: [
+        { from: 'Mathieu', subject: 'Re: shadow run G3', time: '10:42' },
+        { from: 'Digitec', subject: 'Ton colis est prêt', time: '09:15' },
+        { from: 'Sophie', subject: 'Photos du week-end', time: 'Hier' },
+        { from: 'GitHub', subject: '[selfhostr/plimail] PR #205', time: 'Hier' },
+        { from: 'Swisscom', subject: 'Ta facture de novembre', time: 'Lun.' },
+        { from: 'Infomaniak', subject: 'Renouvellement du domaine', time: 'Lun.' },
+        { from: 'Marc', subject: 'Apéro jeudi ?', time: '28 nov.' },
+        { from: 'CFF', subject: 'Ton billet Lausanne–Berne', time: '27 nov.' }
+      ],
+      sections: [
+        { name: 'Comptes', meta: '3', icon: 'M3 7h18v12H3zM3 7l9 6 9-6' },
+        { name: 'Signatures', meta: '', icon: 'M4 20c4-1 6-9 9-9 2 0 1 4 3 4s3-2 4-3M4 20h16' },
+        { name: 'Règles et filtres', meta: '5', icon: 'M4 5h16l-6 8v6l-4-2v-4z' },
+        { name: 'Notifications', meta: '', icon: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0' },
+        { name: 'Agenda et contacts', meta: '', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4' },
+        { name: 'Sécurité', meta: '', icon: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z' },
+        { name: 'Assistant IA', meta: '', icon: 'M12 3l1.8 4.7L18 9.5l-4.2 1.8L12 16l-1.8-4.7L6 9.5l4.2-1.8z' },
+        { name: 'Avancé', meta: '', icon: 'M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { RouterProvider } from '@tanstack/react-router';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createQueryClient } from './app/api.ts';
+import { makeRouter } from './app/router.tsx';
+import './styles/global.css';
+
+async function main() {
+  if (import.meta.env.MODE === 'mock') {
+    const { startMockApi } = await import('./mocks/browser.ts');
+    await startMockApi();
+  }
+  const root = document.getElementById('root');
+  if (!root) throw new Error('#root is missing');
+  const queryClient = createQueryClient();
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={makeRouter()} />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}
+
+void main();

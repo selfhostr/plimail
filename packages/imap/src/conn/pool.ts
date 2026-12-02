@@ -168,13 +168,17 @@ export class AccountPool {
 
   /**
    * Some servers (Yahoo) report no change to a selected mailbox until poked, so STATUS and STORE
-   * would act on a frozen view. A session that fails the NOOP is dropped.
+   * would act on a frozen view. A session that fails the NOOP is dropped. imapflow's noop() resolves
+   * even when the server answers BYE and closes (Dovecot does, once another session renamed or deleted
+   * the selected mailbox): only `usable` says the session survived.
    */
   private async refresh(entry: Entry): Promise<boolean> {
     if (!entry.client.mailbox) return true;
     try {
       await withTimeout(entry.client.noop(), this.d.refreshTimeoutMs, 'Pool NOOP refresh timed out');
-      return true;
+      if (entry.client.usable) return true;
+      this.remove(entry.client);
+      return false;
     } catch {
       this.remove(entry.client);
       return false;

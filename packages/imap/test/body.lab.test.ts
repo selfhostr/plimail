@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { createDb } from '@plimail/core';
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type BodyRef, createBodyService, type WithClient } from '../src/index.ts';
 
-// u2 is this file's own mailbox. A disposable PostgreSQL loaded with the schema is required.
-const USER = 'u2';
+// A mailbox of this file's own. The run's disposable PostgreSQL comes from labSetup.ts.
+const lease = labUser('body');
+const USER = lease.user;
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
   debug() {},
@@ -61,6 +62,7 @@ describe.skipIf(!url)('body fetch on Dovecot', () => {
   });
   afterAll(async () => {
     await other.close();
+    await lease.dispose();
     await db.destroy();
   });
 

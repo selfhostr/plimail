@@ -1,0 +1,59 @@
+name: IMAP compatibility
+# The engine against other IMAP servers than the lab's Dovecot (packages/imap/COMPAT.md). Weekly and by hand
+# only: the servers' latest images change under us, and a PR should not fail for a server's new release.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { server: dovecot, service: dovecot, port: 1243, user: compat1, password: test }
+          - { server: dovecot-minimal, service: dovecot-minimal, port: 1743, user: compat1, password: test }
+          - { server: stalwart, service: stalwart, port: 1343, user: u1, password: compat-lab-zebra-quartz }
+          - { server: cyrus, service: cyrus, port: 1443, user: user1, password: compat }
+          - { server: greenmail, service: greenmail, port: 1543, user: u1, password: test }
+          - { server: james, service: james, port: 1643, user: user01@james.local, password: "1234" }
+    name: ${{ matrix.server }}
+    env:
+      PLIMAIL_COMPAT_SERVER: ${{ matrix.server }}
+      PLIMAIL_COMPAT_HOST: 127.0.0.1
+      PLIMAIL_COMPAT_PORT: ${{ matrix.port }}
+      PLIMAIL_COMPAT_USER: ${{ matrix.user }}
+      PLIMAIL_COMPAT_PASSWORD: ${{ matrix.password }}
+      PLIMAIL_COMPAT_REPORT: ${{ github.workspace }}/compat-${{ matrix.server }}.json
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # the suite's disposable database lives in the lab Postgres; the IMAP server comes from the compat lab
+      - run: docker compose -f lab/compose.yml up -d --wait postgres
+      - run: docker compose -f lab/compat/compose.yml up -d --wait ${{ matrix.service }}
+      - run: pnpm --filter @plimail/imap test:compat
+      - if: always()
+        run: |
+          [ -f "$PLIMAIL_COMPAT_REPORT" ] || exit 0
+          {
+            echo "### ${{ matrix.server }}"
+            echo '```json'
+            cat "$PLIMAIL_COMPAT_REPORT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-${{ matrix.server }}
+          path: compat-${{ matrix.server }}.json
+          if-no-files-found: ignore
+      - if: failure()
+        run: docker compose -f lab/compat/compose.yml logs --no-color ${{ matrix.service }} | tail -200

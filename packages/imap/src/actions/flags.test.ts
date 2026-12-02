@@ -202,6 +202,21 @@ describe('markAllRead', () => {
     expect(add).toHaveBeenCalledWith('2,3', ['\\Seen'], { uid: true });
     expect(res).toEqual({ marked: 2, skipped: 1, uidCeiling: 3 });
   });
+  it('counts the chunks a failed attempt had confirmed: the retry no longer finds them UNSEEN', async () => {
+    const all = Array.from({ length: 600 }, (_, i) => i + 1);
+    const search = vi.fn().mockResolvedValueOnce(all).mockResolvedValue(all.slice(500));
+    const add = vi
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(new Error('socket hang up'))
+      .mockResolvedValue(true);
+    const client = lockable({ search, messageFlagsAdd: add });
+    const res = await markAllRead(async (_a, fn) => fn(client), 'a', 'INBOX', {
+      uidCeiling: 600,
+      retryDelaysMs: [0],
+    });
+    expect(res).toEqual({ marked: 600, skipped: 0, uidCeiling: 600 });
+  });
   it('a ceiling of 0 marks nothing and opens no connection', async () => {
     const withClient = vi.fn();
     expect(await markAllRead(withClient as never, 'a', 'INBOX', { uidCeiling: 0 })).toEqual({

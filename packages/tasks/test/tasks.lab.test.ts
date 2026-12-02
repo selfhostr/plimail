@@ -3,7 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { bindCredentials, type CaldavTransport } from '@plimail/calendar';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseTask, type Task, TaskConflictError, type TaskSyncState, TasksClient } from '../src/index.ts';
 
 const SERVER = process.env.PLIMAIL_TEST_CALDAV_URL ?? 'http://127.0.0.1:5232/';
@@ -52,6 +52,16 @@ const draft = (summary: string, extra: Partial<Task> = {}): Task => ({
 beforeAll(async () => {
   await mkcalendar(listUrl, 'VTODO');
   await mkcalendar(eventsUrl, 'VEVENT');
+});
+
+// the collections of this run go away with it, so parallel runs and later runs find the account as it was
+afterAll(async () => {
+  for (const url of [listUrl, eventsUrl]) {
+    await fetch(url, {
+      method: 'DELETE',
+      headers: { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}` },
+    }).catch(() => {});
+  }
 });
 
 describe('tasks against Radicale', () => {

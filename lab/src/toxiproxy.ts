@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { lab } from './constants.ts';
 
 async function api(path: string, init?: RequestInit): Promise<unknown> {
@@ -45,4 +46,53 @@ export async function heal(name = 'imap'): Promise<void> {
   const toxics = (await api(`${proxyPath(name)}/toxics`)) as { name: string }[];
   for (const t of toxics) await api(`${proxyPath(name)}/toxics/${t.name}`, { method: 'DELETE' });
   await api(proxyPath(name), { method: 'POST', body: JSON.stringify({ enabled: true }) });
+}
+
+/** A proxy a test file made for itself: its own name and port, so nobody else's toxics touch it. */
+export interface LabProxy {
+  readonly name: string;
+  /** Host port that leads to Dovecot through this proxy. */
+  readonly port: number;
+  cut(): Promise<void>;
+  hang(): Promise<void>;
+  latency(ms: number, jitter?: number): Promise<void>;
+  heal(): Promise<void>;
+  /** Delete the proxy. Safe to call twice; call it in `afterAll`, which runs even when a test failed. */
+  remove(): Promise<void>;
+}
+
+/**
+ * Create a proxy to Dovecot under a unique name, on a free port of the published range. The shared `imap`
+ * proxy (port 1144) is for hand use: a test that changes it breaks every other run in parallel.
+ */
+export async function createProxy(prefix = 'imap'): Promise<LabProxy> {
+  const { from, to } = lab.proxyPorts;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const name = `${prefix}-${process.pid}-${randomBytes(4).toString('hex')}`;
+    const port = from + Math.floor(Math.random() * (to - from + 1));
+    const res = await fetch(`${lab.toxiproxyApi}/proxies`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, listen: `[::]:${port}`, upstream: lab.proxyUpstream, enabled: true }),
+    });
+    if (res.ok) {
+      return {
+        name,
+        port,
+        cut: () => cut(name),
+        hang: () => hang(name),
+        latency: (ms, jitter) => latency(ms, name, jitter),
+        heal: () => heal(name),
+        remove: async () => {
+          const del = await fetch(`${lab.toxiproxyApi}/proxies/${name}`, { method: 'DELETE' });
+          if (!del.ok && del.status !== 404) throw new Error(`toxiproxy DELETE ${name}: ${del.status}`);
+        },
+      };
+    }
+    // another run took that port: try another one
+    if (res.status !== 409 && res.status !== 500) {
+      throw new Error(`toxiproxy POST /proxies: ${res.status} ${await res.text()}`);
+    }
+  }
+  throw new Error(`no free proxy port in ${from}-${to}`);
 }

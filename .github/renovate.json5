@@ -1,0 +1,83 @@
+// Renovate keeps the pins from ageing in silence: image digests, SHA-pinned actions and pnpm dependencies.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "config:recommended",
+    // Pin GitHub Actions to a commit SHA and keep the "# vX.Y.Z" comment next to it up to date.
+    "helpers:pinGitHubActionDigestsToSemver",
+    // Pin Docker images to a digest.
+    "docker:pinDigests",
+  ],
+  timezone: "Europe/Zurich",
+  // One batch of PRs a week, never on the spot.
+  schedule: ["before 6am on monday"],
+  // Wait three days after publication: a hijacked release is usually pulled within that time.
+  minimumReleaseAge: "3 days",
+  prConcurrentLimit: 6,
+  lockFileMaintenance: { enabled: true, schedule: ["before 6am on monday"] },
+  // A security PR does not wait for the schedule or for the release age.
+  vulnerabilityAlerts: {
+    schedule: ["at any time"],
+    minimumReleaseAge: null,
+    prCreation: "immediate",
+    labels: ["security"],
+  },
+  // The built-in managers read the Dockerfile (the dockerfile syntax line and the ARG-held NODE_IMAGE,
+  // ALPINE_IMAGE and FRONTEND_IMAGE), the GitHub workflows and the pnpm workspace.
+  packageRules: [
+    {
+      // Trivy is held at v0.76.2 on purpose (TRIVY_VERSION in .github/workflows/image.yml) and is not read by
+      // any manager here, so it cannot move on its own. This rule keeps it that way if one ever picks it up.
+      // Raise it by hand after checking the scan results. The trivy-action version is free to move.
+      description: "Never bump Trivy automatically.",
+      matchDepNames: ["aquasecurity/trivy", "ghcr.io/aquasecurity/trivy", "trivy"],
+      enabled: false,
+    },
+    { description: "Docker images, one PR a week.", matchManagers: ["dockerfile"], groupName: "docker images" },
+    { description: "GitHub Actions, one PR a week.", matchManagers: ["github-actions"], groupName: "github actions" },
+    // npm dependencies, grouped by ecosystem. A later matching rule overrides this default group.
+    {
+      matchManagers: ["npm"],
+      groupName: "npm other",
+    },
+    {
+      matchManagers: ["npm"],
+      matchPackageNames: ["@biomejs/**", "turbo", "typescript", "tsdown", "vitest", "@vitest/**", "@types/node"],
+      groupName: "npm tooling",
+    },
+    {
+      matchManagers: ["npm"],
+      matchPackageNames: ["imapflow", "nodemailer", "@types/nodemailer", "postal-mime"],
+      groupName: "npm mail",
+    },
+    {
+      matchManagers: ["npm"],
+      matchPackageNames: ["hono", "@hono/**", "zod", "pino", "ws", "@types/ws", "@simplewebauthn/**", "bcryptjs", "web-push", "@types/web-push", "qrcode", "@types/qrcode"],
+      groupName: "npm server",
+    },
+    {
+      matchManagers: ["npm"],
+      matchPackageNames: ["kysely", "kysely-*", "pg", "@types/pg", "@electric-sql/pglite"],
+      groupName: "npm database",
+    },
+    {
+      matchManagers: ["npm"],
+      matchPackageNames: ["sanitize-html", "@types/sanitize-html", "htmlparser2", "parse5", "fast-xml-parser", "ical.js"],
+      groupName: "npm content parsing",
+    },
+    // Majors are never merged by Renovate, whatever their group.
+    {
+      matchUpdateTypes: ["major"],
+      automerge: false,
+      addLabels: ["major"],
+    },
+    // Patch updates of devDependencies merge themselves once CI is green. Listed last so it wins over the groups.
+    {
+      matchManagers: ["npm"],
+      matchDepTypes: ["devDependencies"],
+      matchUpdateTypes: ["patch"],
+      automerge: true,
+      automergeType: "pr",
+    },
+  ],
+}

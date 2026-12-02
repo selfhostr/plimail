@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { createRelay, type Log } from './app.ts';
+import { clientAddress } from './clientAddress.ts';
 import { relayConfigFromEnv } from './config.ts';
 import { ApnsProvider } from './providers/apns.ts';
 import { FcmProvider } from './providers/fcm.ts';
@@ -30,9 +31,11 @@ const app = createRelay({
   instances: config.instances,
   log,
   clientAddress: (c) =>
-    (config.trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() : undefined) ||
-    getConnInfo(c).remote.address ||
-    'unknown',
+    clientAddress({
+      forwardedFor: c.req.header('x-forwarded-for'),
+      remote: getConnInfo(c).remote.address,
+      trustProxy: config.trustProxy,
+    }),
 });
 
 const server = serve({ fetch: app.fetch, port: config.port }, () =>

@@ -36,10 +36,9 @@ export function createHarness(opts: {
     db: opts.db,
     config: { encryptionKey: opts.encryptionKey },
     log: opts.log,
-    env: {
-      ALLOW_PRIVATE_IMAP_HOSTS: '1',
-      IMAP_MAX_PERSISTENT_PER_HOST: String(opts.maxPersistentPerHost),
-    },
+    // The soak Dovecot serves plain text on a private address, which the admin policy must allow.
+    policy: { allowInsecureTls: true, allowPrivateHosts: true },
+    env: { IMAP_MAX_PERSISTENT_PER_HOST: String(opts.maxPersistentPerHost) },
   });
   for (const type of ENGINE_EVENT_TYPES) {
     engine.on(type, (e: EngineEvent) => {

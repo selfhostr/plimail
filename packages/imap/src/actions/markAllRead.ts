@@ -34,7 +34,7 @@ export type MarkAllReadOptions = {
 };
 
 export type MarkAllReadResult = {
-  /** Messages `\Seen` was added to. */
+  /** Messages `\Seen` was added to, by this pass and by the confirmed chunks of the failed attempts before it. */
   marked: number;
   /** Unseen messages under the ceiling left alone because the cache holds them as unread. */
   skipped: number;
@@ -52,10 +52,13 @@ export async function markAllRead(
   if (!(ceiling > 0)) return { marked: 0, skipped: 0, uidCeiling: 0 };
   const delays = options.retryDelaysMs ?? [5000, 30000];
   options.marker?.begin();
+  // A failed attempt's confirmed chunks are no longer UNSEEN: the next search does not find them again.
+  const progress = { done: 0 };
   try {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await markOnce(withClient, accountId, folder, ceiling, options);
+        const result = await markOnce(withClient, accountId, folder, ceiling, options, progress);
+        return { ...result, marked: result.marked + progress.done };
       } catch (error) {
         const delay = delays[attempt];
         // a renumbered folder stays renumbered: retrying would only fail again
@@ -78,6 +81,7 @@ async function markOnce(
   folder: string,
   ceiling: number,
   options: MarkAllReadOptions,
+  earlier: { done: number },
 ): Promise<MarkAllReadResult> {
   return withClient(accountId, async (client) => {
     const lock = await client.getMailboxLock(folder);
@@ -95,19 +99,24 @@ async function markOnce(
       const under = found.filter((uid) => uid <= ceiling);
       const uids = under.filter((uid) => !skip.has(uid));
       let done = 0;
-      for (const part of chunk(uids, MARK_READ_CHUNK)) {
-        let ok = await client.messageFlagsAdd(uidSet(part), ['\\Seen'], { uid: true });
-        if (!ok) {
-          await sleep(options.chunkRetryDelayMs ?? 500);
-          ok = await client.messageFlagsAdd(uidSet(part), ['\\Seen'], { uid: true });
+      try {
+        for (const part of chunk(uids, MARK_READ_CHUNK)) {
+          let ok = await client.messageFlagsAdd(uidSet(part), ['\\Seen'], { uid: true });
+          if (!ok) {
+            await sleep(options.chunkRetryDelayMs ?? 500);
+            ok = await client.messageFlagsAdd(uidSet(part), ['\\Seen'], { uid: true });
+          }
+          if (!ok)
+            throw new ActionError(
+              'chunk_unconfirmed',
+              `marked ${done} of ${uids.length} before a chunk was not confirmed`,
+            );
+          done += part.length;
+          options.onProgress?.(done, uids.length);
         }
-        if (!ok)
-          throw new ActionError(
-            'chunk_unconfirmed',
-            `marked ${done} of ${uids.length} before a chunk was not confirmed`,
-          );
-        done += part.length;
-        options.onProgress?.(done, uids.length);
+      } catch (error) {
+        earlier.done += done;
+        throw error;
       }
       return { marked: done, skipped: under.length - uids.length, uidCeiling: ceiling };
     } finally {

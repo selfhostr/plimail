@@ -1,4 +1,4 @@
-import { lab, OtherClient, toxiproxy } from '@plimail/lab';
+import { lab, labUser, OtherClient, toxiproxy } from '@plimail/lab';
 import { ImapFlow, type ImapFlowOptions } from 'imapflow';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -10,8 +10,10 @@ import {
   type Timings,
 } from '../src/index.ts';
 
-// u1 is this file's mailbox. The proxied account goes through Toxiproxy so a test can cut or freeze it.
-const USER = 'u1';
+// A mailbox and a Toxiproxy proxy of this file's own: a test can cut or freeze the proxy without touching
+// anyone else's connection.
+const lease = labUser('conn');
+const USER = lease.user;
 const direct: ImapCredentials = {
   host: lab.host,
   port: lab.imap.port,
@@ -19,7 +21,8 @@ const direct: ImapCredentials = {
   user: USER,
   pass: lab.password,
 };
-const proxied: ImapCredentials = { ...direct, port: lab.imapProxied.port };
+let proxy: toxiproxy.LabProxy;
+let proxied: ImapCredentials = direct;
 
 function manager(
   creds: ImapCredentials,
@@ -62,14 +65,18 @@ let other: OtherClient;
 let current: ConnectionManager | null = null;
 beforeAll(async () => {
   other = await OtherClient.open({ user: USER });
+  proxy = await toxiproxy.createProxy('conn');
+  proxied = { ...direct, port: proxy.port };
 });
 afterAll(async () => {
   await other.close();
+  await proxy?.remove();
+  await lease.dispose();
 });
 afterEach(async () => {
   await current?.shutdown();
   current = null;
-  await toxiproxy.heal();
+  await proxy.heal();
 });
 
 describe('ConnectionManager on Dovecot', () => {
@@ -94,11 +101,11 @@ describe('ConnectionManager on Dovecot', () => {
     await until(() => m.health(USER).idling, 10_000, 'IDLE to start');
     const first = clients[0];
 
-    await toxiproxy.cut();
+    await proxy.cut();
     await until(() => events.some((e) => e.type === 'disconnected'), 5_000, 'the cut to be seen');
     expect(m.health(USER).connected).toBe(false);
 
-    await toxiproxy.heal();
+    await proxy.heal();
     await until(() => m.health(USER).idling, 15_000, 'reconnect and IDLE');
     expect(m.health(USER).connected).toBe(true);
     expect(first?.usable).toBe(false);
@@ -132,7 +139,7 @@ describe('ConnectionManager on Dovecot', () => {
     // a pooled session, before the freeze
     await m.withClient(USER, async (c) => c.noop());
 
-    await toxiproxy.hang();
+    await proxy.hang();
     probe = true;
 
     // the pooled command gets nothing back: cut by the stall timer, not left hanging
@@ -154,7 +161,7 @@ describe('ConnectionManager on Dovecot', () => {
     expect(Date.now() - t1).toBeLessThan(cutBy);
     expect(m.health(USER).connected).toBe(false);
 
-    await toxiproxy.heal();
+    await proxy.heal();
     probe = false;
     await until(() => m.health(USER).idling, 15_000, 'recovery');
     const status = await m.withClient(USER, (c) => c.status('INBOX', { messages: true }));
@@ -234,7 +241,8 @@ describe('ConnectionManager on Dovecot', () => {
       await m.start(USER);
       await m.withClient(USER, async (c) => c.noop());
       await until(() => socketTimeouts().length > 0, 4_000, 'the socket timeout warning');
-      expect(m.health(USER).pool.size).toBe(0);
+      // the warning comes with the client's 'error'; the pool lets the session go on its 'close', just after
+      await until(() => m.health(USER).pool.size === 0, 2_000, 'the timed-out session to leave the pool');
     });
   });
 });

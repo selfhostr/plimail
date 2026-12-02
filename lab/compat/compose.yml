@@ -1,0 +1,125 @@
+# IMAP compatibility lab: the engine's compat suite against other open source servers than the main lab's Dovecot.
+# Private and throwaway: ports are published on 127.0.0.1 only, mail lives on tmpfs, no SMTP port is published
+# and nothing relays mail out (Cyrus's own Postfix hands to a Mailpit inside its container).
+#   docker compose -f lab/compat/compose.yml up -d --wait     then see packages/imap/COMPAT.md
+#   docker compose -f lab/compat/compose.yml down -v
+# Logins:
+#   dovecot          127.0.0.1:1243  any user / test
+#   dovecot-minimal  127.0.0.1:1743  any user / test                (the same, announcing almost no extension)
+#   stalwart         127.0.0.1:1343  u1 / compat-lab-zebra-quartz   (Stalwart refuses short or common passwords)
+#   cyrus            127.0.0.1:1443  user1 / any password           (Fastmail's test image, fake saslauthd)
+#   greenmail        127.0.0.1:1543  u1 / test
+#   james            127.0.0.1:1643  user01@james.local / 1234      (the demo image's own users)
+name: plimail-compat
+
+services:
+  dovecot:
+    image: dovecot/dovecot:latest
+    ports:
+      - "127.0.0.1:${PLIMAIL_COMPAT_DOVECOT_PORT:-1243}:143"
+    volumes:
+      - ../dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ../dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  dovecot-minimal:
+    image: dovecot/dovecot:latest
+    ports:
+      - "127.0.0.1:${PLIMAIL_COMPAT_DOVECOT_MINIMAL_PORT:-1743}:143"
+    volumes:
+      - ./dovecot-minimal.conf:/etc/dovecot/dovecot.conf:ro
+      - ../dovecot/dovecot.conf:/etc/dovecot/lab.conf:ro
+      - ../dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Stalwart has no plain IMAP listener and no user until an admin plan is applied. Its CLI is not in the
+  # server image: it is fetched once, checksum checked, and the entrypoint applies stalwart/plan.ndjson in
+  # recovery mode before starting the server for real.
+  stalwart-cli:
+    image: alpine:3
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -x /cli/stalwart-cli ]; then exit 0; fi
+        apk add -q --no-cache curl xz
+        cd /tmp
+        f=stalwart-cli-x86_64-unknown-linux-musl.tar.xz
+        u=https://github.com/stalwartlabs/cli/releases/download/v2.0.1
+        curl -fsSLO "$$u/$$f"
+        echo "c8d7a0525b1e4ecb15554e4abaac9cd4c675cb71e046f2b8884091ea958e3827  $$f" | sha256sum -c
+        tar xf "$$f"
+        cp stalwart-cli-*/stalwart-cli /cli/
+    volumes:
+      - stalwart-cli:/cli
+
+  stalwart:
+    image: stalwartlabs/stalwart:latest
+    depends_on:
+      stalwart-cli:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "/compat/entrypoint.sh"]
+    ports:
+      - "127.0.0.1:${PLIMAIL_COMPAT_STALWART_PORT:-1343}:143"
+    volumes:
+      - ./stalwart:/compat:ro
+      - ./stalwart/config.json:/etc/stalwart/config.json:ro
+      - stalwart-cli:/cli:ro
+    tmpfs:
+      - /var/lib/stalwart:mode=0777
+    healthcheck:
+      test:
+        ["CMD-SHELL", "test -e /tmp/provisioned && curl -fsS -o /dev/null http://127.0.0.1:8080/healthz/live"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  cyrus:
+    image: ghcr.io/cyrusimap/cyrus-docker-test-server:latest
+    ports:
+      - "127.0.0.1:${PLIMAIL_COMPAT_CYRUS_PORT:-1443}:8143"
+    healthcheck:
+      # start-server creates user1..user5 before it starts the management web server
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8001"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  greenmail:
+    image: greenmail/standalone:latest
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.users=u1:test@lab.test -Dgreenmail.users.login=local_part
+    ports:
+      - "127.0.0.1:${PLIMAIL_COMPAT_GREENMAIL_PORT:-1543}:3143"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3143 && head -c 4 <&3 | grep -q OK"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  james:
+    image: apache/james:demo-latest
+    ports:
+      - "127.0.0.1:${PLIMAIL_COMPAT_JAMES_PORT:-1643}:143"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/143 && head -c 4 <&3 | grep -q OK"]
+      interval: 3s
+      timeout: 4s
+      retries: 100
+
+volumes:
+  stalwart-cli:

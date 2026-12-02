@@ -2,11 +2,13 @@
 // with the fake introspection service of lab/introspect: `good:<user>:<anything>` is valid for <user>,
 // anything else is refused with the same AUTHENTICATIONFAILED an expired Gmail or Microsoft token gets.
 // The token provider below plays the token endpoint; no real provider and no real secret is involved.
-import { lab } from '@plimail/lab';
-import { afterEach, describe, expect, it } from 'vitest';
+import { lab, labUser } from '@plimail/lab';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { type ConnEvent, ConnectionManager, type ImapCredentials, type TokenProvider } from '../src/index.ts';
 
-const USER = 'u6';
+const lease = labUser('oauth');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const creds = (oauthProvider: 'google' | 'microsoft'): ImapCredentials => ({
   host: lab.host,
   port: lab.imap.port,

@@ -9,13 +9,14 @@ import { isOAuthAccount, oauthLogin, type TokenProvider } from './oauth.ts';
 import type { ProviderProfile } from './profiles.ts';
 import { KeyedSemaphore } from './semaphore.ts';
 import { TokenGate } from './tokenGate.ts';
-import type { ClientFactory, ConnKind, HostPolicy, ImapCredentials } from './types.ts';
+import type { ClientFactory, ConnKind, HostPolicy, HostPolicySource, ImapCredentials } from './types.ts';
 
 export type Address = { address: string; family: number };
 export type Lookup = (host: string) => Promise<Address[]>;
 
 const defaultLookup: Lookup = (host) => dnsLookup(host, { all: true, verbatim: true });
 
+// Private, loopback, link-local and reserved ranges (the documentation ranges stay reachable: tests use them).
 const privateRanges = new BlockList();
 for (const [net, prefix] of [
   ['0.0.0.0', 8],
@@ -24,14 +25,22 @@ for (const [net, prefix] of [
   ['127.0.0.0', 8],
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
   ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
 ] as const)
   privateRanges.addSubnet(net, prefix, 'ipv4');
 for (const [net, prefix] of [
   ['::', 128],
   ['::1', 128],
+  // NAT64 embeds an IPv4 address, 64:ff9b::a9fe:a9fe being 169.254.169.254
+  ['64:ff9b::', 96],
+  ['100::', 64],
   ['fc00::', 7],
   ['fe80::', 10],
+  ['ff00::', 8],
 ] as const)
   privateRanges.addSubnet(net, prefix, 'ipv6');
 
@@ -62,6 +71,20 @@ export function idleOptions(profile: ProviderProfile, t: Timings): Partial<ImapF
   };
 }
 
+const MiB = 1024 * 1024;
+
+/**
+ * Caps on what one server response may make the client buffer. imapflow's defaults are 1 GiB per
+ * literal and 2 GiB per response, so a hostile or broken server could exhaust the shared process with
+ * a few connections. A literal is at most one whole message (fetchRaw); the largest providers accept
+ * 150 MB. A line without its literals holds at most a SEARCH answer for a huge folder.
+ */
+export const IMAP_RESPONSE_LIMITS = {
+  maxLiteralSize: 256 * MiB,
+  maxLineLength: 64 * MiB,
+  maxResponseSize: 320 * MiB,
+} as const;
+
 export type OpenOptions = {
   timeoutMs?: number;
   /** Who the OAuth token is asked for; without it an OAuth login uses the stored token and never refreshes. */
@@ -72,7 +95,7 @@ export class Connector {
   readonly admission: KeyedSemaphore;
   private readonly factory: ClientFactory;
   private readonly t: Timings;
-  private readonly policy: HostPolicy;
+  private readonly policy: HostPolicySource;
   private readonly lookup: Lookup;
   private readonly log: Logger | undefined;
   private readonly tokens: TokenGate | undefined;
@@ -80,7 +103,7 @@ export class Connector {
   constructor(deps: {
     factory: ClientFactory;
     timings: Timings;
-    policy?: HostPolicy;
+    policy?: HostPolicySource;
     lookup?: Lookup;
     logger?: Logger;
     tokens?: TokenProvider;
@@ -106,15 +129,13 @@ export class Connector {
     profile: ProviderProfile,
     opts: OpenOptions = {},
   ): Promise<ImapFlow> {
-    if (!creds.secure && !this.policy.allowInsecureTls) {
-      throw new Error('Plain-text IMAP is disabled by the administrator');
-    }
-    const addresses = await this.resolve(creds.host);
-    if (!isOAuthAccount(creds)) return this.connectAny(creds, kind, profile, addresses, opts);
+    const policy = typeof this.policy === 'function' ? await this.policy() : this.policy;
+    const addresses = await this.resolve(creds.host, policy);
+    if (!isOAuthAccount(creds)) return this.connectAny(creds, kind, profile, addresses, opts, policy);
     return oauthLogin(
       creds,
       { tokens: this.tokens, accountId: opts.accountId, log: this.log },
-      (accessToken) => this.connectAny({ ...creds, accessToken }, kind, profile, addresses, opts),
+      (accessToken) => this.connectAny({ ...creds, accessToken }, kind, profile, addresses, opts, policy),
     );
   }
 
@@ -124,10 +145,11 @@ export class Connector {
     profile: ProviderProfile,
     addresses: Address[],
     opts: OpenOptions,
+    policy: HostPolicy,
   ): Promise<ImapFlow> {
     const first = addresses[0] as Address;
     try {
-      return await this.attempt(creds, kind, profile, first.address, opts);
+      return await this.attempt(creds, kind, profile, first.address, opts, policy);
     } catch (err) {
       const v4 = addresses.find((a) => a.family === 4);
       const bothFamilies = v4 && addresses.some((a) => a.family === 6);
@@ -135,17 +157,17 @@ export class Connector {
       // Broken IPv6 routes time out; a refusal, auth or certificate error would fail the same way on IPv4.
       if (bothFamilies && first.family === 6 && !refused && /timeout/i.test(extractImapError(err))) {
         this.log?.warn({ host: creds.host }, 'IMAP connect timed out over IPv6, retrying over IPv4');
-        return this.attempt(creds, kind, profile, v4.address, opts);
+        return this.attempt(creds, kind, profile, v4.address, opts, policy);
       }
       throw err;
     }
   }
 
-  private async resolve(host: string): Promise<Address[]> {
+  private async resolve(host: string, policy: HostPolicy): Promise<Address[]> {
     const literal = isIP(host);
     const addresses = literal ? [{ address: host, family: literal }] : await this.lookup(host);
     if (addresses.length === 0) throw new Error(`IMAP host ${host} did not resolve`);
-    if (!this.policy.allowPrivateHosts && addresses.some((a) => isPrivateAddress(a.address))) {
+    if (!policy.allowPrivateHosts && addresses.some((a) => isPrivateAddress(a.address))) {
       throw new Error(`IMAP host ${host} resolves to a private address`);
     }
     return addresses;
@@ -157,6 +179,7 @@ export class Connector {
     profile: ProviderProfile,
     address: string,
     opts: OpenOptions,
+    policy: HostPolicy,
   ): Promise<ImapFlow> {
     const oauth = isOAuthAccount(creds);
     // an OAuth account never falls back to a password login
@@ -168,15 +191,18 @@ export class Connector {
       host: address,
       port: creds.port,
       secure: creds.secure,
+      // Without the insecure-TLS policy a non-TLS port must upgrade; imapflow's default is opportunistic.
+      ...(!creds.secure && !policy.allowInsecureTls ? { doSTARTTLS: true } : {}),
       ...(servername ? { servername } : {}),
       auth: oauth
         ? { user: creds.user, accessToken: creds.accessToken as string }
         : { user: creds.user, pass: creds.pass ?? '' },
       logger: false,
+      ...IMAP_RESPONSE_LIMITS,
       socketTimeout: this.t.socketTimeoutMs,
       tls: {
         ...(servername ? { servername } : {}),
-        rejectUnauthorized: !(this.policy.allowInsecureTls && creds.skipTlsVerify),
+        rejectUnauthorized: !(policy.allowInsecureTls && creds.skipTlsVerify),
       },
       ...(profile.disableIMAP4rev2 ? { disableIMAP4rev2: true } : {}),
       ...(kind === 'persistent' ? idleOptions(profile, this.t) : { disableAutoIdle: true }),

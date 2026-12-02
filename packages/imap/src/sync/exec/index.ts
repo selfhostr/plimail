@@ -21,5 +21,6 @@ export type {
   FolderSyncResult,
   MoveGuardView,
   NewMailScreen,
+  SyncCategories,
   SyncDeps,
 } from './types.ts';

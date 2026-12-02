@@ -14,8 +14,14 @@ const bytesAsText = (b: Uint8Array) => Buffer.from(b).toString('latin1');
 // Small inputs: anything over this is a loop gone wrong, not a slow machine.
 const SMALL_INPUT_MS = 2000;
 
+/** CPU time this process spent since `start`: other processes on a busy machine do not count. */
+const cpuMs = (start: NodeJS.CpuUsage) => {
+  const used = process.cpuUsage(start);
+  return (used.user + used.system) / 1000;
+};
+
 async function check(raw: Uint8Array): Promise<ParsedMessage> {
-  const start = performance.now();
+  const start = process.cpuUsage();
   const headers = parseHeadersOnly(raw);
   expect(typeof headers.subject).toBe('string');
   const parsed = await parseMessage(raw);
@@ -24,7 +30,7 @@ async function check(raw: Uint8Array): Promise<ParsedMessage> {
   expect(parsed.text === null || typeof parsed.text === 'string').toBe(true);
   expect(parsed.html === null || typeof parsed.html === 'string').toBe(true);
   if (parsed.html) sanitizeEmail(parsed.html, { onWarning: () => {} });
-  expect(performance.now() - start).toBeLessThan(SMALL_INPUT_MS);
+  expect(cpuMs(start)).toBeLessThan(SMALL_INPUT_MS);
   return parsed;
 }
 

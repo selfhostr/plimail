@@ -4,6 +4,7 @@ import {
   capField,
   detectAttachments,
   detectBulk,
+  fetchQueries,
   flagsOf,
   MAX_HEADER_FIELD,
   rowFromEnvelope,
@@ -59,6 +60,16 @@ describe('rowFromHeaders', () => {
     const m = msg({ headers: latin1('Subject: s\r\n\r\n'), emailId: 'g-1' });
     expect(rowFromHeaders(m, true).providerMsgid).toBe('g-1');
     expect(rowFromHeaders(m, false).providerMsgid).toBeNull();
+  });
+
+  it("keeps Gmail's thread id only for label stores, and asks for it only there", () => {
+    const m = msg({ headers: latin1('Subject: s\r\n\r\n'), threadId: '1771' });
+    expect(rowFromHeaders(m, true).providerThreadId).toBe('1771');
+    expect(rowFromHeaders(m, false).providerThreadId).toBeNull();
+    expect(rowFromEnvelope(msg({ envelope: {}, threadId: '1771' }), true).providerThreadId).toBe('1771');
+    // THREADID on a server that merely has OBJECTID is not asked for: Gmail's is the one trusted.
+    for (const q of Object.values(fetchQueries(true))) expect(q.threadId).toBe(true);
+    for (const q of Object.values(fetchQueries(false))) expect(q.threadId).toBeUndefined();
   });
 });
 

@@ -115,27 +115,42 @@ export function isKnownCharset(label: string): boolean {
 }
 
 const WORD = /=\?([^?\s]+)\?([bBqQ])\?([^?]*)\?=/g;
-// Stands in for the "=?" of a word kept as written, so that postal-mime leaves it alone.
-const SHIELD = '';
-
 // Encoded-words postal-mime would get wrong without a word: a B payload that is not base64
 // decodes to nothing (the word vanished from the subject), so it is kept as written; an unknown
 // charset is read as windows-1252, which is kept, but said.
-function guardWords(value: string, warn: Warn | undefined): string {
-  if (!value.includes('=?') || value.includes(SHIELD)) return value;
-  return utf7WordsAsUtf8(value).replace(WORD, (word, label: string, mode: string, payload: string) => {
+// A kept word has its "=?" replaced by a shield, a private-use character postal-mime leaves alone.
+// The shield is chosen per header among the characters the sender did not use, so a sender's own
+// U+E000 can neither be turned into "=?" nor switch the guard off.
+type Guarded = { text: string; shield: string };
+
+function unusedPrivateUse(value: string): string {
+  const used = new Set<string>();
+  for (const ch of value) if (ch >= '\uE000' && ch <= '\uF8FF') used.add(ch);
+  for (let code = 0xe000; code <= 0xf8ff; code++) {
+    const ch = String.fromCharCode(code);
+    if (!used.has(ch)) return ch;
+  }
+  return '';
+}
+
+function guardWords(value: string, warn: Warn | undefined): Guarded {
+  if (!value.includes('=?')) return { text: value, shield: '' };
+  let shield: string | undefined;
+  const text = utf7WordsAsUtf8(value).replace(WORD, (word, label: string, mode: string, payload: string) => {
     const charset = label.split('*')[0] ?? '';
     if (mode.toLowerCase() === 'b' && !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) {
       warn?.(`encoded-word ${word.slice(0, 80)} is not valid base64; kept as written`);
-      return SHIELD + word.slice(2);
+      shield ??= unusedPrivateUse(value);
+      return shield ? shield + word.slice(2) : word;
     }
     if (!isKnownCharset(charset))
       warn?.(`encoded-word charset "${charset.slice(0, 64)}" is unknown; read as windows-1252`);
     return word;
   });
+  return { text, shield: shield ?? '' };
 }
 
-const unshield = (s: string): string => (s.includes(SHIELD) ? s.replaceAll(SHIELD, '=?') : s);
+const unshield = (s: string, shield: string): string => (shield ? s.replaceAll(shield, '=?') : s);
 
 const JOIN_WORD = /=\?([^?\s*]+)(?:\*[^?\s]*)?\?([bq])\?([^?\s]*)\?=/gi;
 
@@ -197,19 +212,26 @@ function joinAdjacentWords(value: string): string {
 }
 
 // Shielded words keep their "=?" hidden, so no join reaches them.
-const prepareWords = (value: string, warn: Warn | undefined): string =>
-  joinAdjacentWords(guardWords(value, warn));
+function prepareWords(value: string, warn: Warn | undefined): Guarded {
+  const { text, shield } = guardWords(value, warn);
+  return { text: joinAdjacentWords(text), shield };
+}
 
 export function decodeHeaderText(value: string | undefined, warn?: Warn): string {
-  return value ? unshield(decodeWords(prepareWords(value, warn))).trim() : '';
+  if (!value) return '';
+  const { text, shield } = prepareWords(value, warn);
+  return unshield(decodeWords(text), shield).trim();
 }
 
 /** Address list; groups are flattened and entries without an address are dropped. */
 export function parseAddresses(value: string | undefined, warn?: Warn): Addr[] {
   if (!value) return [];
   let parsed: ReturnType<typeof addressParser>;
+  let shield = '';
   try {
-    parsed = addressParser(prepareWords(value.replaceAll('\n', ', '), warn), { flatten: true });
+    const prepared = prepareWords(value.replaceAll('\n', ', '), warn);
+    shield = prepared.shield;
+    parsed = addressParser(prepared.text, { flatten: true });
   } catch (err) {
     warn?.(`address list could not be parsed (${err instanceof Error ? err.message : String(err)})`);
     return [];
@@ -219,7 +241,7 @@ export function parseAddresses(value: string | undefined, warn?: Warn): Addr[] {
     // addressParser already decodes encoded-words in names. Anything without a single
     // well-formed "@" is not an address a user could reply to.
     if (/^[^@\s]+@[^@\s]+$/.test(a.address ?? ''))
-      out.push({ name: unshield(a.name ?? '').trim(), email: a.address ?? '' });
+      out.push({ name: unshield(a.name ?? '', shield).trim(), email: a.address ?? '' });
   }
   return out;
 }

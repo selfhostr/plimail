@@ -1,9 +1,10 @@
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ReadOnlyError, readOnlyWithClient, type WithClient } from '../src/index.ts';
 
-// u2 is shared with the body tests; this file only appends to its own folder, run files serially.
-const USER = 'u2';
+// A mailbox of this file's own: the test compares the whole INBOX before and after.
+const lease = labUser('readonly');
+const USER = lease.user;
 const raw = (id: string) =>
   `Message-ID: <${id}>\r\nFrom: a@lab.test\r\nTo: b@lab.test\r\nSubject: ro\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
 
@@ -38,6 +39,7 @@ describe('read-only IMAP on Dovecot', () => {
   });
   afterAll(async () => {
     await other.close();
+    await lease.dispose();
   });
 
   it('fetches, but refuses STORE, MOVE and APPEND before the server sees them', async () => {

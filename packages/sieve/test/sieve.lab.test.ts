@@ -1,4 +1,4 @@
-import { connect, deliver, lab, messageCount } from '@plimail/lab';
+import { connect, deliver, lab, labUser, messageCount } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   addInclude,
@@ -13,10 +13,11 @@ import {
   withManageSieve,
 } from '../src/index.ts';
 
-// Against the lab's Dovecot Pigeonhole, as u1: Sieve is on for u1..u3 and u5 only. Mail is delivered over
+// Against the lab's Dovecot Pigeonhole, as a user of its own (labUser; Sieve is on for those, for u1..u3 and u5, and off for the rest). Mail is delivered over
 // LMTP and every message lands in "Sieve lab/...", never in INBOX, so other lab tests see nothing.
 // PLIMAIL_LAB_SIEVE_PORT, _LMTP_PORT and _IMAP_PORT point it at another Dovecot.
-const USER = 'u1';
+const lease = labUser('sieve');
+const USER = lease.user;
 const env = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
 const opts: ManageSieveOptions = {
   host: lab.host,
@@ -76,7 +77,7 @@ const filters: SieveFilters = {
     start: '2030-01-01',
     end: '2030-01-03',
     days: 5,
-    addresses: ['u1@lab.test'],
+    addresses: [`${USER}@lab.test`],
   },
 };
 
@@ -105,6 +106,7 @@ afterAll(async () => {
   await cleanScripts();
   await removeFolders();
   await imap.logout();
+  await lease.dispose();
 });
 
 async function flagsOfLast(path: string): Promise<string[]> {
@@ -120,7 +122,7 @@ async function flagsOfLast(path: string): Promise<string[]> {
 }
 
 const mail = (subject: string, from = 'someone@ext.test') =>
-  `From: ${from}\r\nTo: u1@lab.test\r\nSubject: ${subject}\r\nMessage-ID: <${Math.random().toString(36).slice(2)}@ext.test>\r\n\r\nHello.\r\n`;
+  `From: ${from}\r\nTo: ${USER}@lab.test\r\nSubject: ${subject}\r\nMessage-ID: <${Math.random().toString(36).slice(2)}@ext.test>\r\n\r\nHello.\r\n`;
 
 describe('ManageSieve against Dovecot Pigeonhole', () => {
   it('refuses plain text without the policy, before any password is sent', async () => {

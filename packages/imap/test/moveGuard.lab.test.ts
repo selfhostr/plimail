@@ -1,5 +1,5 @@
 import { createDb } from '@plimail/core';
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -14,7 +14,9 @@ import {
 
 // I6 on Dovecot: a sync of the source and of the destination runs between the IMAP MOVE and the update
 // of the row, the window the API's relocation (or an inbox rule) leaves open. u3, own folders.
-const USER = 'u3';
+const lease = labUser('moveguard');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const SRC = 'GuardSrc';
 const DST = 'GuardDst';
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;

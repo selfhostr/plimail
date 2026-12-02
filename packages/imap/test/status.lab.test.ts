@@ -1,12 +1,14 @@
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab } from '@plimail/lab';
+import { connect, lab, labUser } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine } from '../src/index.ts';
 
 // u2 (shared with body, readonly and staleness, which only use INBOX). The folders made here are removed
 // at the end, so the other suites do not sync them.
-const USER = 'u2';
+const lease = labUser('status');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const KEY = '0123456789abcdef'.repeat(4);
 const FOLDERS = 33;
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
@@ -58,7 +60,7 @@ describe.skipIf(!url)('folder counts on a 34-folder account', () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
     });
     try {
       await engine.start(accountId);

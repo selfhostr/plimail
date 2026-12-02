@@ -201,6 +201,33 @@ describe('time stays linear', () => {
     expect(value.startsWith('<p>line</p><p>line</p>')).toBe(true);
   });
 
+  it('a text-only fallback drops script, style, title, textarea, noscript and comments with their content', () => {
+    const hidden = [
+      '<script>SCRIPTTEXT</script>',
+      '<STYLE type=x>STYLETEXT</STYLE >',
+      '<title>TITLETEXT</title>',
+      '<textarea>AREATEXT</textarea>',
+      '<noscript>NOSCRIPTTEXT</noscript>',
+      '<!-- COMMENTTEXT <b> -->',
+    ].join('');
+    const html = `${'<div>'.repeat(30_000)}before ${hidden} after<!-- unclosed COMMENTTAIL`;
+    const out = sanitizeEmail(html, { onWarning: () => {} });
+    expect(out).toContain('before');
+    expect(out).toContain('after');
+    expect(out).not.toMatch(
+      /SCRIPTTEXT|STYLETEXT|TITLETEXT|AREATEXT|NOSCRIPTTEXT|COMMENTTEXT|COMMENTTAIL|-->/,
+    );
+  });
+
+  it('a text-only fallback stays linear on 10 MB of unclosed <style>', async () => {
+    const html = `${'<div>'.repeat(30_000)}hello visible<style>${'a{b:c}'.repeat(1_800_000)}`;
+    expect(html.length).toBeGreaterThan(10_000_000);
+    const { value, ms } = await timed(() => sanitizeEmail(html, { onWarning: () => {} }));
+    expect(ms).toBeLessThan(5000);
+    expect(value).toContain('hello visible');
+    expect(value).not.toContain('a{b:c}');
+  });
+
   it('a text-only fallback cannot re-form a tag', async () => {
     const html = `${'<div>'.repeat(30_000)}<<b>script>alert(1)<</b>/script><img src=x onerror=alert(1)`;
     const out = sanitizeEmail(html, { onWarning: () => {} });

@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run --passWithNoTests",
-    "test:lab": "vitest run --config vitest.lab.config.ts"
+    "test:lab": "vitest run --config vitest.lab.config.ts",
+    "test:compat": "vitest run --config vitest.compat.config.ts"
   },
   "dependencies": {
     "@plimail/contract": "workspace:*",

@@ -151,6 +151,25 @@ describe('AccountPool', () => {
     expect(asFake(c)).toBe(created[1]);
   });
 
+  it('never hands out a session the server closed in answer to the refresh NOOP', async () => {
+    // Dovecot, to a session whose selected mailbox another session renamed or deleted:
+    //   C: 7 NOOP
+    //   S: * BYE IMAP session state is inconsistent, please relogin.
+    // and the socket closes. imapflow's noop() swallows that and resolves: only `usable` tells.
+    const { p, created } = pool();
+    await p.lease(async (c) => asFake(c).mailboxOpen('INBOX'));
+    const first = created[0] as FakeImap;
+    first.noop = async () => {
+      first.noopCalls++;
+      first.close();
+    };
+    const c = await p.lease(async (c) => c);
+    expect(first.noopCalls).toBe(1);
+    expect(asFake(c)).toBe(created[1]);
+    expect(asFake(c).usable).toBe(true);
+    expect(p.stats().size).toBe(1);
+  });
+
   it('cuts a lease after 45 s of silence and force-closes the session', async () => {
     const { p, created } = pool();
     const lease = p.lease((c) => asFake(c).hang());

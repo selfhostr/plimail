@@ -1,4 +1,4 @@
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -10,8 +10,9 @@ import {
   type WithClient,
 } from '../src/index.ts';
 
-// u3 is this file's own mailbox so other lab tests running at the same time do not clash.
-const USER = 'u3';
+// A mailbox of this file's own, so lab files and lab runs in parallel do not clash.
+const lease = labUser('actions');
+const USER = lease.user;
 const withClient: WithClient = async (_account, fn) => {
   const client = await connect({ user: USER });
   try {
@@ -30,13 +31,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await other.close();
   reader.close();
+  await lease.dispose();
 });
 
 const unique = () => `${Date.now()}.${Math.random().toString(36).slice(2)}@lab.test`;
 const mail = (id: string, subject = 'lab') =>
   `Message-ID: <${id}>\r\nFrom: a@lab.test\r\nTo: b@lab.test\r\nSubject: ${subject}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
 const ref = (folder: string, uid: number, id: string | null) => ({
-  accountId: 'u3',
+  accountId: USER,
   folder,
   uid,
   messageId: id,
@@ -101,7 +103,7 @@ describe('actions on Dovecot', () => {
 
   it('append returns the new UID and keeps the flags', async () => {
     const id = unique();
-    const res = await appendMessage(withClient, 'u3', 'Sent', Buffer.from(mail(id)), ['\\Seen']);
+    const res = await appendMessage(withClient, USER, 'Sent', Buffer.from(mail(id)), ['\\Seen']);
     expect(res.uid).toBeGreaterThan(0);
     expect(res.folder).toBe('Sent');
     expect(await uidsIn('Sent')).toContain(res.uid);

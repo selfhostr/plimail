@@ -410,9 +410,9 @@ the dump loses everything written since the cutover and is a decision, not a scr
   are sent by the old one. Users are signed out again.
 - A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
   part of the rollback.
-- **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192, open), do not roll back in the middle of a rotation.
+- **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192 was merged into `noe/security-followups`, not into `main`: `main` does not read it yet), do not roll back in the middle of a rotation.
   The new backend never writes the `enc:v2` format by itself (only `rotate-encryption-key --format=v2`, an admin
-  action); if v2 was ever written, run `--format=v1` first, or the old backend cannot read those values.
+  action that is not on `main` yet); if v2 was ever written, run `--format=v1` first, or the old backend cannot read those values.
 
 **Green means.** Check-list ticked, `cutover-check` 0 fail, `test.sh` green, health green after the real switch,
 a login, a send and a receive by hand, logs quiet for an hour.

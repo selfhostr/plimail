@@ -58,6 +58,18 @@ const JSON_KEYS = [
 export const THEMES = ['system', 'selfhostr', 'selfhostr-light'];
 export const HOVER_ACTIONS = ['markRead', 'star', 'archive', 'snooze', 'delete', 'move'];
 const RECEIPT_REPLY_MODES = ['ask', 'always', 'never'];
+export const WEEK_STARTS = ['monday', 'sunday', 'saturday'] as const;
+
+/** An IANA time zone name the runtime knows (`Europe/Zurich`, `UTC`); false for offsets and junk. */
+export function isTimeZoneName(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
 export const REMOTE_IMAGE_MODES = ['ask', 'always', 'never'] as const;
 export const UNDO_SEND_DELAYS = [0, 5, 10, 30] as const;
 /** The old frontend's fixed undo window when `undoSend` is on (its default). */
@@ -149,6 +161,12 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.shortcutsEnabled != null && typeof body.shortcutsEnabled !== 'boolean') {
     return { error: 'shortcutsEnabled must be a boolean' };
   }
+  if (body.calendarTimezone != null && !isTimeZoneName(body.calendarTimezone)) {
+    return { error: 'calendarTimezone must be an IANA time zone name' };
+  }
+  if (body.weekStart != null && !oneOf(body.weekStart, WEEK_STARTS)) {
+    return { error: 'weekStart must be monday, sunday or saturday' };
+  }
   const fontFamily = has('composeFontFamily') ? normalizeFontFamily(body.composeFontFamily) : null;
   if (fontFamily === undefined) return { error: 'composeFontFamily must be "" or a CSS font stack' };
   const fontSize = has('composeFontSize') ? normalizeFontSize(body.composeFontSize) : null;
@@ -180,6 +198,8 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   for (const k of JSON_KEYS) if (body[k] != null) put(k, body[k] as Json);
   if (Object.hasOwn(body, 'senderFavicons')) put('senderFavicons', body.senderFavicons as boolean);
 
+  if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
+  if (body.weekStart != null) put('weekStart', body.weekStart as string);
   if (body.theme != null) put('theme', oneOf(body.theme, THEMES) ?? 'system');
   if (body.fontSize != null) put('fontSize', asText(body.fontSize));
   put('replyDefault', oneOf(body.replyDefault, ['reply', 'replyAll']));

@@ -26,8 +26,8 @@ let wsSeen: Record<string, number> = {};
 let ctx: Ctx | undefined;
 
 beforeAll(async () => {
-  ctx = await bootstrap(env);
-  await ws.open(env.baseUrl, ctx.http.jar.header());
+  // The socket opens before the run's messages are appended, so their announcement is checked too.
+  ctx = await bootstrap(env, { beforeSeed: (http) => ws.open(env.baseUrl, http.jar.header()) });
 });
 
 afterAll(() => {

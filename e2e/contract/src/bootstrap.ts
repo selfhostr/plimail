@@ -93,7 +93,16 @@ async function waitForSeed(
   throw new Error(`bootstrap: after ${env.syncTimeoutMs} ms the API still misses ${missing.join(', ')}`);
 }
 
-export async function bootstrap(env: ContractEnv): Promise<Ctx> {
+export type BootstrapHooks = {
+  /**
+   * Runs once the admin is signed in and the lab account exists, before this run's messages are appended:
+   * the place to open the WebSocket, so that the announcement of the seeded messages is received whatever
+   * the pace of the backend's sync.
+   */
+  beforeSeed?: (http: HttpClient) => Promise<void>;
+};
+
+export async function bootstrap(env: ContractEnv, hooks: BootstrapHooks = {}): Promise<Ctx> {
   const http = new HttpClient(env.baseUrl);
   const health = await http.get('/api/health').catch((error: unknown) => {
     throw new Error(`bootstrap: ${env.baseUrl} is not reachable (${String(error)}). See e2e/README.md.`);
@@ -103,6 +112,7 @@ export async function bootstrap(env: ContractEnv): Promise<Ctx> {
   const adminId = await signIn(http, env);
   const accountId = await ensureAccount(http, env);
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  await hooks.beforeSeed?.(http);
   if (env.seed) {
     const imap = await connect({ user: env.mail.user });
     try {

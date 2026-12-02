@@ -3,7 +3,7 @@
 
 **A self-hosted webmail that brings your IMAP accounts, calendars and contacts into one browser tab.**
 
-[Configuration](docs/CONFIG.md) · [Validation gates](docs/GATES.md) · [Plan](docs/PLAN.md)
+[Self-hosting](docs/self-hosting.md) · [Configuration](docs/CONFIG.md) · [Security](docs/security.md) · [Validation gates](docs/GATES.md) · [Plan](docs/PLAN.md)
 
 [![CI](https://github.com/selfhostr/plimail/actions/workflows/ci.yml/badge.svg)](https://github.com/selfhostr/plimail/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 </div>
@@ -16,7 +16,7 @@ plimail is a webmail you run on your own server. You add the mail accounts you a
 
 ## Quick start
 
-There is no release yet. Every push to `main` builds `ghcr.io/selfhostr/plimail:edge`, but `main` still runs on a simulated mail engine, so it reads no real mailbox: do not point it at your accounts. The self-hosting guide comes with the first release.
+There is no release yet. Every push to `main` builds `ghcr.io/selfhostr/plimail:edge`, but `main` still runs on a simulated mail engine, so it reads no real mailbox: do not point it at your accounts. The [self-hosting guide](docs/self-hosting.md) describes the intended setup and will be final with the first release; coming from the old backend: [migrating](docs/migrating.md).
 
 To work on it, with Node 22.18 or later, pnpm and Docker:
 

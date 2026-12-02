@@ -1,8 +1,7 @@
 // The API's root logger. Core's logger already redacts secret and address fields by name (password, token,
-// to, cc, *.response, *.rejected...) and keeps only what explains an error under `err`. What it does not do,
-// and the API needs because nodemailer and SMTP servers write recipients into their text: mask addresses
-// inside the message, the stack and the server's reply. So the API serializes `err` with the same fields as
-// core, plus nodemailer's `responseCode`, every text masked.
+// to, cc, *.response, *.rejected...), keeps only what explains an error under `err` and masks addresses in its
+// texts. The API serializes `err` the same way, with its own `[email]` mask, because nodemailer and SMTP
+// servers write recipients into the message, the stack and the server's reply.
 import { type Config, createLogger, type Logger } from '@plimail/core';
 
 const EMAIL = /[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g;

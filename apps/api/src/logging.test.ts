@@ -67,13 +67,13 @@ describe('API logger', () => {
     expect(o).toMatchObject({ to: '[redacted]', account: { password: '[redacted]' }, accountId: 'a1' });
   });
 
-  it("is needed on top of core's: core keeps the message as is", () => {
+  it("agrees with core's, which masks the message too", () => {
     const lines: string[] = [];
     createLogger({ logLevel: 'info' }, { write: (s) => void lines.push(s) }).warn(
       { err: nodemailerError() },
       'core',
     );
-    expect(lines.join('')).toMatch(/c@d\.e/);
+    expect(lines.join('')).not.toMatch(/c@d\.e|a@b\.c/);
   });
 
   it('passes non-errors through and masks addresses in text', () => {

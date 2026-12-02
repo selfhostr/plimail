@@ -24,6 +24,7 @@ import {
   type SyncQueries,
 } from '../plan.ts';
 import { formatUidSet, type Uid } from '../uidSet.ts';
+import { calendarPartsOf, type NewCalendarPart, type NewMessagesEvent } from './calendarParts.ts';
 import { FetchLadder, imapErrorText } from './fetchLadder.ts';
 import { loadFolderRoles } from './folderList.ts';
 import { flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
@@ -37,7 +38,13 @@ import {
   upsertMessages,
   writtenOffUids,
 } from './store.ts';
-import { type FolderSyncOptions, type FolderSyncResult, GENERIC_BACKFILL, type SyncDeps } from './types.ts';
+import {
+  type FolderSyncOptions,
+  type FolderSyncResult,
+  GENERIC_BACKFILL,
+  type NewMailScreen,
+  type SyncDeps,
+} from './types.ts';
 
 const HEADER_QUERY: FetchQueryObject = {
   uid: true,
@@ -203,10 +210,13 @@ type FetchState = {
 async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boolean) {
   const wanted = new Set(uids);
   const rows = new Map<Uid, MessageRow>();
+  const calendar = new Map<Uid, NewCalendarPart[]>();
   const full = await client.fetchAll(formatUidSet(uids), HEADER_QUERY, { uid: true });
   for (const m of full) {
-    if (wanted.has(m.uid))
-      rows.set(m.uid, m.headers ? rowFromHeaders(m, labelStore) : rowFromEnvelope(m, labelStore));
+    if (!wanted.has(m.uid)) continue;
+    rows.set(m.uid, m.headers ? rowFromHeaders(m, labelStore) : rowFromEnvelope(m, labelStore));
+    const parts = calendarPartsOf(m.bodyStructure);
+    if (parts.length > 0) calendar.set(m.uid, parts);
   }
   const left = uids.filter((u) => !rows.has(u));
   if (left.length > 0) {
@@ -214,7 +224,7 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
     for (const m of thin)
       if (wanted.has(m.uid) && !rows.has(m.uid)) rows.set(m.uid, rowFromEnvelope(m, labelStore));
   }
-  return { rows: [...rows.values()], missing: uids.filter((u) => !rows.has(u)) };
+  return { rows: [...rows.values()], missing: uids.filter((u) => !rows.has(u)), calendar };
 }
 
 /** Runs up to `batchesPerConn` header batches on one lent client. */
@@ -237,13 +247,21 @@ async function fetchRound(
     if (options.signal?.aborted) throw new Incomplete('aborted');
     const batch = state.queue.slice(0, state.ladder.batchSize);
     try {
-      const { rows, missing } = await fetchRows(client, batch, options.labelStore);
+      const { rows, missing, calendar } = await fetchRows(client, batch, options.labelStore);
       const written = await upsertMessages(deps.db, accountId, path, rows);
       const byUid = new Map(rows.map((r) => [r.uid, r]));
+      const invites: NewMessagesEvent['messages'] = [];
       for (const w of written) {
         const row = byUid.get(w.uid);
-        if (w.isNew && row) state.inserted.push({ id: w.id, row });
+        if (!w.isNew || !row) continue;
+        state.inserted.push({ id: w.id, row });
+        const calendarParts = calendar.get(w.uid);
+        if (calendarParts) {
+          const ref = { accountId, folder: path, uid: w.uid, uidValidity, messageId: row.messageId };
+          invites.push({ rowId: w.id, ref, calendarParts });
+        }
       }
+      if (invites.length > 0) notifyNewMessages(deps, { accountId, folder: path, messages: invites });
       // Usually expunged since the plan; a message the server cannot serve also lands here and
       // gets a strike, so it stops being asked for after three (rule 54).
       if (missing.length > 0) {
@@ -277,6 +295,20 @@ async function fetchRound(
       await sleep(verdict.delayMs);
     }
   }
+}
+
+/** Hands new invitations to the hook without waiting for it: the sync never depends on it. */
+function notifyNewMessages(deps: SyncDeps, event: NewMessagesEvent): void {
+  const hook = deps.onNewMessages;
+  if (!hook) return;
+  void Promise.resolve()
+    .then(() => hook(event))
+    .catch((err) =>
+      deps.log.warn(
+        { err, accountId: event.accountId, folder: event.folder },
+        'sync: new messages hook failed',
+      ),
+    );
 }
 
 function summary(accountId: string, path: string, id: string, row: MessageRow): NewMessagePayload {
@@ -429,6 +461,7 @@ async function runFolderSync(
       mode: 'incremental',
       resetReason: null,
       inserted: 0,
+      insertedIds: [],
       deleted: 0,
       flagsChanged: 0,
       omitted: 0,
@@ -450,7 +483,12 @@ async function runFolderSync(
     );
   }
 
-  await announce(deps, accountId, path, p, st, deleted, flagsChanged);
+  // A first sync fills the cache: none of it is news to the user, and no rule files it.
+  const insertedIds =
+    p.plan.mode === 'incremental'
+      ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
+      : [];
+  await announce(deps, accountId, path, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
 
   return {
     folder: path,
@@ -459,6 +497,7 @@ async function runFolderSync(
     mode: p.plan.mode,
     resetReason: p.plan.resetReason,
     inserted: st.inserted.length,
+    insertedIds,
     deleted,
     flagsChanged,
     omitted: st.omitted,
@@ -509,23 +548,39 @@ async function announce(
   deps: SyncDeps,
   accountId: string,
   path: string,
-  p: Planned,
   st: FetchState,
+  insertedIds: readonly string[],
   deleted: number,
   flagsChanged: number,
+  screenNewMail: FolderSyncOptions['screenNewMail'],
 ): Promise<void> {
   const emit = (e: Parameters<SyncDeps['emit']>[1]) => deps.emit(accountId, e);
   const inserted = st.inserted.length;
   if (st.totalBatches > 1) emit(ws.backfillComplete(accountId));
 
-  // A first sync fills the cache: none of it is news to the user.
-  const fresh =
-    p.plan.mode === 'incremental'
-      ? st.inserted.filter((m) => !m.row.isRead).sort((a, b) => a.row.uid - b.row.uid)
+  const byId = new Map(st.inserted.map((m) => [m.id, m]));
+  const unread = insertedIds.flatMap((id) => {
+    const m = byId.get(id);
+    return m && !m.row.isRead ? [m] : [];
+  });
+  const screen =
+    path === 'INBOX' && insertedIds.length > 0
+      ? await screened(deps, accountId, insertedIds, screenNewMail)
+      : null;
+  // Mail a rule filed away or a blocked sender wrote is not announced; mail a rule silenced is listed, not alerted.
+  const fresh = screen ? unread.filter((m) => screen.remaining.has(m.id)) : unread;
+  // A muted row was marked read by its rule.
+  const messages = fresh.map((m) =>
+    summary(accountId, path, m.id, screen?.muted.has(m.id) ? { ...m.row, isRead: true } : m.row),
+  );
+  const alerts =
+    path === 'INBOX'
+      ? [
+          ...messages.filter((m) => !screen?.muted.has(m.id)),
+          ...(screen ? await filedAlerts(deps, accountId, unread, screen.notify) : []),
+        ]
       : [];
-  if (fresh.length > 0) {
-    const messages = fresh.map((m) => summary(accountId, path, m.id, m.row));
-    const alerts = path === 'INBOX' ? messages : [];
+  if (messages.length > 0 || alerts.length > 0) {
     emit(
       ws.newMessages({
         accountId,
@@ -536,7 +591,9 @@ async function announce(
         alertCount: alerts.length,
       }),
     );
-  } else if (inserted > 0 || deleted > 0) {
+  }
+  const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
+  if (filed || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));
@@ -556,4 +613,63 @@ async function announce(
     const roles = await loadFolderRoles(deps.db, accountId);
     if (roles.drafts === path) emit(ws.draftsChanged(accountId));
   }
+}
+
+type Screened = { remaining: Set<string>; muted: Set<string>; notify: NewMailScreen['notify'] };
+
+/** The inbox rules' verdict on new INBOX rows. When they fail, every row is announced as if there were none. */
+async function screened(
+  deps: SyncDeps,
+  accountId: string,
+  insertedIds: readonly string[],
+  screenNewMail: FolderSyncOptions['screenNewMail'],
+): Promise<Screened | null> {
+  if (!screenNewMail) return null;
+  try {
+    const s = await screenNewMail([...insertedIds]);
+    return { remaining: new Set(s.remaining), muted: new Set(s.muted), notify: s.notify };
+  } catch (err) {
+    deps.log.error({ err, accountId }, 'sync: inbox rules failed, new mail announced unfiltered');
+    return null;
+  }
+}
+
+/** Unread mail a notify rule filed elsewhere alerts like inbox mail, named in the folder it now sits in. */
+async function filedAlerts(
+  deps: SyncDeps,
+  accountId: string,
+  unread: ReadonlyArray<{ id: string; row: MessageRow }>,
+  notify: NewMailScreen['notify'],
+): Promise<NewMessagePayload[]> {
+  const wanted = new Set(notify.map((n) => n.id));
+  const filed = unread.filter((m) => wanted.has(m.id));
+  if (filed.length === 0) return [];
+  try {
+    return await filedWhere(deps, accountId, filed);
+  } catch (err) {
+    deps.log.error({ err, accountId }, 'sync: mail a notify rule filed is not alerted');
+    return [];
+  }
+}
+
+async function filedWhere(
+  deps: SyncDeps,
+  accountId: string,
+  filed: ReadonlyArray<{ id: string; row: MessageRow }>,
+): Promise<NewMessagePayload[]> {
+  const now = await deps.db
+    .selectFrom('messages')
+    .select(['id', 'folder', 'uid'])
+    .where('account_id', '=', accountId)
+    .where(
+      'id',
+      'in',
+      filed.map((m) => m.id),
+    )
+    .execute();
+  const where = new Map(now.map((r) => [r.id, r]));
+  return filed.flatMap((m) => {
+    const at = where.get(m.id);
+    return at ? [summary(accountId, at.folder, m.id, { ...m.row, uid: Number(at.uid) })] : [];
+  });
 }

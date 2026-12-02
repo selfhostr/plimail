@@ -152,6 +152,17 @@ describe('rules CRUD', () => {
     expect(all.actions).toEqual([{ type: 'star' }]);
   });
 
+  test('a rule with too many conditions is a clear 400', async () => {
+    const conditions = Array.from({ length: 21 }, () => ({
+      field: 'subject',
+      operator: 'contains',
+      value: 'x',
+    }));
+    const res = await send('POST', '/api/rules', rule({ conditions }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'A rule may have at most 20 conditions' });
+  });
+
   test('update replaces the fields and keeps the priority; foreign or bad ids are 404', async () => {
     await createRule({ name: 'first' });
     const r = await createRule({ name: 'second' });
@@ -192,6 +203,50 @@ describe('rules CRUD', () => {
   });
 });
 
+describe('regex pattern cap', () => {
+  const regexRule = (from: number, n: number, over: Record<string, unknown> = {}) =>
+    rule({
+      conditions: Array.from({ length: n }, (_, i) => ({
+        field: 'subject',
+        operator: 'regex',
+        value: `^p${from + i}$`,
+      })),
+      ...over,
+    });
+  const CAP_ERROR = { error: 'A user may have at most 100 regex conditions across enabled rules' };
+  const fill = async () => {
+    for (let k = 0; k < 5; k++) {
+      expect((await send('POST', '/api/rules', regexRule(k * 20, 20))).status).toBe(201);
+    }
+  };
+
+  test('refuses a create that passes 100 distinct patterns, counts identical ones once', async () => {
+    await fill();
+    const over = await send('POST', '/api/rules', regexRule(100, 1));
+    expect(over.status).toBe(400);
+    expect(await over.json()).toEqual(CAP_ERROR);
+    expect((await send('POST', '/api/rules', regexRule(0, 20))).status).toBe(201);
+    expect((await send('POST', '/api/rules', regexRule(100, 1, { enabled: false }))).status).toBe(201);
+  });
+
+  test('refuses an update or an enabling that passes the cap; disabling and deleting stay allowed', async () => {
+    await fill();
+    const off = await createRule(regexRule(100, 1, { enabled: false }) as never);
+    const grow = await send('PUT', `/api/rules/${off.id}`, regexRule(100, 1));
+    expect(grow.status).toBe(400);
+    expect(await grow.json()).toEqual(CAP_ERROR);
+    const first = (await (await call('/api/rules')).json()) as Array<{ id: string }>;
+    const edit = await send('PUT', `/api/rules/${first[0]?.id}`, regexRule(500, 20));
+    expect(edit.status).toBe(200);
+    expect((await send('PUT', `/api/rules/${off.id}`, regexRule(100, 1))).status).toBe(400);
+    expect(
+      (await send('PUT', `/api/rules/${first[1]?.id}`, regexRule(20, 20, { enabled: false }))).status,
+    ).toBe(200);
+    expect((await send('PUT', `/api/rules/${off.id}`, regexRule(100, 1))).status).toBe(200);
+    expect((await send('DELETE', `/api/rules/${first[2]?.id}`)).status).toBe(200);
+  });
+});
+
 describe('rules.run', () => {
   const completion = (spy: { mock: { calls: unknown[][] } }) =>
     vi.waitFor(() => {
@@ -223,6 +278,11 @@ describe('rules.run', () => {
       [accountId, 2],
     ]);
     expect(new Set(kit.runner.applied.flatMap((a) => a.rowIds))).toEqual(new Set(ids));
+    // "Run now" applies the rules only, as the old backend: the block list is for new mail.
+    expect(kit.runner.applied.map((a) => a.options)).toEqual([
+      { skipBlockList: true },
+      { skipBlockList: true },
+    ]);
     await kit.pg.db.deleteFrom('email_accounts').where('id', '=', second).execute();
   });
 
@@ -263,6 +323,16 @@ describe('rules.run', () => {
       expect(await res.json()).toMatchObject({ code: 'rules_unavailable' });
       const listed = await bare.app.request('/api/rules', { headers: { cookie: bare.cookie } });
       expect(await listed.json()).toEqual([]);
+      // The catastrophic-backtracking guard holds without the engine too.
+      const saved = await bare.app.request('/api/rules', {
+        method: 'POST',
+        headers: { cookie: bare.cookie, 'content-type': 'application/json', 'x-requested-with': 'test' },
+        body: JSON.stringify(rule({ conditions: [{ field: 'subject', operator: 'regex', value: '(a+)+' }] })),
+      });
+      expect(saved.status).toBe(400);
+      expect(await saved.json()).toEqual({
+        error: 'Regex pattern is invalid or too complex (possible catastrophic backtracking)',
+      });
     } finally {
       await bare.pg.close();
     }
@@ -399,6 +469,22 @@ describe('rules.setSenderCategory', () => {
         status,
       );
     }
+    // A missing field answers its own message; a non-string name is ignored.
+    const msg = async (body: unknown) => (await send('POST', '/api/rules/sender-category', body)).json();
+    expect(await msg({ messageId: noAddress, category: 'social' })).toEqual({
+      error: 'scope must be sender or domain',
+    });
+    expect(await msg({ messageId: noAddress, scope: 'domain' })).toEqual({ error: 'Invalid category' });
+    expect(
+      (
+        await send('POST', '/api/rules/sender-category', {
+          messageId: noAddress,
+          scope: 'sender',
+          category: 'social',
+          name: 5,
+        })
+      ).status,
+    ).toBe(422);
   });
 });
 

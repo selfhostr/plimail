@@ -17,7 +17,9 @@ const env = readEnv();
 const exports = contract as Record<string, unknown>;
 const domains = collectRoutes(exports).filter((d) => !env.domains || env.domains.includes(d.domain));
 const fixtures = mergeFixtures(fixtureFiles);
-const cases = plan(domains, fixtures, env.target);
+const cases = plan(domains, fixtures, env.target).filter(
+  (c) => !env.skip.includes(c.route.id) && !env.skip.includes(c.title),
+);
 const skipped = skippedRoutes(fixtures, env.target);
 const wsValidator = findWsValidator(exports);
 const results: CaseResult[] = [];
@@ -26,8 +28,8 @@ let wsSeen: Record<string, number> = {};
 let ctx: Ctx | undefined;
 
 beforeAll(async () => {
-  ctx = await bootstrap(env);
-  await ws.open(env.baseUrl, ctx.http.jar.header());
+  // The socket opens before the run's messages are appended, so their announcement is checked too.
+  ctx = await bootstrap(env, { beforeSeed: (http) => ws.open(env.baseUrl, http.jar.header()) });
 });
 
 afterAll(() => {

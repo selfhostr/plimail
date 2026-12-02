@@ -11,3 +11,4 @@ e2e/har/recordings/raw/
 e2e/har/test-results/
 e2e/har/recordings/new.har.json
 e2e/diff/out/
+e2e/cutover/out/

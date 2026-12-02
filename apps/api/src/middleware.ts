@@ -6,6 +6,7 @@ import type { Context, ErrorHandler, MiddlewareHandler, NotFoundHandler } from '
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
+import { BcryptBusyError } from './auth/bcryptPool.ts';
 import type { AppEnv } from './env.ts';
 
 export const MB = 1024 * 1024;
@@ -67,6 +68,11 @@ export const LARGE_BODY_BYTES = 35 * MB;
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
 export const IMAGE_UPLOAD_BYTES = 5 * MB;
 export const DEFAULT_BODY_BYTES = 1 * MB;
+/**
+ * Removed upload routes (specs/api/v1-1-empty.md) answer `not_available` without reading the body, so
+ * no limit applies: a large import file reads that answer, not a misleading 413 about attachments.
+ */
+const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
  * 1 MB everywhere, 35 MB on send, draft and scheduled. Those three answer 401 to a signed-out
@@ -87,6 +93,7 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
       return large(c, next);
     }
     if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
+    if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();
     return small(c, next);
   };
 }
@@ -108,8 +115,11 @@ export const LOCK_ALLOWED = new Set([
   '/api/version',
 ]);
 
+/** The recipient side of a secure message acts for someone with no account here and reads no session. */
+const SESSIONLESS = /^\/api\/s\/[^/]+\/(?:meta|open|reply)$/;
+
 export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.get('session').data.locked && !LOCK_ALLOWED.has(c.req.path)) {
+  if (c.get('session').data.locked && !LOCK_ALLOWED.has(c.req.path) && !SESSIONLESS.test(c.req.path)) {
     return c.json({ error: 'Locked', locked: true }, 423);
   }
   return next();
@@ -121,6 +131,11 @@ export function errorHandler(log: Logger): ErrorHandler<AppEnv> {
   return (err, c) => {
     if (err instanceof HTTPException && err.status < 500) {
       return c.json({ error: err.message || 'Bad request' }, err.status);
+    }
+    if (err instanceof BcryptBusyError) {
+      log.warn({ method: c.req.method, path: c.req.path }, 'password hashing is saturated');
+      c.header('Retry-After', '5');
+      return c.json({ error: 'Too many requests, try again shortly' }, 429);
     }
     log.error({ err, method: c.req.method, path: c.req.path }, 'unhandled route error');
     return c.json({ error: 'Internal server error' }, 500);

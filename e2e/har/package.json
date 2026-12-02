@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./normalize": "./src/normalize.ts"
+    "./normalize": "./src/normalize.ts",
+    "./totp": "./src/totp.ts",
+    "./imap-seed": "./src/imap-seed.ts"
   },
   "scripts": {
     "record": "playwright test && node src/normalize-cli.ts",
     "normalize": "node src/normalize-cli.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --dir src"
+    "test": "vitest run --dir src",
+    "smoke": "playwright test -c playwright.smoke.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

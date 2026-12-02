@@ -3,11 +3,15 @@ import { type Database, EventBus, type Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
 import { describe, expect, it } from 'vitest';
 import { fakeClient } from '../actions/fakeClient.ts';
+import type { BodyRef, BodyService } from '../body/index.ts';
+import { BodyUidValidityError } from '../body/index.ts';
+import type { InboxReader } from '../conn/staleness.ts';
 import type { ConnEvent, ConnHealth, CredentialsProvider, TickHandler } from '../conn/types.ts';
-import type { WsEvent } from '../events/index.ts';
+import { type WsEvent, ws } from '../events/index.ts';
 import { ReadOnlyError } from '../readonly.ts';
 import type { StatusStore } from '../status/index.ts';
-import type { FolderSyncResult, SyncDeps } from '../sync/index.ts';
+import type { FolderState } from '../status/rules.ts';
+import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/index.ts';
 import { type ConnLike, ImapMailEngine, type SyncOps } from './engine.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import type { EngineStore, MessageAt } from './store.ts';
@@ -43,6 +47,7 @@ const result = (folder: string, inserted = 0): FolderSyncResult => ({
   mode: 'incremental',
   resetReason: null,
   inserted,
+  insertedIds: [],
   deleted: 0,
   flagsChanged: 0,
   omitted: 0,
@@ -57,7 +62,16 @@ function setup(
     client?: ImapFlow;
     readOnly?: boolean;
     folders?: Array<{ path: string; noSelect?: boolean }>;
-    onSync?: (deps: SyncDeps, accountId: string, folder: string) => Promise<void> | void;
+    onSync?: (
+      deps: SyncDeps,
+      accountId: string,
+      folder: string,
+      options?: FolderSyncOptions,
+    ) => Promise<void> | void;
+    bodies?: BodyService;
+    inboxReader?: InboxReader;
+    statusStore?: StatusStore;
+    prefetchBodies?: boolean;
   } = {},
 ) {
   const log: string[] = [];
@@ -85,6 +99,7 @@ function setup(
   };
   const listeners = new Set<(e: ConnEvent) => void>();
   const healthOf = new Map<string, ConnHealth>();
+  const probeOf = new Map<string, { connection: object | null; syncRunningMs: number | null }>();
   let credentials: CredentialsProvider = async () => null;
   let tick: TickHandler = async () => {};
   const client = opts.client ?? fakeClient({ folders: {} }).client;
@@ -103,8 +118,15 @@ function setup(
     async shutdown() {},
     withClient: (async (_id: string, fn: (c: ImapFlow) => Promise<unknown>) =>
       fn(client)) as ConnLike['withClient'],
-    withFreshLogin: (async (_id: string, fn: (c: ImapFlow) => Promise<unknown>) =>
-      fn(client)) as ConnLike['withFreshLogin'],
+    withFreshLogin: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
+      conn.calls.push(`fresh ${id}`);
+      return fn(client);
+    }) as ConnLike['withFreshLogin'],
+    probeState: (id) => probeOf.get(id) ?? { connection: null, syncRunningMs: null },
+    recycleStale(id, connection, tickAfterMs) {
+      this.calls.push(`recycle ${id} after ${tickAfterMs}`);
+      return probeOf.get(id)?.connection === connection;
+    },
     health: (id) => healthOf.get(id) ?? health({ mode: 'stopped', connected: false, idling: false }),
     on: (fn) => {
       listeners.add(fn);
@@ -117,9 +139,9 @@ function setup(
   };
   const syncs: string[] = [];
   const sync: SyncOps = {
-    syncFolder: async (deps, accountId, folder) => {
+    syncFolder: async (deps, accountId, folder, options) => {
       syncs.push(`${accountId}:${folder}`);
-      await opts.onSync?.(deps, accountId, folder);
+      await opts.onSync?.(deps, accountId, folder, options);
       return result(folder);
     },
     syncFolderList: async (_deps, accountId) => {
@@ -137,7 +159,7 @@ function setup(
       };
     },
   };
-  const statusStore = {} as StatusStore;
+  const statusStore = opts.statusStore ?? ({} as StatusStore);
   const bus = new EventBus();
   const engine = new ImapMailEngine({
     db: {} as Database,
@@ -147,7 +169,9 @@ function setup(
     sync,
     statusStore,
     readOnly: opts.readOnly ?? false,
-    prefetchBodies: false,
+    prefetchBodies: opts.prefetchBodies ?? false,
+    ...(opts.bodies ? { bodies: opts.bodies } : {}),
+    ...(opts.inboxReader ? { inboxReader: opts.inboxReader } : {}),
     connect: (o) => {
       credentials = o.credentials;
       tick = o.tick;
@@ -167,6 +191,8 @@ function setup(
     bus,
     events,
     healthOf,
+    probeOf,
+    client,
     tick: (
       accountId: string,
       reason: Parameters<TickHandler>[0]['reason'],
@@ -355,6 +381,31 @@ const ref = (uid: number, messageId: string | null, uidValidity?: number): Messa
   ...(uidValidity === undefined ? {} : { uidValidity }),
 });
 
+describe('ImapMailEngine inbox rules', () => {
+  it('hands the inbox rules to INBOX syncs only, and a rules failure leaves the new mail in INBOX', async () => {
+    const screens = new Map<string, FolderSyncOptions['screenNewMail']>();
+    const t = setup({
+      folders: [{ path: 'Archive' }],
+      onSync: (_deps, _accountId, folder, options) => {
+        screens.set(folder, options?.screenNewMail);
+      },
+    });
+    await t.engine.start('a');
+    await t.engine.syncFolder('a', 'Archive');
+    await t.engine.syncFolder('a', 'INBOX');
+    expect(screens.get('Archive')).toBeUndefined();
+    const screen = screens.get('INBOX');
+    expect(screen).toBeTypeOf('function');
+    // The fake database cannot answer, so the rules give up and every row stays, announced as usual.
+    await expect(screen?.(['r1', 'r2'])).resolves.toMatchObject({
+      remaining: ['r1', 'r2'],
+      muted: [],
+      notify: [],
+    });
+    await t.engine.shutdown();
+  });
+});
+
 describe('ImapMailEngine guarantees', () => {
   it('moves a matching ref and reports the others per ref, never touching them', async () => {
     const { client, folders } = fakeClient({
@@ -494,6 +545,236 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.start('a');
     await t.engine.syncFolder('a', 'INBOX');
     await expect(attempt).rejects.toBeInstanceOf(ReadOnlyError);
+    await t.engine.shutdown();
+  });
+});
+
+describe('ImapMailEngine hardening', () => {
+  it('setFlags refuses a ref read under another UIDVALIDITY or holding another Message-ID, and stores the rest', async () => {
+    const { client, calls } = fakeClient({
+      folders: { INBOX: [1, 2, 3].map((uid) => ({ uid, messageId: `<m${uid}@x>` })) },
+      uidValidity: { INBOX: 7 },
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    const stores = () => calls.filter((c) => c.name === 'flagsAdd');
+
+    const renumbered = ref(1, '<m1@x>', 6);
+    await expect(t.engine.setFlags([renumbered], ['\\Seen'], 'add')).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'uidvalidity_changed',
+    });
+    expect(stores()).toEqual([]);
+
+    const other = ref(2, '<someone-else@x>', 7);
+    const report = await t.engine.setFlagsReport(
+      [other, ref(3, '<m3@x>', 7), ref(9, '<m9@x>', 7)],
+      ['\\Seen'],
+      'add',
+    );
+    expect(report).toEqual({
+      applied: [ref(3, '<m3@x>', 7)],
+      gone: [ref(9, '<m9@x>', 7)],
+      refused: [{ ref: other, reason: 'mismatch' }],
+    });
+    expect(stores()).toEqual([{ name: 'flagsAdd', args: ['3', ['\\Seen']] }]);
+    // a vanished message is nothing left to flag, not a refusal
+    await expect(t.engine.setFlags([ref(9, '<m9@x>', 7)], ['\\Seen'], 'add')).resolves.toBeUndefined();
+    // a refusal is not a failure to retry: nothing is queued
+    expect((t.engine as unknown as { flagQueue: { size: number } }).flagQueue.size).toBe(0);
+    await t.engine.shutdown();
+  });
+
+  it('fetchBody hands the UIDVALIDITY to check at SELECT to the server read, and refuses a mismatch', async () => {
+    const asked: BodyRef[] = [];
+    const bodies = {
+      fetchBody: async (r: BodyRef) => {
+        asked.push(r);
+        if (r.uidValidity !== 8) throw new BodyUidValidityError(r.folder, r.uidValidity ?? 0, 8);
+        return { html: '<p>x</p>', text: null, attachments: [], snippet: null };
+      },
+    } as unknown as BodyService;
+    const t = setup({ bodies });
+    await t.engine.start('a');
+    t.rows.set('a/INBOX/1', { id: 'row1', messageId: '<a@x>', uidValidity: 7 });
+    // the cached folder says 7 and the ref says nothing: the server, now at 8, is not trusted to agree
+    const noValidity: MessageRef = { accountId: 'a', folder: 'INBOX', uid: 1, messageId: '<a@x>' };
+    await expect(t.engine.fetchBody(noValidity)).rejects.toMatchObject({
+      name: 'MessageMismatchError',
+      code: 'uidvalidity_changed',
+    });
+    expect(asked[0]).toMatchObject({ id: 'row1', uid: 1, uidValidity: 7 });
+    t.rows.set('a/INBOX/1', { id: 'row1', messageId: '<a@x>', uidValidity: 8 });
+    expect((await t.engine.fetchBody(ref(1, '<a@x>', 8))).html).toBe('<p>x</p>');
+    expect(asked[1]).toMatchObject({ uidValidity: 8 });
+    await t.engine.shutdown();
+  });
+
+  it('a poll-only tick asks STATUS on its own client and syncs the folders found changed on the same tick', async () => {
+    const pooled = fakeClient({ folders: {} }).client;
+    const tickClient = fakeClient({ folders: {} }).client;
+    const statusAsked: string[] = [];
+    Object.assign(tickClient, {
+      status: async (path: string) => {
+        statusAsked.push(path);
+        return path === 'Archive'
+          ? { messages: 3, unseen: 0, uidNext: 9, uidValidity: 7 }
+          : { messages: 10, unseen: 2, uidNext: 11, uidValidity: 7 };
+      },
+    });
+    const pooledUse: string[] = [];
+    Object.assign(pooled, {
+      status: async (path: string) => {
+        pooledUse.push(path);
+        return false;
+      },
+    });
+    const checkpoint = { uidNext: '11', uidValidity: '7', modseq: null, at: new Date() };
+    const folder = (path: string): FolderState => ({
+      id: path,
+      path,
+      cachedTotal: 10,
+      cachedUnread: 2,
+      attemptedAt: null,
+      server: null,
+      statusError: null,
+      checkpoint,
+    });
+    let rev = 0;
+    const statusStore: StatusStore = {
+      listSelectable: async () => [folder('INBOX'), folder('Archive')],
+      nextRevision: async () => String(++rev),
+      recordSample: async () => true,
+      recordError: async () => {},
+      checkpoint: async () => true,
+    };
+    const t = setup({ client: pooled, statusStore });
+    t.listen('folder_counts');
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
+    await (t.engine as unknown as { tick: TickHandler }).tick({
+      accountId: 'a',
+      client: tickClient,
+      reason: 'poll',
+      mode: 'poll-only',
+    });
+    expect(statusAsked).toEqual(['INBOX', 'Archive']);
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Archive']);
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'a' }]);
+
+    // the scheduler's own loop and a forced refresh never open a client for it
+    const scheduler = (
+      t.engine as unknown as {
+        scheduler: { tick(): Promise<void>; scheduleCountRefresh(a: string, f: string[]): void };
+      }
+    ).scheduler;
+    await scheduler.tick();
+    scheduler.scheduleCountRefresh('a', ['Archive']);
+    await new Promise((r) => setTimeout(r, 5_100));
+    expect(pooledUse).toEqual([]);
+    await t.engine.shutdown();
+  }, 10_000);
+
+  it('the staleness probe recycles a persistent connection that missed INBOX mail, over a fresh login', async () => {
+    const { client } = fakeClient({
+      folders: { INBOX: [{ uid: 5 }, { uid: 6 }] },
+      arrivals: { INBOX: [{ uid: 6 }] },
+    });
+    const inboxReader: InboxReader = { maxUid: async () => 5, cachedUids: async () => new Set() };
+    const t = setup({ client, inboxReader });
+    await t.engine.start('a');
+    const live = {};
+    t.healthOf.set('a', health());
+    t.probeOf.set('a', { connection: live, syncRunningMs: null });
+    const staleness = (t.engine as unknown as { staleness: { checkAll(): Promise<void> } }).staleness;
+
+    await staleness.checkAll();
+    expect(t.conn.calls).toContain('fresh a');
+    expect(t.conn.calls).toContain('recycle a after 0');
+    expect(t.engine.health('a').staleness).toMatchObject({ lastMissed: 1, recycled: 1, lastError: null });
+    expect(t.engine.health('a').staleness.lastMissedAt).not.toBeNull();
+
+    // a healthy sync in flight is left alone; a hung one is replaced after it had a moment to unwind
+    t.conn.calls.length = 0;
+    t.probeOf.set('a', { connection: live, syncRunningMs: 10_000 });
+    await staleness.checkAll();
+    expect(t.conn.calls.filter((c) => c.startsWith('recycle'))).toEqual([]);
+    t.probeOf.set('a', { connection: live, syncRunningMs: 31_000 });
+    await staleness.checkAll();
+    expect(t.conn.calls).toContain('recycle a after 3000');
+    expect(t.engine.health('a').staleness.recycled).toBe(2);
+
+    // poll-only accounts log in afresh every tick: nothing to probe
+    t.conn.calls.length = 0;
+    t.healthOf.set('a', health({ mode: 'poll-only' }));
+    await staleness.checkAll();
+    expect(t.conn.calls).toEqual([]);
+    await t.engine.shutdown();
+  });
+
+  it('a failed staleness probe is recorded and shown, and recycles nothing', async () => {
+    const inboxReader: InboxReader = {
+      maxUid: async () => 5,
+      cachedUids: async () => {
+        throw new Error('db down');
+      },
+    };
+    const { client } = fakeClient({ folders: { INBOX: [{ uid: 6 }] }, arrivals: { INBOX: [{ uid: 6 }] } });
+    const t = setup({ client, inboxReader });
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    t.probeOf.set('a', { connection: {}, syncRunningMs: null });
+    await (t.engine as unknown as { staleness: { checkAll(): Promise<void> } }).staleness.checkAll();
+    expect(t.engine.health('a').staleness).toMatchObject({ lastError: 'db down', recycled: 0 });
+    expect(t.conn.calls.filter((c) => c.startsWith('recycle'))).toEqual([]);
+    await t.engine.shutdown();
+  });
+
+  it('warms the bodies of new INBOX mail right after the sync that found it, but not for poll-only or bulk', async () => {
+    const warmed: Array<{ ref: BodyRef; background: boolean | undefined }> = [];
+    const bodies = {
+      fetchBody: async (r: BodyRef, o: { background?: boolean } = {}) => {
+        warmed.push({ ref: r, background: o.background });
+        return { html: null, text: null, attachments: [], snippet: null };
+      },
+    } as unknown as BodyService;
+    let count = 1;
+    const t = setup({
+      bodies,
+      prefetchBodies: true,
+      onSync: (deps, accountId, folder) => {
+        if (folder !== 'INBOX') return;
+        const messages = Array.from({ length: Math.min(count, 5) }, (_, i) => ({
+          id: `row${i}`,
+          accountId,
+          folder,
+          uid: 40 + i,
+        }));
+        deps.emit(
+          accountId,
+          ws.newMessages({ accountId, folder, messages, count, alertMessages: messages, alertCount: count }),
+        );
+      },
+    });
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    await t.tick('a', 'new_mail');
+    await flush();
+    expect(warmed).toEqual([
+      { ref: { id: 'row0', accountId: 'a', folder: 'INBOX', uid: 40 }, background: true },
+    ]);
+
+    warmed.length = 0;
+    count = 6; // an import, not new mail
+    await t.tick('a', 'new_mail');
+    await flush();
+    expect(warmed).toEqual([]);
+
+    count = 1;
+    t.healthOf.set('a', health({ mode: 'poll-only' }));
+    await t.tick('a', 'poll', 'poll-only');
+    await flush();
+    expect(warmed).toEqual([]);
     await t.engine.shutdown();
   });
 });

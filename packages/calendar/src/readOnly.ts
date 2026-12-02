@@ -5,6 +5,9 @@
 // verb written elsewhere in the calendar code.
 
 export const CALDAV_READ_ONLY_CODE = 'caldav_read_only';
+/** The line `apps/api` logs at boot while calendar writes are off; `deploy/shadow` greps for it. */
+export const CALDAV_READ_ONLY_BOOT_LINE = 'CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server';
+
 export const CALDAV_READ_ONLY_TEXT = 'Calendar writes are turned off on this server (CALDAV_READ_ONLY).';
 
 /** Calendar writes are off: nothing was sent to any calendar server. */

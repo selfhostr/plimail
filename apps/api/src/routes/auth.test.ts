@@ -1,6 +1,7 @@
 // Route tests that never need a row from the database (emptyDb answers every query with
 // nothing). The flows that need real rows are in test/auth.db.test.ts, against the lab Postgres.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BCRYPT_MAX_QUEUE, configureBcryptPool } from '../auth/bcryptPool.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { maskEmail } from './auth.ts';
 
@@ -33,6 +34,20 @@ describe('sign-in', () => {
     const res = await app.request('/api/auth/login', post({ username: 'a' }));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'Username and password required' });
+  });
+
+  it('answers 429 with Retry-After, not 401, while the bcrypt queue is full', async () => {
+    const { app } = build();
+    configureBcryptPool({ maxQueue: 0 });
+    try {
+      const res = await app.request('/api/auth/login', post({ username: 'nobody', password: 'whatever!' }));
+      expect(res.status).toBe(429);
+      expect(res.headers.get('retry-after')).toBe('5');
+    } finally {
+      configureBcryptPool({ maxQueue: BCRYPT_MAX_QUEUE });
+    }
+    const after = await app.request('/api/auth/login', post({ username: 'nobody', password: 'whatever!' }));
+    expect(after.status).toBe(401);
   });
 
   it('answers 401 for an unknown user, and the 11th attempt from an address is 429', async () => {

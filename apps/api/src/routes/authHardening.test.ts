@@ -1,12 +1,13 @@
 // Sign-in and recovery hardening on a real schema (PGlite, or the server in PLIMAIL_TEST_DATABASE_URL):
 // the email code cannot stand in for TOTP, one answer for every failed password sign-in, forgot-password
-// answers before it looks up or mails anything, a recovery address belongs to one account only, and the
-// old address hears about a change.
+// answers before it looks up or mails anything, a recovery address belongs to one account only, and a
+// new one becomes active only from the link mailed to it, after which the old address hears about it.
 import { createHash } from 'node:crypto';
 import { createLogger, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '../auth/password.ts';
+import { backgroundIdle } from '../background.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestAuthServices, createTestDeps, jsonOf, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
@@ -33,12 +34,15 @@ beforeEach(async () => {
   await sql`TRUNCATE users, system_settings, auth_events, sessions, invites CASCADE`.execute(db);
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await backgroundIdle();
+});
 
-function build() {
+function build(now: () => number = Date.now) {
   const deps = createTestDeps({ appUrl: 'https://mail.example.com' }, db) as TestDeps;
   (deps as { users: unknown }).users = new PgUserDirectory(db, createLogger({ logLevel: 'silent' }));
-  deps.auth = createTestAuthServices();
+  deps.auth = createTestAuthServices(now);
   const { app } = createTestApp(deps);
   return { app, deps };
 }
@@ -149,7 +153,7 @@ describe('password sign-in answers', () => {
 describe('forgot-password', () => {
   it('answers before the lookup and the mail are done', async () => {
     const { app, deps } = build();
-    await addUser('alice', { recovery_email: 'alice@example.com' });
+    const alice = await addUser('alice', { recovery_email: 'alice@example.com' });
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -167,6 +171,25 @@ describe('forgot-password', () => {
       expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toHaveLength(1);
     });
     expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
+    // System email only: no option that would let the mailer pick a personal account.
+    expect(alice).toBeTruthy();
+    expect(deps.auth.mailer.sent[0]?.opts).toBeUndefined();
+  });
+
+  it('answers the same, and stores no link, when the system email is missing or failing', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'alice@example.com' });
+    const anon = new Browser(app);
+    const unknown = await anon.post('/api/auth/forgot-password', { email: 'nobody@example.com' });
+    for (const fail of [true, 'smtp down']) {
+      deps.auth.mailer.fail = fail;
+      const r = await anon.post('/api/auth/forgot-password', { email: 'alice@example.com' });
+      expect(r).toEqual(unknown);
+      expect(r).toEqual({ status: 200, body: { ok: true } });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(deps.auth.mailer.sent).toEqual([]);
+    expect(await db.selectFrom('password_reset_tokens').select('user_id').execute()).toEqual([]);
   });
 
   it('mails no account when several share the recovery email', async () => {
@@ -200,30 +223,12 @@ describe('forgot-password', () => {
 });
 
 describe('recovery email ownership', () => {
-  it('refuses an address another account holds, in the profile and in the admin editor', async () => {
+  it('refuses an address another account holds in the admin editor', async () => {
     const { app } = build();
-    const root = await addUser('root', { is_admin: true });
+    await addUser('root', { is_admin: true });
     await addUser('alice', { recovery_email: 'alice@example.com' });
-    const bobId = await addUser('bob');
-    const bob = await signIn(app, 'bob');
-    expect(
-      await bob.req('PATCH', '/api/auth/profile/recovery-email', { email: ' ALICE@example.com ' }),
-    ).toEqual({
-      status: 409,
-      body: { error: RECOVERY_EMAIL_TAKEN },
-    });
-    expect(
-      (await bob.req('PATCH', '/api/auth/profile/recovery-email', { email: 'bob@example.com' })).body,
-    ).toEqual({
-      ok: true,
-    });
-    // Saving one's own address again is not a conflict.
-    expect(
-      (await bob.req('PATCH', '/api/auth/profile/recovery-email', { email: 'bob@example.com' })).status,
-    ).toBe(200);
-
+    const bobId = await addUser('bob', { recovery_email: 'bob@example.com' });
     const admin = await signIn(app, 'root');
-    expect(root).toBeTruthy();
     const r = await admin.req('PATCH', `/api/admin/users/${bobId}`, {
       username: 'robert',
       recoveryEmail: 'alice@example.com',
@@ -265,45 +270,227 @@ describe('recovery email ownership', () => {
   });
 });
 
-describe('recovery email change notice', () => {
-  it('tells the old address, in the background, when the address changes or is removed', async () => {
+const LINK_RE = /https:\/\/mail\.example\.com(\/recovery-email\/confirm\?token=[0-9a-f]{64})/;
+
+async function activeAddress(username: string) {
+  const row = await db
+    .selectFrom('users')
+    .select('recovery_email')
+    .where('username', '=', username)
+    .executeTakeFirstOrThrow();
+  return row.recovery_email;
+}
+
+/** The confirmation path mailed to `to`, from the last such mail. */
+function linkTo(deps: TestDeps, to: string): string {
+  const mail = deps.auth.mailer.sent.filter((m) => m.to === to).at(-1);
+  expect(mail?.subject).toBe('Confirm your Plimail recovery email');
+  const path = LINK_RE.exec(mail?.text ?? '')?.[1];
+  expect(path).toBeTruthy();
+  return path as string;
+}
+
+async function open(app: App, method: 'GET' | 'POST', path: string) {
+  // A plain browser: no session cookie, no X-Requested-With (a link in a mail, then a form).
+  const res = await app.request(path, { method });
+  return { status: res.status, type: res.headers.get('content-type') ?? '', html: await res.text() };
+}
+
+describe('recovery email change by link', () => {
+  it('keeps the old address until the link mailed to the new one is used, once', async () => {
     const { app, deps } = build();
     await addUser('alice', { recovery_email: 'old@example.com' });
     const alice = await signIn(app, 'alice');
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
-    await vi.waitFor(() => expect(deps.auth.mailer.sent).toHaveLength(1));
-    expect(deps.auth.mailer.sent[0]).toMatchObject({
+    expect(
+      await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: ' New@Example.com ' }),
+    ).toEqual({ status: 200, body: { ok: true } });
+
+    // Nothing changed yet: reset links and sign-in codes still go to the old address.
+    expect(await activeAddress('alice')).toBe('old@example.com');
+    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toEqual({
+      email: 'old@example.com',
+      pendingEmail: 'new@example.com',
+    });
+    // One mail, to the new address, through the system email only (no fallback to a user's box).
+    expect(deps.auth.mailer.sent).toHaveLength(1);
+    expect(deps.auth.mailer.sent[0]?.opts).toBeUndefined();
+    const path = linkTo(deps, 'new@example.com');
+    // Only the hash of the token is stored.
+    const token = path.split('=')[1] as string;
+    const { rows } = await testDb.pool.query('SELECT token_hash FROM recovery_email_changes');
+    expect(rows).toEqual([{ token_hash: sha256(token) }]);
+
+    // Opening the link changes nothing by itself (mail scanners follow links).
+    const page = await open(app, 'GET', path);
+    expect(page.status).toBe(200);
+    expect(page.type).toContain('text/html');
+    expect(page.html).toContain('new@example.com');
+    expect(page.html).toContain(`<form method="post" action="${path}">`);
+    expect(await activeAddress('alice')).toBe('old@example.com');
+
+    const done = await open(app, 'POST', path);
+    expect(done.status).toBe(200);
+    expect(done.html).toContain('Recovery email confirmed');
+    expect(await activeAddress('alice')).toBe('new@example.com');
+    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toEqual({
+      email: 'new@example.com',
+      pendingEmail: null,
+    });
+    // The old address hears about it, with the new one masked.
+    await vi.waitFor(() => expect(deps.auth.mailer.sent).toHaveLength(2));
+    expect(deps.auth.mailer.sent[1]).toMatchObject({
       to: 'old@example.com',
       subject: 'Your Plimail recovery email was changed',
     });
-    expect(deps.auth.mailer.sent[0]?.text).toContain('n*w@example.com');
-    expect(deps.auth.mailer.sent[0]?.text).not.toContain('new@example.com');
-    // Same address again: no notice.
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: null });
-    await vi.waitFor(() => expect(deps.auth.mailer.sent).toHaveLength(2));
-    expect(deps.auth.mailer.sent[1]?.to).toBe('new@example.com');
-    expect(deps.auth.mailer.sent[1]?.text).toContain('was removed');
+    expect(deps.auth.mailer.sent[1]?.text).toContain('n*w@example.com');
+
+    // A link works once.
+    expect((await open(app, 'POST', path)).status).toBe(400);
+    expect((await open(app, 'GET', path)).status).toBe(400);
   });
 
-  it('answers without waiting for the notice, and sends none while SMTP_DISABLED is set', async () => {
+  it('answers the same for an address another account holds, and the link then fails', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'alice@example.com' });
+    await addUser('bob', { recovery_email: 'bob@example.com' });
+    const bob = await signIn(app, 'bob');
+    // No 409 any more: the answer does not tell whether an account uses the address.
+    expect(
+      await bob.req('PATCH', '/api/auth/profile/recovery-email', { email: ' ALICE@example.com ' }),
+    ).toEqual({ status: 200, body: { ok: true } });
+    expect(await activeAddress('alice')).toBe('alice@example.com');
+    expect(await activeAddress('bob')).toBe('bob@example.com');
+    const path = linkTo(deps, 'alice@example.com');
+    const r = await open(app, 'POST', path);
+    expect(r.status).toBe(409);
+    expect(r.html).toContain('already the recovery email of another');
+    expect(await activeAddress('alice')).toBe('alice@example.com');
+    expect(await activeAddress('bob')).toBe('bob@example.com');
+    // The pending address is not a claim: alice can still save her own address.
+    const alice = await signIn(app, 'alice');
+    expect(
+      (await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'alice@example.com' })).status,
+    ).toBe(200);
+  });
+
+  it('lets two accounts wait for the same address; the first link wins', async () => {
+    const { app, deps } = build();
+    await addUser('alice');
+    await addUser('bob');
+    const alice = await signIn(app, 'alice');
+    const bob = await signIn(app, 'bob');
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'shared@example.com' });
+    const aliceLink = linkTo(deps, 'shared@example.com');
+    await bob.req('PATCH', '/api/auth/profile/recovery-email', { email: 'shared@example.com' });
+    const bobLink = linkTo(deps, 'shared@example.com');
+    expect((await open(app, 'POST', bobLink)).status).toBe(200);
+    expect((await open(app, 'POST', aliceLink)).status).toBe(409);
+    expect(await activeAddress('bob')).toBe('shared@example.com');
+    expect(await activeAddress('alice')).toBeNull();
+  });
+
+  it('expires the link after 24 hours, and a newer request voids the older link', async () => {
+    let t = Date.now();
+    const { app, deps } = build(() => t);
+    await addUser('alice');
+    const alice = await signIn(app, 'alice');
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'first@example.com' });
+    const first = linkTo(deps, 'first@example.com');
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'second@example.com' });
+    const second = linkTo(deps, 'second@example.com');
+    expect((await open(app, 'POST', first)).status).toBe(400);
+    t += 24 * 60 * 60 * 1000 + 1;
+    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body.pendingEmail).toBeNull();
+    expect((await open(app, 'POST', second)).status).toBe(400);
+    expect(await activeAddress('alice')).toBeNull();
+  });
+
+  it('voids a pending address when the password is reset or changed', async () => {
+    const { app, deps } = build();
+    const id = await addUser('alice', { recovery_email: 'alice@example.com' });
+    const alice = await signIn(app, 'alice');
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'intruder@example.com' });
+    const link = linkTo(deps, 'intruder@example.com');
+    await alice.post('/api/auth/password', { currentPassword: PASSWORD, newPassword: 'password-456' });
+    expect((await open(app, 'POST', link)).status).toBe(400);
+
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'intruder@example.com' });
+    const again = linkTo(deps, 'intruder@example.com');
+    await db
+      .insertInto('password_reset_tokens')
+      .values({ user_id: id, token_hash: sha256('reset-token'), expires_at: new Date(Date.now() + 60_000) })
+      .execute();
+    expect(
+      (
+        await new Browser(app).post('/api/auth/reset-password', {
+          token: 'reset-token',
+          password: 'password-789',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await open(app, 'POST', again)).status).toBe(400);
+    expect(await activeAddress('alice')).toBe('alice@example.com');
+  });
+
+  it('removes the address at once, drops a pending one, and tells the old address', async () => {
     const { app, deps } = build();
     await addUser('alice', { recovery_email: 'old@example.com' });
     const alice = await signIn(app, 'alice');
-    deps.auth.mailer.send = () => new Promise(() => {});
-    const answer = alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
-    const timeout = new Promise((resolve) => setTimeout(() => resolve('timeout'), 2000));
-    expect(await Promise.race([answer, timeout])).toEqual({ status: 200, body: { ok: true } });
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
+    const link = linkTo(deps, 'new@example.com');
+    expect(await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: null })).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    expect(await activeAddress('alice')).toBeNull();
+    await vi.waitFor(() => expect(deps.auth.mailer.sent).toHaveLength(2));
+    expect(deps.auth.mailer.sent[1]).toMatchObject({ to: 'old@example.com' });
+    expect(deps.auth.mailer.sent[1]?.text).toContain('was removed');
+    expect((await open(app, 'POST', link)).status).toBe(400);
+  });
 
-    const { app: app2, deps: deps2 } = build();
-    const bob = await addUser('bob', { recovery_email: 'bob-old@example.com' });
-    expect(bob).toBeTruthy();
-    const b = await signIn(app2, 'bob');
+  it('limits the links per user, and refuses a bad token without a lookup', async () => {
+    const { app, deps } = build();
+    await addUser('alice');
+    const alice = await signIn(app, 'alice');
+    for (let i = 0; i < 5; i++) {
+      const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: `a${i}@example.com` });
+      expect(r.status).toBe(200);
+    }
+    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'a5@example.com' });
+    expect(r).toEqual({ status: 429, body: { error: 'Too many recovery email changes. Try again later.' } });
+    expect(deps.auth.mailer.sent).toHaveLength(5);
+    for (const path of ['/recovery-email/confirm', '/recovery-email/confirm?token=%3Cscript%3E']) {
+      const page = await open(app, 'GET', path);
+      expect(page.status).toBe(400);
+      expect(page.html).not.toContain('<script>');
+    }
+  });
+
+  it('answers 500 and keeps nothing when the confirmation mail fails', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'old@example.com' });
+    const alice = await signIn(app, 'alice');
+    deps.auth.mailer.fail = true;
+    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
+    expect(r.status).toBe(500);
+    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toEqual({
+      email: 'old@example.com',
+      pendingEmail: null,
+    });
+  });
+
+  it('sends nothing while SMTP_DISABLED is set: a new address is refused, removal still works', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'old@example.com' });
+    const alice = await signIn(app, 'alice');
     vi.stubEnv('SMTP_DISABLED', '1');
-    expect(
-      (await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'bob-new@example.com' })).status,
-    ).toBe(200);
+    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
+    expect(r.status).toBe(503);
+    expect(r.body.code).toBe('smtp_disabled');
+    expect(await activeAddress('alice')).toBe('old@example.com');
+    expect((await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: null })).status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(deps2.auth.mailer.sent).toEqual([]);
+    expect(deps.auth.mailer.sent).toEqual([]);
   });
 });

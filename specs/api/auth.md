@@ -28,7 +28,8 @@ Every `/api` request goes through these steps, in this order
 6. Screen lock gate: a session with `locked = true` gets
    `423 { "error": "Locked", "locked": true }` on every `/api` path except `/api/auth/unlock`,
    `/api/auth/logout`, `/api/auth/me`, `/api/health` and `/api/version` (path compared without the
-   query string). (Source: `backend/src/middleware/screenLock.js:8-20`)
+   query string), and the session-less recipient routes of a secure message
+   (`/api/s/:token/meta`, `/open`, `/reply`, V1.1-empty). (Source: `backend/src/middleware/screenLock.js:8-20`)
 
 API tokens (`Authorization: Bearer`) are V1.1 and are not described here.
 
@@ -371,6 +372,11 @@ Order:
 
 A full sign-in stores `userId`, `username`, `isAdmin`, starts the user's mail connections, logs
 `login_success` and answers `200 { "user": AuthUser }`. Any unexpected error: `500 "Login failed"`.
+Password hashing runs in a pool of worker threads that takes at most 100 jobs at a time and gives a job
+30 s (then the worker is replaced). When the queue is full or a job timed out, the answer is
+`429 { "error": "Too many requests, try again shortly" }` with `Retry-After: 5`, never `401` (the user
+did not give a wrong password). The contract allows `503` nowhere on login, hence `429`. Other routes
+that hash catch their own errors and answer their usual `500` in that case.
 
 `emailHint` masks the local part: first character, then `*` repeated `min(len - 2, 4)` times, then
 the last character; a local part of 1-2 characters gives first character + `*`. Example:
@@ -390,7 +396,10 @@ factor per pending user.
 Body: `{ code: string, rememberDevice?: boolean }`.
 
 - `code` missing: `400 "Code required"`.
-- No `pendingUserId`: `400 "No pending authentication"`.
+- No `pendingUserId`, or a pending forced enrollment (`pendingMFAEnrollment`):
+  `400 "No pending authentication"`. The old backend took the enrollment case as a sign-in with no
+  secret (one attempt spent, `401 "Authentication failed"`); the frontend never calls this route
+  during an enrollment.
 - Pending window over: clear pending fields, `400 "Authentication timed out. Please log in again."`.
 - Limit reached: `429 "Too many attempts. Please log in again."`.
 - User gone or no secret: `totp_fail`, `401 "Authentication failed"`.
@@ -650,6 +659,8 @@ Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `s
 
 Side effects: `syncInterval` of 15-120 s changes the user's IMAP poll interval;
 `folderSyncInterval` changes the folder list sync interval (engine calls).
+**V1 difference (decision):** `MailEngine` has no per-user interval yet, so the new backend only
+stores both values; the engine keeps its own intervals until the contract gains a per-user setting.
 
 `200 { "ok": true }`.
 
@@ -672,28 +683,92 @@ Source: `backend/src/routes/auth.js:1010-1058`
 
 ## auth.getRecoveryEmail
 
-`GET /api/auth/profile/recovery-email`. Auth: session. `200 { "email": string | null }`.
+`GET /api/auth/profile/recovery-email`. Auth: session.
+`200 { "email": string | null, "pendingEmail": string | null }`.
 
-Source: `backend/src/routes/auth.js:1062-1066`
+`email` is the **active** address, the one reset links and sign-in codes go to. `pendingEmail` (new, the
+frontend ignores it) is an address saved through [auth.updateRecoveryEmail](#authupdaterecoveryemail)
+whose link is not used yet and not expired, else null.
+
+Choice for the unchanged frontend: its security screen fills the field from `email` and, after a save,
+shows "Saved" and keeps the typed value until the page is reloaded. Showing the pending address as
+`email` would make a not-yet-confirmed address look active, which is the very confusion to avoid. So
+after a reload the field shows the address still in force; the confirmation mail tells the user what to
+do, and saving the new address again sends a fresh link.
+
+Source: `backend/src/routes/auth.js:1062-1066`; frontend `components/AdminPanel.jsx:7162-7166`.
 
 ## auth.updateRecoveryEmail
 
 `PATCH /api/auth/profile/recovery-email`. Auth: session.
 
 Body: `{ email: string | null }`. Absent: `400 "email required"`. Trimmed, lower-cased; empty or null
-clears it. Not like `a@b.c`: `400 "Invalid email address"`. Another account already has that address
-(compared lower-cased): `409 "This recovery email is already used by another account."`, nothing
-written (new: the old backend allowed it, and its reset then picked one of the accounts at random; the
-frontend shows the message as is). The check takes a transaction advisory lock on the address, so two
-concurrent saves cannot both pass. When the value changes, the user's password reset tokens and email
-codes are deleted in the same transaction. `200 { "ok": true }`.
+clears it. Not like `a@b.c`: `400 "Invalid email address"`.
 
-After commit, when an old address existed and differs from the new value, a notice goes to the **old**
-address in the background (the answer does not wait for SMTP; a failure is only logged; nothing is sent
-while `SMTP_DISABLED` is set): subject `Your Plimail recovery email was changed`, naming the account and
-the new address masked like `emailHint`, or saying it was removed. The old backend sent nothing.
+New (the old backend set any address at once, so a stolen session could point reset links at the
+attacker's mailbox and take the account over for good): a **new** address only becomes active from a
+link mailed to it.
 
-Source: `backend/src/routes/auth.js:1068-1089`
+- **Removal** (empty or null), or the **active address again**: applied at once in one transaction, as
+  before (the advisory-lock check of `applyRecoveryEmail` still applies, `409 "This recovery email is
+  already used by another account."` only for pre-existing duplicates); a pending change is dropped. When
+  the value changes, the user's reset tokens and email codes are deleted. Removing hands the account to
+  nobody, so it needs no proof.
+- **Another address**:
+  1. `503 { error, code: "smtp_disabled" }` while `SMTP_DISABLED` is set (nothing written; the link could
+     not be sent).
+  2. At most 5 links per user per hour (in memory):
+     `429 "Too many recovery email changes. Try again later."` with `Retry-After`.
+  3. Whether another account holds the address is **not** looked at (no answer or timing tells it; the
+     `409` of #102 was an oracle that also let anyone squat a victim's address). The conflict is found
+     when the link is used.
+  4. A random 32-byte hex token; the mail goes to the **new** address through the system email only (no
+     fallback to a user's own mailbox): subject `Confirm your Plimail recovery email`, naming the account,
+     with `<APP_URL>/recovery-email/confirm?token=<token>`, valid 24 hours. Send failure:
+     `500 "The confirmation email could not be sent. Check the system email configuration."`, nothing
+     stored. The answer waits for the send (the frontend shows the error as is).
+  5. Only after sending: upsert `recovery_email_changes` (one row per user, so a newer request voids
+     the older link) with the new address, the active one (`previous_email`), the token's SHA-256 and
+     `expires_at`.
+  6. `200 { "ok": true }`: what the frontend expected before; the active address is unchanged.
+
+A pending change is also dropped by a password change, a password reset, and any other change of the
+address (admin editor, confirmation): it may be an intruder's.
+
+Table (migration `0005_recovery_email_changes`, `apps/api/src/migrations.ts`, additive and idempotent):
+`recovery_email_changes (user_id UUID PK -> users ON DELETE CASCADE, email, previous_email, token_hash
+UNIQUE, expires_at, created_at)`. It sits beside `users`, so a pending address never meets the unique
+index on `lower(users.recovery_email)` (#110); the old backend ignores it after a rollback.
+
+Source: `backend/src/routes/auth.js:1068-1089` (old behaviour: set at once).
+
+## auth.recoveryEmailConfirmPage
+
+`GET /recovery-email/confirm?token=<token>`. Auth: none (the link may be opened in another browser).
+Outside `/api`, like the frontend's own pages, because it is opened from a mail and the frontend has no
+screen for it; answers HTML (`text/html`), no script.
+
+Changes nothing: mail scanners follow links. Token not 64 hex characters, unknown or expired:
+`400`, page "Link not valid". Otherwise `200`, a page naming the address and the account with a
+**Confirm** button (a form `POST` to the same URL).
+
+Source: none (new).
+
+## auth.confirmRecoveryEmail
+
+`POST /recovery-email/confirm?token=<token>`. Auth: none. No body is read. HTML answers.
+
+In one transaction: delete the row whose `token_hash` is the token's SHA-256 and `expires_at` is in the
+future (`DELETE ... RETURNING`: a link works once, even when it then fails); none:
+`400` "Link not valid". The user's active address must still be `previous_email` (else `400`, a change
+made another way since). Then `applyRecoveryEmail`: another account holds the address (checked under the
+advisory lock, or caught by the unique index of #110): `409` page "Address already in use", nothing
+changed but the link is spent. Otherwise the address is active, the user's reset tokens and email codes
+are deleted, `200` page "Recovery email confirmed", and after commit the **old** address gets the notice
+`Your Plimail recovery email was changed` (new address masked; skipped when there was none or while
+`SMTP_DISABLED` is set).
+
+Source: none (new).
 
 ## auth.changePassword
 
@@ -737,8 +812,17 @@ In the background: look up the users whose `recovery_email` (lower-cased) is the
 nothing and log a warning, since there is no right account to pick (the old backend took any one).
 Exactly one, with a password: make a random 32-byte hex token, send
 `<APP_URL>/?reset_token=<token>` (valid 1 hour, subject `Reset your Plimail password`) through the
-system email configuration, else the user's first enabled account with SMTP, else an admin's; only
-after sending, replace the user's reset tokens with the token's SHA-256.
+system email configuration **only**; only after sending, replace the user's reset tokens with the
+token's SHA-256.
+
+Deliberate difference from the old backend: it fell back to the user's own or an admin's SMTP account when
+the system email was missing. That is gone. Without a usable system email (not configured, or the send
+fails) nothing is sent, no token is stored, the answer is still the same `200 { "ok": true }` at the same
+time, and the log says `forgot-password: system email not configured` or the send error (no address, link
+or token). Reason: a personal account would send from the admin's name to an unverified address and keep
+every reset link in its Sent folder, readable by whoever can open that mailbox. The email sign-in code
+uses the system email only too. Only admin invites (`admin.createInvite`) still fall back to the admin's
+own account, since the admin drives them.
 
 Source: `backend/src/routes/auth.js:1155-1280`
 
@@ -1015,9 +1099,10 @@ Source: `backend/src/routes/oidc.js:291-310`
    - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` (the frontend sends only
      `{ email }`), `totp.enable` (only `{ code }` of the new secret) and creating or editing a rule with
      a `forward` action (the rule form sends no password and drops the error text) take no password or
-     code. Requiring one would break these screens. Done instead: the old recovery address is told of a
-     change. Options: a forward notice to the recovery address, or re-authentication when the
-     frontend gains a prompt.
+     code. Requiring one would break these screens. Done instead for the recovery address: a new one
+     is confirmed by a link mailed to it, and the old one is told once it changes. Still open: the
+     admin user editor sets a user's recovery address at once (an admin is trusted), and
+     re-authentication when the frontend gains a prompt.
    - _Unique recovery email in the schema._ Without an index, the write-time check above plus the
      reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
      (after fixing existing duplicates) is proposed to laupernoe (issue #49).

@@ -1,0 +1,16 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <calendar-only@corpus.example.test>
+Subject: Forwarded meeting
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+Content-Transfer-Encoding: base64
+
+QkVHSU46VkNBTEVOREFSDQpWRVJTSU9OOjIuMA0KUFJPRElEOi0vL0NvcnB1cy8vRU4NCk1FVEhP
+RDpSRVFVRVNUDQpCRUdJTjpWRVZFTlQNClVJRDpjb3JwdXMtMUBleGFtcGxlLnRlc3QNCkRUU1RB
+UlQ6MjAyNjEyMTBUMDkwMDAwWg0KRFRFTkQ6MjAyNjEyMTBUMTAwMDAwWg0KU1VNTUFSWTpQbGFu
+bmluZyA8Yj5tZWV0aW5nPC9iPg0KTE9DQVRJT046Um9vbSA0DQpPUkdBTklaRVI7Q049QWxpY2U6
+bWFpbHRvOmFsaWNlQGV4YW1wbGUudGVzdA0KREVTQ1JJUFRJT046QWdlbmRhOlxuMS4gPHNjcmlw
+dD5hbGVydCgxKTwvc2NyaXB0PlxuMi4gYnVkZ2V0DQpFTkQ6VkVWRU5UDQpFTkQ6VkNBTEVOREFS
+DQo=

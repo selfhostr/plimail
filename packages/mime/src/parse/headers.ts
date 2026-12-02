@@ -55,8 +55,38 @@ export function readHeaders(raw: Uint8Array): Map<string, string> {
   return out;
 }
 
+// UTF-7 (RFC 2152): "+" opens modified base64 of UTF-16BE code units, up to "-" or the first other
+// character; "+-" is a literal "+".
+function decodeUtf7(s: string): string {
+  return s.replace(/\+([A-Za-z0-9+/]*)-?/g, (match, b64: string) => {
+    if (!b64) return match === '+-' ? '+' : match;
+    const bytes = Buffer.from(b64, 'base64');
+    let out = '';
+    for (let i = 0; i + 1 < bytes.length; i += 2)
+      out += String.fromCharCode(((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0));
+    return out;
+  });
+}
+
+const UTF7_WORD = /=\?(?:utf-7|unicode-1-1-utf-7)(?:\*[^?]*)?\?([bq])\?([^?]*)\?=/gi;
+
+// postal-mime's decoder has no UTF-7 (TextDecoder does not know it), so such words are rewritten as
+// the UTF-8 words they stand for before it runs.
+function utf7WordsAsUtf8(value: string): string {
+  if (!/utf-7/i.test(value)) return value;
+  return value.replace(UTF7_WORD, (_, mode: string, payload: string) => {
+    const ascii =
+      mode.toLowerCase() === 'b'
+        ? Buffer.from(payload, 'base64').toString('latin1')
+        : payload
+            .replace(/_/g, ' ')
+            .replace(/=([0-9a-f]{2})/gi, (_m, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+    return `=?utf-8?B?${Buffer.from(decodeUtf7(ascii), 'utf8').toString('base64')}?=`;
+  });
+}
+
 export function decodeHeaderText(value: string | undefined): string {
-  return value ? decodeWords(value).trim() : '';
+  return value ? decodeWords(utf7WordsAsUtf8(value)).trim() : '';
 }
 
 /** Address list; groups are flattened and entries without an address are dropped. */
@@ -64,7 +94,7 @@ export function parseAddresses(value: string | undefined): Addr[] {
   if (!value) return [];
   let parsed: ReturnType<typeof addressParser>;
   try {
-    parsed = addressParser(value.replaceAll('\n', ', '), { flatten: true });
+    parsed = addressParser(utf7WordsAsUtf8(value.replaceAll('\n', ', ')), { flatten: true });
   } catch {
     return [];
   }

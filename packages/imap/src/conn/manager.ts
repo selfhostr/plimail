@@ -49,6 +49,8 @@ type Account = {
   client: ImapFlow | null;
   connecting: boolean;
   syncing: boolean;
+  /** When the running persistent tick started; null when none runs. */
+  syncStartedAt: number | null;
   pendingNewMail: boolean;
   throttleSkips: number;
   connectedAt: number | null;
@@ -254,6 +256,35 @@ export class ConnectionManager {
     this.emit({ type: 'account_connected', accountId });
   }
 
+  /**
+   * What the staleness probe (SPEC rule 37) needs to know about the persistent connection: an opaque token
+   * that changes with the connection, and how long the running tick has run (null: none runs).
+   */
+  probeState(accountId: string): { connection: object | null; syncRunningMs: number | null } {
+    const a = this.accounts.get(accountId);
+    if (a?.mode !== 'persistent') return { connection: null, syncRunningMs: null };
+    return {
+      connection: a.client,
+      syncRunningMs: a.syncStartedAt === null ? null : Date.now() - a.syncStartedAt,
+    };
+  }
+
+  /**
+   * SPEC rule 37: the persistent connection `connection` missed mail. Closes it and the pool, then ticks
+   * after `tickAfterMs`, which reconnects. False when `connection` is no longer the account's current one.
+   */
+  recycleStale(accountId: string, connection: object, tickAfterMs: number): boolean {
+    const a = this.accounts.get(accountId);
+    if (a?.mode !== 'persistent' || !a.client || a.client !== connection) return false;
+    this.dropPersistent(a, a.client, 'staleness probe found missed mail');
+    a.pool.evict();
+    const gen = a.generation;
+    setTimeout(() => {
+      if (gen === a.generation) void this.runTick(a, 'manual');
+    }, tickAfterMs);
+    return true;
+  }
+
   /** Closes every pooled session of the account and fails its waiters. */
   evictPool(accountId: string): void {
     this.accounts.get(accountId)?.pool.evict();
@@ -322,6 +353,7 @@ export class ConnectionManager {
       client: null,
       connecting: false,
       syncing: false,
+      syncStartedAt: null,
       pendingNewMail: false,
       throttleSkips: 0,
       connectedAt: null,
@@ -342,6 +374,7 @@ export class ConnectionManager {
       acquireTimeoutMs: this.t.acquireTimeoutMs,
       refreshTimeoutMs: this.t.poolRefreshTimeoutMs,
       stallTimeoutMs: this.t.poolStallTimeoutMs,
+      idleTtlMs: this.t.poolIdleTtlMs,
     });
     return a;
   }
@@ -504,6 +537,7 @@ export class ConnectionManager {
     }
     const gen = a.generation;
     a.syncing = true;
+    a.syncStartedAt = Date.now();
     let stopAfter = false;
     try {
       let client = a.client;
@@ -563,6 +597,7 @@ export class ConnectionManager {
       }
     } finally {
       a.syncing = false;
+      a.syncStartedAt = null;
       if (stopAfter) void this.stop(a.id);
       else if (a.pendingNewMail && gen === a.generation) {
         a.pendingNewMail = false;

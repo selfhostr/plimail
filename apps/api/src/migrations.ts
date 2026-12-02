@@ -205,6 +205,19 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/accounts.md#accountsupdatenotificationfolders: the IMAP paths whose new mail sends a Web Push.
+    // New in this backend (the old one pushed for INBOX only, with no setting). A table beside
+    // `email_accounts` (no row = ['INBOX'], the old behaviour), so `email_accounts` is untouched and the old
+    // backend ignores it after a rollback.
+    name: '0010_account_notification_folders',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS account_notification_folders (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        folders     TEXT[] NOT NULL
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
     // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
     // `users` is untouched and the old backend ignores it after a rollback.

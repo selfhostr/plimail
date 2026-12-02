@@ -1,6 +1,6 @@
 import type { EngineEvent } from '@plimail/contract';
 import type { EventBus, Logger } from '@plimail/core';
-import type { NewMailNotifier } from '@plimail/push';
+import { type NewMailNotifier, pushableOf } from '@plimail/push';
 import { pushDisabled } from './guard.ts';
 
 export type BusPushDeps = {
@@ -18,7 +18,7 @@ export type BusPushDeps = {
 const USERS_CAP = 10_000;
 
 /**
- * Sends a Web Push for new INBOX mail announced on the bus. Nothing goes out while `pushDisabled`
+ * Sends a Web Push for new INBOX mail announced on the bus, and for the other folders the account notifies about. Nothing goes out while `pushDisabled`
  * (read on every event). Returns the unsubscribe function. Never throws into the bus.
  */
 export function startBusPush(deps: BusPushDeps): () => void {
@@ -53,13 +53,27 @@ export function startBusPush(deps: BusPushDeps): () => void {
     return true;
   }
 
-  return deps.bus.subscribe((userId: string, event: EngineEvent) => {
-    if (event.type !== 'new_messages') return;
-    if (event.folder !== 'INBOX' || event.alertMessages.length === 0) return;
-    if (pushDisabled(env)) return;
+  function push(userId: string, event: Extract<EngineEvent, { type: 'new_messages' }>) {
+    const what = pushableOf(event);
+    if (!what) return;
     if (!allowed(userId)) return;
     notifier
-      .notifyNewMail(userId, event.accountId, event.alertMessages, event.alertCount)
+      .notifyNewMail(userId, event.accountId, what.messages, what.count, event.folder)
+      .catch((err) => log.error({ err, userId }, 'push: notification failed'));
+  }
+
+  return deps.bus.subscribe((userId: string, event: EngineEvent) => {
+    if (event.type !== 'new_messages') return;
+    if (pushDisabled(env)) return;
+    if (event.folder === 'INBOX') return push(userId, event);
+    // Another folder: only when the account notifies for it, asked first so the others cannot use up the
+    // user's rate budget.
+    if (event.messages.length === 0) return;
+    notifier
+      .wants(event.accountId, event.folder)
+      .then((yes) => {
+        if (yes) push(userId, event);
+      })
       .catch((err) => log.error({ err, userId }, 'push: notification failed'));
   });
 }

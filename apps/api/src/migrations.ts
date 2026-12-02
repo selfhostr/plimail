@@ -44,6 +44,22 @@ export const MIGRATIONS: Migration[] = [
       ON CONFLICT (key) DO NOTHING`,
     ],
   },
+  {
+    // specs/api/auth.md#authupdaterecoveryemail: a new recovery address waits here until the link mailed
+    // to it is opened. Beside `users`, so a pending address is not under the unique index on
+    // lower(users.recovery_email); the old backend ignores the table after a rollback.
+    name: '0005_recovery_email_changes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS recovery_email_changes (
+        user_id         UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        email           VARCHAR(255) NOT NULL,
+        previous_email  VARCHAR(255),
+        token_hash      TEXT NOT NULL UNIQUE,
+        expires_at      TIMESTAMPTZ NOT NULL,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
 ];
 
 export async function applyMigrations(db: Database): Promise<void> {

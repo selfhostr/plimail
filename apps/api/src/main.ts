@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus } from '@plimail/core';
+import { loadPushRelay, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -24,13 +25,15 @@ import { envFlag } from './config.ts';
 import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { createApiLogger } from './logging.ts';
-import { applyMigrations } from './migrations.ts';
+import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
+import { scheduledPush } from './push/scheduledPush.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
+import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
@@ -69,6 +72,9 @@ try {
   log.fatal({ err }, 'database migrations failed');
   process.exit(1);
 }
+await logDisplacedRecoveryEmails(db, log).catch((err) =>
+  log.error({ err }, 'could not read recovery_email_displaced'),
+);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
@@ -81,8 +87,10 @@ const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
+const users = new PgUserDirectory(db, log);
 const hub = new WsHub({
   sessions,
+  users,
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
@@ -95,15 +103,18 @@ const mailAccounts = createAccountsDeps({
   allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
 });
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
+// One SMTP connector for every session opened with a user's account: sends and calendar invitations.
+const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log);
 const send = createSendServices({
   store: sendStore,
   mailbox: engineMailbox(engine),
-  smtp: smtpConnector(sendStore, config.encryptionKey, process.env, log),
+  smtp,
   key: config.encryptionKey,
   push: (userId, event) => hub.send(userId, event),
   log,
   db,
 });
+const vapid = loadVapid(process.env);
 // The scheduled sender: recovers what a previous process left, then sends what falls due.
 send.scheduler = new ScheduledSender({
   ...send.deliver,
@@ -111,18 +122,21 @@ send.scheduler = new ScheduledSender({
   key: config.encryptionKey,
   mailer: scheduledMailer(send, log),
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
-  // Web Push is not wired yet: the tab still gets scheduled_changed.
-  push: async () => {},
+  push: scheduledPush({
+    store: new PushStore(db),
+    send: vapid ? webPushSender(vapid, loadPushRelay(process.env)) : null,
+    log,
+  }),
   log,
 });
 send.scheduler.start();
 const deps: AppDeps = {
   config: api,
-  calendar: createCalendarServices({ accounts: mailAccounts, engine, log }),
+  calendar: createCalendarServices({ accounts: mailAccounts, engine, log, smtp }),
   log,
   auth,
   sessions,
-  users: new PgUserDirectory(db, log),
+  users,
   bus,
   hub,
   engine,
@@ -146,6 +160,7 @@ const deps: AppDeps = {
 };
 const app = createApp(deps);
 calendarRuntime(deps).sync.start();
+const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
 const housekeeping = [
   setInterval(() => auth.prune(), 5 * 60 * 1000),
@@ -175,6 +190,7 @@ function shutdown(): void {
   const started = Date.now();
   setTimeout(() => process.exit(0), FORCE_EXIT_MS).unref();
   for (const t of housekeeping) clearInterval(t);
+  signatureImageCleanup.stop();
   hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown);
   void (async () => {
     await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);

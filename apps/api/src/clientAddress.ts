@@ -1,7 +1,7 @@
 // The caller's address, for rate limits and the security log. One function for every route, so a
 // limit cannot be dodged on one route by a header another route ignores.
+import { isBlockedAddress } from '@plimail/core';
 import type { Context } from 'hono';
-import { isPrivateAddress } from './accounts/hosts.ts';
 import type { AppEnv } from './env.ts';
 
 /**
@@ -46,7 +46,7 @@ export function warnOnExposedProxyTrust(
     if (!warned && hops > 0 && c.req.header('x-forwarded-for')) {
       const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
       const socket = env?.incoming?.socket?.remoteAddress;
-      if (socket && !isPrivateAddress(socket)) {
+      if (socket && !isBlockedAddress(socket)) {
         warned = true;
         log.warn(
           { socket, hops },

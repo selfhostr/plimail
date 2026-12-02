@@ -2,7 +2,7 @@
 // Sends, drafts and scheduled sends are kept in memory so the whole journey works: a held send stays
 // `pending` for its undo window, can be cancelled in it, and is `sent` after it.
 import { route as contractRoute, type RouteId } from '@plimail/client';
-import type { ContactSuggestion, MessageBody, MessageDetail, Preferences } from '@plimail/contract';
+import type { ContactSuggestion, MessageBody, MessageDetail } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
 import * as fx from './fixtures.ts';
@@ -11,8 +11,6 @@ type In<S extends z.ZodType> = z.input<S>;
 
 const selfhostr = fx.accounts[1];
 if (!selfhostr) throw new Error('no selfhostr account');
-
-export const preferences: In<typeof Preferences> = { defaultSender: `account:${selfhostr.id}` };
 
 export const contacts: In<typeof ContactSuggestion>[] = [
   { email: 'mathieu@selfhostr.test', name: 'Mathieu' },
@@ -112,8 +110,16 @@ function heldStatus(id: string): Held['status'] | 'unknown' {
   return h.status;
 }
 
+/**
+ * `message` and its body for the reply and forward tests. The app's mocks answer messages from the mail
+ * screen's mailbox (`mailFixtures.ts`); these replace them where a test needs this exact message.
+ */
+export const composeMessageHandlers = [
+  on('mail.getMessage', () => HttpResponse.json(message)),
+  on('mail.getBody', () => HttpResponse.json(messageBody)),
+];
+
 export const composeHandlers = [
-  on('auth.getPreferences', () => HttpResponse.json(preferences)),
   on('search.contacts', ({ request }) => {
     const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
     const found = contacts.filter(
@@ -121,8 +127,6 @@ export const composeHandlers = [
     );
     return HttpResponse.json({ contacts: found.slice(0, 10) });
   }),
-  on('mail.getMessage', () => HttpResponse.json(message)),
-  on('mail.getBody', () => HttpResponse.json(messageBody)),
   on('mailSend.saveDraft', async ({ request }) => {
     composeState.drafts.push(await request.json());
     return HttpResponse.json({ uid: composeState.nextUid++, folder: 'Drafts' });

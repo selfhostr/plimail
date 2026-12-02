@@ -1,8 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { composeState, message, resetComposeMock } from '../../mocks/compose.ts';
+import { composeMessageHandlers, composeState, message, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { AUTOSAVE_MS } from './ComposePane.tsx';
 import { useCompose } from './store.ts';
@@ -274,6 +275,8 @@ describe('compose', () => {
 });
 
 describe('reply and forward', () => {
+  beforeEach(() => server.use(...composeMessageHandlers));
+
   async function openWith(mode: 'reply' | 'replyAll' | 'forward', title: string) {
     await renderApp('/mail');
     act(() => useCompose.getState().openCompose({ mode, messageId: message.id }));

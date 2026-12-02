@@ -20,20 +20,37 @@ export type SessionData = {
 
 export type StoredSession = { data: SessionData; expiresAt: Date };
 
+/** A live session of a user as `listUser` returns it (auth.sessions). */
+export type UserSession = { id: string; data: SessionData; createdAt: Date; expiresAt: Date };
+
+/** `unlock`: this write may clear `locked` (only `auth.unlock`, through `Session.unlock()`). */
+export type UpdateOptions = { unlock?: boolean };
+
 /** Session persistence. `get` returns null for an unknown or expired id. */
 export interface SessionStore {
   get(id: string): Promise<StoredSession | null>;
-  /** Creates or replaces the session. `data.userId` is what `destroyUser` matches on. */
-  set(id: string, data: SessionData, expiresAt: Date): Promise<void>;
+  /** Stores a new session under a fresh id. `data.userId` is what `destroyUser` matches on. */
+  create(id: string, data: SessionData, expiresAt: Date): Promise<void>;
+  /**
+   * Rewrites an existing session. Never creates one: a session deleted meanwhile (logout, revocation by
+   * `destroyUser`) stays deleted even when a request that loaded it before saves after. False then.
+   * Never lowers `sessionEpoch` either (a request that loaded it before a password change in the same
+   * session), and never clears a stored `locked: true` (a request that loaded it before `auth.lock`)
+   * unless `opts.unlock` says this write is the unlock itself.
+   */
+  update(id: string, data: SessionData, expiresAt: Date, opts?: UpdateOptions): Promise<boolean>;
   /** Moves the expiry of an unchanged session (rolling cookie). */
   touch(id: string, expiresAt: Date): Promise<void>;
   destroy(id: string): Promise<void>;
   /** Ends every session of a user except `exceptId`; returns the ids it removed, to close their sockets. */
   destroyUser(userId: string, exceptId?: string): Promise<string[]>;
+  /** The unexpired sessions whose `data.userId` is this user. */
+  listUser(userId: string): Promise<UserSession[]>;
 }
 
 export class MemorySessionStore implements SessionStore {
   readonly sessions = new Map<string, StoredSession>();
+  private readonly created = new Map<string, Date>();
   private readonly now: () => number;
 
   constructor(now: () => number = Date.now) {
@@ -50,8 +67,27 @@ export class MemorySessionStore implements SessionStore {
     return { data: structuredClone(s.data), expiresAt: s.expiresAt };
   }
 
-  async set(id: string, data: SessionData, expiresAt: Date): Promise<void> {
+  async create(id: string, data: SessionData, expiresAt: Date): Promise<void> {
     this.sessions.set(id, { data: structuredClone(data), expiresAt });
+    this.created.set(id, new Date(this.now()));
+  }
+
+  async update(id: string, data: SessionData, expiresAt: Date, opts: UpdateOptions = {}): Promise<boolean> {
+    const stored = this.sessions.get(id);
+    if (!stored) return false;
+    const copy = structuredClone(data);
+    // Never unlocks but on purpose, as PgSessionStore.
+    if (stored.data.locked === true && !opts.unlock) copy.locked = true;
+    // Never lowers `sessionEpoch`, as PgSessionStore.
+    const before = stored.data.sessionEpoch;
+    if (
+      typeof before === 'number' &&
+      before > (typeof copy.sessionEpoch === 'number' ? copy.sessionEpoch : -1)
+    ) {
+      copy.sessionEpoch = before;
+    }
+    this.sessions.set(id, { data: copy, expiresAt });
+    return true;
   }
 
   async touch(id: string, expiresAt: Date): Promise<void> {
@@ -72,6 +108,16 @@ export class MemorySessionStore implements SessionStore {
       }
     }
     return removed;
+  }
+
+  async listUser(userId: string): Promise<UserSession[]> {
+    const out: UserSession[] = [];
+    for (const [id, s] of this.sessions) {
+      if (s.data.userId !== userId || s.expiresAt.getTime() <= this.now()) continue;
+      const createdAt = this.created.get(id) ?? new Date(s.expiresAt.getTime() - SESSION_IDLE_MS);
+      out.push({ id, data: structuredClone(s.data), createdAt, expiresAt: s.expiresAt });
+    }
+    return out;
   }
 }
 
@@ -134,6 +180,8 @@ export class Session {
   /** Ids to delete from the store when the request ends (regenerate, destroy). */
   readonly dropped: string[] = [];
   destroyed = false;
+  /** Set by `unlock()`: the save may clear a `locked` the store holds. */
+  unlocking = false;
   /** Run once the session is saved (or deleted) in the store, e.g. closing sockets after a lock. */
   readonly afterSave: Array<() => void> = [];
   private readonly loaded: string;
@@ -156,6 +204,15 @@ export class Session {
     this.id = null;
     this.data = {};
     this.destroyed = false;
+  }
+
+  /**
+   * Clears the screen lock. The only way to: a plain `data.locked = false` is not saved over a stored
+   * `locked: true`, so a request that loaded the session before `auth.lock` cannot unlock it.
+   */
+  unlock(): void {
+    this.data.locked = false;
+    this.unlocking = true;
   }
 
   /** Ends the session. No cookie is sent for it; the route clears the cookie itself if it wants to. */
@@ -237,9 +294,12 @@ export function sessionMiddleware(
     const expiresAt = new Date(t + SESSION_IDLE_MS);
     if (session.id === null) {
       session.id = newSessionId();
-      await opts.store.set(session.id, session.data, expiresAt);
+      await opts.store.create(session.id, session.data, expiresAt);
     } else if (session.dirty) {
-      await opts.store.set(session.id, session.data, expiresAt);
+      // Only an update: the session may have been revoked while this request ran. Then it stays gone
+      // and no cookie goes out for it.
+      if (!(await opts.store.update(session.id, session.data, expiresAt, { unlock: session.unlocking })))
+        return;
     } else {
       await opts.store.touch(session.id, expiresAt);
     }

@@ -83,7 +83,7 @@ describe.skipIf(!url)('engine extras on Dovecot and Postgres', () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
     });
     await engine.start(accountId);

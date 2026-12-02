@@ -127,7 +127,8 @@ describe.skipIf(!url)('poll-only account, folders other than INBOX', () => {
         db,
         config: { encryptionKey: KEY },
         log: silent,
-        env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true', IMAP_MAX_PERSISTENT_PER_HOST: '1' },
+        policy: { allowInsecureTls: true, allowPrivateHosts: true },
+        env: { IMAP_MAX_PERSISTENT_PER_HOST: '1' },
         backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
         timings: { maxTickJitterMs: 1_000 },
       });

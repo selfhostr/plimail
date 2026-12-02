@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus } from '@plimail/core';
+import { loadPushRelay, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -27,6 +28,7 @@ import { createApiLogger } from './logging.ts';
 import { applyMigrations } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
+import { scheduledPush } from './push/scheduledPush.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { scheduledMailer } from './send/scheduled.ts';
@@ -104,6 +106,7 @@ const send = createSendServices({
   log,
   db,
 });
+const vapid = loadVapid(process.env);
 // The scheduled sender: recovers what a previous process left, then sends what falls due.
 send.scheduler = new ScheduledSender({
   ...send.deliver,
@@ -111,8 +114,11 @@ send.scheduler = new ScheduledSender({
   key: config.encryptionKey,
   mailer: scheduledMailer(send, log),
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
-  // Web Push is not wired yet: the tab still gets scheduled_changed.
-  push: async () => {},
+  push: scheduledPush({
+    store: new PushStore(db),
+    send: vapid ? webPushSender(vapid, loadPushRelay(process.env)) : null,
+    log,
+  }),
   log,
 });
 send.scheduler.start();

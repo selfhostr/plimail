@@ -897,7 +897,17 @@ Source: `backend/src/routes/scheduled.js` l. 858-868.
   folder), `not_in_sent` (recovery did not find it in Sent), `sent_lookup_failed` (the search or the
   APPEND failed), `account_missing` or `account_disabled` (the account was deleted or turned off
   before the bookkeeping). Cancelled rows purged after their 10 min window.
-- Failed, paused and uncertain outcomes send a Web Push (title = subject, `url: /?scheduled=<id>`).
+- Failed, paused and uncertain outcomes send a Web Push (title = subject, `url: /?scheduled=<id>`),
+  only once the outcome is final: a retry (`scheduled` again with backoff) sends none, and a sent
+  message sends none. Payload, as the legacy backend sent it:
+  `{ title: subject || "Scheduled message", body, icon: "/icon-512.png", badge: "/badge-96.png",
+  tag: "scheduled-<id>", url: "/?scheduled=<id>" }`, where `body` is a fixed sentence per failure code,
+  pause reason or `uncertain` (never any part of the message body, recipients or attachments: the subject
+  is the only message content). It goes to every `push_subscriptions` row of the user (TTL one day);
+  404/410 subscriptions are pruned, other device errors are logged (endpoint origin only) and never
+  fail the send. Nothing is sent while `PUSH_DISABLED` or `IMAP_READ_ONLY` is set, without VAPID keys,
+  or for a muted or disabled account (`notifications_muted`, `enabled`). The mute check is new: the
+  legacy backend alerted regardless of it.
 - `SMTP_DISABLED`: holds still, see "Sending switched off".
 - Shutdown: stops claiming at once and waits for sends in flight (within the 25 s flush).
 

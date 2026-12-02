@@ -47,7 +47,13 @@ describe.skipIf(!url)('live updates against apps/api and the lab', () => {
     testDb = await createTestDb();
     const { db } = testDb;
     deps = createTestDeps({}, db);
-    (deps as { users: unknown }).users = new PgUserDirectory(db, log);
+    // One user directory for the routes and the hub, as main.ts wires it. The hub keeps the directory it
+    // was built with, so the Postgres one goes behind that object rather than replacing it: a hub left on
+    // the empty in-memory one refuses alice's socket (1008) on every reconnect, and the list then only
+    // catches up through the reconnect's refetch, never through `new_messages`.
+    const users = new PgUserDirectory(db, log);
+    deps.users.find = (id) => users.find(id);
+    deps.users.touchLastSeen = (id) => users.touchLastSeen(id);
     engine = createMailEngine({
       db,
       config: { encryptionKey: TEST_ENCRYPTION_KEY },
@@ -138,6 +144,7 @@ describe.skipIf(!url)('live updates against apps/api and the lab', () => {
 
     const events: WsServerEvent[] = [];
     const invalid: string[] = [];
+    const statuses: string[] = [];
     let opened!: () => void;
     const open = new Promise<void>((r) => {
       opened = r;
@@ -154,7 +161,10 @@ describe.skipIf(!url)('live updates against apps/api and the lab', () => {
       },
       invalidateAll: () => void qc.invalidateQueries(),
       onInvalidFrame: (_raw, reason) => invalid.push(reason),
-      onStatus: (s) => s === 'open' && opened(),
+      onStatus: (s) => {
+        statuses.push(s);
+        if (s === 'open') opened();
+      },
     });
     manager.start();
     await open;
@@ -183,6 +193,8 @@ describe.skipIf(!url)('live updates against apps/api and the lab', () => {
     expect(news).toMatchObject({ accountId, folder: 'INBOX' });
     expect(qc.getQueryState(['mail.listMessages', query])?.dataUpdateCount).toBeGreaterThan(fetchesBefore);
     expect(invalid).toEqual([]);
+    // The socket stayed up: the mail came over it, not through a reconnect's catch-up.
+    expect(statuses).toEqual(['connecting', 'open']);
     off();
   });
 });

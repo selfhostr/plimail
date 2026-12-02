@@ -112,15 +112,20 @@ process at start with a message on stderr; values are never printed.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`         | OAuth client used to refresh tokens of linked Gmail accounts.                                             | none                                                                |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID` | Same for Microsoft accounts.                                                                              | none, none, `common`                                                |
 | `INVITE_CATCHUP`                                   | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.        | on                                                                  |
-| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`               | Push relay of the native apps (both or neither; not wired on `main` yet).                                 | none                                                                |
+| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`               | Push relay of the native apps (both or neither; https URL, token of 32 characters or more; read only when the VAPID pair is set).                                 | none                                                                |
 | `HEALTH_TOKEN`                                     | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                    | off                                                                 |
 | `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                             | off                                                                 |
 | `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                              | the project's repository                                            |
 | `APP_VERSION`, `BUILD_SHA`                         | Shown in the admin "about" data.                                                                          | `0.1.0`, none                                                       |
 
 Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP_READ_ONLY`,
-`CALDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not needed in normal use. Their parsing
-differs from one to the next; write `1`. See [`CONFIG.md`](CONFIG.md#boolean-switches).
+`CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `SIEVE_READ_ONLY`, `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`) are not
+needed in normal use. They all fail closed (any value but empty, `0` or `false` turns them on; `IMAP_READ_ONLY`
+also turns Web Push and Sieve writes off). Write `1`. See [`CONFIG.md`](CONFIG.md#boolean-switches).
+
+`PLIMAIL_CHECK_CONFIG` (`1` or `true`) is the same as `--check-config`. The check prints a `warning:` line on
+stderr for a variable that looks like a typo of a known one (`SMTP_DISABELD`) or an unknown `PLIMAIL_*` name; it
+never changes the exit code.
 
 ## Reverse proxy and `TRUST_PROXY_HOPS`
 

@@ -6,6 +6,7 @@ import { loadPushRelay, loadVapid, type PushRelay } from '@plimail/push';
 import { shadowGuardLines } from './bootGuards.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { ApiConfig } from './env.ts';
+import { unknownEnvWarnings } from './knownEnv.ts';
 import { type OAuthClients, oauthClientsFromEnv } from './oauth/tokens.ts';
 import { type SystemInfo, systemInfoFromEnv } from './systemInfo.ts';
 
@@ -92,11 +93,14 @@ export function configCheckRequested(
 
 /**
  * The config check: `config ok` on stdout and 0, or the problems on stderr and 1. Opens nothing.
+ * Variables that look like typos (`unknownEnvWarnings`) are `warning:` lines on stderr and never change the
+ * exit code.
  */
 export function runConfigCheck(
   env: Record<string, string | undefined>,
   out: { stdout(line: string): void; stderr(line: string): void },
 ): 0 | 1 {
+  for (const w of unknownEnvWarnings(env)) out.stderr(`warning: ${w}`);
   try {
     readBootConfig(env);
   } catch (err) {

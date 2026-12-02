@@ -1,4 +1,3 @@
-import { IconSettings } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -12,10 +11,10 @@ import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
-import { Placeholder } from '../screens/Placeholder.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
+import { SettingsPage } from '../settings/SettingsPage.tsx';
+import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
-import { t } from '../strings.ts';
 import { Gate } from './Gate.tsx';
 
 /** Lets React Aria links (`href`) navigate through the router instead of reloading the page. */
@@ -116,10 +115,35 @@ const tasks = createRoute({
 const settings = createRoute({
   getParentRoute: () => root,
   path: '/settings',
-  component: () => <Placeholder title={t.settings} icon={<IconSettings />} />,
+  beforeLoad: () => {
+    throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+  },
 });
 
-export const routeTree = root.addChildren([index, mail, mailFolder, calendar, contacts, tasks, settings]);
+const settingsSection = createRoute({
+  getParentRoute: () => root,
+  path: '/settings/$section',
+  beforeLoad: ({ params }) => {
+    if (!isSectionId(params.section)) {
+      throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+    }
+  },
+  component: function SettingsSection() {
+    const { section } = settingsSection.useParams();
+    return isSectionId(section) ? <SettingsPage section={section} /> : null;
+  },
+});
+
+export const routeTree = root.addChildren([
+  index,
+  mail,
+  mailFolder,
+  calendar,
+  contacts,
+  tasks,
+  settings,
+  settingsSection,
+]);
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history, defaultPreload: false });

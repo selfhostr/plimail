@@ -56,7 +56,7 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
     : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const list = useMessageList(scope);
-  const rows: Row[] = list.data?.pages.flatMap((p) => p.messages) ?? [];
+  const rows: Row[] = list.data?.pages.flatMap((p): Row[] => p.messages) ?? [];
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const expandedIds = [...expanded];

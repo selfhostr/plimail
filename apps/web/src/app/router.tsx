@@ -1,4 +1,4 @@
-import { IconCalendar, IconContacts, IconSettings, IconTasks } from '@plimail/ui';
+import { IconSettings } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -9,8 +9,11 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
+import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
+import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { t } from '../strings.ts';
 import { Gate } from './Gate.tsx';
@@ -20,8 +23,8 @@ function AriaRouter({ children }: { children: ReactNode }) {
   const router = useRouter();
   return (
     <AriaRouterProvider
-      navigate={(href) => void router.navigate({ to: href as never })}
-      useHref={(href) => router.buildLocation({ to: href as never }).href}
+      navigate={(href) => router.history.push(href)}
+      useHref={(href) => router.history.createHref(href)}
     >
       {children}
     </AriaRouterProvider>
@@ -77,19 +80,31 @@ const mailFolder = createRoute({
 const calendar = createRoute({
   getParentRoute: () => root,
   path: '/calendar',
-  component: () => <Placeholder title={t.calendar} icon={<IconCalendar />} />,
+  // `week` is any day of the week to show, as YYYY-MM-DD; anything else means this week.
+  validateSearch: (search: Record<string, unknown>): { week?: string } =>
+    typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
+  component: () => <CalendarScreen />,
 });
 
 const contacts = createRoute({
   getParentRoute: () => root,
   path: '/contacts',
-  component: () => <Placeholder title={t.contacts} icon={<IconContacts />} />,
+  validateSearch: (raw: Record<string, unknown>): { group?: string; c?: string } => ({
+    ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
+    ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
+  }),
+  component: function Contacts() {
+    return <ContactsPage search={contacts.useSearch()} />;
+  },
 });
 
 const tasks = createRoute({
   getParentRoute: () => root,
   path: '/tasks',
-  component: () => <Placeholder title={t.tasks} icon={<IconTasks />} />,
+  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list.
+  validateSearch: (search: Record<string, unknown>): { list?: string } =>
+    typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {},
+  component: () => <TasksPage />,
 });
 
 const settings = createRoute({

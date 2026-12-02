@@ -70,6 +70,8 @@ function numbers(value: string, min: number, max: number): number[] | null {
  *   ±1-366, BYWEEKNO ±1-53, BYSETPOS ±1-366 with another BY part, BYDAY plain weekdays except for MONTHLY
  *   (ordinal ±1-5) and YEARLY (±1-53, none with BYWEEKNO); at most 31 values each;
  * - no impossible day: a BYMONTHDAY none of the months of BYMONTH has;
+ * - an UNTIL of the same value type as `anchor` (RFC 5545 3.3.10: a DATE start takes a DATE, a DATE-TIME start
+ *   a DATE-TIME), checked only when an anchor is given;
  * - and, walked from `anchor` (the task's start or due date; 1 January 2026 when not given) under the
  *   bounds of `guard`, an instance comes, or the rule ends by its COUNT or UNTIL.
  */
@@ -96,6 +98,16 @@ export function rruleProblem(rule: string, anchor?: Time | DateValue | null): st
       return `A ${freq.toLowerCase()} rule cannot use ${name}`;
   }
   if (map.has('COUNT') && map.has('UNTIL')) return 'A repeat rule takes COUNT or UNTIL, not both';
+  const until = map.get('UNTIL');
+  if (until !== undefined && anchor) {
+    const anchorIsDate = anchor instanceof ICAL.Time ? anchor.isDate : anchor.dateOnly;
+    const untilIsDate = !until.includes('T');
+    if (anchorIsDate !== untilIsDate) {
+      return anchorIsDate
+        ? 'UNTIL must be a date, like the start or due date'
+        : 'UNTIL must be a date and time, like the start or due date';
+    }
+  }
   for (const name of ['INTERVAL', 'COUNT']) {
     const v = map.get(name);
     if (v !== undefined && !/^[1-9]\d{0,3}$/.test(v)) return 'Invalid repeat rule';

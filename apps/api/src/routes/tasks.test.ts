@@ -171,6 +171,28 @@ describe('/api/tasks', () => {
     expect(done).toMatchObject({ advanced: true, status: 'NEEDS-ACTION', start: { value: '2026-12-02' } });
   });
 
+  it('refuses an UNTIL whose type does not match the start or due date', async () => {
+    const { list } = await seeded();
+    const make = (due: object, rrule: string) =>
+      call('POST', `/api/tasks/lists/${list.id}/tasks`, { summary: 'x', due, rrule });
+    const day = { value: '2026-12-04', dateOnly: true };
+    const time = { value: '2026-12-04T09:00:00Z', dateOnly: false };
+    for (const res of [
+      await make(day, 'FREQ=DAILY;UNTIL=20261231T090000Z'),
+      await make(time, 'FREQ=DAILY;UNTIL=20261231'),
+    ]) {
+      expect(res.status).toBe(400);
+      expect((await jsonOf(res)).error).toMatch(/UNTIL must be a date/);
+    }
+    expect((await make(day, 'FREQ=DAILY;UNTIL=20261231')).status).toBe(201);
+    expect((await make(time, 'FREQ=DAILY;UNTIL=20261231T090000Z')).status).toBe(201);
+
+    // Turning the date into a date-time under an UNTIL of the old kind is refused too.
+    const made = await jsonOf(await make(day, 'FREQ=DAILY;UNTIL=20261231'));
+    const res = await call('PUT', `/api/tasks/items/${made.id}`, { etag: made.etag, due: time });
+    expect(res.status).toBe(400);
+  });
+
   it('writes the repeat, the reminder and the order, and reads them back', async () => {
     const { list, tasks, taskUrl } = await seeded();
     const created = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {

@@ -104,6 +104,8 @@ export function completeTask(ics: string, now: Date = new Date()): CompletionRes
   todo.updatePropertyWithValue('status', 'NEEDS-ACTION');
   todo.removeAllProperties('completed');
   todo.removeAllProperties('percent-complete');
+  // The reminder has not rung for the new instance: an ACKNOWLEDGED (RFC 9074) belongs to the old one.
+  for (const alarm of todo.getAllSubcomponents('valarm')) alarm.removeAllProperties('acknowledged');
   const ical = root.toString();
   return { ical, task: parseTask(ical) as Task, advanced: true };
 }

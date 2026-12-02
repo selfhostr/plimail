@@ -181,3 +181,26 @@ describe('no rule hangs (fuzz)', () => {
     expect(worst).toBeLessThan(2000);
   });
 });
+
+describe('UNTIL against the start or due date (RFC 5545 3.3.10)', () => {
+  const date = { value: '2026-12-01', dateOnly: true };
+  const dateTime = { value: '2026-12-01T08:00:00Z', dateOnly: false };
+
+  it('accepts an UNTIL of the anchor kind', () => {
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231', date)).toBeNull();
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z', dateTime)).toBeNull();
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231', ICAL.Time.fromDateString('2026-12-01'))).toBeNull();
+  });
+
+  it('refuses a DATE-TIME UNTIL on a date and a DATE UNTIL on a date-time', () => {
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z', date)).toMatch(/UNTIL must be a date/);
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231', dateTime)).toMatch(/UNTIL must be a date and time/);
+    expect(
+      rruleProblem('FREQ=DAILY;UNTIL=20261231', ICAL.Time.fromDateTimeString('2026-12-01T08:00:00')),
+    ).not.toBeNull();
+  });
+
+  it('does not check without an anchor', () => {
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z')).toBeNull();
+  });
+});

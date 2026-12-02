@@ -81,6 +81,24 @@ describe('completeTask', () => {
     expect(task.status).toBe('COMPLETED');
   });
 
+  it('clears the reminder ACKNOWLEDGED when the task moves to its next instance', () => {
+    const alarm = [
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Reminder',
+      'ACKNOWLEDGED:20261201T000000Z',
+      'TRIGGER;RELATED=END:-PT15M',
+      'END:VALARM',
+    ];
+    const advanced = completeTask(todo('DUE:20261201T080000Z', 'RRULE:FREQ=DAILY', ...alarm), NOW);
+    expect(advanced.advanced).toBe(true);
+    expect(advanced.ical).not.toContain('ACKNOWLEDGED');
+    expect(advanced.ical).toContain('TRIGGER;RELATED=END:-PT15M');
+    // Completed for good, nothing moves: the acknowledgement stays.
+    const done = completeTask(todo('DUE:20261201T080000Z', ...alarm), NOW);
+    expect(done.ical).toContain('ACKNOWLEDGED');
+  });
+
   it('keeps the rest of the object', () => {
     const { ical } = completeTask(
       todo('DUE;VALUE=DATE:20261201', 'RRULE:FREQ=DAILY', 'X-KEEP-ME;A=b:yes'),

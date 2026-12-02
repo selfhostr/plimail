@@ -6,6 +6,7 @@ import type { WsServerEvent } from '@plimail/contract';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeEngineToBus } from '../src/engineBridge.ts';
+import { MessageMismatchError } from '../src/fakeEngine.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
@@ -825,6 +826,33 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(deps.engine.calls.filter((c) => c.method === 'markAllRead')).toHaveLength(1);
       expect((await rowById(a.id))?.is_read).toBe(true);
       expect((await counts('INBOX'))?.unread_count).toBe(0);
+    });
+
+    it('logs a pass the engine queued as a warning, a refused one as an error', async () => {
+      const lines: Array<{ level: string; msg: unknown }> = [];
+      const at = (level: string) => (_obj: unknown, msg?: unknown) => void lines.push({ level, msg });
+      deps.log = {
+        warn: at('warn'),
+        error: at('error'),
+        info: at('info'),
+        debug: at('debug'),
+        trace: at('trace'),
+        fatal: at('fatal'),
+      } as never;
+      ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+      const marks = () => lines.filter((l) => String(l.msg).includes('mark'));
+      await msg('INBOX');
+      deps.engine.failNext('markAllRead', new Error('connection lost'));
+      await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect(marks()).toEqual([{ level: 'warn', msg: 'mark-all-read queued for retry' }]);
+      lines.length = 0;
+      await msg('INBOX');
+      deps.engine.failNext(
+        'markAllRead',
+        new MessageMismatchError('INBOX was renumbered', 'uidvalidity_changed'),
+      );
+      await call('POST', '/api/mail/mark-all-read', { accountId: acc });
+      expect(marks()).toEqual([{ level: 'error', msg: 'mark-all-read failed and will not be retried' }]);
     });
 
     it('INV-03: a delete moves to Trash under a new id, so a replay cannot expunge the copy', async () => {

@@ -19,7 +19,7 @@ import {
 import { MailOps } from './engine.ts';
 import { parseListUnsubscribe } from './folders.ts';
 import { pageOf } from './lists.ts';
-import { staleAllowanceMs } from './reads.ts';
+import { messageIdForms, messageIdKey, staleAllowanceMs } from './reads.ts';
 import { folderScope, parseSearchQuery, SearchLimiter } from './search.ts';
 import { parseSnoozeUntil } from './snooze.ts';
 import { refOf, resolveScope } from './store.ts';
@@ -221,6 +221,13 @@ describe('small rules', () => {
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
   });
 
+  it("remoteImages 'never' blocks whatever the whitelist or ?remoteImages=1 say", () => {
+    const never = { block: true, never: true, addresses: ['a@x.org'], domains: ['example.com'] };
+    expect(imagesBlocked(never, 'a@x.org', false)).toBe(true);
+    expect(imagesBlocked(never, 'n@mail.example.com', false)).toBe(true);
+    expect(imagesBlocked(never, 'b@x.org', true)).toBe(true);
+  });
+
   it('reads Bcc and Message-ID from a header block', () => {
     const headers = 'From: a@x\r\nBcc: "Doe, J" <j@x>,\r\n k@x\r\nMessage-ID: <ID@x>\r\n';
     expect(bccFromHeaders(headers)).toEqual([
@@ -359,5 +366,43 @@ describe('MailOps with the per-ref answers of #54', () => {
     expect(report.moved).toEqual([{ ref: ref(1), newUid: 7 }]);
     expect(report.refused).toEqual([ref(2)]);
     expect(report.failed).toEqual([ref(3)]);
+  });
+});
+
+describe('messageIdForms', () => {
+  it('tries both bracket spellings, and the domain as given and lowercased (RFC 5322)', () => {
+    expect(messageIdForms('<CAF=Abc@Mail.Example.COM>')).toEqual([
+      '<CAF=Abc@Mail.Example.COM>',
+      'CAF=Abc@Mail.Example.COM',
+      '<CAF=Abc@mail.example.com>',
+      'CAF=Abc@mail.example.com',
+    ]);
+    expect(messageIdForms(' abc@x.org ')).toEqual(['<abc@x.org>', 'abc@x.org']);
+  });
+
+  it('keeps the left part case-sensitive and the last @ as the separator', () => {
+    expect(messageIdForms('<A@b@X.ORG>')).toContain('<A@b@x.org>');
+    expect(messageIdForms('<A@b@X.ORG>')?.some((f) => f.includes('a@'))).toBe(false);
+  });
+
+  it('removes folding whitespace, accepts an id without @, refuses empty or nested brackets', () => {
+    expect(messageIdForms('<abc@\r\n x.org>')).toEqual(['<abc@x.org>', 'abc@x.org']);
+    expect(messageIdForms('no-at-sign')).toEqual(['<no-at-sign>', 'no-at-sign']);
+    expect(messageIdForms('<>')).toBeNull();
+    expect(messageIdForms('<a@b> <c@d>')).toBeNull();
+  });
+
+  it('keys a spelling as RFC 5322 compares it', () => {
+    expect(messageIdKey('<CAF=Abc@Mail.Example.COM>')).toBe('CAF=Abc@mail.example.com');
+    expect(messageIdKey('CAF=Abc@mail.example.com')).toBe('CAF=Abc@mail.example.com');
+    expect(messageIdKey('<A@b@X.ORG>')).toBe('A@b@x.org');
+    expect(messageIdKey('<@X.ORG>')).toBe('@X.ORG');
+  });
+
+  it('adds the 500-character cut the old column stored', () => {
+    const long = `${'x'.repeat(600)}@example.org`;
+    const forms = messageIdForms(`<${long}>`) ?? [];
+    expect(forms).toContain(`<${long}`.slice(0, 500));
+    expect(forms).toContain(long.slice(0, 500));
   });
 });

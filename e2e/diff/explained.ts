@@ -157,6 +157,28 @@ export const explained: readonly Rule[] = [
     reason:
       'a new route (the dry run of an inbox rule, #93): the old backend has none and answers its HTML 404 page',
   },
+  {
+    route: 'auth.getRecoveryEmail*',
+    path: 'response.pendingEmail',
+    kind: ['null-vs-absent', 'extra-key'],
+    legacy: '(absent)',
+    reason:
+      'specs/api/auth.md#authgetrecoveryemail: `pendingEmail` is new (#153), the address that waits for its confirmation link; the frontend does not read it',
+  },
+  {
+    route: 'auth.recoveryEmailConfirmPage*',
+    kind: 'status',
+    legacy: 200,
+    reason:
+      'a new route (#153, the link mailed to a new recovery address): the old backend has none and serves its single-page app for any GET',
+  },
+  {
+    route: 'auth.confirmRecoveryEmail*',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'a new route (#153, the confirmation of a new recovery address): the old backend has none and answers 404',
+  },
 
   {
     route: 'mail.listFolders*',

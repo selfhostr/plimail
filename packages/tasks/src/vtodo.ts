@@ -1,11 +1,17 @@
 // VTODO (RFC 5545 3.6.2) read and written as a Task. Writing edits the object it was read from:
 // only the properties whose value changed are rewritten, so whatever this module does not know
-// (alarms, X- properties, other clients' parameters, RECURRENCE-ID overrides) goes back as it came.
+// (other alarms, X- properties, other clients' parameters, RECURRENCE-ID overrides) goes back as it came.
+//
+// The reminder is one VALARM: the first whose TRIGGER is a duration before the due date (RELATED=END,
+// zero or negative), which is what Plimail writes. Other alarms (absolute times, relative to the start,
+// after the due date) are someone else's and are left alone. The manual order is X-APPLE-SORT-ORDER,
+// the integer Apple Reminders and tasks.org keep.
 //
 // A task points at a mail by its Message-ID, in X-PLIMAIL-MESSAGE-ID. Other clients do not read that,
 // so the link also goes in an ATTACH marked X-PLIMAIL-LINK=message, and in URL when the task has
 // none of its own: an address the caller chooses (its webmail), or the RFC 2392 mid: URI.
 
+import { randomUUID } from 'node:crypto';
 import { vtimezoneBlock } from '@plimail/calendar';
 import ICAL from 'ical.js';
 
@@ -35,18 +41,51 @@ export type Task = {
   categories: string[];
   /** The UID of the task this one is a subtask of (RELATED-TO, RELTYPE PARENT or none). */
   parentUid: string | null;
-  /** The RRULE as written, read only: serializeTask never changes it. */
+  /** The RRULE value, without the `RRULE:` name, as ical.js writes it back (`FREQ=WEEKLY;BYDAY=TH`). */
   rrule: string | null;
+  /** A reminder this many minutes before `due` (a VALARM, TRIGGER;RELATED=END:-PT<n>M). */
+  reminderMinutes: number | null;
+  /** The manual order among the tasks of a list (X-APPLE-SORT-ORDER), smaller first. */
+  sortOrder: number | null;
   /** The Message-ID of the linked mail, without angle brackets. */
   messageId: string | null;
   /** The address the link to the mail opens elsewhere. */
   messageUrl: string | null;
 };
 
-/** What serializeTask writes. `rrule` is ignored when present: recurrence is kept as read. */
-export type TaskInput = Omit<Task, 'rrule'> & { rrule?: string | null };
+/**
+ * What serializeTask writes. `rrule`, `reminderMinutes` and `sortOrder` left out (undefined) keep what
+ * the object holds (nothing, for a new task); null removes it.
+ */
+export type TaskInput = Omit<Task, 'rrule' | 'reminderMinutes' | 'sortOrder'> & {
+  rrule?: string | null;
+  reminderMinutes?: number | null;
+  sortOrder?: number | null;
+};
 
 export const MESSAGE_ID_PROP = 'x-plimail-message-id';
+export const SORT_ORDER_PROP = 'x-apple-sort-order';
+/** The longest reminder Plimail writes: a year before the due date. */
+export const MAX_REMINDER_MINUTES = 525_600;
+/** The frequencies a rule Plimail writes may use: a task repeats by the day at most. */
+const WRITABLE_FREQS = new Set(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']);
+/** The parts of a recurrence rule (RFC 5545 3.3.10). */
+const RULE_PARTS = new Set([
+  'FREQ',
+  'UNTIL',
+  'COUNT',
+  'INTERVAL',
+  'BYSECOND',
+  'BYMINUTE',
+  'BYHOUR',
+  'BYDAY',
+  'BYMONTHDAY',
+  'BYYEARDAY',
+  'BYWEEKNO',
+  'BYMONTH',
+  'BYSETPOS',
+  'WKST',
+]);
 const LINK_PARAM = 'x-plimail-link';
 const PRODID = '-//Plimail//Tasks//EN';
 const STATUSES: TaskStatus[] = ['NEEDS-ACTION', 'IN-PROCESS', 'COMPLETED', 'CANCELLED'];
@@ -124,6 +163,67 @@ const isParentLink = (p: Property): boolean => {
   return rel == null || String(rel).toUpperCase() === 'PARENT';
 };
 
+type Duration = InstanceType<typeof ICAL.Duration>;
+
+/** The trigger of an alarm as a duration before the due date (RELATED=END, zero or negative), else null. */
+function beforeDue(alarm: Component): Duration | null {
+  const trigger = alarm.getFirstProperty('trigger');
+  if (!trigger) return null;
+  const related = trigger.getParameter('related');
+  if (typeof related !== 'string' || related.toUpperCase() !== 'END') return null;
+  const value = trigger.getFirstValue();
+  if (!(value instanceof ICAL.Duration) || value.toSeconds() > 0) return null;
+  return value;
+}
+
+/** The alarm that holds the reminder: the first one set a duration before the due date. */
+const reminderAlarm = (todo: Component): Component | undefined =>
+  todo.getAllSubcomponents('valarm').find((a) => beforeDue(a) !== null);
+
+function readReminder(todo: Component): number | null {
+  const alarm = reminderAlarm(todo);
+  const d = alarm ? beforeDue(alarm) : null;
+  return d ? Math.round(-d.toSeconds() / 60) || 0 : null;
+}
+
+function readSortOrder(todo: Component): number | null {
+  const raw = todo.getFirstPropertyValue(SORT_ORDER_PROP);
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  if (!/^[+-]?\d{1,16}$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/**
+ * Why `rule` (an RRULE value, `FREQ=...;...`) cannot be written, or null when it can: the parts of
+ * RFC 5545 3.3.10, each once, that ical.js reads; repeating daily to yearly; INTERVAL and COUNT from 1 to
+ * 9999; COUNT or UNTIL, not both.
+ */
+export function rruleProblem(rule: string): string | null {
+  const parts = rule.split(';');
+  if (parts.some((p) => !/^[A-Z]+=[A-Za-z0-9,+:-]+$/i.test(p))) return 'Invalid repeat rule';
+  const names = parts.map((p) => p.slice(0, p.indexOf('=')).toUpperCase());
+  if (names.some((n) => !RULE_PARTS.has(n)) || new Set(names).size !== names.length) {
+    return 'Invalid repeat rule';
+  }
+  let recur: InstanceType<typeof ICAL.Recur>;
+  try {
+    recur = ICAL.Recur.fromString(rule);
+  } catch {
+    return 'Invalid repeat rule';
+  }
+  if (!recur.freq) return 'A repeat rule needs a FREQ';
+  if (!WRITABLE_FREQS.has(recur.freq)) return 'A task repeats daily, weekly, monthly or yearly';
+  if (names.includes('COUNT') && names.includes('UNTIL'))
+    return 'A repeat rule takes COUNT or UNTIL, not both';
+  const interval = parts.find((p) => p.toUpperCase().startsWith('INTERVAL='));
+  if (interval && !/^INTERVAL=[1-9]\d{0,3}$/i.test(interval)) return 'Invalid repeat rule';
+  const count = parts.find((p) => p.toUpperCase().startsWith('COUNT='));
+  if (count && !/^COUNT=[1-9]\d{0,3}$/i.test(count)) return 'Invalid repeat rule';
+  return null;
+}
+
 function readTodo(todo: Component): Task {
   const statusRaw = (text(todo, 'status') ?? 'NEEDS-ACTION').toUpperCase();
   const completedValue = todo.getFirstPropertyValue('completed');
@@ -152,6 +252,8 @@ function readTodo(todo: Component): Task {
       .filter(Boolean),
     parentUid: todo.getAllProperties('related-to').find(isParentLink)?.getFirstValue()?.toString() ?? null,
     rrule: rrule?.getFirstValue()?.toString() ?? null,
+    reminderMinutes: readReminder(todo),
+    sortOrder: readSortOrder(todo),
     messageId: explicitId
       ? bareMessageId(explicitId)
       : ((messageUrl ? fromMid(messageUrl) : null) ?? (url ? fromMid(url) : null)),
@@ -286,6 +388,53 @@ function setCategories(todo: Component, categories: string[]): void {
   todo.addProperty(prop);
 }
 
+function setRrule(todo: Component, rule: string | null): void {
+  todo.removeAllProperties('rrule');
+  if (!rule) return;
+  const problem = rruleProblem(rule);
+  if (problem) throw new TaskFormatError(problem);
+  todo.addPropertyWithValue('rrule', ICAL.Recur.fromString(rule));
+}
+
+/**
+ * Sets the reminder alarm's trigger, or removes that alarm (null). An alarm being changed loses its
+ * ACKNOWLEDGED (RFC 9074): it has not rung at its new time. A new one is a DISPLAY alarm with a UID.
+ */
+function setReminder(todo: Component, minutes: number | null, summary: string): void {
+  const alarm = reminderAlarm(todo);
+  if (minutes == null) {
+    if (alarm) todo.removeSubcomponent(alarm);
+    return;
+  }
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_REMINDER_MINUTES) {
+    throw new TaskFormatError(`Invalid reminder ${minutes}`);
+  }
+  const trigger = new ICAL.Property('trigger');
+  trigger.setValue(ICAL.Duration.fromSeconds(-minutes * 60));
+  trigger.setParameter('related', 'END');
+  if (alarm) {
+    alarm.removeAllProperties('trigger');
+    alarm.removeAllProperties('acknowledged');
+    alarm.addProperty(trigger);
+    return;
+  }
+  const added = new ICAL.Component('valarm', todo);
+  added.updatePropertyWithValue('uid', randomUUID());
+  added.updatePropertyWithValue('action', 'DISPLAY');
+  added.updatePropertyWithValue('description', oneLine(summary) || 'Reminder');
+  added.addProperty(trigger);
+  todo.addSubcomponent(added);
+}
+
+function setSortOrder(todo: Component, order: number | null): void {
+  if (order == null) {
+    todo.removeAllProperties(SORT_ORDER_PROP);
+    return;
+  }
+  if (!Number.isSafeInteger(order)) throw new TaskFormatError(`Invalid sort order ${order}`);
+  todo.updatePropertyWithValue(SORT_ORDER_PROP, String(order));
+}
+
 /** Writes `task` onto `todo`, touching only what differs from `before` (everything when null). */
 function writeTodo(root: Component, todo: Component, task: TaskInput, before: Task | null, now: Date): void {
   if (!before || before.summary !== task.summary) setText(todo, 'summary', task.summary);
@@ -309,6 +458,14 @@ function writeTodo(root: Component, todo: Component, task: TaskInput, before: Ta
   if (!before || before.parentUid !== task.parentUid) setParent(todo, task.parentUid);
   if (!before || before.messageId !== task.messageId || before.messageUrl !== task.messageUrl) {
     setLink(todo, before, task.messageId, task.messageUrl);
+  }
+  // Left out: kept as read. On a new task, absent means none.
+  if (task.rrule !== undefined && (!before || before.rrule !== task.rrule)) setRrule(todo, task.rrule);
+  if (task.reminderMinutes !== undefined && (!before || before.reminderMinutes !== task.reminderMinutes)) {
+    setReminder(todo, task.reminderMinutes, task.summary);
+  }
+  if (task.sortOrder !== undefined && (!before || before.sortOrder !== task.sortOrder)) {
+    setSortOrder(todo, task.sortOrder);
   }
   todo.updatePropertyWithValue('dtstamp', nowUtc(now));
   todo.updatePropertyWithValue('last-modified', nowUtc(now));
@@ -340,6 +497,7 @@ function withoutLoneBreaks(task: TaskInput): TaskInput {
     parentUid: oneLineOrNull(task.parentUid),
     messageId: oneLineOrNull(task.messageId),
     messageUrl: oneLineOrNull(task.messageUrl),
+    ...(task.rrule === undefined ? {} : { rrule: oneLineOrNull(task.rrule) }),
   };
 }
 

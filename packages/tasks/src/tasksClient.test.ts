@@ -458,3 +458,63 @@ describe('createTaskList', () => {
     expect(seen.some((r) => r.method === 'MKCALENDAR' || r.method === 'MKCOL')).toBe(false);
   });
 });
+
+describe('updateTaskList and deleteTaskList', () => {
+  const propstat = (prop: string, status: string) =>
+    `<d:response><d:href>/cal/u1/tasks/</d:href><d:propstat><d:prop>${prop}</d:prop><d:status>HTTP/1.1 ${status}</d:status></d:propstat></d:response>`;
+
+  it('renames with a PROPPATCH of displayname and the color', async () => {
+    const { transport, seen } = fakeTransport(() => xml(multistatus(propstat('<d:displayname/>', '200 OK'))));
+    await new TasksClient(transport).updateTaskList(LIST, { name: 'Home & garden', color: '#3366ff' }, creds);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.method).toBe('PROPPATCH');
+    expect(seen[0]?.url).toBe(LIST);
+    expect(seen[0]?.body).toContain('<d:propertyupdate');
+    expect(seen[0]?.body).toContain('<d:displayname>Home &amp; garden</d:displayname>');
+    expect(seen[0]?.body).toContain('<a:calendar-color>#3366ff</a:calendar-color>');
+    expect(seen[0]?.body).not.toContain('<d:remove>');
+  });
+
+  it('removes the color with null, and leaves it alone when not given', async () => {
+    const { transport, seen } = fakeTransport(() => new Response(null, { status: 200 }));
+    const client = new TasksClient(transport);
+    await client.updateTaskList(LIST, { name: 'x', color: null }, creds);
+    await client.updateTaskList(LIST, { name: 'x' }, creds);
+    expect(seen[0]?.body).toContain('<d:remove><d:prop><a:calendar-color/></d:prop></d:remove>');
+    expect(seen[1]?.body).not.toContain('calendar-color');
+  });
+
+  it('a property the server refuses is an error naming it', async () => {
+    const { transport } = fakeTransport(() =>
+      xml(multistatus(propstat('<d:displayname/>', '403 Forbidden'))),
+    );
+    await expect(new TasksClient(transport).updateTaskList(LIST, { name: 'x' }, creds)).rejects.toThrow(
+      'displayname (403 Forbidden)',
+    );
+  });
+
+  it('deletes the collection, and one already gone counts as deleted', async () => {
+    let status = 204;
+    const { transport, seen } = fakeTransport(() => new Response(null, { status }));
+    const client = new TasksClient(transport);
+    await client.deleteTaskList(`${BASE}/cal/u1/tasks`, creds);
+    expect(seen[0]).toMatchObject({ method: 'DELETE', url: LIST });
+    status = 404;
+    await client.deleteTaskList(LIST, creds);
+    status = 403;
+    await expect(client.deleteTaskList(LIST, creds)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('CALDAV_READ_ONLY: nothing is sent', async () => {
+    const { transport, seen } = fakeTransport(() => new Response(null, { status: 204 }));
+    process.env.CALDAV_READ_ONLY = '1';
+    try {
+      const client = new TasksClient(transport);
+      await expect(client.updateTaskList(LIST, { name: 'x' }, creds)).rejects.toThrow();
+      await expect(client.deleteTaskList(LIST, creds)).rejects.toThrow();
+    } finally {
+      delete process.env.CALDAV_READ_ONLY;
+    }
+    expect(seen).toEqual([]);
+  });
+});

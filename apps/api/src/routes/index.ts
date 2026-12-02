@@ -6,6 +6,7 @@ import { registerAddressBookRoutes } from './addressBooks.ts';
 import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAuthRoutes } from './auth.ts';
+import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { mailRoutes } from './mail.ts';
@@ -15,6 +16,7 @@ import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
 import { registerRulesRoutes } from './rules.ts';
 import { senderFaviconRoutes } from './senderFavicons.ts';
+import { registerSieveRoutes } from './sieve.ts';
 import { registerSignatureRoutes } from './signatures.ts';
 import { registerSystemRoutes } from './system.ts';
 import { registerTaskRoutes } from './tasks.ts';
@@ -31,10 +33,12 @@ export const routeModules: RouteModule[] = [
   registerAdminSettingsRoutes,
   registerAdminUserRoutes,
   registerAuthRoutes,
+  registerAuthSessionRoutes,
   registerOidcRoutes,
   registerPasskeyRoutes,
   registerPgpRoutes,
   registerRulesRoutes,
+  registerSieveRoutes,
   senderFaviconRoutes(),
   registerSignatureRoutes,
   registerSystemRoutes,

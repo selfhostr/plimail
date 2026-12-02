@@ -14,17 +14,29 @@ describe('startAccounts', () => {
     // generic host: 500 ms, x(1 + 3/25) for three accounts = 560 ms; purelymail: 1200 x 1.12 = 1344 ms
     const run = startAccounts(
       { start: async (id) => void started.push(id) },
-      [acc('a', 'mail.purelymail.com'), acc('b'), acc('c')],
+      [acc('a', 'mail.purelymail.com'), acc('b', 'mail.purelymail.com'), acc('c')],
       log,
     );
     await vi.advanceTimersByTimeAsync(0);
-    expect(started).toEqual(['a']);
+    expect(started).toEqual(['a', 'c']); // another host: no wait
     await vi.advanceTimersByTimeAsync(1343);
-    expect(started).toEqual(['a']);
+    expect(started).toEqual(['a', 'c']);
     await vi.advanceTimersByTimeAsync(1);
-    expect(started).toEqual(['a', 'b']);
+    expect(started).toEqual(['a', 'c', 'b']);
+    await run.done;
+  });
+
+  it('spaces accounts of one host and not those of different hosts', async () => {
+    const started: string[] = [];
+    const run = startAccounts(
+      { start: async (id) => void started.push(id) },
+      [acc('a', 'x.example.org'), acc('b', 'X.example.org'), acc('c', 'y.example.org')],
+      log,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).toEqual(['a', 'c']);
     await vi.advanceTimersByTimeAsync(560);
-    expect(started).toEqual(['a', 'b', 'c']);
+    expect(started).toEqual(['a', 'c', 'b']);
     await run.done;
   });
 

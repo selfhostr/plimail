@@ -2,6 +2,7 @@ import { ApiError } from '@plimail/client';
 import { Button, EmptyState, IconSearch } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
+import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import { ContactForm } from './ContactForm.tsx';
 import { contactsHref } from './ContactsNav.tsx';
@@ -229,16 +230,9 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
         </div>
         <div className={s.scroll}>
           {isPending ? (
-            <p role="status" className={s.note}>
-              {t.loading}
-            </p>
+            <SkeletonRows />
           ) : isError ? (
-            <div role="alert" className={s.note}>
-              {c.error}{' '}
-              <button type="button" className={s.link} onClick={refetch}>
-                {t.retry}
-              </button>
-            </div>
+            <LoadError message={c.error} onRetry={refetch} />
           ) : contacts.length === 0 ? (
             <EmptyState level={2} title={c.none} description={c.noneHint} />
           ) : shown.length === 0 ? (

@@ -54,6 +54,7 @@ ever sends a ping.
 | socket already closed while the lookup ran  | nothing (no frame parsed, no account reconnect)          |
 | session store error                         | close `1011` `Session unavailable` (the browser retries) |
 | no `userId` in the session                  | close `1008` `Unauthorized`                              |
+| user row gone, or session revoked (new)     | close `1008` `Unauthorized`                              |
 | session is screen-locked (`session.locked`) | close `1008` `Locked`                                    |
 | otherwise                                   | authenticated                                            |
 
@@ -118,18 +119,22 @@ Source: `frontend/src/hooks/useWebSocket.js:15-27,61-118`.
 
 ## Server-initiated close
 
-| Trigger                                                              | Sockets closed                                                                    | Code and reason        |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
-| `POST /api/auth/logout`                                              | sockets of that session                                                           | `1008` `Unauthorized`  |
-| `POST /api/auth/lock` (session saved as locked first)                | sockets of that session                                                           | `1008` `Locked`        |
-| all sessions of a user destroyed (password change, admin reset, ...) | all sockets of the user, except the session that made the change when it keeps it | `1008` `Unauthorized`  |
-| process shutdown                                                     | all                                                                               | `1001` `Shutting down` |
-| restart after a backup restore                                       | all                                                                               | `1012` `Restarting`    |
+| Trigger                                                              | Sockets closed                                                                    | Code and reason                   |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------- |
+| `POST /api/auth/logout`                                              | sockets of that session                                                           | `1008` `Unauthorized`             |
+| `POST /api/auth/lock` (session saved as locked first)                | sockets of that session                                                           | `1008` `Locked`                   |
+| all sessions of a user destroyed (password change, admin reset, ...) | all sockets of the user, except the session that made the change when it keeps it | `1008` `Unauthorized`             |
+| re-check every 60 s (new): session expired, gone, revoked, locked    | the sockets of that session                                                       | `1008` `Unauthorized` or `Locked` |
+| process shutdown                                                     | all                                                                               | `1001` `Shutting down`            |
+| restart after a backup restore                                       | all                                                                               | `1012` `Restarting`               |
 
 Details that matter:
 
-- A socket is authenticated once, at upgrade: ending its session does not stop broadcasts, so the
-  sockets must be closed explicitly. The close runs one event-loop turn later (`setImmediate`) so a
+- A socket is authenticated at upgrade: ending its session does not stop broadcasts, so the
+  sockets must be closed explicitly. New: the hub also re-reads each open socket's session every 60
+  seconds and closes the socket when the session expired (7 idle days with no request to roll it),
+  was deleted, was revoked by its epoch (specs/api/auth.md#session-epoch) or was locked. A store error
+  during that re-check keeps the sockets until the next round. The old backend never re-checked. The close runs one event-loop turn later (`setImmediate`) so a
   socket whose upgrade was authenticated in the same tick as the session write is not missed.
 - On shutdown, a client that does not answer the close handshake within 2 s is terminated, so the HTTP
   server can finish closing.

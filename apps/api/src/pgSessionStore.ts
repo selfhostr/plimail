@@ -19,6 +19,25 @@ type SessionDb = Kysely<{ sessions: SessionsTable; users: { id: string } }>;
 /** A rolling expiry is only rewritten when it moves by more than this, to spare a write per request. */
 export const TOUCH_SLACK_MS = 60 * 1000;
 
+// A user deleted meanwhile gives NULL rather than a foreign key error: the guard then signs it out.
+function userIdOf(data: SessionData) {
+  return typeof data.userId === 'string' && /^[0-9a-f-]{36}$/i.test(data.userId)
+    ? sql<string | null>`(SELECT id FROM users WHERE id = ${data.userId}::uuid)`
+    : sql<string | null>`NULL`;
+}
+
+const jsonOf = (data: SessionData) => sql<SessionData>`${JSON.stringify(data)}::jsonb`;
+
+/**
+ * The new data, but never with a lower `sessionEpoch` than the stored row: a request that loaded the
+ * session before its own password change moved it to the new epoch must not write the old one back.
+ */
+function keepEpoch(json: ReturnType<typeof jsonOf>) {
+  const stored = sql<number>`(sessions.data->>'sessionEpoch')::int`;
+  return sql<SessionData>`CASE WHEN ${stored} > COALESCE((${json}->>'sessionEpoch')::int, -1)
+    THEN ${json} || jsonb_build_object('sessionEpoch', ${stored}) ELSE ${json} END`;
+}
+
 export class PgSessionStore implements SessionStore {
   private readonly db: SessionDb;
 
@@ -36,18 +55,21 @@ export class PgSessionStore implements SessionStore {
     return row ? { data: row.data, expiresAt: row.expires_at } : null;
   }
 
-  async set(id: string, data: SessionData, expiresAt: Date): Promise<void> {
-    // A user deleted meanwhile gives NULL rather than a foreign key error: the guard then signs it out.
-    const userId =
-      typeof data.userId === 'string' && /^[0-9a-f-]{36}$/i.test(data.userId)
-        ? sql<string | null>`(SELECT id FROM users WHERE id = ${data.userId}::uuid)`
-        : sql<string | null>`NULL`;
-    const json = sql<SessionData>`${JSON.stringify(data)}::jsonb`;
+  async create(id: string, data: SessionData, expiresAt: Date): Promise<void> {
     await this.db
       .insertInto('sessions')
-      .values({ id, user_id: userId, data: json, expires_at: expiresAt })
-      .onConflict((oc) => oc.column('id').doUpdateSet({ user_id: userId, data: json, expires_at: expiresAt }))
+      .values({ id, user_id: userIdOf(data), data: jsonOf(data), expires_at: expiresAt })
       .execute();
+  }
+
+  async update(id: string, data: SessionData, expiresAt: Date): Promise<boolean> {
+    // No upsert: a row deleted meanwhile (logout, password change, reset) must not come back.
+    const r = await this.db
+      .updateTable('sessions')
+      .set({ user_id: userIdOf(data), data: keepEpoch(jsonOf(data)), expires_at: expiresAt })
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return Number(r.numUpdatedRows) > 0;
   }
 
   async touch(id: string, expiresAt: Date): Promise<void> {

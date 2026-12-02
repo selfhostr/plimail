@@ -11,7 +11,9 @@ import {
 } from '@plimail/contract';
 import type { EventBus, Logger } from '@plimail/core';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { type SessionStore, sessionIdFromCookieHeader } from '../session.ts';
+import { sessionEpochOf } from '../auth/sessionEpoch.ts';
+import type { UserDirectory } from '../env.ts';
+import { type SessionData, type SessionStore, sessionIdFromCookieHeader } from '../session.ts';
 import { engineEventToWs, type FolderCountsCoalescer } from './mapEvent.ts';
 
 export type EventMapper = (
@@ -32,7 +34,17 @@ export type WsHubOptions = {
   onConnect?: (userId: string) => Promise<void>;
   /** Delay that coalesces `folder_counts` per user and account (specs/ws.md G3). */
   folderCountsDelayMs?: number;
+  /**
+   * The user rows, to refuse a session revoked by a password change or reset (auth/sessionEpoch.ts).
+   * Without it only the session row is checked.
+   */
+  users?: Pick<UserDirectory, 'find'>;
+  /** How often open sockets re-check their session (expired, ended, revoked, locked). Default 60 s. */
+  recheckEveryMs?: number;
 };
+
+/** Why a session cannot hold a socket, or null when it can. */
+type Refusal = typeof WsCloseReason.unauthorized | typeof WsCloseReason.locked;
 
 type Client = { ws: WebSocket; userId: string; sessionId: string };
 
@@ -43,6 +55,7 @@ export class WsHub {
   private readonly allowedOrigin: string | null;
   private readonly coalescer: FolderCountsCoalescer;
   private unsubscribe: (() => void) | null = null;
+  private recheckTimer: NodeJS.Timeout | null = null;
 
   constructor(opts: WsHubOptions) {
     this.opts = opts;
@@ -75,6 +88,42 @@ export class WsHub {
         void this.accept(ws, req);
       });
     });
+    if (!this.recheckTimer) {
+      this.recheckTimer = setInterval(() => void this.recheck(), this.opts.recheckEveryMs ?? 60_000);
+      this.recheckTimer.unref?.();
+    }
+  }
+
+  /**
+   * Closes the sockets whose session is no longer valid: expired after the idle timeout, deleted,
+   * revoked, or locked by another request. A socket is only checked on upgrade otherwise.
+   */
+  async recheck(): Promise<void> {
+    const bySession = new Map<string, Client[]>();
+    for (const c of this.clients) bySession.set(c.sessionId, [...(bySession.get(c.sessionId) ?? []), c]);
+    for (const [sessionId, clients] of bySession) {
+      let refusal: Refusal | null;
+      try {
+        refusal = await this.refusal((await this.opts.sessions.get(sessionId))?.data ?? null);
+      } catch (err) {
+        // A store hiccup keeps the sockets; the next round checks again.
+        this.opts.log.warn({ err }, 'websocket session re-check failed');
+        continue;
+      }
+      if (!refusal) continue;
+      for (const c of clients) c.ws.close(WsCloseCode.policy, refusal);
+    }
+  }
+
+  private async refusal(data: SessionData | null): Promise<Refusal | null> {
+    const userId = data?.userId;
+    if (!data || !userId) return WsCloseReason.unauthorized;
+    if (this.opts.users) {
+      const user = await this.opts.users.find(userId);
+      if (!user || user.sessionEpoch !== sessionEpochOf(data)) return WsCloseReason.unauthorized;
+    }
+    if (data.locked) return WsCloseReason.locked;
+    return null;
   }
 
   /** Relays the bus to the sockets of each event's user. */
@@ -132,6 +181,8 @@ export class WsHub {
   /** Shutdown (1001) or restart (1012). A client that does not answer in time is cut off. */
   closeAll(code: number, reason: string, terminateAfterMs = 2000): void {
     this.unsubscribe?.();
+    if (this.recheckTimer) clearInterval(this.recheckTimer);
+    this.recheckTimer = null;
     for (const t of this.coalescer.values()) clearTimeout(t);
     this.coalescer.clear();
     for (const ws of this.wss.clients) ws.close(code, reason);
@@ -156,9 +207,11 @@ export class WsHub {
     }
 
     const sessionId = sessionIdFromCookieHeader(req.headers.cookie, this.opts.sessionSecret);
-    let data: { userId?: string; locked?: boolean } | null;
+    let data: SessionData | null;
+    let refusal: Refusal | null;
     try {
       data = sessionId ? ((await this.opts.sessions.get(sessionId))?.data ?? null) : null;
+      refusal = await this.refusal(data);
     } catch (err) {
       log.error({ err }, 'websocket session lookup failed');
       if (ws.readyState === ws.OPEN) ws.close(WsCloseCode.internalError, WsCloseReason.sessionUnavailable);
@@ -166,12 +219,8 @@ export class WsHub {
     }
     if (ws.readyState !== ws.OPEN) return;
     const userId = data?.userId;
-    if (!sessionId || !userId) {
-      ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
-      return;
-    }
-    if (data?.locked) {
-      ws.close(WsCloseCode.policy, WsCloseReason.locked);
+    if (!sessionId || !userId || refusal) {
+      ws.close(WsCloseCode.policy, refusal ?? WsCloseReason.unauthorized);
       return;
     }
 

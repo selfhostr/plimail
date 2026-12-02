@@ -81,8 +81,10 @@ const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
+const users = new PgUserDirectory(db, log);
 const hub = new WsHub({
   sessions,
+  users,
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
@@ -124,7 +126,7 @@ const deps: AppDeps = {
   log,
   auth,
   sessions,
-  users: new PgUserDirectory(db, log),
+  users,
   bus,
   hub,
   engine,

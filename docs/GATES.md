@@ -392,6 +392,11 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
   backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
   are sent by the old one. Users are signed out again.
+- **Sessions after a rollback and a roll-forward.** The old backend keeps its sessions in Redis and never
+  touches `sessions` or `user_session_epochs`: a password changed or reset under the old backend neither
+  deletes the new backend's `sessions` rows nor moves the epoch. Before starting the new backend again,
+  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover). A session row signed in without
+  an epoch counts as epoch 0, so a user whose epoch is above 0 cannot keep such a row anyway.
 - A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
   part of the rollback.
 - **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192 was merged into `noe/security-followups`, not into `main`: `main` does not read it yet), do not roll back in the middle of a rotation.

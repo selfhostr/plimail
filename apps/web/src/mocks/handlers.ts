@@ -5,11 +5,13 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import * as reactions from './reactions.ts';
+import { settingsHandlers } from './settings/index.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -160,6 +162,28 @@ function tasksHandlers() {
   ];
 }
 
+/**
+ * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Creating is
+ * `aiHandlers`', which keeps the bodies for the assistant's tests: a second handler here would answer first.
+ * Contact suggestions are the fixture contacts' handler below, shared with the mail search.
+ */
+function calendarWriteHandlers() {
+  const path = (id: RouteId) => `*${contractRoute(id).path}`;
+  return [
+    http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
+    http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
+    http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),
+    http.get(path('calendar.searchEvents'), ({ request }) => {
+      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
+      const events = fx
+        .mockupWeekEvents()
+        .filter((e) => e.summary.toLowerCase().includes(q))
+        .map((e) => ({ ...e, upcoming: true }));
+      return HttpResponse.json({ events, truncated: false });
+    }),
+  ];
+}
+
 type Local = (typeof bookRoutes)[keyof typeof bookRoutes];
 
 /** Mocks a route that is not in the contract yet (see `screens/contacts/routes.ts`), same shape as `mock`. */
@@ -180,6 +204,7 @@ export function resetPreferences() {
 }
 
 export const handlers = [
+  ...calendarWriteHandlers(),
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
@@ -214,9 +239,29 @@ export const handlers = [
     const events = fx.mockupWeekEvents().filter((e) => new Date(e.start) < to && new Date(e.end) > from);
     return HttpResponse.json({ events });
   }),
+  http.get(`*${contractRoute('calendar.searchEvents').path}`, ({ request }) => {
+    const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
+    const events = fx
+      .mockupWeekEvents()
+      .filter((e) => `${e.summary} ${e.location ?? ''}`.toLowerCase().includes(q))
+      .map((e) => ({ ...e, upcoming: true }));
+    return HttpResponse.json({ events, truncated: false });
+  }),
+  http.get(`*${contractRoute('search.contacts').path}`, ({ request }) => {
+    const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
+    const found = cx.contacts
+      .filter((c) => `${c.formattedName} ${c.emails[0]?.value ?? ''}`.toLowerCase().includes(q))
+      .slice(0, 10)
+      .map((c) => ({ email: c.emails[0]?.value ?? '', name: c.formattedName }));
+    return HttpResponse.json({ contacts: q.length >= 2 ? found : [] });
+  }),
   mockLocal(bookRoutes.list, () => cx.books),
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
   ...aiHandlers,
+  ...adminHandlers,
+  mock('system.health', () => ({ status: 'degraded', accounts: [] })),
+  // Last: the routes only the settings call. A settings test puts its own section's handlers first.
+  ...settingsHandlers,
 ];

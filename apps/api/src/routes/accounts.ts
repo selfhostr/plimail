@@ -115,6 +115,20 @@ function bodyMessage(fields: Record<string, string>, error: z.ZodError): string 
   return typeof key === 'string' ? (fields[key] ?? null) : null;
 }
 
+/**
+ * A port the contract cannot read as a number (`"abc"`, `""`, `993.5`) answers as the old port check did:
+ * `IMAP: Port abc is not a valid port number`, with the value as sent.
+ */
+async function portMessage(c: Context<AppEnv>, error: z.ZodError): Promise<string | null> {
+  const key = error.issues[0]?.path[0];
+  if (key !== 'imap_port' && key !== 'smtp_port') return null;
+  const sent = await c.req.json().then(
+    (b: Record<string, unknown>) => b[key],
+    () => undefined,
+  );
+  return `${key === 'imap_port' ? 'IMAP' : 'SMTP'}: Port ${sent} is not a valid port number`;
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const badId = (c: Context<AppEnv>, _part: InputPart, error: z.ZodError) =>
@@ -278,7 +292,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
       return c.json(publicAccount(account), 200);
     },
     {
-      onInvalid: (c, _part, error) => {
+      onInvalid: async (c, _part, error) => {
+        const port = await portMessage(c, error);
+        if (port) return c.json({ error: port }, 400);
         const message = bodyMessage(
           {
             name: 'Name and email required',
@@ -860,7 +876,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
     },
   );
 
-  function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+  async function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {
+    const port = await portMessage(c, error);
+    if (port) return c.json({ error: port }, 400);
     // The automatic Cc/Bcc lists keep their labelled messages (accounts.md, automatic Cc and Bcc).
     for (const issue of error.issues) {
       const [key, index] = issue.path;

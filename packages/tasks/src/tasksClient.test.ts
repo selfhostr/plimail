@@ -8,7 +8,7 @@ import {
 } from '@plimail/calendar/testing/fakeDav';
 import { describe, expect, it } from 'vitest';
 import { TaskConflictError } from './errors.ts';
-import { type TaskSyncState, TasksClient } from './tasksClient.ts';
+import { SCHEMES_MAX, type TaskSyncState, TasksClient } from './tasksClient.ts';
 import { parseTask } from './vtodo.ts';
 
 const BASE = 'https://dav.example.test';
@@ -350,5 +350,130 @@ describe('credentials', () => {
     );
     await new TasksClient(transport).listTaskLists(`${BASE}/cal/u1/`, creds);
     expect(seen.map((r) => r.headers.Authorization?.split(' ')[0] ?? null)).toEqual([null, 'Basic']);
+  });
+});
+
+describe('createTaskList', () => {
+  const HOME = '/cal/u1/';
+  // A server with a calendar home: discovery, then MKCALENDAR (or extended MKCOL), then the listing.
+  function server(mkcalendar: number, { listsIt = true, mkcol = 201 } = {}) {
+    const made: string[] = [];
+    return fakeTransport((req) => {
+      const path = new URL(req.url).pathname;
+      if (req.method === 'PROPFIND' && req.body.includes('current-user-principal')) {
+        return xml(
+          multistatus(
+            response(path, `<d:current-user-principal><d:href>${HOME}</d:href></d:current-user-principal>`),
+          ),
+        );
+      }
+      if (req.method === 'PROPFIND' && req.body.includes('calendar-home-set')) {
+        return xml(
+          multistatus(
+            response(path, `<cal:calendar-home-set><d:href>${HOME}</d:href></cal:calendar-home-set>`),
+          ),
+        );
+      }
+      if (req.method === 'MKCALENDAR') {
+        if (mkcalendar === 201) made.push(path);
+        return new Response(null, { status: mkcalendar });
+      }
+      if (req.method === 'MKCOL') {
+        if (mkcol === 201) made.push(path);
+        return new Response(null, { status: mkcol });
+      }
+      if (req.method === 'PROPFIND' && path === HOME) {
+        const comp = listsIt ? 'VTODO' : 'VEVENT';
+        return xml(
+          multistatus(
+            response(HOME, '<d:resourcetype><d:collection/></d:resourcetype>'),
+            ...made.map((p) =>
+              response(
+                p,
+                `<d:resourcetype><d:collection/><cal:calendar/></d:resourcetype><d:displayname>Errands &amp; more</d:displayname><x1:calendar-color>#3366ff</x1:calendar-color><cal:supported-calendar-component-set><cal:comp name="${comp}"/></cal:supported-calendar-component-set>`,
+              ),
+            ),
+          ),
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+  }
+
+  it('makes a VTODO calendar under a new name in the home and answers it as listed', async () => {
+    const { transport, seen } = server(201);
+    const list = await new TasksClient(transport).createTaskList(
+      BASE,
+      { name: 'Errands & more', color: '#3366ff' },
+      creds,
+    );
+    const mk = seen.find((r) => r.method === 'MKCALENDAR');
+    expect(mk?.url).toMatch(new RegExp(`^${BASE}/cal/u1/[0-9a-f-]{36}/$`));
+    expect(mk?.body).toContain('<c:mkcalendar');
+    expect(mk?.body).toContain('<d:displayname>Errands &amp; more</d:displayname>');
+    expect(mk?.body).toContain('<c:comp name="VTODO"/>');
+    expect(mk?.body).not.toContain('VEVENT');
+    expect(mk?.body).toContain('<a:calendar-color>#3366ff</a:calendar-color>');
+    expect(list).toMatchObject({ url: mk?.url, name: 'Errands & more', color: '#3366ff', readOnly: false });
+    expect(seen.some((r) => r.method === 'MKCOL')).toBe(false);
+  });
+
+  it('falls back to the extended MKCOL when MKCALENDAR is not supported', async () => {
+    const { transport, seen } = server(405);
+    const list = await new TasksClient(transport).createTaskList(BASE, { name: 'Todo' }, creds);
+    const mkcol = seen.find((r) => r.method === 'MKCOL');
+    expect(mkcol?.body).toContain('<d:resourcetype><d:collection/><c:calendar/></d:resourcetype>');
+    expect(mkcol?.body).toContain('<c:comp name="VTODO"/>');
+    expect(mkcol?.body).not.toContain('calendar-color');
+    expect(list.url).toBe(mkcol?.url);
+  });
+
+  it('a refusal other than 405/501 is an error, and no MKCOL follows', async () => {
+    const { transport, seen } = server(403);
+    await expect(
+      new TasksClient(transport).createTaskList(BASE, { name: 'Todo' }, creds),
+    ).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(seen.some((r) => r.method === 'MKCOL')).toBe(false);
+  });
+
+  it('a list the server does not offer for tasks is an error', async () => {
+    const { transport } = server(201, { listsIt: false });
+    await expect(new TasksClient(transport).createTaskList(BASE, { name: 'Todo' }, creds)).rejects.toThrow(
+      'does not offer it for tasks',
+    );
+  });
+
+  it('CALDAV_READ_ONLY: nothing is created', async () => {
+    const { transport, seen } = server(201);
+    process.env.CALDAV_READ_ONLY = '1';
+    try {
+      await expect(
+        new TasksClient(transport).createTaskList(BASE, { name: 'Todo' }, creds),
+      ).rejects.toThrow();
+    } finally {
+      delete process.env.CALDAV_READ_ONLY;
+    }
+    expect(seen.some((r) => r.method === 'MKCALENDAR' || r.method === 'MKCOL')).toBe(false);
+  });
+});
+
+describe('sign-in schemes held', () => {
+  it(`remembers at most ${SCHEMES_MAX} origins, the oldest first out`, async () => {
+    const { transport } = fakeTransport((req) =>
+      req.headers.Authorization
+        ? xml(multistatus())
+        : new Response('', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="x"' } }),
+    );
+    const client = new TasksClient(transport);
+    for (let i = 0; i <= SCHEMES_MAX; i++) {
+      const origin = `https://dav${i}.example.test`;
+      await client.listTaskLists(
+        `${origin}/cal/`,
+        bindCredentials(origin, { username: 'u', password: 'pw' }),
+      );
+    }
+    expect(client.schemesHeld).toBe(SCHEMES_MAX);
   });
 });

@@ -1,11 +1,13 @@
-import { emptyContact, serializeVCard } from '@plimail/carddav';
+import { CarddavClient, CarddavError, emptyContact, serializeVCard } from '@plimail/carddav';
 import { encrypt } from '@plimail/core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PHOTO_MAX_BASE64 } from '../addressBooks/contact.ts';
 import { type FakeRemoteDav, fakeRemoteDav } from '../addressBooks/fakeRemoteDav.ts';
-import { CARDDAV_READ_ONLY_CODE } from '../addressBooks/readOnly.ts';
+import { CARDDAV_READ_ONLY_CODE, CarddavReadOnlyError } from '../addressBooks/readOnly.ts';
+import { carddavTransport } from '../addressBooks/transport.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
-import { addressBookRuntime } from './addressBooks.ts';
+import { addressBookRuntime, isCarddavReadOnly } from './addressBooks.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
 const PHOTO = Buffer.from('png-bytes').toString('base64');
@@ -305,5 +307,183 @@ describe('/api/address-books', () => {
     await pg.pool.query('UPDATE carddav_accounts SET password = $1', [encrypt('pw', 'f'.repeat(64))]);
     const res = await jsonOf(await call('POST', `/api/address-books/accounts/${account.id}/sync`));
     expect(res).toMatchObject({ ok: false, error: 'The stored password cannot be read: enter it again' });
+  });
+
+  // ── Review fixes ──
+
+  it('strips NUL from what the server sends, so the account still syncs', async () => {
+    const bookUrl = dav.addBook('Fri\0ends');
+    const book = dav.books.get(bookUrl);
+    if (book) book.description = 'Old\0 friends';
+    dav.addCard(bookUrl, 'nul', card('nul', 'Ann\0 Lee', 'ann@work.test', ['NOTE:a\0b']));
+    const account = await addAccount();
+    const [listed] = await jsonOf(await call('GET', '/api/address-books'));
+    expect(listed).toMatchObject({ name: 'Friends', description: 'Old friends', contactCount: 1 });
+    const accounts = await jsonOf(await call('GET', '/api/address-books/accounts'));
+    expect(accounts[0]).toMatchObject({ id: account.id, lastError: null, contactCount: 1 });
+    const stored = await pg.pool.query('SELECT vcard FROM carddav_cards');
+    expect(stored.rows[0].vcard).toContain('FN:Ann Lee');
+    expect(stored.rows[0].vcard).not.toContain('\0');
+  });
+
+  it('INV-14: a book that fails does not stop the others, its error is kept on it', async () => {
+    const bad = dav.addBook('Broken');
+    const good = dav.addBook('Friends');
+    dav.addCard(good, 'jose', card('jose', 'José Núñez', 'jose@example.org'));
+    dav.state.failBooks.add(bad);
+    const account = await addAccount();
+    const books = await jsonOf(await call('GET', '/api/address-books'));
+    expect(books).toEqual([
+      expect.objectContaining({ name: 'Broken', contactCount: 0, lastError: `The book at ${bad} failed` }),
+      expect.objectContaining({ name: 'Friends', contactCount: 1, lastError: null }),
+    ]);
+    const [stored] = await jsonOf(await call('GET', '/api/address-books/accounts'));
+    expect(stored.lastError).toBe(`1 address book not synced: Broken: The book at ${bad} failed`);
+    dav.state.failBooks.clear();
+    const again = await jsonOf(await call('POST', `/api/address-books/accounts/${account.id}/sync`));
+    expect(again).toMatchObject({ ok: true, account: { lastError: null } });
+    expect((await jsonOf(await call('GET', '/api/address-books')))[0].lastError).toBeNull();
+  });
+
+  it('an unexpected failure is not shown as is', async () => {
+    dav.state.failRaw = 'ECONNRESET at /srv/plimail/node_modules/x.js:12';
+    const res = await call('POST', '/api/address-books/accounts', {
+      serverUrl: `${dav.origin}/`,
+      username: 'a',
+      password: 'b',
+    });
+    expect(res.status).toBe(400);
+    expect(await jsonOf(res)).toEqual({ error: 'Could not check the CardDAV server' });
+    dav.state.failRaw = null;
+    const { account } = await seeded();
+    dav.state.failRaw = 'internal detail';
+    const sync = await jsonOf(await call('POST', `/api/address-books/accounts/${account.id}/sync`));
+    expect(sync).toMatchObject({ ok: false, error: 'Sync failed' });
+  });
+
+  it('a write the transport refuses (CARDDAV_READ_ONLY turned on meanwhile) answers 503, not 502', async () => {
+    const { contacts } = await seeded();
+    // The real client over the real transport: the refusal comes before any lookup or socket.
+    deps.remoteDav = {
+      ...dav.clients,
+      carddav: new CarddavClient(
+        carddavTransport(async () => {
+          process.env.CARDDAV_READ_ONLY = '1';
+          return ['93.184.216.34'];
+        }),
+      ),
+    };
+    const { app } = createTestApp(deps);
+    const cookie = await loginCookie(deps, { userId: ann });
+    const res = await app.request(
+      `/api/address-books/contacts/${contacts[0].id}?etag=${encodeURIComponent(contacts[0].etag)}`,
+      { method: 'DELETE', headers: { cookie, ...XRW } },
+    );
+    expect(await jsonOf(res)).toEqual({
+      error: 'Address book writes are turned off on this server (CARDDAV_READ_ONLY).',
+      code: CARDDAV_READ_ONLY_CODE,
+    });
+    expect(res.status).toBe(503);
+    // Found through the cause too, whatever the wrapper keeps of the code.
+    expect(isCarddavReadOnly(new CarddavError('x', {}, { cause: new CarddavReadOnlyError() }))).toBe(true);
+    expect(isCarddavReadOnly(new CarddavError('x'))).toBe(false);
+  });
+
+  it('a route write made while a sync runs is not overwritten by it', async () => {
+    const { contacts, bookUrl, account } = await seeded();
+    const [annCard, joseCard] = contacts;
+    const cards = dav.books.get(bookUrl)?.cards;
+    const annUrl = `${bookUrl}ann-lee.vcf`;
+    // Another client changed Ann on the server: the sync downloads that version.
+    dav.addCard(bookUrl, 'ann-lee', card('ann-lee', 'Ann from elsewhere', 'ann@work.test'));
+    // Meanwhile (after the sync read the server) a route writes Ann and deletes Jose, there and here.
+    dav.state.duringSync = async () => {
+      const byRoute = card('ann-lee', 'Ann by the route', 'ann@work.test');
+      cards?.set(annUrl, { etag: '"route"', vcard: byRoute });
+      cards?.delete(`${bookUrl}jose.vcf`);
+      await pg.pool.query(`UPDATE carddav_cards SET etag = '"route"', vcard = $2 WHERE id = $1`, [
+        annCard.id,
+        byRoute,
+      ]);
+      await pg.pool.query('DELETE FROM carddav_cards WHERE id = $1', [joseCard.id]);
+    };
+    const res = await jsonOf(await call('POST', `/api/address-books/accounts/${account.id}/sync`));
+    expect(res.ok).toBe(true);
+    const fn = async () =>
+      (await pg.pool.query('SELECT vcard FROM carddav_cards ORDER BY vcard')).rows.map(
+        (r) => r.vcard.match(/FN:(.*)\r/)?.[1],
+      );
+    // Neither the older version of Ann nor Jose came back.
+    expect(await fn()).toEqual(['Ann by the route']);
+    // The next sync settles it with the server.
+    await call('POST', `/api/address-books/accounts/${account.id}/sync`);
+    expect(await fn()).toEqual(['Ann by the route']);
+  });
+
+  it('counts the same contacts on the account and the book, without unreadable cards', async () => {
+    const bookUrl = dav.addBook('Friends');
+    dav.addCard(bookUrl, 'ok', card('ok', 'Ann Lee', 'ann@work.test'));
+    dav.addCard(bookUrl, 'broken', 'not a vcard');
+    await addAccount();
+    const [book] = await jsonOf(await call('GET', '/api/address-books'));
+    const [account] = await jsonOf(await call('GET', '/api/address-books/accounts'));
+    expect(book.contactCount).toBe(1);
+    expect(account.contactCount).toBe(1);
+  });
+
+  it('returns no photo past the cap', async () => {
+    const bookUrl = dav.addBook('Friends');
+    const big = serializeVCard({
+      ...emptyContact('big'),
+      formattedName: 'Big Photo',
+      photo: { kind: 'inline', mediaType: 'image/png', base64: 'A'.repeat(PHOTO_MAX_BASE64 + 4) },
+    });
+    dav.addCard(bookUrl, 'big', big);
+    await addAccount();
+    const [book] = await jsonOf(await call('GET', '/api/address-books'));
+    const { contacts } = await jsonOf(await call('GET', `/api/address-books/${book.id}/contacts`));
+    const detail = await jsonOf(await call('GET', `/api/address-books/contacts/${contacts[0].id}`));
+    expect(detail).toMatchObject({ hasPhoto: true, photo: null });
+  });
+
+  it('refuses control characters in what a write sets', async () => {
+    const { book, contacts } = await seeded();
+    const before = dav.calls.length;
+    for (const body of [
+      { formattedName: 'Ann\rEMAIL:attacker@evil.test' },
+      { name: { given: 'A\0' } },
+      { emails: [{ value: 'a@b.test\nX' }] },
+      { categories: ['a\tb'] },
+      { organization: 'Acme\u007f' },
+    ]) {
+      const res = await call('POST', `/api/address-books/${book.id}/contacts`, body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      const put = await call('PUT', `/api/address-books/contacts/${contacts[0].id}`, {
+        ...body,
+        etag: contacts[0].etag,
+      });
+      expect(put.status).toBe(400);
+    }
+    expect(dav.calls.length).toBe(before);
+  });
+
+  it('limits how often a user starts a sync', async () => {
+    const { account } = await seeded();
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push((await call('POST', `/api/address-books/accounts/${account.id}/sync`)).status);
+    }
+    expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
+    const last = await call('POST', `/api/address-books/accounts/${account.id}/sync`);
+    expect(last.status).toBe(429);
+    expect(last.headers.get('retry-after')).toMatch(/^\d+$/);
+  });
+
+  it('filters and caps the list in SQL, says when it is cut', async () => {
+    const { book } = await seeded();
+    const res = await jsonOf(await call('GET', `/api/address-books/${book.id}/contacts?q=%25`));
+    expect(res).toEqual({ contacts: [], truncated: false });
+    const found = await jsonOf(await call('GET', `/api/address-books/${book.id}/contacts?q=NUNEZ`));
+    expect(found.contacts.map((c: { formattedName: string }) => c.formattedName)).toEqual(['José Núñez']);
   });
 });

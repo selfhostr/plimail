@@ -30,14 +30,28 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
   const etag = () => `"v${++version}"`;
   const books = new Map<
     string,
-    { name: string; readOnly: boolean; cards: Map<string, { etag: string; vcard: string }> }
+    {
+      name: string;
+      readOnly: boolean;
+      description?: string | null;
+      cards: Map<string, { etag: string; vcard: string }>;
+    }
   >();
   const lists = new Map<string, { name: string; tasks: Map<string, { etag: string; ical: string }> }>();
   const home = `${origin}/dav/ann/`;
-  const state = { failWith: null as string | null };
+  const state = {
+    failWith: null as string | null,
+    /** Thrown as a plain Error (not a client error): an unexpected failure. */
+    failRaw: null as string | null,
+    /** Book URLs whose sync fails. */
+    failBooks: new Set<string>(),
+    /** Runs once a sync has read the server, before it returns: what a route does meanwhile. */
+    duringSync: null as (() => Promise<void>) | null,
+  };
 
   const record = (method: string, url: string, creds: { username: string }) => {
     calls.push({ method, url, username: creds.username });
+    if (state.failRaw) throw new Error(state.failRaw);
     if (state.failWith) throw new CarddavError(state.failWith);
   };
   const bookOf = (url: string) => [...books.entries()].find(([u]) => url.startsWith(u));
@@ -53,7 +67,7 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
         books: [...books.entries()].map(([url, b]) => ({
           url,
           name: b.name,
-          description: null,
+          description: b.description ?? null,
           ctag: null,
           syncToken: null,
           supportsSync: false,
@@ -66,17 +80,21 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
       record('SYNC', url, creds);
       const book = books.get(url);
       if (!book) throw new CarddavError('gone', { status: 404, notFound: true });
+      if (state.failBooks.has(url)) throw new CarddavError(`The book at ${url} failed`);
       const before = previous?.cards ?? {};
       const changed = [...book.cards.entries()]
         .filter(([u, c]) => before[u] !== c.etag)
         .map(([u, c]) => ({ url: u, etag: c.etag, vcard: c.vcard }));
       const removed = Object.keys(before).filter((u) => !book.cards.has(u));
-      const state: SyncState = {
+      const next: SyncState = {
         syncToken: null,
         ctag: null,
         cards: Object.fromEntries([...book.cards.entries()].map(([u, c]) => [u, c.etag])),
       };
-      return { changed, removed, state, method: 'etag' };
+      const hook = state.duringSync;
+      state.duringSync = null;
+      if (hook) await hook();
+      return { changed, removed, state: next, method: 'etag' };
     },
     async createCard(bookUrl, vcard, creds: CarddavCredentials, opts = {}) {
       record('PUT', bookUrl, creds);
@@ -116,6 +134,7 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
   const taskAt = (url: string) => [...lists.values()].find((l) => l.tasks.has(url))?.tasks;
   const tcall = (method: string, url: string, creds: CaldavCredentials) => {
     calls.push({ method, url, username: creds.username });
+    if (state.failRaw) throw new Error(state.failRaw);
     if (state.failWith) throw new CaldavError(state.failWith);
   };
 

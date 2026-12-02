@@ -75,8 +75,13 @@ export const hasContent = (c: Contact): boolean =>
   !!(c.formattedName || c.organization?.name || c.emails.length || c.phones.length);
 
 const SAFE_PHOTO = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+/** The largest photo the detail returns, in base64 characters (about 384 KB of image); a larger one is null. */
+export const PHOTO_MAX_BASE64 = 512 * 1024;
 
-/** The card's photo as a `data:` URI, only inline and of a raster type: a remote link is never followed. */
+/**
+ * The card's photo as a `data:` URI, only inline, of a raster type and at most PHOTO_MAX_BASE64: a remote
+ * link is never followed.
+ */
 export function photoDataUri(vcard: string): string | null {
   let contact: Contact;
   try {
@@ -87,6 +92,7 @@ export function photoDataUri(vcard: string): string | null {
   const photo = contact.photo;
   if (photo?.kind !== 'inline') return null;
   const type = photo.mediaType === 'image/jpg' ? 'image/jpeg' : photo.mediaType;
+  if (photo.base64.length > PHOTO_MAX_BASE64) return null;
   if (!SAFE_PHOTO.has(type) || !/^[A-Za-z0-9+/=]+$/.test(photo.base64)) return null;
   return `data:${type};base64,${photo.base64}`;
 }

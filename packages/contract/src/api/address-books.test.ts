@@ -79,6 +79,7 @@ describe('address book shapes', () => {
         description: null,
         readOnly: false,
         contactCount: 3,
+        lastError: null,
       }).success,
     ).toBe(true);
     expect(RemoteContact.safeParse(contact).success).toBe(true);
@@ -94,6 +95,20 @@ describe('address book shapes', () => {
     ).toEqual(['work']);
     expect(RemoteContactInput.safeParse({ emails: [{ value: '' }] }).success).toBe(false);
     expect(RemoteContactInput.safeParse({ emails: Array(51).fill({ value: 'a@b.c' }) }).success).toBe(false);
+  });
+
+  it('refuses control characters in what a write sets', () => {
+    for (const bad of [
+      { formattedName: 'Ann\rEMAIL:x@y.z' },
+      { name: { family: 'L\u0000' } },
+      { emails: [{ value: 'a@b.c\nX' }] },
+      { phones: [{ value: '1\t2' }] },
+      { organization: 'A\u007f' },
+      { categories: ['a\rb'] },
+    ]) {
+      expect(RemoteContactInput.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(RemoteContactInput.safeParse({ formattedName: 'José Núñez' }).success).toBe(true);
   });
 });
 
@@ -135,5 +150,22 @@ describe('task shapes', () => {
     expect(TaskInputBody.safeParse({ due: { value: 'tomorrow', dateOnly: true } }).success).toBe(false);
     expect(TaskInputBody.safeParse({ priority: 0 }).success).toBe(false);
     expect(TaskInputBody.safeParse({ summary: '  ' }).success).toBe(false);
+  });
+
+  it('refuses control characters, keeps LF in the description and turns CRLF into it', () => {
+    for (const bad of [
+      { summary: 'Hi\rATTACH:x' },
+      { summary: 'x\ny' },
+      { categories: ['a\u0000'] },
+      { parentUid: 'p\rq' },
+      { messageId: 'm\nX' },
+      { description: 'a\rb' },
+      { description: 'a\u0000b' },
+      { due: { value: '2026-12-05', dateOnly: true, tzid: 'Europe/\rZurich' } },
+    ]) {
+      expect(TaskInputBody.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(TaskInputBody.safeParse({ description: 'a\r\nb\nc\td' }).success).toBe(false);
+    expect(TaskInputBody.safeParse({ description: 'a\r\nb\nc' }).data?.description).toBe('a\nb\nc');
   });
 });

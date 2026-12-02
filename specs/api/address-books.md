@@ -30,6 +30,14 @@ page as "later"). Their shapes follow the calendar routes (specs/api/calendar.md
   password to the server URL's origin only.
 - No WebSocket event. No periodic sync: a sync runs when an account is added (in the background) and on
   `addressBooks.syncAccount`.
+- Text inputs (`RemoteContactInput`, account `name`, `serverUrl`, `username`) refuse any control character
+  (`\x00`-`\x1f`, `\x7f`): `400 { "error": "Invalid body: ..." }`, nothing sent. Leading and trailing white
+  space (line breaks included) is trimmed first.
+- Errors: the messages of the CardDAV client (`packages/carddav`) and of the sync limits are shown as they are;
+  anything unexpected is logged and answered with a generic line (`Could not check the CardDAV server`,
+  `Sync failed`), never its own message.
+- What comes from the server is stored without NUL (Postgres refuses it in text and JSON): vCard text, book
+  name and description, etag, sync state. A `%00` in an address is dropped from its key.
 
 ### Address book writes switched off
 
@@ -38,6 +46,8 @@ run never writes to a CardDAV server. `createContact`, `updateContact` and `dele
 `503 { "error": "Address book writes are turned off on this server (CARDDAV_READ_ONLY).", "code": "carddav_read_only" }`
 after the ownership check and before anything else: nothing is written locally either. The CardDAV transport
 refuses every write verb again before any DNS lookup or socket (`apps/api/src/addressBooks/transport.ts`).
+If the switch turns on between the route's check and the request, the transport's refusal (kept by the client
+as the error's code and cause) answers the same 503, not a 502.
 Reads, discovery and sync still work. At boot, `CARDDAV_READ_ONLY_BOOT_LINE` is logged.
 
 ### Shapes
@@ -57,13 +67,16 @@ Reads, discovery and sync still work. At boot, `CARDDAV_READ_ONLY_BOOT_LINE` is 
 }
 ```
 
-`AddressBook`: `{ id, accountId, accountName, name, description: string|null, readOnly, contactCount }`.
+`AddressBook`: `{ id, accountId, accountName, name, description: string|null, readOnly, contactCount,
+lastError: string|null }`. `lastError` says why the last sync of this book failed or left cards out; null when
+it went through.
 
 `RemoteContact` (lists): `{ id, bookId, uid: string|null, etag: string|null, formattedName, name, emails,
 phones, organization: string|null, categories: string[], hasPhoto }`. `name` is null or
 `{ family, given, additional, prefixes, suffixes }`; `emails` and `phones` are `[{ value, types, pref }]`
 with `types` lowercased (`work`, `home`, `cell`, ...). The detail adds `photo`: a `data:` URI for an inline
-PNG, JPEG, GIF or WebP photo, else null. A photo given as a link is never fetched nor returned.
+PNG, JPEG, GIF or WebP photo of at most 512 KiB of base64 (`PHOTO_MAX_BASE64`, about 384 KB of image), else
+null (`hasPhoto` stays true). A photo given as a link is never fetched nor returned.
 
 `RemoteContactInput` (writes, all optional): `formattedName` (max 500), `name` (null clears it; given parts
 replace those parts), `emails` (max 50, each `{ value (1-320), types? (max 5, `[a-z0-9-]{1,30}`), pref? }`),
@@ -78,7 +91,8 @@ other clients' properties, the group of a value that is kept) is written back un
 
 `GET /api/address-books/accounts`. Auth: session.
 
-200: `[CarddavAccount]`, oldest first. The password is never returned.
+200: `[CarddavAccount]`, oldest first. The password is never returned. `contactCount` leaves out the cards that
+are not listed (unreadable, or past the size cap), as `addressBooks.list` does.
 
 ## addressBooks.addAccount
 
@@ -89,6 +103,7 @@ other clients' properties, the group of a value that is kept) is written back un
   HTTPS.`, ...). A URL with credentials in it: `400 { "error": "Put the username and password in their own fields" }`.
 - The server is asked first (discovery, then the listing of the address book home). Any failure (no answer,
   401, not CardDAV, a redirect to another origin): `400 { "error": <the client's message> }`, nothing stored.
+  An unexpected failure: `400 { "error": "Could not check the CardDAV server" }`.
 - 200: the `CarddavAccount`. `name` defaults to the server's host name (trimmed, max 100). The same server and
   username again replaces the password and name and clears `lastError`. The first sync runs in the
   background, so `bookCount` may still be 0.
@@ -105,11 +120,26 @@ clears `lastError`. 200: the account. Unknown or foreign id: 404.
 `POST /api/address-books/accounts/:id/sync`. Runs a sync and waits for it.
 
 - 200 `{ ok: true, account }` or `{ ok: false, error, account }` (the error is also stored in `lastError`).
+  When discovery or the listing fails, `error` is that failure. When books fail, the others still sync (INV-14)
+  and `error` is `"<n> address book(s) not synced: <book>: <its error>; ..."` (max 500 characters); each failed
+  book keeps its own error in `AddressBook.lastError`. `lastSyncAt` moves only on a run without error.
 - A sync of this account already running (the background first sync, or another call): `409 { "error": "A sync is already in progress" }`.
+  "Running" is known to the API process only (`isSyncing`); one process serves the app.
+- More than 10 syncs started by the user in a minute: `429 { "error": "Too many syncs, try again in a minute" }`
+  with `Retry-After` (seconds); nothing sent.
 - Sync: discovery, then the address books of the home. A book on another origin is left out. A book the home
   no longer lists is dropped with its cards. Each book is brought up to date with sync-collection, or ctag and
   etags when the server lacks it; a card is removed locally only when the server says it is gone. A book's
-  changes and its new sync state are written in one transaction, after the server answered.
+  changes and its new sync state are written in one transaction, after the server answered, 50 rows per
+  statement and at most 1000 keys per `IN (...)` list.
+- Limits (`SYNC_LIMITS`, apps/api/src/addressBooks/sync.ts): a book of more than 20000 cards, or whose stored
+  vCards would exceed 64 MB, fails with an error saying so and keeps nothing of that run. One book's sync
+  downloads at most 128 MB, listings included (counted across the requests, so the memory of a run is bounded
+  before anything is stored); past it the book fails. A vCard over 1 MB is kept as a placeholder (no text,
+  left out of lists and counts) so the sync state stays true, and the book's error says how many were left out.
+- A route write during a sync (create, update, delete of a card of that book) wins: the sync leaves alone every
+  row whose etag changed since it started (or that appeared or went away), and the next sync settles it with
+  the server, which has the route's version.
 
 ## addressBooks.removeAccount
 
@@ -123,9 +153,12 @@ out cards that could not be read.
 
 ## addressBooks.listContacts
 
-`GET /api/address-books/:id/contacts?q=`. 200 `{ contacts: [RemoteContact] }` sorted by name (else first
-address). `q` (trimmed, max 200) keeps the cards whose name, organization, an address or a number contains it,
-ignoring case and accents. Cards that could not be read are left out. Unknown or foreign book: 404.
+`GET /api/address-books/:id/contacts?q=`. 200 `{ contacts: [RemoteContact], truncated: boolean }` sorted by
+name (else first address). `q` (trimmed, max 200, control characters dropped) keeps the cards whose name,
+organization, an address or a number contains it, ignoring case and accents; `%` and `_` are plain characters.
+The filter runs in SQL on a folded search text stored with the card, and the list stops at 5000 cards by name
+(`CONTACTS_MAX`), `truncated` then true. Cards that could not be read are left out. Unknown or foreign book:
+404.
 
 ## addressBooks.getContact
 
@@ -167,4 +200,6 @@ deleted. 200 `{ ok: true }`, the local row removed.
 (`suggestRecipients` of `packages/carddav`). `q` trimmed, max 200; empty gives `{ suggestions: [] }`.
 `limit` 1-50, default 10. `exclude` (repeatable, at most 500 kept): addresses already in the recipient list.
 200 `{ suggestions: [{ name, email, uid }] }`, best first, one per address: every word typed must start a
-word of the name, organization or address, or appear inside the address; case and accents ignored.
+word of the name, organization or address, or appear inside the address; case and accents ignored. SQL keeps
+the cards with an address whose search text holds every word typed (at most the first 10 words), at most 500
+of them, which are then ranked.

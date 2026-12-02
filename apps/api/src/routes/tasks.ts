@@ -1,8 +1,14 @@
 // /api/tasks: CalDAV task lists (V1.1, specs/api/tasks.md) on the user's CalDAV accounts. Lists and tasks are
 // read live from the server; writes go back under an etag precondition. Ids are opaque: the CalDAV account
 // and the address on its server. Every id is resolved through an account of the session's user, and the
-// address must be on that account's server (INV-24). Contracts: packages/contract/src/api/tasks.ts.
-import { bindCredentials, type CaldavCredentials, CaldavError } from '@plimail/calendar';
+// address must be a task list the account's discovery lists, or a task directly in one (INV-24). Contracts:
+// packages/contract/src/api/tasks.ts.
+import {
+  bindCredentials,
+  CALDAV_READ_ONLY_TEXT,
+  type CaldavCredentials,
+  CaldavError,
+} from '@plimail/calendar';
 import { tasksRoutes } from '@plimail/contract';
 import { decrypt } from '@plimail/core';
 import {
@@ -14,12 +20,18 @@ import {
 } from '@plimail/tasks';
 import { remoteDavClients } from '../addressBooks/clients.ts';
 import { listAccounts, loadAccount } from '../calendar/store.ts';
+import type { AppDeps } from '../env.ts';
 import type { Api, RouteModule } from '../route.ts';
 import { byId, type Ctx, calendarWritesOff, UUID_RE } from './helpers.ts';
 
 const R = byId(tasksRoutes);
 
 const notFound = (c: Ctx) => c.json({ error: 'Not found' }, 404);
+
+/** Reads (lists, tasks) a user may ask of the CalDAV servers per minute. */
+const READS_PER_MINUTE = 60;
+/** How long the task lists an account's discovery found are trusted to resolve ids. */
+const LISTS_TTL_MS = 5 * 60_000;
 
 /** `<account uuid>.<base64url of the address>`. */
 export const encodeRef = (accountId: string, url: string): string =>
@@ -32,15 +44,28 @@ export function decodeRef(id: string): { accountId: string; url: string } | null
   const encoded = id.slice(dot + 1);
   if (!UUID_RE.test(accountId) || !/^[A-Za-z0-9_-]+$/.test(encoded)) return null;
   const url = Buffer.from(encoded, 'base64url').toString('utf8');
+  // No query, fragment or credentials: an id names a collection or an object, nothing else.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+  if (/[?#\x00-\x1f\x7f]/.test(url)) return null;
+  let parsed: URL;
   try {
-    return { accountId, url: new URL(url).href };
+    parsed = new URL(url);
   } catch {
     return null;
   }
+  if (parsed.username || parsed.password || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:'))
+    return null;
+  return { accountId, url: parsed.href };
 }
 
 /** The list a task sits in: its address without the last segment. */
 const parentOf = (url: string): string => new URL('./', url).href;
+
+/** A collection's address with its trailing slash, the form `parentOf` gives. */
+const asCollection = (url: string): string => (url.endsWith('/') ? url : `${url}/`);
+
+/** The task lists each account's discovery found lately, per app (one API process). */
+const discovered = new WeakMap<AppDeps, Map<string, { at: number; lists: Set<string> }>>();
 
 type AccountRow = Awaited<ReturnType<typeof listAccounts>>[number];
 
@@ -115,6 +140,14 @@ const emptyTask = (summary: string): Task => ({
   messageUrl: null,
 });
 
+/** The transport's CALDAV_READ_ONLY refusal, as thrown or wrapped (as the cause) by the task client. */
+export function isCaldavReadOnly(err: unknown): boolean {
+  for (let e = err, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === 'caldav_read_only') return true;
+  }
+  return false;
+}
+
 function failed(c: Ctx, err: unknown) {
   if (err instanceof TaskConflictError) {
     return c.json(
@@ -122,8 +155,8 @@ function failed(c: Ctx, err: unknown) {
       409,
     );
   }
-  if ((err as { code?: unknown })?.code === 'caldav_read_only') {
-    return c.json({ error: (err as Error).message, code: 'caldav_read_only' as const }, 503);
+  if (isCaldavReadOnly(err)) {
+    return c.json({ error: CALDAV_READ_ONLY_TEXT, code: 'caldav_read_only' as const }, 503);
   }
   if (err instanceof TaskFormatError) return c.json({ error: err.message }, 502);
   if (err instanceof CaldavError) return c.json({ error: err.message }, 502);
@@ -145,8 +178,37 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     });
   }
 
-  /** The account of an opaque id, if the session's user owns it and the address is on its server. */
-  async function resolve(c: Ctx, id: string) {
+  const known = (() => {
+    let m = discovered.get(deps);
+    if (!m) {
+      m = new Map();
+      discovered.set(deps, m);
+    }
+    return m;
+  })();
+
+  function remember(accountId: string, urls: string[]): Set<string> {
+    const lists = new Set(urls.map(asCollection));
+    known.set(accountId, { at: Date.now(), lists });
+    return lists;
+  }
+
+  // The task lists of an account: from its last discovery if recent, else asked again (once).
+  async function listsOf(account: AccountRow, fresh: boolean): Promise<Set<string>> {
+    const held = known.get(account.id);
+    if (!fresh && held && Date.now() - held.at < LISTS_TTL_MS) return held.lists;
+    const listing = await client().discoverTaskLists(account.server_url, await credentials(account));
+    return remember(
+      account.id,
+      listing.lists.map((l) => l.url),
+    );
+  }
+
+  /**
+   * The account and address of an opaque id, if the session's user owns the account and the address is one
+   * of its task lists (`list`) or an object directly in one (`task`). Anything else is not found.
+   */
+  async function resolve(c: Ctx, id: string, kind: 'list' | 'task') {
     const ref = decodeRef(id);
     if (!ref) return null;
     const account = await loadAccount(db, c.get('userId'), ref.accountId);
@@ -158,12 +220,30 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
       return null;
     }
     if (new URL(ref.url).origin !== origin) return null;
-    return { account, url: ref.url };
+    if (kind === 'task' && ref.url.endsWith('/')) return null;
+    const list = kind === 'list' ? asCollection(ref.url) : parentOf(ref.url);
+    if (kind === 'task' && list === ref.url) return null;
+    for (const fresh of [false, true]) {
+      try {
+        if ((await listsOf(account, fresh)).has(list)) return { account, url: ref.url };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /** 429 past READS_PER_MINUTE reads of the user, else null. */
+  function limited(c: Ctx) {
+    const rate = deps.mailAccounts.rateLimiter.consume(`tasks:${c.get('userId')}`, READS_PER_MINUTE, 60_000);
+    if (!rate.limited) return null;
+    c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+    return c.json({ error: 'Too many requests, try again in a minute' }, 429);
   }
 
   // A task, read fresh, at the version the client says it holds.
   async function current(c: Ctx, id: string, etag: string) {
-    const found = await resolve(c, id);
+    const found = await resolve(c, id, 'task');
     if (!found) return { response: notFound(c) };
     const creds = await credentials(found.account);
     const task = await client().getTask(found.url, creds);
@@ -180,12 +260,18 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
   }
 
   api.route(R['tasks.listLists'], async (c) => {
+    const over = limited(c);
+    if (over) return over;
     const accounts = await listAccounts(db, c.get('userId'));
     const lists = [];
     const errors = [];
     for (const account of accounts) {
       try {
         const listing = await client().discoverTaskLists(account.server_url, await credentials(account));
+        remember(
+          account.id,
+          listing.lists.map((l) => l.url),
+        );
         for (const l of listing.lists) {
           lists.push({
             id: encodeRef(account.id, l.url),
@@ -197,14 +283,19 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
           });
         }
       } catch (err) {
-        errors.push({ accountId: account.id, accountName: account.name, error: (err as Error).message });
+        if (!(err instanceof CaldavError))
+          deps.log.warn({ err, accountId: account.id }, 'tasks: listing failed');
+        const error = err instanceof CaldavError ? err.message : 'Could not read the task lists';
+        errors.push({ accountId: account.id, accountName: account.name, error });
       }
     }
     return c.json({ lists, errors }, 200);
   });
 
   api.route(R['tasks.listTasks'], async (c, { params }) => {
-    const found = await resolve(c, params.id);
+    const over = limited(c);
+    if (over) return over;
+    const found = await resolve(c, params.id, 'list');
     if (!found) return notFound(c);
     try {
       const result = await client().syncTaskList(found.url, null, await credentials(found.account));
@@ -220,7 +311,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
   });
 
   api.route(R['tasks.createTask'], async (c, { params, body }) => {
-    const found = await resolve(c, params.id);
+    const found = await resolve(c, params.id, 'list');
     if (!found) return notFound(c);
     const off = calendarWritesOff(c);
     if (off) return off as never;
@@ -237,7 +328,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
   api.route(R['tasks.updateTask'], async (c, { params, body }) => {
     const off = calendarWritesOff(c);
     if (off) {
-      if (!(await resolve(c, params.id))) return notFound(c);
+      if (!(await resolve(c, params.id, 'task'))) return notFound(c);
       return off as never;
     }
     try {
@@ -253,7 +344,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
   api.route(R['tasks.completeTask'], async (c, { params, body }) => {
     const off = calendarWritesOff(c);
     if (off) {
-      if (!(await resolve(c, params.id))) return notFound(c);
+      if (!(await resolve(c, params.id, 'task'))) return notFound(c);
       return off as never;
     }
     try {
@@ -269,7 +360,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
   api.route(R['tasks.deleteTask'], async (c, { params, query }) => {
     const off = calendarWritesOff(c);
     if (off) {
-      if (!(await resolve(c, params.id))) return notFound(c);
+      if (!(await resolve(c, params.id, 'task'))) return notFound(c);
       return off as never;
     }
     try {

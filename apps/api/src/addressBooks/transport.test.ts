@@ -6,7 +6,7 @@ import { CaldavReadOnlyError } from '@plimail/calendar';
 import { ResponseTooLargeError } from '@plimail/carddav';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assertCarddavMethodAllowed, CarddavReadOnlyError, carddavReadOnly } from './readOnly.ts';
-import { carddavFetch, carddavTransport } from './transport.ts';
+import { budgeted, carddavFetch, carddavTransport, ReadBudgetError, withReadBudget } from './transport.ts';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -56,6 +56,42 @@ describe('CARDDAV_READ_ONLY', () => {
     vi.stubEnv('CARDDAV_READ_ONLY', '1');
     const err = await carddavFetch(URL_, { method: 'PROPFIND' }, policy).catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(CarddavReadOnlyError);
+  });
+});
+
+describe('the download budget of a sync', () => {
+  const seen: (number | undefined)[] = [];
+  const inner = budgeted(async (_url, _init, p) => {
+    seen.push(p.maxBytes);
+    return new Response('x'.repeat(400));
+  });
+
+  it('counts every answer of the run and stops past the budget', async () => {
+    seen.length = 0;
+    const err = await withReadBudget(1000, async () => {
+      for (let i = 0; i < 5; i++) await (await inner('https://h/', {}, policy)).text();
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ReadBudgetError);
+    expect(err).toMatchObject({ code: 'carddav_sync_too_large', limit: 1000 });
+    // Each request asks for no more than what is left.
+    expect(seen).toEqual([1000, 600, 200]);
+  });
+
+  it('does not count outside a sync, and each sync has its own', async () => {
+    for (let i = 0; i < 5; i++) await (await inner('https://h/', {}, policy)).text();
+    await withReadBudget(500, async () => (await inner('https://h/', {}, policy)).text());
+    await withReadBudget(500, async () => (await inner('https://h/', {}, policy)).text());
+  });
+
+  it('keeps the answer as it was', async () => {
+    const res = await withReadBudget(1000, () =>
+      budgeted(async () => new Response('<a/>', { status: 207, headers: { ETag: '"e"' } }))(
+        'https://h/',
+        {},
+        policy,
+      ),
+    );
+    expect([res.status, res.headers.get('etag'), await res.text()]).toEqual([207, '"e"', '<a/>']);
   });
 });
 

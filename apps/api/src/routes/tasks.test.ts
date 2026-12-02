@@ -1,9 +1,10 @@
+import { CaldavError, CaldavReadOnlyError } from '@plimail/calendar';
 import { encrypt } from '@plimail/core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type FakeRemoteDav, fakeRemoteDav } from '../addressBooks/fakeRemoteDav.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
-import { decodeRef, encodeRef } from './tasks.ts';
+import { decodeRef, encodeRef, isCaldavReadOnly } from './tasks.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
 
@@ -216,5 +217,85 @@ describe('/api/tasks', () => {
       lists: [],
       errors: [],
     });
+  });
+
+  // ── Review fixes ──
+
+  it('an id names a discovered list, or a task directly in one, and nothing else', async () => {
+    const { list, listUrl } = await seeded();
+    const before = dav.calls.length;
+    const origin = dav.origin;
+    const taskIds = [
+      `${listUrl}`, // a collection, not a task
+      `${listUrl}sub/`,
+      `${listUrl}t1.ics?x=1`,
+      `${listUrl}t1.ics#frag`,
+      `${listUrl.replace('https://', 'https://ann:pw@')}t1.ics`,
+      `${origin}/dav/ann/other/t1.ics`, // in no task list of the account
+      `${origin}/dav/t1.ics`,
+    ].map((u) => encodeRef(accountId, u));
+    const listIds = [
+      `${origin}/dav/ann/`, // the home, not a list
+      `${origin}/dav/ann/other/`,
+      `${listUrl}?x`,
+    ].map((u) => encodeRef(accountId, u));
+    const requests = [
+      ...taskIds.map((id) => call('PUT', `/api/tasks/items/${id}`, { etag: 'x', summary: 'y' })),
+      ...taskIds.map((id) => call('DELETE', `/api/tasks/items/${id}?etag=x`)),
+      ...listIds.map((id) => call('GET', `/api/tasks/lists/${id}/tasks`)),
+      ...listIds.map((id) => call('POST', `/api/tasks/lists/${id}/tasks`, { summary: 'x' })),
+    ];
+    for (const res of await Promise.all(requests)) expect(res.status).toBe(404);
+    // At most a discovery to refresh the known lists; never a read or write of the address given.
+    expect(dav.calls.slice(before).filter((c) => c.method !== 'DISCOVER')).toEqual([]);
+    // The list itself still resolves.
+    expect((await call('GET', `/api/tasks/lists/${list.id}/tasks`)).status).toBe(200);
+  });
+
+  it('an unexpected failure of an account is not shown as is', async () => {
+    dav.state.failRaw = 'ECONNRESET at /srv/plimail/node_modules/x.js:12';
+    const res = await jsonOf(await call('GET', '/api/tasks/lists'));
+    expect(res.errors).toEqual([{ accountId, accountName: 'Home', error: 'Could not read the task lists' }]);
+  });
+
+  it('limits how often a user reads the task servers', async () => {
+    const { list } = await seeded();
+    let last = 200;
+    for (let i = 0; i < 60 && last === 200; i++) {
+      last = (await call('GET', `/api/tasks/lists/${list.id}/tasks`)).status;
+    }
+    expect(last).toBe(429);
+    const lists = await call('GET', '/api/tasks/lists');
+    expect(lists.status).toBe(429);
+    expect(lists.headers.get('retry-after')).toMatch(/^\d+$/);
+  });
+
+  it('refuses control characters, keeps line breaks in the description only', async () => {
+    const { list, listUrl } = await seeded();
+    for (const body of [
+      { summary: 'Hi\rATTACH:https://evil.test' },
+      { summary: 'x', categories: ['a\nb'] },
+      { summary: 'x', description: 'a\u0000b' },
+      { summary: 'x', description: 'a\rb' },
+      { summary: 'x', messageId: 'a@b\r\nX' },
+    ]) {
+      const res = await call('POST', `/api/tasks/lists/${list.id}/tasks`, body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+    const ok = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Notes',
+      description: 'line 1\r\nline 2\nline 3',
+    });
+    expect(ok.status).toBe(201);
+    expect((await jsonOf(ok)).description).toBe('line 1\nline 2\nline 3');
+    expect([...(dav.lists.get(listUrl)?.tasks.values() ?? [])].some((t) => /\r(?!\n)/.test(t.ical))).toBe(
+      false,
+    );
+  });
+
+  it('finds a CALDAV_READ_ONLY refusal through the cause the client wraps it in', () => {
+    expect(isCaldavReadOnly(new CaldavError('x', {}, { cause: new CaldavReadOnlyError() }))).toBe(true);
+    expect(isCaldavReadOnly(new CaldavReadOnlyError())).toBe(true);
+    expect(isCaldavReadOnly(new CaldavError('x'))).toBe(false);
   });
 });

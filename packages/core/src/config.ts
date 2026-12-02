@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Keyring } from './crypto.ts';
 
 const hex64 = /^[0-9a-fA-F]{64}$/;
 
@@ -11,6 +12,8 @@ const envSchema = z.object({
   DB_NAME: z.string().min(1).default('mailflow'),
   SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
   ENCRYPTION_KEY: z.string().regex(hex64, 'must be exactly 64 hexadecimal characters'),
+  // The key being rotated out: it still decrypts, never encrypts (scripts/rotate-encryption-key.ts).
+  ENCRYPTION_KEY_PREVIOUS: z.string().regex(hex64, 'must be exactly 64 hexadecimal characters').optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
@@ -19,6 +22,8 @@ export type Config = {
   databaseUrl: string;
   sessionSecret: string;
   encryptionKey: string;
+  /** Set during a key rotation: values it sealed still decrypt until they are rewritten. */
+  encryptionKeyPrevious?: string;
   port: number;
   logLevel: z.infer<typeof envSchema>['LOG_LEVEL'];
 };
@@ -49,8 +54,18 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     databaseUrl,
     sessionSecret: d.SESSION_SECRET,
     encryptionKey: d.ENCRYPTION_KEY.toLowerCase(),
+    ...(d.ENCRYPTION_KEY_PREVIOUS ? { encryptionKeyPrevious: d.ENCRYPTION_KEY_PREVIOUS.toLowerCase() } : {}),
     port: d.PORT,
     logLevel: d.LOG_LEVEL,
+  };
+}
+
+/** What every encrypt and decrypt call should be given: the current key, and the previous one during a rotation. */
+export function encryptionKeyring(config: Pick<Config, 'encryptionKey' | 'encryptionKeyPrevious'>): Keyring {
+  const previous = config.encryptionKeyPrevious;
+  return {
+    current: config.encryptionKey,
+    previous: previous && previous !== config.encryptionKey ? [previous] : [],
   };
 }
 

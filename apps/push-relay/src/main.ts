@@ -3,6 +3,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { createRelay, type Log } from './app.ts';
 import { clientAddress } from './clientAddress.ts';
 import { relayConfigFromEnv } from './config.ts';
+import { startExpiry } from './expiry.ts';
 import { ApnsProvider } from './providers/apns.ts';
 import { FcmProvider } from './providers/fcm.ts';
 import { RegistrationStore } from './store.ts';
@@ -29,6 +30,7 @@ const app = createRelay({
   providers,
   publicUrl: config.publicUrl,
   instances: config.instances,
+  maxRegistrations: config.maxRegistrations,
   log,
   clientAddress: (c) =>
     clientAddress({
@@ -37,6 +39,8 @@ const app = createRelay({
       trustProxy: config.trustProxy,
     }),
 });
+
+const stopExpiry = startExpiry(store, { inactiveDays: config.inactiveDays, log });
 
 const server = serve({ fetch: app.fetch, port: config.port }, () =>
   log('info', 'push relay listening', {
@@ -48,6 +52,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, () =>
 );
 
 const stop = () => {
+  stopExpiry();
   server.close();
   apns?.close();
   store.close();

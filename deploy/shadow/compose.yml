@@ -43,21 +43,27 @@ services:
       SMTP_DISABLED: "1"
     restart: unless-stopped
 
+  # The same node image as the Dockerfile, by digest. `pg` comes from compare/package-lock.json through
+  # `npm ci`: the exact version and its integrity hashes, no install scripts. To bump it, change the version
+  # in compare/package.json and run `npm install --package-lock-only --ignore-scripts` in compare/.
   compare: &compare
-    image: node:22-alpine
+    image: node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
     network_mode: host
     environment:
       OLD_DATABASE_URL: ${OLD_DATABASE_URL:?read-only URL of the old backend database}
       NEW_DATABASE_URL: postgres://plimail:plimail@127.0.0.1:5498/plimail
     volumes:
       - ../../scripts:/scripts:ro
+      - ./compare:/deps:ro
       - ./:/out
     working_dir: /tmp/cmp
     command:
       - sh
       - -c
       - |
-        mkdir -p /tmp/cmp && cp /scripts/shadow-compare.ts . && npm i --silent pg >/dev/null 2>&1
+        set -e
+        mkdir -p /tmp/cmp && cp /deps/package.json /deps/package-lock.json /scripts/shadow-compare.ts .
+        npm ci --ignore-scripts --omit=dev --no-audit --no-fund --loglevel=error
         while true; do node shadow-compare.ts >> /out/compare.log 2>&1; sleep 900; done
     restart: unless-stopped
 
@@ -69,7 +75,7 @@ services:
       [
         "sh",
         "-c",
-        "mkdir -p /tmp/cmp && cp /scripts/shadow-compare.ts . && npm i --silent pg >/dev/null 2>&1 && node shadow-compare.ts",
+        "set -e; mkdir -p /tmp/cmp && cp /deps/package.json /deps/package-lock.json /scripts/shadow-compare.ts . && npm ci --ignore-scripts --omit=dev --no-audit --no-fund --loglevel=error && node shadow-compare.ts",
       ]
 
 volumes:

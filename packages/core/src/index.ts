@@ -1,5 +1,20 @@
-export { type Config, ConfigError, loadConfig, parseConfig } from './config.ts';
-export { decrypt, decryptBytes, deriveKey, encrypt, encryptBytes } from './crypto.ts';
+export { type Config, ConfigError, encryptionKeyring, loadConfig, parseConfig } from './config.ts';
+export {
+  type DecryptLog,
+  decrypt,
+  decryptBytes,
+  deriveKey,
+  type EncryptionContext,
+  encrypt,
+  encryptBytes,
+  encryptV2,
+  type KeyInput,
+  type Keyring,
+  keyId,
+  type ReencryptOptions,
+  type ReencryptResult,
+  reencrypt,
+} from './crypto.ts';
 export { createDb, createPool, type Database, type DB } from './db.ts';
 export { EventBus, type EventListener } from './events.ts';
 export { createLogger, type Logger } from './logger.ts';
@@ -12,3 +27,4 @@ export {
   type PendingFlagPushesTable,
   SEARCH_INDEXES,
 } from './migrations.ts';
+export { isBlockedAddress } from './net/blockedRanges.ts';

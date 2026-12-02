@@ -8,6 +8,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
+    "rotate-encryption-key": "node scripts/rotate-encryption-key.ts",
     "db:types": "DATABASE_URL=${DATABASE_URL:?set DATABASE_URL to a database holding the production schema} && kysely-codegen --dialect postgres --out-file src/db.types.ts && biome format --write src/db.types.ts"
   },
   "dependencies": {

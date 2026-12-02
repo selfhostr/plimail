@@ -1,0 +1,9 @@
+{
+  "name": "plimail-shadow-compare",
+  "private": true,
+  "description": "Dependencies of scripts/shadow-compare.ts in the shadow compose, installed with npm ci from package-lock.json",
+  "type": "module",
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

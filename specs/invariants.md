@@ -329,6 +329,12 @@ counts, rows of the same account with the same Message-ID (Gmail "All Mail", the
 message also in INBOX) are shown once, preferring the INBOX copy. The same Message-ID in two different
 accounts (one mail delivered to two connected accounts) is two items, both visible.
 
+A thread is keyed by its thread key alone, across the accounts of the scope: the threaded list, the
+thread route and `message_count` put the copies of every account in one conversation, each copy listed
+(the Thunderbird model the old backend chose). This is kept on purpose: grouping by (account, thread
+key) would change the meaning of `thread_id`, which the frontend matches across routes
+(specs/api/mail-read.md#maillistmessages).
+
 **Why.** #476: a dedup key on the bare Message-ID dropped one account's copy, which vanished from the
 conversation and the grouped list and was not reachable anywhere in the UI. Tests:
 `backend/src/services/messageService.test.js:213,231`, `backend/src/routes/mail.threadAccountScope.test.js:32`.

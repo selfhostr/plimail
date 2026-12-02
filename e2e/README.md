@@ -62,10 +62,11 @@ CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=
 `CONTRACT_MAIL_HOST=127.0.0.1`: the API runs on the host, not in Docker. `CONTRACT_SEED=0` while the API
 runs on the fake engine, which never syncs the lab: the cases that need seeded messages then fail.
 
-CI (`.github/workflows/contract.yml`) runs this against `apps/api` on every PR, on the domains that need no
-real mail engine (`CONTRACT_DOMAINS`, minus the few cases of `CONTRACT_SKIP` that need seeded mail). The
-report and the API log are the `contract-report` artifact. Add the mail domains there once the real engine
-is on main.
+CI (`.github/workflows/contract.yml`) runs this against `apps/api` on every PR: every domain, mail included
+(`CONTRACT_DOMAINS`), `CONTRACT_SEED=1`, nothing skipped, the real engine with `ALLOW_PRIVATE_IMAP_HOSTS=true` and
+the lab's TLS policy (set by the bootstrap). PostgreSQL, Radicale and Mailpit are service containers; Dovecot
+starts from `e2e/contract/ci/compose.yml` (the lab's config, without Toxiproxy). The report, the API log and
+the Dovecot log are the `contract-report` artifact.
 
 What a run does:
 
@@ -503,6 +504,12 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   invitation markers of #105 (`mail_invites` with `ical = ''`; one is written as the recorder does when
   the engine did not make one). The old backend then reads all of it, sends the scheduled message now and
   lists invitations.
+- **Step 5, roll forward again** (`src/rollforward.ts`, with step 4): the G4 runbook's `TRUNCATE sessions;`
+  before the new backend starts again after a rollback. The new backend starts once without it: the session
+  user2 had on it before the rollback is still accepted although the old backend reset the password (the old
+  backend keeps its sessions in Redis and never ends these; `expected`, it is why the step exists). Then the
+  new backend stops, `TRUNCATE sessions` runs, and it starts again: the sessions of user2 and the admin from
+  before the rollback answer 401, user2 signs in with the reset password and TOTP, the admin signs in again.
 - **Report.** Every check is `pass`, `fail` or `expected`, written to `cutover/out/report.md` (`CUTOVER_REPORT`);
   exit 1 on any failure. `cutover/out/world.json` holds what step 1 wrote (throwaway secrets).
 
@@ -516,5 +523,5 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
 | `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | SMTP host both backends store                  |
 | `CUTOVER_SMTP_PORT` / `CUTOVER_MAILPIT_API` | `1025` / `127.0.0.1:8025`   | the lab's Mailpit                              |
 | `CUTOVER_MAIL_USER`                         | `u7`                        | lab mailbox (password `CUTOVER_MAIL_PASSWORD`) |
-| `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run step 4 / leave the stack up                |
+| `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run steps 4 and 5 / leave the stack up         |
 | `CUTOVER_REPORT`                            | `e2e/cutover/out/report.md` |                                                |

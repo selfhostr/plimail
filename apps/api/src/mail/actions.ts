@@ -76,7 +76,7 @@ const carriedList = sql.join(CARRIED.map((c) => sql.ref(c)));
  * copy that sync files gets the dropped row's thread back (restoreThread).
  */
 export async function relocate(
-  ctx: MailContext,
+  ctx: Pick<MailContext, 'db' | 'ops' | 'log' | 'runtime'>,
   row: OwnedMessage,
   dest: string,
   newUid: number | null,
@@ -154,9 +154,9 @@ async function restoreThread(
       : sql`(m.date IS NULL OR abs(extract(epoch FROM m.date - ${date}::timestamptz)) <= 1)`;
   await sql`UPDATE messages m SET thread_id = ${threadId}
     WHERE m.account_id = ${accountId} AND m.folder = ${folder} AND m.message_id = ${messageId}
-      AND coalesce(m.is_deleted, false) = false AND m.thread_id IS DISTINCT FROM ${threadId} AND ${sameDate}
+      AND m.is_deleted = false AND m.thread_id IS DISTINCT FROM ${threadId} AND ${sameDate}
       AND EXISTS (SELECT 1 FROM messages o WHERE o.account_id = ${accountId} AND o.thread_id = ${threadId}
-                  AND o.id <> m.id AND coalesce(o.is_deleted, false) = false)`.execute(db);
+                  AND o.id <> m.id AND o.is_deleted = false)`.execute(db);
 }
 
 const unreadDelta = (row: OwnedMessage) => (row.is_read ? 0 : 1);
@@ -353,8 +353,11 @@ export async function bulkDelete(ctx: MailContext, userId: string, ids: string[]
       for (const r of refused) result.failed.push({ id: r.id, reason: 'changed' });
       for (const ref of removed.failed) result.failed.push({ id: rowOf(ref).id, reason: 'imap' });
 
-      const moved = await ctx.ops.move(trash.map(refOf), plan.trash);
-      await applyMoves(ctx, moved.moved, rowOf, plan.trash, false);
+      const moved = await ctx.ops.guarded(trash.map(refOf), async () => {
+        const report = await ctx.ops.move(trash.map(refOf), plan.trash as string);
+        await applyMoves(ctx, report.moved, rowOf, plan.trash as string, false);
+        return report;
+      });
       result.deleted.push(...moved.moved.map((m) => rowOf(m.ref).id));
       for (const ref of moved.refused) result.failed.push({ id: rowOf(ref).id, reason: 'changed' });
       for (const ref of moved.failed) result.failed.push({ id: rowOf(ref).id, reason: 'imap' });
@@ -423,14 +426,18 @@ export async function deleteMessage(ctx: MailContext, userId: string, id: string
       await adjustCounts(ctx.db, row.account_id, row.folder, -1, -unreadDelta(row));
     } else {
       const trash = plan.trash as string;
-      const report = await ctx.ops.move([refOf(row)], trash);
-      const [done] = report.moved;
-      if (!done) {
+      const failed = await ctx.ops.guarded([refOf(row)], async () => {
+        const report = await ctx.ops.move([refOf(row)], trash);
+        const [done] = report.moved;
+        if (!done) return true;
+        await relocate(ctx, row, trash, done.newUid, false);
+        await countMove(ctx.db, row, trash, done.newUid);
+        return false;
+      });
+      if (failed) {
         resyncSources(ctx, [refOf(row)]);
         return { status: 500, error: 'Failed to delete message' };
       }
-      await relocate(ctx, row, trash, done.newUid, false);
-      await countMove(ctx.db, row, trash, done.newUid);
     }
     ctx.notify(userId, { type: 'folder_updated', accountId: row.account_id, folder: row.folder });
     return { ok: true };
@@ -450,8 +457,11 @@ export async function bulkMove(
   const done: string[] = [];
   for (const [accountId, list] of groupByAccount(rows)) {
     if (!(await folderRow(ctx.db, accountId, folder))) continue;
-    const report = await ctx.ops.move(list.map(refOf), folder);
-    await applyMoves(ctx, report.moved, byRef(list), folder, false);
+    const report = await ctx.ops.guarded(list.map(refOf), async () => {
+      const moved = await ctx.ops.move(list.map(refOf), folder);
+      await applyMoves(ctx, moved.moved, byRef(list), folder, false);
+      return moved;
+    });
     done.push(...report.moved.map((m) => byRef(list)(m.ref).id));
     resyncSources(ctx, [...report.refused, ...report.failed]);
     if (report.moved.length > 0) ctx.notify(userId, { type: 'folder_updated', accountId, folder });
@@ -474,19 +484,22 @@ export async function bulkArchive(ctx: MailContext, userId: string, ids: string[
     const allMail = destRow?.special_use === '\\All';
     const movable = list.filter((r) => r.folder !== dest);
     const rowOf = byRef(movable);
-    const report = await ctx.ops.move(movable.map(refOf), dest);
-    for (const m of report.moved) {
-      const row = rowOf(m.ref);
-      if (allMail) {
-        // All Mail is not synced: the message leaves our view.
-        await ctx.db.deleteFrom('messages').where('id', '=', row.id).execute();
-        await countMove(ctx.db, row, null, null);
-      } else {
-        await relocate(ctx, row, dest, m.newUid, false);
-        await countMove(ctx.db, row, dest, m.newUid);
+    const report = await ctx.ops.guarded(movable.map(refOf), async () => {
+      const moved = await ctx.ops.move(movable.map(refOf), dest);
+      for (const m of moved.moved) {
+        const row = rowOf(m.ref);
+        if (allMail) {
+          // All Mail is not synced: the message leaves our view.
+          await ctx.db.deleteFrom('messages').where('id', '=', row.id).execute();
+          await countMove(ctx.db, row, null, null);
+        } else {
+          await relocate(ctx, row, dest, m.newUid, false);
+          await countMove(ctx.db, row, dest, m.newUid);
+        }
+        archived.push(row.id);
       }
-      archived.push(row.id);
-    }
+      return moved;
+    });
     resyncSources(ctx, [...report.refused, ...report.failed]);
     if (report.moved.length > 0 && !allMail)
       ctx.notify(userId, { type: 'folder_updated', accountId, folder: dest });
@@ -530,16 +543,21 @@ export async function moveSpam(
     dest = mappings.inbox || 'INBOX';
     if (row.folder === dest) return { ok: true, alreadyInFolder: true, folder: dest };
   }
-  const report = await ctx.ops.move([refOf(row)], dest);
-  const [done] = report.moved;
+  const { report, done } = await ctx.ops.guarded([refOf(row)], async () => {
+    const report = await ctx.ops.move([refOf(row)], dest);
+    const [done] = report.moved;
+    if (done) {
+      await relocate(ctx, row, dest, done.newUid, true);
+      await countMove(ctx.db, row, dest, done.newUid);
+    }
+    return { report, done };
+  });
   if (!done) {
     resyncSources(ctx, [refOf(row)]);
     const detail =
       report.refused.length > 0 ? 'the message changed on the server' : 'the server refused the move';
     return { status: 502, error: `IMAP move failed: ${detail}` };
   }
-  await relocate(ctx, row, dest, done.newUid, true);
-  await countMove(ctx.db, row, dest, done.newUid);
   if (spam && !mappings.spam) {
     await sql`UPDATE email_accounts SET folder_mappings = coalesce(folder_mappings, '{}'::jsonb) || jsonb_build_object('spam', ${dest}::text)
       WHERE id = ${row.account_id}`

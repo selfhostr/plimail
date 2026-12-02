@@ -51,6 +51,46 @@ const examples: Record<string, [number, unknown]> = {
   'auth.enrollmentEnable': [200, { user: { ...USER, totpEnabled: true } }],
   'auth.logout': [200, { ok: true, endSessionUrl: null }],
   'auth.me': [200, { user: { ...USER, hasPassword: true, hasLockPin: false, locked: false } }],
+  'auth.sessions': [
+    200,
+    {
+      sessions: [
+        {
+          id: '3f1d0c9b8a7e6d5c4b3a2918f7e6d5c4',
+          current: true,
+          createdAt: '2026-12-01T08:00:00.000Z',
+          lastSeenAt: '2026-12-02T13:00:00.000Z',
+          ip: '203.0.113.7',
+          userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0',
+        },
+        {
+          id: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+          current: false,
+          createdAt: '2026-11-28T18:30:00.000Z',
+          lastSeenAt: '2026-11-29T07:45:00.000Z',
+          ip: null,
+          userAgent: null,
+        },
+      ],
+    },
+  ],
+  'auth.revokeOtherSessions': [200, { ok: true, revoked: 2 }],
+  'auth.revokeSession': [400, { error: 'This is the current session: sign out instead' }],
+  'auth.events': [
+    200,
+    {
+      events: [
+        {
+          id: '41',
+          type: 'login_fail',
+          at: '2026-12-02T12:00:00.000Z',
+          ip: '198.51.100.4',
+          userAgent: null,
+          success: false,
+        },
+      ],
+    },
+  ],
   'auth.lock': [200, OK],
   'auth.unlock': [401, { error: 'Too many attempts', signedOut: true }],
   'auth.setLockPin': [400, { error: 'PIN must be 4 to 6 digits' }],
@@ -70,6 +110,17 @@ const examples: Record<string, [number, unknown]> = {
       imageWhitelist: { domains: ['example.com'] },
       listSort: { 'all:INBOX': { sort: 'from', dir: 'asc', starredFirst: false } },
       customCss: '.x{}',
+      blockRemoteImages: true,
+      remoteImages: 'never',
+      undoSend: true,
+      undoSendDelay: 30,
+      shortcutsEnabled: false,
+      shortcuts: { archive: 'a' },
+      replyDefault: 'replyAll',
+      markReadBehavior: 'delay',
+      markReadDelay: '3',
+      calendarTimezone: 'Europe/Zurich',
+      weekStart: 'monday',
     },
   ],
   'auth.patchPreferences': [400, { error: 'undoSend must be a boolean' }],
@@ -138,6 +189,20 @@ describe('authRoutes', () => {
       expect(schema, `${route.id} ${status}`).toBeDefined();
       expect(schema?.safeParse(body).success, route.id).toBe(true);
     }
+  });
+
+  it('keeps every WebAuthn key a browser needs', () => {
+    for (const id of ['passkeys.loginOptions', 'passkeys.registrationOptions']) {
+      const route = authRoutes.find((r) => r.id === id);
+      const schema = (route?.responses as Record<number, { parse(v: unknown): unknown }> | undefined)?.[200];
+      const options = { challenge: 'c', rp: { id: 'mail.example.com' }, pubKeyCredParams: [{ alg: -7 }] };
+      expect(schema?.parse({ options }), id).toEqual({ options });
+    }
+    const verify = (
+      authRoutes.find((r) => r.id === 'passkeys.loginVerify') as { body?: { parse(v: unknown): unknown } }
+    )?.body;
+    const response = { id: 'x', rawId: 'x', type: 'public-key', response: { clientDataJSON: 'e30' } };
+    expect(verify?.parse({ response })).toEqual({ response });
   });
 
   it('tells a second-factor answer from a signed-in one', () => {

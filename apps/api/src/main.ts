@@ -27,29 +27,38 @@ import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
-import { applyMigrations } from './migrations.ts';
+import { startSnoozeWaker } from './mail/snoozeWaker.ts';
+import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
+import { scheduledPush } from './push/scheduledPush.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
 import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
+import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
 
-// `--check-config` (or PLIMAIL_CHECK_CONFIG=1): the same checks as a boot, then exit before the database.
-if (configCheckRequested(process.argv, process.env)) {
+// `--check-config[=cutover]` (or PLIMAIL_CHECK_CONFIG=1/cutover): the same checks as a boot, then exit before
+// the database.
+const checkMode = configCheckRequested(process.argv, process.env);
+if (checkMode) {
   process.exit(
-    runConfigCheck(process.env, {
-      stdout: (line) => process.stdout.write(`${line}\n`),
-      stderr: (line) => process.stderr.write(`${line}\n`),
-    }),
+    runConfigCheck(
+      process.env,
+      {
+        stdout: (line) => process.stdout.write(`${line}\n`),
+        stderr: (line) => process.stderr.write(`${line}\n`),
+      },
+      checkMode,
+    ),
   );
 }
 let boot: BootConfig;
@@ -75,14 +84,18 @@ try {
   log.fatal({ err }, 'database migrations failed');
   process.exit(1);
 }
+await logDisplacedRecoveryEmails(db, log).catch((err) =>
+  log.error({ err }, 'could not read recovery_email_displaced'),
+);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
 // Web Push for new INBOX mail, only when VAPID keys are configured; through the push relay when
 // PUSH_RELAY_* is set. PUSH_DISABLED (and IMAP_READ_ONLY) stop every push, read at each event.
+// The relay is read once and shared by the new-mail and scheduled-send pushes.
 const vapid = loadVapid(process.env);
+let relay: ReturnType<typeof loadPushRelay> | undefined;
 if (vapid) {
-  let relay: ReturnType<typeof loadPushRelay>;
   try {
     relay = loadPushRelay(process.env);
   } catch (err) {
@@ -127,8 +140,10 @@ const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
+const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   sessions,
+  users,
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
@@ -137,6 +152,7 @@ const hub = createWsHub({
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
+// One SMTP connector for every session opened with a user's account: sends and calendar invitations.
 const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
 const send = createSendServices({
   store: sendStore,
@@ -154,18 +170,21 @@ send.scheduler = new ScheduledSender({
   key: config.encryptionKey,
   mailer: scheduledMailer(send, log),
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
-  // Web Push is not wired yet: the tab still gets scheduled_changed.
-  push: async () => {},
+  push: scheduledPush({
+    store: new PushStore(db),
+    send: vapid && relay ? webPushSender(vapid, relay) : null,
+    log,
+  }),
   log,
 });
 send.scheduler.start();
 const deps: AppDeps = {
   config: api,
-  calendar: createCalendarServices({ accounts: mailAccounts, engine, log, tokens }),
+  calendar: createCalendarServices({ accounts: mailAccounts, engine, log, smtp }),
   log,
   auth,
   sessions,
-  users: new PgUserDirectory(db, log),
+  users,
   bus,
   hub,
   engine,
@@ -201,6 +220,8 @@ bindHooks({
   onNewMessages: calendar.newMessagesHook(),
 });
 calendar.sync.start();
+const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
+const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
 const housekeeping = [
   setInterval(() => auth.prune(), 5 * 60 * 1000),
@@ -231,6 +252,7 @@ const shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
   stopTimers: () => {
     for (const t of housekeeping) clearInterval(t);
+    signatureImageCleanup.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();
@@ -240,8 +262,10 @@ const shutdown = createShutdown({
   flushSends: () => flushSends(send.outbox.held, send.scheduler, FLUSH_MS),
   closeServer: () => new Promise<void>((resolve) => server.close(() => resolve())),
   flushHeld: (budgetMs) => flushHeld(send.outbox.held, budgetMs),
-  closeEngine: () =>
-    engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly')),
+  closeEngine: async () => {
+    await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
+    await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
+  },
   closePool: () => pool.end().catch(() => {}),
   exit: (code) => process.exit(code),
 });

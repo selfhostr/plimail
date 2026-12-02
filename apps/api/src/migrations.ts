@@ -1,7 +1,7 @@
 // Additive schema changes of the new backend (no data migration, docs/PLAN.md). Each statement is
 // idempotent and runs at startup, so the database the old backend left works as is, and the old
 // backend still runs on it after a rollback (it ignores the extra table).
-import type { Database } from '@plimail/core';
+import { CORE_MIGRATIONS, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
@@ -60,6 +60,8 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
+  ...CORE_MIGRATIONS,
 ];
 
 export async function applyMigrations(db: Database): Promise<void> {

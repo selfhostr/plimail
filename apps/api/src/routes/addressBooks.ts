@@ -25,6 +25,7 @@ import {
   photoDataUri,
   readDetails,
 } from '../addressBooks/contact.ts';
+import { davRoute } from '../addressBooks/davSlots.ts';
 import { CARDDAV_READ_ONLY_CODE, CARDDAV_READ_ONLY_TEXT, carddavReadOnly } from '../addressBooks/readOnly.ts';
 import { serverUrlError } from '../addressBooks/serverUrl.ts';
 import {
@@ -186,6 +187,8 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
   const services = deps.calendar;
   const rt = addressBookRuntime(deps);
   const client = () => remoteDavClients(deps).carddav;
+  // The routes that ask the CardDAV server: at most DAV_PER_USER at once per user (with the task routes).
+  const davRouted = davRoute(api);
 
   const reloadAccount = async (userId: string, id: string) =>
     publicAccount(
@@ -198,11 +201,17 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     return c.json((await listAccounts(db, c.get('userId'))).map(publicAccount), 200);
   });
 
-  api.route(R['addressBooks.addAccount'], async (c, { body }) => {
+  davRouted(R['addressBooks.addAccount'], async (c, { body }) => {
     const userId = c.get('userId');
     const { serverUrl, username, password } = body;
     if (!serverUrl || !username || !password)
       return bad(c, 'Server URL, username, and password are required');
+    // Each new account is checked against the server and then synced: it counts as a sync.
+    const rate = deps.mailAccounts.rateLimiter.consume(`carddav-sync:${userId}`, SYNCS_PER_MINUTE, 60_000);
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+      return c.json({ error: 'Too many syncs, try again in a minute' }, 429);
+    }
     const allowPrivate = await services.allowPrivateHosts();
     const urlErr = await serverUrlError(serverUrl, allowPrivate, services.transport.validateHost);
     if (urlErr) return bad(c, urlErr);
@@ -247,7 +256,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     return c.json(await reloadAccount(userId, params.id), 200);
   });
 
-  api.route(R['addressBooks.syncAccount'], async (c, { params }) => {
+  davRouted(R['addressBooks.syncAccount'], async (c, { params }) => {
     const userId = c.get('userId');
     const account = UUID_RE.test(params.id) ? await loadAccount(db, userId, params.id) : null;
     if (!account) return notFound(c);
@@ -333,7 +342,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     return c.json(detailOf(card), 200);
   });
 
-  api.route(R['addressBooks.createContact'], async (c, { params, body }) => {
+  davRouted(R['addressBooks.createContact'], async (c, { params, body }) => {
     const userId = c.get('userId');
     const book = UUID_RE.test(params.id) ? await loadBook(db, userId, params.id) : null;
     if (!book) return notFound(c);
@@ -357,7 +366,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['addressBooks.updateContact'], async (c, { params, body }) => {
+  davRouted(R['addressBooks.updateContact'], async (c, { params, body }) => {
     const userId = c.get('userId');
     const card = UUID_RE.test(params.id) ? await loadCard(db, userId, params.id) : null;
     if (!card || card.summary.invalid) return notFound(c);
@@ -399,7 +408,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['addressBooks.deleteContact'], async (c, { params, query }) => {
+  davRouted(R['addressBooks.deleteContact'], async (c, { params, query }) => {
     const userId = c.get('userId');
     const card = UUID_RE.test(params.id) ? await loadCard(db, userId, params.id) : null;
     if (!card) return notFound(c);

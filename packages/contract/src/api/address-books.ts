@@ -203,7 +203,7 @@ export const addressBooksRoutes = defineRoutes([
       password: z.string().max(1000).optional(),
       name: lineText(1000).optional(),
     }),
-    responses: { 200: CarddavAccount, 400: ErrorBody, 401: ErrorBody },
+    responses: { 200: CarddavAccount, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
     spec: anchor('addressBooks.addAccount'),
   },
   {

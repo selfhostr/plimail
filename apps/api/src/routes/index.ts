@@ -5,6 +5,7 @@ import { registerAccountRoutes } from './accounts.ts';
 import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAuthRoutes } from './auth.ts';
+import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { mailRoutes } from './mail.ts';
@@ -28,6 +29,7 @@ export const routeModules: RouteModule[] = [
   registerAdminSettingsRoutes,
   registerAdminUserRoutes,
   registerAuthRoutes,
+  registerAuthSessionRoutes,
   registerOidcRoutes,
   registerPasskeyRoutes,
   registerPgpRoutes,

@@ -1,6 +1,8 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
+import { usePwa } from '../pwa/usePwa.ts';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
@@ -28,6 +30,7 @@ const primaryAction: Partial<Record<AppId, string>> = {
 
 /** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
 export function Shell() {
+  usePwa();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
@@ -60,6 +63,7 @@ export function Shell() {
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
+        <UpdateBanner />
         <ConnectionBanner />
         <Outlet />
       </main>

@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const port = 4173;
+const port = Number(process.env.E2E_PORT ?? 4173);
+// The PWA specs run against the production build: the mock build's MSW worker would take the service worker's scope.
+const prodPort = port + 1;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -18,14 +20,33 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: 'pwa.spec.ts',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
+    },
+    {
+      name: 'pwa',
+      testMatch: 'pwa.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 1,
+        baseURL: `http://localhost:${prodPort}`,
+      },
     },
   ],
   // The app against the MSW fixtures: no backend needed, same data as the mockup.
-  webServer: {
-    command: `pnpm build:mock && pnpm preview --mode mock --port ${port}`,
-    url: `http://localhost:${port}`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-  },
+  webServer: [
+    {
+      command: `pnpm build:mock && pnpm preview --mode mock --port ${port}`,
+      url: `http://localhost:${port}`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+    },
+    {
+      command: `pnpm build --outDir dist-prod && pnpm preview --outDir dist-prod --port ${prodPort}`,
+      url: `http://localhost:${prodPort}`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+    },
+  ],
 });

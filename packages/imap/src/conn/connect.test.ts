@@ -1,4 +1,6 @@
-import { createServer, type Server } from 'node:net';
+import { readFileSync } from 'node:fs';
+import { createServer, type Server, type Socket } from 'node:net';
+import { createServer as createTlsServer } from 'node:tls';
 import { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Connector, idleOptions, isPrivateAddress, type Lookup } from './connect.ts';
@@ -185,28 +187,34 @@ describe('Connector.open', () => {
   });
 });
 
+/** A minimal IMAP server without STARTTLS: records every command line and answers OK. */
+function answerImap(sock: Socket, commands: string[]): void {
+  sock.write('* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n');
+  let buf = '';
+  sock.on('data', (d) => {
+    buf += d.toString('latin1');
+    for (let i = buf.indexOf('\r\n'); i >= 0; i = buf.indexOf('\r\n')) {
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      commands.push(line);
+      const [tag, cmd = ''] = line.split(' ');
+      const verb = cmd.toUpperCase();
+      if (verb === 'CAPABILITY') sock.write(`* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n${tag} OK done\r\n`);
+      else if (verb === 'LOGOUT') sock.end(`* BYE\r\n${tag} OK bye\r\n`);
+      else sock.write(`${tag} OK done\r\n`);
+    }
+  });
+  sock.on('error', () => {});
+}
+
+const sentCredentials = (commands: string[]) =>
+  commands.some((c) => /\b(LOGIN|AUTHENTICATE)\b/i.test(c) || c.includes('secret-password'));
+
 describe('Connector.open against a server whose STARTTLS was stripped', () => {
   // What a man in the middle leaves: a cleartext greeting and capabilities without STARTTLS.
   async function strippedServer(): Promise<{ server: Server; port: number; commands: string[] }> {
     const commands: string[] = [];
-    const server = createServer((sock) => {
-      sock.write('* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n');
-      let buf = '';
-      sock.on('data', (d) => {
-        buf += d.toString('latin1');
-        for (let i = buf.indexOf('\r\n'); i >= 0; i = buf.indexOf('\r\n')) {
-          const line = buf.slice(0, i);
-          buf = buf.slice(i + 2);
-          commands.push(line);
-          const [tag, cmd = ''] = line.split(' ');
-          const verb = cmd.toUpperCase();
-          if (verb === 'CAPABILITY') sock.write(`* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n${tag} OK done\r\n`);
-          else if (verb === 'LOGOUT') sock.end(`* BYE\r\n${tag} OK bye\r\n`);
-          else sock.write(`${tag} OK done\r\n`);
-        }
-      });
-      sock.on('error', () => {});
-    });
+    const server = createServer((sock) => answerImap(sock, commands));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     return { server, port: (server.address() as { port: number }).port, commands };
   }
@@ -223,9 +231,6 @@ describe('Connector.open against a server whose STARTTLS was stripped', () => {
       { timeoutMs: 5000 },
     );
 
-  const sentCredentials = (commands: string[]) =>
-    commands.some((c) => /\b(LOGIN|AUTHENTICATE)\b/i.test(c) || c.includes('secret-password'));
-
   it('never sends the password in clear without the insecure-TLS policy', async () => {
     const { server, port, commands } = await strippedServer();
     try {
@@ -240,6 +245,55 @@ describe('Connector.open against a server whose STARTTLS was stripped', () => {
     const { server, port, commands } = await strippedServer();
     try {
       const client = await open(port, true);
+      client.close();
+      expect(sentCredentials(commands)).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('Connector.open against a server with a self-signed certificate', () => {
+  const cert = readFileSync(new URL('./fixtures/test-cert.pem', import.meta.url));
+  const key = readFileSync(new URL('./fixtures/test-key.pem', import.meta.url));
+
+  async function selfSignedServer(): Promise<{ server: Server; port: number; commands: string[] }> {
+    const commands: string[] = [];
+    const server = createTlsServer({ cert, key }, (sock) => answerImap(sock, commands));
+    server.on('tlsClientError', () => {});
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    return { server, port: (server.address() as { port: number }).port, commands };
+  }
+
+  const open = (port: number, allowInsecureTls: boolean, skipTlsVerify: boolean) =>
+    new Connector({
+      factory: (o) => new ImapFlow(o),
+      timings: defaultTimings,
+      policy: { allowPrivateHosts: true, allowInsecureTls },
+    }).open(
+      { host: '127.0.0.1', port, secure: true, skipTlsVerify, user: 'u', pass: 'secret-password' },
+      'pool',
+      profiles.generic,
+      { timeoutMs: 5000 },
+    );
+
+  it.each([
+    ['the account asks to skip the check but the admin does not allow insecure TLS', false, true],
+    ['the admin allows insecure TLS but the account does not skip the check', true, false],
+  ])('refuses the certificate when %s', async (_why, allowInsecureTls, skipTlsVerify) => {
+    const { server, port, commands } = await selfSignedServer();
+    try {
+      await expect(open(port, allowInsecureTls, skipTlsVerify)).rejects.toThrow();
+      expect(commands).toEqual([]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('logs in when both the admin policy and the account skip the check', async () => {
+    const { server, port, commands } = await selfSignedServer();
+    try {
+      const client = await open(port, true, true);
       client.close();
       expect(sentCredentials(commands)).toBe(true);
     } finally {

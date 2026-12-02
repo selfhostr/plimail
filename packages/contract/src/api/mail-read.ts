@@ -323,6 +323,9 @@ export const ContactSuggestionsResponse = z.object({ contacts: z.array(ContactSu
 
 const binary = { 200: BinaryBody };
 
+/** `inline=1`: shown in the reading pane, for a PDF or a raster image only (spec: mail.getAttachment). */
+export const AttachmentQuery = z.object({ inline: z.literal('1').optional() });
+
 export const mailReadRoutes = defineRoutes([
   {
     id: 'mail.listFolders',
@@ -484,7 +487,16 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/mail/messages/:id/attachments/:part',
     auth: 'session',
     params: z.object({ id: z.uuid(), part: z.string().min(1) }),
-    responses: { ...binary, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 413: ErrorBody, 500: ErrorBody },
+    query: AttachmentQuery,
+    responses: {
+      ...binary,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      413: ErrorBody,
+      415: ErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#mailgetattachment`,
   },
   {
@@ -538,7 +550,14 @@ export const mailReadRoutes = defineRoutes([
     path: '/api/search',
     auth: 'session',
     query: SearchQuery,
-    responses: { 200: SearchResponse, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody, 500: ErrorBody },
+    responses: {
+      200: SearchResponse,
+      400: ErrorBody,
+      401: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+      503: ErrorBody,
+    },
     spec: `${SPEC}#searchmessages`,
   },
   {

@@ -1,23 +1,25 @@
 // The list's single-key shortcuts, with the old app's defaults (docs/FRONTEND-PLAN.md §1): j and k move,
 // Enter and o open, e archives, # deletes, s stars.
 import { useEffect, useEffectEvent } from 'react';
+import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 
 export type Shortcut = 'next' | 'previous' | 'open' | 'archive' | 'delete' | 'star';
 
 type KeyLike = Pick<
   KeyboardEvent,
   'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'defaultPrevented' | 'isComposing'
-> & {
-  target: EventTarget | null;
-};
+> &
+  Partial<Pick<KeyboardEvent, 'repeat'>> & {
+    target: EventTarget | null;
+  };
 
 /** Where typing must not trigger anything: fields, editors, and open menus and dialogs. */
-function typingIn(target: EventTarget | null): boolean {
+export function typingIn(target: EventTarget | null): boolean {
   if (!target || typeof (target as Element).closest !== 'function') return false;
   const el = target as HTMLElement;
   if (el.isContentEditable) return true;
   return !!el.closest(
-    'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="listbox"]',
+    'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]',
   );
 }
 
@@ -27,8 +29,26 @@ function activates(target: EventTarget | null): boolean {
   return !!(target as Element).closest('a[href], button, [role="button"], [role="menuitem"]');
 }
 
+/**
+ * `#` is AltGr+3 on Swiss and French keyboards (Ctrl+Alt on Windows) and Option+3 on a Swiss Mac: for it,
+ * the character typed is what counts, not the modifier that typed it.
+ */
+function modified(e: KeyLike): boolean {
+  if (e.metaKey) return true;
+  if (e.key === '#') return e.ctrlKey && !e.altKey;
+  return e.ctrlKey || e.altKey;
+}
+
+/** A held key repeats: moving through the list may, acting on a message must not run down the list. */
+const ONCE: ReadonlySet<Shortcut> = new Set(['open', 'archive', 'delete', 'star']);
+
 export function shortcutOf(e: KeyLike): Shortcut | null {
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return null;
+  const shortcut = shortcutOfKey(e);
+  return shortcut && e.repeat && ONCE.has(shortcut) ? null : shortcut;
+}
+
+function shortcutOfKey(e: KeyLike): Shortcut | null {
+  if (e.defaultPrevented || e.isComposing || modified(e)) return null;
   if (typingIn(e.target)) return null;
   switch (e.key) {
     case 'j':
@@ -55,6 +75,7 @@ export function useShortcuts(handler: (shortcut: Shortcut) => void) {
   const onShortcut = useEffectEvent(handler);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!shortcutsEnabled()) return;
       const shortcut = shortcutOf(e);
       if (!shortcut) return;
       e.preventDefault();

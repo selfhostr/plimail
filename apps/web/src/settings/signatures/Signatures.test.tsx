@@ -7,9 +7,13 @@ import {
   resetSignaturesMocks,
   signatureAccountHandlers,
   signatureAccounts,
+  signaturesHandlers,
   signatureWorkId,
 } from '../../mocks/settings/signatures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...signaturesHandlers));
 
 // jsdom lays nothing out; ProseMirror asks for the caret's coordinates after each change.
 beforeAll(() => {

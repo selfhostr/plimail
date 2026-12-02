@@ -4,8 +4,11 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { advancedMock, resetAdvancedMocks } from '../../mocks/settings/advanced.ts';
+import { advancedHandlers, advancedMock, resetAdvancedMocks } from '../../mocks/settings/advanced.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...advancedHandlers));
 
 beforeEach(() => resetAdvancedMocks());
 

@@ -1,9 +1,19 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PASSWORD, resetSecurityMocks, security, TOTP_CODE } from '../../mocks/settings/security.ts';
+import { server } from '../../mocks/server.ts';
+import {
+  PASSWORD,
+  resetSecurityMocks,
+  security,
+  securityHandlers,
+  TOTP_CODE,
+} from '../../mocks/settings/security.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { setWebAuthn } from './webauthn.ts';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...securityHandlers));
 
 beforeEach(() => {
   resetSecurityMocks();

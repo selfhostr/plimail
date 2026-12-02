@@ -3,9 +3,12 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '../../mocks/server.ts';
-import { accountCalls, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
+import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { OauthChoice } from './AccountDialog.tsx';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...accountsHandlers));
 
 beforeEach(() => resetAccountsMocks());
 

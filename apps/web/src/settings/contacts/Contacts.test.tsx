@@ -3,8 +3,11 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '../../mocks/server.ts';
-import { contactsMock, resetContactsMocks } from '../../mocks/settings/contacts.ts';
+import { contactsHandlers, contactsMock, resetContactsMocks } from '../../mocks/settings/contacts.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...contactsHandlers));
 
 beforeEach(() => resetContactsMocks());
 

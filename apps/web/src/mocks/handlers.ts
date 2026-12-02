@@ -154,8 +154,6 @@ export function resetPreferences() {
 }
 
 export const handlers = [
-  // First: the settings sections keep state (an added account shows in the list), so they answer first.
-  ...settingsHandlers,
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
@@ -194,4 +192,6 @@ export const handlers = [
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
+  // Last: the routes only the settings call. A settings test puts its own section's handlers first.
+  ...settingsHandlers,
 ];

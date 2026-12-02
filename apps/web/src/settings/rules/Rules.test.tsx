@@ -7,11 +7,15 @@ import { server } from '../../mocks/server.ts';
 import {
   blockedState,
   resetRulesMocks,
+  rulesHandlers,
   rulesState,
   sieveSaves,
   sieveState,
 } from '../../mocks/settings/rules.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...rulesHandlers));
 
 beforeEach(() => {
   resetRulesMocks();

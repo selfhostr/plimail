@@ -68,3 +68,11 @@ export function useCalendarPrefs(): CalendarPrefs {
     () => snapshot,
   );
 }
+
+const firstDays: Record<WeekStart, number> = { sunday: 0, monday: 1, saturday: 6 };
+
+/** What the agenda screen takes from these settings: its time zone and first day (0 Sunday … 6 Saturday). */
+export function useCalendarView(): { zone: string; firstDay: number } {
+  const prefs = useCalendarPrefs();
+  return { zone: prefs.timezone, firstDay: firstDays[prefs.weekStart] };
+}

@@ -1,9 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { calendarMock, resetCalendarMocks } from '../../mocks/settings/calendar.ts';
+import { server } from '../../mocks/server.ts';
+import { calendarHandlers, calendarMock, resetCalendarMocks } from '../../mocks/settings/calendar.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { resetCalendarPrefs } from './calendarPrefs.ts';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...calendarHandlers));
 
 beforeEach(() => {
   resetCalendarMocks();
@@ -65,5 +69,15 @@ describe('settings calendar', () => {
       timezone: 'Europe/Zurich',
       weekStart: 'sunday',
     });
+  });
+
+  it('shows the agenda in the chosen time zone, from the chosen first day of the week', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/settings/calendar');
+    await user.click(await screen.findByRole('radio', { name: 'Dimanche' }));
+    await router.navigate({ to: '/calendar', search: { week: '2026-12-02' } });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('29 nov. – 5 déc. 2026'),
+    );
   });
 });

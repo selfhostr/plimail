@@ -5,19 +5,38 @@ import { body, fail, mockRoute } from './route.ts';
 
 type Cal = (typeof fx.calendars)[number];
 
-const seed = (): Cal[] => [
-  ...fx.calendars.map((cal) => ({ ...cal })),
-  {
-    ...fx.calendars[0],
-    id: '00000000-0000-4000-8000-0000000059aa',
-    accountId: '00000000-0000-4000-8000-0000000049aa',
-    accountName: 'Nextcloud',
-    name: 'Famille',
-    serverName: 'famille',
+// Its own calendars, not the app fixture's (another screen's tests shape those).
+const RADICALE = '00000000-0000-4000-8000-0000000049ab';
+const NEXTCLOUD = '00000000-0000-4000-8000-0000000049aa';
+
+function cal(
+  n: number,
+  accountId: string,
+  accountName: string,
+  name: string,
+  color: string,
+  extra: Partial<Cal> = {},
+): Cal {
+  return {
+    ...(fx.calendars[0] as Cal),
+    id: `00000000-0000-4000-8000-0000000059${String(n).padStart(2, '0')}`,
+    accountId,
+    accountName,
+    name,
+    serverName: name,
     displayName: null,
-    color: '#e5a23b',
-    readOnly: true,
-  } as Cal,
+    ignored: false,
+    visible: true,
+    readOnly: false,
+    color,
+    ...extra,
+  };
+}
+
+const seed = (): Cal[] => [
+  cal(1, RADICALE, 'Radicale', 'Perso', '#4b6bff'),
+  cal(2, RADICALE, 'Radicale', 'Travail', '#2fd17c'),
+  cal(3, NEXTCLOUD, 'Nextcloud', 'Famille', '#e5a23b', { readOnly: true }),
 ];
 
 /** The calendars the mock server holds; a PATCH changes them. */

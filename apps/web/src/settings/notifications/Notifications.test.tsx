@@ -1,9 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { notificationsMock, resetNotificationsMocks } from '../../mocks/settings/notifications.ts';
+import { server } from '../../mocks/server.ts';
+import {
+  notificationsHandlers,
+  notificationsMock,
+  resetNotificationsMocks,
+} from '../../mocks/settings/notifications.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { browserPushEnv, type PushEnv, type PushSub, setPushEnv } from './pushEnv.ts';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...notificationsHandlers));
 
 const sub: PushSub = { endpoint: 'https://push.example.test/abc', keys: { p256dh: 'p-key', auth: 'a-key' } };
 

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { applyTheme, type Theme, usePreferencesQuery } from '../settings/prefs.ts';
 import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { t } from '../strings.ts';
@@ -30,6 +31,7 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  const calendarView = useCalendarView();
   const theme = usePreferencesQuery().data?.theme;
   useEffect(() => applyTheme((theme as Theme | undefined) ?? 'dark'), [theme]);
   return (
@@ -50,7 +52,7 @@ export function Shell() {
               {action}
             </Button>
           )}
-          {app === 'calendar' && <CalendarNav />}
+          {app === 'calendar' && <CalendarNav {...calendarView} />}
           {app === 'contacts' && <ContactsNav />}
           {app === 'settings' && <SettingsNav />}
         </div>

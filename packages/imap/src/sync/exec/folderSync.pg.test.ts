@@ -877,6 +877,40 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(await autoContacts()).toEqual(['bob@p.example']);
   });
 
+  it("keeps a blocked sender's mail out of a first sync's news, and leaves it in INBOX", async () => {
+    const userId = (await pool.query('SELECT user_id FROM email_accounts WHERE id = $1', [accountId])).rows[0]
+      .user_id;
+    await pool.query('DELETE FROM block_list WHERE user_id = $1', [userId]);
+    await pool.query(`INSERT INTO block_list (user_id, email_address) VALUES ($1, 'Spam@Bad.example')`, [
+      userId,
+    ]);
+    try {
+      box.add('wanted', [], { from: 'Bob <bob@p.example>' });
+      box.add('blocked', [], { from: 'Spam <spam@bad.example>' });
+      const screened: string[][] = [];
+      await syncFolder(
+        deps,
+        accountId,
+        'INBOX',
+        opts({
+          screenNewMail: async (ids) => {
+            screened.push(ids);
+            return { remaining: ids, muted: [], notify: [] };
+          },
+        }),
+      );
+      const news = events.filter((e) => e.type === 'new_messages');
+      expect(news.map((e) => (e.type === 'new_messages' ? e.messages.map((m) => m.subject) : []))).toEqual([
+        ['wanted'],
+      ]);
+      // no rule runs on a first sync, and nothing is moved
+      expect(screened).toEqual([]);
+      expect((await rows()).map((r) => r.subject)).toEqual(['wanted', 'blocked']);
+    } finally {
+      await pool.query('DELETE FROM block_list WHERE user_id = $1', [userId]);
+    }
+  });
+
   it('remembers who wrote the newest unread INBOX mail of the first sync, then of new mail', async () => {
     const contacts = async () =>
       (
@@ -956,6 +990,22 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     await syncFolder(deps, accountId, 'INBOX', opts({ previews: true }));
     expect((await snippets()).at(-1)).toEqual([23, 'Later', false]);
     expect(box.downloads.length).toBe(21);
+  });
+
+  it('reads first-sync previews in INBOX and Sent only, and those of new mail in any folder', async () => {
+    await pool.query(
+      `INSERT INTO folders (account_id, path, name, special_use) VALUES
+         ($1, 'Archive', 'Archive', NULL), ($1, 'Envoyés', 'Envoyés', '\\Sent')`,
+      [accountId],
+    );
+    box.add('m', [], { text: 'Hello' });
+    await syncFolder(deps, accountId, 'Archive', opts({ previews: true }));
+    expect(box.downloads).toEqual([]);
+    await syncFolder(deps, accountId, 'Envoyés', opts({ previews: true }));
+    expect(box.downloads).toHaveLength(1);
+    box.add('later', [], { text: 'Later' });
+    await syncFolder(deps, accountId, 'Archive', opts({ previews: true }));
+    expect(box.downloads).toHaveLength(2);
   });
 
   it('reads no preview when the profile does not ask for them', async () => {

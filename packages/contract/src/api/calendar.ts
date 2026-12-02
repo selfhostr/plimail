@@ -118,6 +118,18 @@ export const Invitation = z.object({
 
 export const PendingInvitation = Invitation.extend({ conflicts: z.array(InvitationConflict) });
 
+/** The invitation one mail carries (iMIP), with what its card shows beyond `Invitation`. */
+export const MessageInvitation = PendingInvitation.extend({
+  /** iMIP method of this mail. */
+  method: z.enum(['REQUEST', 'CANCEL', 'REPLY']),
+  /** A REQUEST that changes one already received (a higher SEQUENCE than an earlier copy). */
+  updated: z.boolean(),
+  /** The start of the earlier revision, when `updated`. */
+  previousStart: z.string().nullable(),
+  /** For a REPLY: who answered, with what. */
+  replier: z.object({ name: z.string().nullable(), email: z.string(), status: z.string() }).nullable(),
+});
+
 /** Options the front adds to every write that may send mail. */
 const MailOptions = {
   lang: z.string().optional(),
@@ -385,6 +397,42 @@ export const calendarRoutes = defineRoutes([
       500: ErrorBody,
     },
     spec: `${SPEC}#calendarlistinvitations`,
+  },
+  {
+    id: 'calendar.getMessageInvitation',
+    method: 'GET',
+    path: '/api/calendar/invitations/by-message/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ invitation: MessageInvitation.nullable() }),
+      401: ErrorBody,
+      404: NotFound,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#calendargetmessageinvitation`,
+  },
+  {
+    id: 'calendar.addInvitation',
+    method: 'POST',
+    path: '/api/calendar/invitations/add',
+    auth: 'session',
+    body: z.object({
+      uid: z.string().min(1).max(1000),
+      recurrenceId: z.string().max(40).nullable().optional(),
+      calendarId: Uuid.optional(),
+    }),
+    responses: {
+      200: z.object({ ok: z.literal(true), eventId: Uuid, calendarId: Uuid }),
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: CodedError,
+      409: CodedError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendaraddinvitation`,
   },
   {
     id: 'calendar.replyInvitation',

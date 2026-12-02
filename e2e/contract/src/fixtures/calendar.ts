@@ -172,6 +172,22 @@ export default defineFixtures({
       body: { status: 'TENTATIVE', timezone: TZ },
     },
   ],
+  'calendar.getMessageInvitation': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.addInvitation': [
+    {
+      name: 'gone',
+      body: { uid: 'missing@contract.plimail.test' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'calendar.replyInvitation': [
     {
       name: 'gone',

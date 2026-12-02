@@ -742,6 +742,55 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     }
   });
 
+  api.route(R['calendar.getMessageInvitation'], async (c, { params }) => {
+    if (!UUID_RE.test(params.id)) return notFound(c);
+    try {
+      const invitation = await invitations.forMessage(c.get('userId'), params.id);
+      if (invitation === undefined) return notFound(c);
+      return c.json({ invitation } as never, 200);
+    } catch (err) {
+      deps.log.warn({ err }, 'calendar: the invitation of a mail could not be read');
+      return c.json({ error: 'Could not load the invitation' }, 500);
+    }
+  });
+
+  api.route(
+    R['calendar.addInvitation'],
+    async (c, { body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
+      const userId = c.get('userId');
+      const { uid, calendarId } = body;
+      const recurrenceId = body.recurrenceId ?? null;
+      const unlock = invitations.lock(userId, uid, recurrenceId);
+      if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
+      try {
+        const inv = (await invitations.load(userId)).find(
+          (i) => i.uid === uid && (i.recurrenceId || null) === recurrenceId,
+        );
+        if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
+        const added = await invitations.addToCalendar(userId, inv, calendarId);
+        if ('error' in added) return fail(c, await writeFailure(deps, added.error, added.accountId));
+        if ('noCalendar' in added) {
+          return c.json({ error: 'No calendar can take this event', code: 'no_calendar' }, 404);
+        }
+        return c.json({ ok: true as const, ...added }, 200);
+      } finally {
+        unlock();
+      }
+    },
+    {
+      onInvalid: messages(
+        {
+          uid: 'Invalid invitation',
+          recurrenceId: 'Invalid occurrence',
+          calendarId: { error: 'Calendar not found', status: 404 },
+        },
+        'Invalid request',
+      ),
+    },
+  );
+
   api.route(
     R['calendar.replyInvitation'],
     async (c, { body }) => {

@@ -69,7 +69,10 @@ A miss is **transient** after a timeout, a network error other than an unknown n
 **Cache.** In memory, shared by every user (a domain's icon is public), keyed by registrable domain: image 7 days, not
 found 6 hours, transient 5 minutes; at most 5000 domains and 16 MiB of images, oldest first out. One
 resolution per domain runs at a time (concurrent requests share it), and at most 4 cache misses per user
-are fetched at once. A restart empties the cache.
+are fetched at once. A restart empties the cache. Being shared, a hit must not answer faster than a miss
+would: the first time a user reads an entry they did not fetch, the answer waits as long as the fetch took
+(capped at the 12 s budget), else a user could probe a domain and learn that another user had mail from it.
+Each entry remembers up to 256 readers; past that every other reader waits.
 
 **Front.** The new frontend asks it as an `<img src>` for the sender's domain, except the big personal
 mail providers (gmail.com and co.), and does not ask again in the session for a domain that failed. The old

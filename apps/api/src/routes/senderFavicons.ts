@@ -9,6 +9,7 @@ import {
   FAVICON_RATE,
   FAVICON_TTL_MS,
   FaviconCache,
+  type FaviconResult,
   normalizeSenderDomain,
   registrableDomain,
   resolveFavicon,
@@ -24,12 +25,21 @@ const IMAGE_CACHE_CONTROL = `private, max-age=${FAVICON_TTL_MS.image / 1000}`;
 const empty = (c: Context<AppEnv>, status: 400 | 404 | 429, headers: Record<string, string> = {}) =>
   c.body(null, status, { 'Cache-Control': 'private, no-store', ...headers }) as unknown as Response;
 
-export type SenderFaviconOptions = { outbound?: Outbound; cache?: FaviconCache; now?: () => number };
+export type SenderFaviconOptions = {
+  outbound?: Outbound;
+  cache?: FaviconCache;
+  now?: () => number;
+  /** How a first read of another user's cache entry waits out the fetch time (tests record it). */
+  sleep?: (ms: number) => Promise<void>;
+};
+
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function senderFaviconRoutes(opts: SenderFaviconOptions = {}): RouteModule {
   const outbound = opts.outbound ?? systemOutbound();
   const cache = opts.cache ?? new FaviconCache(opts.now);
   const limiter = new UserLimiter(PER_USER);
+  const sleep = opts.sleep ?? realSleep;
   return (api) => {
     const { db, auth } = api.deps;
     api.route(
@@ -58,10 +68,19 @@ export function senderFaviconRoutes(opts: SenderFaviconOptions = {}): RouteModul
         // Never the sender's own subdomain: a per-recipient host would turn our fetch into a read receipt.
         const domain = registrableDomain(normalized);
         if (!domain) return empty(c, 404);
-        const cached = cache.get(domain);
-        const result =
-          cached ??
-          (await limiter.run(userId, () => resolveFavicon(domain, { outbound, cache, now: opts.now })));
+        // A hit is as slow as the miss was, the first time this user reads it: the cache is shared, so an
+        // instant answer would reveal that another user had mail from the domain.
+        const cached = cache.read(domain, userId);
+        let result: FaviconResult;
+        if (cached) {
+          if (cached.delayMs > 0) await sleep(cached.delayMs);
+          result = cached.result;
+        } else {
+          result = await limiter.run(userId, () =>
+            resolveFavicon(domain, { outbound, cache, now: opts.now }),
+          );
+          cache.markRead(domain, userId);
+        }
         if (result.kind !== 'image') return empty(c, 404);
         return new Response(result.bytes, {
           status: 200,

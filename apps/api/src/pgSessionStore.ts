@@ -4,7 +4,7 @@
 import type { Database } from '@plimail/core';
 import type { Generated, Kysely } from 'kysely';
 import { sql } from 'kysely';
-import type { SessionData, SessionStore, StoredSession } from './session.ts';
+import type { SessionData, SessionStore, StoredSession, UpdateOptions, UserSession } from './session.ts';
 
 export type SessionsTable = {
   id: string;
@@ -38,6 +38,15 @@ function keepEpoch(json: ReturnType<typeof jsonOf>) {
     THEN ${json} || jsonb_build_object('sessionEpoch', ${stored}) ELSE ${json} END`;
 }
 
+/**
+ * Keeps a stored `locked: true`: a request that loaded the session before `auth.lock` must not write
+ * `locked: false` back and unlock it. Only `auth.unlock` skips this (`opts.unlock`).
+ */
+function keepLock(json: ReturnType<typeof keepEpoch>) {
+  return sql<SessionData>`CASE WHEN sessions.data->'locked' = 'true'::jsonb
+    THEN ${json} || '{"locked":true}'::jsonb ELSE ${json} END`;
+}
+
 export class PgSessionStore implements SessionStore {
   private readonly db: SessionDb;
 
@@ -62,11 +71,12 @@ export class PgSessionStore implements SessionStore {
       .execute();
   }
 
-  async update(id: string, data: SessionData, expiresAt: Date): Promise<boolean> {
+  async update(id: string, data: SessionData, expiresAt: Date, opts: UpdateOptions = {}): Promise<boolean> {
     // No upsert: a row deleted meanwhile (logout, password change, reset) must not come back.
+    const merged = keepEpoch(jsonOf(data));
     const r = await this.db
       .updateTable('sessions')
-      .set({ user_id: userIdOf(data), data: keepEpoch(jsonOf(data)), expires_at: expiresAt })
+      .set({ user_id: userIdOf(data), data: opts.unlock ? merged : keepLock(merged), expires_at: expiresAt })
       .where('id', '=', id)
       .executeTakeFirst();
     return Number(r.numUpdatedRows) > 0;
@@ -90,6 +100,19 @@ export class PgSessionStore implements SessionStore {
     if (exceptId) q = q.where('id', '<>', exceptId);
     const rows = await q.returning('id').execute();
     return rows.map((r) => r.id);
+  }
+
+  async listUser(userId: string): Promise<UserSession[]> {
+    const rows = await this.db
+      .selectFrom('sessions')
+      .select(['id', 'data', 'created_at', 'expires_at'])
+      .where('user_id', '=', userId)
+      .where('expires_at', '>', sql<Date>`NOW()`)
+      .execute();
+    // `user_id` mirrors `data.userId`; the filter on data is the second lock of INV-24.
+    return rows
+      .filter((r) => r.data?.userId === userId)
+      .map((r) => ({ id: r.id, data: r.data, createdAt: r.created_at, expiresAt: r.expires_at }));
   }
 
   /** Deletes expired rows; main.ts runs it periodically. Returns how many. */

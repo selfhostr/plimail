@@ -143,11 +143,20 @@ function calendar(n: number, name: string, color: string): In<typeof Calendar> {
 }
 
 export const calendars: In<typeof Calendar>[] = [
-  calendar(1, 'Travail', '#4b6bff'),
-  calendar(2, 'Perso', '#2fd17c'),
+  calendar(1, 'Perso', '#4b6bff'),
+  calendar(2, 'selfhostr', '#2fd17c'),
+  calendar(3, 'Famille', '#f2b033'),
+  calendar(4, 'Jours fériés', '#c9cdd3'),
 ];
 
-function occurrence(n: number, calendarIndex: number, summary: string, start: Date, minutes: number) {
+function occurrence(
+  n: number,
+  calendarIndex: number,
+  summary: string,
+  start: Date,
+  minutes: number,
+  location: string | null = null,
+) {
   const cal = calendars[calendarIndex];
   if (!cal) throw new Error(`no calendar ${calendarIndex}`);
   const value: In<typeof Occurrence> = {
@@ -156,7 +165,7 @@ function occurrence(n: number, calendarIndex: number, summary: string, start: Da
     calendarId: cal.id,
     readOnly: false,
     summary,
-    location: null,
+    location,
     description: null,
     url: null,
     allDay: false,
@@ -191,5 +200,29 @@ export function upcomingEvents(now: Date): In<typeof Occurrence>[] {
   return [
     occurrence(1, 0, 'Point shadow run', at(now, 1, 10, 0), 30),
     occurrence(2, 1, 'Dentiste', at(now, thursday, 14, 30), 60),
+  ];
+}
+
+/** The week of the Agenda mockup (30 November to 6 December 2026, Europe/Zurich), as the agenda shows it. */
+export function mockupWeekEvents(): In<typeof Occurrence>[] {
+  const zurich = (day: string, time: string) => new Date(`2026-${day}T${time}:00+01:00`);
+  const ev = (n: number, cal: number, title: string, day: string, from: string, to: string, loc?: string) =>
+    occurrence(
+      10 + n,
+      cal,
+      title,
+      zurich(day, from),
+      (zurich(day, to).getTime() - zurich(day, from).getTime()) / 60_000,
+      loc ?? null,
+    );
+  return [
+    ev(1, 1, 'Revue backend', '11-30', '09:00', '10:00'),
+    ev(2, 1, 'Point shadow run', '12-01', '10:00', '11:00', 'Visio'),
+    ev(3, 0, 'Déjeuner Sophie', '12-01', '12:00', '13:30', 'Café du Marché, Lausanne'),
+    ev(4, 1, 'Maquettes UI', '12-01', '15:00', '17:00'),
+    ev(5, 1, 'Bascule G4, répétition', '12-02', '09:00', '11:30'),
+    ev(6, 0, 'Dentiste', '12-03', '14:30', '15:30', 'Rue du Lac 12, Vevey'),
+    ev(7, 0, 'Sport', '12-04', '18:00', '19:00'),
+    ev(8, 2, 'Repas de famille', '12-06', '12:00', '14:00', 'Chez Maman, Fribourg'),
   ];
 }

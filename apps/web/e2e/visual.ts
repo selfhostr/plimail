@@ -31,7 +31,7 @@ export async function openMockup(page: Page, file: string) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-function sideBySide(images: PNG[], gap = 24): PNG {
+export function sideBySide(images: PNG[], gap = 24): PNG {
   const height = Math.max(...images.map((i) => i.height));
   const width = images.reduce((w, i) => w + i.width, 0) + gap * (images.length - 1);
   const out = new PNG({ width, height });

@@ -1045,6 +1045,11 @@ export class ImapMailEngine implements MailEngine {
 
   private syncInBackground(accountId: string, folder: string): void {
     if (!this.started.has(accountId)) return;
+    // rule 20: a poll-only account's pool serves the user's commands; its resyncs ride the next tick's connection
+    if (this.pollOnly(accountId)) {
+      this.requestSync(accountId, folder);
+      return;
+    }
     this.runFolderSync(this.deps, accountId, folder).catch((err) => {
       if (this.started.has(accountId))
         this.log.warn({ err, accountId, folder }, 'background folder sync failed');
@@ -1052,6 +1057,8 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private foldersInBackground(accountId: string): void {
+    // every poll-only tick lists the folders first
+    if (this.pollOnly(accountId)) return;
     void this.sync.syncFolderList(this.deps, accountId);
   }
 

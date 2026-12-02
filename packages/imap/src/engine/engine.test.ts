@@ -81,6 +81,7 @@ function setup(
     statusStore?: StatusStore;
     prefetchBodies?: boolean;
     logger?: Logger;
+    lease?: <T>(run: () => Promise<T>) => Promise<T>;
   } = {},
 ) {
   const log: string[] = [];
@@ -146,7 +147,7 @@ function setup(
     // as the real manager: an account it does not run has no pool
     withClient: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
       if (!running.has(id)) throw new Error(`IMAP account ${id} is not started`);
-      return fn(client);
+      return opts.lease ? opts.lease(() => fn(client)) : fn(client);
     }) as ConnLike['withClient'],
     withFreshLogin: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
       if (!running.has(id)) throw new Error(`IMAP account ${id} is not started`);
@@ -633,6 +634,41 @@ describe('ImapMailEngine guarantees', () => {
     hold.release();
     expect(guard.isHeld('a', 'INBOX', 1)).toBe(false);
     expect(guard.isHeld('a', 'Archive', 101)).toBe(false);
+    await t.engine.shutdown();
+  });
+
+  it('a burst of moves on a poll-only account holds one connection, and resyncs on the next tick', async () => {
+    const { client } = fakeClient({
+      // no UIDPLUS: every move leaves its new UID to a sync of Archive
+      capabilities: ['MOVE'],
+      folders: { INBOX: [1, 2, 3, 4, 5].map((uid) => ({ uid, messageId: `<${uid}@x>` })) },
+      uidValidity: { INBOX: 7 },
+    });
+    // a sync that takes a while, as a real one does, so anything run beside the next move overlaps it
+    let open = 0;
+    let peak = 0;
+    const t = setup({
+      client,
+      onSync: (deps, id) => deps.withClient(id, () => new Promise((r) => setTimeout(r, 5))),
+      lease: async (run) => {
+        peak = Math.max(peak, ++open);
+        try {
+          return await run();
+        } finally {
+          open--;
+        }
+      },
+    });
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
+    for (const uid of [1, 2, 3, 4, 5]) await t.engine.move([ref(uid, `<${uid}@x>`, 7)], 'Archive');
+    Object.assign(client, { mailboxCreate: async (path: string) => ({ path, created: true }) });
+    await t.engine.createFolder('a', 'Later');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(peak).toBe(1);
+    expect(t.syncs).toEqual([]);
+    await t.tick('a', 'poll', 'poll-only');
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Archive']);
     await t.engine.shutdown();
   });
 

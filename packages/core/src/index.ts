@@ -17,7 +17,7 @@ export {
 } from './crypto.ts';
 export { createDb, createPool, type Database, type DB } from './db.ts';
 export { EventBus, type EventListener } from './events.ts';
-export { createLogger, type Logger } from './logger.ts';
+export { createLogger, type Logger, maskAddresses, serializeErr } from './logger.ts';
 export {
   applyCoreMigrations,
   buildConcurrentIndexes,

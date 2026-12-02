@@ -34,21 +34,41 @@ export const REDACTED_PATHS: readonly string[] = [
 
 const MAX_ERR_DEPTH = 3;
 
+// Bounded on both sides (RFC 5321: 64 for the local part, 255 for the domain) and with '@' excluded from the
+// classes, so a long run of address characters costs at most ~64 steps per start position instead of a scan
+// to the end of the text for each one (quadratic on `a`.repeat(100_000)).
+const ADDRESS = /[^\s<>"'(),;:@]{1,64}@[^\s<>"'(),;:@]{1,255}/g;
+
+/** Masks anything that looks like an address, whole, like `redact` does for the fields it knows by name. */
+export function maskAddresses(text: string): string {
+  return text.replace(ADDRESS, '[redacted]');
+}
+
 /**
  * Keeps what explains an error and nothing it happens to carry: a client library's error can hold the
  * command it sent (credentials included), the server's whole answer or the recipients. `responseText` and
  * `serverResponseCode` stay because imapflow puts the server's reason there and not in `message`; `cause`
- * and `errors` (AggregateError) are kept, filtered the same way.
+ * and `errors` (AggregateError) are kept, filtered the same way. nodemailer's `responseCode` stays too. Every
+ * text is masked of addresses, since SMTP and IMAP servers and nodemailer write recipients into them.
  */
 export function serializeErr(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return maskAddresses(value);
   if (value === null || typeof value !== 'object') return value;
   const e = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   const name = value instanceof Error ? value.name : e.name;
-  if (typeof name === 'string') out.name = name;
-  for (const key of ['message', 'code', 'stack', 'responseText', 'serverResponseCode'] as const) {
+  if (typeof name === 'string') out.name = maskAddresses(name);
+  for (const key of [
+    'message',
+    'code',
+    'stack',
+    'responseText',
+    'serverResponseCode',
+    'responseCode',
+  ] as const) {
     const v = e[key];
-    if (typeof v === 'string' || typeof v === 'number') out[key] = v;
+    if (typeof v === 'string') out[key] = maskAddresses(v);
+    else if (typeof v === 'number') out[key] = v;
   }
   if (depth < MAX_ERR_DEPTH) {
     if (e.cause !== undefined) out.cause = serializeErr(e.cause, depth + 1);

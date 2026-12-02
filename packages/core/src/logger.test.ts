@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLogger } from './logger.ts';
+import { createLogger, maskAddresses } from './logger.ts';
 
 function capture() {
   const lines: string[] = [];
@@ -76,12 +76,19 @@ describe('createLogger', () => {
       name: 'Error',
       message: 'Invalid login: 535 Authentication failed',
       code: 'EAUTH',
-      stack: err.stack,
+      responseCode: 535,
+      stack: maskAddresses(err.stack as string),
     });
     expect(o.accountId).toBe('a1');
     // An error given as the first argument goes through the same serializer.
     log.error(err, 'smtp failed');
-    expect(Object.keys(last().err as object).sort()).toEqual(['code', 'message', 'name', 'stack']);
+    expect(Object.keys(last().err as object).sort()).toEqual([
+      'code',
+      'message',
+      'name',
+      'responseCode',
+      'stack',
+    ]);
   });
 
   it('keeps the IMAP server reason, the cause and the errors of an AggregateError', () => {
@@ -121,5 +128,46 @@ describe('createLogger', () => {
     const { log, last } = capture();
     log.info(fields, 'm');
     expect(last()).toMatchObject(fields);
+  });
+});
+
+describe('err address masking', () => {
+  it('masks addresses in message, stack, responseText, name, code and nested errors, and keeps responseCode', () => {
+    const { log, last } = capture();
+    const err = Object.assign(new Error('550 5.1.1 <bob@example.org>: user unknown'), {
+      name: 'SmtpError for carol@example.org',
+      stack: 'Error: rcpt dave@mail.example.org refused\n    at send (x.js:1:1)',
+      responseText: 'no mailbox eve@example.org',
+      responseCode: 550,
+      code: 'EENVELOPE',
+      cause: new Error('relay denied for frank@example.org'),
+      errors: [new Error('gone: gina@example.org')],
+    });
+    log.error({ err }, 'send failed');
+    const o = last().err as Record<string, unknown>;
+    expect(JSON.stringify(o)).not.toMatch(/@example/);
+    expect(o).toMatchObject({ responseCode: 550, code: 'EENVELOPE' });
+    expect(o.message).toBe('550 5.1.1 <[redacted]>: user unknown');
+    expect((o.cause as { message: string }).message).toBe('relay denied for [redacted]');
+    expect((o.errors as { message: string }[])[0]?.message).toBe('gone: [redacted]');
+  });
+
+  it('masks a string err and leaves text without an address alone', () => {
+    const { log, last } = capture();
+    log.warn({ err: 'bounce to hank@example.org' }, 'm');
+    expect(last().err).toBe('bounce to [redacted]');
+    expect(maskAddresses('user @ host, a@, @b, 12:30')).toBe('user @ host, a@, @b, 12:30');
+  });
+
+  it('stays linear on a pathological 100 KB input', () => {
+    const inputs = [
+      'a'.repeat(100_000),
+      `${'a@'.repeat(50_000)}`,
+      `${'a.'.repeat(50_000)}@`,
+      `${'a'.repeat(100_000)}@`,
+    ];
+    const t = performance.now();
+    for (const x of inputs) maskAddresses(x);
+    expect(performance.now() - t).toBeLessThan(500);
   });
 });

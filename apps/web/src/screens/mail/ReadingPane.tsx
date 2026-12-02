@@ -15,7 +15,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { api } from '../../app/api.ts';
+import { useReactions } from '../../reactions/queries.ts';
+import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { t } from '../../strings.ts';
+import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
@@ -30,7 +33,7 @@ import {
   senderLabel,
   threadTime,
 } from './format.ts';
-import { IconContrast, IconImage, IconMore, IconReact, IconReply, IconSparkle } from './icons.tsx';
+import { IconContrast, IconImage, IconMore, IconReply } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { MovePopover } from './MoveMenu.tsx';
@@ -104,11 +107,14 @@ export function ReadingPane(props: Props) {
     if (!detail.is_read) actions.setRead([entryOfDetail(detail)], true);
   }, [detail, actions]);
 
+  // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
+  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined);
+
   return (
     <section className={s.pane} aria-label={t.messages.reading}>
       <header className={s.toolbar}>
         <div className={s.spacer} />
-        {detail ? <Toolbar key={detail.id} detail={detail} {...props} /> : null}
+        {detail ? <Toolbar key={detail.id} detail={detail} ai={assistant.menu} {...props} /> : null}
       </header>
       {!id ? (
         <div className={s.empty}>
@@ -135,7 +141,7 @@ export function ReadingPane(props: Props) {
           <Skeleton width="90%" />
         </div>
       ) : (
-        <Conversation key={detail.id} detail={detail} {...props} />
+        <Conversation key={detail.id} detail={detail} ai={assistant.panel} {...props} />
       )}
     </section>
   );
@@ -145,6 +151,7 @@ type MenuKey = 'toggleRead' | 'snooze' | 'unsnooze' | 'move' | 'original' | 'uns
 
 function Toolbar({
   detail,
+  ai,
   actions,
   onArchive,
   onDelete,
@@ -152,7 +159,7 @@ function Toolbar({
   onLeave,
   snoozed,
   now,
-}: Props & { detail: Detail }) {
+}: Props & { detail: Detail; ai: ReactNode }) {
   const entry = entryOfDetail(detail);
   const anchor = useRef<HTMLSpanElement>(null);
   const [popover, setPopover] = useState<'snooze' | 'move' | null>(null);
@@ -202,8 +209,7 @@ function Toolbar({
           </Menu>
         </Popover>
       </MenuTrigger>
-      {/* The AI assistant has no backend yet: the button is here, nothing behind it. */}
-      <IconButton aria-label={m.ai} icon={<IconSparkle />} />
+      {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
       <span ref={anchor} className={s.anchor}>
@@ -290,8 +296,8 @@ async function unsubscribe(id: string) {
 }
 
 /** The open message, then the other messages of its thread, newest first, folded until opened. */
-function Conversation(props: Props & { detail: Detail }) {
-  const { detail, threadId, unified } = props;
+function Conversation(props: Props & { detail: Detail; ai: ReactNode }) {
+  const { detail, ai, threadId, unified } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? [])
@@ -300,7 +306,7 @@ function Conversation(props: Props & { detail: Detail }) {
   return (
     <article className={s.article}>
       <h2 className={s.subject}>{detail.subject?.trim() || t.messages.noSubject}</h2>
-      <MessageView m={detail} primary count={props.threadCount} {...props} />
+      <MessageView {...props} m={detail} primary count={props.threadCount} ai={ai} />
       {others.length > 0 ? (
         <section aria-label={t.thread.others} className={s.others}>
           {others.map((m) => (
@@ -351,10 +357,12 @@ function MessageView({
   primary,
   count,
   onFold,
+  ai,
   ownAddresses,
   now,
-}: Props & { m: Shown; primary: boolean; count: number; onFold?: () => void }) {
+}: Props & { m: Shown; primary: boolean; count: number; onFold?: () => void; ai?: ReactNode }) {
   const body = useBody(m.id);
+  const reactions = useReactions(m.id);
   const prefs = usePreferences();
   const qc = useQueryClient();
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
@@ -446,8 +454,7 @@ function MessageView({
           icon={<IconContrast />}
           onPress={() => setTheme(theme === 'light' ? 'dark' : 'light')}
         />
-        {/* Reactions need the send side: the button is here, nothing behind it. */}
-        <IconButton className={s.small} aria-label={t.messages.react} icon={<IconReact />} />
+        <ReactionPicker send={reactions.send} />
       </div>
       {attachments.length > 0 ? (
         <ul className={s.attachments} aria-label={t.messages.attachments}>
@@ -510,7 +517,9 @@ function MessageView({
           ) : null}
         </div>
       ) : null}
+      {ai}
       {content}
+      <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />
     </>
   );

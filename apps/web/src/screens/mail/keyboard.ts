@@ -2,6 +2,7 @@
 // Enter and o open, x selects, Escape clears the selection, e archives, # deletes, s stars, i shows the
 // open message's remote images.
 import { useEffect, useEffectEvent } from 'react';
+import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 
 export type Shortcut =
   | 'next'
@@ -22,7 +23,7 @@ type KeyLike = Pick<
 };
 
 /** Where typing must not trigger anything: fields, editors, and open menus and dialogs. */
-function typingIn(target: EventTarget | null): boolean {
+export function typingIn(target: EventTarget | null): boolean {
   if (!target || typeof (target as Element).closest !== 'function') return false;
   const el = target as HTMLElement;
   if (el.isContentEditable) return true;
@@ -74,6 +75,7 @@ export function useShortcuts(handler: (shortcut: Shortcut) => boolean | undefine
   const onShortcut = useEffectEvent(handler);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!shortcutsEnabled()) return;
       const shortcut = shortcutOf(e);
       if (!shortcut) return;
       if (onShortcut(shortcut) !== false) e.preventDefault();

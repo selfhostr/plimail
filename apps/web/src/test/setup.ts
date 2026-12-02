@@ -5,6 +5,7 @@ import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
+import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
 import { resetNotices } from '../screens/mail/Notices.tsx';
 import { resetUndo } from '../screens/mail/undo.ts';
@@ -28,6 +29,7 @@ afterEach(() => {
   resetNotices();
   resetMailMock();
   resetMailExtras();
+  resetReactionsMock();
 });
 afterAll(() => {
   server.close();

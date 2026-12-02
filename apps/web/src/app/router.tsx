@@ -49,9 +49,13 @@ const index = createRoute({
   },
 });
 
-/** `?m=<id>`: the open message. Anything else in the query is dropped. */
-function mailSearch(search: Record<string, unknown>): { m?: string } {
-  return typeof search.m === 'string' && search.m ? { m: search.m } : {};
+/** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
+function mailSearch(search: Record<string, unknown>): { m?: string; q?: string } {
+  const q = typeof search.q === 'string' ? search.q.trim() : '';
+  return {
+    ...(typeof search.m === 'string' && search.m ? { m: search.m } : {}),
+    ...(q ? { q } : {}),
+  };
 }
 
 /** "Toutes les boîtes": the INBOX of every account in the unified view. */
@@ -60,8 +64,8 @@ const mail = createRoute({
   path: '/mail',
   validateSearch: mailSearch,
   component: function UnifiedMail() {
-    const { m } = mail.useSearch();
-    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} />;
+    const { m, q } = mail.useSearch();
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} />;
   },
 });
 
@@ -88,9 +92,11 @@ const mailFolder = createRoute({
   validateSearch: mailSearch,
   component: function MailFolder() {
     const { account, folder } = mailFolder.useParams();
-    const { m } = mailFolder.useSearch();
+    const { m, q } = mailFolder.useSearch();
     // A new folder starts afresh: no open thread, no cursor from the previous one.
-    return <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} />;
+    return (
+      <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} q={q} />
+    );
   },
 });
 

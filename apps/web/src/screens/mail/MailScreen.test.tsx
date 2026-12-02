@@ -308,7 +308,7 @@ describe('keyboard', () => {
   it('ignores the shortcuts while typing in the search field', async () => {
     await renderApp('/mail');
     await link(threadRow);
-    await userEvent.type(within(list()).getByRole('textbox', { name: 'Rechercher' }), 'jes#');
+    await userEvent.type(within(list()).getByRole('searchbox', { name: 'Rechercher' }), 'jes#');
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
   });
 

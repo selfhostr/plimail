@@ -50,8 +50,34 @@
   color: #757575;
 }
 
+.searchInput:focus-visible {
+  outline: none;
+}
+
+.searchInput::-webkit-search-cancel-button,
+.searchInput::-webkit-search-decoration {
+  appearance: none;
+}
+
 .searchKey {
   font-size: var(--fs-sm);
+}
+
+.searchClear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.searchClear:hover {
+  color: var(--c-ink);
 }
 
 .notices {

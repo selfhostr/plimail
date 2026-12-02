@@ -1,6 +1,7 @@
 // The list's single-key shortcuts, with the old app's defaults (docs/FRONTEND-PLAN.md §1): j and k move,
 // Enter and o open, e archives, # deletes, s stars.
 import { useEffect, useEffectEvent } from 'react';
+import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 
 export type Shortcut = 'next' | 'previous' | 'open' | 'archive' | 'delete' | 'star';
 
@@ -12,7 +13,7 @@ type KeyLike = Pick<
 };
 
 /** Where typing must not trigger anything: fields, editors, and open menus and dialogs. */
-function typingIn(target: EventTarget | null): boolean {
+export function typingIn(target: EventTarget | null): boolean {
   if (!target || typeof (target as Element).closest !== 'function') return false;
   const el = target as HTMLElement;
   if (el.isContentEditable) return true;
@@ -55,6 +56,7 @@ export function useShortcuts(handler: (shortcut: Shortcut) => void) {
   const onShortcut = useEffectEvent(handler);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!shortcutsEnabled()) return;
       const shortcut = shortcutOf(e);
       if (!shortcut) return;
       e.preventDefault();

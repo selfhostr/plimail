@@ -8,6 +8,8 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { AdminPage } from '../admin/AdminPage.tsx';
+import { isAdminSectionId } from '../admin/strings.ts';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
@@ -138,6 +140,28 @@ const settingsSection = createRoute({
   },
 });
 
+const admin = createRoute({
+  getParentRoute: () => root,
+  path: '/admin',
+  beforeLoad: () => {
+    throw redirect({ to: '/admin/$section', params: { section: 'users' } });
+  },
+});
+
+const adminSection = createRoute({
+  getParentRoute: () => root,
+  path: '/admin/$section',
+  beforeLoad: ({ params }) => {
+    if (!isAdminSectionId(params.section)) {
+      throw redirect({ to: '/admin/$section', params: { section: 'users' } });
+    }
+  },
+  component: function AdminSection() {
+    const { section } = adminSection.useParams();
+    return isAdminSectionId(section) ? <AdminPage section={section} /> : null;
+  },
+});
+
 export const routeTree = root.addChildren([
   index,
   mail,
@@ -147,6 +171,8 @@ export const routeTree = root.addChildren([
   tasks,
   settings,
   settingsSection,
+  admin,
+  adminSection,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

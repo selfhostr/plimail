@@ -352,6 +352,52 @@ describe('PUT /api/sieve/:accountId/vacation', () => {
   });
 });
 
+describe('flags that are not booleans (as the old router)', () => {
+  const rule = { field: 'subject', contains: 'invoice', action: 'move', folder: 'Invoices' };
+
+  it('reads null as false and any truthy value as true, never a 400', async () => {
+    const s = await boot({ scripts: { roundcube: 'keep;' }, active: 'roundcube' });
+    const off = await call('PUT', `/${ACCOUNT}/rules`, { rules: [rule], activate: null });
+    expect(off.status).toBe(200);
+    expect(s.active).toBe('roundcube');
+    const on = await call('PUT', `/${ACCOUNT}/vacation`, {
+      vacation,
+      activate: 1,
+      replaceActive: 'yes',
+      overwrite: 0,
+    });
+    expect([on.status, (await json(on)).active]).toEqual([200, 'plimail']);
+    expect(s.active).toBe('plimail');
+    const raw = await call('PUT', `/${ACCOUNT}/scripts/mine`, {
+      content: 'keep;',
+      activate: 'no',
+      replaceActive: 'y',
+    });
+    expect(raw.status).toBe(200);
+    expect(s.active).toBe('mine');
+    const set = await call('POST', `/${ACCOUNT}/active`, { name: 'roundcube', replaceActive: null });
+    expect(set.status).toBe(409);
+  });
+
+  it('reads a falsy non-string date as no date', async () => {
+    await boot();
+    const res = await call('PUT', `/${ACCOUNT}/vacation`, {
+      vacation: { ...vacation, start: 0, end: false },
+    });
+    expect(res.status).toBe(200);
+    const state = await json(await call('GET', `/${ACCOUNT}`));
+    expect(state.plimail.vacation).toMatchObject({ start: null, end: null });
+  });
+
+  it('still refuses a reply sent as a list (intended: the old one stored an empty reply)', async () => {
+    const s = await boot();
+    const res = await call('PUT', `/${ACCOUNT}/vacation`, { vacation: [] });
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error: 'Invalid out-of-office reply', code: 'invalid_vacation' });
+    expect(s.connections).toBe(0);
+  });
+});
+
 describe('raw scripts', () => {
   it('overwrites a script Plimail did not write only once confirmed, with CRLF line ends', async () => {
     const s = await boot({ scripts: { roundcube: 'keep;' } });
@@ -452,5 +498,65 @@ describe('script writes switched off (shadow run)', () => {
     });
     expect(writes(s)).toEqual([]);
     expect(s.logins).toHaveLength(2);
+  });
+});
+
+describe('order of the first checks (as the old backend)', () => {
+  it('answers 404 for an :accountId that is not a UUID before looking at name, content or rules', async () => {
+    const s = await boot();
+    const attempts: Array<[string, string, unknown]> = [
+      ['GET', '/nope/scripts/%01', undefined],
+      ['POST', '/nope/check', {}],
+      ['PUT', '/nope/rules', {}],
+      ['PUT', '/nope/rules', { rules: [{ field: 'body' }] }],
+      ['PUT', '/nope/vacation', { vacation: { ...vacation, days: 99 } }],
+      ['PUT', '/nope/scripts/%01', {}],
+      ['POST', '/nope/active', { name: '' }],
+    ];
+    for (const [method, path, body] of attempts) {
+      const res = await call(method, path, body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res)).toEqual({ error: 'Not found' });
+    }
+    expect(s.connections).toBe(0);
+  });
+
+  it('checks the script name before the content of a raw save', async () => {
+    await boot();
+    const res = await call('PUT', `/${ACCOUNT}/scripts/%01`, {});
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error: 'Invalid script name' });
+    const noContent = await call('PUT', `/${ACCOUNT}/scripts/mine`, {});
+    expect(await json(noContent)).toEqual({ error: 'Script content is required' });
+  });
+
+  it('answers 503 while writes are off even when the body is malformed', async () => {
+    const s = await boot();
+    vi.stubEnv('SIEVE_READ_ONLY', '1');
+    for (const [method, path] of [
+      ['PUT', `/${ACCOUNT}/rules`],
+      ['PUT', `/${ACCOUNT}/vacation`],
+      ['PUT', `/${ACCOUNT}/scripts/mine`],
+      ['POST', `/${ACCOUNT}/active`],
+    ] as const) {
+      const res = await call(method, path, { activate: 'maybe', name: 5 });
+      expect(res.status, path).toBe(503);
+      expect((await json(res)).code).toBe('sieve_read_only');
+    }
+    expect(s.connections).toBe(0);
+  });
+
+  it('refuses an out-of-office subject over 200 characters', async () => {
+    const s = await boot();
+    const long = await call('PUT', `/${ACCOUNT}/vacation`, {
+      vacation: { ...vacation, subject: 'a'.repeat(201) },
+    });
+    expect(long.status).toBe(400);
+    expect(await json(long)).toMatchObject({ error: 'Invalid subject', code: 'invalid_vacation' });
+    expect(s.connections).toBe(0);
+    const ok = await call('PUT', `/${ACCOUNT}/vacation`, {
+      vacation: { ...vacation, subject: 'a'.repeat(200) },
+    });
+    expect(ok.status).toBe(200);
   });
 });

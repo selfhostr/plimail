@@ -19,7 +19,6 @@ const answers: [Parameters<typeof route>[0], unknown][] = [
   ]),
   ['calendar.listCalendars', fx.calendars],
   ['calendar.listEvents', { events: fx.upcomingEvents(now) }],
-  ['search.contacts', { contacts: cx.contacts }],
   ['mail.getMessage', cx.message],
   ['mail.getBody', cx.messageBody],
   ['calendar.listEvents', { events: fx.mockupWeekEvents() }],

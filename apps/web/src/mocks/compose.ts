@@ -2,7 +2,7 @@
 // Sends, drafts and scheduled sends are kept in memory so the whole journey works: a held send stays
 // `pending` for its undo window, can be cancelled in it, and is `sent` after it.
 import { route as contractRoute, type RouteId } from '@plimail/client';
-import type { ContactSuggestion, MessageBody, MessageDetail } from '@plimail/contract';
+import type { MessageBody, MessageDetail } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
 import * as fx from './fixtures.ts';
@@ -11,13 +11,6 @@ type In<S extends z.ZodType> = z.input<S>;
 
 const selfhostr = fx.accounts[1];
 if (!selfhostr) throw new Error('no selfhostr account');
-
-export const contacts: In<typeof ContactSuggestion>[] = [
-  { email: 'mathieu@selfhostr.test', name: 'Mathieu' },
-  { email: 'sophie.martin@perso.test', name: 'Sophie Martin' },
-  { email: 'marc@asso.test', name: 'Marc Dubois' },
-  { email: 'factures@digitec.test', name: null },
-];
 
 /** The message the reply and forward tests start from. */
 export const message: In<typeof MessageDetail> = {
@@ -120,13 +113,6 @@ export const composeMessageHandlers = [
 ];
 
 export const composeHandlers = [
-  on('search.contacts', ({ request }) => {
-    const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
-    const found = contacts.filter(
-      (c) => c.email.toLowerCase().includes(q) || (c.name ?? '').toLowerCase().includes(q),
-    );
-    return HttpResponse.json({ contacts: found.slice(0, 10) });
-  }),
   on('mailSend.saveDraft', async ({ request }) => {
     composeState.drafts.push(await request.json());
     return HttpResponse.json({ uid: composeState.nextUid++, folder: 'Drafts' });

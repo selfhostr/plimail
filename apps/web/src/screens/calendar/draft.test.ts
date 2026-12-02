@@ -175,17 +175,23 @@ describe('moving the start', () => {
 });
 
 describe('a move', () => {
-  it('sends the instants, and the occurrence id for one occurrence', () => {
+  const start = new Date('2026-12-02T10:00:00Z');
+  const end = new Date('2026-12-02T11:00:00Z');
+
+  it('moves one occurrence of a series alone, with its id, never the whole series to its dates', () => {
     const o = { ...lunch, isRecurring: true, recurrenceId: '2026-12-01T12:00:00' };
-    const start = new Date('2026-12-02T10:00:00Z');
-    const end = new Date('2026-12-02T11:00:00Z');
-    expect(moveBody(o, start, end, zone, 'this')).toMatchObject({
+    expect(moveBody(o, start, end, zone)).toMatchObject({
       scope: 'this',
       recurrenceId: '2026-12-01T12:00:00',
       start: start.toISOString(),
       end: end.toISOString(),
       allDay: false,
     });
-    expect(moveBody(o, start, end, zone, 'all')).not.toHaveProperty('recurrenceId');
+  });
+
+  it('moves a single event as a whole', () => {
+    const body = moveBody({ ...lunch, isRecurring: false, recurrenceId: null }, start, end, zone);
+    expect(body).toMatchObject({ scope: 'all', start: start.toISOString() });
+    expect(body).not.toHaveProperty('recurrenceId');
   });
 });

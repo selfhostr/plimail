@@ -53,8 +53,7 @@ type Target = {
 };
 type Pending =
   | { kind: 'save' }
-  | { kind: 'delete'; target: Target; fromForm: boolean }
-  | { kind: 'move'; o: Occurrence; start: Date; end: Date };
+  | { kind: 'delete'; target: Target; fromForm: boolean };
 
 const VIEWS: { view: View; label: string }[] = [
   { view: 'day', label: t.agenda.day },
@@ -199,11 +198,9 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
     else void save('all');
   };
 
-  async function doMove(o: Occurrence, start: Date, end: Date, scope: 'this' | 'all') {
+  async function doMove(o: Occurrence, start: Date, end: Date) {
     try {
-      finishWrite(
-        await moveEvent.mutateAsync({ eventId: o.eventId, body: moveBody(o, start, end, zone, scope) }),
-      );
+      finishWrite(await moveEvent.mutateAsync({ eventId: o.eventId, body: moveBody(o, start, end, zone) }));
     } catch (err) {
       setNotice(writeError(err));
     }
@@ -233,8 +230,7 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
     remove: (o) => setPending({ kind: 'delete', target: targetOf(o), fromForm: false }),
     move: (o, start, end) => {
       setNotice(null);
-      if (o.isRecurring) setPending({ kind: 'move', o, start, end });
-      else void doMove(o, start, end, 'all');
+      void doMove(o, start, end);
     },
     reply: async (o: Occurrence, answer: Answer) => {
       setNotice(null);
@@ -398,19 +394,16 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
 
       {pending && pending.kind !== 'delete' && (
         <ScopeDialog
-          title={t.agenda.scope[pending.kind]}
-          text={pending.kind === 'move' ? t.agenda.scope.moveText : t.agenda.scope.saveText}
+          title={t.agenda.scope.save}
+          text={t.agenda.scope.saveText}
           choices={[
             { key: 'this', label: t.agenda.scope.this, primary: true },
             { key: 'all', label: t.agenda.scope.all },
           ]}
           onCancel={() => setPending(null)}
           onChoose={(key) => {
-            const scope = key === 'this' ? 'this' : 'all';
-            const current = pending;
             setPending(null);
-            if (current.kind === 'move') void doMove(current.o, current.start, current.end, scope);
-            else void save(scope);
+            void save(key === 'this' ? 'this' : 'all');
           }}
         />
       )}

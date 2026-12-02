@@ -244,14 +244,13 @@ export function isUnchanged(d: Draft, initial: Draft, zone: string): boolean {
   return !!body && Object.keys(body).every((k) => k === 'lang' || k === 'scope');
 }
 
-/** The write for dragging an occurrence to other instants: its dates, and for one occurrence its id. */
-export function moveBody(
-  o: Occurrence,
-  start: Date,
-  end: Date,
-  zone: string,
-  scope: 'this' | 'all',
-): UpdateBody {
+/**
+ * The write for dragging an occurrence to other instants. A recurring one moves alone: the dragged dates are
+ * this occurrence's, and sent for the whole series they would become the series' start, shifting every
+ * occurrence (and dropping the earlier ones) instead of moving them by the dragged distance.
+ */
+export function moveBody(o: Occurrence, start: Date, end: Date, zone: string): UpdateBody {
+  const scope = o.isRecurring ? 'this' : 'all';
   const body: UpdateBody = {
     ...MAIL,
     scope,

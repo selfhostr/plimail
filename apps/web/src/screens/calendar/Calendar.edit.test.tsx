@@ -581,7 +581,7 @@ describe('agenda, moving and resizing with the mouse', () => {
     expect(sent).toHaveLength(0);
   });
 
-  it('asks which occurrence to move for a recurring event', async () => {
+  it('moves only the dragged occurrence of a recurring event, without asking', async () => {
     const user = userEvent.setup();
     eventsAre(dentist);
     const sent = record('patch', 'calendar.updateEvent', ok());
@@ -592,11 +592,9 @@ describe('agenda, moving and resizing with the mouse', () => {
       { target: event, coords: { clientX: 100, clientY: 560 } },
       { keys: '[/MouseLeft]', target: event, coords: { clientX: 100, clientY: 560 } },
     ]);
-    const ask = await screen.findByRole('alertdialog', { name: 'Déplacer un événement récurrent' });
-    expect(sent).toHaveLength(0);
-    await user.click(within(ask).getByRole('button', { name: 'Cet événement' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toMatchObject({ scope: 'this', recurrenceId: '2026-12-03T14:30:00' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('puts the event back and says so when the move is refused', async () => {

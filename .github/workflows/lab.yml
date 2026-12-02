@@ -35,6 +35,7 @@ jobs:
       - run: pnpm --filter @plimail/smtp test:lab
       - run: pnpm --filter @plimail/sieve test:lab
       - run: pnpm --filter @plimail/carddav test:lab
+      - run: pnpm --filter @plimail/tasks test:lab
       - run: pnpm --filter @plimail/api test:db
       - if: failure()
         run: |

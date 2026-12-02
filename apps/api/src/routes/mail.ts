@@ -2,7 +2,7 @@
 // mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy and the
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
 import { mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
-import { isConnectionRefusal } from '@plimail/imap';
+import { isConnectionRefusal, SearchTimeoutError } from '@plimail/imap';
 import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
@@ -582,9 +582,15 @@ function registerReads(api: Api, ctx: MailContext) {
         accountId: query.accountId,
         folder: query.folder,
         ...page,
+        timeoutMs: ctx.runtime.searchTimeoutMs,
       });
       return c.json(rows === null ? { messages: [] } : { messages: rows, query: q });
     } catch (err) {
+      // A search Postgres could not answer in time: the server is busy, not broken (specs: 503).
+      if (err instanceof SearchTimeoutError) {
+        ctx.log.warn({ err }, 'search timed out');
+        return fail(c, 503, 'Search took too long. Try more specific words.');
+      }
       ctx.log.error({ err }, 'search failed');
       return fail(c, 500, 'Search failed');
     }

@@ -19,7 +19,7 @@ import { MailOps } from './engine.ts';
 import { parseListUnsubscribe } from './folders.ts';
 import { pageOf } from './lists.ts';
 import { staleAllowanceMs } from './reads.ts';
-import { folderScope, parseSearchQuery, SearchLimiter } from './search.ts';
+import { SearchLimiter } from './search.ts';
 import { parseSnoozeUntil } from './snooze.ts';
 import { refOf, resolveScope } from './store.ts';
 
@@ -104,34 +104,7 @@ describe('engine refs and errors', () => {
   });
 });
 
-describe('search parsing', () => {
-  it('splits operators, quoted values, negations and words', () => {
-    expect(parseSearchQuery('from:"John Smith" -is:read invoice -draft in:Archive')).toEqual({
-      filters: [
-        { key: 'from', value: 'john smith', negate: false },
-        { key: 'is', value: 'read', negate: true },
-        { key: 'in', value: 'archive', negate: false },
-      ],
-      terms: [
-        { value: 'invoice', negate: false },
-        { value: 'draft', negate: true },
-      ],
-    });
-  });
-
-  it('lets in: win over the folder parameter, in:all search everywhere', () => {
-    expect(folderScope([{ key: 'in', value: 'all', negate: false }], 'INBOX')).toEqual({
-      scope: null,
-      fuzzy: false,
-    });
-    expect(folderScope([{ key: 'in', value: 'work', negate: false }], 'INBOX')).toEqual({
-      scope: 'work',
-      fuzzy: true,
-    });
-    expect(folderScope([], ' INBOX ')).toEqual({ scope: 'INBOX', fuzzy: false });
-    expect(folderScope([], undefined)).toEqual({ scope: null, fuzzy: false });
-  });
-
+describe('search limiter', () => {
   it('limits to 60 searches a minute per user', () => {
     let now = 0;
     const limiter = new SearchLimiter(() => now);

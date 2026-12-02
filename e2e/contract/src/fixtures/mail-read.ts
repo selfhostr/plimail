@@ -51,6 +51,15 @@ export default defineFixtures({
     { name: 'html', params: id('html') },
     { name: 'attachment', params: id('attachment') },
   ],
+  'mail.renderBody': [
+    { name: 'html, dark', params: id('html'), legacySkip: 'new route (FRONTEND-PLAN D3)' },
+    {
+      name: 'plain, light',
+      params: id('plain'),
+      query: { theme: 'light' },
+      legacySkip: 'new route (FRONTEND-PLAN D3)',
+    },
+  ],
   'mail.getHeaders': { params: id('reply') },
   'mail.getBcc': { params: id('plain') },
   'mail.getReactions': { params: id('plain') },

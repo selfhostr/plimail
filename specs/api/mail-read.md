@@ -412,6 +412,58 @@ Source: `backend/src/routes/mail.js:273-286,443-747`, `backend/src/services/mess
 `backend/src/services/imapManager.js:6775-7096` (`fetchMessageBody`, cid to data URI),
 `backend/src/services/imapManager.js:1195-1300` (attachment entries).
 
+## mail.renderBody
+
+`GET /api/mail/messages/:id/render`
+
+New route (no old-backend equivalent). The body of `mail.getBody` as a page of its own, for the reading
+pane's sandboxed iframe (`<iframe src=... sandbox="allow-same-origin allow-popups
+allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
+
+- **Auth.** Session. Ownership as `mail.getBody` (INV-24): an id that is not the user's is 404, and
+  nothing reaches the engine.
+- **Query.**
+  - `theme`: `dark` (default) or `light`. Anything else is a 400.
+  - `remoteImages=1`: show remote images for this view, as in `mail.getBody`.
+- **Body.** The same stored body and the same pipeline as `mail.getBody`: a missing body is fetched from
+  IMAP (at most 40 s) and stored, a stored body due a repair gets the same 8 s repair; same sanitized
+  HTML, same remote-image rules (blocked by default, allowed by the user's preference, the sender
+  whitelist or `remoteImages=1`, and then rewritten to the image proxy, a same-origin URL). With no HTML,
+  the text part, HTML-escaped, in `<div class="plimail-text">` (`white-space: pre-wrap`). With neither,
+  an empty body.
+- **200.** `text/html; charset=utf-8`, a whole document:
+
+  ```html
+  <!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer"><style>@font-face{...} html{...} body{...}</style>
+  <style>/* darkCss, dark theme only */</style></head><body>...</body></html>
+  ```
+
+  - Base style: `@font-face` `"Inter Variable"` from `RENDER_BODY_FONT_PATH`
+    (`/fonts/inter-latin-wght-normal.woff2`, served by the web app; nothing is fetched from another
+    origin), then `body{margin:0;font:15px/1.65 "Inter Variable",Inter,system-ui,...,sans-serif}`. When
+    the font file is missing the system stack applies.
+  - `theme=dark`: `html{color-scheme:dark;background:transparent}`, text `#d4d7dc`, then the email's
+    `darkCss` (see `mail.getBody`) in its own `<style>`. A `darkCss` that contains `</style` is dropped.
+  - `theme=light`: `html{color-scheme:light;background:#ffffff}`, text `#1f2329`, no `darkCss`.
+  - The page does not choose the theme from `lightOnly`: the frontend reads `lightOnly` from
+    `mail.getBody` and asks for `theme=light` when it wants to.
+- **Headers (200).**
+  - `Content-Security-Policy: sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox;
+    default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline';
+    font-src 'self' data:; form-action 'none'; frame-ancestors 'self'` (exactly, `RENDER_BODY_CSP`).
+    The `sandbox` directive keeps the page inert when the URL is opened directly in a tab.
+  - `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`,
+    `X-Frame-Options: SAMEORIGIN` (instead of the app's `DENY`, so the app can frame it).
+- **400.** `{ "error": "Invalid message id" }` for a bad id; `{ "error": "Invalid query: ..." }` for a bad
+  `theme` or `remoteImages`.
+- **401.** `{ "error": "Not authenticated" }`, as every session route.
+- **404.** `{ "error": "Message not found" }`.
+- **500, 503, 504.** As `mail.getBody` (JSON). No prefetch: never 204.
+- **Side effects.** As `mail.getBody` (IMAP fetch and DB write of a missing body). No WS event.
+
+Source: none (new). FRONTEND-PLAN D3 (Mail rendering), issue #49.
+
 ## mail.getHeaders
 
 `GET /api/mail/messages/:id/headers`

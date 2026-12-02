@@ -32,7 +32,7 @@ export type PendingStoreOptions = {
 };
 
 /**
- * `pending_flag_pushes` (migration 0005 of @plimail/core). Without that migration the store keeps nothing
+ * `pending_flag_pushes` (migration 0006 of @plimail/core). Without that migration the store keeps nothing
  * and says so once per process, instead of failing on every queued change; it asks the database again
  * every `recheckMs`, so it takes over by itself once the migration is applied.
  */
@@ -57,7 +57,7 @@ export function createPendingPushStore(database: Database, opts: PendingStoreOpt
         warned = true;
         opts.log?.warn(
           { err },
-          'pending_flag_pushes is missing (core migration 0005 is not applied): flag changes the server has not confirmed are kept in memory only and are lost on restart; checking again every 10 minutes',
+          'pending_flag_pushes is missing (core migration 0006 is not applied): flag changes the server has not confirmed are kept in memory only and are lost on restart; checking again every 10 minutes',
         );
       }
       return fallback();

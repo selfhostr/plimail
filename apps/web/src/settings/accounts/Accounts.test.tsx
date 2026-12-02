@@ -1,0 +1,374 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { server } from '../../mocks/server.ts';
+import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { OauthChoice } from './AccountDialog.tsx';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...accountsHandlers));
+
+beforeEach(() => resetAccountsMocks());
+
+async function open() {
+  const user = userEvent.setup();
+  await renderApp('/settings/accounts');
+  const list = await screen.findByRole('list', { name: 'Comptes mail' });
+  return { user, list };
+}
+
+async function pick(user: ReturnType<typeof userEvent.setup>, row: HTMLElement, name: string, item: string) {
+  await user.click(within(row).getByRole('button', { name: `Plus d'actions : ${name}` }));
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+const rowOf = (list: HTMLElement, name: string) => within(list).getByText(name).closest('li') as HTMLElement;
+const calls = (r: string) => accountCalls.filter((c) => c.route === r);
+
+describe('mail accounts list', () => {
+  it('shows the six accounts with their sync state', async () => {
+    const { list } = await open();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(rowOf(list, 'Perso')).getByText(/^Synchronisé /)).toBeTruthy();
+    const proton = rowOf(list, 'Proton');
+    expect(within(proton).getByText('Erreur de synchro')).toBeTruthy();
+    expect(within(proton).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
+    expect(within(rowOf(list, 'Association')).getByText('Désactivé')).toBeTruthy();
+  });
+
+  it('reconnects an account and shows the result', async () => {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Proton'), 'Proton', 'Reconnecter');
+    expect(await screen.findByText('Proton : connecté.')).toBeTruthy();
+    expect(calls('accounts.reconnect')[0]?.body).toBe('?wait=1');
+    await waitFor(() => expect(within(rowOf(list, 'Proton')).queryByText('Erreur de synchro')).toBeNull());
+  });
+
+  it('disables and enables an account without asking', async () => {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Perso'), 'Perso', 'Désactiver');
+    await waitFor(() => expect(within(rowOf(list, 'Perso')).getByText('Désactivé')).toBeTruthy());
+    expect(calls('accounts.update')[0]?.body).toEqual({ enabled: false });
+    await pick(user, rowOf(list, 'Perso'), 'Perso', 'Activer');
+    await waitFor(() => expect(within(rowOf(list, 'Perso')).queryByText('Désactivé')).toBeNull());
+  });
+});
+
+describe('delete an account', () => {
+  it('names the account, says the mail stays on the server, and deletes on confirm', async () => {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Factures'), 'Factures', 'Supprimer');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Supprimer le compte Factures ?' });
+    expect(within(dialog).getByText(/Ton courrier reste sur le serveur/)).toBeTruthy();
+    expect(within(dialog).getByText(/factures@perso\.test/)).toBeTruthy();
+    expect(calls('accounts.delete')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer le compte' }));
+    await waitFor(() => expect(within(list).queryByText('Factures')).toBeNull());
+    expect(calls('accounts.delete')).toHaveLength(1);
+  });
+
+  it('does nothing when cancelled', async () => {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Factures'), 'Factures', 'Supprimer');
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(calls('accounts.delete')).toHaveLength(0);
+    expect(within(list).getByText('Factures')).toBeTruthy();
+  });
+});
+
+describe('add an account', () => {
+  async function fillAndDetect(user: ReturnType<typeof userEvent.setup>, email: string) {
+    await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), email);
+    await user.click(within(dialog).getByRole('button', { name: 'Détecter les réglages' }));
+    return dialog;
+  }
+
+  it('detects the servers, creates the account and tests the connection', async () => {
+    const { user, list } = await open();
+    const dialog = await fillAndDetect(user, 'marie@exemple.ch');
+    expect(await within(dialog).findByText(/Réglages de exemple\.ch trouvés/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Afficher les réglages du serveur' }));
+    expect(within(dialog).getByRole('textbox', { name: 'Serveur IMAP' })).toHaveProperty(
+      'value',
+      'imap.exemple.ch',
+    );
+    expect(within(dialog).getByRole('textbox', { name: 'Serveur SMTP' })).toHaveProperty(
+      'value',
+      'smtp.exemple.ch',
+    );
+    expect(within(dialog).getByRole('combobox', { name: 'Chiffrement SMTP' })).toHaveProperty(
+      'value',
+      'STARTTLS',
+    );
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter et tester' }));
+
+    expect(await within(dialog).findByText(/Connecté : le serveur a accepté/)).toBeTruthy();
+    expect(calls('accounts.create')[0]?.body).toMatchObject({
+      email_address: 'marie@exemple.ch',
+      name: 'exemple.ch',
+      imap_host: 'imap.exemple.ch',
+      imap_port: 993,
+      smtp_host: 'smtp.exemple.ch',
+      smtp_port: 587,
+      smtp_tls: 'STARTTLS',
+      auth_user: 'marie@exemple.ch',
+      auth_pass: 'secret',
+    });
+    expect(calls('accounts.reconnect')[0]?.body).toBe('?wait=1');
+    await user.click(within(dialog).getByRole('button', { name: 'Terminer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(list).findByText('exemple.ch')).toBeTruthy();
+  });
+
+  it('shows the failure, lets the password be fixed and retested', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'luc@exemple.ch');
+    await within(dialog).findByText(/Réglages de exemple\.ch trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'wrong');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter et tester' }));
+    expect(await within(dialog).findByText(/Échec de la connexion \(auth_failed\)/)).toBeTruthy();
+    expect(within(dialog).getByText(/Identifiants refusés/)).toBeTruthy();
+    expect(within(dialog).getByText(/Le compte est créé mais ne se connecte pas/)).toBeTruthy();
+
+    await user.clear(within(dialog).getByLabelText('Mot de passe'));
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'bon');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer et retester' }));
+    expect(await within(dialog).findByText(/Connecté : le serveur a accepté/)).toBeTruthy();
+    expect(calls('accounts.create')).toHaveLength(1);
+    expect(calls('accounts.update')[0]?.body).toMatchObject({ auth_pass: 'bon' });
+  });
+
+  it('deletes the account it created when the test fails', async () => {
+    const { user, list } = await open();
+    const dialog = await fillAndDetect(user, 'luc@exemple.ch');
+    await within(dialog).findByText(/Réglages de exemple\.ch trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'wrong');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter et tester' }));
+    await within(dialog).findByText(/Échec de la connexion/);
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer ce compte' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Supprimer le compte' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('accounts.delete')).toHaveLength(1);
+    expect(within(list).queryByText('exemple.ch')).toBeNull();
+  });
+
+  it('says so when the lookup is rate limited and keeps the form usable', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'x@limite.test');
+    expect(await within(dialog).findByText(/Trop de recherches/)).toBeTruthy();
+    expect(within(dialog).getByRole('textbox', { name: 'Serveur IMAP' })).toBeTruthy();
+  });
+
+  it('says so when the lookup fails with a 502', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'x@panne.test');
+    expect(await within(dialog).findByText(/La recherche a échoué/)).toBeTruthy();
+  });
+
+  it('offers Google sign-in, disabled with the reason when the server has none configured', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'noe@gmail.com');
+    const button = await within(dialog).findByRole('button', { name: 'Se connecter avec Google' });
+    await waitFor(() => expect(button).toHaveProperty('disabled', true));
+    expect(within(dialog).getByText(/n'a pas configuré la connexion avec Google/)).toBeTruthy();
+    expect(within(dialog).queryByRole('link', { name: 'Se connecter avec Google' })).toBeNull();
+  });
+});
+
+describe('OAuth choice', () => {
+  it('is a full page link to the provider when it is configured', () => {
+    render(<OauthChoice kind="google" name="Google" loading={false} configured />);
+    expect(screen.getByRole('link', { name: 'Se connecter avec Google' }).getAttribute('href')).toBe(
+      '/oauth/google',
+    );
+  });
+
+  it('points Microsoft to its own start route', () => {
+    render(<OauthChoice kind="microsoft" name="Microsoft" loading={false} configured />);
+    expect(screen.getByRole('link', { name: 'Se connecter avec Microsoft' }).getAttribute('href')).toBe(
+      '/oauth/microsoft',
+    );
+  });
+});
+
+describe('edit an account', () => {
+  async function edit(name: string) {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, name), name, 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: `Modifier ${name}` });
+    return { user, list, dialog };
+  }
+
+  it('asks for the password again when the server changes', async () => {
+    const { user, dialog } = await edit('Perso');
+    const host = within(dialog).getByRole('textbox', { name: 'Serveur IMAP' });
+    await user.clear(host);
+    await user.type(host, 'imap.autre.test');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(await within(dialog).findByText(/saisis à nouveau le mot de passe/)).toBeTruthy();
+    expect(calls('accounts.update')).toHaveLength(0);
+
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'nouveau');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('accounts.update')[0]?.body).toMatchObject({
+      imap_host: 'imap.autre.test',
+      auth_pass: 'nouveau',
+    });
+  });
+
+  it('shows the server answer when it still refuses a host change', async () => {
+    const { user, dialog } = await edit('Perso');
+    server.use(
+      http.put('*/api/accounts/:id', () =>
+        HttpResponse.json(
+          { error: 'Password required', code: 'password_required_for_host' },
+          { status: 400 },
+        ),
+      ),
+    );
+    await user.type(within(dialog).getByLabelText('Nom du compte'), ' bis');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(await within(dialog).findByText(/saisis à nouveau le mot de passe/)).toBeTruthy();
+  });
+
+  it('saves the name, the sender name and the unified inbox flag', async () => {
+    const { user, list, dialog } = await edit('Perso');
+    const name = within(dialog).getByLabelText('Nom du compte');
+    await user.clear(name);
+    await user.type(name, 'Maison');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Inclure dans la boîte unifiée' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(list).findByText('Maison')).toBeTruthy();
+    expect(calls('accounts.update')[0]?.body).toMatchObject({
+      name: 'Maison',
+      include_in_unified_inbox: false,
+    });
+  });
+
+  it('lists identities and adds one', async () => {
+    const { user, dialog } = await edit('Perso');
+    const aliases = await within(dialog).findByRole('list', { name: 'Identités du compte' });
+    expect(within(aliases).getByText('noe+pro@perso.test')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter une identité' }));
+    const form = await screen.findByRole('dialog', { name: 'Ajouter une identité' });
+    await user.type(within(form).getByLabelText("Nom d'affichage"), 'Noé asso');
+    await user.type(within(form).getByLabelText('Adresse'), 'noe@asso.test');
+    await user.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+    expect(await within(dialog).findByText('noe@asso.test')).toBeTruthy();
+    expect(calls('accounts.createAlias')).toHaveLength(1);
+    // The account form behind was not submitted by the identity form.
+    expect(calls('accounts.update')).toHaveLength(0);
+  });
+
+  it('deletes an identity only after confirmation', async () => {
+    const { user, dialog } = await edit('Perso');
+    await user.click(
+      await within(dialog).findByRole('button', { name: "Supprimer l'identité noe+pro@perso.test" }),
+    );
+    const confirm = await screen.findByRole('alertdialog', {
+      name: "Supprimer l'identité noe+pro@perso.test ?",
+    });
+    expect(calls('accounts.deleteAlias')).toHaveLength(0);
+    await user.click(within(confirm).getByRole('button', { name: "Supprimer l'identité" }));
+    await waitFor(() => expect(within(dialog).queryByText('noe+pro@perso.test')).toBeNull());
+    expect(calls('accounts.deleteAlias')).toHaveLength(1);
+  });
+});
+
+describe('CalDAV calendars', () => {
+  it('lists the account, adds one and deletes one after confirmation', async () => {
+    const { user } = await open();
+    const list = await screen.findByRole('list', { name: 'Comptes CalDAV' });
+    expect(within(list).getByText('Radicale')).toBeTruthy();
+    expect(within(list).getByText(/2 agendas/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Ajouter un agenda' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte CalDAV' });
+    await user.type(within(dialog).getByLabelText('Adresse du serveur'), 'https://cal.exemple.ch/dav/');
+    await user.type(within(dialog).getByLabelText("Nom d'utilisateur"), 'marie');
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect(await within(list).findByText('cal.exemple.ch')).toBeTruthy();
+
+    const row = rowOf(list, 'cal.exemple.ch');
+    await pick(user, row, 'cal.exemple.ch', 'Supprimer');
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Supprimer le compte CalDAV cal.exemple.ch ?',
+    });
+    await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
+    expect(calls('calendar.removeAccount')).toHaveLength(0);
+    await pick(user, row, 'cal.exemple.ch', 'Supprimer');
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }),
+    );
+    await waitFor(() => expect(within(list).queryByText('cal.exemple.ch')).toBeNull());
+    expect(calls('calendar.removeAccount')).toHaveLength(1);
+  });
+
+  it('adds a calendar account from a mail account', async () => {
+    const { user } = await open();
+    const list = await screen.findByRole('list', { name: 'Comptes CalDAV' });
+    await user.click(screen.getByRole('button', { name: 'Ajouter un agenda' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte CalDAV' });
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Utiliser un de mes comptes mail' }));
+    await within(dialog).findByRole('option', { name: 'noe@perso.test' });
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect(await within(list).findByText('noe@perso.test')).toBeTruthy();
+    expect(calls('calendar.addAccountFromMail')).toHaveLength(1);
+  });
+
+  it('synchronizes an account', async () => {
+    const { user } = await open();
+    const list = await screen.findByRole('list', { name: 'Comptes CalDAV' });
+    await pick(user, rowOf(list, 'Radicale'), 'Radicale', 'Synchroniser');
+    expect(await screen.findByText('Radicale : synchronisé.')).toBeTruthy();
+    expect(calls('calendar.syncAccount')).toHaveLength(1);
+  });
+});
+
+describe('CardDAV address books', () => {
+  it('lists the account, adds one and deletes one after confirmation', async () => {
+    const { user } = await open();
+    const list = await screen.findByRole('list', { name: 'Comptes CardDAV' });
+    expect(within(list).getByText('Contacts perso')).toBeTruthy();
+    expect(within(list).getByText(/1 carnet, 84 contacts/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Ajouter un carnet' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte CardDAV' });
+    await user.type(within(dialog).getByLabelText('Adresse du serveur'), 'https://carnet.exemple.ch/dav/');
+    await user.type(within(dialog).getByLabelText("Nom d'utilisateur"), 'marie');
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect(await within(list).findByText('carnet.exemple.ch')).toBeTruthy();
+    expect(calls('addressBooks.addAccount')[0]?.body).toMatchObject({
+      username: 'marie',
+      password: 'secret',
+    });
+
+    await pick(user, rowOf(list, 'carnet.exemple.ch'), 'carnet.exemple.ch', 'Supprimer');
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Supprimer le compte CardDAV carnet.exemple.ch ?',
+    });
+    await user.click(within(confirm).getByRole('button', { name: 'Supprimer' }));
+    await waitFor(() => expect(within(list).queryByText('carnet.exemple.ch')).toBeNull());
+    expect(calls('addressBooks.removeAccount')).toHaveLength(1);
+  });
+
+  it('says the feature is not available when the server answers 404', async () => {
+    server.use(http.get('*/api/address-books/accounts', () => new HttpResponse(null, { status: 404 })));
+    await open();
+    expect(await screen.findByText('Pas encore disponible sur ce serveur.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ajouter un carnet' })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Comptes mail' })).toBeTruthy();
+  });
+});

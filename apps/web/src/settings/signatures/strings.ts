@@ -1,0 +1,56 @@
+// The texts of Réglages > Signatures.
+export const sg = {
+  library: 'Bibliothèque',
+  libraryHint: 'Les signatures que tu peux associer à un compte ou à une identité.',
+  listLabel: 'Signatures',
+  newSignature: 'Nouvelle signature',
+  empty: "Aucune signature pour l'instant. Crée-en une, puis associe-la à un compte.",
+  emptyPreview: 'Signature vide',
+  usedBy: (n: number) => `Utilisée par ${n}`,
+  unused: 'Inutilisée',
+  menu: (name: string) => `Plus d'actions : ${name}`,
+  rename: 'Renommer',
+  edit: 'Modifier',
+  remove: 'Supprimer',
+
+  name: 'Nom',
+  namePlaceholder: 'Travail, Perso…',
+  create: 'Créer',
+  createTitle: 'Nouvelle signature',
+  editTitle: 'Modifier la signature',
+  renameTitle: 'Renommer la signature',
+  contentLabel: 'Contenu de la signature',
+  limit: 'Tu as atteint la limite de 100 signatures.',
+  lossy:
+    "Cette signature contient des images, des tableaux ou une mise en forme que l'éditeur ne sait pas garder. Si tu enregistres, ils seront retirés. Pour garder la signature telle quelle, renomme-la seulement.",
+
+  deleteTitle: (name: string) => `Supprimer « ${name} » ?`,
+  deleteBody: (users: string[]) =>
+    users.length
+      ? `Elle est utilisée par ${users.join(', ')}. Ils n'auront plus de signature. Cette action est définitive.`
+      : "Aucun compte ni aucune identité ne l'utilise. Cette action est définitive.",
+  deleteConfirm: 'Supprimer',
+
+  assignments: 'Par compte et par identité',
+  assignmentsHint: 'Une identité sans signature utilise celle de son compte.',
+  none: 'Aucune',
+  likeAccount: 'Celle du compte',
+  accountSignature: (name: string) => `Signature de ${name}`,
+  aliasSignature: (email: string) => `Signature de l'identité ${email}`,
+  identity: 'Identité',
+  addSignature: 'Ajouter la signature',
+  addSignatureHint: "Quand elle est coupée, la signature reste associée mais ne s'ajoute plus aux messages.",
+  addSignatureLabel: (name: string) => `Ajouter la signature, ${name}`,
+  noAccounts: 'Aucun compte pour le moment.',
+  assignError: 'Impossible de changer la signature. Réessaie dans un instant.',
+  toggleError: 'Impossible de changer ce réglage. Réessaie dans un instant.',
+
+  bold: 'Gras',
+  italic: 'Italique',
+  link: 'Lien',
+  linkUrl: 'Adresse du lien',
+  linkApply: 'Appliquer',
+  linkRemove: 'Retirer le lien',
+  list: 'Liste à puces',
+  formatting: 'Mise en forme',
+};

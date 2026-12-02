@@ -1,0 +1,31 @@
+// The mock server of the settings sections, one file per section.
+import { accountsHandlers, resetAccountsMocks } from './accounts.ts';
+import { advancedHandlers, resetAdvancedMocks } from './advanced.ts';
+import { calendarHandlers, resetCalendarMocks } from './calendar.ts';
+import { contactsHandlers, resetContactsMocks } from './contacts.ts';
+import { notificationsHandlers, resetNotificationsMocks } from './notifications.ts';
+import { resetRulesMocks, rulesHandlers } from './rules.ts';
+import { resetSecurityMocks, securityHandlers } from './security.ts';
+import { resetSignaturesMocks, signaturesHandlers } from './signatures.ts';
+
+export const settingsHandlers = [
+  ...accountsHandlers,
+  ...signaturesHandlers,
+  ...rulesHandlers,
+  ...notificationsHandlers,
+  ...calendarHandlers,
+  ...contactsHandlers,
+  ...securityHandlers,
+  ...advancedHandlers,
+];
+
+export function resetSettingsMocks() {
+  resetAccountsMocks();
+  resetSignaturesMocks();
+  resetRulesMocks();
+  resetNotificationsMocks();
+  resetCalendarMocks();
+  resetContactsMocks();
+  resetSecurityMocks();
+  resetAdvancedMocks();
+}

@@ -7,5 +7,5 @@
     "jsx": "react-jsx",
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "e2e", "*.ts"]
+  "include": ["src", "e2e", "e2e-real", "build", "*.ts"]
 }

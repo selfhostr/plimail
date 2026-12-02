@@ -213,6 +213,62 @@ describe('category sources', () => {
     expect(await ok.json()).toEqual({ ok: true, domainCount: 2, error: null });
   });
 
+  it('limits the list fetches a user starts to 10 a minute, adds and refreshes together', async () => {
+    const add = await call('POST', '/api/categories/sources', {
+      sourceType: 'url',
+      value: 'https://l.example.org/a',
+    });
+    const { source } = (await add.json()) as { source: { id: string } };
+    for (let i = 0; i < 9; i++) {
+      expect((await call('POST', `/api/categories/sources/${source.id}/refresh`)).status).toBe(200);
+    }
+    const refused = await call('POST', `/api/categories/sources/${source.id}/refresh`);
+    expect([refused.status, await refused.json()]).toEqual([
+      429,
+      { error: 'Too many list fetches, try again in a minute' },
+    ]);
+    expect(Number(refused.headers.get('Retry-After'))).toBeGreaterThan(0);
+    const another = await call('POST', '/api/categories/sources', {
+      sourceType: 'url',
+      value: 'https://l.example.org/b',
+    });
+    expect(another.status).toBe(429);
+    await tasks.idle();
+    expect(fetched).toHaveLength(10);
+    expect(await q('SELECT value FROM category_list_sources WHERE user_id = $1', [userId])).toEqual([
+      { value: 'https://l.example.org/a' },
+    ]);
+    // Another user has a budget of their own; a manual source never counts.
+    const other = await call('POST', '/api/categories/sources', { sourceType: 'manual', value: 'm.org' });
+    expect(other.status).toBe(201);
+    const theirs = await call(
+      'POST',
+      '/api/categories/sources',
+      { sourceType: 'url', value: 'https://l.example.org/c' },
+      otherCookie,
+    );
+    expect(theirs.status).toBe(201);
+  });
+
+  it('keeps at most 50 URL sources per user, re-adding one of them still works', async () => {
+    await q(
+      `INSERT INTO category_list_sources (user_id, source_type, value)
+       SELECT $1, 'url', 'https://l.example.org/' || g FROM generate_series(1, 50) g`,
+      [userId],
+    );
+    const res = await call('POST', '/api/categories/sources', {
+      sourceType: 'url',
+      value: 'https://l.example.org/new',
+    });
+    expect([res.status, await res.json()]).toEqual([400, { error: 'Too many URL sources (max 50)' }]);
+    const again = await call('POST', '/api/categories/sources', {
+      sourceType: 'url',
+      value: 'https://l.example.org/7',
+    });
+    expect(again.status).toBe(201);
+    await tasks.idle();
+  });
+
   it('refuses to refresh a manual source, and anything not the user', async () => {
     const add = await call('POST', '/api/categories/sources', { sourceType: 'manual', value: 'x.org' });
     const { source } = (await add.json()) as { source: { id: string } };

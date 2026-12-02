@@ -63,9 +63,15 @@ Checks, in order, each `400`:
 4. `builtin`: not a set name: `Unknown built-in set: <value>`. Only own names count (`constructor` is not a
    set).
 5. `url`: not a URL: `Invalid URL`; not `https:`: `URL must use HTTPS`; a host that is private, local or
-   resolves to a private address: `URL host not allowed`.
+   resolves to a private address: `URL host not allowed`. New: the user already has 50 other URL sources:
+   `Too many URL sources (max 50)` (the old backend had no cap; each holds up to 512 KB of domains).
 6. New: `label` not a string, or longer than 200 characters after trimming: `Invalid label` (the old
    backend answered 500).
+
+New: a `url` source counts against the user's list fetch budget, shared with `categories.refreshSource`:
+10 per minute, then `429 { "error": "Too many list fetches, try again in a minute" }` with `Retry-After`
+(seconds) and nothing stored. The server does the fetching, so the old backend's unlimited adds and
+refreshes let any user make it fetch public URLs at will.
 
 Then the row is inserted with `label` trimmed (blank is `null`). An existing row with the same
 `(user, sourceType, value)` is turned back on instead (`enabled = true`, label unchanged) and returned: the
@@ -112,7 +118,9 @@ Source: `backend/src/routes/categories.js` l. 169-178.
 `POST /api/categories/sources/:id/refresh`. Session.
 
 Not the user's source, or not a UUID: `404 { "error": "Source not found" }`. Not a `url` source:
-`400 { "error": "Only URL sources can be refreshed" }`. Else the list is fetched now (the request waits):
+`400 { "error": "Only URL sources can be refreshed" }`. New: past the list fetch budget (10 per minute,
+shared with `categories.addSource`): `429 { "error": "Too many list fetches, try again in a minute" }` with
+`Retry-After`. Else the list is fetched now (the request waits):
 
 - HTTPS only, every hop and redirect checked against private addresses (the host check is done again, the
   URL was stored long ago), at most 3 redirects, 8 s in all, at most 512 KB.

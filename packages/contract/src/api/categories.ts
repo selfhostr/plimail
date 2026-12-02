@@ -77,6 +77,7 @@ export const categoriesRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       409: ErrorBody,
+      429: ErrorBody,
     },
     spec: `${SPEC}#categoriesaddsource`,
   },
@@ -110,7 +111,13 @@ export const categoriesRoutes = defineRoutes([
     path: '/api/categories/sources/:id/refresh',
     auth: 'session',
     params: SourceIdParams,
-    responses: { 200: RefreshCategorySourceResult, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    responses: {
+      200: RefreshCategorySourceResult,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      429: ErrorBody,
+    },
     spec: `${SPEC}#categoriesrefreshsource`,
   },
   {

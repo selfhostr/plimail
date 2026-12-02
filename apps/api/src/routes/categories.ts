@@ -24,6 +24,10 @@ import { UUID_RE } from './helpers.ts';
 const [listSources, addSource, toggleSource, deleteSource, refreshSource, recategorize] = categoriesRoutes;
 
 const SOURCE_NOT_FOUND = 'Source not found';
+/** URL list fetches a user may start per minute (add of a URL source, refresh): the server fetches them. */
+export const LIST_FETCHES_PER_MINUTE = 10;
+/** URL sources a user may keep: each holds up to 512 KB of fetched domains. */
+export const MAX_URL_SOURCES = 50;
 const RECATEGORIZE_REFUSED = 'Account not found or categorization not enabled';
 
 /** Work started after the answer (the first fetch of a URL list, Recategorize); awaitable in tests. */
@@ -45,7 +49,7 @@ export class CategoryTasks {
   }
 }
 
-const fail = (c: Context<AppEnv>, status: 400 | 404 | 409, error: string) => c.json({ error }, status);
+const fail = (c: Context<AppEnv>, status: 400 | 404 | 409 | 429, error: string) => c.json({ error }, status);
 
 /** Unique violation of `(user_id, source_type, value)`, possible only when two adds race. */
 const isUniqueViolation = (err: unknown) => (err as { code?: string } | null)?.code === '23505';
@@ -55,6 +59,15 @@ export function categoryRoutes(tasks = new CategoryTasks()): RouteModule {
     const { db, log, engine } = api.deps;
     const lists = api.deps.categoryLists;
     const store = createSourceStore(db);
+    const limiter = api.deps.mailAccounts.rateLimiter;
+
+    /** Counts one URL list fetch of the user; a 429 answer once the minute's budget is spent. */
+    function fetchBudget(c: Context<AppEnv>, userId: string) {
+      const rate = limiter.consume(`category-list:${userId}`, LIST_FETCHES_PER_MINUTE, 60_000);
+      if (!rate.limited) return null;
+      c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+      return fail(c, 429, 'Too many list fetches, try again in a minute');
+    }
 
     /** Fetches a URL source's list and stores the outcome; the engine reads the domains again. */
     async function refresh(userId: string, id: string, url: string) {
@@ -86,6 +99,9 @@ export function categoryRoutes(tasks = new CategoryTasks()): RouteModule {
         if (type.data === 'url') {
           const refused = await checkListUrl(value, lists.resolveHost);
           if (refused) return fail(c, 400, refused);
+          if ((await store.countUrlSourcesBesides(userId, value)) >= MAX_URL_SOURCES) {
+            return fail(c, 400, `Too many URL sources (max ${MAX_URL_SOURCES})`);
+          }
         }
         let label: string | null = null;
         if (body.label !== undefined && body.label !== null) {
@@ -95,6 +111,10 @@ export function categoryRoutes(tasks = new CategoryTasks()): RouteModule {
           label = body.label.trim() || null;
         }
 
+        if (type.data === 'url') {
+          const limited = fetchBudget(c, userId);
+          if (limited) return limited;
+        }
         let source: Awaited<ReturnType<typeof store.add>>;
         try {
           source = await store.add(userId, type.data, value, label);
@@ -137,6 +157,8 @@ export function categoryRoutes(tasks = new CategoryTasks()): RouteModule {
       const source = UUID_RE.test(params.id) ? await store.find(userId, params.id) : undefined;
       if (!source) return fail(c, 404, SOURCE_NOT_FOUND);
       if (source.source_type !== 'url') return fail(c, 400, 'Only URL sources can be refreshed');
+      const limited = fetchBudget(c, userId);
+      if (limited) return limited;
       const { domains, error } = await refresh(userId, source.id, source.value);
       return c.json({ ok: true as const, domainCount: domains.length, error }, 200);
     });

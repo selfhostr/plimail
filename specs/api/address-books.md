@@ -255,8 +255,9 @@ is 6 MB, `413 { "error": "The file may be at most 5 MB" }` past it, read only fo
   name, organization, email address or number, or has a UID the book already holds (synced cards) or an
   earlier card of the file had, or the server answers 412 to `If-None-Match: *` (a card at that address).
   A card without UID gets one derived from the SHA-256 of the book id and the card text (UUID layout,
-  version 5), so importing the same file again skips those cards instead of creating them twice. It is written again by the vCard model at its own version (unknown
-  properties verbatim), as `<uid>.vcf`, then stored like a `createContact`.
+  version 5), so importing the same file again skips those cards instead of creating them twice. It is written
+  again by the vCard model at its own version (unknown properties verbatim), as `<uid>.vcf`, then stored like
+  a `createContact`.
 - A server failure counts the card as failed and goes on; after 3 failures in a row the import stops and the
   remaining cards count as failed. Nothing imported and at least one failure: `502 { "error" }` with the last
   server message (or 503 when the transport's `CARDDAV_READ_ONLY` refusal was the cause).

@@ -225,6 +225,11 @@ export class MailOps {
     await this.engine.deleteFolder(accountId, path);
   }
 
+  /** Tells the engine the account's folder sync choice changed; nothing when the engine has no such choice. */
+  async reloadSyncSelection(accountId: string): Promise<void> {
+    await this.engine.reloadSyncSelection?.(accountId);
+  }
+
   async emptyFolder(accountId: string, path: string): Promise<void> {
     await this.engine.emptyFolder(accountId, path);
   }

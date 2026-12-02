@@ -301,6 +301,12 @@ export class ImapMailEngine implements MailEngine {
   private readonly selection: SyncSelectionStore;
   /** Per account, the folders the user chose not to sync; INBOX is never in it. */
   private readonly excluded = new Map<string, Set<string>>();
+  /**
+   * One read of the choice at a time per account, in call order: each read starts after the previous one
+   * applied, so a slow read of an older choice never overwrites a newer one (two saves in a row, a save
+   * during the start).
+   */
+  private readonly selectionOrder = new KeyedMutex();
 
   constructor(deps: ImapMailEngineDeps) {
     this.db = deps.db;
@@ -550,16 +556,18 @@ export class ImapMailEngine implements MailEngine {
    * STATUS-polled and not walked; its rows stay. A folder taken back in is queued for a sync now. Throws
    * when the choice cannot be read: the previous one stays in force.
    */
-  async reloadSyncSelection(accountId: string): Promise<void> {
-    if (!this.started.has(accountId)) return;
-    const before = this.excluded.get(accountId) ?? new Set<string>();
-    const now = await this.readSelection(accountId);
-    if (!this.started.has(accountId)) return;
-    this.excluded.set(accountId, now);
-    const queue = this.pending.get(accountId);
-    for (const path of now) queue?.delete(path);
-    for (const path of before) if (!now.has(path)) this.requestSync(accountId, path);
-    this.log.info({ accountId, excluded: now.size }, 'folder sync selection changed');
+  reloadSyncSelection(accountId: string): Promise<void> {
+    return this.selectionOrder.run(accountId, async () => {
+      if (!this.started.has(accountId)) return;
+      const before = this.excluded.get(accountId) ?? new Set<string>();
+      const now = await this.readSelection(accountId);
+      if (!this.started.has(accountId)) return;
+      this.excluded.set(accountId, now);
+      const queue = this.pending.get(accountId);
+      for (const path of now) queue?.delete(path);
+      for (const path of before) if (!now.has(path)) this.requestSync(accountId, path);
+      this.log.info({ accountId, excluded: now.size }, 'folder sync selection changed');
+    });
   }
 
   // ---- reads
@@ -1562,14 +1570,16 @@ export class ImapMailEngine implements MailEngine {
    * At start. A choice that cannot be read leaves every folder synced (the default, and what the old backend
    * does): more traffic, never less mail. A database without the table yet is the same, without the warning.
    */
-  private async loadSelection(accountId: string): Promise<void> {
-    try {
-      this.excluded.set(accountId, await this.readSelection(accountId));
-    } catch (err) {
-      this.excluded.delete(accountId);
-      if (!isMissingTable(err))
-        this.log.warn({ err, accountId }, 'folder sync selection unreadable: every folder is synced');
-    }
+  private loadSelection(accountId: string): Promise<void> {
+    return this.selectionOrder.run(accountId, async () => {
+      try {
+        this.excluded.set(accountId, await this.readSelection(accountId));
+      } catch (err) {
+        this.excluded.delete(accountId);
+        if (!isMissingTable(err))
+          this.log.warn({ err, accountId }, 'folder sync selection unreadable: every folder is synced');
+      }
+    });
   }
 
   /** The status scheduler sees only the synced folders: a left-out folder gets no STATUS either. */

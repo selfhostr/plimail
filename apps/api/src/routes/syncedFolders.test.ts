@@ -157,3 +157,38 @@ describe('accounts.setSyncedFolders', () => {
     expect(await s.excluded(ann.accountId)).toEqual(['Archive', 'Archive/2025', 'Big']);
   });
 });
+
+describe('the choice follows mail.deleteFolder and mail.renameFolder', () => {
+  it('a deleted left-out folder takes its exclusion along; a renamed one keeps it, subtree included', async () => {
+    const s = await setup();
+    const ann = await s.user();
+    for (const path of ['INBOX', 'Sent', 'Archive', 'Archive/2025', 'Big'])
+      s.deps.engine.addFolder(ann.accountId, path);
+    await s.call(ann.cookie, 'PUT', `/api/accounts/${ann.accountId}/synced-folders`, { paths: ['Sent'] });
+    expect(await s.excluded(ann.accountId)).toEqual(['Archive', 'Archive/2025', 'Big']);
+    const reloads = () => s.deps.engine.calls.filter((c) => c.method === 'reloadSyncSelection').length;
+    const before = reloads();
+
+    const del = await s.call(ann.cookie, 'POST', '/api/mail/folders/delete', {
+      accountId: ann.accountId,
+      path: 'Big',
+    });
+    expect(del.status).toBe(200);
+    expect(await s.excluded(ann.accountId)).toEqual(['Archive', 'Archive/2025']);
+
+    const ren = await s.call(ann.cookie, 'POST', '/api/mail/folders/rename', {
+      accountId: ann.accountId,
+      oldPath: 'Archive',
+      newName: 'Old',
+    });
+    expect(ren.status).toBe(200);
+    expect(await s.excluded(ann.accountId)).toEqual(['Old', 'Old/2025']);
+    expect(await s.synced(ann.cookie, ann.accountId)).toEqual({
+      INBOX: true,
+      Sent: true,
+      Old: false,
+      'Old/2025': false,
+    });
+    expect(reloads()).toBe(before + 2);
+  });
+});

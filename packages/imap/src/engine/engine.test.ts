@@ -1690,6 +1690,30 @@ describe('folders left out of the sync (PUT /api/accounts/:id/synced-folders)', 
     await t.engine.shutdown();
   });
 
+  it('two saves in a row: a slow read of the first choice never overwrites the second', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    t.healthOf.set('a', health());
+    let release: (paths: string[]) => void = () => {};
+    const reads: string[] = [];
+    (t.engine as unknown as { selection: { excluded(): Promise<string[]> } }).selection = {
+      excluded: () => {
+        reads.push('read');
+        // the first read answers late, with the first save's choice; later ones see the second save
+        return reads.length === 1 ? new Promise<string[]>((r) => (release = r)) : Promise.resolve(['B']);
+      },
+    };
+    const first = t.engine.reloadSyncSelection('a');
+    const second = t.engine.reloadSyncSelection('a');
+    await flush();
+    expect(reads).toHaveLength(1); // the second read waits for the first
+    release(['A']);
+    await Promise.all([first, second]);
+    expect(asInner(t.engine).requestSync('a', 'B')).toBe(false);
+    expect(asInner(t.engine).requestSync('a', 'A')).toBe(true);
+    await t.engine.shutdown();
+  });
+
   it('an unreadable choice at start syncs every folder, and says so', async () => {
     const warned: string[] = [];
     const logger = { ...silent, warn: (_o: unknown, msg: string) => warned.push(msg) } as never;

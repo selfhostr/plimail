@@ -600,7 +600,10 @@ choice, no column and no route.
   they are and nothing is deleted on the IMAP server. A folder that appears on the server later is synced
   (the choice stores the folders left out, `folder_sync_exclusions`). A folder taken back in is synced
   right away. The engine reads the choice again before the answer (`reloadSyncSelection`, not in
-  MailEngine); a sync already running on a folder just left out finishes.
+  MailEngine, one read at a time per account so a slower read never brings back an older choice); a sync
+  already running on a folder just left out finishes. The choice follows the folder: `mail.renameFolder`
+  moves it to the new path (subtree included), `mail.deleteFolder` drops it, so a folder made later under
+  that path is synced.
 - `200 { "ok": true }`.
 - `400 { "error": "Invalid id" }`: the id is not a UUID. `400 { "error": "paths must be a list of 1 to
   2000 folder paths" }`: missing, empty, too long, or not a list of non-empty strings.

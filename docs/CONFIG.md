@@ -135,14 +135,15 @@ without allowing it to change anything. Each safeguard is independent; set all o
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
 | `SMTP_DISABLED`          | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                                                                   | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
 | `CALDAV_READ_ONLY`       | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed.                                           | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
-| `IMAP_READ_ONLY`         | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                                                                         | off     | exactly `1` or `true`. **Any other value, including `yes` or `TRUE`, leaves the engine writable**                           | `packages/imap` (`createMailEngine`)                                  | no        |
+| `IMAP_READ_ONLY`         | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                                                                         | off     | same rule as `SMTP_DISABLED`. Read once at start                                                                            | `packages/imap` (`createMailEngine`)                                  | no        |
 | `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
 | `PUSH_DISABLED`          | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                                                                  | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
-| `SIEVE_READ_ONLY`        | No ManageSieve command that changes a server (PUTSCRIPT, SETACTIVE) is sent; reads and CHECKSCRIPT pass. Writes answer 503 `sieve_read_only`. Also on with `IMAP_READ_ONLY`. Fails closed.                       | off     | same rule as `SMTP_DISABLED` (and `IMAP_READ_ONLY` is read the same way here). Read at every call                           | `apps/api` (`sieve/readOnly.ts`)                                      | no        |
+| `SIEVE_READ_ONLY`        | No ManageSieve command that changes a server (PUTSCRIPT, SETACTIVE) is sent; reads and CHECKSCRIPT pass. Writes answer 503 `sieve_read_only`. Also on with `IMAP_READ_ONLY`. Fails closed.                       | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`sieve/readOnly.ts`)                                      | no        |
 
 Notes:
 
-- `IMAP_READ_ONLY` fails open while the others fail closed: write `1` and nothing else.
+- `IMAP_READ_ONLY` fails closed like the others (`createMailEngine`, since the engine batch of #167), but is
+  read once at start: restart after changing it.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
 - The password reset link and the email sign-in code leave **only** through the system email (admin
@@ -322,12 +323,12 @@ Deployment scripts and compose files:
 The same kind of variable is not parsed the same way everywhere. Until they are unified, write `1` for every
 switch below: it is accepted by all of them.
 
-| Variable                                                           | Off                            | On                                  |
-| ------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
-| `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `SIEVE_READ_ONLY`             | empty, `0`, `false` (any case) | anything else                       |
-| `IMAP_READ_ONLY`, `ALLOW_PRIVATE_IMAP_HOSTS`                       | anything but the two on values | exactly `1` or `true`               |
-| `UPDATE_CHECK_DISABLED`                                            | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
-| `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED` | exactly `0`                    | anything else                       |
+| Variable                                                                 | Off                            | On                                  |
+| ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
+| `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `SIEVE_READ_ONLY` | empty, `0`, `false` (any case) | anything else                       |
+| `ALLOW_PRIVATE_IMAP_HOSTS`                                               | anything but the two on values | exactly `1` or `true`               |
+| `UPDATE_CHECK_DISABLED`                                                  | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
+| `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED`       | exactly `0`                    | anything else                       |
 
 ## Differences from the old backend
 

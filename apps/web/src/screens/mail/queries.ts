@@ -277,7 +277,8 @@ export function useMailActions() {
     void (async () => {
       await cancelFor(qc, ids);
       const undos = ids.map((id) => patchFlags(qc, id, flags));
-      await track(qc, ids, afterFlagWrites(ids, () => sendFlags(ids, flags))).catch((err) => {
+      const write = afterFlagWrites(ids, () => sendFlags(ids, flags));
+      await track(qc, ids, write).catch((err) => {
         for (const undo of undos) undo();
         notify(actionError(kind, err, ids.length));
       });

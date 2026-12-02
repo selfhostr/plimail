@@ -12,6 +12,7 @@ import { composeHandlers, signedAccounts } from './compose.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
+import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { settingsHandlers } from './settings/index.ts';
@@ -130,6 +131,7 @@ export const mailHandlers = [
  * closed at once instead (the "Reconnexion…" banner in Playwright).
  */
 export const live = ws.link(/\/ws$/);
+setBroadcaster((message) => live.broadcast(message));
 
 function tasksHandlers() {
   const path = (r: { path: string }) => `*${r.path}`;
@@ -222,9 +224,10 @@ export const handlers = [
     preferences = applyPreferencesPatch(preferences, patch);
     return HttpResponse.json({ ok: true });
   }),
+  ...onboardingHandlers,
   // `window.__mockSignatures` set before the page loads gives the accounts signatures (compose captures).
   mock('accounts.list', () =>
-    (globalThis as { __mockSignatures?: boolean }).__mockSignatures ? signedAccounts() : fx.accounts,
+    (globalThis as { __mockSignatures?: boolean }).__mockSignatures ? signedAccounts() : listAccounts(),
   ),
   mock('mail.unreadCounts', () => fx.unreadCounts),
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),

@@ -4,6 +4,7 @@ process.env.TZ = 'Europe/Zurich';
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
+import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
 import { useCompose } from '../screens/compose/store.ts';
@@ -24,6 +25,8 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMailMock();
+  resetOnboardingMock();
+  (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
   // An open composer replaces the reading pane: it must not outlive its test.
   useCompose.setState({ session: null, toast: null });

@@ -84,7 +84,6 @@ export const ID_ERRORS: Record<string, IdErrorSetup> = {
   'admin.deleteInvite': { only: 'malformed' },
   'admin.updateOidcProvider': { only: 'malformed' },
   'admin.deleteOidcProvider': { only: 'malformed' },
-  'calendar.replyEvent': { only: 'malformed' },
   'contacts.get': { only: 'unknown' },
   'contacts.update': { only: 'unknown' },
   'contacts.delete': { only: 'unknown' },

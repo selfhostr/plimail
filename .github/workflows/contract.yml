@@ -81,6 +81,7 @@ jobs:
           CONTRACT_TARGET: new
           CONTRACT_BASE_URL: http://localhost:13100
           CONTRACT_SEED: "1" # appends the run's messages to u5 on Dovecot, the engine syncs them
+          CONTRACT_WS_COVERAGE: "1" # every V1 WebSocket event must be seen (e2e/contract/src/coverage-allowlist.ts)
           CONTRACT_MAIL_HOST: 127.0.0.1
           CONTRACT_CALDAV_URL: http://localhost:15232/
           CONTRACT_CALDAV_HOST_URL: http://localhost:15232/

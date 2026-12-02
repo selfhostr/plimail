@@ -31,7 +31,12 @@ let ctx: Ctx | undefined;
 
 beforeAll(async () => {
   // The socket opens before the run's messages are appended, so their announcement is checked too.
-  ctx = await bootstrap(env, { beforeSeed: (http) => ws.open(env.baseUrl, http.jar.header()) });
+  ctx = await bootstrap(env, {
+    beforeSeed: async (http) => {
+      await ws.open(env.baseUrl, http.jar.header());
+      ws.ping();
+    },
+  });
 });
 
 afterAll(() => {

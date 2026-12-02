@@ -51,6 +51,17 @@ describe('sender favicon helpers', () => {
     ]);
   });
 
+  it('reads a hostile home page of unclosed link tags in linear time', () => {
+    const page = '<link'.repeat((128 * 1024) / 5);
+    const started = performance.now();
+    expect(iconLinks(page, 'https://example.com/')).toEqual([]);
+    // Quadratic, this took over a second; linear, a few milliseconds.
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(
+      iconLinks('<link rel="icon" href="/a.png"<link rel="icon" href="/b.png">', 'https://example.com/'),
+    ).toEqual(['https://example.com/b.png']);
+  });
+
   it('readPrefix keeps the first bytes and does not fail on a long body', async () => {
     const net = fakeOutbound();
     net.dns.set('long.example.com', ['93.184.216.34']);

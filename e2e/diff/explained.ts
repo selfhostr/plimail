@@ -13,6 +13,9 @@ import type { Rule } from './src/allowlist.ts';
 
 const v11 = v11EmptyRoutes.map((r) => r.id);
 
+const sieveNoStarttls =
+  "the old backend always requires STARTTLS on ManageSieve and the lab's Dovecot offers none, so it answers `no_starttls`; the new one talks plain text to it because the lab's admin settings allow insecure TLS (specs/api/sieve.md, Which server)";
+
 /**
  * The fields of the old backend's `new_messages` items that the frontend never reads (specs/ws.md#new_messages).
  * The ones it reads are the keys of `WsNewMessagePreview` and stay compared (a unit test checks both lists).
@@ -163,6 +166,51 @@ export const explained: readonly Rule[] = [
     legacy: 404,
     reason:
       'a new route (#153, the confirmation of a new recovery address): the old backend has none and answers 404',
+  },
+  {
+    route: 'sieve.status',
+    path: 'response.supported',
+    kind: 'value',
+    legacy: false,
+    new: true,
+    reason: sieveNoStarttls,
+  },
+  {
+    route: 'sieve.status',
+    path: 'response.reason',
+    kind: 'missing-key',
+    legacy: 'no_starttls',
+    reason: sieveNoStarttls,
+  },
+  {
+    route: 'sieve.status',
+    path: [
+      'response.implementation',
+      'response.extensions',
+      'response.scripts',
+      'response.active',
+      'response.otherActive',
+      'response.placement',
+      'response.canInclude',
+      'response.plimail',
+    ],
+    kind: ['extra-key', 'null-vs-absent'],
+    legacy: '(absent)',
+    reason: `${sieveNoStarttls}: the status of a reachable server`,
+  },
+  {
+    route: [
+      'sieve.check',
+      'sieve.getScript',
+      'sieve.saveRules',
+      'sieve.saveVacation',
+      'sieve.saveScript',
+      'sieve.setActive',
+    ],
+    kind: 'status',
+    legacy: 502,
+    new: 200,
+    reason: `${sieveNoStarttls}: the old backend refuses with 502 what the new one does`,
   },
 
   {

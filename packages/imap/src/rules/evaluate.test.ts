@@ -71,6 +71,16 @@ describe('operators', () => {
     expect(subject('regex', '^ weekly', ' Weekly')).toBe(true);
   });
 
+  it('the slowest pattern the guard accepts, on the longest body a rule reads, stays fast', () => {
+    const body = 'a'.repeat(1_000_000);
+    for (const pattern of ['.*x', 'a+x', '.{0,30}.{0,30}x']) {
+      expect(isUnsafePattern(pattern)).toBe(false);
+      const started = performance.now();
+      expect(conditionMatches(cond('body', 'regex', pattern), msg({ bodyText: body }))).toBe(false);
+      expect(performance.now() - started).toBeLessThan(250);
+    }
+  });
+
   it('an invalid or unsafe regex never matches', () => {
     expect(subject('regex', '(unclosed')).toBe(false);
     expect(subject('regex', '(a+)+$', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')).toBe(false);
@@ -78,19 +88,36 @@ describe('operators', () => {
 });
 
 describe('isUnsafePattern', () => {
-  it.each(['(a+)+', '(a|a)+', '(a{1,9}){1,9}', '(a*)?', '((a+)b)*', 'x'.repeat(201), '['])(
-    'refuses %s',
-    (p) => {
-      expect(isUnsafePattern(p)).toBe(true);
-    },
-  );
+  it.each([
+    '(a+)+',
+    '(a|a)+',
+    '(a{1,9}){1,9}',
+    '(a*)?',
+    '((a+)b)*',
+    'x'.repeat(201),
+    '[',
+    // polynomial: every pair of unbounded quantifiers multiplies the work by the input length
+    '.*.*.*.*x',
+    '.*.*x',
+    'a*a*x',
+    '\\d+.*shipped',
+    '.{0,99}.{0,99}x',
+  ])('refuses %s', (p) => {
+    expect(isUnsafePattern(p)).toBe(true);
+  });
 
-  it.each(['^invoice-\\d+$', '(?:foo|bar)', 'a+b+', '[(+)]+', '(abc)+', 'news(letter)?'])(
-    'accepts %s',
-    (p) => {
-      expect(isUnsafePattern(p)).toBe(false);
-    },
-  );
+  it.each([
+    '^invoice-\\d+$',
+    '(?:foo|bar)',
+    'a+b',
+    '[(+)]+',
+    '(abc)+',
+    'news(letter)?',
+    'invoice.*?paid',
+    'a{2,5}b{1,3}',
+  ])('accepts %s', (p) => {
+    expect(isUnsafePattern(p)).toBe(false);
+  });
 });
 
 describe('fields', () => {

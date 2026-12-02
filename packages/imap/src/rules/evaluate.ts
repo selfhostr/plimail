@@ -71,12 +71,33 @@ export const RULE_CATEGORIES: ReadonlySet<string> = new Set([
 ]);
 
 const MAX_PATTERN = 200;
-const QUANTIFIER = new Set(['*', '+', '?', '{']);
+/** A regex reads this much of a field at most: even one unbounded quantifier is quadratic in the input. */
+export const REGEX_INPUT_MAX = 4096;
+/** The most a pattern's bounded quantifiers may multiply the work by. */
+const MAX_BOUNDED_PRODUCT = 1000;
+
+/** The quantifier starting at `i`, if any: its upper bound (Infinity when unbounded) and its length. */
+function quantifierAt(pattern: string, i: number): { max: number; length: number } | null {
+  const c = pattern[i];
+  let q: { max: number; length: number } | null = null;
+  if (c === '*' || c === '+') q = { max: Number.POSITIVE_INFINITY, length: 1 };
+  else if (c === '?') q = { max: 1, length: 1 };
+  else if (c === '{') {
+    const m = /^\{(\d+)(,(\d*))?\}/.exec(pattern.slice(i));
+    if (!m) return null; // a literal "{"
+    const max = m[2] === undefined ? Number(m[1]) : m[3] === '' ? Number.POSITIVE_INFINITY : Number(m[3]);
+    q = { max, length: m[0].length };
+  }
+  if (q && pattern[i + q.length] === '?') q.length++; // lazy
+  return q;
+}
 
 /**
- * True for a pattern that must not run: too long, invalid, or able to backtrack exponentially (a quantified
- * group that itself holds a quantifier or an alternation). Rules run on every incoming message, on the
- * event loop, so one bad pattern would stall the server.
+ * True for a pattern that must not run: too long, invalid, or able to backtrack badly. Exponential: a
+ * quantified group that itself holds a quantifier or an alternation. Polynomial: each unbounded quantifier
+ * multiplies the work by the input length (".*.*.*x" is quartic once the start positions are counted),
+ * so a pattern may hold one, and its bounded ones may multiply the work by MAX_BOUNDED_PRODUCT at most.
+ * Rules run on every incoming message, on the event loop, so one bad pattern would stall the server.
  */
 export function isUnsafePattern(pattern: string): boolean {
   if (pattern.length === 0 || pattern.length > MAX_PATTERN) return true;
@@ -86,6 +107,8 @@ export function isUnsafePattern(pattern: string): boolean {
     return true;
   }
   const groups: Array<{ quantified: boolean; alternation: boolean }> = [];
+  let unbounded = 0;
+  let product = 1;
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i];
     if (c === '\\') {
@@ -106,15 +129,19 @@ export function isUnsafePattern(pattern: string): boolean {
       if (top) top.alternation = true;
       continue;
     }
-    if (c && QUANTIFIER.has(c)) {
+    const q = quantifierAt(pattern, i);
+    if (q) {
       if (top) top.quantified = true;
+      if (q.max === Number.POSITIVE_INFINITY) unbounded++;
+      else product *= q.max + 1;
+      if (unbounded > 1 || product > MAX_BOUNDED_PRODUCT) return true;
+      i += q.length - 1;
       continue;
     }
     if (c === ')') {
       const inner = groups.pop();
       if (!inner) continue;
-      const next = pattern[i + 1];
-      if (next && QUANTIFIER.has(next) && (inner.quantified || inner.alternation)) return true;
+      if (quantifierAt(pattern, i + 1) && (inner.quantified || inner.alternation)) return true;
       const outer = groups[groups.length - 1];
       if (outer && inner.quantified) outer.quantified = true;
     }
@@ -141,7 +168,7 @@ function test(operator: unknown, field: string | null | undefined, ruleValue: un
     case 'ends_with':
       return have.endsWith(want);
     case 'regex':
-      return !isUnsafePattern(raw) && new RegExp(raw, 'i').test(field ?? '');
+      return !isUnsafePattern(raw) && new RegExp(raw, 'i').test((field ?? '').slice(0, REGEX_INPUT_MAX));
     default:
       return false;
   }

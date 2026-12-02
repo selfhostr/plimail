@@ -94,6 +94,11 @@ export class Connector {
     this.admission = new KeyedSemaphore(deps.timings.connectConcurrencyPerHost);
   }
 
+  /** The account's OAuth token was refreshed within the last `ms` (rule 77's "fresh token"). */
+  tokenRefreshedWithin(accountId: string, ms: number): boolean {
+    return this.tokens?.refreshedWithin(accountId, ms) ?? false;
+  }
+
   /** Resolves only to an authenticated client; anything else is force-closed before it throws. */
   async open(
     creds: ImapCredentials,

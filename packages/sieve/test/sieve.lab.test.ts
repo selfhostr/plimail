@@ -13,7 +13,7 @@ import {
   withManageSieve,
 } from '../src/index.ts';
 
-// Against the lab's Dovecot Pigeonhole, as u1: Sieve is on for u1..u3 only. Mail is delivered over
+// Against the lab's Dovecot Pigeonhole, as u1: Sieve is on for u1..u3 and u5 only. Mail is delivered over
 // LMTP and every message lands in "Sieve lab/...", never in INBOX, so other lab tests see nothing.
 // PLIMAIL_LAB_SIEVE_PORT, _LMTP_PORT and _IMAP_PORT point it at another Dovecot.
 const USER = 'u1';
@@ -177,6 +177,13 @@ describe('ManageSieve against Dovecot Pigeonhole', () => {
     });
     await deliver(USER, mail('[sieve-lab] "q" \\ * again'), { port: lmtpPort });
     expect(await messageCount(imap, FILED)).toBe(2);
+  });
+
+  it('Sieve is on for u5 as for u1..u3, and still off for u4', async () => {
+    await withManageSieve({ ...opts, user: 'u5' }, async (s) => {
+      expect(Array.isArray(await s.listScripts())).toBe(true);
+    });
+    await expect(withManageSieve({ ...opts, user: 'u4' }, async () => {})).rejects.toBeInstanceOf(SieveError);
   });
 
   it('turns refusals into typed errors', async () => {

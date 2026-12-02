@@ -78,16 +78,17 @@ describe('OAuth against Dovecot (lab)', () => {
     },
   );
 
-  it('a token rejected again after the refresh ends in oauth_reauth, with no third login', async () => {
+  it('a token rejected again right after the refresh is a connection error (rule 77), with no third login', async () => {
     const { tokens, calls } = tokenServer('expired', ['revoked', `good:${USER}:never-used`]);
     const { m, events } = manager('google', tokens);
     expect(await m.start('a1')).toBe(false);
     expect(forced(calls)).toBe(1);
+    // signing in again right after a refresh would loop: not a re-login
     expect(errors(events)).toEqual([
-      expect.objectContaining({ type: 'account_error', accountId: 'a1', code: 'oauth_reauth' }),
+      expect.objectContaining({ type: 'account_error', accountId: 'a1', code: 'connection' }),
     ]);
     const health = m.health('a1');
-    expect(health.lastErrorCode).toBe('oauth_reauth');
+    expect(health.lastErrorCode).toBe('connection');
     expect(health.cooldownUntil).not.toBeNull();
     // the health check does not retry inside the auth cooldown: nothing asks for a token again
     m.checkHealth();
@@ -110,6 +111,7 @@ describe('OAuth against Dovecot (lab)', () => {
     const { tokens } = tokenServer('good:u7:1', ['good:u7:2']);
     const { m, events } = manager('google', tokens);
     expect(await m.start('a1')).toBe(false);
-    expect(errors(events)).toEqual([expect.objectContaining({ code: 'oauth_reauth' })]);
+    // refused again right after its refresh: rule 77's connection, never a login as u7
+    expect(errors(events)).toEqual([expect.objectContaining({ code: 'connection' })]);
   });
 });

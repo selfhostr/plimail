@@ -29,4 +29,4 @@ await withManageSieve({ host, port: 4190, user, pass, policy, skipTlsVerify }, a
   `SieveScriptError('active_conflict')` with `active`, before writing anything. With no active script, `plimail`
   is activated. Other `SieveScriptError` codes: `extension_missing` (`missing`), `no_trash`.
 - Callers: one session per account at a time, and no retry with the same password soon after `auth_failed` (fail2ban).
-- Lab: `pnpm --filter @plimail/sieve test:lab` (Dovecot Pigeonhole: ManageSieve 4190, LMTP 2424, Sieve on u1..u3).
+- Lab: `pnpm --filter @plimail/sieve test:lab` (Dovecot Pigeonhole: ManageSieve 4190, LMTP 2424, Sieve on u1..u3 and u5).

@@ -89,6 +89,9 @@ export function parseSyncIntervalSeconds(seconds: unknown): number {
   return Number.isFinite(n) && n >= 15 && n <= 120 ? n * 1000 : defaultTimings.defaultSyncIntervalMs;
 }
 
+/** Rule 77: a token refreshed this recently that is still refused is not a re-login. */
+const FRESH_TOKEN_MS = 15 * 60_000;
+
 const unref = <T extends Timer | ReturnType<typeof setInterval>>(t: T): T => {
   (t as { unref?: () => void }).unref?.();
   return t;
@@ -771,6 +774,7 @@ export class ConnectionManager {
       oauthTenant: a.creds.oauthTenant ?? null,
       email: a.creds.email ?? null,
       terminalRefresh: oauthTerminal(err),
+      freshToken: this.connector.tokenRefreshedWithin(a.id, FRESH_TOKEN_MS),
     });
     if (change?.kind === 'error') {
       this.emit({ type: 'account_error', accountId: a.id, error: change.text, code: change.code });

@@ -583,7 +583,20 @@ async function runFolderSync(
       }
     }
   } catch (err) {
-    if (!(err instanceof Incomplete)) throw err;
+    if (!(err instanceof Incomplete)) {
+      // The rows this sync wrote are not new to the next one: the rules, the announcement and the
+      // invitations they are owed happen now or never. The original error is what the caller sees.
+      const p = planned as Planned | null;
+      const st = state as FetchState | null;
+      if (p && st && st.inserted.length > 0) {
+        try {
+          await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, options);
+        } catch (settleErr) {
+          log.error({ err: settleErr, accountId, folder: path }, 'sync: rows of a failed sync not announced');
+        }
+      }
+      throw err;
+    }
     incompleteReason = err.message;
   }
 
@@ -620,13 +633,7 @@ async function runFolderSync(
     );
   }
 
-  // A first sync fills the cache: none of it is news to the user, and no rule files it.
-  const insertedIds =
-    p.plan.mode === 'incremental'
-      ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
-      : [];
-  await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
-  if (st.invites.length > 0) await releaseInvites(deps, accountId, st.invites);
+  const insertedIds = await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, options);
 
   return {
     folder: path,
@@ -644,6 +651,27 @@ async function runFolderSync(
     uidNext: p.server.uidNext,
     highestModSeq: p.server.highestModSeq,
   };
+}
+
+/** Runs the rules on the rows the sync wrote, announces them and hands over their invitations. */
+async function settleWritten(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  p: Planned,
+  st: FetchState,
+  deleted: number,
+  flagsChanged: number,
+  options: FolderSyncOptions,
+): Promise<string[]> {
+  // A first sync fills the cache: none of it is news to the user, and no rule files it.
+  const insertedIds =
+    p.plan.mode === 'incremental'
+      ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
+      : [];
+  await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
+  if (st.invites.length > 0) await releaseInvites(deps, accountId, st.invites);
+  return insertedIds;
 }
 
 /**

@@ -611,7 +611,7 @@ l. 52-107; `frontend/src/components/ComposeModal.jsx` l. 2120-2210.
 
 `DELETE /api/mail/draft/:uid?accountId=&folder=`, session required. Discards a draft.
 
-**Params/query**: `uid` positive integer (`400 Invalid uid`); `accountId` and `folder` required
+**Params/query**: `uid` positive integer (`400 Invalid uid`, checked first); `accountId` and `folder` required
 (`400 accountId and folder required`).
 
 The folder must be a Drafts folder of the account (mapping, any Drafts path, or `\Drafts`):
@@ -715,7 +715,8 @@ Source: `backend/src/routes/scheduled.js` l. 395-405; `scheduledSend.js` l. 219-
 `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`. As for `mail.getAttachment` (stricter
 than the old backend on purpose): `Content-Security-Policy: sandbox; default-src 'none'`,
 `Cross-Origin-Resource-Policy: same-origin`, and an active type served as `application/octet-stream`.
-**Errors**: `404 Attachment not found`; `500 { code: "decrypt_failed" }` (a chunk missing, out of
+**Errors**: `404 Scheduled message not found` (an id that is not a UUID, checked before the index);
+`404 Attachment not found` (index not 1 to 3 digits, no such message or attachment); `500 { code: "decrypt_failed" }` (a chunk missing, out of
 order, or failing its size or hash check).
 
 Source: `backend/src/routes/scheduled.js` l. 407-427; `scheduledSend.js` l. 172-207.
@@ -930,9 +931,9 @@ an animated GIF is kept as is. Stored at most 1 MB; per user at most 50 images a
 signature uses are deleted after 7 days (kept while the user has an unsettled scheduled message).
 
 **201**: `{ "id": uuid, "url": "/api/signature-images/<id>", "width": number, "height": number }`.
-**Errors**: `400 No image was uploaded` / `The image could not be read`; `409 { code: "signature_image_quota" }`;
+**Errors**: `400 The image could not be read`; `409 { code: "signature_image_quota" }`;
 `413 The image may be at most 5 MB` / `The image is still over 1 MB once scaled down; use a smaller one`;
-`415 Use a PNG, JPEG, GIF or WebP image`; `429 Too many uploads. Try again in a minute.` (30 a minute,
+`415 Use a PNG, JPEG, GIF or WebP image` (also for an empty body: the old raw parser left no buffer); `429 Too many uploads. Try again in a minute.` (30 a minute,
 `Retry-After`).
 
 Source: `backend/src/routes/signatureImages.js` l. 15-44; `backend/src/services/signatureImages.js`

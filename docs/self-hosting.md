@@ -30,6 +30,33 @@ the variables the code reads. The compose snippet below is the same thing writte
 are also read by Compose itself in `docker-compose.example.yml`: `PLIMAIL_TAG` (image tag, default `latest`)
 and `PORT` (published on `127.0.0.1`, default `3000`).
 
+## PostgreSQL rights and disk
+
+**Rights.** The database user must own the database; it does not need to be a superuser. At start,
+Plimail runs `CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public` and the same for `pg_trgm` (mail
+search). Both are trusted extensions, so the owner of the database may create them. On a managed
+PostgreSQL where the user cannot create extensions, have an administrator run once, in the Plimail
+database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+```
+
+Extensions already installed in another schema (`extensions`, on some providers) are fine: Plimail uses
+them where they are.
+
+**Disk.** The search index takes about 1.5 times the text it covers: about 3 KB per message with a 2 KB
+body, so about 300 MB per 100 000 messages, and up to about 1.5 GB per 100 000 with 10 KB bodies (only the
+first 50 000 characters of a body are indexed). Check the free space before the update that brings
+search. The index is built in the background after the first start (about a minute per 100 000
+messages); search works meanwhile, only slower.
+
+**Major upgrade of PostgreSQL.** The search index depends on the `unaccent` rules, which can change from
+one major version to the next. Plimail notices at the next start and rebuilds it in the background, with
+search slower until it is done. After changing the PostgreSQL image without a major upgrade (another
+base distribution, say), rebuild it by hand: `REINDEX INDEX CONCURRENTLY idx_messages_search_trgm;`.
+
 ## Minimal compose
 
 The image is built by `.github/workflows/image.yml` and published as `ghcr.io/selfhostr/plimail`

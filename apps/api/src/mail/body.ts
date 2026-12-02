@@ -304,16 +304,18 @@ async function storedSince(
 
 /**
  * Fetches the body from the engine, embeds its inline images, sanitizes and stores it (only over the
- * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors.
+ * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors. `background`: a
+ * hover prefetch (`prefetch=1`), which the engine runs at low priority without counting it as user activity.
  */
 export async function fetchBodyInto(
   db: Database,
   ops: MailOps,
   row: BodyRow,
   timeoutMs: number,
+  opts: { background?: boolean } = {},
 ): Promise<BodyRow> {
   const ref = refOf(row);
-  const fetched = await withTimeout(ops.fetchBody(ref), timeoutMs);
+  const fetched = await withTimeout(ops.fetchBody(ref, opts), timeoutMs);
   let html: string | null = null;
   let complete = true;
   let inlined = new Set<string>();

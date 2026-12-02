@@ -37,14 +37,14 @@ function withPlannedCalls(deps: TestDeps) {
       if (!m) throw new Error('gone');
       return m.raw;
     },
-    fetchHeaders: async (ref: MessageRef) => {
+    fetchHeaders: async (ref: MessageRef, opts?: { withFlags?: boolean }) => {
       const m = find(ref);
       if (!m) throw new Error('gone');
-      return (
+      const headers =
         Buffer.from(m.raw)
           .toString('latin1')
-          .split(/\r?\n\r?\n/)[0] ?? ''
-      );
+          .split(/\r?\n\r?\n/)[0] ?? '';
+      return opts?.withFlags ? { headers, flags: [...m.flags].sort() } : headers;
     },
     fetchParts: async (_ref: MessageRef, ids: string[]) =>
       ids.map((partId) => ({
@@ -504,19 +504,25 @@ describe('read receipts', () => {
     expect(await again.json()).toEqual({ status: 'sent' });
   });
 
-  it('says done, and sends nothing, for a message the row already has flagged $MDNSent', async () => {
+  it('says done, and sends nothing, for a message another client already answered (server flag only)', async () => {
     withPlannedCalls(deps);
     const row = seed(asking());
-    row.flags = ['$MDNSent'];
+    deps.engine
+      .messages(accountId, 'INBOX')
+      .find((m) => m.uid === row.uid)
+      ?.flags.add('$MDNSent');
+    expect(row.flags).not.toContain('$MDNSent');
+    expect(await (await call('GET', `/api/mail/messages/${row.id}/receipt`)).json()).toMatchObject({
+      status: 'done',
+    });
     const res = await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });
     expect(await res.json()).toEqual({ status: 'done' });
     expect(deps.smtp.sent).toHaveLength(0);
   });
 
-  // Known gap: the spec reads the flags from the mail server ("answered here or in another client"),
-  // the code reads them from the synced row, so a second answer before the next sync goes out again.
-  // `it.fails` turns this into a failure the day the engine can read flags and the route uses it.
-  it.fails('never answers twice, even before the synced row shows $MDNSent', async () => {
+  // The spec reads the flags from the mail server ("answered here or in another client"), never from the
+  // synced row: a second answer before the next sync must not go out again.
+  it('never answers twice, even before the synced row shows $MDNSent', async () => {
     withPlannedCalls(deps);
     const row = seed(asking());
     await call('POST', `/api/mail/messages/${row.id}/receipt`, { action: 'send' });

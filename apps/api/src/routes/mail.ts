@@ -315,7 +315,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return decline('later');
       let loaded: typeof row;
       try {
-        loaded = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
+        loaded = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch });
       } catch (err) {
         const refused = bodyFetchRefusal(err);
         if (refused) return fail(c, refused.status, refused.error, refused.flag);

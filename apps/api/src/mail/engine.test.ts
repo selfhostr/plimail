@@ -117,7 +117,6 @@ describe('capabilities the engine may lack', () => {
   it('throws EngineUnsupportedError instead of a TypeError', async () => {
     const o = ops({});
     const r = ref(1);
-    await expect(o.fetchHeaders(r)).rejects.toBeInstanceOf(EngineUnsupportedError);
     await expect(o.copy(r, 'X')).rejects.toBeInstanceOf(EngineUnsupportedError);
     await expect(o.createFolder(A, 'X')).rejects.toBeInstanceOf(EngineUnsupportedError);
     await expect(o.renameFolder(A, 'X', 'Y')).rejects.toBeInstanceOf(EngineUnsupportedError);

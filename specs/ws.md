@@ -465,7 +465,7 @@ Source: `backend/src/routes/scheduled.js:87-93`, `backend/src/services/scheduled
 
 Who: the engine, when a full backfill of every folder of an account starts: `POST
 /api/accounts/:id/reindex`, and by itself after the first INBOX fill of a new account (#122, once per
-process; the reindex route then answers `alreadyRunning: true`). Frontend: progress
+process; the reindex route then answers `alreadyRunning: true`, read from `MailEngine.reindexRunning`). Frontend: progress
 `{ synced: 0, total: null }` for that account (settings UI).
 
 Source: `backend/src/services/imapManager.js:5843-5850`, `frontend/src/hooks/useWebSocket.js:214-217`.
@@ -576,7 +576,9 @@ here.
 the semantics written on `EngineEvent`. G8 stays with `apps/api` (it owns the snooze scheduler). Of the
 other gaps below, `start()` idempotence, `AccountHealth.mode`, `emptyFolder`, `syncFolders` and the
 typing of `on()` are in the interface; the count refresh after a mutation and `forgetAccountError` are
-still open. The table below is kept as the record of the old draft.
+still open. Since the engine batch of #163 the interface also has `markAllRead`, `fetchBody(ref, {
+background })`, `fetchHeaders(ref, { withFlags })`, `reindexRunning`, `applyInboxRules` and the health
+verdict (`state`, `problem`, `lastSyncAgeMs`). The table below is kept as the record of the old draft.
 
 **Event mapping.**
 
@@ -651,8 +653,9 @@ the API owns it.
 
 - **`start()` must be idempotent.** Every socket connect calls `connectAllForUser`; the API will call
   `engine.start(accountId)` for each account of the user on every WebSocket connect.
-- **`AccountHealth` has no mode.** An account in poll-only mode (over the per-host persistent budget)
-  legitimately has `idling: false`; a health check asserting IDLE needs `mode: 'idle' | 'poll'`
+- **`AccountHealth` has no mode: closed.** An account in poll-only mode (over the per-host persistent
+  budget) legitimately has `idling: false`: `AccountHealth` has `mode: 'idle' | 'poll' | null`, and the
+  health check reads the engine's `problem` (IDLE missing on several checks in a row) instead of `idling`
   (INV-09).
 - **No folder empty.** `POST /api/mail/folders/empty` expunges a whole folder. `MailEngine.remove(refs)`
   with every ref of the folder works but is slow on large folders; an `emptyFolder(accountId, folder)`

@@ -59,10 +59,11 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   let api: ApiConfig | undefined;
   try {
     api = apiConfigFromEnv(env, config?.sessionSecret ?? '', config?.encryptionKey ?? '');
-    if (api.production && !api.appUrl) issues.push(APP_URL_REQUIRED);
   } catch (err) {
     issues.push(message(err));
   }
+  // Read from the environment the way apiConfigFromEnv does, so it is reported even when that one threw.
+  if (env.NODE_ENV === 'production' && !env.APP_URL) issues.push(APP_URL_REQUIRED);
   let system: SystemInfo | undefined;
   try {
     system = systemInfoFromEnv(env);
@@ -91,28 +92,100 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   return { config, api, system, oauth, pushRelay, shadowGuards, ai };
 }
 
-/** `--check-config` on the command line, or `PLIMAIL_CHECK_CONFIG` set to `1` or `true`. */
-export function configCheckRequested(
-  argv: readonly string[],
-  env: Record<string, string | undefined>,
-): boolean {
-  return argv.slice(2).includes('--check-config') || envFlag(env.PLIMAIL_CHECK_CONFIG);
+/** The shadow-run safeguards, in the order of `docs/GATES.md`. Every one fails closed. */
+export const SHADOW_GUARD_VARIABLES = [
+  'IMAP_READ_ONLY',
+  'SMTP_DISABLED',
+  'CALDAV_READ_ONLY',
+  'PUSH_DISABLED',
+  'OAUTH_REFRESH_DISABLED',
+  'SIEVE_READ_ONLY',
+  'CARDDAV_READ_ONLY',
+] as const;
+
+/** The rule every guard uses: on for any value but empty, `0` or `false` (case and spaces ignored). */
+const guardOn = (raw: string | undefined) => {
+  const v = raw?.trim().toLowerCase();
+  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+};
+
+export const HEALTH_TOKEN_MISSING =
+  'HEALTH_TOKEN is not set: the switch reads the /api/health detail with it (e.g. `openssl rand -hex 32`)';
+
+/**
+ * What a valid configuration may still have that must not reach the switch to production: a shadow guard
+ * left on, or no `HEALTH_TOKEN`. The boot lines of `shadowGuardLines` come first; a guard that is on without a
+ * line of its own (`IMAP_READ_ONLY`, logged by the engine, or one this image has no code for yet) is named.
+ * Values are never printed.
+ */
+export function cutoverIssues(env: Record<string, string | undefined>): string[] {
+  const unset = 'shadow guard, unset it before the switch';
+  const lines = shadowGuardLines(env);
+  const issues = lines.map((line) => `${line} (${unset})`);
+  for (const name of SHADOW_GUARD_VARIABLES) {
+    if (guardOn(env[name]) && !lines.some((line) => line.startsWith(`${name}:`))) {
+      issues.push(`${name} is on (${unset})`);
+    }
+  }
+  if (!env.HEALTH_TOKEN?.trim()) issues.push(HEALTH_TOKEN_MISSING);
+  return issues;
 }
 
 /**
- * The config check: `config ok` on stdout and 0, or the problems on stderr and 1. Opens nothing.
+ * `start`: the checks of a start, the cutover items as warnings. `cutover`: the cutover items fail too.
+ * `invalid`: an unknown `--check-config=` value, refused rather than read as a normal start.
+ */
+export type ConfigCheckMode = 'start' | 'cutover' | 'invalid';
+
+/**
+ * `--check-config` or `--check-config=cutover` on the command line, or `PLIMAIL_CHECK_CONFIG` set to `1`,
+ * `true` or `cutover`. Null for a normal start.
+ */
+export function configCheckRequested(
+  argv: readonly string[],
+  env: Record<string, string | undefined>,
+): ConfigCheckMode | null {
+  for (const arg of argv.slice(2)) {
+    if (arg === '--check-config') return 'start';
+    if (arg === '--check-config=cutover') return 'cutover';
+    if (arg.startsWith('--check-config=')) return 'invalid';
+  }
+  if (env.PLIMAIL_CHECK_CONFIG?.trim().toLowerCase() === 'cutover') return 'cutover';
+  return envFlag(env.PLIMAIL_CHECK_CONFIG) ? 'start' : null;
+}
+
+export const CHECK_CONFIG_USAGE = 'Unknown --check-config mode: use --check-config or --check-config=cutover';
+
+/**
+ * The config check. `config ok` as the last line on stdout and 0, or the problems on stderr and 1. In
+ * `start` mode a shadow guard left on or a missing `HEALTH_TOKEN` is a `warning:` line on stderr; in
+ * `cutover` mode it fails the check. Opens nothing.
  */
 export function runConfigCheck(
   env: Record<string, string | undefined>,
   out: { stdout(line: string): void; stderr(line: string): void },
+  mode: ConfigCheckMode = 'start',
 ): 0 | 1 {
+  if (mode === 'invalid') {
+    out.stderr(CHECK_CONFIG_USAGE);
+    return 1;
+  }
+  let failed = false;
   try {
     readBootConfig(env);
   } catch (err) {
     if (!(err instanceof BootConfigError)) throw err;
     out.stderr(err.message);
-    return 1;
+    failed = true;
   }
+  const cutover = cutoverIssues(env);
+  if (mode === 'cutover' && cutover.length > 0) {
+    out.stderr(`Not ready for the cutover:\n${cutover.map((l) => `  - ${l}`).join('\n')}`);
+    failed = true;
+  } else {
+    for (const line of cutover) out.stderr(`warning: ${line}`);
+  }
+  if (failed) return 1;
   out.stdout('config ok');
   return 0;
 }

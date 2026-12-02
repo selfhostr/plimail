@@ -10,7 +10,8 @@ import { openMockup, outDir, sideBySide } from './visual.ts';
 const require = createRequire(import.meta.url);
 
 /** Largest share of differing pixels accepted between the app and the mockup. */
-const MAX_DIFF_RATIO = Number(process.env.CALENDAR_MAX_DIFF_RATIO ?? 0.01);
+// The mockup draws every event grey; the app tints them with their calendar's color on purpose.
+const MAX_DIFF_RATIO = Number(process.env.CALENDAR_MAX_DIFF_RATIO ?? 0.07);
 const NOW = new Date('2026-12-01T14:20:00+01:00'); // Tuesday of the mockup's week, 14:20
 
 test('the week view matches the Agenda mockup', async ({ page }) => {

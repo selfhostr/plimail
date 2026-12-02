@@ -37,7 +37,7 @@ import {
   passwordProblem,
   verifyPassword,
 } from '../auth/password.ts';
-import { normalizePreferencesPatch } from '../auth/preferences.ts';
+import { effectivePreferences, normalizePreferencesPatch } from '../auth/preferences.ts';
 import {
   dropPendingRecoveryEmail,
   findRecoveryChange,
@@ -647,8 +647,11 @@ export function registerAuthRoutes(api: Api): void {
       readSetting(deps.db, 'custom_css'),
     ]);
     const stored = row?.preferences;
-    const prefs: Record<string, unknown> =
-      stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...stored } : {};
+    const prefs = effectivePreferences(
+      stored && typeof stored === 'object' && !Array.isArray(stored)
+        ? (stored as Record<string, unknown>)
+        : {},
+    );
     if (css) prefs.customCss = css;
     return c.json(prefs);
   });

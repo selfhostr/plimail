@@ -659,7 +659,32 @@ Sharp edge: several values are stored as **strings** although the client sends n
 `pageSize`, `syncInterval`, `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`,
 `folderSyncInterval`. Return them as stored; the frontend parses them.
 
-Source: `backend/src/routes/auth.js:773-783`
+Effective values (new backend, additive). Besides what is stored, the answer always carries these keys,
+filled with the old frontend's defaults when absent, so the new frontend never has to guess:
+
+| Key                 | Values                                   | Default                                                | Old backend key       |
+| ------------------- | ---------------------------------------- | ------------------------------------------------------ | --------------------- |
+| `markReadBehavior`  | `immediate`, `delay`, `manual`           | `immediate`                                            | same key, same values |
+| `markReadDelay`     | `"1"`-`"10"` (seconds, a string)         | `"1"`                                                  | same key, same string |
+| `replyDefault`      | `reply`, `replyAll`                      | `reply`                                                | same key, same values |
+| `shortcutsEnabled`  | boolean                                  | `true`                                                 | none (new)            |
+| `undoSendDelay`     | `0`, `5`, `10`, `30` (seconds, a number) | `10`, or `0` when `undoSend` is `false`                | `undoSend` (boolean)  |
+| `undoSend`          | boolean                                  | `true`                                                 | same key              |
+| `remoteImages`      | `ask`, `always`, `never`                 | `ask`, or `always` when `blockRemoteImages` is `false` | `blockRemoteImages`   |
+| `blockRemoteImages` | boolean                                  | `true`                                                 | same key              |
+
+Pairs kept in step: `blockRemoteImages` is `false` exactly when `remoteImages` is `always`, and
+`undoSend` is `false` exactly when `undoSendDelay` is `0`. The new backend writes both keys of a pair
+(see `auth.patchPreferences`); the old backend only the old one. So when the stored pair disagrees, the
+old key was written later (after a rollback) and decides: `remoteImages` becomes `always` (unblocked) or
+`ask` (blocked), `undoSendDelay` becomes `0` (off) or `10` (on, the old fixed window). `never` blocks like
+`ask` and more: `mail.getBody` ignores the sender whitelist and `remoteImages=1`, and the image proxy
+(`mail.getImage`) answers `404`; the frontend does not offer to load the images.
+`shortcuts` (the old map of key overrides) is returned as stored and never changed by `shortcutsEnabled`.
+
+Source: `backend/src/routes/auth.js:773-783`; defaults from `frontend/src/store/index.js:931-970`
+(`replyDefault`, `markReadBehavior`, `markReadDelay`), `frontend/src/store/index.js:1052,1345-1347`
+(`blockRemoteImages`), `frontend/src/utils/heldSend.js:6-10` (`undoSend`: 10 s when on).
 
 ## auth.patchPreferences
 
@@ -682,6 +707,17 @@ Other refusals:
   `{ sort: date|from|subject, dir: asc|desc, starredFirst: boolean }`:
   `400 "listSort must map \"<accountId|all>:<folder>\" to { sort, dir, starredFirst }"`. Entries at the
   default (`date`, `desc`, `false`) are dropped.
+
+New keys (new backend only; the old backend ignores them and keeps them in the JSON):
+
+- `remoteImages`: `ask`, `always` or `never`, else `400 "remoteImages must be ask, always or never"`.
+  Also writes `blockRemoteImages` (`false` for `always`, else `true`), overriding a `blockRemoteImages`
+  sent in the same body.
+- `undoSendDelay`: the number `0`, `5`, `10` or `30`, else `400 "undoSendDelay must be 0, 5, 10 or 30"`.
+  Also writes `undoSend` (`false` for `0`, else `true`), overriding an `undoSend` sent in the same body.
+  The frontend passes it as `undoSeconds` on send (`mail-send.md`).
+- `shortcutsEnabled`: boolean, else `400 "shortcutsEnabled must be a boolean"`. `shortcuts` untouched.
+- `null` counts as absent for these three keys.
 
 Normalized, silently dropped when invalid:
 
@@ -928,6 +964,9 @@ Missing parts: `400 "Invalid push subscription object."`. `endpoint` must parse 
 its host must pass the public host check (no private or reserved address, SSRF guard;
 `400 "Push endpoint host is not allowed."`). Upsert on `(user_id, endpoint)`.
 `200 { "ok": true }`; database failure `500 "Failed to save push subscription."`.
+The check at subscribe time is not the one that counts, since the name can be re-pointed afterwards:
+each push (`webPushSender` in `packages/push`) resolves the endpoint again, refuses it when any address is
+private or reserved or its port is not 443, and connects to the addresses it checked.
 
 Source: `backend/src/routes/auth.js:1347-1382`
 

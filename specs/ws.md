@@ -504,6 +504,13 @@ Source: `backend/src/services/imapManager.js:5352-5359,5408-5411,5648-5651`,
 Who: the engine, at the end of the backfill of one folder (after recounting its rows). Frontend:
 cancels the debounced refresh and refreshes now.
 
+Only a backfill that found UIDs missing sends it: one with nothing to fetch says nothing. The old
+connect synced the 20 newest INBOX messages of a new account and announced them, so the INBOX backfill
+that followed sent `backfill_complete` only when INBOX held more. The engine's first INBOX sync stands
+for both: within the 20 newest it sends `new_messages` alone, beyond them `new_messages` then
+`backfill_complete`, never `sync_complete` as well. The first sync of a folder in the walk that fetched
+rows ends with `backfill_complete` alone.
+
 Source: `backend/src/services/imapManager.js:5703-5707`, `frontend/src/hooks/useWebSocket.js:231-235`.
 
 ### backfill_all_complete
@@ -565,15 +572,15 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 
 ## Scope in V1
 
-| Event                                                                                                                                                    | Emitted by the new backend                      | Producer                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------- |
-| `connected`, `pong`                                                                                                                                      | yes                                             | hub                                 |
-| `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                             | engine events, mapped by `apps/api` |
-| `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                             | `apps/api` routes and schedulers    |
-| `exists_hint`                                                                                                                                            | optional (the frontend ignores it)              | engine                              |
-| `mail_import_progress`                                                                                                                                   | to decide (mail-transfer is not in the V1 list) | `apps/api`                          |
-| `rules_run_complete`                                                                                                                                     | no (V1.1)                                       |                                     |
-| `secure_message_reply`                                                                                                                                   | no (removed)                                    |                                     |
+| Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------- |
+| `connected`, `pong`                                                                                                                                      | yes                                      | hub                                 |
+| `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                      | engine events, mapped by `apps/api` |
+| `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                      | `apps/api` routes and schedulers    |
+| `exists_hint`                                                                                                                                            | optional (the frontend ignores it)       | engine                              |
+| `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
+| `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |
+| `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).

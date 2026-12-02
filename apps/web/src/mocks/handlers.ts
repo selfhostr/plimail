@@ -160,11 +160,13 @@ function tasksHandlers() {
   ];
 }
 
-/** Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. */
+/**
+ * Calendar writes and searches, enough for the agenda to be driven by hand against the fixtures. Creating is
+ * `aiHandlers`', which keeps the bodies for the assistant's tests: a second handler here would answer first.
+ */
 function calendarWriteHandlers() {
   const path = (id: RouteId) => `*${contractRoute(id).path}`;
   return [
-    http.post(path('calendar.createEvent'), () => HttpResponse.json({ ok: true, eventId: fx.id(6900) })),
     http.patch(path('calendar.updateEvent'), () => HttpResponse.json({ ok: true })),
     http.delete(path('calendar.deleteEvent'), () => HttpResponse.json({ ok: true })),
     http.post(path('calendar.replyEvent'), () => HttpResponse.json({ ok: true })),

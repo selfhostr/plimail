@@ -95,7 +95,10 @@ describe('the command palette', () => {
     const { router } = await renderApp('/calendar');
     await user.keyboard('{Control>}k{/Control}');
     await user.type(await input(), 'ecrire');
-    const item = within(await palette()).getByRole('menuitem', { name: /Écrire/ });
+    const item = within(await palette())
+      .getAllByRole('menuitem', { name: /Écrire/ })
+      .find((el) => el.getAttribute('data-key') === 'compose');
+    if (!item) throw new Error('no Écrire command');
     expect(item.getAttribute('aria-disabled')).toBe('true');
     expect(item.textContent).toContain('Bientôt');
     await user.click(item);

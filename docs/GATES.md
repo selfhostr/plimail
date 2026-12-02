@@ -54,13 +54,11 @@ Gravatar and autodiscover; V1.1-empty routes, which are `legacySkip`).
 
 **State.** Green: **222 pass, 0 fail, 0 todo, 103 skip** on the old backend, two runs in a row (#57, closes #6).
 The unit tests of the harness run in CI (`check`). Against the new backend the contract run is the first step
-of G2 (below); on the fake engine CI runs it for the non-mail domains (#113, open, its CI is green: 436
-passed, 4 skipped).
+of G2 (below). CI job `contract` (`contract.yml`) runs it on every PR: the non-mail domains since #113
+(merged 2026-12-02), and the mail domains against the real engine since #147 (merged 2026-12-02, after #149
+wired the engine), with the lab, `CONTRACT_SEED=1` and an empty `CONTRACT_SKIP`.
 
-**Left.** Merge #113. The mail domains are prepared in #147 (open, draft, depends on #113 and #80): with the real
-engine merged locally it gave 595 passed, 4 skipped, 1 failed (`calendar.replyInvitation [mail invitation]`,
-the invitation hook not wired in `main.ts` yet). Its job stays red until #80 is on `main`. Then `CONTRACT_SKIP`
-is dropped and the job runs with the lab and `CONTRACT_SEED=1`.
+**Left.** Nothing for G0 itself. Keep the `contract` job green.
 
 ## G1, package
 
@@ -97,7 +95,7 @@ create and drop their own database.
 
 **Reading the result.** CI jobs (`.github/workflows`): `check` (`ci.yml`: biome, typecheck, tests on PGlite),
 `lab` (`lab.yml`: the same tests on the lab Postgres, then the lab tests of core, imap, smtp, and `test:db`),
-and `contract` (`contract.yml`, #113, open; the mail domains in #147, draft). `perf` prints a table (rows, p50, p95); `load` prints one table
+and `contract` (`contract.yml`, #113 and #147, merged). `perf` prints a table (rows, p50, p95); `load` prints one table
 per scenario (read it: it does not enforce thresholds). Compare two runs made back to back, never numbers of
 different days or machines.
 
@@ -109,10 +107,12 @@ the generator: WebSocket 2 000 events/s then a 10 000 event burst, 0 lost, deliv
 85 to 110 ms in the burst, heap 40 to 42 MB after GC; mixed reads 50 and 100 req/s, 0 errors, p50 8 ms, p99 77
 to 90 ms; 50 simultaneous logins no longer block reads (read p95 13 s to 117 ms after moving bcrypt to worker
 threads); pool of 10 never errors up to 100 concurrent clients, queueing instead (p50 1.3 s at 100). Read
-queries (#103, merged; #112, open, needs #110): search in a body 4.5 s to 16-20 ms, threaded lists 364 to 55 ms
-and then to about 30 ms with `is_deleted = false` (#112).
+queries (#103, merged): search in a body 4.5 s to 16-20 ms, threaded lists 364 to 55 ms, then to about 30 ms
+with `is_deleted = false` (#254, merged, supersedes #112, on top of #208, which superseded #110). Read indexes
+of 0012 (#289, merged): threaded list page 157 to 49 ms on a 65 000 message INBOX, Message-ID fallback 80 to
+1 ms.
 
-**Left.** #112 waits for #110. No automatic regression threshold on `perf` or `load` yet (numbers are read by
+**Left.** No automatic regression threshold on `perf` or `load` yet (numbers are read by
 a person). Route-by-route conformance to the specs is on `main` (#131, merged).
 
 ## G2, integration
@@ -158,7 +158,8 @@ holds that port, so `1143=21143` is needed; check the recording's `imap_port` an
   `system_settings` at start). The journey registers its own first user and the contract run registers `contract-admin`, so they
   need two separate databases.
 - `ALLOW_PRIVATE_IMAP_HOSTS=true` on the new backend (the lab is private, plain, on port 1143).
-- The real engine (#80, open, changes requested); on the fake engine the HAR and render runs are meaningless (nothing syncs).
+- The real engine, wired in `main.ts` by #149 (merged, replaces #80); `apps/api` with the fake engine makes the
+  HAR and render runs meaningless (nothing syncs).
 - Mailboxes: `u6` (recording the old backend), `u7` (replay and render on the new backend), `u4`/`u5`
   (contract). The journey empties the folders it uses: use a lab you can throw away.
 - For the smoke tour: its own compose file `e2e/har/smoke.compose.yml` and `PLIMAIL_STATIC_DIR` pointing at the
@@ -194,13 +195,13 @@ in the PRs):
 | Contract differential              | 108         | 104          | 86           | 10                 | 0 (4 runs: 0 each)   |
 | Render (44 messages, 44/44 paired) | 31          | 41           | 32           | 7                  | 0                    |
 
-**Run 8 (2026-12-02)**, on origin/main 40690bb4 with #149 (the real engine wiring, open) merged locally. Of the
+**Run 8 (2026-12-02)**, on origin/main 40690bb4 with #149 (the real engine wiring, merged since) merged locally. Of the
 17 differences, 5 were a bug (the engine's header block is bytes: `mail.getHeaders`, `mail.getBcc` 500, the read
 receipt routes 409), fixed by #272 (merged); the other 12 are wanted and explained by #274 (the new routes
 `mail.renderBody` and `mail.messageByMessageId`, the local image references of #233, an invitation of the shared
-box u5 not yet synced by the old backend). **0 unexplained holds only with #149, #272 and #274 together**; on
-`main` alone the engine is the fake one and the HAR and render runs are meaningless. #150 (PGP filled on the
-body) landed after run 8: the next run confirms it. The text below describes run 3.
+box u5 not yet synced by the old backend). **0 unexplained needs #149, #272 and #274 together**: all three are
+merged now (2026-12-02), but no run has been made on `main` alone yet. #150 (PGP filled on the body) landed
+after run 8: the next run confirms it. The text below describes run 3.
 
 Run 3 measured the engine fixes; #152 only holds the tooling side (four commented allowlist rules: the
 `new_messages` preview, folder counts the old backend has not observed yet, `accounts.reconnect [wait]`,
@@ -210,33 +211,35 @@ snippets filled by the indexer after the first reads, folder counters written at
 auto-contacts, mail invitations whose hook is not wired in `main.ts`, three MIME and attachment items of the
 render), listed on #49. Screen tour (#121, merged): 71 screens green on the real engine; it found one 500 on
 our side (folder rename), fixed in the same PR; #155 made its subject selectors exact. Contract on the new
-backend on the fake engine: 436 passed, 4 skipped, 0 failed (#113, open).
+backend: 436 passed, 4 skipped, 0 failed on the fake engine (#113); the mail domains on the real engine run in
+CI since #147.
 
 **Left.**
 
-- Merge #149 (the real engine in `main.ts`), then run 9 on `main` alone to confirm run 8's 0 unexplained.
-- Merge #113 (contract in CI), then #147 (mail domains in CI) after #80.
+- Run 9 on `main` alone (#149, #272, #274 and #150 are merged) to confirm run 8's 0 unexplained.
 - Record `legacy.har.json` again if the old image changes.
 
 ## G3, shadow run (runbook)
 
 **Criterion.** One night on real accounts, read only: same UIDs, IDLE active, memory stable.
 
-The shadow stack is laupernoe's (`deploy/shadow`, #107: `start.sh`, `compare.sh`, `stop.sh`, `test.sh`,
+The shadow stack is laupernoe's (`deploy/shadow`, #107, landed by #351: `start.sh`, `compare.sh`, `stop.sh`, `test.sh`,
 `compose.yml`, `env.example`). The steps are in `deploy/shadow/USAGE.txt` and are not repeated here: `./start.sh`
 takes a fresh read-only `pg_dump` of the old database into the shadow's own Postgres, starts the API and the
 15 minute compare loop, and refuses (tearing everything down) unless the guards, ports, networks and roles check
 out; `./compare.sh` runs one comparison now; `./stop.sh` stops everything and deletes the copy. The database
 comparison is `scripts/shadow-compare.ts` (exit 0 same, 1 diff, 2 failure).
 
-The shadow image is built from `main` + #107 until #107 merges (`plimail-ts:shadow`): batch-2 reached `main`
-through #205, and #149 and #171 are merged. #107 conflicts with `main` today (`packages/imap/src/engine/index.ts`,
-`docs/CONFIG.md`); for the rehearsal below `main`'s side of `docs/CONFIG.md` and #107's side of `index.ts` were
-kept. `USAGE.txt` still names #80 and #123: #80 is replaced by #149 and #123 is on `main`.
+#107 stalled with conflicts on `main`. **#351** (`rox/shadow-tooling`, open, under review on 2026-12-02)
+supersedes it: it keeps #107's commits as they are, resolves the conflicts (`packages/imap/src/engine/index.ts`,
+`docs/CONFIG.md`) and adds on top: the node RSS in the `compare.log` api lines instead of `tini`'s, the
+`--check-config=shadow` step inside `start.sh`, `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` boot lines made
+mandatory, and `USAGE.txt` without #80 and #123. Until #351 merges, the shadow image (`plimail-ts:shadow`) is
+built from that branch; batch-2 reached `main` through #205, and #149 and #171 are merged.
 
 ```bash
 git worktree add ../g3 origin/main && cd ../g3
-git merge origin/noe/shadow-launch   # #107, while it is open
+git merge origin/rox/shadow-tooling   # #351, while it is open
 docker build -t plimail-ts:shadow .
 ```
 
@@ -248,7 +251,7 @@ docker build -t plimail-ts:shadow .
 - [x] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
 - [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4).
-- [ ] #107 (guarded launcher) merged. There is no manual path: start the run with `./start.sh` only.
+- [ ] #351 (guarded launcher, supersedes #107) merged. There is no manual path: start the run with `./start.sh` only.
 - [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
       backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
       `USAGE.txt` shows. **No production `SESSION_SECRET`**: `start.sh` generates a fresh one per run, with
@@ -260,7 +263,8 @@ docker build -t plimail-ts:shadow .
 
 ### Configuration check
 
-`start.sh` (#107) does not run `--check-config` yet. Run it right after the start, inside the running API, so it
+`start.sh` on `main` does not run `--check-config` yet; with #351 its step 4 runs `--check-config=shadow` in the
+running API and aborts on failure. Without #351, run it by hand right after the start, inside the running API, so it
 sees exactly the environment that was checked. `--check-config=shadow` fails unless all seven guards below are
 on; it must print `config ok` and exit 0 (an image older than this mode only knows plain `--check-config`,
 which warns about each guard instead):
@@ -325,7 +329,7 @@ report it on issue #24.
   10 per minute per client address. `start.sh` generates the token and does not print it:
   `docker exec plimail-shadow-api-1 printenv HEALTH_TOKEN`.
 - Memory: the `rss_kb` of the `compare.log` api lines is the one of `/proc/1`, which is `tini` (about 550 kB,
-  always flat), not node: do not read it until #107 fixes it. Sample node itself every minute instead:
+  always flat), not node: do not read it until #351 fixes it (it reads the `node dist/server.mjs` process). Sample node itself every minute instead:
   `docker exec plimail-shadow-api-1 sh -c 'for p in /proc/[0-9]*; do grep -q server.mjs $p/cmdline && ! grep -q tini $p/cmdline && grep VmRSS $p/status; done'`
   (`docker stats` gives the container's memory, which also moves with the page cache). The heap after a forced
   GC needs the inspector, as the soak does.
@@ -338,7 +342,7 @@ report it on issue #24.
   gives a verdict (exit 0 pass). Its README has the flags and the output files. It runs against the lab, never
   against real accounts, and it is the model for what to read from the shadow run.
 
-### Lab rehearsal (2026-12-02, 2 h, `main` + #149 + #107)
+### Lab rehearsal (2026-12-02, 2 h, `main` + #149 + #107; written up by #315)
 
 PASS on every criterion that a lab can measure. This is not G3: the night on real accounts is still to run.
 
@@ -368,13 +372,13 @@ PASS on every criterion that a lab can measure. This is not G3: the night on rea
   all along (`tini`, see above).
 - **Errors.** No error or warning line in the API log after start-up, and no `degraded` after the first
   minute.
-- **Runbook problems found.** Each one is fixed above or listed for #107: the image recipe, the compose file
-  on `main` without five of the seven guards (fixed in this PR), no `--check-config` step, `docker compose`
+- **Runbook problems found.** Each one is fixed above, by #315 (merged) or by #351: the image recipe, the compose
+  file on `main` without five of the seven guards (fixed by #315), no `--check-config` step, `docker compose`
   commands that fail from `deploy/shadow`, the health token that is never printed, `rss_kb` measuring `tini`,
   and the meaning of "two runs in a row". Restarting a tmpfs lab container empties its mailboxes: recreate
   the old backend too, or its database keeps the old messages.
 
-**Next.** The prerequisites above, then the night.
+**Next.** Merge #351, the prerequisites above, then the night (who and when is a human decision).
 
 ## G4, cutover (runbook)
 
@@ -391,10 +395,12 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
       #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
       could reset a password. Send one reset by hand.
-- [ ] **Disk for search.** The GIN search index `idx_messages_search_trgm` (built in the background after the
-      start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
+- [ ] **Disk for search (only once #187/#204 are merged).** Main still searches with the old backend's indexes
+      (`idx_messages_search_vector`, `idx_messages_body`, the three `*_trgm`) and builds no new search index. When
+      laupernoe's search batch lands, the GIN search index `idx_messages_search_trgm` (built in the background
+      after the start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
       messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
-      Postgres needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
+      Postgres then needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
       the database owner is enough); a managed Postgres without CREATE rights needs them created beforehand (one
       already installed in another schema, such as `extensions`, is left there and used). After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
@@ -419,19 +425,33 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       and that grep missed `HEALTH_TOKEN`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
-- [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
-      `0007_search_functions` (laupernoe's search batch, wired by #187), all idempotent and run at start before
-      the server listens, so the time counts against `HEALTH_TIMEOUT`. `0007` creates `unaccent` and `pg_trgm`
-      `WITH SCHEMA public` and the `IMMUTABLE` functions `public.plimail_fold`, `public.plimail_search_text` and
-      `public.plimail_search_recipients`; it builds no index, so it is quick. The two search indexes
-      (`idx_messages_search_trgm`, GIN about 1.5 times the text, and `idx_messages_search_order`) are built
-      afterwards in the background, `CREATE INDEX CONCURRENTLY`, one process at a time (advisory lock), without
-      blocking writes: the server is healthy before they exist and search is correct but slow until then. The log
-      says `search indexes built` (with the time) or `search indexes not built` (the next start tries again; an
-      index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
-      production-sized copy of the dump and raise `HEALTH_TIMEOUT` if the migrations come close to 120 s. The old
-      search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
-      backend is possible. 0003 and 0004 (#110, decision on #49) are the ones that change data:
+- [ ] **Migrations.** On `main` (2026-12-02, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),
+      run in name order: `0001_sessions` (#64), `0002_default_system_settings` (#96, inserts missing defaults),
+      `0003_messages_is_deleted_not_null` and `0004_users_recovery_email_unique` (#208, the only two that change
+      data, see below), `0005_recovery_email_changes` (#153), `0005_user_session_epochs` (#227),
+      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196) and
+      `0012_messages_read_indexes` (#289). There is no 0007, 0009, 0010 or 0011 on `main`. All are idempotent
+      (no migrations table) and run in one transaction at start, before the server listens, so their time
+      counts against `HEALTH_TIMEOUT`.
+      `0007_search_functions` is **not on `main`**: it comes with laupernoe's search batch (#187, #204, both
+      open on 2026-12-02). Once merged,
+      it creates `unaccent` and `pg_trgm` `WITH SCHEMA public` and the `IMMUTABLE` functions
+      `public.plimail_fold`, `public.plimail_search_text` and `public.plimail_search_recipients`; it builds no
+      index, so it is quick. The two search indexes (`idx_messages_search_trgm`, GIN about 1.5 times the text, and
+      `idx_messages_search_order`) are then built afterwards in the background, `CREATE INDEX CONCURRENTLY`, one
+      process at a time (advisory lock), without blocking writes: the server is healthy before they exist and
+      search is correct but slow until then. The log says `search indexes built` (with the time) or `search
+      indexes not built` (the next start tries again; an index left INVALID is dropped and rebuilt). Check this
+      paragraph against the merged code before the cutover. The old search indexes (`idx_messages_search_vector`,
+      the three `*_trgm`) stay as long as a return to the old backend is possible. 0003 and 0004 (#208, which
+      superseded #110; decision on #49) are the ones that change data, and 0012 the one that indexes `messages`:
+  - [ ] **0012 builds two indexes at boot.** `idx_messages_thread_page` and `idx_messages_account_message_id_lower`
+        are plain `CREATE INDEX` (CONCURRENTLY is not allowed in the transaction): a SHARE lock on `messages`
+        while they build (writes wait, reads go on). Measured on the lab: 0.35 s and 0.53 s for 251 594 rows
+        with the table in memory, 25 MB and 16 MB on disk; count a few seconds per million rows plus reading the
+        table from disk. Time them on a restored, production-sized copy of the dump; if 0003 and 0012 together
+        come close to `HEALTH_TIMEOUT` (120 s), raise it, or create both indexes by hand beforehand with
+        `CREATE INDEX CONCURRENTLY` and the same names and definitions (0012 is then a no-op).
   - [ ] Count, read-only, on the shadow copy and again on production the day before:
         `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
         `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users
@@ -469,9 +489,11 @@ production, it empties folders.
 the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
 
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
-- Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers) and the new
-  search functions and indexes stay and are harmless to the old backend (the old search indexes were kept). To
-  get the disk back after a rollback that is meant to last:
+- Added tables: `sessions` (0001), `recovery_email_displaced` (0004), `recovery_email_changes` and
+  `user_session_epochs` (0005), `pending_flag_pushes` (0006), `carddav_accounts`, `carddav_books` and
+  `carddav_cards` (0008), with their indexes; the `mail_invites` markers the new backend writes in the old
+  table; the read indexes of 0012 and, once #187/#204 are merged, the new search functions and indexes stay and are harmless to
+  the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
   (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.
@@ -500,12 +522,13 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                                | Blocking                                          |
-| ---- | -------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                           | none, done                                        |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                       | per PR; #112 after #110                           |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 (#302) | a run on main after the API merges since 0aa471a3 |
-| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap        | prerequisites above, a night                      |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                 | check-list above, G2, G3                          |
+| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                                          |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                                        |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                            |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 (#302)                           | a run on main after the API merges since 0aa471a3 |
+| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night                |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3            |
 
-Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.
+Updated on 2026-12-02 at 23:00 (open and merged states of every PR cited checked on GitHub that day, against
+`main` at 14376309). Update the date and the results when a gate moves.

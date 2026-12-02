@@ -43,6 +43,14 @@ describe('isPrivateAddress', () => {
     'fd00::1',
     'fe80::1',
     '::ffff:10.0.0.1',
+    // NAT64 of 169.254.169.254: on a host with a NAT64 gateway it reaches the metadata service
+    '64:ff9b::a9fe:a9fe',
+    '192.0.0.8',
+    '198.18.0.1',
+    '224.0.0.1',
+    '255.255.255.255',
+    '100::1',
+    'ff02::1',
   ])('%s is private', (a) => expect(isPrivateAddress(a)).toBe(true));
   it.each(['203.0.113.7', '2001:db8::1', '::ffff:203.0.113.7'])('%s is public', (a) =>
     expect(isPrivateAddress(a)).toBe(false),

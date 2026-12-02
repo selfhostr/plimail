@@ -1,4 +1,4 @@
-import { addShape, diffJson, diffShapes, mapStrings, type Shape } from './json.ts';
+import { addShape, canonical, diffJson, diffShapes, mapStrings, type Shape } from './json.ts';
 import type { RouteMatcher } from './routes.ts';
 import type { Difference, Entry, Frame, Json, Source } from './types.ts';
 
@@ -18,7 +18,11 @@ export function diffPair(label: PairLabel, a: Entry, b: Entry, matcher?: RouteMa
   }
   if ((a.responseType ?? '') !== (b.responseType ?? ''))
     push({ path: 'content-type', kind: 'content-type', legacy: a.responseType, new: b.responseType });
-  for (const f of diffJson(a.responseBody, b.responseBody, 'response')) push(f);
+  const [ra, rb] =
+    typeof a.responseBody === 'string' && typeof b.responseBody === 'string'
+      ? [multistatusAsSet(a.responseBody), multistatusAsSet(b.responseBody)]
+      : [a.responseBody, b.responseBody];
+  for (const f of diffJson(ra, rb, 'response')) push(f);
   for (const f of diffJson(a.requestBody, b.requestBody, 'request')) push(f);
   if (matcher) {
     const qa = matcher.match(a.method, a.url).query;
@@ -26,6 +30,32 @@ export function diffPair(label: PairLabel, a: Entry, b: Entry, matcher?: RouteMa
     for (const f of diffJson(qa, qb, 'request.query')) push(f);
   }
   return out;
+}
+
+const MULTISTATUS = /<([\w.-]+:)?multistatus[\s>/]/;
+
+/**
+ * A WebDAV `multistatus` body (RFC 4918, 13) with its `<response>` elements in a fixed order: their
+ * order carries no meaning (a REPORT without a sort, such as `sync-collection` or
+ * `addressbook-query`, lists rows in whatever order the database reads them), so two answers with the
+ * same responses in another order compare equal. Each response is still compared whole: one with
+ * another etag, href or card stays a difference. Any other text is returned unchanged.
+ */
+export function multistatusAsSet(body: string): string {
+  const root = MULTISTATUS.exec(body);
+  if (!root) return body;
+  const prefix = (root[1] ?? '').replace(/[.]/g, '\\.');
+  const response = new RegExp(`<${prefix}response(?=[\\s>])[\\s\\S]*?</${prefix}response\\s*>`, 'g');
+  const found = body.match(response) ?? [];
+  if (found.length < 2) return body;
+  // Placeholders are numbered by first appearance (`<uuid:3>`): sort on their class only.
+  const sorted = [...found].sort((x, y) => {
+    const cx = canonical(x);
+    const cy = canonical(y);
+    return cx < cy ? -1 : cx > cy ? 1 : 0;
+  });
+  let i = 0;
+  return body.replace(response, () => sorted[i++] as string);
 }
 
 /** Frames of one direction and type: `receive sync_complete`, `send ping`. */

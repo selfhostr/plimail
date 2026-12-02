@@ -1,6 +1,6 @@
 // What every route and middleware can reach: the request variables and the app's dependencies.
 import type { MailEngine } from '@plimail/contract';
-import type { Database, EventBus, Logger } from '@plimail/core';
+import type { Database, EventBus, KeyInput, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
@@ -26,8 +26,11 @@ export type ApiConfig = {
   production: boolean;
   /** `FRONTEND_URL` as given (the Vite dev server); passkeys also accept its origin on the same host. */
   frontendUrl: string | null;
-  /** `ENCRYPTION_KEY` (64 hex): TOTP secrets and the system email password are stored encrypted with it. */
-  encryptionKey: string;
+  /**
+   * `ENCRYPTION_KEY` (64 hex), with `ENCRYPTION_KEY_PREVIOUS` during a rotation (`encryptionKeyring`): TOTP
+   * secrets and the system email password are stored encrypted with the current key, and read with either.
+   */
+  encryptionKey: KeyInput;
   /** `VAPID_PUBLIC_KEY`, when both VAPID keys are set: web push is configured. */
   vapidPublicKey: string | null;
 };

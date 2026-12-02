@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { decryptBytes, encryptBytes } from '@plimail/core';
+import { decryptBytes, encryptBytes, type KeyInput } from '@plimail/core';
 
 // The stored form of a scheduled message, which must stay readable across the switch to this backend:
 // AES-256-GCM under the instance key derived for the purpose `scheduled-send` (`@plimail/core`
@@ -22,14 +22,14 @@ export const aad = {
     `scheduled:${id}:att:${attachment}:${chunk}:${version}`,
 };
 
-export function seal(value: unknown, key: string, additional: string): Buffer {
+export function seal(value: unknown, key: KeyInput, additional: string): Buffer {
   return encryptBytes(Buffer.from(JSON.stringify(value), 'utf8'), key, PURPOSE, additional);
 }
 
 /** The value, or null when missing, not decryptable with this key and data, or not JSON. */
 export function open<T = unknown>(
   stored: Uint8Array | null | undefined,
-  key: string,
+  key: KeyInput,
   additional: string,
 ): T | null {
   if (!stored) return null;
@@ -107,7 +107,7 @@ export function chunkRows(
   id: string,
   version: number,
   attachments: StoredAttachment[],
-  key: string,
+  key: KeyInput,
 ): ChunkRow[] {
   const rows: ChunkRow[] = [];
   attachments.forEach((att, index) => {
@@ -148,7 +148,7 @@ export class DecryptFailed extends Error {
 export function assemble(
   row: RowKey,
   rows: ChunkRow[],
-  key: string,
+  key: KeyInput,
   from = 0,
 ): Array<{ index: number; meta: AttachmentMeta; content: Buffer }> {
   const groups = new Map<number, ChunkRow[]>();

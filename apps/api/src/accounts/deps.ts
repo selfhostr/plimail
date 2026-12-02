@@ -1,6 +1,7 @@
 // Everything the accounts routes depend on besides the engine and the bus, gathered so that tests inject
 // a Map store, a fake DNS and a fake fetch (no network, no database) and production injects the real ones.
 import { promises as dnsPromises } from 'node:dns';
+import type { KeyInput } from '@plimail/core';
 import type { DiscoveryDns } from './autodiscover.ts';
 import type { HostResolver } from './hosts.ts';
 import { type FetchText, fetchTextSafe } from './safeFetch.ts';
@@ -9,8 +10,11 @@ import { ConnectionPolicy, RateLimiter } from './support.ts';
 
 export type AccountsDeps = {
   store: AccountStore;
-  /** `ENCRYPTION_KEY`: 64 hex characters. Without a valid one, saving a password fails (never in clear). */
-  encryptionKey: string;
+  /**
+   * `ENCRYPTION_KEY` (64 hex characters), or the keyring with `ENCRYPTION_KEY_PREVIOUS` during a rotation.
+   * Without a valid one, saving a password fails (never in clear).
+   */
+  encryptionKey: KeyInput;
   /** `ALLOW_PRIVATE_IMAP_HOSTS=true`: any port is accepted, like `allow_nonstandard_ports`. */
   allowAnyPort: boolean;
   policy: ConnectionPolicy;
@@ -46,7 +50,7 @@ export function systemDiscoveryDns(): DiscoveryDns {
 
 export function createAccountsDeps(opts: {
   store: AccountStore;
-  encryptionKey: string;
+  encryptionKey: KeyInput;
   allowAnyPort?: boolean;
 }): AccountsDeps {
   return {

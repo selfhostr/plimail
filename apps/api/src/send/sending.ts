@@ -4,7 +4,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, isBlockedAddress, type KeyInput, type Logger } from '@plimail/core';
 import { sanitizeSignature } from '@plimail/mime';
 import {
   accountTransportOptions,
@@ -39,7 +39,7 @@ import {
   smtpDisabled,
   uploadedBytes,
 } from '@plimail/smtp';
-import { isPrivateAddress } from '../accounts/hosts.ts';
+import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools } from './html.ts';
@@ -58,8 +58,8 @@ export type SendServices = {
   /** What a delivery needs after SMTP (shared by the outbox and the scheduled sender). */
   deliver: DeliverDeps;
   html: HtmlTools;
-  /** The instance ENCRYPTION_KEY (scheduled payloads, undo tokens). */
-  key: string;
+  /** The instance ENCRYPTION_KEY, or its keyring during a rotation (scheduled payloads, undo tokens). */
+  key: KeyInput;
   /** Postgres, for scheduled messages; null where there is none (unit tests): those routes answer 503. */
   db: Database | null;
   /** Started by main.ts; null in tests. */
@@ -279,7 +279,7 @@ export type SmtpConnectorOptions = {
 /** The real connector: admin connection policy, resolved addresses, retry and failover of `@plimail/smtp`. */
 export function smtpConnector(
   store: SendStore,
-  key: string,
+  key: KeyInput,
   env: { SMTP_EHLO_NAME?: string; APP_URL?: string },
   log: Logger,
   opts: SmtpConnectorOptions = {},
@@ -306,7 +306,7 @@ export function smtpConnector(
     } catch {
       throw new SendError(502, 'Could not connect to the mail server. Check your SMTP settings.');
     }
-    if (!policy.allowPrivateHosts && addresses.some(isPrivateAddress)) {
+    if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
       throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
     }
     const failover: FailoverOptions = {
@@ -314,7 +314,8 @@ export function smtpConnector(
       host,
       options,
       ...(opts.createTransport ? { createTransport: opts.createTransport } : {}),
-      onRetry: (info) => log.warn({ accountId: account.id, ...info }, 'smtp retry'),
+      onRetry: (info) =>
+        log.warn({ accountId: account.id, ...info, error: scrubEmails(info.error) }, 'smtp retry'),
     };
     // An OAuth token the server rejects at AUTH is refreshed once and the send tried once more.
     if (tokens)
@@ -424,7 +425,7 @@ export type CreateSendServicesOptions = {
   store: SendStore;
   mailbox: SendMailbox;
   smtp: SmtpConnector;
-  key: string;
+  key: KeyInput;
   push: Push;
   log: Logger;
   db?: Database | null;

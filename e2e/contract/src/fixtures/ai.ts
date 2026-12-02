@@ -17,11 +17,20 @@ export default defineFixtures({
       legacySkip: NEW,
     },
   ],
-  'ai.run': {
-    name: 'off: nothing is sent',
-    body: { action: 'improve', text: 'Contract tests' },
-    headers: { accept: 'text/event-stream, application/json' },
-    expectStatus: 403,
-    legacySkip: NEW,
-  },
+  'ai.run': [
+    {
+      name: 'off: nothing is sent',
+      body: { action: 'improve', text: 'Contract tests' },
+      headers: { accept: 'text/event-stream, application/json' },
+      expectStatus: 403,
+      legacySkip: NEW,
+    },
+    {
+      name: 'unknown action',
+      body: { action: 'not-an-action' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW,
+    },
+  ],
 });

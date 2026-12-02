@@ -161,9 +161,12 @@ describe('mail.setCategory', () => {
 
   it("answers 404 for another user's message and leaves it", async () => {
     const theirs = await addMessage(await addAccount(await addUser()), 'social');
+    deps.engine.calls.length = 0;
     const res = await call('PATCH', `/api/mail/messages/${theirs}/category`, { category: 'primary' });
     expect([res.status, await res.json()]).toEqual([404, { error: 'Message not found' }]);
     expect((await q('SELECT category FROM messages WHERE id = $1', [theirs]))[0].category).toBe('social');
+    // INV-24: the id never reaches the engine.
+    expect(deps.engine.calls).toEqual([]);
   });
 
   it('refuses an unknown category with the old message', async () => {

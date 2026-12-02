@@ -6,7 +6,7 @@ import type { ConnectionSettings } from './accounts/store.ts';
 import { ConnectionPolicy } from './accounts/support.ts';
 import { RecordingMailConnections } from './auth/services.ts';
 import { envFlag } from './config.ts';
-import { createWsHub, engineHostPolicy } from './engineWiring.ts';
+import { createWsHub, engineHostPolicy, lateEngineHooks } from './engineWiring.ts';
 import { createTestDeps, loginCookie } from './testing.ts';
 
 const settings = (s: Partial<ConnectionSettings> = {}): ConnectionSettings => ({
@@ -90,5 +90,35 @@ describe('createWsHub', () => {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
     }
+  });
+});
+
+describe('lateEngineHooks', () => {
+  const req = { accountId: 'a1', ruleId: 'r1', messageRowId: 'm1', recipient: 'x@example.org' };
+  const event = { accountId: 'a1', folder: 'INBOX', messages: [] };
+
+  it('refuses a forward until the real hooks are bound, so the message stays where it is', async () => {
+    const hooks = lateEngineHooks({ warn: () => {} });
+    await expect(hooks.ruleForwarder(req)).rejects.toThrow('not bound');
+    await expect(hooks.onNewMessages(event)).resolves.toBeUndefined();
+  });
+
+  it('hands both calls to the hooks bound afterwards', async () => {
+    const hooks = lateEngineHooks({ warn: () => {} });
+    const forwarded: unknown[] = [];
+    const seen: unknown[] = [];
+    hooks.bind({
+      ruleForwarder: async (r) => {
+        forwarded.push(r);
+        return 'sent';
+      },
+      onNewMessages: async (e) => {
+        seen.push(e);
+      },
+    });
+    expect(await hooks.ruleForwarder(req)).toBe('sent');
+    await hooks.onNewMessages(event);
+    expect(forwarded).toEqual([req]);
+    expect(seen).toEqual([event]);
   });
 });

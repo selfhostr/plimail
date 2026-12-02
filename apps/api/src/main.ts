@@ -17,7 +17,7 @@ import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
-import { createWsHub, engineHostPolicy } from './engineWiring.ts';
+import { createWsHub, engineHooks, engineHostPolicy, lateEngineHooks } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { applyMigrations } from './migrations.ts';
@@ -69,13 +69,17 @@ const mailAccounts = createAccountsDeps({
 });
 // The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
 // would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env;
-// the TLS and private-host policy from the admin settings, cached with the account routes.
+// the TLS and private-host policy from the admin settings, cached with the account routes. The rule
+// forwarder and the invitation recorder need the engine themselves: they are bound once deps exist.
+const hooks = lateEngineHooks(log);
 const engine = createMailEngine({
   db,
   config,
   log,
   bus,
   policy: engineHostPolicy(mailAccounts.policy, process.env),
+  ruleForwarder: hooks.ruleForwarder,
+  onNewMessages: hooks.onNewMessages,
 });
 logShadowGuards(log);
 const sessions = new PgSessionStore(db);
@@ -93,10 +97,11 @@ const hub = createWsHub({
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
+const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log);
 const send = createSendServices({
   store: sendStore,
   mailbox: engineMailbox(engine),
-  smtp: smtpConnector(sendStore, config.encryptionKey, process.env, log),
+  smtp,
   key: config.encryptionKey,
   push: (userId, event) => hub.send(userId, event),
   log,
@@ -142,6 +147,7 @@ const deps: AppDeps = {
   system: systemInfoFromEnv(process.env),
   db,
 };
+hooks.bind(engineHooks(deps, { store: sendStore, smtp }));
 const app = createApp(deps);
 calendarRuntime(deps).sync.start();
 
@@ -164,8 +170,10 @@ const server = serve({ fetch: app.fetch, port: config.port }, () =>
 hub.attach(server as Server);
 
 let boot: BootRun | undefined;
+let cancelInviteCatchUp: (() => void) | undefined;
 try {
   boot = startAccounts(engine, await enabledAccounts(db), log);
+  cancelInviteCatchUp = calendarRuntime(deps).startInviteCatchUp();
 } catch (err) {
   log.error({ err }, 'mail accounts not started at boot: they start when their user signs in');
 }
@@ -182,6 +190,7 @@ function shutdown(): void {
   setTimeout(() => process.exit(0), FORCE_EXIT_MS).unref();
   for (const t of housekeeping) clearInterval(t);
   boot?.cancel();
+  cancelInviteCatchUp?.();
   hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown);
   void (async () => {
     await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);

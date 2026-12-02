@@ -156,7 +156,7 @@ describe('ConnectionManager health invariants', () => {
     const m = new ConnectionManager({
       credentials: async () => creds,
       createClient: (o) => new FakeImap(o, 'ok') as unknown as ImapFlow,
-      lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+      lookup: async () => [{ address: '93.184.216.10', family: 4 }],
       // neither an auth failure nor a refusal: the class that used to fail every minute in silence
       tick: async ({ mode }) => {
         if (mode === 'poll-only' && control.fail) throw new Error('Poll-only sync timed out');

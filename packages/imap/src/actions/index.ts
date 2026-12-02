@@ -14,6 +14,12 @@ export { deleteFolder, emptyFolder, ensureFolder, renameFolder } from './folders
 export { compareMessageIds, type ExpectedFallback, normalizeMessageId } from './identity.ts';
 export { type MarkAllReadOptions, type MarkAllReadResult, markAllRead } from './markAllRead.ts';
 export {
+  MARK_ALL_READ_TICK_MS,
+  type MarkAllReadOp,
+  MarkAllReadQueue,
+  type MarkAllReadQueueHooks,
+} from './markAllReadQueue.ts';
+export {
   classifyMoveBySearch,
   type MoveOutcome,
   type MoveTarget,

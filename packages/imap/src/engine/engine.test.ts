@@ -3,6 +3,7 @@ import { type Database, EventBus, type Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeClient } from '../actions/fakeClient.ts';
+import { LOCAL_WINS_WINDOW_MS } from '../actions/index.ts';
 import type { BodyRef, BodyService } from '../body/index.ts';
 import { BodyUidValidityError } from '../body/index.ts';
 import type { InboxReader } from '../conn/staleness.ts';
@@ -116,6 +117,10 @@ function setup(
     unreadUids: async (accountId, folder, upTo) => {
       log.push(`unread ${accountId}/${folder} <= ${upTo}`);
       return (unread.get(`${accountId}/${folder}`) ?? []).filter((uid) => uid <= upTo);
+    },
+    holdRead: async (accountId, folder, upTo) => {
+      log.push(`hold read ${accountId}/${folder} <= ${upTo}`);
+      return 0;
     },
   };
   const listeners = new Set<(e: ConnEvent) => void>();
@@ -1046,6 +1051,73 @@ describe('ImapMailEngine hardening', () => {
       expect(order).toEqual(['lock']);
       expect(stored).toEqual([]);
       await t.engine.shutdown();
+    });
+
+    /** Makes the UNSEEN search throw while `down()` says so. */
+    function failingSearch(client: ImapFlow, down: () => boolean) {
+      const raw = client as unknown as { search: (q: { uid?: string }) => Promise<number[]> };
+      const search = raw.search;
+      raw.search = async (q) => {
+        if (down()) throw new Error('connection not available');
+        return search(q);
+      };
+    }
+
+    it('when every retry fails, the operation is queued and goes out once the account is back', async () => {
+      const { client, stored } = inbox([], [3, 5]);
+      let down = true;
+      failingSearch(client, () => down);
+      const t = setup({ client });
+      await t.engine.start('a');
+      t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
+      const marker = { begun: 0, ended: 0, begin() {}, end() {} };
+      marker.begin = () => void marker.begun++;
+      marker.end = () => void marker.ended++;
+      await expect(t.engine.markAllRead('a', 'INBOX', { retryDelaysMs: [0, 0], marker })).rejects.toThrow(
+        'connection not available',
+      );
+      expect(stored).toEqual([]);
+      // still open: the change has not reached the server
+      expect(marker).toMatchObject({ begun: 1, ended: 0 });
+      down = false;
+      t.healthOf.set('a', health({ connected: true }));
+      t.conn.emit({ type: 'account_connected', accountId: 'a' });
+      await until(() => marker.ended > 0);
+      expect(stored).toEqual([[3, 5]]);
+      expect(marker).toMatchObject({ begun: 1, ended: 1 });
+      await t.engine.shutdown();
+    });
+
+    it('keeps the rows read in the cache while the retries wait past the local-wins window', async () => {
+      vi.useFakeTimers();
+      try {
+        const { client, stored } = inbox([], [3, 5]);
+        let failures = 2;
+        failingSearch(client, () => failures-- > 0);
+        const t = setup({ client });
+        await t.engine.start('a');
+        t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
+        // the cache as a sync leaves it: the caller's read stamp (now) lapses after 30 s unless held,
+        // and the sync then reverts the rows to the server's unread
+        let stampedAt = Date.now();
+        t.store.holdRead = async () => {
+          stampedAt = Date.now();
+          return 2;
+        };
+        t.store.unreadUids = async () => (Date.now() - stampedAt >= LOCAL_WINS_WINDOW_MS ? [3, 5] : []);
+        // the default waits: 5 s, then 30 s, so the last attempt runs past the window
+        const done = t.engine.markAllRead('a', 'INBOX');
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(await done).toEqual({ marked: 2, skipped: 0, uidCeiling: 10 });
+        expect(stored).toEqual([[3, 5]]);
+        // released once the server took it: the server's state wins again
+        const held = stampedAt;
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(stampedAt).toBe(held);
+        await t.engine.shutdown();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

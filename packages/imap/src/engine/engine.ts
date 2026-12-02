@@ -33,7 +33,10 @@ import {
   FlagPushQueue,
   guardedExpunge,
   holdDestinations,
+  LOCAL_WINS_WINDOW_MS,
+  type MarkAllReadOp,
   type MarkAllReadOptions,
+  MarkAllReadQueue,
   type MarkAllReadResult,
   MoveGuards,
   type MoveHold,
@@ -174,9 +177,13 @@ export type ImapMailEngineDeps = {
   stalenessCheckMs?: number;
 };
 
-/** `markAllRead` of the engine: the ceiling and its UIDVALIDITY default to the cache's; skipped UIDs come from the cache. */
+/**
+ * `markAllRead` of the engine: the ceiling and its UIDVALIDITY default to the cache's; skipped UIDs come from
+ * the cache. `marker` ends once the server took the change or it was given up, which may be after the call
+ * failed and the operation was queued.
+ */
 export type EngineMarkAllReadOptions = Partial<Pick<MarkAllReadOptions, 'uidCeiling' | 'uidValidity'>> &
-  Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress'>;
+  Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress' | 'marker'>;
 
 export type FetchBodyOptions = { background?: boolean };
 
@@ -223,6 +230,7 @@ export class ImapMailEngine implements MailEngine {
   private readonly bodies: BodyService;
   private readonly scheduler: StatusScheduler;
   private readonly flagQueue: FlagPushQueue;
+  private readonly markQueue: MarkAllReadQueue;
   /** I6: UIDs a move has in flight, which the folder sync neither deletes nor inserts. */
   private readonly moveGuards: MoveGuards;
   private readonly staleness: StalenessWatch;
@@ -337,6 +345,22 @@ export class ImapMailEngine implements MailEngine {
       },
       this.actionLog,
     );
+    this.markQueue = new MarkAllReadQueue(
+      {
+        isConnected: (accountId) => this.conn.health(accountId).connected,
+        run: async (op) => {
+          try {
+            return await this.markAllReadOnce(op, { retryDelaysMs: [] });
+          } finally {
+            this.scheduler.scheduleCountRefresh(op.accountId, [op.folder]);
+          }
+        },
+        hold: async (op) => {
+          await this.store.holdRead(op.accountId, op.folder, op.uidCeiling, op.since);
+        },
+      },
+      this.actionLog,
+    );
   }
 
   // ---- lifecycle
@@ -358,6 +382,7 @@ export class ImapMailEngine implements MailEngine {
   private forget(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
     return this.snippets.stop(accountId);
@@ -366,6 +391,7 @@ export class ImapMailEngine implements MailEngine {
   /** Stops every account and background job; the engine can be dropped afterwards. */
   async shutdown(): Promise<void> {
     this.flagQueue.stop();
+    this.markQueue.stop();
     await this.staleness.stop();
     await this.scheduler.stop();
     await this.snippets.stopAll();
@@ -834,6 +860,11 @@ export class ImapMailEngine implements MailEngine {
    * holds, taken before anything reaches the server, so mail that arrives meanwhile stays unread. Rows the
    * cache holds as unread when the search runs (marked unread again by the user) are skipped, so the
    * caller marks its rows read first. Refused for a folder renumbered since the ceiling was taken.
+   *
+   * Until the server confirms, the rows the caller marked read stay read in the cache: no sync reverts
+   * them, however long the retries take. When the retries fail the call throws, and the operation is
+   * queued and runs again (same ceiling, same UIDVALIDITY check) once the account is connected, as a
+   * failed `setFlags` is.
    */
   async markAllRead(
     accountId: string,
@@ -841,6 +872,8 @@ export class ImapMailEngine implements MailEngine {
     options: EngineMarkAllReadOptions = {},
   ): Promise<MarkAllReadResult> {
     this.refuseIfReadOnly('markAllRead');
+    // rows the caller stamped just before this call are the click's; an older marker is not
+    const since = new Date(Date.now() - LOCAL_WINS_WINDOW_MS);
     const cached =
       options.uidCeiling === undefined || options.uidValidity === undefined
         ? await this.store.folderCeiling(accountId, folder)
@@ -848,17 +881,46 @@ export class ImapMailEngine implements MailEngine {
     const uidCeiling = options.uidCeiling ?? cached?.uidCeiling ?? 0;
     const uidValidity = options.uidValidity ?? cached?.uidValidity ?? undefined;
     if (uidCeiling <= 0) return { marked: 0, skipped: 0, uidCeiling: 0 };
+    const op: MarkAllReadOp = {
+      accountId,
+      folder,
+      uidCeiling,
+      since,
+      ...(uidValidity === undefined ? {} : { uidValidity }),
+      ...(options.marker ? { marker: options.marker } : {}),
+    };
+    this.markQueue.hold(op);
+    let queued = false;
     try {
-      return await markAllRead(this.withClient, accountId, folder, {
-        ...options,
-        log: this.actionLog,
-        uidCeiling,
-        ...(uidValidity === undefined ? {} : { uidValidity }),
-        skipUids: () => this.store.unreadUids(accountId, folder, uidCeiling),
-      });
+      return await this.markAllReadOnce(op, options);
+    } catch (err) {
+      // a renumbered folder stays renumbered; a stopped account has nothing left to push to
+      if (!(err instanceof MessageMismatchError) && this.started.has(accountId)) {
+        this.markQueue.enqueue(op);
+        queued = true;
+        this.log.warn({ err, accountId, folder }, 'mark all read failed, queued until the server takes it');
+      }
+      throw err;
     } finally {
+      if (!queued) this.markQueue.release(op);
       this.scheduler.scheduleCountRefresh(accountId, [folder]);
     }
+  }
+
+  private markAllReadOnce(
+    op: MarkAllReadOp,
+    options: Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress'>,
+  ): Promise<MarkAllReadResult> {
+    const { accountId, folder, uidCeiling } = op;
+    return markAllRead(this.withClient, accountId, folder, {
+      ...(options.retryDelaysMs ? { retryDelaysMs: options.retryDelaysMs } : {}),
+      ...(options.chunkRetryDelayMs === undefined ? {} : { chunkRetryDelayMs: options.chunkRetryDelayMs }),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+      log: this.actionLog,
+      uidCeiling,
+      ...(op.uidValidity === undefined ? {} : { uidValidity: op.uidValidity }),
+      skipUids: () => this.store.unreadUids(accountId, folder, uidCeiling),
+    });
   }
 
   // ---- wiring
@@ -1192,6 +1254,8 @@ export class ImapMailEngine implements MailEngine {
           }
           this.publish(e.accountId, ws.accountConnected(e.accountId));
         });
+        // a mark all read queued while the account was away goes out now, not on the next tick
+        if (!this.readOnly) void this.markQueue.reconcile();
         return;
       case 'exists_hint':
         // the connection manager already runs a tick for it
@@ -1235,7 +1299,10 @@ export class ImapMailEngine implements MailEngine {
     this.backgroundStarted = true;
     this.scheduler.start();
     this.staleness.start();
-    if (!this.readOnly) this.flagQueue.start();
+    if (!this.readOnly) {
+      this.flagQueue.start();
+      this.markQueue.start();
+    }
   }
 
   private refuseIfReadOnly(method: Mutation): void {

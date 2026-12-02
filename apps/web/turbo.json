@@ -2,7 +2,16 @@
   "extends": ["//"],
   "tasks": {
     "typecheck": {
-      "inputs": ["src/**", "e2e/**", "e2e-real/**", "build/**", "scripts/**", "*.ts", "tsconfig.json", "package.json"]
+      "inputs": [
+        "src/**",
+        "e2e/**",
+        "e2e-real/**",
+        "build/**",
+        "scripts/**",
+        "*.ts",
+        "tsconfig.json",
+        "package.json"
+      ]
     },
     "test": {
       "inputs": [

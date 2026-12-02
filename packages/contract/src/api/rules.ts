@@ -37,17 +37,22 @@ export const RuleIdParams = z.object({ id: z.string() });
 
 /**
  * Body of create and update, as the rule form sends it. Only the two arrays are required; the items are
- * checked by the route (specs/api/rules.md#validation) so that each problem gets its own message.
+ * checked by the route (specs/api/rules.md#validation) so that each problem gets its own message. The
+ * scalar fields are read as the old backend did (`name || ''`, `enabled !== false`, `!!stopProcessing`,
+ * `conditionLogic === 'OR'`), so a value of another type is coerced, not refused: the route applies them.
  */
 export const RuleBody = z.object({
-  name: z.string().max(255).nullish(),
+  name: z.unknown().optional(),
   accountId: z.string().nullish(),
-  conditionLogic: z.string().nullish(),
+  conditionLogic: z.unknown().optional(),
   conditions: z.array(z.unknown()).max(MAX_RULE_CONDITIONS),
   actions: z.array(z.unknown()),
-  enabled: z.boolean().nullish(),
-  stopProcessing: z.boolean().nullish(),
+  enabled: z.unknown().optional(),
+  stopProcessing: z.unknown().optional(),
 });
+
+/** Longest rule name (the column is `varchar(255)`). */
+export const MAX_RULE_NAME_LENGTH = 255;
 
 export const ReorderRulesBody = z.object({ ids: z.array(z.string()) });
 

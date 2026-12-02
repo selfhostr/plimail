@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { describeInvite, type InvitePartReader, MailInvites, RETRY_AFTER_MS } from './mailInvites.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  describeInvite,
+  FAILED_FETCHES_MAX,
+  type InvitePartReader,
+  MailInvites,
+  RETRY_AFTER_MS,
+} from './mailInvites.ts';
 import { fixture } from './testing/fixtures.ts';
 import { recordingDb } from './testing/recordingDb.ts';
 
@@ -85,6 +91,40 @@ describe('MailInvites', () => {
     expect(fetches).toBe(1);
     await invites.readPendingObjects('u', { now: now + RETRY_AFTER_MS + 1000 });
     expect(fetches).toBe(2);
+  });
+
+  describe('failed fetches held', () => {
+    afterEach(() => vi.useRealTimers());
+    const failing: InvitePartReader = { fetchParts: async () => new Map() };
+    const pending = () => {
+      let ids: string[] = [];
+      const { db } = recordingDb((q) =>
+        q.sql.startsWith('select') ? ids.map((id) => ({ ...pendingRow, message_id: id })) : [],
+      );
+      return { db, serve: (next: string[]) => (ids = next) };
+    };
+
+    it('drops failures past the retry delay as new ones arrive', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { db, serve } = pending();
+      const invites = new MailInvites({ db, reader: failing });
+      serve(Array.from({ length: 20 }, (_, i) => `old-${i}`));
+      await invites.readPendingObjects('u', { max: 20 });
+      expect(invites.failuresHeld).toBe(20);
+      vi.setSystemTime(Date.now() + RETRY_AFTER_MS);
+      serve(['fresh']);
+      await invites.readPendingObjects('u');
+      expect(invites.failuresHeld).toBe(1);
+    });
+
+    it(`keeps at most ${FAILED_FETCHES_MAX}, the oldest first out`, async () => {
+      const { db, serve } = pending();
+      const invites = new MailInvites({ db, reader: failing });
+      const ids = Array.from({ length: FAILED_FETCHES_MAX + 1 }, (_, i) => `m-${i}`);
+      serve(ids);
+      await invites.readPendingObjects('u', { max: ids.length, timeoutMs: 60_000 });
+      expect(invites.failuresHeld).toBe(FAILED_FETCHES_MAX);
+    });
   });
 
   it('marks a message whose parts hold no invitation as read and empty', async () => {

@@ -13,6 +13,7 @@ import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { SettingsPage } from '../settings/SettingsPage.tsx';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -106,7 +107,10 @@ const calendar = createRoute({
   // `week` is any day of the week to show, as YYYY-MM-DD; anything else means this week.
   validateSearch: (search: Record<string, unknown>): { week?: string } =>
     typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
-  component: () => <CalendarScreen />,
+  component: function Calendar() {
+    const view = useCalendarView();
+    return <CalendarScreen zone={view.zone} firstDay={view.firstDay} />;
+  },
 });
 
 const contacts = createRoute({

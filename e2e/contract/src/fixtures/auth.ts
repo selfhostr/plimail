@@ -75,6 +75,20 @@ export default defineFixtures({
   'auth.patchPreferences': { body: { pageSize: '50' } },
   'auth.whitelistAdd': { body: { type: 'domain', value: 'contract.plimail.test' } },
   'auth.updateRecoveryEmail': { body: { email: null } },
+  'auth.recoveryEmailConfirmPage': {
+    name: 'unknown token',
+    anonymous: true,
+    query: { token: 'f'.repeat(64) },
+    expectStatus: 400,
+    legacySkip: 'new route: the old backend set the recovery email without confirmation',
+  },
+  'auth.confirmRecoveryEmail': {
+    name: 'unknown token',
+    anonymous: true,
+    query: { token: 'f'.repeat(64) },
+    expectStatus: 400,
+    legacySkip: 'new route: the old backend set the recovery email without confirmation',
+  },
   'auth.changePassword': [
     {
       name: 'wrong current password',

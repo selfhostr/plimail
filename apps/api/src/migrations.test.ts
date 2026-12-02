@@ -46,3 +46,24 @@ describe('default system_settings', () => {
     });
   });
 });
+
+describe('recovery_email_changes', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('is created once, beside users, and runs again without error', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'recovery_email_changes' ORDER BY column_name",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      'created_at',
+      'email',
+      'expires_at',
+      'previous_email',
+      'token_hash',
+      'user_id',
+    ]);
+  });
+});

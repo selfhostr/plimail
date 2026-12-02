@@ -106,6 +106,16 @@ async function register(app: App, username: string, password = 'password-123') {
   return { b, r };
 }
 
+/** Saves a recovery address and uses the link mailed to it; the mails are then forgotten. */
+async function setRecoveryEmail(app: App, deps: TestDeps, b: Browser, email: string) {
+  expect((await b.req('PATCH', '/api/auth/profile/recovery-email', { email })).status).toBe(200);
+  const path = /https:\/\/mail\.example\.com(\/recovery-email\/confirm\?token=[0-9a-f]{64})/.exec(
+    deps.auth.mailer.sent.at(-1)?.text ?? '',
+  )?.[1];
+  expect((await app.request(path as string, { method: 'POST' })).status).toBe(200);
+  deps.auth.mailer.sent.length = 0;
+}
+
 describe('PgSessionStore', () => {
   it('stores, rolls, ends one or every session of a user, and follows the user row', async () => {
     const store = new PgSessionStore(db);
@@ -199,7 +209,10 @@ describe('registration and sign-in', () => {
       inviteToken: 'tok',
     });
     expect(r.body.user.isAdmin).toBe(false);
-    expect((await anon.get('/api/auth/profile/recovery-email')).body).toEqual({ email: 'bob@example.com' });
+    expect((await anon.get('/api/auth/profile/recovery-email')).body).toEqual({
+      email: 'bob@example.com',
+      pendingEmail: null,
+    });
     expect((await new Browser(app).get('/api/auth/invite/tok')).status).toBe(404);
   });
 
@@ -291,7 +304,7 @@ describe('second factor', () => {
   it('mails a code when 2FA is required and the user has a recovery email', async () => {
     const { app, deps } = build();
     const { b } = await register(app, 'alice');
-    await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'Alice@Example.com' });
+    await setRecoveryEmail(app, deps, b, 'Alice@Example.com');
     await db.insertInto('system_settings').values({ key: 'mfa_enforcement', value: 'required' }).execute();
     const c = new Browser(app);
     const login = await c.post('/api/auth/login', { username: 'alice', password: 'password-123' });
@@ -353,7 +366,7 @@ describe('password', () => {
   it('resets a forgotten password through the mailed link, once', async () => {
     const { app, deps } = build();
     const { b } = await register(app, 'alice');
-    await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'alice@example.com' });
+    await setRecoveryEmail(app, deps, b, 'alice@example.com');
     const anon = new Browser(app);
     expect((await anon.post('/api/auth/forgot-password', { email: 'nobody@example.com' })).body).toEqual({
       ok: true,
@@ -381,7 +394,7 @@ describe('password', () => {
   it('answers 200 to forgot-password even when the mail cannot be sent, and keeps no token', async () => {
     const { app, deps } = build();
     const { b } = await register(app, 'alice');
-    await b.req('PATCH', '/api/auth/profile/recovery-email', { email: 'alice@example.com' });
+    await setRecoveryEmail(app, deps, b, 'alice@example.com');
     deps.auth.mailer.fail = true;
     expect(
       (await new Browser(app).post('/api/auth/forgot-password', { email: 'alice@example.com' })).status,

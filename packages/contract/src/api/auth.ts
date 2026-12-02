@@ -317,7 +317,11 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/auth/profile/recovery-email',
     auth: 'session',
-    responses: { 200: z.object({ email: z.string().nullable() }), 401: ErrorBody },
+    responses: {
+      // `email` is the active address; `pendingEmail` (new, the frontend ignores it) waits for its link.
+      200: z.object({ email: z.string().nullable(), pendingEmail: z.string().nullable().optional() }),
+      401: ErrorBody,
+    },
     spec: `${SPEC}#authgetrecoveryemail`,
   },
   {
@@ -326,8 +330,36 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/profile/recovery-email',
     auth: 'session',
     body: z.object({ email: z.string().nullable() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 409: ErrorBody },
+    responses: {
+      200: OkBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      409: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+      503: SmtpDisabledBody,
+    },
     spec: `${SPEC}#authupdaterecoveryemail`,
+  },
+  {
+    // New: the page the confirmation link opens (HTML, outside /api, no session needed).
+    id: 'auth.recoveryEmailConfirmPage',
+    method: 'GET',
+    path: '/recovery-email/confirm',
+    auth: 'none',
+    query: z.object({ token: z.string().optional() }),
+    responses: { 200: z.string(), 400: z.string() },
+    spec: `${SPEC}#authrecoveryemailconfirmpage`,
+  },
+  {
+    // New: the button of that page; activates the address (HTML).
+    id: 'auth.confirmRecoveryEmail',
+    method: 'POST',
+    path: '/recovery-email/confirm',
+    auth: 'none',
+    query: z.object({ token: z.string().optional() }),
+    responses: { 200: z.string(), 400: z.string(), 409: z.string() },
+    spec: `${SPEC}#authconfirmrecoveryemail`,
   },
   {
     id: 'auth.changePassword',

@@ -205,24 +205,6 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
-    // specs/api/ai.md#storage: per-user settings of the AI assistant (new: the old backend had one
-    // instance-wide configuration in system_settings). Off by default; `api_key` is encrypted like the IMAP
-    // passwords. The old backend ignores the table after a rollback.
-    name: '0005_user_ai_settings',
-    statements: [
-      `CREATE TABLE IF NOT EXISTS user_ai_settings (
-        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-        enabled       BOOLEAN NOT NULL DEFAULT FALSE,
-        provider      TEXT,
-        model         TEXT,
-        base_url      TEXT,
-        api_key       TEXT,
-        translate_to  TEXT,
-        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )`,
-    ],
-  },
-  {
     // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
     // session signed in under an older value is revoked. A table beside `users` (no row = epoch 0), so
     // `users` is untouched and the old backend ignores it after a rollback.
@@ -260,6 +242,24 @@ const APP_MIGRATIONS: Migration[] = [
           AND NOT (message_id IS NULL AND (subject IS NULL OR subject = '(no subject)') AND coalesce(snippet, '') = '')`,
       `CREATE INDEX IF NOT EXISTS idx_messages_account_message_id_lower ON messages (account_id, lower(message_id))
         WHERE message_id IS NOT NULL`,
+    ],
+  },
+  {
+    // specs/api/ai.md#storage: per-user settings of the AI assistant (new: the old backend had one
+    // instance-wide configuration in system_settings). Off by default; `api_key` is encrypted like the IMAP
+    // passwords. The old backend ignores the table after a rollback.
+    name: '0014_user_ai_settings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_ai_settings (
+        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        enabled       BOOLEAN NOT NULL DEFAULT FALSE,
+        provider      TEXT,
+        model         TEXT,
+        base_url      TEXT,
+        api_key       TEXT,
+        translate_to  TEXT,
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
     ],
   },
 ];

@@ -64,7 +64,7 @@ and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONF
 
 ## Storage
 
-Table `user_ai_settings` (migration `0005_user_ai_settings`, additive): `user_id` (primary key, cascades
+Table `user_ai_settings` (migration `0014_user_ai_settings`, additive): `user_id` (primary key, cascades
 with the user), `enabled` (default false), `provider`, `model`, `base_url`, `api_key`, `translate_to`,
 `updated_at`. No row reads as everything off. `api_key` is encrypted with `ENCRYPTION_KEY` exactly like
 the IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`); it is decrypted only to build a provider

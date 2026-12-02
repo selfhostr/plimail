@@ -1,4 +1,4 @@
-// Per-user settings of the assistant, in `user_ai_settings` (migrations.ts, 0005_user_ai_settings). The key
+// Per-user settings of the assistant, in `user_ai_settings` (migrations.ts, 0014_user_ai_settings). The key
 // is stored encrypted like the IMAP passwords (`enc:v1`, @plimail/core) and leaves this module only to
 // build a provider request. `users.ai_enabled` (the old backend's per-user admin switch, still written by
 // the admin user toggle) is honoured: false hides the assistant from that user.

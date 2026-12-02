@@ -208,6 +208,22 @@ export const explained: readonly Rule[] = [
     reason:
       'a new route (#153, the confirmation of a new recovery address): the old backend has none and answers 404',
   },
+  {
+    route: 'mail.renderBody*',
+    source: 'contract',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'a new route (#233, specs/api/mail-read.md#mailrenderbody: the body as a sandboxed page for the new frontend): the old backend has none and answers 404',
+  },
+  {
+    route: 'mail.messageByMessageId*',
+    source: 'contract',
+    kind: 'status',
+    legacy: 400,
+    reason:
+      'a new route (#232, specs/api/mail-read.md#mailmessagebymessageid): the old backend has none and takes `by-message-id` for the `:id` of `GET /api/mail/messages/:id`, which is not a UUID: 400 "Invalid message ID"',
+  },
 
   {
     route: 'mail.listFolders*',
@@ -475,6 +491,15 @@ export const explained: readonly Rule[] = [
       "the frontend asks for invitations again 15 s after a `sync_done`: the new backend's syncs end earlier, so one more of these falls inside the journey. Once only",
   },
   {
+    route: 'calendar.listInvitations [auto]',
+    source: 'contract',
+    path: 'response.invitations[]',
+    kind: 'extra-item',
+    times: 1,
+    reason:
+      "the shared box u5: the old side seeds its invitation, then the new side seeds its own, and each backend lists both. The case can run before the old backend has synced the new side's invitation (1 run in 4), never the other way: the new one synced both before its seed wait ended. Once only; an invitation the new side lacks is still reported",
+  },
+  {
     route: 'accounts.reindex*',
     source: 'contract',
     path: 'response.alreadyRunning',
@@ -536,6 +561,10 @@ export const explained: readonly Rule[] = [
 const SVG_PART = { part: '4', filename: 'vector.svg', type: 'image/svg+xml', encoding: '7bit', size: 92 };
 const svgListed =
   'specs/api/mail-read.md#mailgetbody: the SVG part is not embedded, so it stays in the attachments where the reader can still open it; the old backend embedded it (its script included) and left it out of the list';
+
+/** `<img src=x onerror=...>` of html-trap: a relative reference, removed by the new sanitizer. */
+const relativeImgDropped =
+  'specs/api/mail-read.md#mailgetbody (Local references, #233): a relative `<img src=x>` would load from Plimail itself, so the new backend removes the reference (`x` names a Plimail path, no image either way); the old backend kept it';
 
 export const renderExplained: readonly Rule[] = [
   // ---- Better on purpose ----------------------------------------------------------------------
@@ -612,6 +641,41 @@ export const renderExplained: readonly Rule[] = [
     new: 1,
     reason:
       'follows from the concatenation of the inline parts (above): the euc-kr text part joins the HTML in one `<div>`',
+  },
+
+  {
+    route: 'html-trap body:*',
+    path: 'response.html.images',
+    kind: 'length',
+    legacy: 2,
+    new: 0,
+    reason: relativeImgDropped,
+  },
+  {
+    route: 'html-trap body:*',
+    path: 'response.html.attributes',
+    kind: 'length',
+    legacy: 6,
+    new: 5,
+    reason: relativeImgDropped,
+  },
+  {
+    // The attribute names are compared by index: without `src`, the next name takes its place.
+    route: 'html-trap body:*',
+    path: 'response.html.attributes[]',
+    kind: 'value',
+    legacy: 'src',
+    new: 'style',
+    reason: relativeImgDropped,
+  },
+  {
+    route: 'newsletter-trackers body:remoteImages',
+    path: 'response.html.images[]',
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.startsWith('proxy://'),
+    new: (v) => typeof v === 'string' && v.startsWith('proxy:https://'),
+    reason:
+      'specs/api/mail-read.md#mailgetbody (Local references, #233): a protocol-relative image (`//host/x`) is stored as https, so the proxy gets the https URL the frame would load; the old backend proxied it as written',
   },
 
   // ---- Same reader, different bytes ------------------------------------------------------------

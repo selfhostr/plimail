@@ -67,6 +67,10 @@ export class WsHub {
       maxFragments: 1,
     });
     this.coalescer = new Map();
+    // INV-21: an unhandled `error` on the server would take the process down; log it and carry on.
+    this.wss.on('error', (err) => {
+      opts.log.error({ err }, 'websocket server error');
+    });
   }
 
   /** Sockets open for a user (tests, health). */

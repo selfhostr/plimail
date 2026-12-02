@@ -329,10 +329,12 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
       #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
       could reset a password. Send one reset by hand.
-- [ ] **Disk for search.** The GIN search index `idx_messages_search_trgm` (built in the background after the
-      start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
+- [ ] **Disk for search (only once #187/#204 are merged).** Main still searches with the old backend's indexes
+      (`idx_messages_search_vector`, `idx_messages_body`, the three `*_trgm`) and builds no new search index. When
+      laupernoe's search batch lands, the GIN search index `idx_messages_search_trgm` (built in the background
+      after the start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
       messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
-      Postgres needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
+      Postgres then needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
       the database owner is enough); a managed Postgres without CREATE rights needs them created beforehand (one
       already installed in another schema, such as `extensions`, is left there and used). After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
@@ -357,19 +359,24 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       and that grep missed `HEALTH_TOKEN`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
-- [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
-      `0007_search_functions` (laupernoe's search batch, wired by #187), all idempotent and run at start before
-      the server listens, so the time counts against `HEALTH_TIMEOUT`. `0007` creates `unaccent` and `pg_trgm`
-      `WITH SCHEMA public` and the `IMMUTABLE` functions `public.plimail_fold`, `public.plimail_search_text` and
-      `public.plimail_search_recipients`; it builds no index, so it is quick. The two search indexes
-      (`idx_messages_search_trgm`, GIN about 1.5 times the text, and `idx_messages_search_order`) are built
-      afterwards in the background, `CREATE INDEX CONCURRENTLY`, one process at a time (advisory lock), without
-      blocking writes: the server is healthy before they exist and search is correct but slow until then. The log
-      says `search indexes built` (with the time) or `search indexes not built` (the next start tries again; an
-      index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
-      production-sized copy of the dump and raise `HEALTH_TIMEOUT` if the migrations come close to 120 s. The old
-      search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
-      backend is possible. 0003 and 0004 (#110, decision on #49) are the ones that change data:
+- [ ] **Migrations.** On main they only add, except 0003 and 0004: `0001_sessions`, `0002_default_system_settings`
+      (inserts missing defaults), `0005_recovery_email_changes` (#153), `0005_user_session_epochs`,
+      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` and `0012_messages_read_indexes`
+      (#289: two btree indexes on `messages`, plain `CREATE INDEX`, SHARE lock while they build, about 0.9 s for
+      250 000 rows on the lab). All are idempotent and run at start before the server listens, so the time counts
+      against `HEALTH_TIMEOUT`. Time them on a restored, production-sized copy of the dump and raise
+      `HEALTH_TIMEOUT` if they come close to 120 s.
+      `0007_search_functions` is **not on main**: it comes with laupernoe's search batch (#187, #204). Once merged,
+      it creates `unaccent` and `pg_trgm` `WITH SCHEMA public` and the `IMMUTABLE` functions
+      `public.plimail_fold`, `public.plimail_search_text` and `public.plimail_search_recipients`; it builds no
+      index, so it is quick. The two search indexes (`idx_messages_search_trgm`, GIN about 1.5 times the text, and
+      `idx_messages_search_order`) are then built afterwards in the background, `CREATE INDEX CONCURRENTLY`, one
+      process at a time (advisory lock), without blocking writes: the server is healthy before they exist and
+      search is correct but slow until then. The log says `search indexes built` (with the time) or `search
+      indexes not built` (the next start tries again; an index left INVALID is dropped and rebuilt). Check this
+      paragraph against the merged code before the cutover. The old search indexes (`idx_messages_search_vector`,
+      the three `*_trgm`) stay as long as a return to the old backend is possible. 0003 and 0004 (#110, decision
+      on #49) are the ones that change data:
   - [ ] Count, read-only, on the shadow copy and again on production the day before:
         `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
         `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users
@@ -407,9 +414,9 @@ production, it empties folders.
 the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
 
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
-- Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers) and the new
-  search functions and indexes stay and are harmless to the old backend (the old search indexes were kept). To
-  get the disk back after a rollback that is meant to last:
+- Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers), the read
+  indexes of 0012 and, once #187/#204 are merged, the new search functions and indexes stay and are harmless to
+  the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
   (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.

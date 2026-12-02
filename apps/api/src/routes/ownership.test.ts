@@ -408,7 +408,8 @@ const CASES: Record<string, Case> = {
   'mail.getMessage': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}`) },
   'mail.messageByMessageId': {
     error: MESSAGE,
-    // The bare Message-ID, as stored for the other user: the id-field check looks for that exact value.
+    // The bare Message-ID: `messageIdForms` accepts it with or without brackets, and the coverage check
+    // compares the sent value with the owner's `messageRef` as is.
     req: (v) => get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(v.messageRef)}`),
   },
   'mail.resolveMessage': {

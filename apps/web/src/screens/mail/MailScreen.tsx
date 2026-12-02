@@ -65,7 +65,9 @@ export function MailScreen({ scope, openId }: { scope: Scope; openId: string | u
 
   const list = useMessageList(scope);
   // A message whose archive, move or delete is held for the undo bar stays out, whatever a refetch says.
-  const rows: Row[] = (list.data?.pages.flatMap((p): Row[] => p.messages) ?? []).filter((r) => !hidden.has(r.id));
+  const rows: Row[] = (list.data?.pages.flatMap((p): Row[] => p.messages) ?? []).filter(
+    (r) => !hidden.has(r.id),
+  );
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const expandedIds = [...expanded];

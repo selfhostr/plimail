@@ -1,7 +1,6 @@
 import { route } from '@plimail/client';
 import { HttpResponse, type RequestHandler } from 'msw';
-import type { SieveRuleT, SieveVacationT } from '../../settings/rules/sieveRoutes.ts';
-import { sieveRoute } from '../../settings/rules/sieveRoutes.ts';
+import type { SieveRuleT, SieveVacationT } from '../../settings/rules/sieveApi.tsx';
 import * as fx from '../fixtures.ts';
 import { body, fail, mockRoute } from './route.ts';
 
@@ -255,7 +254,7 @@ export const rulesHandlers: RequestHandler[] = [
     return { ok: true };
   }),
 
-  mockRoute(sieveRoute('sieve.status'), ({ params }) => {
+  mockRoute(route('sieve.status'), ({ params }) => {
     const a = sieveOf(params.accountId);
     if (!a) return fail(404, 'Not found');
     if (a.kind === 'unsupported') return { supported: false, reason: a.reason };
@@ -277,27 +276,27 @@ export const rulesHandlers: RequestHandler[] = [
       },
     };
   }),
-  mockRoute(sieveRoute('sieve.check'), async ({ request }) => {
+  mockRoute(route('sieve.check'), async ({ request }) => {
     const { content } = await body<{ content: string }>(request);
     if (content.includes('erreur'))
       return fail(422, 'line 1: syntax error', { code: 'sieve_rejected', serverCode: null });
     return { warnings: null };
   }),
-  mockRoute(sieveRoute('sieve.saveRules'), async ({ params, request }) => {
+  mockRoute(route('sieve.saveRules'), async ({ params, request }) => {
     const b = await body<{ rules: SieveRuleT[]; replaceActive?: boolean; activate?: boolean }>(request);
     sieveSaves.push({ route: 'saveRules', accountId: String(params.accountId), body: b });
     return saveInto(params.accountId, b, (a) => {
       a.rules = b.rules;
     });
   }),
-  mockRoute(sieveRoute('sieve.saveVacation'), async ({ params, request }) => {
+  mockRoute(route('sieve.saveVacation'), async ({ params, request }) => {
     const b = await body<{ vacation: SieveVacationT; replaceActive?: boolean; activate?: boolean }>(request);
     sieveSaves.push({ route: 'saveVacation', accountId: String(params.accountId), body: b });
     return saveInto(params.accountId, b, (a) => {
       a.vacation = b.vacation;
     });
   }),
-  mockRoute(sieveRoute('sieve.saveScript'), async ({ params, request }) => {
+  mockRoute(route('sieve.saveScript'), async ({ params, request }) => {
     const b = await body<{ content: string; replaceActive?: boolean; activate?: boolean }>(request);
     sieveSaves.push({ route: 'saveScript', accountId: String(params.accountId), body: b });
     if (b.content.includes('erreur'))

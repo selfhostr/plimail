@@ -1,3 +1,4 @@
+import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
@@ -8,15 +9,13 @@ import {
   Group,
   List,
   Loading,
-  Note,
   Row,
   RowMenu,
   Status,
   TextButton,
 } from '../kit/Kit.tsx';
 import { ago, k } from '../kit/strings.ts';
-import { isMissing, statusOf } from './errors.ts';
-import { revokeOthersRoute, revokeSessionRoute, sessionsRoute } from './proposedRoutes.ts';
+import { statusOf } from './errors.ts';
 import { sec } from './strings.ts';
 import { describeAgent } from './userAgent.ts';
 
@@ -36,7 +35,7 @@ const name = (s: SessionItem) => describeAgent(s.userAgent) ?? t.unknownDevice;
 function RevokeDialog({ session, onClose }: { session: SessionItem; onClose: () => void }) {
   const queryClient = useQueryClient();
   const revoke = useMutation({
-    mutationFn: () => api.call(revokeSessionRoute, { params: { id: session.id } }),
+    mutationFn: () => api.call(route('auth.revokeSession'), { params: { id: session.id } }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['auth.sessions'] });
       onClose();
@@ -61,7 +60,7 @@ function RevokeDialog({ session, onClose }: { session: SessionItem; onClose: () 
 function RevokeOthersDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const revoke = useMutation({
-    mutationFn: () => api.call(revokeOthersRoute),
+    mutationFn: () => api.call(route('auth.revokeOtherSessions')),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['auth.sessions'] });
       onClose();
@@ -74,7 +73,7 @@ function RevokeOthersDialog({ onClose }: { onClose: () => void }) {
       body={t.revokeOthersBody}
       confirmLabel={t.revokeOthers}
       pending={revoke.isPending}
-      error={!revoke.isError ? null : isMissing(revoke.error) ? k.unavailable : t.error}
+      error={revoke.isError ? t.error : null}
       onConfirm={() => revoke.mutate()}
       onCancel={onClose}
     />
@@ -84,7 +83,7 @@ function RevokeOthersDialog({ onClose }: { onClose: () => void }) {
 export function SessionsGroup() {
   const list = useQuery({
     queryKey: ['auth.sessions'],
-    queryFn: ({ signal }) => api.call(sessionsRoute, {}, { signal }),
+    queryFn: ({ signal }) => api.call(route('auth.sessions'), {}, { signal }),
     retry: false,
   });
   const [dialog, setDialog] = useState<{ kind: 'one'; session: SessionItem } | { kind: 'others' } | null>(
@@ -110,8 +109,6 @@ export function SessionsGroup() {
     >
       {list.isPending ? (
         <Loading />
-      ) : isMissing(list.error) ? (
-        <Note>{k.unavailable}</Note>
       ) : list.isError ? (
         <ErrorText>{k.loadError}</ErrorText>
       ) : sessions.length === 0 ? (

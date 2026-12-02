@@ -1,6 +1,6 @@
 import { route } from '@plimail/client';
 import type { RequestHandler } from 'msw';
-import { proposedRoutes } from '../../settings/security/proposedRoutes.ts';
+import { recoveryCodesRoute } from '../../settings/security/proposedRoutes.ts';
 import { me } from '../fixtures.ts';
 import { body, fail, mockRoute } from './route.ts';
 
@@ -23,6 +23,15 @@ type Session = {
   userAgent: string | null;
 };
 
+type SecurityEvent = {
+  id: string;
+  type: string;
+  at: string;
+  ip: string | null;
+  userAgent: null;
+  success: boolean;
+};
+
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const uuid = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`;
 
@@ -33,8 +42,6 @@ function initial() {
     totpPending: false,
     /** What `totp.setup` answers as `qrCode`. */
     qrCode: QR,
-    /** `false` makes the sessions routes answer 404, as a server without them would. */
-    sessionsRoutes: true,
     /** `false` makes the recovery codes route answer 404. */
     recoveryRoute: true,
     passkeyStatus: { available: true, rpId: 'plimail.test' } as
@@ -77,6 +84,25 @@ function initial() {
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36',
       },
     ] as Session[],
+    events: [
+      { id: '3', type: 'login_fail', at: ago(60_000), ip: '203.0.113.9', userAgent: null, success: false },
+      {
+        id: '2',
+        type: 'login_success',
+        at: ago(86_400_000),
+        ip: '192.0.2.10',
+        userAgent: null,
+        success: true,
+      },
+      {
+        id: '1',
+        type: 'password_changed',
+        at: ago(9 * 86_400_000),
+        ip: '192.0.2.10',
+        userAgent: null,
+        success: true,
+      },
+    ] as SecurityEvent[],
     /** What the mock server received, for the tests to look at. */
     calls: { passkeyOptions: 0, cancelled: 0 },
     lastPasskeyName: null as string | null,
@@ -85,8 +111,6 @@ function initial() {
 
 /** The state of the mock server; tests change it before rendering. */
 export const security = initial();
-
-const [fullOptions, recovery, sessions, revokeOne, revokeOthers] = proposedRoutes;
 
 export const securityHandlers: RequestHandler[] = [
   mockRoute(route('auth.me'), () => ({
@@ -125,7 +149,7 @@ export const securityHandlers: RequestHandler[] = [
     security.totpEnabled = false;
     return { ok: true };
   }),
-  mockRoute(recovery, async ({ request }) => {
+  mockRoute(recoveryCodesRoute, async ({ request }) => {
     if (!security.recoveryRoute) return fail(404, 'Not found');
     const { password } = await body<{ password: string }>(request);
     if (password !== PASSWORD) return fail(403, 'Incorrect password');
@@ -133,7 +157,7 @@ export const securityHandlers: RequestHandler[] = [
   }),
   mockRoute(route('passkeys.status'), () => security.passkeyStatus),
   mockRoute(route('passkeys.list'), () => ({ passkeys: security.passkeys })),
-  mockRoute(fullOptions, async ({ request }) => {
+  mockRoute(route('passkeys.registrationOptions'), async ({ request }) => {
     const { password } = await body<{ password: string }>(request);
     if (password !== PASSWORD) return fail(400, 'Incorrect password', { reauth: 'password' });
     security.calls.passkeyOptions += 1;
@@ -176,19 +200,25 @@ export const securityHandlers: RequestHandler[] = [
     security.passkeys.splice(i, 1);
     return { ok: true };
   }),
-  mockRoute(sessions, () =>
-    security.sessionsRoutes ? { sessions: security.sessions } : fail(404, 'Not found'),
-  ),
-  mockRoute(revokeOne, ({ params }) => {
-    if (!security.sessionsRoutes) return fail(404, 'Not found');
+  mockRoute(route('auth.sessions'), () => ({ sessions: security.sessions })),
+  mockRoute(route('auth.events'), ({ request }) => {
+    const url = new URL(request.url);
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? 50), 100);
+    const before = url.searchParams.get('before');
+    const events = security.events
+      .filter((e) => !before || e.at < before)
+      .sort((a, b) => (a.at < b.at ? 1 : -1))
+      .slice(0, limit);
+    return { events };
+  }),
+  mockRoute(route('auth.revokeSession'), ({ params }) => {
     const target = security.sessions.find((x) => x.id === params.id);
     if (!target) return fail(404, 'Session not found');
     if (target.current) return fail(400, 'This is the current session');
     security.sessions = security.sessions.filter((x) => x.id !== params.id);
     return { ok: true };
   }),
-  mockRoute(revokeOthers, () => {
-    if (!security.sessionsRoutes) return fail(404, 'Not found');
+  mockRoute(route('auth.revokeOtherSessions'), () => {
     const revoked = security.sessions.filter((x) => !x.current).length;
     security.sessions = security.sessions.filter((x) => x.current);
     return { ok: true, revoked };

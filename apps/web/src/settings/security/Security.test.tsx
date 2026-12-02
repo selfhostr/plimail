@@ -32,19 +32,52 @@ const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
 
 describe('security: overview', () => {
-  it('shows the five groups and the API tokens as not enabled', async () => {
+  it('shows the six groups and the API tokens as not enabled', async () => {
     await open();
     for (const name of [
       'Mot de passe',
       'Double authentification',
       "Clés d'accès",
       'Sessions actives',
+      'Journal de sécurité',
       "Jetons d'API",
     ]) {
       expect(screen.getByRole('heading', { name })).toBeTruthy();
     }
     expect(await screen.findByText('Pas activés sur ce serveur')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Créer|Nouveau jeton/ })).toBeNull();
+  });
+});
+
+describe('security: log', () => {
+  it('lists the own security events, newest first, and marks the failed ones', async () => {
+    await open();
+    const list = await screen.findByRole('list', { name: 'Journal de sécurité' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Connexion refusée'),
+      expect.stringContaining('Connexion'),
+      expect.stringContaining('Mot de passe changé'),
+    ]);
+    expect(within(rows[0] as HTMLElement).getByText('Échec')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText(/203\.0\.113\.9/)).toBeTruthy();
+  });
+
+  it('pages with before when a full page came back', async () => {
+    security.events = Array.from({ length: 25 }, (_, i) => ({
+      id: String(100 - i),
+      type: 'login_success',
+      at: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(),
+      ip: null,
+      userAgent: null,
+      success: true,
+    }));
+    const user = await open();
+    const list = await screen.findByRole('list', { name: 'Journal de sécurité' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(20);
+    await user.click(screen.getByRole('button', { name: 'Voir plus' }));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(25));
+    expect(screen.queryByRole('button', { name: 'Voir plus' })).toBeNull();
   });
 });
 
@@ -376,13 +409,5 @@ describe('security: sessions', () => {
     await waitFor(() => expect(security.sessions).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/Safari sur iOS/)).toBeNull());
     expect(screen.getByRole('button', { name: 'Déconnecter les autres' })).toHaveProperty('disabled', true);
-  });
-
-  it('says it is not available when the server has no sessions route', async () => {
-    security.sessionsRoutes = false;
-    await open();
-    expect(await screen.findByText('Pas encore disponible sur ce serveur.')).toBeTruthy();
-    expect(screen.queryByRole('list', { name: 'Sessions actives' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Mot de passe' })).toBeTruthy();
   });
 });

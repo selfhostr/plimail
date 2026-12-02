@@ -48,17 +48,123 @@ const etag = (ctx: Ctx) => stored<Item>(ctx, 'tasks:item').etag ?? '';
 
 /** Fixtures of the task routes, by route id. See e2e/README.md. */
 export default defineFixtures({
-  'tasks.listLists': { legacySkip: NEW },
-  'tasks.createList': {
-    body: { name: 'Contract', accountId: NO_ID },
-    expectStatus: 404,
-    legacySkip: NEW,
-  },
-  'tasks.renameList': { params: UNKNOWN, body: { name: 'Contract' }, expectStatus: 404, legacySkip: NEW },
-  'tasks.deleteList': { params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
-  'tasks.listTasks': { params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
-  'tasks.createTask': { params: UNKNOWN, body: { summary: 'Contract' }, expectStatus: 404, legacySkip: NEW },
-  'tasks.updateTask': { params: UNKNOWN, body: ETAG, expectStatus: 404, legacySkip: NEW },
-  'tasks.completeTask': { params: UNKNOWN, body: ETAG, expectStatus: 404, legacySkip: NEW },
-  'tasks.deleteTask': { params: UNKNOWN, query: ETAG, expectStatus: 404, legacySkip: NEW },
+  'tasks.listLists': [
+    { legacySkip: NEW },
+    {
+      name: 'with a list',
+      phase: 'write',
+      before: async (ctx) => void (await ensureList(ctx)),
+      legacySkip: NEW,
+    },
+  ],
+  'tasks.createList': [
+    {
+      name: 'unknown account',
+      body: { name: 'Contract', accountId: NO_ID },
+      expectStatus: 404,
+      legacySkip: NEW,
+    },
+    { name: 'empty name', body: { name: '' }, invalidInput: true, expectStatus: 400, legacySkip: NEW },
+    {
+      name: 'ok',
+      phase: 'write',
+      // On the run's CalDAV account (the one the planted list lives on): a list id starts with its account.
+      body: async (ctx) => ({
+        name: `Contract list ${ctx.runId}`,
+        accountId: (await ensureList(ctx)).split('.')[0],
+      }),
+      expectStatus: 201,
+      legacySkip: NEW,
+    },
+  ],
+  'tasks.renameList': [
+    { name: 'not found', params: UNKNOWN, body: { name: 'Contract' }, expectStatus: 404, legacySkip: NEW },
+  ],
+  'tasks.deleteList': [{ name: 'not found', params: UNKNOWN, expectStatus: 404, legacySkip: NEW }],
+  'tasks.listTasks': [
+    { name: 'not found', params: UNKNOWN, expectStatus: 404, legacySkip: NEW },
+    { name: 'empty list', params: list, phase: 'write', legacySkip: NEW },
+  ],
+  'tasks.createTask': [
+    { name: 'not found', params: UNKNOWN, body: { summary: 'Contract' }, expectStatus: 404, legacySkip: NEW },
+    {
+      name: 'empty summary',
+      params: list,
+      body: { summary: '' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW,
+    },
+    {
+      name: 'ok',
+      params: list,
+      body: (ctx) => ({ summary: `Contract task ${ctx.runId}`, priority: 5, categories: ['contract'] }),
+      expectStatus: 201,
+      after: remember,
+      legacySkip: NEW,
+    },
+  ],
+  'tasks.updateTask': [
+    { name: 'not found', params: UNKNOWN, body: { etag: '"x"' }, expectStatus: 404, legacySkip: NEW },
+    {
+      name: 'bad priority',
+      params: item,
+      body: { etag: '"x"', priority: 42 },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW,
+    },
+    {
+      name: 'stale etag',
+      params: item,
+      body: { etag: STALE, summary: 'Stale' },
+      expectStatus: 409,
+      legacySkip: NEW,
+    },
+    {
+      name: 'ok',
+      params: item,
+      body: (ctx) => ({
+        etag: etag(ctx),
+        summary: `Contract task ${ctx.runId}, renamed`,
+        status: 'IN-PROCESS',
+      }),
+      after: remember,
+      legacySkip: NEW,
+    },
+  ],
+  'tasks.completeTask': [
+    { name: 'not found', params: UNKNOWN, body: { etag: '"x"' }, expectStatus: 404, legacySkip: NEW },
+    { name: 'stale etag', params: item, body: { etag: STALE }, expectStatus: 409, legacySkip: NEW },
+    {
+      name: 'ok',
+      params: item,
+      body: (ctx) => ({ etag: etag(ctx) }),
+      after: (ctx, body) => remember(ctx, body),
+      legacySkip: NEW,
+    },
+  ],
+  'tasks.deleteTask': [
+    { name: 'not found', params: UNKNOWN, query: { etag: '"x"' }, expectStatus: 404, legacySkip: NEW },
+    {
+      name: 'stale etag',
+      params: item,
+      query: { etag: STALE },
+      expectStatus: 409,
+      phase: 'write',
+      legacySkip: NEW,
+    },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: item,
+      query: (ctx) => ({ etag: etag(ctx) }),
+      after: async (ctx) => {
+        // The last case of the domain: an account it added itself goes away.
+        const account = ctx.store.get('tasks:account');
+        if (account) await ctx.http.request('DELETE', `/api/calendar/accounts/${account}`);
+      },
+      legacySkip: NEW,
+    },
+  ],
 });

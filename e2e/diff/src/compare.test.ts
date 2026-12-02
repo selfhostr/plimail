@@ -258,7 +258,10 @@ describe('allowlist', () => {
 
   it('the shipped allowlist explains V1 nulls and V1.1-empty routes, not a lost key', () => {
     const result = diffRecordings(legacy, neu, { rules: explained, matcher });
-    expect(result.unexplained).toBe(0);
+    // `category` is explained, `pgp` is not: the new backend fills it, so it must match.
+    expect(result.differences.filter((d) => d.explainedBy === undefined).map((d) => d.path)).toEqual([
+      'response[].pgp',
+    ]);
     const lost = diffRecordings([get('/api/accounts', [{ name: 'a' }])], [get('/api/accounts', [{}])], {
       rules: explained,
       matcher,

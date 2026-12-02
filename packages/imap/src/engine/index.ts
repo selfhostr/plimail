@@ -35,6 +35,7 @@ export {
   type LoadedAccount,
   type MessageAt,
 } from './store.ts';
+export { createSyncSelectionStore, type SyncSelectionStore } from './syncSelection.ts';
 
 export type CreateMailEngineOptions = {
   db: Database;

@@ -92,6 +92,12 @@ import { EngineEmitter, toEngineEvent } from './events.ts';
 import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
+import {
+  createSyncSelectionStore,
+  isInboxPath,
+  isMissingTable,
+  type SyncSelectionStore,
+} from './syncSelection.ts';
 
 /**
  * The contract's health, plus what the INBOX staleness probe (rule 37) last saw and the connection
@@ -193,6 +199,8 @@ export type ImapMailEngineDeps = {
    * them (`pending_flag_pushes`). Without it they live in memory only.
    */
   pending?: PendingPushStore;
+  /** The folders the user chose not to sync (`folder_sync_exclusions`). Default: read from `db`. */
+  syncSelection?: SyncSelectionStore;
 };
 
 /**
@@ -290,6 +298,9 @@ export class ImapMailEngine implements MailEngine {
   private backgroundStarted = false;
   /** UIDVALIDITY of the UIDs `append` and `findUidByMessageId` handed out: removeDraft takes a bare UID. */
   private readonly issuedUids = new Map<string, number>();
+  private readonly selection: SyncSelectionStore;
+  /** Per account, the folders the user chose not to sync; INBOX is never in it. */
+  private readonly excluded = new Map<string, Set<string>>();
 
   constructor(deps: ImapMailEngineDeps) {
     this.db = deps.db;
@@ -302,6 +313,7 @@ export class ImapMailEngine implements MailEngine {
     this.prefetchBodies = deps.prefetchBodies ?? true;
     this.ruleForwarder = deps.ruleForwarder;
     this.onNewMessages = deps.onNewMessages;
+    this.selection = deps.syncSelection ?? createSyncSelectionStore(deps.db);
     this.actionLog = { warn: (message, fields) => this.log.warn(fields ?? {}, message) };
     this.emitter = new EngineEmitter((err, event) =>
       this.log.error({ err, type: event.type }, 'mail engine listener threw'),
@@ -341,7 +353,7 @@ export class ImapMailEngine implements MailEngine {
       ...deps.snippets,
     });
     this.scheduler = new StatusScheduler({
-      store: deps.statusStore ?? createStatusStore(this.db),
+      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db)),
       withClient: this.withClient,
       log: this.log,
       accounts: async () =>
@@ -418,6 +430,8 @@ export class ImapMailEngine implements MailEngine {
   async start(accountId: string): Promise<void> {
     this.startBackground();
     this.started.add(accountId);
+    // before the first tick, so a folder the user left out is never synced, not even once
+    await this.loadSelection(accountId);
     // before the first sync, which would otherwise take the server's flags over the unconfirmed changes
     await this.restorePending(accountId);
     // false: the connect failed or is backing off; the error is already shown and the health check retries
@@ -434,6 +448,7 @@ export class ImapMailEngine implements MailEngine {
   private forget(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    this.excluded.delete(accountId);
     this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
@@ -520,8 +535,31 @@ export class ImapMailEngine implements MailEngine {
     if (!result) throw new Error(`folder list sync of account ${accountId} failed`);
   }
 
+  /** A folder the user left out of the sync is not synced, not even on demand: it resolves at once, no event. */
   async syncFolder(accountId: string, folder: string): Promise<void> {
+    if (this.isExcluded(accountId, folder)) {
+      this.log.debug({ accountId, folder }, 'on-demand sync skipped: folder not synced by choice');
+      return;
+    }
     await this.runFolderSync(this.deps, accountId, folder, { onDemand: true });
+  }
+
+  /**
+   * Reads again which folders the user chose not to sync (`PUT /api/accounts/:id/synced-folders`; not in
+   * MailEngine, the API calls it when the engine has it). From now on a left-out folder is not synced, not
+   * STATUS-polled and not walked; its rows stay. A folder taken back in is queued for a sync now. Throws
+   * when the choice cannot be read: the previous one stays in force.
+   */
+  async reloadSyncSelection(accountId: string): Promise<void> {
+    if (!this.started.has(accountId)) return;
+    const before = this.excluded.get(accountId) ?? new Set<string>();
+    const now = await this.readSelection(accountId);
+    if (!this.started.has(accountId)) return;
+    this.excluded.set(accountId, now);
+    const queue = this.pending.get(accountId);
+    for (const path of now) queue?.delete(path);
+    for (const path of before) if (!now.has(path)) this.requestSync(accountId, path);
+    this.log.info({ accountId, excluded: now.size }, 'folder sync selection changed');
   }
 
   // ---- reads
@@ -1191,6 +1229,7 @@ export class ImapMailEngine implements MailEngine {
   /** StatusScheduler: a folder's STATUS disagrees with the cache. */
   private requestSync(accountId: string, folder: string): boolean {
     if (this.reindexes.has(accountId) || !this.started.has(accountId)) return false;
+    if (this.isExcluded(accountId, folder)) return false;
     let queue = this.pending.get(accountId);
     if (!queue) {
       queue = new Set();
@@ -1212,6 +1251,7 @@ export class ImapMailEngine implements MailEngine {
         const [folder] = queue ?? [];
         if (!queue || folder === undefined) return;
         queue.delete(folder);
+        if (this.isExcluded(accountId, folder)) continue; // left out after it was queued
         try {
           await this.runFolderSync(deps, accountId, folder);
         } catch (err) {
@@ -1225,7 +1265,7 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private syncInBackground(accountId: string, folder: string): void {
-    if (!this.started.has(accountId)) return;
+    if (!this.started.has(accountId) || this.isExcluded(accountId, folder)) return;
     // rule 20: a poll-only account's pool serves the user's commands; its resyncs ride the next tick's connection
     if (this.pollOnly(accountId)) {
       this.requestSync(accountId, folder);
@@ -1282,10 +1322,14 @@ export class ImapMailEngine implements MailEngine {
         );
       };
       const others = (list?.folders ?? [])
-        .filter((f) => !f.noSelect && f.path !== 'INBOX' && !skipped(f.path))
+        .filter(
+          (f) => !f.noSelect && f.path !== 'INBOX' && !skipped(f.path) && !this.isExcluded(accountId, f.path),
+        )
         .map((f) => f.path)
         .sort();
       for (const folder of ['INBOX', ...others]) {
+        // the choice may change while the walk runs (the first-run screen saves it during the first walk)
+        if (this.isExcluded(accountId, folder)) continue;
         try {
           await this.runFolderSync(this.deps, accountId, folder);
         } catch (err) {
@@ -1501,6 +1545,43 @@ export class ImapMailEngine implements MailEngine {
         { accountId, type: event.type },
         'engine event for an account with no known owner dropped',
       );
+  }
+
+  // ---- folders left out of the sync
+
+  /** INBOX is always synced, whatever the stored choice says. */
+  private isExcluded(accountId: string, folder: string): boolean {
+    return !isInboxPath(folder) && (this.excluded.get(accountId)?.has(folder) ?? false);
+  }
+
+  private async readSelection(accountId: string): Promise<Set<string>> {
+    return new Set((await this.selection.excluded(accountId)).filter((p) => !isInboxPath(p)));
+  }
+
+  /**
+   * At start. A choice that cannot be read leaves every folder synced (the default, and what the old backend
+   * does): more traffic, never less mail. A database without the table yet is the same, without the warning.
+   */
+  private async loadSelection(accountId: string): Promise<void> {
+    try {
+      this.excluded.set(accountId, await this.readSelection(accountId));
+    } catch (err) {
+      this.excluded.delete(accountId);
+      if (!isMissingTable(err))
+        this.log.warn({ err, accountId }, 'folder sync selection unreadable: every folder is synced');
+    }
+  }
+
+  /** The status scheduler sees only the synced folders: a left-out folder gets no STATUS either. */
+  private withoutExcluded(store: StatusStore): StatusStore {
+    return {
+      listSelectable: async (accountId) =>
+        (await store.listSelectable(accountId)).filter((f) => !this.isExcluded(accountId, f.path)),
+      nextRevision: () => store.nextRevision(),
+      recordSample: (folderId, revision, sample) => store.recordSample(folderId, revision, sample),
+      recordError: (folderId, revision, message) => store.recordError(folderId, revision, message),
+      checkpoint: (folderId, sample) => store.checkpoint(folderId, sample),
+    };
   }
 
   private startBackground(): void {

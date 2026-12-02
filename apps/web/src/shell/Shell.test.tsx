@@ -191,15 +191,15 @@ describe('bottom bar', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/); // the week shown
   });
 
-  it('opens settings from the profile', async () => {
+  it('opens the settings page from the profile', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');
     await user.click(await screen.findByRole('link', { name: /^Noé ?Profil et réglages$/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/general'));
     expect(screen.getByRole('link', { name: /^Noé ?Profil et réglages$/ }).getAttribute('aria-current')).toBe(
       'page',
     );
-    expect(screen.getByRole('heading', { level: 1, name: 'Réglages' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Général' })).toBeTruthy();
   });
 });
 

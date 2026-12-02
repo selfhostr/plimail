@@ -1,0 +1,86 @@
+/* Saved searches in the sidebar: the rows of the folder lists, with a menu that shows on hover or focus. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--space-5);
+}
+
+.title {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.row {
+  position: relative;
+}
+
+.more {
+  position: absolute;
+  top: 50%;
+  right: var(--space-3);
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.row:hover .more,
+.row:focus-within .more,
+.more[data-pressed] {
+  opacity: 1;
+}
+
+.popover {
+  min-width: 160px;
+}
+
+.menu {
+  padding: var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  outline: none;
+}
+
+.item {
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  outline: none;
+}
+
+.item[data-focused],
+.item[data-hovered] {
+  background: var(--c-line);
+}
+
+.rename {
+  padding: 0 var(--space-3);
+}
+
+.input {
+  width: 100%;
+  height: 30px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+}
+
+.input:focus-visible {
+  outline: none;
+}

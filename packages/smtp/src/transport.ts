@@ -198,8 +198,9 @@ export type ConnectionPolicy = { allowInsecureTls: boolean };
 
 /**
  * nodemailer options for an account, or a SendError the route answers as is (403 plain-text SMTP,
- * 502 credential that does not decrypt). `decrypt` is `@plimail/core`'s, bound to the instance key; the
- * OAuth token must already be fresh (refreshing it is the API's job, it owns the OAuth clients).
+ * 502 credential that does not decrypt). `decrypt` is `@plimail/core`'s, bound to the instance key.
+ * An OAuth account uses `accessToken`, which the caller got fresh from its TokenProvider (refreshing is
+ * the API's job, it owns the OAuth clients); without one, the stored token, as it is.
  */
 export function accountTransportOptions(
   account: SmtpAccount,
@@ -207,14 +208,15 @@ export function accountTransportOptions(
   decrypt: (value: string | null) => string | null,
   env: { SMTP_EHLO_NAME?: string; APP_URL?: string } = {},
   servername?: string,
+  accessToken?: string,
 ): SMTPTransport.Options {
   let auth: SMTPTransport.Options['auth'];
   const oauth = account.oauth_provider === 'microsoft' || account.oauth_provider === 'google';
-  if (oauth && account.oauth_access_token) {
-    const accessToken = decrypt(account.oauth_access_token);
-    if (!accessToken)
-      throw new SendError(502, 'OAuth access token is corrupted. Please reconnect your account.');
-    auth = { type: 'OAuth2', user: account.auth_user || account.email_address, accessToken };
+  if (oauth) {
+    // Never a password for an OAuth account, even when one is stored.
+    const token = accessToken || decrypt(account.oauth_access_token);
+    if (!token) throw new SendError(502, 'OAuth access token is corrupted. Please reconnect your account.');
+    auth = { type: 'OAuth2', user: account.auth_user || account.email_address, accessToken: token };
   } else {
     const pass = decrypt(account.smtp_auth_pass || account.auth_pass);
     if (!pass) {

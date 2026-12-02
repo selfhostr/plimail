@@ -111,7 +111,64 @@ Token refresh failures are classified from the token endpoint's JSON: Microsoft 
 `50011 50194 70002 500011 700016 7000112 7000215 7000222 7000218` and OAuth errors `invalid_client`,
 `unauthorized_client` mean `oauth_app_config`; anything else (5xx, throttling, network) is transient and
 yields no code, the stored access token is tried as before. The code and text are cleared when a connection
-succeeds. V1 ships password accounts only; OAuth codes stay in the contract because the front handles them.
+succeeds. V1 does not link new OAuth accounts (the consent flow is V1.1), but the OAuth accounts the old
+backend linked keep receiving and sending: see the next section.
+
+## OAuth access tokens
+
+Accounts with `oauth_provider` `google` or `microsoft` log in to IMAP and SMTP with SASL XOAUTH2. Their access
+token lives about one hour; without a refresh they stop syncing and sending after that. The refresh is
+`apps/api/src/oauth/tokens.ts` (`createTokenProvider`), the `TokenProvider` the IMAP engine is given (#130)
+and the send side asks before each login: `getAccessToken(accountId, { forceRefresh })`.
+
+- **When**: the stored token (`oauth_access_token`, decrypted) is used while `oauth_token_expiry` is more
+  than 5 minutes away. Closer than that, past it, or with `forceRefresh` (the server just rejected the
+  token), it is refreshed. A row without `oauth_token_expiry` keeps its stored token until a server
+  rejects it, as before.
+- **Google**: `POST https://oauth2.googleapis.com/token`, form `client_id`, `client_secret`
+  (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), `refresh_token`, `grant_type=refresh_token`. Google
+  usually returns no new refresh token: the stored one is kept.
+- **Microsoft**: `POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`, form `client_id`,
+  `refresh_token`, `grant_type=refresh_token`, `scope` = `https://outlook.office.com/IMAP.AccessAsUser.All
+  https://outlook.office.com/SMTP.Send offline_access`. A refresh token only works with the client that
+  obtained it: the client is the account's `oauth_client_id`, else `MS_CLIENT_ID`; the tenant is
+  `oauth_tenant_id`, else `MS_TENANT_ID`, else `common`. `client_secret` (`MS_CLIENT_SECRET`) is sent only
+  when that client is the configured one and the account is not a public (device-code) client
+  (`oauth_public_client`). An answer `AADSTS90023` (a public client may not send a secret) is retried once
+  without the secret and the account is marked public. Microsoft rotates the refresh token: the new one
+  is stored. An account without a recorded client or tenant gets the ones the refresh used.
+- **Clients**: the variables above, from the environment, with the old names; a value saved on the old
+  Settings page (`integration_config`, secret encrypted) wins field by field, as it did. Read once at start.
+- **Storage**: access token, refresh token (when a new one came) and `oauth_token_expiry` (now +
+  `expires_in`, 3600 s when absent) are written encrypted (`enc:v1`), only if the row still holds the
+  refresh token the refresh used: a sign-in that finished meanwhile wins, and the token just obtained is
+  still returned to the caller.
+- **Concurrency**: one call at a time per account. Callers that waited behind a refresh read the new token;
+  a forced call that waited behind a refresh which ended after it asked takes that token instead of
+  refreshing again (Microsoft rotation: two racing refreshes could strand the account).
+- **Terminal failure** (classified as in "Error codes" above, or no readable refresh token: `oauth_reauth`;
+  no client configured for the provider, or a tenant that is not a plain name: `oauth_app_config`, without
+  any request): the account gets `sync_error` = the provider's text and `sync_error_code` = the code, the
+  caller gets an error whose message starts with the OAuth error (`invalid_grant: ...`), and the failure is
+  remembered for that refresh token: the endpoint is not called again for it, whatever the caller does,
+  until the row holds another refresh token. No retry loop.
+- **Transient failure** (network, timeout after 10 s, 5xx, throttling, an answer that is not JSON): the
+  stored token is returned while it has not expired, else the error goes up without a code. The endpoint is
+  not called again for that account within 30 seconds.
+- **Shadow run** (`IMAP_READ_ONLY`, `SMTP_DISABLED`): a refresh is not a change to the mailbox and is not
+  blocked. It writes the new tokens to the database, which in the shadow run is the copy. Google keeps the
+  refresh token; Microsoft issues a new one, but the one production holds stays valid until it expires, so a
+  shadow refresh does not log production out. With `SMTP_DISABLED` the send side asks for no token at all.
+  `OAUTH_REFRESH_DISABLED` (any value but empty, `0` or `false`, read at every call, boot line
+  `OAUTH_REFRESH_DISABLED_BOOT_LINE`) turns refreshes off: the provider never contacts Google or Microsoft,
+  returns the stored token while it has not expired (not on a forced call: the server just rejected it),
+  and otherwise throws a transient error; it writes neither tokens nor `sync_error`.
+
+Source: `backend/src/routes/oauth.js` l. 463-566 (Microsoft refresh), 771-827 (Google refresh);
+`backend/src/services/microsoftOAuthClient.js` l. 30-37, 85-92 (client of a stored account);
+`backend/src/services/oauthEnv.js` (blank and placeholder values); `backend/src/routes/integrations.js`
+l. 41-85, 226-240 (Settings values over `.env`); `backend/src/services/imapManager.js` l. 1958-1985
+(5-minute margin, stored token kept on a failed refresh); `backend/src/services/accountErrorCode.js` l. 36-82.
 
 ## Password and hosts
 

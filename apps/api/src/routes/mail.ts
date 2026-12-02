@@ -167,7 +167,7 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
   return (api: Api) => {
     const ctx: MailContext = {
       db: api.deps.db,
-      ops: new MailOps(api.deps.engine),
+      ops: new MailOps(api.deps.engine, api.deps.log),
       log: api.deps.log,
       notify: (userId, event) => api.deps.hub.send(userId, event),
       runtime,

@@ -7,6 +7,7 @@ import { createLogger, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '../auth/password.ts';
+import { backgroundIdle } from '../background.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestAuthServices, createTestDeps, jsonOf, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
@@ -33,7 +34,10 @@ beforeEach(async () => {
   await sql`TRUNCATE users, system_settings, auth_events, sessions, invites CASCADE`.execute(db);
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await backgroundIdle();
+});
 
 function build(now: () => number = Date.now) {
   const deps = createTestDeps({ appUrl: 'https://mail.example.com' }, db) as TestDeps;

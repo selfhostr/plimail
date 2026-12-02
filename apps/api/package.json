@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:db": "vitest run --config vitest.db.config.ts",
+    "coverage": "vitest run --coverage && pnpm --filter @plimail/smtp --filter @plimail/calendar coverage",
     "perf": "node test/perf/perf.ts",
     "load": "node test/load/run.ts"
   },
@@ -19,6 +20,7 @@
     "@plimail/core": "workspace:*",
     "@plimail/imap": "workspace:*",
     "@plimail/mime": "workspace:*",
+    "@plimail/push": "workspace:*",
     "@plimail/smtp": "workspace:*",
     "@simplewebauthn/server": "^14.1.0",
     "bcryptjs": "^3.0.3",
@@ -38,6 +40,7 @@
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.2",
+    "@vitest/coverage-v8": "5.1.2",
     "kysely-pglite-dialect": "^1.4.0",
     "pg": "^8.23.1",
     "tsdown": "^0.23.7",

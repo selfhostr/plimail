@@ -3,15 +3,16 @@
 Tests that need a running backend and the mail lab. They are not part of `pnpm test` nor of CI: they
 run at the validation gates (`docs/PLAN.md`).
 
-| Path        | What                                                                                                                          |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                                         |
-| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                                   |
-| `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`)              |
-| `har/`      | The screen tour: every screen of the frontend opened once, with a verdict per screen (`pnpm --filter @plimail/e2e-har smoke`) |
-| `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`                   |
-| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                                            |
-| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)                |
+| Path        | What                                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                                                         |
+| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                                                   |
+| `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`)                              |
+| `har/`      | The screen tour: every screen of the frontend opened once, with a verdict per screen (`pnpm --filter @plimail/e2e-har smoke`)                 |
+| `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`                                   |
+| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                                                            |
+| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)                                |
+| `api-soak/` | Long run of the new API with the real engine on the soak lab (G3 preview: memory, IDLE, UIDs), `pnpm --filter @plimail/e2e-api-soak api-soak` |
 
 ## The old backend (`legacy/`)
 
@@ -435,9 +436,12 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   this checkout's `lab/dovecot/users`, host port 31143) and Radicale. Project `rox-cutover` by default
   (`COMPOSE_PROJECT_NAME`). The old backend is stopped and started with `docker compose stop|start plimail`:
   PostgreSQL keeps its data meanwhile. The new backend runs on the host (`node src/main.ts` in
-  `CUTOVER_NEW_API_DIR`, port 33100, `ALLOW_PRIVATE_IMAP_HOSTS=true`), its log in `cutover/out/new-api.log`.
-  Both store the same server addresses: the Docker bridge gateway (`172.17.0.1`), which the old backend's
-  container and the host both reach. A fresh `ENCRYPTION_KEY` and `SESSION_SECRET` per run, given to both.
+  `CUTOVER_NEW_API_DIR`, port 33100, `ALLOW_PRIVATE_IMAP_HOSTS=true`, a `HEALTH_TOKEN` of 32 characters or
+  more, as it requires), its log in `cutover/out/new-api.log`. Both store the same server addresses: the
+  private Dovecot and Radicale at their container's address on the stack's network (internal ports 143 and
+  5232), which the old backend's container and the host both reach, while the published ports stay on
+  127.0.0.1; SMTP is the lab's Mailpit at the Docker bridge gateway (`172.17.0.1`). A fresh `ENCRYPTION_KEY`
+  and `SESSION_SECRET` per run, given to both.
   `down -v` at the end (`CUTOVER_KEEP=1` leaves the stack up); `e2e/legacy/.env` is created from the
   example when missing and removed again.
 - **Step 1, the old backend writes** (`src/write.ts`): admin registration, admin settings (lab access, rate
@@ -448,7 +452,10 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   CalDAV account (encrypted password) and an event, messages read, starred and snoozed, a draft, a send
   scheduled three days ahead (sealed payload), then TOTP for the admin and a trusted device (`mf_td`).
 - **Step 2.** Stops the old backend, snapshots the schema and `system_settings`, starts the new backend,
-  snapshots again: its startup may only add (the `sessions` table) and must not change a setting.
+  snapshots again: its startup may only add (tables, columns, indexes, default settings) and must not
+  change a setting. The one column change allowed is `messages.is_deleted` becoming `NOT NULL DEFAULT false`
+  (#110). The report gives the new backend's startup time (migrations included) and the old backend's
+  restart time on the migrated database.
 - **Step 3, the new backend reads** (`src/read.ts`): sign-in with the same password and an otplib TOTP code,
   the trusted device skips the second factor, the second user, preferences, settings, system email (SMTP
   test, and a password reset mail that reaches Mailpit through it), the old invite link validates and
@@ -458,7 +465,7 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   and snooze states, and the scheduled send: listed, opened, then "send now" and its content checked in
   Mailpit. The old backend's sessions lived in Redis: they are not reused, which is expected.
 - **Step 4, rollback** (`src/reverse.ts`, `CUTOVER_REVERSE=0` skips it): the new backend changes the second
-  user's password, recovery email, adds TOTP and a trusted device, changes preferences, settings and the
+  user's password, recovery email (confirmed through the link it mails, when it asks for one), adds TOTP and a trusted device, changes preferences, settings and the
   system email, makes an invite, a signature, a contact, a CardDAV card, a rule, a block list entry, saves
   the account and CalDAV passwords again and schedules a send; it leaves its `sessions` rows and the
   invitation markers of #105 (`mail_invites` with `ical = ''`; one is written as the recorder does when
@@ -474,7 +481,7 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
 | `LEGACY_HTTP_PORT` / `CUTOVER_NEW_PORT`     | `33000` / `33100`           | old and new backend                            |
 | `CUTOVER_PG_PORT` / `CUTOVER_IMAP_PORT`     | `35433` / `31143`           | PostgreSQL and Dovecot on the host             |
 | `LEGACY_CALDAV_PORT`                        | `35232`                     | Radicale                                       |
-| `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | mail and CalDAV host both backends store       |
+| `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | SMTP host both backends store                  |
 | `CUTOVER_SMTP_PORT` / `CUTOVER_MAILPIT_API` | `1025` / `127.0.0.1:8025`   | the lab's Mailpit                              |
 | `CUTOVER_MAIL_USER`                         | `u7`                        | lab mailbox (password `CUTOVER_MAIL_PASSWORD`) |
 | `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run step 4 / leave the stack up                |

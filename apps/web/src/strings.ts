@@ -49,6 +49,8 @@ export const t = {
   noAccountsHint: 'Ajoute un compte de messagerie dans les réglages.',
   accountsError: 'Impossible de charger les comptes.',
   foldersError: 'Dossiers indisponibles.',
+  fold: 'Replier',
+  unfold: 'Déplier',
   retry: 'Réessayer',
   signInTitle: 'Connexion requise',
   signInHint: "La session a expiré. L'écran de connexion arrive à l'étape suivante.",

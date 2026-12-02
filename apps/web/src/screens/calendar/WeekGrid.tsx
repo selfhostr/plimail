@@ -1,6 +1,7 @@
 import { type CSSProperties, useLayoutEffect, useRef } from 'react';
 import type { Calendar, Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { calendarVars } from './color.ts';
 import { EventPopover } from './EventPopover.tsx';
 import { Pin } from './icons.tsx';
 import { allDaySpan, daySegments } from './layout.ts';
@@ -78,7 +79,7 @@ export function WeekGrid({ monday, now, zone, events, calendars }: Props) {
                     calendar={byCalendar.get(e.calendarId)}
                     zone={zone}
                     className={s.allDayEvent}
-                    style={{}}
+                    style={calendarVars(byCalendar.get(e.calendarId))}
                   >
                     {e.summary || t.agenda.untitled}
                   </EventPopover>
@@ -104,6 +105,7 @@ export function WeekGrid({ monday, now, zone, events, calendars }: Props) {
                 const o = seg.occurrence;
                 const height = Math.max(seg.end - seg.start - 4, 18);
                 const style: CSSProperties = {
+                  ...calendarVars(byCalendar.get(o.calendarId)),
                   top: seg.start + 2,
                   height,
                   left: `calc(${(seg.lane / seg.lanes) * 100}% + 4px)`,

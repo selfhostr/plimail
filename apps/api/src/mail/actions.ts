@@ -76,7 +76,7 @@ const carriedList = sql.join(CARRIED.map((c) => sql.ref(c)));
  * copy that sync files gets the dropped row's thread back (restoreThread).
  */
 export async function relocate(
-  ctx: MailContext,
+  ctx: Pick<MailContext, 'db' | 'ops' | 'log' | 'runtime'>,
   row: OwnedMessage,
   dest: string,
   newUid: number | null,

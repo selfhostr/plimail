@@ -21,15 +21,18 @@ export function shiftWeek(monday: Date, weeks: number): Date {
   return addDays(monday, weeks * 7);
 }
 
-export type View = 'day' | 'week' | 'month';
+export type View = 'day' | 'week' | 'month' | 'list';
+
+/** The days the list view reads ahead. */
+export const LIST_DAYS = 30;
 
 /** The search of `/calendar`: `week` is the day shown (any day of the week or month), `view` the layout. */
-export type AgendaSearch = { week?: string; view?: 'day' | 'month'; new?: '1' };
+export type AgendaSearch = { week?: string; view?: 'day' | 'month' | 'list'; new?: '1' };
 
 export function parseAgendaSearch(search: Record<string, unknown>): AgendaSearch {
   const out: AgendaSearch = {};
   if (typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week)) out.week = search.week;
-  if (search.view === 'day' || search.view === 'month') out.view = search.view;
+  if (search.view === 'day' || search.view === 'month' || search.view === 'list') out.view = search.view;
   if (search.new === '1' || search.new === 1) out.new = '1';
   return out;
 }
@@ -58,6 +61,7 @@ export function searchFor(view: View, day: Date | null): AgendaSearch {
  */
 export function viewDays(view: View, anchor: Date, firstDay = 1): { first: Date; count: number } {
   if (view === 'day') return { first: anchor, count: 1 };
+  if (view === 'list') return { first: anchor, count: LIST_DAYS };
   if (view === 'week') return { first: startOfWeek(anchor, firstDay), count: 7 };
   const month = startOfMonth(anchor);
   const first = startOfWeek(month, firstDay);
@@ -69,6 +73,7 @@ export function viewDays(view: View, anchor: Date, firstDay = 1): { first: Date;
 /** The anchor one step before or after: a day, a week, or a month (whose first day it lands on). */
 export function stepAnchor(view: View, anchor: Date, n: number): Date {
   if (view === 'day') return addDays(anchor, n);
+  if (view === 'list') return addDays(anchor, LIST_DAYS * n);
   if (view === 'week') return addDays(anchor, 7 * n);
   return addMonths(startOfMonth(anchor), n);
 }

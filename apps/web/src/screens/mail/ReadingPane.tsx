@@ -20,9 +20,11 @@ import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
+import { InvitationCard } from '../calendar/InvitationCard.tsx';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
 import { type ExtraKey, extraItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { targetOf } from './actions/target.ts';
+import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
@@ -101,14 +103,10 @@ export function ReadingPane(props: Props) {
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
 
-  // Opening a message marks it read, once: marking it unread again from the menu sticks.
-  const autoRead = useRef<string | null>(null);
-  const { actions } = props;
-  useEffect(() => {
-    if (!detail || autoRead.current === detail.id) return;
-    autoRead.current = detail.id;
-    if (!detail.is_read) actions.setRead([entryOfDetail(detail)], true);
-  }, [detail, actions]);
+  // Opening a message marks it read as the user's setting says (Réglages > Général).
+  useAutoRead(detail, (_id, read) => {
+    if (detail) props.actions.setRead([entryOfDetail(detail)], read);
+  });
 
   // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
   const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined);
@@ -537,6 +535,7 @@ function MessageView({
         </div>
       ) : null}
       {ai}
+      <InvitationCard messageId={m.id} />
       {content}
       <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />

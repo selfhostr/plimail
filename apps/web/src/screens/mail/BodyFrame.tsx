@@ -1,16 +1,10 @@
 // The only place a message body is shown: the backend's render route in a sandboxed iframe (plan, "Mail
 // rendering"). No scripts, no forms; `allow-same-origin` only lets this side measure the height, open links
 // in a new tab and forward the list's shortcut keys.
-import { buildPath, buildQuery } from '@plimail/client';
+import { buildPath, buildQuery, route } from '@plimail/client';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../strings.ts';
 import s from './ReadingPane.module.css';
-
-/**
- * `mail.renderBody` (D3), not in the contract yet: asked on issue #49. Replace with
- * `route('mail.renderBody').path` once it lands; the MSW fixture answers it meanwhile.
- */
-export const RENDER_PATH = '/api/mail/messages/:id/render';
 
 export const SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
@@ -18,7 +12,10 @@ export type BodyTheme = 'dark' | 'light';
 
 /** `remoteImages`: this view only, as `mail.getBody` takes it (the sender is not added to any list). */
 export function renderUrl(id: string, theme: BodyTheme, remoteImages = false): string {
-  return buildPath(RENDER_PATH, { id }) + buildQuery({ theme, remoteImages: remoteImages ? '1' : undefined });
+  return (
+    buildPath(route('mail.renderBody').path, { id }) +
+    buildQuery({ theme, remoteImages: remoteImages ? '1' : undefined })
+  );
 }
 
 const OPENABLE = /^(https?:|mailto:)/i;

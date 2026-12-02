@@ -5,6 +5,7 @@ import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetContacts } from '../mocks/contactsFixtures.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
+import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
 
 const realFetch = globalThis.fetch;
@@ -24,6 +25,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMailMock();
   resetContacts();
+  resetReactionsMock();
 });
 afterAll(() => {
   server.close();

@@ -1,0 +1,155 @@
+/* The command palette: the menu of docs/design/Main.dc.html (the AI assistant's), wider, with a search field. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+  background: rgb(0 0 0 / 0.55);
+}
+
+.modal {
+  width: min(560px, calc(100vw - 32px));
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: min(520px, 70vh);
+  padding: var(--space-3);
+  outline: none;
+}
+
+.field {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  height: 38px;
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--c-canvas);
+  color: var(--c-ink-3);
+  font-size: var(--fs-base);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  outline: none;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::-webkit-search-cancel-button,
+.input::-webkit-search-decoration {
+  appearance: none;
+}
+
+.field:focus-within {
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
+}
+
+.input::placeholder {
+  color: var(--c-ink-3);
+}
+
+.scroll {
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.scroll:focus-visible {
+  outline: 1px solid var(--c-line-strong);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  outline: none;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.heading {
+  padding: var(--space-4) var(--space-6) var(--space-2);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: center;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  outline: none;
+}
+
+.item[data-focused],
+.item[data-hovered] {
+  background: var(--c-line);
+}
+
+.glyph {
+  display: flex;
+  color: var(--c-ink-2);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label,
+.hint {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.error {
+  color: var(--c-warning-ink);
+}

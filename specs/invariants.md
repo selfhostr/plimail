@@ -541,7 +541,10 @@ the request. It looks the id up in a query filtered on the session's `user_id` (
 when there is no row, and builds what it hands on (`accountId`, `refOf(row)`, folder paths of that
 account) from the row it found. This covers background work a route starts (sync after a move, mark all
 read, rules run, recategorize, draft replacement, scheduled sends): it only receives ids resolved that
-way. Admin routes act on any user by design, behind the admin guard.
+way. Admin routes act on any user by design, behind the admin guard. A list cursor (`mail.listMessages`
+`cursor`) carries a message id or thread key only as a sort position: it is compared with the rows the
+user's own scope already selects and never resolved, so it needs no lookup (tested in
+`apps/api/test/mail.pg.test.ts`, cursor pages).
 
 An id that is not the user's gets the same answer as an id that does not exist (404 with the route's
 message, or what its spec gives: a bulk route lists it as `not_found`, a list falls back to the user's

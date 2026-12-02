@@ -35,5 +35,12 @@ export default defineFixtures({
   },
   'addressBooks.updateContact': { params: { id: NO_ID }, body: ETAG, expectStatus: 404, legacySkip: NEW },
   'addressBooks.deleteContact': { params: { id: NO_ID }, query: ETAG, expectStatus: 404, legacySkip: NEW },
+  'addressBooks.exportContacts': { params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
+  'addressBooks.importContacts': {
+    params: { id: NO_ID },
+    body: { vcf: 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Contract\r\nEND:VCARD\r\n' },
+    expectStatus: 404,
+    legacySkip: NEW,
+  },
   'addressBooks.suggest': { query: { q: 'contract' }, legacySkip: NEW },
 });

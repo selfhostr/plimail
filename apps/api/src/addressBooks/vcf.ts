@@ -1,0 +1,164 @@
+// Export and import of a whole address book as one .vcf file (specs/api/address-books.md#addressbooksexportcontacts,
+// #addressbooksimportcontacts). Export reads the synced cards; import writes each card to the CardDAV server
+// with `If-None-Match: *`, one at a time, then stores it as a route write does.
+import { randomUUID } from 'node:crypto';
+import {
+  CarddavConflictError,
+  type CarddavCredentials,
+  CarddavError,
+  type Contact,
+  parseVCard,
+  serializeVCard,
+} from '@plimail/carddav';
+import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
+import type { CarddavApi } from './clients.ts';
+import { hasContent } from './contact.ts';
+import { type BookRow, tables, upsertCard } from './store.ts';
+
+/** Cards one import writes at most. */
+export const IMPORT_MAX_CARDS = 1000;
+/** The largest card an import takes, in characters (a card with a large photo); a larger one is skipped. */
+export const IMPORT_CARD_MAX = 1024 * 1024;
+/** Server failures in a row after which an import stops: the server is down, the rest count as failed. */
+export const IMPORT_FAILURES_IN_A_ROW = 3;
+
+/** The file name of an export: the book's name, ASCII-safe for `filename`, as is for `filename*`. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
+const UNSAFE_NAME = /[\x00-\x1f\x7f/\\:*?"<>|]+/g;
+
+export function exportFilename(name: string): { ascii: string; utf8: string } {
+  const base = name
+    .replace(UNSAFE_NAME, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[. ]+/, '')
+    .trim()
+    .slice(0, 100);
+  const utf8 = `${base || 'contacts'}.vcf`;
+  const ascii =
+    utf8
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(/[^A-Za-z0-9._ -]+/g, '_')
+      .replace(/^[._ ]+/, '') || 'contacts.vcf';
+  return { ascii, utf8 };
+}
+
+/** Every readable card of the book as one vCard 3.0 document, sorted by name. */
+export async function exportBook(
+  db: Database,
+  userId: string,
+  book: Pick<BookRow, 'id' | 'name'>,
+): Promise<{ text: string; filename: { ascii: string; utf8: string } }> {
+  const rows = await tables(db)
+    .selectFrom('carddav_cards')
+    .select(['vcard'])
+    .where('book_id', '=', book.id)
+    .where('user_id', '=', userId)
+    .where(sql<boolean>`NOT (summary ? 'invalid')`)
+    .orderBy(sql`lower(summary->>'formattedName')`)
+    .orderBy('id')
+    .execute();
+  const cards: string[] = [];
+  for (const row of rows) {
+    try {
+      // Written again as 3.0: the model's fields are converted, other properties are copied as they are.
+      cards.push(serializeVCard({ ...parseVCard(row.vcard), version: '3.0' }));
+    } catch {
+      // An unreadable card is left out, as from the lists.
+    }
+  }
+  return { text: cards.join(''), filename: exportFilename(book.name) };
+}
+
+/** The `BEGIN:VCARD` ... `END:VCARD` blocks of a file, each as its own text. */
+export function splitCards(vcf: string): string[] {
+  const out: string[] = [];
+  const re = /^BEGIN:VCARD[ \t]*\r?$[\s\S]*?^END:VCARD[ \t]*\r?$/gim;
+  for (const m of vcf.matchAll(re)) out.push(m[0]);
+  return out;
+}
+
+export type ImportResult =
+  | { error: string }
+  | { imported: number; skipped: number; failed: number; lastError: unknown };
+
+type ImportDeps = {
+  db: Database;
+  client: Pick<CarddavApi, 'createCard'>;
+  userId: string;
+  book: Pick<BookRow, 'id' | 'url'>;
+  creds: CarddavCredentials;
+};
+
+/**
+ * Writes the cards of `vcf` into the book. Skipped: a card that does not parse, has nothing to show, is
+ * larger than IMPORT_CARD_MAX, or has a UID the book (or an earlier card of the file) already holds, or that
+ * the server already has (412). A card without a UID gets one. Each card is written again by the vCard
+ * model (unknown properties kept verbatim), at its own version.
+ */
+export async function importCards(deps: ImportDeps, vcf: string): Promise<ImportResult> {
+  const blocks = splitCards(vcf);
+  if (!blocks.length) return { error: 'This file has no vCard' };
+  if (blocks.length > IMPORT_MAX_CARDS) return { error: `At most ${IMPORT_MAX_CARDS} contacts per import` };
+
+  const held = await tables(deps.db)
+    .selectFrom('carddav_cards')
+    .select(sql<string | null>`summary->>'uid'`.as('uid'))
+    .where('book_id', '=', deps.book.id)
+    .where('user_id', '=', deps.userId)
+    .execute();
+  const uids = new Set(held.map((r) => r.uid).filter((u): u is string => !!u));
+
+  let imported = 0;
+  let skipped = 0;
+  let failed = 0;
+  let inARow = 0;
+  let lastError: unknown = null;
+  for (const [i, block] of blocks.entries()) {
+    if (inARow >= IMPORT_FAILURES_IN_A_ROW) {
+      failed += blocks.length - i;
+      break;
+    }
+    let contact: Contact;
+    try {
+      contact = parseVCard(block);
+    } catch {
+      skipped++;
+      continue;
+    }
+    if (block.length > IMPORT_CARD_MAX || !hasContent(contact)) {
+      skipped++;
+      continue;
+    }
+    const uid = contact.uid ?? randomUUID();
+    if (uids.has(uid)) {
+      skipped++;
+      continue;
+    }
+    uids.add(uid);
+    const vcard = serializeVCard({ ...contact, uid });
+    try {
+      const saved = await deps.client.createCard(deps.book.url, vcard, deps.creds, { uid });
+      await upsertCard(deps.db, {
+        bookId: deps.book.id,
+        userId: deps.userId,
+        href: saved.url,
+        etag: saved.etag,
+        vcard,
+      });
+      imported++;
+      inARow = 0;
+    } catch (err) {
+      if (err instanceof CarddavConflictError) {
+        skipped++;
+        continue;
+      }
+      if (!(err instanceof CarddavError)) throw err;
+      failed++;
+      inARow++;
+      lastError = err;
+    }
+  }
+  return { imported, skipped, failed, lastError };
+}

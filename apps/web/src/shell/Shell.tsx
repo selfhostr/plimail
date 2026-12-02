@@ -1,6 +1,7 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import { AdminNav } from '../admin/AdminNav.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
@@ -18,7 +19,11 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
+  return first === 'calendar' ||
+    first === 'contacts' ||
+    first === 'tasks' ||
+    first === 'settings' ||
+    first === 'admin'
     ? first
     : 'mail';
 }
@@ -61,6 +66,7 @@ export function Shell() {
           {app === 'calendar' && <CalendarNav {...calendarView} />}
           {app === 'contacts' && <ContactsNav />}
           {app === 'settings' && <SettingsNav />}
+          {app === 'admin' && <AdminNav />}
         </div>
         {app === 'mail' && <Upcoming />}
         <BottomBar app={app} />

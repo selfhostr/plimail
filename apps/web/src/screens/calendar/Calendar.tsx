@@ -11,9 +11,9 @@ import { shiftWeek, useWeek } from './week.ts';
 import { browserZone, isoDay, mondayOf, sameDay, wall, weekTitle } from './zone.ts';
 
 /** The agenda, week view: `/calendar?week=YYYY-MM-DD`. */
-export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
+export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: string; firstDay?: number }) {
   const now = useNow();
-  const monday = useWeek(now, zone);
+  const monday = useWeek(now, zone, firstDay);
   const navigate = useNavigate();
   const events = useWeekEvents(monday, zone);
   const calendars = useCalendars();

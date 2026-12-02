@@ -32,9 +32,10 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
   `null` for rows synced before it existed.
 - **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
   `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.
-- **V1.1 fields kept empty.** Categories and PGP are V1.1. The response fields the frontend reads for
-  them stay in the responses with their empty value: `category` is always `null`, `pgp` is always
-  `null`. The differential (G2) must ignore these two fields, since the old backend fills them.
+- **V1.1 field kept empty.** Categories are V1.1. The response field the frontend reads for it stays in
+  the responses with its empty value: `category` is always `null`. The differential (G2) must ignore it,
+  since the old backend fills it. `pgp` is not empty: the body route fills it (see `mail.getBody`); the
+  list rows carry no `pgp` field, an encrypted message is recognized there by its snippet.
 
 ### Message row fields
 
@@ -420,7 +421,17 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
     forwarded by a service, and which service. All null when unknown.
   - `bccAddresses`: the Bcc Plimail recorded for a message it sent or a draft it saved (address[]),
     `[]` otherwise.
-  - `pgp`: V1.1, always `null` in the new backend (the old one gave `"encrypted"`, `"signed"` or null).
+  - `pgp`: `"encrypted"`, `"signed"` or `null`. The server only recognizes OpenPGP mail, with no key:
+    decrypting and verifying stay in the browser, from `mail.getRaw`. Nothing is stored for it but the
+    snippet, so the first open and every later one agree: an encrypted message (PGP/MIME `multipart/encrypted`
+    at the root, or a text body that starts with `-----BEGIN PGP MESSAGE-----` and has its END line) has the
+    snippet `-----BEGIN PGP MESSAGE-----`, written at sync and at body fetch, and that snippet alone gives
+    `"encrypted"` (it is also what the list shows for it). Otherwise `"signed"` for PGP/MIME
+    `multipart/signed`, for a text body that starts with a `-----BEGIN PGP SIGNED MESSAGE-----` block, or for
+    any message with an `application/pgp-signature` attachment; a signed text next to an HTML body is not
+    `"signed"` (the HTML is what is shown, nothing signs it). Armor quoted below other text is not OpenPGP
+    mail. Autocrypt headers are not part of the response (the old backend read them into its key store on
+    the first fetch; the key routes are V1.1-empty).
 - **204 (prefetch only).** With `prefetch=1`, a stored body is served as usual (200); otherwise the
   server may decline with `204`, no body, and header `X-Prefetch` set to `later` (the provider is
   being backed off), `never` (prefetches are off for this account) or `repair` (the stored body is

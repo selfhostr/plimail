@@ -4,7 +4,14 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
-import { type Database, decrypt, isBlockedAddress, type KeyInput, type Logger } from '@plimail/core';
+import {
+  type Database,
+  decrypt,
+  isBlockedAddress,
+  type KeyInput,
+  type Logger,
+  maskAddresses,
+} from '@plimail/core';
 import { sanitizeSignature } from '@plimail/mime';
 import {
   accountTransportOptions,
@@ -39,7 +46,6 @@ import {
   smtpDisabled,
   uploadedBytes,
 } from '@plimail/smtp';
-import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools } from './html.ts';
@@ -315,7 +321,7 @@ export function smtpConnector(
       options,
       ...(opts.createTransport ? { createTransport: opts.createTransport } : {}),
       onRetry: (info) =>
-        log.warn({ accountId: account.id, ...info, error: scrubEmails(info.error) }, 'smtp retry'),
+        log.warn({ accountId: account.id, ...info, error: maskAddresses(info.error) }, 'smtp retry'),
     };
     // An OAuth token the server rejects at AUTH is refreshed once and the send tried once more.
     if (tokens)

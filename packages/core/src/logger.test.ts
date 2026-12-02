@@ -159,6 +159,18 @@ describe('err address masking', () => {
     expect(maskAddresses('user @ host, a@, @b, 12:30')).toBe('user @ host, a@, @b, 12:30');
   });
 
+  it('leaves pnpm paths and versions in stacks readable, still masks addresses next to them', () => {
+    const stack = [
+      'Error: boom for ivy@example.org',
+      '    at run (/app/node_modules/.pnpm/vitest@5.1.2_x/node_modules/vitest/dist/a.js:1:2)',
+      '    at f (/app/node_modules/.pnpm/@scope+pkg@1.2.3/node_modules/@scope/pkg/i.js:3:4)',
+      '    at g (node_modules/@scope/pkg/i.js) pkg@1.2.3-beta.foo',
+    ].join('\n');
+    expect(maskAddresses(stack)).toBe(stack.replace('ivy@example.org', '[redacted]'));
+    expect(maskAddresses('x@host jo@a.b.example.co.uk, @scope/p')).toBe('x@host [redacted], @scope/p');
+    expect(maskAddresses('at /app/x/jo@example.org/y')).toBe('at [redacted]/y');
+  });
+
   it('stays linear on a pathological 100 KB input', () => {
     const inputs = [
       'a'.repeat(100_000),

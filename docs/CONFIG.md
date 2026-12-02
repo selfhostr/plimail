@@ -331,15 +331,17 @@ Deployment scripts and compose files:
 
 ## Boolean switches
 
-The same kind of variable is not parsed the same way everywhere. Until they are unified, write `1` for every
-switch below: it is accepted by all of them.
+The switches read by `apps/api` all go through one helper, `envFlag(raw, rule)` (`apps/api/src/config.ts`), with
+four rules that keep the legacy outcome of each variable. Write `1` for every switch below: it is accepted by all
+of them (for `INVITE_CATCHUP`, `1` or unset means on).
 
-| Variable                                                           | Off                            | On                                  |
-| ------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
-| `SMTP_DISABLED`, `CALDAV_READ_ONLY`                                | empty, `0`, `false` (any case) | anything else                       |
-| `IMAP_READ_ONLY`, `ALLOW_PRIVATE_IMAP_HOSTS`                       | anything but the two on values | exactly `1` or `true`               |
-| `UPDATE_CHECK_DISABLED`                                            | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
-| `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED` | exactly `0`                    | anything else                       |
+| Rule         | Variables                                                                                                                               | Off                                            | On                                               |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------ |
+| `failClosed` | `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `IMAP_READ_ONLY` (push and engine); `SMTP_DISABLED` and `CALDAV_READ_ONLY` in their packages | unset, empty, `0`, `false` (trimmed, any case) | anything else                                    |
+| `strict`     | `ALLOW_PRIVATE_IMAP_HOSTS`, `PLIMAIL_CHECK_CONFIG`                                                                                      | anything but the two on values                 | exactly `1` or `true`                            |
+| `words`      | `UPDATE_CHECK_DISABLED`                                                                                                                 | anything but the on values                     | `1`, `true`, `yes`, `on` (any case, not trimmed) |
+| `defaultOn`  | `INVITE_CATCHUP`                                                                                                                        | `0`, `false` (trimmed, any case)               | unset or anything else                           |
+| (scripts)    | `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED`                                                                      | exactly `0`                                    | anything else                                    |
 
 ## Differences from the old backend
 

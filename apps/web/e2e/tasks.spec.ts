@@ -59,9 +59,8 @@ test('completing a task takes it off the list at once', async ({ page }) => {
 const axeRun = async (page: import('@playwright/test').Page) => {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   return page.evaluate(async () => {
-    const axe = (
-      window as unknown as { axe: { run: (ctx: Document) => Promise<{ violations: unknown[] }> } }
-    ).axe;
+    const axe = (window as unknown as { axe: { run: (ctx: Document) => Promise<{ violations: unknown[] }> } })
+      .axe;
     return (await axe.run(document)).violations;
   });
 };
@@ -79,7 +78,9 @@ test('the detail of a task opens beside the list, and axe finds nothing in it', 
   await page.getByText('Valider le shadow run avec Mathieu').click();
   const panel = page.getByRole('complementary', { name: 'Détail de la tâche' });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole('textbox', { name: 'Titre' })).toHaveValue('Valider le shadow run avec Mathieu');
+  await expect(panel.getByRole('textbox', { name: 'Titre' })).toHaveValue(
+    'Valider le shadow run avec Mathieu',
+  );
   await expect(panel.getByRole('link', { name: /Ouvrir le mail/ })).toBeVisible();
   // The list keeps the rest of the width: nothing is covered.
   const list = await page.getByRole('heading', { level: 1 }).boundingBox();

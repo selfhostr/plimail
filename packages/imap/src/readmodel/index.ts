@@ -4,8 +4,9 @@
 // Gap list (old imapManager.js + migrations against sync/exec as merged):
 //   done here, wired into sync/exec:
 //   - thread_id: subject fallback for header-less replies (#468, #649 rules, 90 days, 200
-//     candidates, aliases are "own"), rows earlier in the same batch counted as stored, and the
-//     re-pointing of rows that used a just-arrived message as provisional root (threading.ts).
+//     candidates, aliases are "own"), rows earlier in the same batch counted as stored, Gmail's
+//     X-GM-THRID, copies of one message kept together, and the merges a message reveals: rows
+//     that waited for it, threads it links (threading.ts).
 //   - sender_name / sender_email (distinct envelope Sender) and delivery_addresses
 //     (Delivered-To & co.) (derive.ts).
 //   - auto-contacts from new unread INBOX mail (contacts.ts).
@@ -17,7 +18,7 @@
 //   GENERATED columns; no trigger touches messages. Migrations 0057/0068 were one-off repairs
 //   of old data, the live rule they enforce is the subject fallback above.
 //   not done, owned elsewhere or not a sync derivation:
-//   - category (categorizer, per-user setting), spam verdict, block list and inbox rules.
+//   - spam verdict, block list and inbox rules (the category is categories/, applied by sync/exec).
 //   - forwarded_from_* / forwarded_via and the alias part of delivery_addresses (33Mail #475).
 //   - body_html / body_text / attachments (body service, opened or prefetched).
 //   - contacts collected on send (send_count, last_sent): the send path.
@@ -35,11 +36,17 @@ export {
   type SnippetRunResult,
 } from './snippets.ts';
 export {
-  adoptProvisionalRoots,
+  accountLookups,
+  applyThreadMerges,
   assignThreadIds,
+  canonicalMessageId,
   normalizeSubject,
   ownAddresses,
+  planThreads,
   storedNormalizedSubject,
   type ThreadInput,
+  type ThreadLookups,
+  type ThreadMerge,
+  type ThreadPlan,
   threadCandidates,
 } from './threading.ts';

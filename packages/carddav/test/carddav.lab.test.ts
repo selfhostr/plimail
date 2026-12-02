@@ -1,7 +1,7 @@
 // Against the lab's Radicale (pnpm lab:up). Each run works in an address book of its own.
 
 import { randomUUID } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   bindCredentials,
   CarddavClient,
@@ -57,6 +57,16 @@ beforeAll(async () => {
     body: `<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><c:addressbook/></d:resourcetype><d:displayname>Lab book</d:displayname></d:prop></d:set></d:mkcol>`,
   });
   if (res.status !== 201) throw new Error(`MKCOL ${bookUrl}: ${res.status}, is the lab up (pnpm lab:up)?`);
+});
+
+// the collections of this run go away with it, so parallel runs and later runs find the account as it was
+afterAll(async () => {
+  for (const url of [bookUrl]) {
+    await fetch(url, {
+      method: 'DELETE',
+      headers: { Authorization: `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}` },
+    }).catch(() => {});
+  }
 });
 
 describe('CardDAV against Radicale', () => {

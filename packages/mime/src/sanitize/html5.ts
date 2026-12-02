@@ -30,9 +30,48 @@ function moreStartTagsThan(html: string, limit: number): boolean {
   return false;
 }
 
-// No tag survives: every one is removed, then any "<" left is escaped, so nothing can re-form a tag.
-// [^<>] keeps the match from rescanning the rest of the text after each unclosed "<".
-const textOnly = (html: string): string => html.replace(/<[^<>]*>/g, ' ').replaceAll('<', '&lt;');
+const RAW_TEXT = /<(script|style|title|textarea|noscript)(?=[\s/>])/iy;
+
+// Drops comments and the elements whose content a browser never shows as text, in one forward
+// pass: each search resumes where the last stopped, and an unclosed one drops the rest.
+function withoutHidden(html: string): string {
+  const parts: string[] = [];
+  let from = 0;
+  for (let i = html.indexOf('<'); i !== -1; ) {
+    let end = -2;
+    if (html.startsWith('<!--', i)) {
+      end = html.indexOf('-->', i + 4);
+      end = end === -1 ? html.length : end + 3;
+    } else {
+      RAW_TEXT.lastIndex = i;
+      const open = RAW_TEXT.exec(html);
+      if (open) {
+        const close = new RegExp(`</${open[1]}(?=[\\s/>])`, 'gi');
+        close.lastIndex = i + open[0].length;
+        const found = close.exec(html);
+        const gt = found ? html.indexOf('>', found.index) : -1;
+        end = gt === -1 ? html.length : gt + 1;
+      }
+    }
+    if (end === -2) {
+      i = html.indexOf('<', i + 1);
+      continue;
+    }
+    parts.push(html.slice(from, i), ' ');
+    from = end;
+    i = html.indexOf('<', end);
+  }
+  parts.push(html.slice(from));
+  return parts.join('');
+}
+
+// No tag survives: hidden content and comments go, every tag is removed, then any "<" left is
+// escaped, so nothing can re-form a tag. [^<>] keeps the match from rescanning the rest of the
+// text after each unclosed "<".
+const textOnly = (html: string): string =>
+  withoutHidden(html)
+    .replace(/<[^<>]*>/g, ' ')
+    .replaceAll('<', '&lt;');
 
 export function toBrowserTree(html: string, warn: (message: string) => void): string {
   if (!html) return html;

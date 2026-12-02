@@ -31,14 +31,22 @@ import {
   emptyFolder,
   ensureFolder,
   FlagPushQueue,
+  type FlagPushTarget,
   guardedExpunge,
   holdDestinations,
+  LOCAL_WINS_WINDOW_MS,
+  type MarkAllReadOp,
   type MarkAllReadOptions,
+  MarkAllReadQueue,
   type MarkAllReadResult,
   MoveGuards,
   type MoveHold,
   markAllRead,
+  markAllReadOpOf,
   moveMessages,
+  PendingJournal,
+  type PendingPushStore,
+  type PendingRow,
   removeMessages,
   renameFolder,
   type SetFlagsReport,
@@ -49,10 +57,14 @@ import {
   type BodyService,
   BodyUidValidityError,
   createBodyService,
+  type ParseWarningCounts,
   prefetchRecentBodies,
   WARM_MAX_NEW_MESSAGES,
   warmNewBodies,
 } from '../body/index.ts';
+import { MovedRowCarry } from '../categories/carry.ts';
+import type { MailCategory } from '../categories/classify.ts';
+import { CategorySettingsCache, movedRowState, recategorize, setCategory } from '../categories/store.ts';
 import type { ConnectionManager } from '../conn/manager.ts';
 import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
 import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
@@ -90,6 +102,10 @@ export type EngineHealth = AccountHealth & {
   state: ConnState;
   problem: string | null;
   lastSyncAgeMs: number;
+  /** Mail of this account parsed with warnings since start, per kind: a rise means a degradation nobody sees. */
+  parseWarnings: ParseWarningCounts;
+  /** Parse-warning logs dropped by the per-minute cap since start, all accounts. */
+  parseWarningLogsSuppressed: number;
 };
 
 /** A setFlags with refused refs: their UID may name another message, so they were never touched. */
@@ -137,7 +153,7 @@ export type ConnLike = Pick<
   | 'health'
   | 'on'
   | 'forgetAccountError'
-  | 'connectRunning'
+  | 'joinableConnect'
   | 'probeState'
   | 'recycleStale'
 >;
@@ -172,16 +188,25 @@ export type ImapMailEngineDeps = {
   inboxReader?: InboxReader;
   /** The staleness probe's period, rule 37 says 180 s. */
   stalenessCheckMs?: number;
+  /**
+   * Where flag changes and mark all read the server has not confirmed yet are kept, so a restart replays
+   * them (`pending_flag_pushes`). Without it they live in memory only.
+   */
+  pending?: PendingPushStore;
 };
 
-/** `markAllRead` of the engine: the ceiling and its UIDVALIDITY default to the cache's; skipped UIDs come from the cache. */
+/**
+ * `markAllRead` of the engine: the ceiling and its UIDVALIDITY default to the cache's; skipped UIDs come from
+ * the cache. `marker` ends once the server took the change or it was given up, which may be after the call
+ * failed and the operation was queued.
+ */
 export type EngineMarkAllReadOptions = Partial<Pick<MarkAllReadOptions, 'uidCeiling' | 'uidValidity'>> &
-  Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress'>;
+  Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress' | 'marker'>;
 
 export type FetchBodyOptions = { background?: boolean };
 
 /** `fetchHeaders(ref, { withFlags: true })`: the header block and the server's flags, as one FETCH answers them. */
-export type HeadersWithFlags = { headers: string; flags: string[] };
+export type HeadersWithFlags = { headers: Uint8Array; flags: string[] };
 
 /** Contract methods that change a mailbox, refused in read-only mode. */
 type Mutation =
@@ -198,6 +223,17 @@ type Mutation =
   | 'markAllRead';
 
 const FLAG_MARKERS: Record<string, 'read' | 'star'> = { '\\Seen': 'read', '\\Flagged': 'star' };
+
+/** Whether the message a queued flag change was made on is still the one the cache names there. */
+function targetChanged(
+  at: FlagPushTarget,
+  now: { uidValidity?: number | null | undefined; messageId: string | null },
+): 'uidvalidity_changed' | 'mismatch' | null {
+  const uidValidity = now.uidValidity ?? null;
+  if (at.uidValidity !== null && uidValidity !== null && at.uidValidity !== uidValidity)
+    return 'uidvalidity_changed';
+  return compareMessageIds(at.messageId, now.messageId) === false ? 'mismatch' : null;
+}
 
 /** imapflow answers `false` for a message the server did not return. */
 const found = (m: FetchMessageObject | false): FetchMessageObject | undefined =>
@@ -225,6 +261,9 @@ export class ImapMailEngine implements MailEngine {
   private readonly bodies: BodyService;
   private readonly scheduler: StatusScheduler;
   private readonly flagQueue: FlagPushQueue;
+  private readonly markQueue: MarkAllReadQueue;
+  private readonly pendingStore: PendingPushStore | undefined;
+  private readonly journal: PendingJournal | undefined;
   /** I6: UIDs a move has in flight, which the folder sync neither deletes nor inserts. */
   private readonly moveGuards: MoveGuards;
   private readonly staleness: StalenessWatch;
@@ -232,6 +271,10 @@ export class ImapMailEngine implements MailEngine {
   private readonly snippets: SnippetScheduler;
   /** Account error writes and their events, in order per account. */
   private readonly errorOrder = new KeyedMutex();
+  /** Per-account categorization switch and social domains, for the sync's classifier. */
+  private readonly categorySettings: CategorySettingsCache;
+  /** What only Plimail knew about rows a move dropped, until the destination's sync files them again. */
+  private readonly carry = new MovedRowCarry();
 
   private readonly started = new Set<string>();
   private readonly owners = new Map<string, string>();
@@ -263,6 +306,7 @@ export class ImapMailEngine implements MailEngine {
     this.emitter = new EngineEmitter((err, event) =>
       this.log.error({ err, type: event.type }, 'mail engine listener threw'),
     );
+    this.categorySettings = new CategorySettingsCache(this.db);
     this.conn = deps.connect({ credentials: this.credentials, tick: this.tick });
     this.conn.on((e) => this.onConnEvent(e));
 
@@ -323,12 +367,22 @@ export class ImapMailEngine implements MailEngine {
       profile: (accountId) => this.profiles.get(accountId),
       ...(deps.stalenessCheckMs ? { intervalMs: deps.stalenessCheckMs } : {}),
     });
+    this.pendingStore = deps.pending;
+    this.journal = deps.pending ? new PendingJournal(deps.pending, this.actionLog) : undefined;
     this.flagQueue = new FlagPushQueue(
       {
         isConnected: (accountId) => this.conn.health(accountId).connected,
         push: async (op) => {
           const ref = await this.store.refOf(op.messageId);
-          if (!ref) return false;
+          const changed =
+            !ref || ref.accountId !== op.accountId ? 'gone' : op.at && targetChanged(op.at, ref);
+          if (!ref || changed) {
+            this.log.warn(
+              { accountId: op.accountId, flag: op.flag, reason: changed },
+              'flag push dropped: the row no longer names the message the user changed',
+            );
+            return false;
+          }
           const flag = op.flag === 'read' ? '\\Seen' : '\\Flagged';
           // refused or gone: the row no longer names that message, the next sync settles it
           const report = await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove');
@@ -338,6 +392,24 @@ export class ImapMailEngine implements MailEngine {
         clearMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, null),
       },
       this.actionLog,
+      this.journal,
+    );
+    this.markQueue = new MarkAllReadQueue(
+      {
+        isConnected: (accountId) => this.conn.health(accountId).connected,
+        run: async (op) => {
+          try {
+            return await this.markAllReadOnce(op, { retryDelaysMs: [] });
+          } finally {
+            this.scheduler.scheduleCountRefresh(op.accountId, [op.folder]);
+          }
+        },
+        hold: async (op) => {
+          await this.store.holdRead(op.accountId, op.folder, op.uidCeiling, op.since);
+        },
+      },
+      this.actionLog,
+      this.journal,
     );
   }
 
@@ -346,6 +418,8 @@ export class ImapMailEngine implements MailEngine {
   async start(accountId: string): Promise<void> {
     this.startBackground();
     this.started.add(accountId);
+    // before the first sync, which would otherwise take the server's flags over the unconfirmed changes
+    await this.restorePending(accountId);
     // false: the connect failed or is backing off; the error is already shown and the health check retries
     await this.conn.start(accountId);
     this.snippets.start(accountId);
@@ -360,6 +434,7 @@ export class ImapMailEngine implements MailEngine {
   private forget(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
     return this.snippets.stop(accountId);
@@ -368,6 +443,8 @@ export class ImapMailEngine implements MailEngine {
   /** Stops every account and background job; the engine can be dropped afterwards. */
   async shutdown(): Promise<void> {
     this.flagQueue.stop();
+    this.markQueue.stop();
+    await this.journal?.settled();
     await this.staleness.stop();
     await this.scheduler.stop();
     await this.snippets.stopAll();
@@ -377,10 +454,12 @@ export class ImapMailEngine implements MailEngine {
 
   /** Clears the connection backoff and the shown error, then connects again (the account settings' "reconnect"). */
   async reconnect(accountId: string): Promise<void> {
-    // A connect under way is joined, as the old engine did: restarting it would throw its first sync away.
-    if (this.conn.connectRunning(accountId)) {
+    // A connect under way is joined: restarting it would throw its first sync away. One that ends without a
+    // connection is followed by a connect of this retry's own.
+    const running = this.conn.joinableConnect(accountId);
+    if (running) {
       this.conn.forgetAccountError(accountId);
-      return;
+      if ((await running) || !this.started.has(accountId)) return;
     }
     await this.conn.stop(accountId);
     this.conn.forgetAccountError(accountId);
@@ -412,6 +491,8 @@ export class ImapMailEngine implements MailEngine {
       state: h.state,
       problem: h.problem,
       lastSyncAgeMs: h.lastSyncAgeMs,
+      parseWarnings: this.bodies.parseWarningCounts?.(accountId) ?? {},
+      parseWarningLogsSuppressed: this.bodies.parseWarningsSuppressed?.() ?? 0,
       connected: h.connected,
       idling: h.idling,
       // `idle` promises IDLE: a persistent connection to a server without it is polled at the interval
@@ -440,7 +521,7 @@ export class ImapMailEngine implements MailEngine {
   }
 
   async syncFolder(accountId: string, folder: string): Promise<void> {
-    await this.runFolderSync(this.deps, accountId, folder);
+    await this.runFolderSync(this.deps, accountId, folder, { onDemand: true });
   }
 
   // ---- reads
@@ -536,18 +617,19 @@ export class ImapMailEngine implements MailEngine {
    * same message from the same FETCH, under the same lock as the identity check (read receipts must not trust
    * the cached row: `$MDNSent` may have been set by another client since).
    */
-  async fetchHeaders(ref: MessageRef): Promise<string>;
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
   async fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
   async fetchHeaders(
     ref: MessageRef,
     opts: { withFlags?: boolean } = {},
-  ): Promise<string | HeadersWithFlags> {
+  ): Promise<Uint8Array | HeadersWithFlags> {
     const withFlags = opts.withFlags === true;
     return this.onServerMessage(ref, async (client) => {
       const query = withFlags ? { headers: true, flags: true } : { headers: true };
       const msg = found(await client.fetchOne(String(ref.uid), query, { uid: true }));
       if (!msg?.headers) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
-      const headers = msg.headers.toString('utf8');
+      // the bytes as the server sent them: mail headers are not UTF-8
+      const headers = new Uint8Array(msg.headers);
       if (!withFlags) return headers;
       // no FLAGS in the answer is not "no flags": a receipt could then be sent twice
       if (!msg.flags) throw new Error(`the server returned no FLAGS for UID ${ref.uid} in ${ref.folder}`);
@@ -673,6 +755,8 @@ export class ImapMailEngine implements MailEngine {
       try {
         const out = await moveMessages(this.withClient, group, target, this.actionLog);
         holdDestinations(hold, out.moved, target);
+        // Before the destination sync below: it files these again and must find their state.
+        await this.rememberUnpaired(first.accountId, first.folder, target, out.moved);
         result.moved.push(...out.moved);
         result.failed.push(...out.failed);
         if (out.staleUids.length > 0) this.syncInBackground(first.accountId, first.folder);
@@ -689,6 +773,48 @@ export class ImapMailEngine implements MailEngine {
       this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target]);
     }
     return result;
+  }
+
+  /**
+   * A moved message whose new UID is unknown loses its row (the caller drops it): its category and the
+   * rest of what only Plimail knew wait for the destination's sync. Never fails the move.
+   */
+  private async rememberUnpaired(
+    accountId: string,
+    folder: string,
+    target: string,
+    moved: ReadonlyArray<{ from: MessageRef; newUid: number | null }>,
+  ): Promise<void> {
+    const uids = moved.filter((m) => m.newUid === null).map((m) => m.from.uid);
+    if (uids.length === 0) return;
+    try {
+      this.carry.remember(target, await movedRowState(this.db, accountId, folder, uids));
+    } catch (err) {
+      this.log.warn({ err, accountId, folder, target }, 'move: state of unpaired messages not kept');
+    }
+  }
+
+  // ---- categories (V1.1). Plimail-side only: no IMAP keyword is read or written, as in the old backend.
+
+  /**
+   * Sets one category on messages of the user's accounts ('primary' is stored as chosen). Returns the row
+   * ids changed; another user's id is skipped.
+   */
+  setCategory(userId: string, messageRowIds: string[], category: MailCategory): Promise<string[]> {
+    return setCategory(this.db, userId, messageRowIds, category);
+  }
+
+  /**
+   * Gives the account's uncategorized rows what the row alone says (social domain, else the bulk verdict).
+   * Returns the rows examined, or null when categorization is off for the account.
+   */
+  recategorize(accountId: string): Promise<number | null> {
+    return recategorize(this.db, accountId);
+  }
+
+  /** The user changed a category source, the preference or an account's flag: the next sync reads them again. */
+  invalidateCategories(userId: string): void {
+    this.categorySettings.invalidate(userId);
   }
 
   async remove(refs: MessageRef[]): Promise<RemoveResult> {
@@ -836,6 +962,11 @@ export class ImapMailEngine implements MailEngine {
    * holds, taken before anything reaches the server, so mail that arrives meanwhile stays unread. Rows the
    * cache holds as unread when the search runs (marked unread again by the user) are skipped, so the
    * caller marks its rows read first. Refused for a folder renumbered since the ceiling was taken.
+   *
+   * Until the server confirms, the rows the caller marked read stay read in the cache: no sync reverts
+   * them, however long the retries take. When the retries fail the call throws, and the operation is
+   * queued and runs again (same ceiling, same UIDVALIDITY check) once the account is connected, as a
+   * failed `setFlags` is.
    */
   async markAllRead(
     accountId: string,
@@ -843,6 +974,8 @@ export class ImapMailEngine implements MailEngine {
     options: EngineMarkAllReadOptions = {},
   ): Promise<MarkAllReadResult> {
     this.refuseIfReadOnly('markAllRead');
+    // rows the caller stamped just before this call are the click's; an older marker is not
+    const since = new Date(Date.now() - LOCAL_WINS_WINDOW_MS);
     const cached =
       options.uidCeiling === undefined || options.uidValidity === undefined
         ? await this.store.folderCeiling(accountId, folder)
@@ -850,17 +983,46 @@ export class ImapMailEngine implements MailEngine {
     const uidCeiling = options.uidCeiling ?? cached?.uidCeiling ?? 0;
     const uidValidity = options.uidValidity ?? cached?.uidValidity ?? undefined;
     if (uidCeiling <= 0) return { marked: 0, skipped: 0, uidCeiling: 0 };
+    const op: MarkAllReadOp = {
+      accountId,
+      folder,
+      uidCeiling,
+      since,
+      ...(uidValidity === undefined ? {} : { uidValidity }),
+      ...(options.marker ? { marker: options.marker } : {}),
+    };
+    this.markQueue.hold(op);
+    let queued = false;
     try {
-      return await markAllRead(this.withClient, accountId, folder, {
-        ...options,
-        log: this.actionLog,
-        uidCeiling,
-        ...(uidValidity === undefined ? {} : { uidValidity }),
-        skipUids: () => this.store.unreadUids(accountId, folder, uidCeiling),
-      });
+      return await this.markAllReadOnce(op, options);
+    } catch (err) {
+      // a renumbered folder stays renumbered; a stopped account has nothing left to push to
+      if (!(err instanceof MessageMismatchError) && this.started.has(accountId)) {
+        this.markQueue.enqueue(op);
+        queued = true;
+        this.log.warn({ err, accountId, folder }, 'mark all read failed, queued until the server takes it');
+      }
+      throw err;
     } finally {
+      if (!queued) this.markQueue.release(op);
       this.scheduler.scheduleCountRefresh(accountId, [folder]);
     }
+  }
+
+  private markAllReadOnce(
+    op: MarkAllReadOp,
+    options: Pick<MarkAllReadOptions, 'retryDelaysMs' | 'chunkRetryDelayMs' | 'onProgress'>,
+  ): Promise<MarkAllReadResult> {
+    const { accountId, folder, uidCeiling } = op;
+    return markAllRead(this.withClient, accountId, folder, {
+      ...(options.retryDelaysMs ? { retryDelaysMs: options.retryDelaysMs } : {}),
+      ...(options.chunkRetryDelayMs === undefined ? {} : { chunkRetryDelayMs: options.chunkRetryDelayMs }),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+      log: this.actionLog,
+      uidCeiling,
+      ...(op.uidValidity === undefined ? {} : { uidValidity: op.uidValidity }),
+      skipUids: () => this.store.unreadUids(accountId, folder, uidCeiling),
+    });
   }
 
   // ---- wiring
@@ -945,6 +1107,10 @@ export class ImapMailEngine implements MailEngine {
       log: this.log,
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
       moveGuard: this.moveGuards,
+      categories: {
+        classifier: (accountId) => this.categorySettings.classifier(accountId),
+        take: (accountId, folder, messageId, date) => this.carry.take(accountId, folder, messageId, date),
+      },
       ...(this.onNewMessages ? { onNewMessages: this.onNewMessages } : {}),
     };
   }
@@ -966,8 +1132,9 @@ export class ImapMailEngine implements MailEngine {
     deps: EngineSyncDeps,
     accountId: string,
     folder: string,
+    extra: Pick<FolderSyncOptions, 'onDemand'> = {},
   ): Promise<FolderSyncResult> {
-    const options = this.folderOptions(accountId);
+    const options = { ...this.folderOptions(accountId), ...extra };
     if (folder === 'INBOX')
       options.screenNewMail = (ids) => this.applyRules(deps.rulesWithClient, accountId, ids);
     const result = await this.sync.syncFolder(deps, accountId, folder, options);
@@ -996,6 +1163,7 @@ export class ImapMailEngine implements MailEngine {
         moveGuard: this.moveGuards,
         ...(this.ruleForwarder ? { forward: this.ruleForwarder } : {}),
         queueFlagPush: (ref, flag) => this.queueFlagPush([ref], [flag], true),
+        carry: this.carry,
         onFoldersChanged: (id, folders) => {
           this.scheduler.scheduleCountRefresh(id, folders);
           for (const f of folders) if (f !== 'INBOX') this.requestSync(id, f);
@@ -1055,6 +1223,11 @@ export class ImapMailEngine implements MailEngine {
 
   private syncInBackground(accountId: string, folder: string): void {
     if (!this.started.has(accountId)) return;
+    // rule 20: a poll-only account's pool serves the user's commands; its resyncs ride the next tick's connection
+    if (this.pollOnly(accountId)) {
+      this.requestSync(accountId, folder);
+      return;
+    }
     this.runFolderSync(this.deps, accountId, folder).catch((err) => {
       if (this.started.has(accountId))
         this.log.warn({ err, accountId, folder }, 'background folder sync failed');
@@ -1062,6 +1235,8 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private foldersInBackground(accountId: string): void {
+    // every poll-only tick lists the folders first
+    if (this.pollOnly(accountId)) return;
     void this.sync.syncFolderList(this.deps, accountId);
   }
 
@@ -1128,9 +1303,90 @@ export class ImapMailEngine implements MailEngine {
     for (const ref of refs) {
       const row = await this.store.messageAt(ref.accountId, ref.folder, ref.uid).catch(() => null);
       if (!row) continue;
+      const at: FlagPushTarget = {
+        folder: ref.folder,
+        uid: ref.uid,
+        uidValidity: row.uidValidity,
+        messageId: row.messageId,
+      };
       for (const flag of markers)
-        this.flagQueue.enqueue({ accountId: ref.accountId, messageId: row.id, flag, value });
+        this.flagQueue.enqueue({ accountId: ref.accountId, messageId: row.id, flag, value, at });
     }
+  }
+
+  /**
+   * Takes back the account's changes the server had not confirmed when the process stopped, and holds their
+   * rows at once. One whose message the cache no longer names (gone, renumbered folder, another Message-ID)
+   * is given up with a warning. Read-only mode replays nothing: the rows stay for a writing engine.
+   */
+  private async restorePending(accountId: string): Promise<void> {
+    if (!this.pendingStore || this.readOnly) return;
+    let rows: PendingRow[];
+    try {
+      rows = await this.pendingStore.load(accountId);
+    } catch (err) {
+      this.log.error(
+        { err, accountId },
+        'pending flag pushes not read: changes the server had not confirmed before the restart are not replayed',
+      );
+      return;
+    }
+    for (const row of rows) {
+      const abandon = await this.restoreOne(row).catch((err: unknown) => {
+        this.log.warn({ err, accountId, folder: row.folder }, 'pending flag push not restored');
+        return null;
+      });
+      if (!abandon) continue;
+      this.log.warn(
+        { accountId, folder: row.folder, uid: row.uid, uidCeiling: row.uidCeiling, reason: abandon },
+        'pending flag push abandoned after the restart, reverting to server truth',
+      );
+      await this.pendingStore.remove(row.id).catch((err: unknown) => {
+        this.log.warn({ err, accountId }, 'abandoned pending flag push not removed');
+      });
+    }
+  }
+
+  /** Null when restored (or already queued), else why it is given up. */
+  private async restoreOne(row: PendingRow): Promise<string | null> {
+    const { accountId, folder } = row;
+    if (row.uidCeiling !== null) {
+      const cached = await this.store.folderCeiling(accountId, folder);
+      if (row.uidValidity !== null && cached.uidValidity !== null && cached.uidValidity !== row.uidValidity)
+        return 'uidvalidity_changed';
+      const op = markAllReadOpOf({ ...row, uidCeiling: row.uidCeiling });
+      if (this.markQueue.restore(op, row.attempts, row.id))
+        await this.store.holdRead(accountId, folder, op.uidCeiling, op.since);
+      return null;
+    }
+    const changes = [
+      ...row.addFlags.map((f) => ({ flag: FLAG_MARKERS[f], value: true })),
+      ...row.removeFlags.map((f) => ({ flag: FLAG_MARKERS[f], value: false })),
+    ];
+    const [change] = changes;
+    if (row.uid === null || changes.length !== 1 || !change?.flag) return 'unreadable';
+    const at: FlagPushTarget = {
+      folder,
+      uid: row.uid,
+      uidValidity: row.uidValidity,
+      messageId: row.messageId,
+    };
+    const cached = await this.store.messageAt(accountId, folder, row.uid);
+    if (!cached) return 'gone';
+    const changed = targetChanged(at, { uidValidity: cached.uidValidity, messageId: cached.messageId });
+    if (changed) return changed;
+    const op = {
+      accountId,
+      messageId: cached.id,
+      flag: change.flag,
+      value: change.value,
+      attempts: row.attempts,
+      at,
+      createdAt: row.createdAt,
+    };
+    if (this.flagQueue.restore(op, row.id))
+      await this.store.setFlagMarker(cached.id, change.flag, new Date());
+    return null;
   }
 
   private refreshCounts(refs: MessageRef[]): void {
@@ -1204,6 +1460,8 @@ export class ImapMailEngine implements MailEngine {
           }
           this.publish(e.accountId, ws.accountConnected(e.accountId));
         });
+        // a mark all read queued while the account was away goes out now, not on the next tick
+        if (!this.readOnly) void this.markQueue.reconcile();
         return;
       case 'exists_hint':
         // the connection manager already runs a tick for it
@@ -1247,7 +1505,10 @@ export class ImapMailEngine implements MailEngine {
     this.backgroundStarted = true;
     this.scheduler.start();
     this.staleness.start();
-    if (!this.readOnly) this.flagQueue.start();
+    if (!this.readOnly) {
+      this.flagQueue.start();
+      this.markQueue.start();
+    }
   }
 
   private refuseIfReadOnly(method: Mutation): void {

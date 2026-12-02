@@ -1,13 +1,15 @@
 import type { MessageRef } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type ImapMailEngine } from '../src/index.ts';
 
 // u3 (shared with sync, actions and rulesHook lab files; lab files run one at a time), in a folder of its own.
 // Needs a disposable PostgreSQL with the schema. Mark all read, background body fetch, headers with flags.
-const USER = 'u3';
+const lease = labUser('extras');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -81,7 +83,7 @@ describe.skipIf(!url)('engine extras on Dovecot and Postgres', () => {
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
     });
     await engine.start(accountId);
@@ -130,7 +132,9 @@ describe.skipIf(!url)('engine extras on Dovecot and Postgres', () => {
     // another client sends the receipt after our sync: the row does not know
     await other.flag(folder, uid, ['$MDNSent', '\\Seen']);
     const got = await engine.fetchHeaders(ref, { withFlags: true });
-    expect(got.headers).toContain('Disposition-Notification-To: other@lab.test');
+    expect(Buffer.from(got.headers).toString('latin1')).toContain(
+      'Disposition-Notification-To: other@lab.test',
+    );
     expect(got.flags).toEqual(expect.arrayContaining(['$MDNSent', '\\Seen']));
     await expect(
       engine.fetchHeaders({ ...ref, messageId: `<${unique()}>` }, { withFlags: true }),

@@ -1,6 +1,6 @@
-import type { EngineEvent } from '@plimail/contract';
+import type { EngineEventOf } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
-import { connect, lab, OtherClient, toxiproxy } from '@plimail/lab';
+import { connect, lab, labUser, OtherClient, toxiproxy } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type ImapMailEngine, type WithClient } from '../src/index.ts';
 
@@ -9,7 +9,11 @@ import { createMailEngine, type ImapMailEngine, type WithClient } from '../src/i
 // arrives, and the connection still looks healthy. The probe's independent login goes straight to Dovecot,
 // so it sees what the live session missed. u3 is shared with actions.lab.test.ts and sync.lab.test.ts (lab
 // files run one at a time); this file only adds and removes its own messages.
-const USER = 'u3';
+const lease = labUser('staleness2');
+const USER = lease.user;
+afterAll(() => lease.dispose());
+let proxy: toxiproxy.LabProxy;
+afterAll(() => proxy?.remove());
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 
@@ -60,14 +64,14 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
   const row = (id: string) =>
     db
       .selectFrom('messages')
-      .select('uid')
+      .select(['id', 'uid'])
       .where('account_id', '=', accountId)
       .where('folder', '=', 'INBOX')
       .where('message_id', '=', `<${id}>`)
       .executeTakeFirst();
 
   beforeAll(async () => {
-    await toxiproxy.heal();
+    proxy = await toxiproxy.createProxy('staleness');
     other = await OtherClient.open({ user: USER });
     // the longest interval: no interval tick (which would sync INBOX over the pool) during the test
     const u = await pool.query(
@@ -77,14 +81,14 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
        VALUES ($1, $2, $3, $4, $5, false, $2, $6) RETURNING id`,
-      [u.rows[0].id, USER, `${USER}@lab.test`, lab.host, lab.imapProxied.port, encrypt(lab.password, KEY)],
+      [u.rows[0].id, USER, `${USER}@lab.test`, lab.host, proxy.port, encrypt(lab.password, KEY)],
     );
     accountId = a.rows[0].id;
   }, 60_000);
 
   afterAll(async () => {
     await engine?.shutdown();
-    await toxiproxy.heal();
+    await proxy.heal();
     for (const uid of added) await other.expunge('INBOX', uid);
     await other?.close();
     await pool.query('DELETE FROM email_accounts WHERE id = $1', [accountId]);
@@ -92,12 +96,12 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
   });
 
   it('a persistent session that missed an EXISTS is reported stale, recycled, and the message synced', async () => {
-    const events: EngineEvent[] = [];
+    const events: EngineEventOf<'new_messages'>[] = [];
     engine = createMailEngine({
       db,
       config: { encryptionKey: KEY },
       log,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       // the first interval tick runs at once, the next one 120 s later
       timings: { maxTickJitterMs: 1 },
     });
@@ -121,7 +125,7 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
 
     const id = unique();
     // a frozen transport: no byte gets through, and none is lost (healing delivers them)
-    await toxiproxy.latency(600_000);
+    await proxy.latency(600_000);
     try {
       added.push(await other.add('INBOX', mail(id)));
       await sleep(2_000); // Dovecot tells the idling session at once
@@ -140,17 +144,27 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
       );
     } finally {
       // the recycled connection reconnects through the proxy: let it through
-      await toxiproxy.heal();
+      await proxy.heal();
     }
 
-    // the new connection's tick syncs it, and the session idles again
-    await until(() => row(id), 20_000, 'the missed message in the cache');
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        accountId,
-        folder: 'INBOX',
-        messages: expect.arrayContaining([expect.objectContaining({ subject: `stale ${id}` })]),
-      }),
+    // The new connection's tick syncs it, and the session idles again. A sync commits its rows batch by batch
+    // and announces them once it settles (checkpoint, rules), so the row can be read a moment before its
+    // new_messages: wait for the announcement, then check that the row it names is already in the cache.
+    const announced = await until(
+      () =>
+        events.find(
+          (e) =>
+            e.accountId === accountId &&
+            e.folder === 'INBOX' &&
+            e.messages.some((m) => m.subject === `stale ${id}`),
+        ),
+      20_000,
+      'the announcement of the missed message',
+    );
+    const cached = await row(id);
+    expect(cached).toBeDefined();
+    expect(announced.messages).toContainEqual(
+      expect.objectContaining({ id: cached?.id, subject: `stale ${id}` }),
     );
     await until(() => live.health(accountId).idling, 10_000, 'IDLE on the new connection');
   }, 120_000);

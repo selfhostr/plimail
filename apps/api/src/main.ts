@@ -23,6 +23,7 @@ import {
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { envFlag } from './config.ts';
+import { installCrashHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
@@ -45,8 +46,9 @@ import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
+import { muteAwareMapper } from './ws/mapEvent.ts';
 
-// `--check-config[=cutover]` (or PLIMAIL_CHECK_CONFIG=1/cutover): the same checks as a boot, then exit before
+// `--check-config[=cutover|shadow]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow): the same checks as a boot, then exit before
 // the database.
 const checkMode = configCheckRequested(process.argv, process.env);
 if (checkMode) {
@@ -71,6 +73,10 @@ try {
 }
 const { config, api, system } = boot;
 const log = createApiLogger(config);
+// Before any await: a crash logs, then runs the graceful stop (held and scheduled sends go out) once it
+// is installed below, and exits 1. Earlier, nothing is held yet: exit 1 at once.
+let shutdown: ((code?: number) => void) | undefined;
+installCrashHandlers(process, log, (code) => (shutdown ? shutdown(code) : process.exit(code)));
 const { db, pool } = createDb(config, log);
 try {
   await ensureBaseSchema(db, log);
@@ -144,6 +150,7 @@ const hub = createWsHub({
   production: api.production,
   log,
   mail: auth.mail,
+  mapEvent: muteAwareMapper(mailAccounts.store),
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
@@ -243,11 +250,12 @@ hub.attach(server as Server);
 // first top-level await below: a signal during the boot start must still flush the held sends.
 let accountsBoot: BootRun | undefined;
 let cancelInviteCatchUp: (() => void) | undefined;
-const shutdown = createShutdown({
+shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
   stopTimers: () => {
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
+    calendar.sync.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();
@@ -264,8 +272,10 @@ const shutdown = createShutdown({
   closePool: () => pool.end().catch(() => {}),
   exit: (code) => process.exit(code),
 });
-process.once('SIGTERM', shutdown);
-process.once('SIGINT', shutdown);
+// Wrapped: Node passes the signal name, which is not an exit code.
+const stopOnSignal = () => shutdown?.();
+process.once('SIGTERM', stopOnSignal);
+process.once('SIGINT', stopOnSignal);
 
 try {
   accountsBoot = startAccounts(engine, await enabledAccounts(db), log);

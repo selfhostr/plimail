@@ -136,6 +136,22 @@ describe('/api/address-books', () => {
     expect((await pg.pool.query('SELECT 1 FROM carddav_accounts')).rows).toEqual([]);
   });
 
+  it('answers one sentence when the server cannot be reached, never the socket reason (port probing)', async () => {
+    for (const failWith of [
+      'Could not reach the CardDAV server: connect ECONNREFUSED 93.184.216.34:22',
+      'CardDAV server did not respond (timed out)',
+    ]) {
+      dav.state.failWith = failWith;
+      const res = await call('POST', '/api/address-books/accounts', {
+        serverUrl: `${dav.origin}/`,
+        username: 'a',
+        password: 'b',
+      });
+      expect(res.status).toBe(400);
+      expect(await jsonOf(res)).toEqual({ error: 'Could not reach the CardDAV server' });
+    }
+  });
+
   it('filters the list, gives the photo only as a data URI', async () => {
     const { book, contacts } = await seeded();
     const { contacts: found } = await jsonOf(
@@ -468,15 +484,33 @@ describe('/api/address-books', () => {
   });
 
   it('limits how often a user starts a sync', async () => {
+    // Adding the account was the first of the 10.
     const { account } = await seeded();
     const statuses: number[] = [];
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 9; i++) {
       statuses.push((await call('POST', `/api/address-books/accounts/${account.id}/sync`)).status);
     }
-    expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
+    expect(statuses.every((s) => s === 200)).toBe(true);
     const last = await call('POST', `/api/address-books/accounts/${account.id}/sync`);
     expect(last.status).toBe(429);
     expect(last.headers.get('retry-after')).toMatch(/^\d+$/);
+  });
+
+  it('counts a new account as a sync in the rate limit', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await call('POST', '/api/address-books/accounts', {
+        serverUrl: `${dav.origin}/`,
+        username: `ann${i}`,
+        password: 'pw',
+      });
+      statuses.push(res.status);
+      if (res.status === 429) expect(res.headers.get('retry-after')).toMatch(/^\d+$/);
+    }
+    await addressBookRuntime(deps).idle();
+    expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
+    expect(statuses[10]).toBe(429);
+    expect((await pg.pool.query('SELECT COUNT(*)::int AS n FROM carddav_accounts')).rows[0].n).toBe(10);
   });
 
   it('filters and caps the list in SQL, says when it is cut', async () => {

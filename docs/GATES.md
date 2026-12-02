@@ -229,88 +229,150 @@ takes a fresh read-only `pg_dump` of the old database into the shadow's own Post
 out; `./compare.sh` runs one comparison now; `./stop.sh` stops everything and deletes the copy. The database
 comparison is `scripts/shadow-compare.ts` (exit 0 same, 1 diff, 2 failure).
 
-The shadow image is built from noe/batch-2 + #149 + #171 + #107 (`plimail-ts:shadow`, see `USAGE.txt`).
+The shadow image is built from `main` + #107 until #107 merges (`plimail-ts:shadow`): batch-2 reached `main`
+through #205, and #149 and #171 are merged. #107 conflicts with `main` today (`packages/imap/src/engine/index.ts`,
+`docs/CONFIG.md`); for the rehearsal below `main`'s side of `docs/CONFIG.md` and #107's side of `index.ts` were
+kept. `USAGE.txt` still names #80 and #123: #80 is replaced by #149 and #123 is on `main`.
+
+```bash
+git worktree add ../g3 origin/main && cd ../g3
+git merge origin/noe/shadow-launch   # #107, while it is open
+docker build -t plimail-ts:shadow .
+```
 
 ### Prerequisites (tick all before the night)
 
-- [ ] Engine batch merged (#163, #167), then #149 (real engine wired in `apps/api`, replaces #80). Without it
-      the API runs the fake engine and nothing is measured.
-- [ ] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
+- [x] Engine batch on `main` (#163, then #167 through #205).
+- [x] #149 (real engine wired in `apps/api`, replaces #80). Without it the API runs the fake engine and nothing
+      is measured.
+- [x] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
-- [ ] #172 (bounded regex rules), #173 and #187 (migrations and search indexes, see G4).
+- [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4).
 - [ ] #107 (guarded launcher) merged. There is no manual path: start the run with `./start.sh` only.
 - [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
       backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
       `USAGE.txt` shows. **No production `SESSION_SECRET`**: `start.sh` generates a fresh one per run, with
       `HEALTH_TOKEN` and the copy's database password. It also sets `smtp_host` to NULL in the copy and leaves
       OAuth accounts off.
+- [ ] Run `./start.sh` from a fresh shell: a variable already exported in the shell wins over `.env` (an
+      `OLD_DATABASE_URL` left from another tool makes the role check fail with "cannot connect").
 - [ ] Someone is named to read `compare.log` and the API log the next morning.
+
+### Configuration check
+
+`start.sh` (#107) does not run `--check-config` yet. Run it right after the start, inside the running API, so it
+sees exactly the environment that was checked. `--check-config=shadow` fails unless all seven guards below are
+on; it must print `config ok` and exit 0 (an image older than this mode only knows plain `--check-config`,
+which warns about each guard instead):
+
+```bash
+docker exec plimail-shadow-api-1 node dist/server.mjs --check-config=shadow
+```
+
+Do not use `docker compose run ... api` from `deploy/shadow` with #107's compose file: compose refuses without
+the values `start.sh` generates, and once they are given it creates the project's network and an empty
+`shadow-db` volume, which then has to be removed (`./stop.sh`) before `./start.sh`.
+`apps/api/src/shadowCompose.test.ts` fails if `deploy/shadow/compose.yml` loses one of the seven guards.
 
 ### Guards: all on, and their boot lines
 
 Seven guards, all set to `1` by `deploy/shadow/compose.yml`. Every one fails closed (any value but empty, `0`
 or `false` turns it on; the engine reads `IMAP_READ_ONLY` that way since batch-2). `start.sh` checks them twice:
 in the created containers before any dump is taken, then in `/proc/1/environ` of the running API together with
-the boot line of each (for `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only when the image has their code; an image
-that names one must log its line). A missing switch or line makes it refuse. To read them yourself:
+the boot line of each (for `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only when the image has their code, which
+every image built from `main` now has). A missing switch or line makes it refuse. To read them yourself
+(`docker compose logs` does not work from `deploy/shadow`: compose wants the generated values first):
 
 ```bash
-docker compose logs api | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CALDAV_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY|CARDDAV_READ_ONLY'
+docker logs plimail-shadow-api-1 2>&1 | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CALDAV_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY|CARDDAV_READ_ONLY'
 ```
 
-| Variable                 | Boot line starts with                                         | Where                                    | On `main` |
-| ------------------------ | ------------------------------------------------------------- | ---------------------------------------- | --------- |
-| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox` | engine (`createMailEngine`)              | with #149 |
-| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                        | `shadowGuardLines`, `packages/smtp`      | yes       |
-| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`                 | `shadowGuardLines`, `packages/calendar`  | yes       |
-| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`             | `shadowGuardLines`, `apps/api/src/push`  | yes       |
-| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`         | `shadowGuardLines`, `apps/api/src/oauth` | yes       |
-| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`                 | `shadowGuardLines` (#156)                | no        |
-| `CARDDAV_READ_ONLY`      | `CARDDAV_READ_ONLY: no address book write is sent`            | `shadowGuardLines` (#196)                | no        |
+| Variable                 | Boot line                                                                                        | Where                                    | On `main`  |
+| ------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------- | ---------- |
+| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox`                                    | engine (`createMailEngine`)              | yes (#149) |
+| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused and no SMTP server is contacted`                           | `shadowGuardLines`, `packages/smtp`      | yes        |
+| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server`                               | `shadowGuardLines`, `packages/calendar`  | yes        |
+| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent to any browser`                                 | `shadowGuardLines`, `apps/api/src/push`  | yes        |
+| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted` | `shadowGuardLines`, `apps/api/src/oauth` | yes        |
+| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server`                          | `shadowGuardLines` (#156)                | yes        |
+| `CARDDAV_READ_ONLY`      | `CARDDAV_READ_ONLY: no address book write is sent to any CardDAV server`                         | `shadowGuardLines` (#196)                | yes        |
 
-- `SMTP_DISABLED` also blocks the one-click unsubscribe POST. `PUSH_DISABLED` is also on when `IMAP_READ_ONLY`
-  is on. `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
-- `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only matter once #156 and #196 merge (before that the image has
-  no ManageSieve or CardDAV write); `start.sh` then requires their lines like the five others.
+- `SMTP_DISABLED` also blocks the one-click unsubscribe POST and puts scheduled sending on hold (boot line
+  `scheduled sending is on hold: SMTP_DISABLED`). `PUSH_DISABLED` is also on when `IMAP_READ_ONLY` is on.
+  `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
 - A guard whose line is missing means the night does not start.
 
 ### Pass criteria
 
-| Measure        | Pass                                                                                |
-| -------------- | ----------------------------------------------------------------------------------- |
-| Heap after GC  | slope under 10 MB/h after a 10 minute warm-up                                       |
-| IDLE           | every account in IDLE outside injected faults (`GET /api/health` detail)            |
-| UIDs and flags | 0 persistent difference against Dovecot (`compare.log` ends on "OK: no difference") |
-| Duration       | one night (`docs/PLAN.md`: "une nuit"); the preview below ran 8 h                   |
-| Writes         | no send, no CalDAV write, no IMAP write; Dovecot flags and expunges unchanged       |
-| Errors         | no `degraded` after start-up; no 5xx on the reviewer's browsing                     |
+| Measure        | Pass                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| Memory         | RSS of the API's node process flat after a 10 minute warm-up (heap after GC: only the soak measures it) |
+| IDLE           | every account in IDLE (`GET /api/health` detail; `idle_not_running=0` in the `compare.log` api lines)   |
+| UIDs and flags | 0 persistent difference between the old database and the copy (`./compare.sh`, `compare.log`)           |
+| Duration       | one night (`docs/PLAN.md`: "une nuit"), 8 h or more                                                     |
+| Writes         | no send, no CalDAV, CardDAV or Sieve write, no IMAP write from the shadow                               |
+| Errors         | no `degraded` after start-up; no error line in the API log; no 5xx on the reviewer's browsing           |
 
-A folder that differs once right after new mail is normal (two backends sync seconds apart). A folder that
-differs twice in a row, 60 s apart, is a real gap: report it on issue #24.
+A folder that differs in one loop run is normal right after new mail (two backends sync seconds apart). A folder
+that differs in two loop runs in a row (15 minutes apart, `./compare.sh` prints it as PERSISTENT) is a real gap:
+report it on issue #24.
 
 ### How to measure
 
 - `GET /api/health` with `Authorization: Bearer <HEALTH_TOKEN>` (or an unlocked admin session) gives per account
   `connected`, `idling`, `mode`, last sync and last error. Without the token the public route answers only
   `{ "status": "ok" | "degraded" }` with HTTP 200 and cannot prove IDLE. Failed Bearer attempts are limited to
-  10 per minute per client address.
-- Memory: RSS of the container (`docker stats`) every minute is enough for a night; for a heap after a forced GC
-  use the inspector, as the soak does.
-- UIDs: `docker compose run --rm compare-once`, or the 15 minute `compare.log`.
-- `e2e/api-soak` (#161, merged; #188 open) is the reference tooling: it samples RSS, heap after GC, IMAP sockets
+  10 per minute per client address. `start.sh` generates the token and does not print it:
+  `docker exec plimail-shadow-api-1 printenv HEALTH_TOKEN`.
+- Memory: the `rss_kb` of the `compare.log` api lines is the one of `/proc/1`, which is `tini` (about 550 kB,
+  always flat), not node: do not read it until #107 fixes it. Sample node itself every minute instead:
+  `docker exec plimail-shadow-api-1 sh -c 'for p in /proc/[0-9]*; do grep -q server.mjs $p/cmdline && ! grep -q tini $p/cmdline && grep VmRSS $p/status; done'`
+  (`docker stats` gives the container's memory, which also moves with the page cache). The heap after a forced
+  GC needs the inspector, as the soak does.
+- UIDs: `./compare.sh` (one run now, plus the loop's history), or the 15 minute `compare.log`. Not
+  `docker compose run --rm compare-once`: compose refuses without the generated values.
+- Writes: on real accounts the provider's logs are out of reach, so the proof is the guards above, the API log
+  (no refused write is expected when nobody browses) and the rehearsal below, where Dovecot logged every write.
+- `e2e/api-soak` (#161, #188 merged) is the reference tooling: it samples RSS, heap after GC, IMAP sockets
   and health every minute, injects Toxiproxy faults, compares UIDs and flags with Dovecot every 10 minutes and
   gives a verdict (exit 0 pass). Its README has the flags and the output files. It runs against the lab, never
-  against real accounts, and it is the model for what to read from the shadow run. #188 makes its fault driver
-  stop at the deadline (without it the quiet phase and the final comparison were skipped).
+  against real accounts, and it is the model for what to read from the shadow run.
 
-### Preview result (soak, 2026-12-02, 8 h, `main` + #149 + #137, 10 accounts, 8 faults)
+### Lab rehearsal (2026-12-02, 2 h, `main` + #149 + #107)
 
-PASS. Heap after GC 48.1 to 52.0 MB, 0.19 MB/h (limit 10); RSS 1.0 MB/h; IMAP sockets steady at 28 to 32;
-IDLE 100 % of samples outside faults; 47 UID comparisons, 0 persistent difference; 8 of 8 faults recovered,
-longest 94 s after the fault ended; 0 errors in the log. Two HTTP 500 of about 16 800 calls, both during an
-injected fault: `getBody` on a hung account (fixed by #189, now 503 `unreachable`; open) and `deleteMessage`
-on a cut account (500 as the spec says). Ten "staleness probe" recycles (missed IDLE caught by the probe, no
-UID gap). This is a lab result, not G3.
+PASS on every criterion that a lab can measure. This is not G3: the night on real accounts is still to run.
+
+- **Setup.** The image was built as above. The lab was private: Dovecot, Mailpit and Radicale (tmpfs). The old
+  backend (`e2e/legacy`) synced u1 to u7 and soak01 to soak10: 17 accounts, 4250 messages and one Radicale
+  calendar. Then `./start.sh` ran with `SOURCE_CONTAINER` and `KEYS_FROM_CONTAINER` on that old stack. Both
+  backends ran side by side for 2 h. Every minute, `doveadm` (never IMAP) delivered one message, every 2
+  minutes it set `\Seen \Flagged` on one message, and every 10 minutes it expunged one message from `Archive`:
+  121 deliveries, 60 flag changes and 12 expunges.
+- **Configuration.** `start.sh` passed all of its checks, and all seven boot lines were logged.
+  `--check-config` inside the running API printed `config ok`.
+- **Writes: none.** Dovecot ran with `mail_log` (save, copy, expunge, flag and mailbox events) and logged the
+  IMAP ID of each session (`log_debug = event=imap_id_received`). The shadow's 963 sessions (imapflow 2.x) were
+  told apart from the old backend's 4042 (imapflow 1.7.8). Neither backend made any write event; every
+  disconnect showed `deleted=0 expunged=0 trashed=0`. Radicale received only GET and PROPFIND. Mailpit got 0
+  messages and ManageSieve 0 connections. The API logged no refused write.
+- **IDLE.** 119 of 120 health samples showed `ok` with 17 of 17 accounts connected and idling. The one
+  exception was the first sample, 25 s after the start.
+- **UIDs and flags.** There were 9 loop runs, plus one `./compare.sh` in a quiet period. The final runs, the
+  quiet one included, reported "OK: no difference", and no folder differed in two runs in a row. The 5 runs with
+  a difference each showed one `Archive` folder with `missing_in_new=1` right after an expunge. In each case
+  Dovecot and the shadow agreed, and the old backend picked up the expunge late (it does not watch `Archive`).
+  So a diff can be the old side's lag. Before reporting one on #24, check the folder on the server
+  (`doveadm mailbox status` in a lab, a read-only IMAP `STATUS` on a real account).
+- **Memory.** Node's RSS was 126.8 MB at the start and stayed between 127.9 and 138.6 MB after the warm-up
+  (135.5 MB at the end, slope 0.12 MB/h). There were 0 restarts. The `rss_kb` of `compare.log` read 548 kB
+  all along (`tini`, see above).
+- **Errors.** No error or warning line in the API log after start-up, and no `degraded` after the first
+  minute.
+- **Runbook problems found.** Each one is fixed above or listed for #107: the image recipe, the compose file
+  on `main` without five of the seven guards (fixed in this PR), no `--check-config` step, `docker compose`
+  commands that fail from `deploy/shadow`, the health token that is never printed, `rss_kb` measuring `tini`,
+  and the meaning of "two runs in a row". Restarting a tmpfs lab container empties its mailboxes: recreate
+  the old backend too, or its database keeps the old messages.
 
 **Next.** The prerequisites above, then the night.
 
@@ -438,12 +500,12 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                          | Blocking                     |
-| ---- | -------------------------------------------------- | ---------------------------------------------------------- | ---------------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                     | none, done                   |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                 | per PR; #112 after #110      |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 8: HAR 0, contract 0, render 0 (with #149, #272, #274) | #149, #274, run 9 on main    |
-| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap  | prerequisites above, a night |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1           | check-list above, G2, G3     |
+| Gate | Command (short)                                    | Last known result                                                | Blocking                                          |
+| ---- | -------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                           | none, done                                        |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                       | per PR; #112 after #110                           |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 (#302) | a run on main after the API merges since 0aa471a3 |
+| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap        | prerequisites above, a night                      |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                 | check-list above, G2, G3                          |
 
 Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.

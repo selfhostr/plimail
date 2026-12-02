@@ -96,7 +96,12 @@ describe('contacts screen', () => {
         const body = (await request.json()) as { categories: string[] };
         bodies.push([params.id, body]);
         const base = cx.contacts[4];
-        return HttpResponse.json({ ...base, categories: body.categories, etag: '"e5b"' });
+        return HttpResponse.json({
+          ...cx.detailOf(sophie),
+          ...base,
+          categories: body.categories,
+          etag: '"e5b"',
+        });
       }),
     );
     const user = userEvent.setup();

@@ -184,10 +184,16 @@ function contactWrites() {
     http.put(`*${bookRoutes.updateContact.path}`, async ({ request, params }) => {
       const { etag, ...write } = (await request.json()) as { etag: string | null };
       const done = cx.updateContact(String(params.id), etag, write as never);
-      return done === undefined ? gone() : done === 'conflict' ? changed() : HttpResponse.json(done as never);
+      return done === undefined
+        ? gone()
+        : done === 'conflict'
+          ? changed()
+          : HttpResponse.json(cx.detailOf(String(params.id)) as never);
     }),
     http.delete(`*${bookRoutes.deleteContact.path}`, ({ request, params }) => {
-      const done = cx.deleteContact(String(params.id), new URL(request.url).searchParams.get('etag'));
+      const etag = new URL(request.url).searchParams.get('etag');
+      if (etag === null) return HttpResponse.json({ error: 'etag is required' }, { status: 400 });
+      const done = cx.deleteContact(String(params.id), etag);
       return done === undefined ? gone() : done === 'conflict' ? changed() : HttpResponse.json({ ok: true });
     }),
     http.get(

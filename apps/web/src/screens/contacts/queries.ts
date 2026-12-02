@@ -128,8 +128,8 @@ export function useUpdateContact() {
 export function useDeleteContact() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, etag }: { id: string; etag: string | null }) =>
-      api.call(bookRoutes.deleteContact, { params: { id }, query: etag ? { etag } : {} }),
+    mutationFn: ({ id, etag }: { id: string; etag: string }) =>
+      api.call(bookRoutes.deleteContact, { params: { id }, query: { etag } }),
     onSuccess: () => refreshLists(qc),
   });
 }

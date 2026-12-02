@@ -187,7 +187,10 @@ export function exportVcf(): string {
 }
 
 /** A small vCard reader, enough for the mock: FN, EMAIL, TEL, ORG, BDAY, NOTE, CATEGORIES and UID. */
-export function importVcf(bookId: string, vcf: string): { imported: number; skipped: number } | undefined {
+export function importVcf(
+  bookId: string,
+  vcf: string,
+): { imported: number; skipped: number; failed: number } | undefined {
   const blocks = [...vcf.matchAll(/BEGIN:VCARD\r?\n([\s\S]*?)END:VCARD/gi)].map((m) => m[1] ?? '');
   if (blocks.length === 0) return undefined;
   let imported = 0;
@@ -212,5 +215,5 @@ export function importVcf(bookId: string, vcf: string): { imported: number; skip
     });
     imported++;
   }
-  return { imported, skipped };
+  return { imported, skipped, failed: 0 };
 }

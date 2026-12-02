@@ -14,7 +14,8 @@ export function ImportDialog({
   onClose,
 }: {
   busy: boolean;
-  error: boolean;
+  /** The HTTP status of the failed import, 0 when there was none. */
+  error: number | null;
   onImport: (vcf: string) => void;
   onClose: () => void;
 }) {
@@ -40,9 +41,15 @@ export function ImportDialog({
           {c.importNone}
         </p>
       )}
-      {error && (
+      {error !== null && (
         <p role="alert" className={s.error}>
-          {c.importFailed}
+          {error === 409
+            ? c.importBusy
+            : error === 429
+              ? c.importLimited
+              : error === 502 || error === 503
+                ? c.importServer
+                : c.importFailed}
         </p>
       )}
       <div className={s.actions}>

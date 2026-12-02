@@ -8,7 +8,9 @@ import { initials } from './model.ts';
 import type { AddressBookT, ContactDetail, ContactWriteT } from './routes.ts';
 
 const f = t.contactsPage.form;
-const MAX_PHOTO = 512 * 1024;
+/** The server takes at most 524 288 characters of base64, that is 393 216 bytes of image. */
+const MAX_PHOTO = 384 * 1024;
+const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 function Lines({
   legend,
@@ -101,7 +103,7 @@ export function ContactForm({
 
   const pickPhoto = (picked: File | undefined) => {
     if (!picked) return;
-    if (!picked.type.startsWith('image/')) return setPhotoError(f.photoNotImage);
+    if (!PHOTO_TYPES.includes(picked.type)) return setPhotoError(f.photoNotImage);
     if (picked.size > MAX_PHOTO) return setPhotoError(f.photoTooBig);
     const reader = new FileReader();
     reader.onload = () => {
@@ -153,7 +155,7 @@ export function ContactForm({
           <input
             ref={file}
             type="file"
-            accept="image/*"
+            accept={PHOTO_TYPES.join(',')}
             hidden
             aria-label={f.photo}
             onChange={(e) => pickPhoto(e.target.files?.[0])}

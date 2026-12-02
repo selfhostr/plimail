@@ -46,7 +46,7 @@ export const RemoteContact = z.object({
 });
 
 /**
- * [noe] DEMANDE (#49): what the card form edits beyond the list fields. `addresses`, `birthday` and `note`
+ * What the card form edits beyond the list fields (the shape of PR #264, `rox/api-contacts-write`). `addresses`, `birthday` and `note`
  * come with the detail, which also carries the photo as a data URI. A server that does not send them yet
  * is read as "none".
  */
@@ -124,7 +124,7 @@ export const addressBooksRoutes = defineRoutes([
     // The write carries the etag in the body (the precondition of #196).
     body: ContactWrite.extend({ etag: z.string().nullable() }),
     responses: {
-      200: RemoteContact,
+      200: RemoteContactDetail,
       400: AddressBookError,
       401: ErrorBody,
       404: ErrorBody,
@@ -134,7 +134,7 @@ export const addressBooksRoutes = defineRoutes([
     },
     spec: 'specs/api/address-books.md#addressbooksupdatecontact',
   },
-  // The routes below are [noe] DEMANDE on #49: not in #196, proposed with the shapes used here.
+  // The routes below are those of PR #264 (`rox/api-contacts-write`): not on main yet, same ids and shapes.
   {
     id: 'addressBooks.createContact',
     method: 'POST',
@@ -158,8 +158,8 @@ export const addressBooksRoutes = defineRoutes([
     path: '/api/address-books/contacts/:id',
     auth: 'session',
     params: IdParams,
-    // The etag of the card, as the precondition of the delete (If-Match on the CardDAV side).
-    query: z.object({ etag: z.string().optional() }),
+    // The etag of the card, as the precondition of the delete (If-Match on the CardDAV side): 400 without it.
+    query: z.object({ etag: z.string() }),
     responses: {
       200: z.object({ ok: z.literal(true) }),
       401: ErrorBody,
@@ -186,13 +186,16 @@ export const addressBooksRoutes = defineRoutes([
     path: '/api/address-books/:id/import',
     auth: 'session',
     params: IdParams,
-    // `vcf` is the text of a .vcf file with one or many cards; a card whose UID the book holds is skipped.
+    // `vcf` is the text of a .vcf file (at most 5 MiB, 1000 cards); a card whose UID the book holds is skipped.
     body: z.object({ vcf: z.string().min(1) }),
     responses: {
-      200: z.object({ imported: z.number().int(), skipped: z.number().int() }),
+      200: z.object({ imported: z.number().int(), skipped: z.number().int(), failed: z.number().int() }),
       400: AddressBookError,
       401: ErrorBody,
       404: ErrorBody,
+      // 409: an import is already running for the user; 429: more than 5 imports in a minute.
+      409: ErrorBody,
+      429: ErrorBody,
       502: ErrorBody,
       503: AddressBookError,
     },

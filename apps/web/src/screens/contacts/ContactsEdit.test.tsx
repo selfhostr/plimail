@@ -79,7 +79,8 @@ describe('creating and editing a contact', () => {
     await user.click(within(form).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(bodies[0]).toMatchObject({ etag: '"e5"', formattedName: 'Sofia Martin' });
-    expect(bodies[0]?.categories).toBeUndefined();
+    // Only the fields that changed: the photo, birthday, address and note the screen holds are not sent back.
+    expect(Object.keys(bodies[0] ?? {}).sort()).toEqual(['etag', 'formattedName', 'name']);
     expect(cx.detailOf(sophie).addresses?.[0]?.street).toBe('Rue du Lac 12');
     expect((await screen.findAllByText('Sofia Martin')).length).toBeGreaterThan(0);
     server.events.removeAllListeners();
@@ -220,7 +221,7 @@ describe('import and export', () => {
       new File([vcf], 'contacts.vcf', { type: 'text/vcard' }),
     );
     await user.click(within(dialog).getByRole('button', { name: 'Importer' }));
-    expect(await screen.findByText('1 contact importé, 1 déjà présent.')).toBeTruthy();
+    expect(await screen.findByText('1 contact importé, 1 ignoré.')).toBeTruthy();
     expect(cx.contacts.some((c) => c.formattedName === 'Nina Roth')).toBe(true);
     await waitFor(() => expect(router.state.location.search).toEqual({}));
     expect(await screen.findByRole('link', { name: /Nina Roth/ })).toBeTruthy();

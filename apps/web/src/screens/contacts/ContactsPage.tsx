@@ -1,3 +1,4 @@
+import { ApiError } from '@plimail/client';
 import { Button, EmptyState, IconSearch } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -8,7 +9,7 @@ import s from './ContactsPage.module.css';
 import { Detail } from './Detail.tsx';
 import d from './Dialogs.module.css';
 import { Confirm, Sheet } from './Dialogs.tsx';
-import { writeFromDetail } from './form.ts';
+import { changedFields, writeFromDetail } from './form.ts';
 import { ImportDialog } from './ImportDialog.tsx';
 import { MergeDialog } from './MergeDialog.tsx';
 import { findDuplicates, type mergePlan } from './merge.ts';
@@ -54,6 +55,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [groupName, setGroupName] = useState('');
+  const [importError, setImportError] = useState(0);
   const [failed, setFailed] = useState<'form' | 'import' | 'merge' | null>(null);
   const toasts = useToasts();
   const create = useCreateContact();
@@ -112,7 +114,8 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
 
   const confirmDelete = async () => {
     const card = detail.data;
-    if (!card) return;
+    // A delete without the etag could remove a card changed elsewhere: the server refuses it, so does the screen.
+    if (!card?.etag) return;
     try {
       await remove.mutateAsync({ id: card.id, etag: card.etag });
       closeDialog();
@@ -130,8 +133,15 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const merge = async (plan: ReturnType<typeof mergePlan>) => {
     setFailed(null);
     try {
-      await update.mutateAsync({ id: plan.keep.id, etag: plan.keep.etag, write: plan.write });
-      for (const r of plan.remove) await remove.mutateAsync({ id: r.id, etag: r.etag });
+      await update.mutateAsync({
+        id: plan.keep.id,
+        etag: plan.keep.etag,
+        write: changedFields(plan.keep, plan.write),
+      });
+      for (const r of plan.remove) {
+        if (!r.etag) throw new Error('no etag');
+        await remove.mutateAsync({ id: r.id, etag: r.etag });
+      }
       toasts.push({ text: c.merged(plan.write.formattedName || c.unnamed) });
     } catch {
       setFailed('merge');
@@ -144,9 +154,10 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
     if (!target) return setFailed('import');
     try {
       const done = await importer.mutateAsync({ bookId: target.id, vcf });
-      toasts.push({ text: c.importDone(done.imported, done.skipped) });
+      toasts.push({ text: c.importDone(done.imported, done.skipped, done.failed) });
       go(contactsHref(keep));
-    } catch {
+    } catch (err) {
+      setImportError(err instanceof ApiError ? err.status : 0);
       setFailed('import');
     }
   };
@@ -360,7 +371,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
       {importing && (
         <ImportDialog
           busy={importer.isPending}
-          error={failed === 'import'}
+          error={failed === 'import' ? importError : null}
           onImport={(vcf) => void runImport(vcf)}
           onClose={() => {
             setFailed(null);

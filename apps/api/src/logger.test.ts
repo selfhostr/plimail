@@ -3,18 +3,18 @@ import { describe, expect, it } from 'vitest';
 
 function nodemailerError(): Error {
   const err = Object.assign(
-    new Error("Can't send mail - all recipients were rejected: 550 <a@b.c>: no such user"),
+    new Error("Can't send mail - all recipients were rejected: 550 <a@b.co>: no such user"),
     {
       code: 'EENVELOPE',
       responseCode: 550,
-      response: '550 5.1.1 <a@b.c>: Recipient address rejected',
-      rejected: ['a@b.c'],
-      rejectedErrors: [{ recipient: 'a@b.c' }],
+      response: '550 5.1.1 <a@b.co>: Recipient address rejected',
+      rejected: ['a@b.co'],
+      rejectedErrors: [{ recipient: 'a@b.co' }],
       command: 'RCPT TO',
-      envelope: { from: 'me@x.y', to: ['a@b.c'] },
+      envelope: { from: 'me@x.yz', to: ['a@b.co'] },
     },
   );
-  return Object.assign(new Error('delivery failed for c@d.e', { cause: err }), { name: 'DeliveryError' });
+  return Object.assign(new Error('delivery failed for c@d.ex', { cause: err }), { name: 'DeliveryError' });
 }
 
 describe('API logger', () => {
@@ -48,7 +48,7 @@ describe('API logger', () => {
       serverResponseCode: 'OVERQUOTA',
       command: 'APPEND "Sent" {123}',
     });
-    log.warn({ err: new AggregateError([imap, new Error('to x@y.z')], 'both failed') }, 'imap');
+    log.warn({ err: new AggregateError([imap, new Error('to x@y.zz')], 'both failed') }, 'imap');
     const o = JSON.parse(lines[0] as string);
     expect(o.err.errors[0]).toMatchObject({
       responseText: 'Mailbox for [redacted] is over quota',
@@ -61,14 +61,14 @@ describe('API logger', () => {
   it("keeps core's redaction of secret and address fields", () => {
     const lines: string[] = [];
     const log = createLogger({ logLevel: 'info' }, { write: (s) => void lines.push(s) });
-    log.info({ to: 'a@b.c', account: { password: 'hunter2' }, accountId: 'a1' }, 'fields');
+    log.info({ to: 'a@b.co', account: { password: 'hunter2' }, accountId: 'a1' }, 'fields');
     const o = JSON.parse(lines[0] as string);
     expect(o).toMatchObject({ to: '[redacted]', account: { password: '[redacted]' }, accountId: 'a1' });
   });
 
   it('passes non-errors through and masks addresses in text', () => {
     expect(serializeErr('boom')).toBe('boom');
-    expect(serializeErr('for a@b.c')).toBe('for [redacted]');
-    expect(maskAddresses('to <x@y.z>, w@v.u')).toBe('to <[redacted]>, [redacted]');
+    expect(serializeErr('for a@b.co')).toBe('for [redacted]');
+    expect(maskAddresses('to <x@y.zz>, w@v.uk')).toBe('to <[redacted]>, [redacted]');
   });
 });

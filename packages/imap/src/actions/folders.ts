@@ -42,19 +42,45 @@ export async function ensureFolder(
 ): Promise<EnsureFolderResult> {
   return withClient(accountId, async (client) => {
     const segments = Array.isArray(name) ? name : [name];
-    if (segments.length === 0) throw new ActionError('bad_name', 'folder name is empty');
     const delimiter = (await client.list())[0]?.delimiter || null;
-    if (segments.length > 1 && !delimiter)
-      throw new ActionError('no_hierarchy', 'server does not support folder hierarchy');
-    checkSegments(segments, delimiter);
-    try {
-      const res = await client.mailboxCreate(segments);
-      return { path: res.path, created: res.created };
-    } catch (error) {
-      if (!isAlreadyExists(error)) throw error;
-      return { path: await resolveExisting(client, segments.join(delimiter ?? '')), created: false };
-    }
+    return createSegments(client, segments, delimiter);
   });
+}
+
+/**
+ * CREATE of a whole path as the API names it: `/` and the server's own delimiter both separate levels,
+ * and the levels go to the server joined with its delimiter. "INBOX/Projects" lands at INBOX.Projects on
+ * a server whose delimiter is ".", and a parent the server lists as INBOX.Work keeps its levels. This is
+ * how the old backend built the path of a new folder (split on "/", joined by the server's delimiter).
+ */
+export async function ensureFolderPath(
+  withClient: WithClient,
+  accountId: string,
+  path: string,
+): Promise<EnsureFolderResult> {
+  return withClient(accountId, async (client) => {
+    const delimiter = (await client.list())[0]?.delimiter || null;
+    const segments = path.split('/').flatMap((s) => (delimiter ? s.split(delimiter) : [s]));
+    return createSegments(client, segments, delimiter);
+  });
+}
+
+async function createSegments(
+  client: ImapFlow,
+  segments: string[],
+  delimiter: string | null,
+): Promise<EnsureFolderResult> {
+  if (segments.length === 0) throw new ActionError('bad_name', 'folder name is empty');
+  if (segments.length > 1 && !delimiter)
+    throw new ActionError('no_hierarchy', 'server does not support folder hierarchy');
+  checkSegments(segments, delimiter);
+  try {
+    const res = await client.mailboxCreate(segments);
+    return { path: res.path, created: res.created };
+  } catch (error) {
+    if (!isAlreadyExists(error)) throw error;
+    return { path: await resolveExisting(client, segments.join(delimiter ?? '')), created: false };
+  }
 }
 
 export async function renameFolder(

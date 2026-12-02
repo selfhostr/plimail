@@ -3,21 +3,6 @@
   color: var(--c-warning-ink);
 }
 
-.colorInput {
-  width: 44px;
-  height: 34px;
-  padding: 2px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-item);
-  background: var(--c-surface-2);
-  cursor: pointer;
-}
-
-.colorInput:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
-}
-
 .fieldGroup {
   display: flex;
   flex-direction: column;

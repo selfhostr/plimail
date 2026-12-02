@@ -4,7 +4,9 @@
 import { type CallResult, type RouteById, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api } from '../../app/api.ts';
+import { ColorPicker } from '../../accounts/ColorPicker.tsx';
+import { nextFreeColor } from '../../accounts/palette.ts';
+import { api, useAccounts } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
 import { Check, ConfirmDialog, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
@@ -34,7 +36,7 @@ type Draft = {
   unified: boolean;
 };
 
-function draftOf(acc: Account | null): Draft {
+function draftOf(acc: Account | null, taken: readonly string[]): Draft {
   return {
     email: acc?.email_address ?? '',
     name: acc?.name ?? '',
@@ -49,7 +51,7 @@ function draftOf(acc: Account | null): Draft {
     user: acc?.auth_user ?? '',
     smtpUser: acc?.smtp_auth_user ?? '',
     skipVerify: acc?.imap_skip_tls_verify ?? false,
-    color: acc?.color ?? '#6366f1',
+    color: acc?.color ?? nextFreeColor(taken),
     unified: acc?.include_in_unified_inbox ?? true,
   };
 }
@@ -73,7 +75,8 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
   const qc = useQueryClient();
   const adding = account === null;
   const oauth = account?.oauth_provider ?? null;
-  const [draft, setDraft] = useState(() => draftOf(account));
+  const taken = useAccounts().data?.map((x) => x.color) ?? [];
+  const [draft, setDraft] = useState(() => draftOf(account, taken));
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const [showServer, setShowServer] = useState(!adding);
   const [discovered, setDiscovered] = useState<Discovered | null>(null);
@@ -145,6 +148,7 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
             name: draft.name.trim(),
             email_address: draft.email.trim(),
             sender_name: draft.senderName.trim() || null,
+            color: draft.color,
             imap_host: draft.imapHost.trim(),
             imap_port: port,
             imap_skip_tls_verify: draft.skipVerify,
@@ -327,22 +331,12 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
                 error={passwordError}
               />
             )}
+            <div className={s.fieldGroup}>
+              <span className={s.fieldLabel}>{a.form.color}</span>
+              <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
+            </div>
             {!adding && (
-              <>
-                <div className={s.fieldGroup}>
-                  <label className={s.fieldLabel} htmlFor="account-color">
-                    {a.form.color}
-                  </label>
-                  <input
-                    id="account-color"
-                    type="color"
-                    className={s.colorInput}
-                    value={draft.color}
-                    onChange={(e) => set('color', e.target.value)}
-                  />
-                </div>
-                <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
-              </>
+              <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
             )}
             <TextButton
               className={s.start}

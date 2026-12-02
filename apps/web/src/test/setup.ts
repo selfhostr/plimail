@@ -3,6 +3,7 @@ process.env.TZ = 'Europe/Zurich';
 
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
+import { resetAccountOpen } from '../accounts/collapsed.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
@@ -24,6 +25,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMailMock();
   resetReactionsMock();
+  resetAccountOpen();
 });
 afterAll(() => {
   server.close();

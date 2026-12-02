@@ -1,4 +1,6 @@
 // What the palette offers and how it narrows: pure, so that it is tested without a browser.
+import { sortAccounts } from '../accounts/order.ts';
+import { m as acct } from '../accounts/strings.ts';
 import type { Account, Folder } from '../app/api.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { folderHref } from '../shell/MailNav.tsx';
@@ -67,6 +69,15 @@ export function buildCommands(
     },
     { id: 'go:unified', group: 'go', label: t.allInboxes, keywords: 'courrier réception', to: '/mail' },
   ];
+  for (const a of sortAccounts(accounts)) {
+    list.push({
+      id: `go:account:${a.id}`,
+      group: 'go',
+      label: acct.goTo(a.name),
+      keywords: `${acct.goToKeywords} ${a.email_address}`,
+      to: folderHref(a.id, 'INBOX'),
+    });
+  }
   for (const a of accounts) {
     for (const f of sidebarFolders(foldersOf(a.id) ?? [])) {
       list.push({

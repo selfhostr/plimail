@@ -123,3 +123,45 @@ describe('render diff', () => {
     expect(diffSnapshots(corpus.slice(0, 1), legacy, neu, 'u7=u6').differences).toEqual([]);
   });
 });
+
+describe('render allowlist, G2 run 5 (issue #49)', () => {
+  const att = (part: string, filename: string, type: string, encoding: string, size: number) => ({
+    part,
+    filename,
+    type,
+    encoding,
+    size,
+    disposition: 'inline',
+  });
+  const png = att('6', 'unreferenced.png', 'image/png', 'base64', 98);
+  const svg = att('4', 'vector.svg', 'image/svg+xml', '7bit', 92);
+  const withAttachments = (attachments: unknown[]): Snapshot => {
+    const s = snap('cid images', '<p>x</p>');
+    return {
+      ...s,
+      bodies: { default: { status: 200, body: { html: '<p>x</p>', text: null, attachments, pgp: null } } },
+    };
+  };
+  const run = (name: string, legacy: unknown[], neu: unknown[]) => {
+    const corpus = [{ name, messageId: '<c@x>' }];
+    const result = diffSnapshots(
+      corpus,
+      new Map([['<c@x>', withAttachments(legacy)]]),
+      new Map([['<c@x>', withAttachments(neu)]]),
+    );
+    return renderReport(corpus, result, [...renderExplained, ...explained], { legacy: 'old', new: 'new' })
+      .unexplained;
+  };
+
+  it('the SVG of cid-related listed with the attachments, since it is not embedded', () => {
+    expect(run('cid-related', [png], [svg, png])).toBe(0);
+  });
+
+  it('not another part, nor another message, nor a lost attachment', () => {
+    expect(
+      run('cid-related', [png], [att('4', 'other.bin', 'application/octet-stream', 'base64', 5), png]),
+    ).toBeGreaterThan(0);
+    expect(run('cid-other', [png], [svg, png])).toBeGreaterThan(0);
+    expect(run('cid-related', [png], [])).toBeGreaterThan(0);
+  });
+});

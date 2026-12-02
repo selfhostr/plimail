@@ -84,6 +84,7 @@ type Owned = {
   scheduledId: string;
   signatureId: string;
   signatureImageId: string;
+  categorySourceId: string;
 };
 
 type World = {
@@ -154,6 +155,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     smtp_port: 465,
     auth_user: email,
     auth_pass: encrypt('pw', TEST_ENCRYPTION_KEY),
+    // so the owner's own recategorize is accepted (the control)
+    categorization_enabled: true,
   });
   for (const [path, specialUse] of [
     ['INBOX', null],
@@ -264,7 +267,11 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     width: 1,
     height: 1,
   } as never);
-  const ids = { alias, contact, rule, blocked, scheduled, signature, image };
+  const source = await json(
+    await as('POST', '/api/categories/sources', { sourceType: 'manual', value: `${tag}.example.org` }),
+  );
+  const categorySource = (source as Row)?.source;
+  const ids = { alias, contact, rule, blocked, scheduled, signature, image, categorySource };
   for (const [k, v] of Object.entries(ids)) {
     if (!pick(v, 'id') && !pick((v as Row)?.signature, 'id'))
       throw new Error(`fixture ${k} for ${name}: ${JSON.stringify(v)}`);
@@ -289,6 +296,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     scheduledId: pick(scheduled, 'id'),
     signatureId: pick(signature, 'id') || pick((signature as Row).signature, 'id'),
     signatureImageId: pick(image, 'id'),
+    categorySourceId: pick(categorySource, 'id'),
   } satisfies Owned;
 }
 
@@ -358,6 +366,13 @@ const sendBody = (v: Owned, extra: Row = {}) => ({
   ...extra,
 });
 
+function sieveCases(reqs: Record<string, Case['req']>): Record<string, Case> {
+  const noControl = 'the owner would connect to the fixture host over ManageSieve';
+  return Object.fromEntries(
+    Object.entries(reqs).map(([id, req]) => [id, { error: 'Not found', noControl, req } satisfies Case]),
+  );
+}
+
 const CASES: Record<string, Case> = {
   // Accounts
   'accounts.reorder': {
@@ -388,8 +403,9 @@ const CASES: Record<string, Case> = {
   // Mail reads
   'mail.categoryCounts': {
     status: 200,
-    check: (b) => expect(b).toEqual({ counts: {}, totals: {} }),
-    noControl: 'categories are V1.1: always empty for now (counted per account once #166 lands)',
+    // a foreign accountId falls back to the user's unified scope: the user's own INBOX message only
+    check: (b) => expect(b).toEqual({ counts: { primary: 1 }, totals: { primary: 1 } }),
+    noControl: 'the owner gets the same counts of the same one INBOX message, for their own account',
     req: (v) => get(`/api/mail/category-counts?accountId=${v.accountId}`),
   },
   'mail.listMessages': {
@@ -742,6 +758,36 @@ const CASES: Record<string, Case> = {
     req: (v) => put(`/api/signatures/${v.signatureId}`, { name: 's2', content: '<p>t</p>' }),
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
+
+  // Categories
+  'categories.toggleSource': {
+    error: 'Source not found',
+    req: (v) => patch(`/api/categories/sources/${v.categorySourceId}`, { enabled: false }),
+  },
+  'categories.deleteSource': {
+    error: 'Source not found',
+    req: (v) => del(`/api/categories/sources/${v.categorySourceId}`),
+  },
+  'categories.refreshSource': {
+    error: 'Source not found',
+    req: (v) => post(`/api/categories/sources/${v.categorySourceId}/refresh`),
+  },
+  'categories.recategorize': {
+    error: 'Account not found or categorization not enabled',
+    req: (v) => post(`/api/categories/recategorize/${v.accountId}`),
+  },
+
+  // Server filters (Sieve): the owner's own request would open a ManageSieve connection to the fixture's
+  // host, so there is no control; the bodies are valid, so the 404 is the account check (specs/api/sieve.md).
+  ...sieveCases({
+    'sieve.status': (v) => get(`/api/sieve/${v.accountId}`),
+    'sieve.getScript': (v) => get(`/api/sieve/${v.accountId}/scripts/plimail`),
+    'sieve.check': (v) => post(`/api/sieve/${v.accountId}/check`, { content: 'keep;' }),
+    'sieve.saveRules': (v) => put(`/api/sieve/${v.accountId}/rules`, { rules: [] }),
+    'sieve.saveVacation': (v) => put(`/api/sieve/${v.accountId}/vacation`, { vacation: {} }),
+    'sieve.saveScript': (v) => put(`/api/sieve/${v.accountId}/scripts/plimail`, { content: 'keep;' }),
+    'sieve.setActive': (v) => post(`/api/sieve/${v.accountId}/active`, { name: 'plimail' }),
+  }),
 };
 
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */

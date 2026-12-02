@@ -52,8 +52,8 @@ type Account = {
   generation: number;
   client: ImapFlow | null;
   connecting: boolean;
-  /** Persistent connects under way, from login to the end of their first tick. */
-  connectsRunning: number;
+  /** The persistent connect under way, from login to the end of its first tick. */
+  connectRun: Promise<boolean> | null;
   syncing: boolean;
   /** When the running persistent tick started; null when none runs. */
   syncStartedAt: number | null;
@@ -264,9 +264,17 @@ export class ConnectionManager {
     else await this.runTick(a, 'manual');
   }
 
-  /** A persistent connect of the account is under way: logging in, or running its first tick. */
-  connectRunning(accountId: string): boolean {
-    return (this.accounts.get(accountId)?.connectsRunning ?? 0) > 0;
+  /**
+   * The persistent connect under way, when it is worth waiting for: logging in, or running its first tick on
+   * a connection that still works. Resolves to whether the account is connected once it ends. Null when none
+   * runs, or when its first tick goes on over a dropped connection, which would hold a retry until it times out.
+   */
+  joinableConnect(accountId: string): Promise<boolean> | null {
+    const a = this.accounts.get(accountId);
+    const run = a?.connectRun;
+    if (!a || !run) return null;
+    if (!a.connecting && !a.client?.usable) return null;
+    return run.then(() => this.accounts.get(accountId) === a && this.live(a));
   }
 
   /** The user edited credentials or signed in again: clear ladders and the shown error. */
@@ -384,7 +392,7 @@ export class ConnectionManager {
       generation: 0,
       client: null,
       connecting: false,
-      connectsRunning: 0,
+      connectRun: null,
       syncing: false,
       syncStartedAt: null,
       pendingNewMail: false,
@@ -467,10 +475,17 @@ export class ConnectionManager {
     a.pool.evict();
   }
 
-  private async connectPersistent(a: Account): Promise<boolean> {
-    if (this.cooldowns.liveUntil(a.id) || a.connecting) return false;
+  private connectPersistent(a: Account): Promise<boolean> {
+    if (this.cooldowns.liveUntil(a.id) || a.connecting) return Promise.resolve(false);
+    const run = this.runConnect(a).finally(() => {
+      if (a.connectRun === run) a.connectRun = null;
+    });
+    a.connectRun = run;
+    return run;
+  }
+
+  private async runConnect(a: Account): Promise<boolean> {
     const gen = a.generation;
-    a.connectsRunning++;
     try {
       const client = await this.openPersistent(a);
       if (!client || gen !== a.generation) return false;
@@ -493,8 +508,6 @@ export class ConnectionManager {
     } catch (err) {
       this.connectFailed(a, err);
       return false;
-    } finally {
-      a.connectsRunning--;
     }
   }
 

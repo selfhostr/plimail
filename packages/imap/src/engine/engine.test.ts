@@ -125,7 +125,8 @@ function setup(
   let tick: TickHandler = async () => {};
   const client = opts.client ?? fakeClient({ folders: {} }).client;
   const running = new Set<string>();
-  const connecting = new Set<string>();
+  /** Accounts whose connect is under way, with how it will end. */
+  const connecting = new Map<string, Promise<boolean>>();
   const conn: ConnLike & { emit(e: ConnEvent): void; calls: string[] } = {
     calls: [],
     emit: (e) => {
@@ -166,7 +167,7 @@ function setup(
       this.calls.push(`forget ${id}`);
       this.emit({ type: 'account_connected', accountId: id });
     },
-    connectRunning: (id) => connecting.has(id),
+    joinableConnect: (id) => connecting.get(id) ?? null,
   };
   const syncs: string[] = [];
   const sync: SyncOps = {
@@ -391,13 +392,53 @@ describe('ImapMailEngine wiring', () => {
   it('a reconnect joins a connect under way instead of restarting it', async () => {
     const t = setup();
     await t.engine.start('a');
-    t.connecting.add('a');
+    t.connecting.set('a', Promise.resolve(true));
     t.conn.calls.length = 0;
     await t.engine.reconnect('a');
     expect(t.conn.calls).toEqual(['forget a']);
     t.connecting.delete('a');
     await t.engine.reconnect('a');
     expect(t.conn.calls).toEqual(['forget a', 'stop a', 'forget a', 'start a']);
+    await t.engine.shutdown();
+  });
+
+  it('a reconnect that joined a connect which then failed connects again', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    let fail = (_connected: boolean) => {};
+    t.connecting.set(
+      'a',
+      new Promise<boolean>((r) => {
+        fail = r;
+      }),
+    );
+    t.conn.calls.length = 0;
+    const retry = t.engine.reconnect('a');
+    await flush();
+    expect(t.conn.calls).toEqual(['forget a']);
+    t.connecting.delete('a');
+    fail(false);
+    await retry;
+    expect(t.conn.calls).toEqual(['forget a', 'stop a', 'forget a', 'start a']);
+    await t.engine.shutdown();
+  });
+
+  it('a reconnect joined to a connect does not restart an account stopped meanwhile', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    let end = (_connected: boolean) => {};
+    t.connecting.set(
+      'a',
+      new Promise<boolean>((r) => {
+        end = r;
+      }),
+    );
+    t.conn.calls.length = 0;
+    const retry = t.engine.reconnect('a');
+    await t.engine.stop('a');
+    end(false);
+    await retry;
+    expect(t.conn.calls).toEqual(['forget a', 'stop a']);
     await t.engine.shutdown();
   });
 

@@ -128,6 +128,22 @@ export default defineFixtures({
       body: { color: '#10b981', displayName: 'Contract calendar', visible: true },
     },
   ],
+  'calendar.createCalendar': [
+    {
+      name: 'not found',
+      body: { accountId: NO_ID, name: 'Contract' },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
+  'calendar.deleteCalendar': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'calendar.listEvents': [
     { name: 'before any account', query: range },
     { name: 'with events', phase: 'write', query: range },

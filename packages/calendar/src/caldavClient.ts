@@ -1013,6 +1013,50 @@ export class CaldavClient {
     return { url: dest.href };
   }
 
+  /**
+   * Creates an event calendar at `url` (RFC 4791 5.3.1 MKCALENDAR) with its display name and, when given,
+   * its color (Apple's `calendar-color`, which most servers keep). 201 is the only success.
+   */
+  async makeCalendar(
+    url: string,
+    creds: CaldavCredentials,
+    { name, color }: { name: string; color?: string | null },
+  ): Promise<void> {
+    const colorProp = color ? `<A:calendar-color>${escapeXml(color)}</A:calendar-color>` : '';
+    const body = `<?xml version="1.0" encoding="utf-8"?>
+<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:A="http://apple.com/ns/ical/"><D:set><D:prop>
+  <D:displayname>${escapeXml(name)}</D:displayname>${colorProp}
+  <C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>
+</D:prop></D:set></C:mkcalendar>`;
+    const res = await this.#request('MKCALENDAR', url, creds, { body });
+    await discard(res);
+    if (res.status === 201) return;
+    throw new CaldavError(
+      `The CalDAV server refused to create the calendar (${res.status} ${res.statusText})`,
+      {
+        status: res.status,
+        forbidden: res.status === 403,
+      },
+    );
+  }
+
+  /**
+   * Deletes a whole calendar collection with its events. No version check: servers give collections no
+   * stable etag. Already gone (404/410) counts as deleted.
+   */
+  async deleteCalendar(url: string, creds: CaldavCredentials): Promise<void> {
+    const res = await this.#request('DELETE', url, creds, { body: '' });
+    await discard(res);
+    if (res.ok || res.status === 404 || res.status === 410) return;
+    throw new CaldavError(
+      `The CalDAV server refused to delete the calendar (${res.status} ${res.statusText})`,
+      {
+        status: res.status,
+        forbidden: res.status === 403,
+      },
+    );
+  }
+
   /** Deletes an event at the version it was read at. Already gone (404/410) counts as deleted. */
   async deleteEvent(
     url: string,

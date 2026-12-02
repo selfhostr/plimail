@@ -9,6 +9,7 @@ import {
   contentDisposition,
   crc32,
   headersFromRow,
+  headerText,
   imagesBlocked,
   messageIdFromHeaders,
   safeFilename,
@@ -183,6 +184,16 @@ describe('small rules', () => {
     expect(imagesBlocked(prefs, 'n@mail.example.com', false)).toBe(false);
     expect(imagesBlocked(prefs, 'b@x.org', true)).toBe(false);
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
+  });
+
+  it('decodes a header block line by line: UTF-8, else Windows-1252, never U+FFFD', () => {
+    const block = Buffer.concat([
+      Buffer.from('Subject: Zoë Łukasz\r\n', 'utf8'),
+      Buffer.from('Bcc: Andr\xe9 <a@x>\r\n', 'latin1'),
+      Buffer.from('Message-ID: <ID@x>', 'utf8'),
+    ]);
+    expect(headerText(block)).toBe('Subject: Zoë Łukasz\r\nBcc: André <a@x>\r\nMessage-ID: <ID@x>');
+    expect(bccFromHeaders(headerText(block))).toEqual([{ name: 'André', email: 'a@x' }]);
   });
 
   it('reads Bcc and Message-ID from a header block', () => {

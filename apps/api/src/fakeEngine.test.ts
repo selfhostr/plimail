@@ -165,7 +165,7 @@ describe('FakeMailEngine accounts', () => {
     const a = engine.seed('acc', 'INBOX', { messageId: '<a@x>', body: { attachments: [att] } });
     const b = engine.seed('acc', 'INBOX', { messageId: 'b@x' });
     expect((await engine.fetchBody(engine.ref('acc', 'INBOX', a))).attachments).toEqual([att]);
-    expect(engine.messages('acc', 'INBOX').map((m) => m.headers)).toEqual([
+    expect(engine.messages('acc', 'INBOX').map((m) => Buffer.from(m.headers).toString())).toEqual([
       'Message-ID: <a@x>',
       'Message-ID: <b@x>',
     ]);

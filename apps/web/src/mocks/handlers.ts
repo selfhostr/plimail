@@ -5,6 +5,7 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
@@ -223,6 +224,8 @@ export const handlers = [
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
   ...aiHandlers,
+  ...adminHandlers,
+  mock('system.health', () => ({ status: 'degraded', accounts: [] })),
   // Last: the routes only the settings call. A settings test puts its own section's handlers first.
   ...settingsHandlers,
 ];

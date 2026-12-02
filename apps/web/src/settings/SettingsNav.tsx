@@ -1,5 +1,6 @@
 import { IconChevronLeft, NavItem } from '@plimail/ui';
 import { useParams } from '@tanstack/react-router';
+import { AdminLink } from '../admin/AdminLink.tsx';
 import s from '../shell/Shell.module.css';
 import { t } from '../strings.ts';
 import { StatusNavItem } from '../syncstatus/StatusNavItem.tsx';
@@ -26,6 +27,7 @@ export function SettingsNav() {
         ))}
         <StatusNavItem />
       </nav>
+      <AdminLink />
     </>
   );
 }

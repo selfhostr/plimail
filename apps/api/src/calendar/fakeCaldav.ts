@@ -10,6 +10,8 @@ export type FakeCaldavOptions = {
   schedules?: string[];
   /** Refuses MOVE with this status (a server that will not move between calendars). */
   refuseMove?: number;
+  /** Refuses MKCALENDAR and the DELETE of a calendar with this status. */
+  refuseCollections?: number;
 };
 
 export function fakeCaldav(opts: FakeCaldavOptions = {}) {
@@ -68,6 +70,19 @@ export function fakeCaldav(opts: FakeCaldavOptions = {}) {
       );
     }
     if (req.method === 'PROPFIND') return xml(multistatus(response(path, '<d:resourcetype/>')));
+    if (req.method === 'MKCALENDAR') {
+      if (opts.refuseCollections) return new Response('', { status: opts.refuseCollections });
+      if (!path.startsWith(home) || calendars.has(path)) return new Response('', { status: 405 });
+      const name = /<D:displayname>([^<]*)<\/D:displayname>/.exec(req.body)?.[1] ?? '';
+      calendars.set(path, { name, ctag: 'c0' });
+      return new Response('', { status: 201 });
+    }
+    if (req.method === 'DELETE' && calendars.has(path)) {
+      if (opts.refuseCollections) return new Response('', { status: opts.refuseCollections });
+      calendars.delete(path);
+      for (const p of [...events.keys()]) if (p.startsWith(path)) events.delete(p);
+      return new Response(null, { status: 204 });
+    }
     const cal = calendarOf(path);
     if (req.method === 'REPORT' && cal && req.body.includes('calendar-query')) {
       return xml(

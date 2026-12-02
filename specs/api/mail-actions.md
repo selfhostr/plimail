@@ -218,8 +218,14 @@ missing from `moved`, `deleted` or `archived` is shown again.
   update covered (mail arriving later stays unread), in chunks of 500 with one retry per chunk, skipping
   uids that are unread in the database again by then; the whole write is retried after 5 s and 30 s;
   count refresh once it ends (`imapManager.js` l. 7486-7575).
-- Sharp edges: an empty folder in the database still answers 200 and still runs the IMAP pass without
-  a ceiling (marks everything unseen on the server).
+- New backend: the rows first, then one `MailEngine.markAllRead(accountId, folder, { uidCeiling,
+  uidValidity })` in the background: `uidCeiling` is the highest uid the database update covered,
+  `uidValidity` the folder row's (left out when unknown, the engine then takes the cache's). The engine runs
+  the old pass (UNSEEN up to the ceiling, chunks of 500, retries, skips uids unread in the database again)
+  and refuses a folder renumbered since; a failure is logged, the rows stay read and the next flag sync
+  re-checks them.
+- Sharp edges: an empty folder in the database still answers 200. Old: it still runs the IMAP pass without
+  a ceiling (marks everything unseen on the server). New: no IMAP pass (ceiling 0 marks nothing).
 - Source: `mail.js` l. 1187-1213.
 
 ## mail.deleteMessage
@@ -548,9 +554,9 @@ Found by the route-by-route audit (#25). The front does not depend on any of the
 - **I6 move guard: missing (open).** The reconciler of the new engine has no hold on uids being moved.
   `MailEngine` needs a guard/release pair (or `relocate` must notice a source row deleted under it and sync
   the destination). Engine side, to agree with the engine owner.
-- **markAllRead IMAP pass: different (open).** The route pushes `\Seen` to the rows unread in the
-  database, through `setFlag`; the old pass (`UNSEEN` up to a uid ceiling, even on a folder empty in the
-  database, with retries) exists in the engine (`markAllRead`) but not in `MailEngine`.
+- **markAllRead IMAP pass: closed, except an empty folder.** The route calls `MailEngine.markAllRead` with the
+  uid ceiling of the rows it marked (old pass: `UNSEEN` up to the ceiling, with retries). A folder empty in
+  the database gets no IMAP pass, where the old one marked everything unseen on the server.
 - **I1/I9 without Message-ID: refused.** A message with no Message-ID on either side is never deleted,
   moved, archived or marked spam (`apps/api/src/mail/engine.ts`): the engine checks identity by Message-ID
   only. The old date + sender + subject fallback is not carried; the front restores the message and shows

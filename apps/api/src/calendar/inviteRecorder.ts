@@ -79,7 +79,9 @@ export function createInviteRecorder(deps: InviteRecorderDeps): NewMessagesHook 
       try {
         const parts = selectInviteParts(m.calendarParts ?? []);
         if (!parts.length) continue;
-        await deps.mailInvites.recordInviteParts(event.accountId, event.folder, m.ref.uid, parts);
+        // The ref is the final one: the engine hands INBOX invitations over after the rules, read again
+        // from the row, so a message a rule filed away is recorded where it now is.
+        await deps.mailInvites.recordInviteParts(m.ref.accountId, m.ref.folder, m.ref.uid, parts);
       } catch (err) {
         deps.log.warn(
           { err, accountId: event.accountId, folder: event.folder, rowId: m.rowId },

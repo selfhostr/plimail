@@ -191,31 +191,37 @@ export async function setFlags(
   return { found, changed };
 }
 
+/**
+ * The rows first, then one `markAllRead` on the server, bounded by the highest UID the user's rows hold now
+ * (and the folder's UIDVALIDITY): mail that arrives meanwhile stays unread, and the engine skips the rows the
+ * cache holds as unread again by the time its search runs.
+ */
 export async function markAllRead(ctx: MailContext, userId: string, accountId: string, folder: string) {
-  const unread = await ctx.db
-    .selectFrom('messages')
-    .select(['id', 'account_id', 'folder', 'uid', 'message_id'])
-    .where('account_id', '=', accountId)
-    .where('folder', '=', folder)
-    .where('is_deleted', '=', false)
-    .where('is_read', '=', false)
-    .execute();
-  await ctx.db
+  const rows = await ctx.db
     .updateTable('messages')
     .set({ is_read: true, read_changed_at: sql`now()` })
     .where('account_id', '=', accountId)
     .where('folder', '=', folder)
     .where('is_deleted', '=', false)
+    .returning('uid')
     .execute();
-  await ctx.db
+  const f = await ctx.db
     .updateTable('folders')
     .set({ unread_count: 0 })
     .where('account_id', '=', accountId)
     .where('path', '=', folder)
-    .execute();
+    .returning('uid_validity')
+    .executeTakeFirst();
   ctx.notify(userId, { type: 'sync_complete', accountId });
-  const refs = unread.map(refOf);
-  ctx.runtime.background(ctx.log, 'mark all read', () => ctx.ops.setFlag(refs, 'seen', true));
+  const uidCeiling = rows.reduce((max, r) => Math.max(max, Number(r.uid)), 0);
+  if (uidCeiling <= 0) return;
+  const uidValidity = f?.uid_validity == null ? undefined : Number(f.uid_validity);
+  ctx.runtime.background(ctx.log, 'mark all read', () =>
+    ctx.ops.markAllRead(accountId, folder, {
+      uidCeiling,
+      ...(uidValidity === undefined ? {} : { uidValidity }),
+    }),
+  );
 }
 
 // ── Delete, move, archive ──────────────────────────────────────────────────────

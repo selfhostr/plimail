@@ -91,12 +91,6 @@ export const explained: readonly Rule[] = [
     new: (v) => v === null || v === undefined,
     reason: 'V1.1-empty: no categories in V1, a message has `category: null`',
   },
-  {
-    route: '*',
-    path: ['response.**.pgp', 'response.**.pgp_*', 'response.**.pgpStatus', 'response.**.encrypted'],
-    new: (v) => v === null || v === undefined || v === false,
-    reason: 'V1.1-empty: no PGP in V1, `pgp` is null and nothing is encrypted',
-  },
 
   {
     route: ['admin.backup*'],
@@ -156,6 +150,11 @@ export const explained: readonly Rule[] = [
     kind: 'missing-key',
     reason:
       'V1.1-empty: no categories in V1, the category tabs get `{ counts: {}, totals: {} }` (specs/api/mail-read.md)',
+  },
+  {
+    route: ['addressBooks.*', 'tasks.*'],
+    reason:
+      'new V1.1 routes (remote CardDAV address books, CalDAV tasks): the old backend has no CardDAV client and no tasks, and answers its HTML 404 page',
   },
   {
     route: 'rules.test*',
@@ -549,7 +548,7 @@ export const explained: readonly Rule[] = [
 // ---- Render differential (`pnpm diff:render`, src/render.ts) -------------------------------------
 // Matched on the cases `<message> <part>` (`lab/latin1-body body:default`) and on paths under
 // `response.`; the HTML is compared by its features (`response.html.text`, `.images`, `.unsafe`...).
-// The G2 rules above apply too (V1.1 `pgp` and `category` are null in the new backend).
+// The G2 rules above apply too (V1.1 `category` is null in the new backend; `pgp` is filled and compared).
 /** The SVG part of the render corpus's `cid-related` message, as the new backend lists it. */
 const SVG_PART = { part: '4', filename: 'vector.svg', type: 'image/svg+xml', encoding: '7bit', size: 92 };
 const svgListed =
@@ -669,14 +668,6 @@ export const renderExplained: readonly Rule[] = [
     new: (v) => typeof v === 'string' && v.startsWith('proxy:https://'),
     reason:
       'specs/api/mail-read.md#mailgetbody (Local references, #233): a protocol-relative image (`//host/x`) is stored as https, so the proxy gets the https URL the frame would load; the old backend proxied it as written',
-  },
-
-  // ---- V1.1 (PGP) -----------------------------------------------------------------------------
-  {
-    route: ['pgp-mime-encrypted *', 'pgp-inline *'],
-    path: 'response.snippet',
-    reason:
-      'V1.1-empty: the old backend cut the snippet of PGP mail at the armor line (`-----BEGIN PGP MESSAGE-----`); PGP is V1.1',
   },
 
   // ---- Same reader, different bytes ------------------------------------------------------------

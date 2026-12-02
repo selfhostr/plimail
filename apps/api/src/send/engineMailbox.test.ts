@@ -27,9 +27,10 @@ describe('removeIfMessageId (INV-01: a draft is never expunged on a guess)', () 
 });
 
 describe('the rest of the port', () => {
-  it('reads the header block alone when the engine can, as bytes ended by a blank line', async () => {
-    const block = await mailbox({ fetchHeaders: async () => 'Subject: é' }).fetchHeaderBlock(ref);
-    expect(Buffer.from(block).toString('latin1')).toBe('Subject: é\r\n\r\n');
+  it('reads the header block alone when the engine can, its bytes as they are, ended by a blank line', async () => {
+    const bytes = new Uint8Array([...Buffer.from('Subject: ', 'latin1'), 0xe9, 0x0d, 0x0a]);
+    const block = await mailbox({ fetchHeaders: async () => bytes }).fetchHeaderBlock(ref);
+    expect([...block]).toEqual([...bytes, 0x0d, 0x0a, 0x0d, 0x0a]);
   });
 
   it('falls back to the whole message when it cannot', async () => {

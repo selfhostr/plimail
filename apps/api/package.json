@@ -26,6 +26,7 @@
     "bcryptjs": "^3.0.3",
     "fast-xml-parser": "^5.12.1",
     "hono": "^4.13.23",
+    "imapflow": "^2.12.2",
     "kysely": "^0.29.9",
     "nodemailer": "^10.6.2",
     "otplib": "^13.6.0",

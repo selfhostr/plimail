@@ -67,8 +67,8 @@ for (const theme of ['dark', 'light']) {
       await expect(page.getByRole('listbox', { name: 'Suggestions' })).toBeVisible();
       await capture(page, 'suggestions', theme);
       expect(await violations(page)).toEqual([]);
-      await field.fill('from:math');
-      await expect(page.getByRole('option', { name: /Mathieu/ })).toBeVisible();
+      await field.fill('from:marc');
+      await expect(page.getByRole('option', { name: /Marc Dubois/ })).toBeVisible();
       await capture(page, 'suggestions-contacts', theme);
       await field.fill('');
       await page.getByRole('button', { name: /^Filtres de recherche/ }).click();

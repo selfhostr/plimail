@@ -246,22 +246,6 @@ export const handlers = [
     const events = fx.mockupWeekEvents().filter((e) => new Date(e.start) < to && new Date(e.end) > from);
     return HttpResponse.json({ events });
   }),
-  http.get(`*${contractRoute('calendar.searchEvents').path}`, ({ request }) => {
-    const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
-    const events = fx
-      .mockupWeekEvents()
-      .filter((e) => `${e.summary} ${e.location ?? ''}`.toLowerCase().includes(q))
-      .map((e) => ({ ...e, upcoming: true }));
-    return HttpResponse.json({ events, truncated: false });
-  }),
-  http.get(`*${contractRoute('search.contacts').path}`, ({ request }) => {
-    const q = (new URL(request.url).searchParams.get('q') ?? '').trim().toLowerCase();
-    const found = cx.contacts
-      .filter((c) => `${c.formattedName} ${c.emails[0]?.value ?? ''}`.toLowerCase().includes(q))
-      .slice(0, 10)
-      .map((c) => ({ email: c.emails[0]?.value ?? '', name: c.formattedName }));
-    return HttpResponse.json({ contacts: q.length >= 2 ? found : [] });
-  }),
   mockLocal(bookRoutes.list, () => cx.books),
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),

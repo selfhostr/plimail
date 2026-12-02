@@ -14,13 +14,14 @@ export type MarkRead = 'open' | 'delay' | 'manual';
 export type UndoDelay = 0 | 5 | 10 | 30;
 export type ReplyDefault = 'reply' | 'replyAll';
 
-const PREFS_KEY = ['auth.getPreferences'] as const;
+export const PREFS_KEY = ['auth.getPreferences'] as const;
 
 type ServerPrefs = {
   theme?: string;
   language?: string;
   threadedView?: boolean;
   blockRemoteImages?: boolean;
+  savedSearches?: { id: string; name: string; q: string }[];
 };
 
 export function usePreferencesQuery() {

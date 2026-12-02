@@ -2,12 +2,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts } from '../mocks/fixtures.ts';
+import { preferencePatches, resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { closeLayer } from '../palette/openState.ts';
 import { resetFaviconCache } from '../screens/mail/Favicon.tsx';
 import { renderApp } from '../test/renderApp.tsx';
 import { stubLayout } from '../test/virtualList.ts';
-import { resetSearchStore, saveSearch } from './store.ts';
+import { resetSearchStore } from './store.ts';
 
 stubLayout();
 
@@ -15,6 +16,7 @@ let calls: URL[] = [];
 
 beforeEach(() => {
   resetSearchStore();
+  resetPreferences();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 10, 30, 12, 0));
   calls = [];
@@ -132,10 +134,10 @@ describe('suggestions', () => {
     const user = userEvent.setup();
     await renderApp('/mail');
     await user.click(field());
-    await user.keyboard('from:math');
-    const option = await within(list()).findByRole('option', { name: /Mathieu/ });
+    await user.keyboard('from:marc');
+    const option = await within(list()).findByRole('option', { name: /Marc Dubois/ });
     await user.click(option);
-    expect(field().value).toBe('from:mathieu@selfhostr.ch ');
+    expect(field().value).toBe('from:marc@example.org ');
   });
 
   it('remembers a search and offers it again, and forgets on demand', async () => {
@@ -174,6 +176,9 @@ describe('smart folders', () => {
     await user.type(within(p).getByRole('textbox', { name: 'Nom de la recherche' }), 'Banque');
     await user.click(within(p).getByRole('button', { name: 'Enregistrer' }));
     const link = await within(side()).findByRole('link', { name: /Banque/ });
+    expect(preferencePatches.at(-1)).toEqual({
+      savedSearches: [{ id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'Banque', q: 'raiffeisen' }],
+    });
     await user.click(link);
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'raiffeisen' }));
     await waitFor(() =>
@@ -183,8 +188,10 @@ describe('smart folders', () => {
 
   it('renames and deletes', async () => {
     const user = userEvent.setup();
-    saveSearch('Factures', 'has:attachment facture');
-    await renderApp('/mail');
+    await renderApp('/mail?q=has:attachment%20facture');
+    const p = await openPanel();
+    await user.type(within(p).getByRole('textbox', { name: 'Nom de la recherche' }), 'Factures');
+    await user.click(within(p).getByRole('button', { name: 'Enregistrer' }));
     await user.click(await within(side()).findByRole('button', { name: 'Actions pour Factures' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Renommer' }));
     const input = within(side()).getByRole('textbox', { name: 'Nouveau nom' });

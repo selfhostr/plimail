@@ -8,6 +8,14 @@
 #
 # Needs docker, curl and a `pnpm install` of this checkout. REHEARSAL_KEEP=1 leaves everything up.
 # REHEARSAL_HAR=1 also replays the browser journey (e2e/har) on a fresh database with the new image.
+#
+# Isolated: its own compose projects (REHEARSAL_PROJECT, REHEARSAL_LAB_PROJECT) and host ports, all on
+# 127.0.0.1 or the bridge gateway, each overridable to run beside another stack:
+#   REHEARSAL_HTTP_PORT 8097, REHEARSAL_HTTPS_PORT 18443, REHEARSAL_IMAP_PORT 41143,
+#   REHEARSAL_SMTP_PORT 41025, REHEARSAL_MAILPIT_PORT 48025, REHEARSAL_CALDAV_PORT 45232,
+#   REHEARSAL_PG_PORT 45433.
+# The production compose file must publish the API on ${HTTP_PORT} and HTTPS on ${HTTPS_PORT} (as it does)
+# and set no container_name. Everything is removed on exit, Ctrl-C included, except the reports.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
@@ -15,14 +23,31 @@ repo=$(cd "$here/../../.." && pwd)
 SRC=$(realpath "$1") OLD=$2 NEW=$3
 [ -d "$repo/node_modules" ] || { echo "run pnpm install in $repo first" >&2; exit 2; }
 
-export REHEARSAL_PROJECT=rehearsal-mailflow
+export REHEARSAL_PROJECT=${REHEARSAL_PROJECT:-rehearsal-mailflow}
+LAB_PROJECT=${REHEARSAL_LAB_PROJECT:-rehearsal-lab}
+export REHEARSAL_HTTP_PORT=${REHEARSAL_HTTP_PORT:-8097} REHEARSAL_HTTPS_PORT=${REHEARSAL_HTTPS_PORT:-18443}
+export REHEARSAL_IMAP_PORT=${REHEARSAL_IMAP_PORT:-41143} REHEARSAL_SMTP_PORT=${REHEARSAL_SMTP_PORT:-41025}
+export REHEARSAL_MAILPIT_PORT=${REHEARSAL_MAILPIT_PORT:-48025} REHEARSAL_CALDAV_PORT=${REHEARSAL_CALDAV_PORT:-45232}
+export REHEARSAL_PG_PORT=${REHEARSAL_PG_PORT:-45433}
+# A port already taken would mix this run with another stack: stop before creating anything.
+for port in "$REHEARSAL_HTTP_PORT" "$REHEARSAL_HTTPS_PORT" "$REHEARSAL_IMAP_PORT" "$REHEARSAL_SMTP_PORT" \
+  "$REHEARSAL_MAILPIT_PORT" "$REHEARSAL_CALDAV_PORT" "$REHEARSAL_PG_PORT"; do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    echo "port $port is in use: set the REHEARSAL_*_PORT variables (see the header of run.sh)" >&2; exit 2
+  fi
+done
+for project in "$REHEARSAL_PROJECT" "$LAB_PROJECT"; do
+  [ -z "$(docker compose -p "$project" ps -aq 2>/dev/null)" ] \
+    || { echo "compose project $project already exists: set REHEARSAL_PROJECT / REHEARSAL_LAB_PROJECT" >&2; exit 2; }
+done
 REHEARSAL_GW=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 export REHEARSAL_GW
 W=$(mktemp -d "${TMPDIR:-/tmp}/rehearsal.XXXXXX")
 P=$W/prod OUT=$W/out
-export PLIMAIL_DIR=$P HEALTH_URL=http://127.0.0.1:8097/api/health
+URL=http://localhost:$REHEARSAL_HTTP_PORT
+export PLIMAIL_DIR=$P HEALTH_URL=http://127.0.0.1:$REHEARSAL_HTTP_PORT/api/health
 mkdir -p "$P" "$OUT"
-lab() { docker compose -f "$here/lab.yml" "$@"; }
+lab() { docker compose -p "$LAB_PROJECT" -f "$here/lab.yml" "$@"; }
 prod() { (cd "$P" && docker compose "$@"); }
 cleanup() {
   [ "${REHEARSAL_KEEP:-0}" = 1 ] && { echo "left up: $P, lab.yml (REHEARSAL_KEEP)"; return; }
@@ -31,6 +56,7 @@ cleanup() {
   rm -rf "$P"
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 nodec() {
   docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$repo:/w" -v "$OUT:/out" "$@"
@@ -50,8 +76,9 @@ APP_PORT=
 APP_HTTP_PORT=
 NGINX_TLS=
 TRUST_PROXY_HOPS=1
-APP_URL=http://localhost:8097
+APP_URL=$URL
 SESSION_SECRET=$(openssl rand -hex 32)
+HEALTH_TOKEN=$(openssl rand -hex 32)
 DB_PASSWORD=$DBPW
 ENCRYPTION_KEY=$KEY
 GOOGLE_CLIENT_ID=
@@ -64,8 +91,8 @@ DOMAIN=
 ACME_EMAIL=
 IMAP_MAX_PERSISTENT_PER_HOST=5
 VITE_EMAIL_DIV_RENDER=false
-HTTP_PORT=127.0.0.1:8097
-HTTPS_PORT=127.0.0.1:18443
+HTTP_PORT=127.0.0.1:$REHEARSAL_HTTP_PORT
+HTTPS_PORT=127.0.0.1:$REHEARSAL_HTTPS_PORT
 # Lab only: the lab's mail servers are on private addresses and ports.
 ALLOW_PRIVATE_IMAP_HOSTS=true
 E
@@ -77,10 +104,11 @@ lab up -d --wait >/dev/null
 
 drv() {
   nodec -w /w/e2e/cutover \
-    -e REHEARSAL_URL=http://localhost:8097 -e REHEARSAL_OUT=/out \
-    -e CUTOVER_PG_PORT=45433 -e CUTOVER_DB_PASSWORD="$DBPW" -e CUTOVER_ENCRYPTION_KEY="$KEY" \
-    -e CUTOVER_IMAP_PORT=41143 -e CUTOVER_SMTP_PORT=41025 -e LEGACY_CALDAV_PORT=45232 \
-    -e CUTOVER_MAILPIT_API=http://127.0.0.1:48025 -e CUTOVER_MAIL_HOST="$REHEARSAL_GW" \
+    -e REHEARSAL_URL="$URL" -e REHEARSAL_OUT=/out \
+    -e CUTOVER_PG_PORT="$REHEARSAL_PG_PORT" -e CUTOVER_DB_PASSWORD="$DBPW" -e CUTOVER_ENCRYPTION_KEY="$KEY" \
+    -e CUTOVER_IMAP_PORT="$REHEARSAL_IMAP_PORT" -e CUTOVER_SMTP_PORT="$REHEARSAL_SMTP_PORT" \
+    -e LEGACY_CALDAV_PORT="$REHEARSAL_CALDAV_PORT" \
+    -e CUTOVER_MAILPIT_API="http://127.0.0.1:$REHEARSAL_MAILPIT_PORT" -e CUTOVER_MAIL_HOST="$REHEARSAL_GW" \
     node:22 node src/rehearsal.ts "$@"
 }
 
@@ -94,7 +122,7 @@ sessions() {
 # The old image also served HTTPS (HTTPS_PORT, production publishes 443); the new one has no TLS listener.
 https() {
   printf '%-10s HTTPS_PORT answers %s\n' "$1" \
-    "$(curl -sk -o /dev/null -m 3 -w '%{http_code}' https://127.0.0.1:18443/api/health || true)" | tee -a "$OUT/https.txt"
+    "$(curl -sk -o /dev/null -m 3 -w '%{http_code}' https://127.0.0.1:$REHEARSAL_HTTPS_PORT/api/health || true)" | tee -a "$OUT/https.txt"
 }
 
 # Polls the health URL every 0.2 s while the command runs; downtime = first to last non-200 answer.
@@ -146,11 +174,12 @@ if [ "${REHEARSAL_HAR:-0}" = 1 ]; then
   rm -rf "$P/backups"
   prod up -d --wait >/dev/null 2>&1
   timed fresh "$here/../cutover.sh" "$NEW"
-  step nodec -w /w/e2e/har -e BASE_URL=http://localhost:8097 -e LAB_USER=u3 \
-    -e LAB_IMAP_PORT=41143 -e LAB_MAILPIT_URL=http://127.0.0.1:48025 \
-    -e LAB_BACKEND_IMAP_HOST="$REHEARSAL_GW" -e LAB_BACKEND_IMAP_PORT=41143 \
-    -e LAB_BACKEND_SMTP_HOST="$REHEARSAL_GW" -e LAB_BACKEND_SMTP_PORT=41025 \
-    -e LAB_CALDAV_URL="http://$REHEARSAL_GW:45232/u3/lab/" -e LAB_CALDAV_HOST_URL=http://127.0.0.1:45232/u3/lab/ \
+  step nodec -w /w/e2e/har -e BASE_URL="$URL" -e LAB_USER=u3 \
+    -e LAB_IMAP_PORT="$REHEARSAL_IMAP_PORT" -e LAB_MAILPIT_URL="http://127.0.0.1:$REHEARSAL_MAILPIT_PORT" \
+    -e LAB_BACKEND_IMAP_HOST="$REHEARSAL_GW" -e LAB_BACKEND_IMAP_PORT="$REHEARSAL_IMAP_PORT" \
+    -e LAB_BACKEND_SMTP_HOST="$REHEARSAL_GW" -e LAB_BACKEND_SMTP_PORT="$REHEARSAL_SMTP_PORT" \
+    -e LAB_CALDAV_URL="http://$REHEARSAL_GW:$REHEARSAL_CALDAV_PORT/u3/lab/" \
+    -e LAB_CALDAV_HOST_URL="http://127.0.0.1:$REHEARSAL_CALDAV_PORT/u3/lab/" \
     -e HAR_RAW_DIR=/out/har -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     "${REHEARSAL_PW_IMAGE:-mcr.microsoft.com/playwright:v1.65.1-noble}" npx playwright test
 fi

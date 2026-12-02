@@ -4,8 +4,15 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
 
   cutover.sh [--dry-run] [--allow-dirty] <new-image>
     1. refuses on uncommitted changes in the compose directory, a missing pin or a stopped postgres
-    2. preflight: runs the new image once with the service's environment and no network; it must get
-       past its configuration checks (stop on the database), else nothing is touched
+    2. preflight: runs `node dist/server.mjs --check-config=cutover` in the new image, with the service's
+       environment and no network (docker compose run --rm --no-deps, network_mode: none). It must exit 0
+       with `config ok` as its last line, else the script stops and nothing is touched. Besides every
+       start-up check (secrets, database variables, APP_URL, TRUST_PROXY_HOPS, HEALTH_TOKEN length) the
+       cutover mode refuses a shadow guard left on (IMAP_READ_ONLY, SMTP_DISABLED, CALDAV_READ_ONLY,
+       PUSH_DISABLED, OAUTH_REFRESH_DISABLED, SIEVE_READ_ONLY, CARDDAV_READ_ONLY) and a missing
+       HEALTH_TOKEN. It opens no database and prints variable names, never values (docs/CONFIG.md).
+       The image must have the cutover mode (#226): an older one starts instead of checking, cannot
+       reach the database without a network, and is refused (at the latest after 120 s).
     3. pg_dump -Fc -> backups/pre-cutover-<stamp>.dump (mode 600)
     4. copies the override -> backups/override-pre-cutover-<stamp>.yml
     5. sets the image, docker compose up -d --no-deps plimail (postgres and redis are left alone)
@@ -17,11 +24,17 @@ service "postgres" (user/db mailflow), health at http://127.0.0.1:8097/api/healt
 
 Always run --dry-run first. Env: PLIMAIL_DIR, HEALTH_URL, HEALTH_TIMEOUT.
 The data is not restored by rollback; the dump is for a manual pg_restore.
-test.sh exercises both scripts against a throwaway stack (needs docker).
+test.sh exercises both scripts against a throwaway stack (needs docker): fake plimail images that
+follow the --check-config contract and postgres:16, its own compose project and image tags, removed on
+exit. CUTOVER_TEST_PORT (default 18097) moves the fake's port on 127.0.0.1.
 
 Rehearsal: rehearsal/run.sh <copy of prod docker-compose.yml> <old image> <new image> runs the
 production layout with the lab, the real scripts, and the data checks of e2e/cutover between them
-(REHEARSAL_HAR=1 adds the browser journey). Measured on vps01, 2026-12-01, two runs, old
+(REHEARSAL_HAR=1 adds the browser journey). It runs in its own compose projects (REHEARSAL_PROJECT,
+REHEARSAL_LAB_PROJECT) and stops before creating anything if one exists or a port is taken; the ports
+are REHEARSAL_HTTP_PORT (8097), _HTTPS_PORT (18443), _IMAP_PORT (41143), _SMTP_PORT (41025),
+_MAILPIT_PORT (48025), _CALDAV_PORT (45232), _PG_PORT (45433). Everything is removed on exit, Ctrl-C
+included, except the reports (REHEARSAL_KEEP=1 keeps it all up). Measured on vps01, 2026-12-01, two runs, old
 plimail:7c2f8588, new = main + #80 (real engine); 3 accounts, TOTP, rules, CalDAV, scheduled send:
   cutover   script 11-13 s, API unavailable 1-2 s: preflight 7 s, dump <1 s, switch 2 s, health 2 s
   rollback  script 6-8 s, API unavailable 5-6 s (the old backend starts slower)
@@ -35,7 +48,9 @@ serves meanwhile, so the downtime stays a few seconds.
 Runbook for the night (prod: ~/dev/plimail/prod on dockerdev1)
  1. Day before: pull/build the new image on the host; docker image inspect it; note its digest.
  2. cd ~/dev/plimail/prod; C=~/dev/plimail-ts/deploy/cutover (main, up to date); docker compose ps: all healthy.
- 3. Check .env: APP_URL set (the new image exits without it), TRUST_PROXY_HOPS empty or a number.
+ 3. Check .env: APP_URL set (the new image exits without it), TRUST_PROXY_HOPS empty or a number,
+    HEALTH_TOKEN set (32+ characters), no shadow guard left. The preflight of step 6 enforces all of it
+    and changes nothing when it refuses.
  4. $C/cutover.sh --dry-run <image>, read every line.
  5. Tell users: sessions are dropped (sign in again); https on :443 stops (no TLS listener):
     use https://mail.kxn.ch (cloudflared -> :8097 is unchanged).

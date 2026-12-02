@@ -4,23 +4,45 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 W=$(mktemp -d "$here/.test.XXXXXX")
 export COMPOSE_PROJECT_NAME=cutovertest$$
-export PLIMAIL_DIR=$W/prod HEALTH_URL=http://127.0.0.1:18097/api/health HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-8}
-trap 'docker compose -f "$PLIMAIL_DIR/docker-compose.yml" down -v >/dev/null 2>&1 || true; docker rmi -f cutover-fake:good cutover-fake:good2 cutover-fake:bad cutover-fake:badenv >/dev/null 2>&1 || true; rm -rf "$W"' EXIT
+# CUTOVER_TEST_PORT: the host port of the fake plimail (127.0.0.1 only), to run beside another stack.
+PORT=${CUTOVER_TEST_PORT:-18097}
+# Tags of this run only, so two runs do not share or delete each other's images.
+F=cutover-fake-$$
+export PLIMAIL_DIR=$W/prod HEALTH_URL=http://127.0.0.1:$PORT/api/health HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-8}
+trap 'docker compose -f "$PLIMAIL_DIR/docker-compose.yml" down -v >/dev/null 2>&1 || true; docker rmi -f $F:good $F:good2 $F:bad $F:badenv $F:guards >/dev/null 2>&1 || true; rm -rf "$W"' EXIT
+trap 'exit 130' INT TERM
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 
-# The fakes follow the real image's --check-config contract: the last line is `config ok` with exit 0, or
-# the messages with exit 1. badenv refuses its configuration, as on a bad .env.
+# The fakes follow the real image's --check-config contract (docs/CONFIG.md): `config ok` as the last line
+# with exit 0, or the problems with exit 1, and an unknown mode refused. badenv refuses its configuration,
+# as on a bad .env. guards has a shadow guard left on: plain --check-config only warns, the cutover mode
+# refuses it, so a preflight that forgot `=cutover` lets it through.
 mkdir -p "$W/fake"
 cat > "$W/fake/entry.sh" <<'E'
 #!/bin/sh
-case " $* " in *' --check-config '*)
-  [ "$FAKE" = badenv ] && { echo 'APP_URL must be set in production'; exit 1; }
-  echo 'config ok'; exit 0 ;;
-esac
+mode=
+for a in "$@"; do
+  case $a in
+    --check-config) mode=start ;;
+    --check-config=cutover) mode=cutover ;;
+    --check-config=*) echo 'Unknown --check-config mode: use --check-config or --check-config=cutover' >&2; exit 1 ;;
+  esac
+done
+if [ -n "$mode" ]; then
+  if [ "$FAKE" = badenv ]; then
+    printf 'Invalid configuration:\n  - APP_URL must be set in production\n' >&2; exit 1
+  fi
+  guard='SMTP_DISABLED: every send is refused and no SMTP server is contacted (shadow guard, unset it before the switch)'
+  if [ "$FAKE" = guards ]; then
+    [ $mode = cutover ] && { printf 'Not ready for the cutover:\n  - %s\n' "$guard" >&2; exit 1; }
+    echo "warning: $guard" >&2
+  fi
+  echo 'config ok'; exit 0
+fi
 exec nginx -g 'daemon off;'
 E
-for v in good bad badenv; do
+for v in good bad badenv guards; do
   code=200; [ $v = bad ] && code=500
   cat > "$W/fake/Dockerfile" <<D
 FROM nginx:alpine
@@ -29,7 +51,7 @@ ENV FAKE=$v
 COPY --chmod=755 entry.sh /entry.sh
 ENTRYPOINT ["/entry.sh"]
 D
-  docker build -q -t cutover-fake:$v "$W/fake" >/dev/null
+  docker build -q -t $F:$v "$W/fake" >/dev/null
 done
 mkdir -p "$PLIMAIL_DIR"
 cat > "$PLIMAIL_DIR/docker-compose.yml" <<Y
@@ -38,28 +60,36 @@ services:
     image: postgres:16
     environment: {POSTGRES_USER: mailflow, POSTGRES_PASSWORD: x, POSTGRES_DB: mailflow}
   plimail:
-    image: cutover-fake:good
-    ports: ["127.0.0.1:18097:80"]
+    image: $F:good
+    ports: ["127.0.0.1:$PORT:80"]
 Y
-printf 'services:\n  plimail:\n    image: cutover-fake:good\n' > "$PLIMAIL_DIR/docker-compose.override.yml"
+printf 'services:\n  plimail:\n    image: %s:good\n' "$F" > "$PLIMAIL_DIR/docker-compose.override.yml"
 cd "$PLIMAIL_DIR"; docker compose up -d >/dev/null
 for _ in $(seq 30); do docker compose exec -T postgres pg_isready -U mailflow >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "$HEALTH_URL" >/dev/null 2>&1 || sleep 2
 pin() { awk '/image:/{print $2}' docker-compose.override.yml; }
 
 # dry run changes nothing
-out=$("$here/cutover.sh" --dry-run cutover-fake:good2 2>&1)
+out=$("$here/cutover.sh" --dry-run $F:good2 2>&1)
 echo "$out" | grep -q 'pg_dump' || fail "dry-run did not print pg_dump"
-[ "$(pin)" = cutover-fake:good ] && [ ! -d backups ] || fail "dry-run touched state"
+[ "$(pin)" = $F:good ] && [ ! -d backups ] || fail "dry-run touched state"
 ok dry-run prints and changes nothing
 
 # an image that refuses the configuration is stopped by the preflight, before the dump and the switch
 app=$(docker compose ps -q plimail)
-if "$here/cutover.sh" cutover-fake:badenv >"$W/out" 2>&1; then fail "badenv cutover returned 0"; fi
+if "$here/cutover.sh" $F:badenv >"$W/out" 2>&1; then fail "badenv cutover returned 0"; fi
 grep -q 'APP_URL must be set' "$W/out" || fail "preflight did not show the image's message: $(cat "$W/out")"
-[ "$(pin)" = cutover-fake:good ] && [ ! -d backups ] && [ "$(docker compose ps -q plimail)" = "$app" ] \
+[ "$(pin)" = $F:good ] && [ ! -d backups ] && [ "$(docker compose ps -q plimail)" = "$app" ] \
   || fail "preflight refusal touched state"
 ok preflight refuses an image that rejects the configuration, nothing touched
+
+# a shadow guard left on passes plain --check-config with a warning: the preflight must use the cutover mode
+if "$here/cutover.sh" $F:guards >"$W/out" 2>&1; then fail "guards cutover returned 0"; fi
+grep -q 'Not ready for the cutover' "$W/out" && grep -q SMTP_DISABLED "$W/out" \
+  || fail "preflight did not refuse a shadow guard: $(cat "$W/out")"
+[ "$(pin)" = $F:good ] && [ ! -d backups ] && [ "$(docker compose ps -q plimail)" = "$app" ] \
+  || fail "preflight refusal touched state"
+ok preflight runs --check-config=cutover: a shadow guard left on stops it, nothing touched
 
 # the compose directory inside a larger repository (prod is a git-excluded folder of a checkout):
 # only changes in the compose directory block, not the rest of the checkout
@@ -67,9 +97,9 @@ g() { git -C "$W" -c user.name=t -c user.email=t@t "$@"; }
 printf 'backups/\nfake/\nout\n' > "$W/.gitignore"; printf 'a\n' > "$W/other.txt"
 g init -q; g add .gitignore other.txt prod/docker-compose.yml; g commit -qm init
 printf 'b\n' >> "$W/other.txt"
-"$here/cutover.sh" --dry-run cutover-fake:good2 >"$W/out" 2>&1 || fail "a change outside the compose directory blocked: $(cat "$W/out")"
+"$here/cutover.sh" --dry-run $F:good2 >"$W/out" 2>&1 || fail "a change outside the compose directory blocked: $(cat "$W/out")"
 printf '# edit\n' >> docker-compose.yml
-if "$here/cutover.sh" --dry-run cutover-fake:good2 >/dev/null 2>&1; then fail "a change in the compose directory was not refused"; fi
+if "$here/cutover.sh" --dry-run $F:good2 >/dev/null 2>&1; then fail "a change in the compose directory was not refused"; fi
 g checkout -q prod/docker-compose.yml
 ok dirty check looks at the compose directory only
 
@@ -78,30 +108,30 @@ pg=$(docker compose ps -q postgres)
 sed -i 's/POSTGRES_DB: mailflow}/POSTGRES_DB: mailflow, TZ: UTC}/' docker-compose.yml; g commit -qam drift
 
 # healthy cutover (same fake, new tag)
-docker tag cutover-fake:good cutover-fake:good2
-"$here/cutover.sh" cutover-fake:good2 >/dev/null
-[ "$(pin)" = cutover-fake:good2 ] || fail "image not set"
+docker tag $F:good $F:good2
+"$here/cutover.sh" $F:good2 >/dev/null
+[ "$(pin)" = $F:good2 ] || fail "image not set"
 d=$(ls backups/pre-cutover-*.dump); [ -s "$d" ] || fail "empty dump"
 [ "$(stat -c %a "$d")" = 600 ] || fail "dump mode $(stat -c %a "$d")"
-grep -q cutover-fake:good$ backups/override-pre-cutover-*.yml || fail "override not saved"
+grep -q $F:good$ backups/override-pre-cutover-*.yml || fail "override not saved"
 [ "$(docker compose ps -q postgres)" = "$pg" ] || fail "postgres was recreated by the cutover"
 ok healthy cutover, dump 600, override saved, postgres untouched
 
 # idempotent: same image again keeps the saved override
-n=$(ls backups | wc -l); "$here/cutover.sh" cutover-fake:good2 >/dev/null
+n=$(ls backups | wc -l); "$here/cutover.sh" $F:good2 >/dev/null
 [ "$(ls backups | wc -l)" = "$n" ] || fail "rerun wrote backups"
 ok rerun is a no-op
 
 # unhealthy image -> automatic rollback
 sleep 1
-if "$here/cutover.sh" cutover-fake:bad >/dev/null 2>&1; then fail "bad cutover returned 0"; fi
-[ "$(pin)" = cutover-fake:good2 ] || fail "not rolled back: $(pin)"
+if "$here/cutover.sh" $F:bad >/dev/null 2>&1; then fail "bad cutover returned 0"; fi
+[ "$(pin)" = $F:good2 ] || fail "not rolled back: $(pin)"
 curl -fsS "$HEALTH_URL" >/dev/null || fail "unhealthy after auto rollback"
 ok health timeout rolled back automatically
 
 # manual rollback to the very first override
 "$here/rollback.sh" "$(ls backups/override-pre-cutover-*.yml | sort | head -n1)" >/dev/null
-[ "$(pin)" = cutover-fake:good ] || fail "manual rollback"
+[ "$(pin)" = $F:good ] || fail "manual rollback"
 out=$("$here/rollback.sh" --dry-run) || fail "rollback dry-run failed"
 echo "$out" | grep -q 'up -d --no-deps plimail' || fail "rollback dry-run: $out"
 [ "$(docker compose ps -q postgres)" = "$pg" ] || fail "postgres was recreated by the rollback"

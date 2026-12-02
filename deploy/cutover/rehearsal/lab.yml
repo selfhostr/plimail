@@ -1,7 +1,8 @@
 # Mail lab of the cutover rehearsal (run.sh): a private Dovecot (the lab's config and users), Mailpit,
 # Radicale, and a forwarder that publishes the rehearsal's PostgreSQL on 127.0.0.1 for the checks
 # (the production compose file does not publish it). The backends reach the lab through the Docker
-# bridge gateway (REHEARSAL_GW), the checks through 127.0.0.1. Throwaway data only.
+# bridge gateway (REHEARSAL_GW), the checks through 127.0.0.1. Throwaway data only. The project name
+# (`-p`) and the ports come from run.sh (REHEARSAL_LAB_PROJECT, REHEARSAL_*_PORT); the defaults are these.
 name: rehearsal-lab
 
 services:
@@ -9,8 +10,8 @@ services:
     image: dovecot/dovecot:latest
     pull_policy: missing
     ports:
-      - "127.0.0.1:41143:143"
-      - "${REHEARSAL_GW:?run.sh sets it}:41143:143"
+      - "127.0.0.1:${REHEARSAL_IMAP_PORT:-41143}:143"
+      - "${REHEARSAL_GW:?run.sh sets it}:${REHEARSAL_IMAP_PORT:-41143}:143"
     volumes:
       - ../../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ../../../lab/dovecot/users:/etc/dovecot/users:ro
@@ -27,9 +28,9 @@ services:
     pull_policy: missing
     command: ["--smtp-auth-accept-any", "--smtp-auth-allow-insecure"]
     ports:
-      - "127.0.0.1:41025:1025"
-      - "${REHEARSAL_GW}:41025:1025"
-      - "127.0.0.1:48025:8025"
+      - "127.0.0.1:${REHEARSAL_SMTP_PORT:-41025}:1025"
+      - "${REHEARSAL_GW}:${REHEARSAL_SMTP_PORT:-41025}:1025"
+      - "127.0.0.1:${REHEARSAL_MAILPIT_PORT:-48025}:8025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 2s
@@ -40,8 +41,8 @@ services:
     image: tomsquest/docker-radicale:latest
     pull_policy: missing
     ports:
-      - "127.0.0.1:45232:5232"
-      - "${REHEARSAL_GW}:45232:5232"
+      - "127.0.0.1:${REHEARSAL_CALDAV_PORT:-45232}:5232"
+      - "${REHEARSAL_GW}:${REHEARSAL_CALDAV_PORT:-45232}:5232"
     tmpfs:
       - /data
 
@@ -50,7 +51,7 @@ services:
     pull_policy: missing
     command: ["tcp-listen:5432,fork,reuseaddr", "tcp-connect:postgres:5432"]
     ports:
-      - "127.0.0.1:45433:5432"
+      - "127.0.0.1:${REHEARSAL_PG_PORT:-45433}:5432"
     networks: [prod]
 
 networks:

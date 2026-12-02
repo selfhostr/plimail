@@ -17,7 +17,7 @@ import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
-import { applyMigrations } from './migrations.ts';
+import { applyMigrations, buildIndexesInBackground } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
@@ -57,6 +57,8 @@ try {
   log.fatal({ err }, 'database migrations failed');
   process.exit(1);
 }
+// Not awaited: the server answers while the search indexes are built.
+void buildIndexesInBackground(db, log);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );

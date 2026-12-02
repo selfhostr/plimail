@@ -139,6 +139,8 @@ export class CopyGoneError extends NotFoundError {
   }
 }
 
+/** Count refresh for a change the unread counter shows (rule 70, prompt). */
+const PROMPT = { prompt: true } as const;
 /** How many appended or found UIDs the engine remembers the UIDVALIDITY of, for removeDraft. */
 const ISSUED_UIDS_LIMIT = 1000;
 
@@ -401,7 +403,7 @@ export class ImapMailEngine implements MailEngine {
           try {
             return await this.markAllReadOnce(op, { retryDelaysMs: [] });
           } finally {
-            this.scheduler.scheduleCountRefresh(op.accountId, [op.folder]);
+            this.scheduler.scheduleCountRefresh(op.accountId, [op.folder], PROMPT);
           }
         },
         hold: async (op) => {
@@ -770,7 +772,7 @@ export class ImapMailEngine implements MailEngine {
       } finally {
         hold.release();
       }
-      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target]);
+      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target], PROMPT);
     }
     return result;
   }
@@ -836,7 +838,7 @@ export class ImapMailEngine implements MailEngine {
         this.log.warn({ err, accountId: first.accountId, folder: first.folder }, 'remove failed');
         this.syncInBackground(first.accountId, first.folder);
       }
-      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder]);
+      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder], PROMPT);
     }
     return refs.map((ref) => ({ ref, outcome: outcome.get(ref) ?? 'failed' }));
   }
@@ -1008,7 +1010,7 @@ export class ImapMailEngine implements MailEngine {
       throw err;
     } finally {
       if (!queued) this.markQueue.release(op);
-      this.scheduler.scheduleCountRefresh(accountId, [folder]);
+      this.scheduler.scheduleCountRefresh(accountId, [folder], PROMPT);
     }
   }
 
@@ -1394,7 +1396,7 @@ export class ImapMailEngine implements MailEngine {
 
   private refreshCounts(refs: MessageRef[]): void {
     for (const [accountId, group] of groupBy(refs, (r) => r.accountId))
-      this.scheduler.scheduleCountRefresh(accountId, [...new Set(group.map((r) => r.folder))]);
+      this.scheduler.scheduleCountRefresh(accountId, [...new Set(group.map((r) => r.folder))], PROMPT);
   }
 
   /**
@@ -1492,7 +1494,8 @@ export class ImapMailEngine implements MailEngine {
   private onSyncEvent(accountId: string, e: WsEvent): void {
     if ((COUNT_REFRESH_EVENTS as readonly string[]).includes(e.type)) {
       const folder = 'folder' in e && typeof e.folder === 'string' ? [e.folder] : [];
-      this.scheduler.scheduleCountRefresh(accountId, folder);
+      // what the unread counter shows changed: refresh within a second, not five (#49)
+      this.scheduler.scheduleCountRefresh(accountId, folder, { prompt: e.type !== 'backfill_complete' });
     }
     if (e.type === 'new_messages') this.warm(accountId, e);
     this.publish(accountId, e);

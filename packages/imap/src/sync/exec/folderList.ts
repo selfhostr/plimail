@@ -11,6 +11,8 @@ export type FolderListResult = {
   folders: FolderEntry[];
   /** Paths whose rows and cached messages were deleted. */
   pruned: string[];
+  /** A folder appeared, went or changed its name, delimiter, role or selectability. */
+  changed: boolean;
   roles: FolderRoles;
 };
 
@@ -62,6 +64,12 @@ export async function loadFolderRoles(db: Database, accountId: string): Promise<
   return resolveFolderRoles(folders, parseFolderMappings(account?.folder_mappings));
 }
 
+const sameEntry = (a: FolderEntry, b: FolderEntry): boolean =>
+  a.name === b.name &&
+  a.delimiter === b.delimiter &&
+  a.specialUse === b.specialUse &&
+  a.noSelect === b.noSelect;
+
 /**
  * Writes the LIST to `folders`. An empty LIST prunes nothing: a server that answers nothing has
  * not deleted every folder. INBOX is never pruned.
@@ -70,9 +78,31 @@ export async function storeFolderList(
   db: Database,
   accountId: string,
   listed: readonly FolderEntry[],
-): Promise<string[]> {
+): Promise<{ pruned: string[]; changed: boolean }> {
   const folders = withInbox(listed);
   return db.transaction().execute(async (tx) => {
+    const before = new Map(
+      (
+        await tx
+          .selectFrom('folders')
+          .select(['path', 'name', 'delimiter', 'special_use', 'no_select'])
+          .where('account_id', '=', accountId)
+          .execute()
+      ).map((r) => [
+        r.path,
+        {
+          path: r.path,
+          name: r.name,
+          delimiter: r.delimiter,
+          specialUse: r.special_use,
+          noSelect: r.no_select,
+        },
+      ]),
+    );
+    const differs = folders.some((f) => {
+      const was = before.get(f.path);
+      return !was || !sameEntry(was, f);
+    });
     await tx
       .insertInto('folders')
       .values(
@@ -95,7 +125,7 @@ export async function storeFolderList(
         }),
       )
       .execute();
-    if (listed.length === 0) return [];
+    if (listed.length === 0) return { pruned: [], changed: differs };
 
     const keep = folders.map((f) => f.path);
     const gone = await tx
@@ -118,7 +148,7 @@ export async function storeFolderList(
         .where('folder', '=', sql<string>`ANY(${pruned}::text[])`)
         .execute();
     }
-    return pruned;
+    return { pruned, changed: differs || pruned.length > 0 };
   });
 }
 
@@ -127,12 +157,13 @@ export async function syncFolderList(deps: SyncDeps, accountId: string): Promise
   try {
     const list = await deps.withClient(accountId, (client) => client.list());
     const listed = list.map(folderEntry);
-    const pruned = await storeFolderList(deps.db, accountId, listed);
+    const { pruned, changed } = await storeFolderList(deps.db, accountId, listed);
     if (pruned.length > 0)
       deps.log.warn({ accountId, pruned }, 'folder list: folders gone from the server, cache dropped');
     const roles = await loadFolderRoles(deps.db, accountId);
-    deps.emit(accountId, ws.foldersSynced(accountId));
-    return { folders: withInbox(listed), pruned, roles };
+    // The frontend refetches the folders on it: a LIST that changed nothing is not news.
+    if (changed) deps.emit(accountId, ws.foldersSynced(accountId));
+    return { folders: withInbox(listed), pruned, changed, roles };
   } catch (err) {
     deps.log.warn({ err, accountId }, 'folder list sync failed');
     return null;

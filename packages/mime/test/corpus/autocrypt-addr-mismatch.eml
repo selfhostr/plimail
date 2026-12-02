@@ -1,0 +1,18 @@
+From: Mallory <mallory@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <autocrypt-addr-mismatch@corpus.example.test>
+Subject: Autocrypt for another address
+Autocrypt: addr=alice@example.test; keydata=
+ mDMEaw8khBYJKwYBBAHaRw8BAQdAbSK4UlAN1pq5LuI8XJOv6DIrn1Z+Iou2H8skjZFiT3i0H0Fs
+ aWNlIFRlc3QgPGFsaWNlQGV4YW1wbGUudGVzdD6IkAQTFggAOBYhBJTOutsa6eb6vlt4tWjg32Px
+ AJOxBQJrDySEAhsDBQsJCAcCBhUKCQgLAgQWAgMBAh4BAheAAAoJEGjg32PxAJOxCIgBANtn2m5y
+ pyotUUGPkPSHfvbuycnYlmHg5WaXy+9IFn02AQCy0xkVw4wzctfX3LQm19upZ5HqNvrTq7rgSQJl
+ RRrYAbg4BGsPJIQSCisGAQQBl1UBBQEBB0Bh5FRCMFX1icvwuFw4unnUlY5CHjC8GlAIaHSLxBvx
+ EAMBCAeIeAQYFggAIBYhBJTOutsa6eb6vlt4tWjg32PxAJOxBQJrDySEAhsMAAoJEGjg32PxAJOx
+ 47YA/Rh+4cvpI82CxJ5+LFUEatc0LDxY4qvLxeur/PvNq4YhAQDldygjN2pj0fd2YCj5q5UJqvaD
+ i/DxIApeRTuEyu8IAw==
+Content-Type: text/plain; charset=us-ascii
+
+Not my key.

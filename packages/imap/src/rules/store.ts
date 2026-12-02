@@ -32,6 +32,9 @@ function safeJson(value: string): unknown {
 }
 
 /** The database side of the rules: what they read and the few columns they write. */
+/** A body rule reads this much of the stored text: enough for any rule, bounded for every message. */
+export const RULE_BODY_MAX = 100_000;
+
 export function createRulesStore(db: Database) {
   return {
     async ownerOf(accountId: string): Promise<string | null> {
@@ -105,7 +108,9 @@ export function createRulesStore(db: Database) {
           'm.in_reply_to',
           'm.thread_references',
         ])
-        .$if(withBody, (q) => q.select('m.body_text'))
+        .$if(withBody, (q) =>
+          q.select(sql<string | null>`left(m.body_text, ${RULE_BODY_MAX})`.as('body_text')),
+        )
         .where('m.account_id', '=', accountId)
         .where('m.folder', '=', folder)
         .where('m.id', '=', sql<string>`ANY(${[...ids]}::uuid[])`)

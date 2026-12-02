@@ -28,6 +28,15 @@ export type NewMailNotifier = {
 
 const DEDUP_CAP = 5000;
 
+/** An endpoint's path is a capability (anyone holding it can push to the device): logs get the host only. */
+function originOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).origin;
+  } catch {
+    return 'invalid';
+  }
+}
+
 export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
   const { store, send, log } = deps;
   const dedupMs = deps.dedupMs ?? 10 * 60_000;
@@ -85,7 +94,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
           } catch (err) {
             const status = (err as { statusCode?: number }).statusCode;
             if (status === 404 || status === 410) stale.push(s.id);
-            else log.warn({ err, userId, endpoint: s.endpoint.slice(0, 40) }, 'push: send failed');
+            else log.warn({ err, userId, endpoint: originOf(s.endpoint) }, 'push: send failed');
           }
         }),
       );

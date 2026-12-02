@@ -67,12 +67,13 @@ describe('classifiers', () => {
     'please try again later',
     'Account is over quota',
     'THROTTLED',
-    'IMAP connect timeout after 30s',
   ])('refusal: %s', (text) => expect(isConnectionRefusal(text)).toBe(true));
 
-  it('a mid-operation socket timeout is not a refusal', () => {
-    expect(isConnectionRefusal('Socket timeout')).toBe(false);
-    expect(failureClass('Socket timeout')).toBe('other');
+  it('a timeout is not a refusal: a slow server has not said no', () => {
+    for (const text of ['Socket timeout', 'IMAP connect timeout after 30s']) {
+      expect(isConnectionRefusal(text)).toBe(false);
+      expect(failureClass(text)).toBe('other');
+    }
   });
 
   it.each([

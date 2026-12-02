@@ -87,7 +87,8 @@ describe('ConnectionManager on Dovecot', () => {
   });
 
   it('reconnects after Toxiproxy cuts the connection', async () => {
-    const { m, events, clients } = manager(proxied, { healthCheckMs: 500 });
+    // a reconnect refused during the cut waits reconnectBaseMs before the next one
+    const { m, events, clients } = manager(proxied, { healthCheckMs: 500, reconnectBaseMs: 500 });
     current = m;
     expect(await m.start(USER)).toBe(true);
     await until(() => m.health(USER).idling, 10_000, 'IDLE to start');
@@ -117,6 +118,7 @@ describe('ConnectionManager on Dovecot', () => {
     let probe = false;
     const timings = {
       healthCheckMs: 500,
+      reconnectBaseMs: 500,
       tickTimeoutMs: 2_000,
       connectTimeoutMs: 2_000,
       poolStallTimeoutMs: 1_500,

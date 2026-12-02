@@ -1,0 +1,31 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <pgp-keys-attachment@corpus.example.test>
+Subject: My public key
+Content-Type: multipart/mixed; boundary="kb"
+
+--kb
+Content-Type: text/plain; charset=us-ascii
+
+My key is attached.
+--kb
+Content-Type: application/pgp-keys; name="OpenPGP_0x68E0DF63F10093B1.asc"
+Content-Disposition: attachment; filename="OpenPGP_0x68E0DF63F10093B1.asc"
+
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEaw8khBYJKwYBBAHaRw8BAQdAbSK4UlAN1pq5LuI8XJOv6DIrn1Z+Iou2H8sk
+jZFiT3i0H0FsaWNlIFRlc3QgPGFsaWNlQGV4YW1wbGUudGVzdD6IkAQTFggAOBYh
+BJTOutsa6eb6vlt4tWjg32PxAJOxBQJrDySEAhsDBQsJCAcCBhUKCQgLAgQWAgMB
+Ah4BAheAAAoJEGjg32PxAJOxCIgBANtn2m5ypyotUUGPkPSHfvbuycnYlmHg5WaX
+y+9IFn02AQCy0xkVw4wzctfX3LQm19upZ5HqNvrTq7rgSQJlRRrYAbg4BGsPJIQS
+CisGAQQBl1UBBQEBB0Bh5FRCMFX1icvwuFw4unnUlY5CHjC8GlAIaHSLxBvxEAMB
+CAeIeAQYFggAIBYhBJTOutsa6eb6vlt4tWjg32PxAJOxBQJrDySEAhsMAAoJEGjg
+32PxAJOx47YA/Rh+4cvpI82CxJ5+LFUEatc0LDxY4qvLxeur/PvNq4YhAQDldygj
+N2pj0fd2YCj5q5UJqvaDi/DxIApeRTuEyu8IAw==
+=/Xjc
+-----END PGP PUBLIC KEY BLOCK-----
+
+--kb--

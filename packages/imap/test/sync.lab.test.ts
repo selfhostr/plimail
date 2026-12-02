@@ -161,9 +161,18 @@ describe.skipIf(!url)('folder sync on Dovecot', () => {
   });
 
   it('initial sync of INBOX and of the 10 000 message folder matches the server', async () => {
-    const inbox = await syncFolder(deps, accountId, 'INBOX', fast);
+    const inbox = await syncFolder(deps, accountId, 'INBOX', { ...fast, previews: true });
     expect(inbox).toMatchObject({ complete: true, mode: 'initial', membershipVerified: true });
     await expectConverged('INBOX');
+    // the first sync read the previews of its newest rows on its own session, without storing a body
+    const previews = await db
+      .selectFrom('messages')
+      .select(['snippet', 'body_html'])
+      .where('account_id', '=', accountId)
+      .where('folder', '=', 'INBOX')
+      .execute();
+    expect(previews.filter((r) => r.snippet).length).toBeGreaterThan(0);
+    expect(previews.every((r) => r.body_html === null)).toBe(true);
 
     events.length = 0;
     const started = performance.now();

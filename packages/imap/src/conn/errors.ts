@@ -95,13 +95,16 @@ export function extractImapError(err: unknown): string {
 }
 
 const REFUSAL =
-  /\[LIMIT\]|connection not available|too many|maximum number|number of connections|rate limit|temporarily|try again|connection limit|over quota|throttl|connect timeout/i;
+  /\[LIMIT\]|connection not available|too many|maximum number|number of connections|rate limit|temporarily|try again|connection limit|over quota|throttl/i;
 const AUTH =
   /\[AUTHENTICATIONFAILED\]|authentication failed|invalid credentials|invalid (user|login|password)|login failed|password incorrect|\[AUTHORIZATIONFAILED\]/i;
 const SERVER_LIMIT =
   /\[LIMIT\]|\[UNAVAILABLE\]|throttl|rate limit|too many|maximum number|connection limit|over quota|bandwidth|temporar|try again/i;
 
-/** A provider saying "not now". A mid-operation "Socket timeout" is deliberately not one. */
+/**
+ * A provider saying "not now". A timeout is deliberately not one, at connect or mid-operation: a slow
+ * server has not refused, and a refusal blocks every login of the account (ProviderRefusingError) for a while.
+ */
 export const isConnectionRefusal = (text: string): boolean => REFUSAL.test(text);
 /** Kept narrow on purpose: a false positive locks the account out for 5 minutes or more. */
 export const isAuthFailure = (text: string): boolean => AUTH.test(text);

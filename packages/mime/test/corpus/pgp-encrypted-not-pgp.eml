@@ -1,0 +1,18 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <pgp-encrypted-not-pgp@corpus.example.test>
+Subject: multipart/encrypted, other protocol
+Content-Type: multipart/encrypted; protocol="application/x-unknown"; boundary="eb"
+
+--eb
+Content-Type: application/x-unknown
+
+Version: 9
+
+--eb
+Content-Type: application/octet-stream
+
+opaque
+--eb--

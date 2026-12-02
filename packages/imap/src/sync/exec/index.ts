@@ -16,4 +16,10 @@ export {
   UNFETCHABLE_ATTEMPT_THRESHOLD,
   UNFETCHABLE_RETRY_AFTER_DAYS,
 } from './store.ts';
-export type { FolderSyncOptions, FolderSyncResult, NewMailScreen, SyncDeps } from './types.ts';
+export type {
+  FolderSyncOptions,
+  FolderSyncResult,
+  MoveGuardView,
+  NewMailScreen,
+  SyncDeps,
+} from './types.ts';

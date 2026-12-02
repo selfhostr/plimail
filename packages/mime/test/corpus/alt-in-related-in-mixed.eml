@@ -1,0 +1,41 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <alt-in-related-in-mixed@corpus.example.test>
+Subject: Alternative inside related inside mixed
+Content-Type: multipart/mixed; boundary="m"
+
+--m
+Content-Type: multipart/related; boundary="r"; type="multipart/alternative"
+
+--r
+Content-Type: multipart/alternative; boundary="a"
+
+--a
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Quarterly numbers, plain version.
+--a
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<p>Quarterly numbers, <b>html</b> version.</p><img src="cid:chart@corpus">
+--a--
+
+--r
+Content-Type: image/png
+Content-ID: <chart@corpus>
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==
+--r--
+
+--m
+Content-Type: text/csv; name="numbers.csv"
+Content-Disposition: attachment; filename="numbers.csv"
+
+q,value
+1,10
+--m--

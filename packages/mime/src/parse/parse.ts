@@ -8,10 +8,26 @@
  *   text / html                     -> old body_text / body_html (html still unsanitized)
  *   attachments[]: partId->part, contentType->type, filename, size, disposition; plus contentId (no <>)
  *   calendars[]                     -> text/calendar parts, raw iCal + METHOD
+ *   pgp                             -> OpenPGP structure for the browser to decrypt/verify (pgp/detect.ts);
+ *                                      pgpBodyKind(parsed) gives the old `pgp` field
+ *   warnings[]                      -> what had to be guessed or given up on (new)
+ *
+ * Hostile or broken mail never throws and never loses its visible text without a word: when the
+ * MIME cannot be trusted, the raw body is returned as text and a warning says why.
  */
 import PostalMime from 'postal-mime';
-import { type Addr, decodeHeaderText, parseAddresses, readHeaders } from './headers.ts';
-import { type Leaf, walkLeaves } from './parts.ts';
+import { detectInlinePgp, detectPgpMime, type PgpInfo } from '../pgp/detect.ts';
+import { keepChosenAlternatives } from './alternatives.ts';
+import {
+  type Addr,
+  decodeHeaderText,
+  decodeLine,
+  isKnownCharset,
+  parseAddresses,
+  readHeaders,
+  type Warn,
+} from './headers.ts';
+import { bodyOf, type Leaf, walkStructure } from './parts.ts';
 
 export interface ParsedHeaders {
   messageId: string | null;
@@ -52,37 +68,78 @@ export interface ParsedMessage {
   html: string | null;
   attachments: ParsedAttachment[];
   calendars: CalendarPart[];
+  /** PGP/MIME at the root, or an inline armored text body; null for ordinary mail. */
+  pgp: PgpInfo | null;
+  /** Decoding problems: each one is something the reader may see wrong or missing. */
+  warnings: string[];
 }
 
+// A trailing "(comment)" such as "(CET)" is dropped before Date.parse. Found from the end, not with a
+// regex: /\s*\([^)]*\)\s*$/ retries from every "(" and a header of thousands of them took minutes.
 function toIso(value: string | undefined): string | null {
   if (!value) return null;
-  const t = Date.parse(value.replace(/\s*\([^)]*\)\s*$/, ''));
+  let v = value.trimEnd();
+  if (v.endsWith(')')) {
+    const open = v.lastIndexOf('(');
+    if (open !== -1 && v.indexOf(')', open) === v.length - 1) v = v.slice(0, open);
+  }
+  // No date is longer than this; a longer value is not one, and Date.parse need not read it all.
+  if (v.length > 200) return null;
+  const t = Date.parse(v);
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
 
-function buildHeaders(h: Map<string, string>): ParsedHeaders {
+function buildHeaders(h: Map<string, string>, warn?: Warn): ParsedHeaders {
   const one = (name: string) => h.get(name)?.split('\n')[0]?.trim() || null;
   const unsub = h.get('list-unsubscribe');
   const unsubPost = h.get('list-unsubscribe-post');
+  const dateValue = one('date');
+  const date = toIso(dateValue ?? undefined);
+  if (dateValue && !date) warn?.('Date header could not be parsed');
   return {
     messageId: one('message-id'),
-    subject: decodeHeaderText(one('subject') ?? undefined),
-    from: parseAddresses(h.get('from')),
-    to: parseAddresses(h.get('to')),
-    cc: parseAddresses(h.get('cc')),
-    bcc: parseAddresses(h.get('bcc')),
-    replyTo: parseAddresses(h.get('reply-to')),
-    date: toIso(one('date') ?? undefined),
+    subject: decodeHeaderText(one('subject') ?? undefined, warn),
+    from: parseAddresses(h.get('from'), warn),
+    to: parseAddresses(h.get('to'), warn),
+    cc: parseAddresses(h.get('cc'), warn),
+    bcc: parseAddresses(h.get('bcc'), warn),
+    replyTo: parseAddresses(h.get('reply-to'), warn),
+    date,
     inReplyTo: one('in-reply-to'),
     references: h.get('references')?.replaceAll('\n', ' ').trim() || null,
-    listUnsubscribe: unsub ? decodeHeaderText(unsub.replaceAll('\n', ' ')) : null,
-    listUnsubscribePost: unsubPost ? decodeHeaderText(unsubPost.replaceAll('\n', ' ')) : null,
+    listUnsubscribe: unsub ? decodeHeaderText(unsub.replaceAll('\n', ' '), warn) : null,
+    listUnsubscribePost: unsubPost ? decodeHeaderText(unsubPost.replaceAll('\n', ' '), warn) : null,
   };
 }
 
+const MAX_WARNINGS = 20;
+
+function warningList(): { warnings: string[]; warn: Warn } {
+  const warnings: string[] = [];
+  let dropped = 0;
+  const warn: Warn = (message) => {
+    if (warnings.includes(message)) return;
+    if (warnings.length < MAX_WARNINGS) warnings.push(message);
+    else if (++dropped === 1) warnings.push('further warnings omitted');
+  };
+  return { warnings, warn };
+}
+
+const isBlank = (s: string) => s.trim() === '';
+
+// Is there visible text in this leaf that decoding could have lost? Quoted-printable soft line
+// breaks are nothing; anything else that is not whitespace is something.
+function leafHasText(leaf: Leaf): boolean {
+  const text = decodeLine(leaf.body);
+  return !isBlank(leaf.cte === 'quoted-printable' ? text.replace(/=\r?\n/g, '') : text);
+}
+
+const NOT_BASE64 = /[^A-Za-z0-9+/=\r\n]/g;
+const latin1 = new TextDecoder('latin1');
+
 /** Headers only, without touching the body: cheap enough for list views. */
 export function parseHeadersOnly(raw: Uint8Array): ParsedHeaders {
-  return buildHeaders(readHeaders(raw));
+  return buildHeaders(readHeaders(crOnlyAsCrlf(raw)));
 }
 
 function icalMethod(content: string): string | null {
@@ -103,11 +160,55 @@ function cleanFilename(name: string | null | undefined): string | null {
   return name?.replace(BIDI_CONTROLS, '').replace(CONTROLS, ' ').trim() || null;
 }
 
-export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
-  const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', rfc822Attachments: true });
-  const leaves = walkLeaves(raw);
+// Mail that ends its lines with CR alone (old Mac clients) has no line a parser can see: the whole
+// message reads as one header and its body vanishes. With no LF anywhere, every CR is a line end.
+function crOnlyAsCrlf(raw: Uint8Array, warn?: Warn): Uint8Array {
+  if (raw.indexOf(0x0a) !== -1 || raw.indexOf(0x0d) === -1) return raw;
+  warn?.('lines end with CR alone; read as CRLF');
+  let crs = 0;
+  for (const b of raw) if (b === 0x0d) crs++;
+  const out = new Uint8Array(raw.length + crs);
+  let j = 0;
+  for (const b of raw) {
+    out[j++] = b;
+    if (b === 0x0d) out[j++] = 0x0a;
+  }
+  return out;
+}
+
+export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {
+  const { warnings, warn } = warningList();
+  const raw = crOnlyAsCrlf(input, warn);
+  const headers = buildHeaders(readHeaders(raw), warn);
+  let email: Awaited<ReturnType<typeof PostalMime.parse>>;
+  try {
+    email = await PostalMime.parse(keepChosenAlternatives(raw), {
+      attachmentEncoding: 'arraybuffer',
+      rfc822Attachments: true,
+    });
+  } catch (err) {
+    // postal-mime refuses past its limits (header size, nesting depth, part count). The message is
+    // still the user's mail: show its source rather than nothing.
+    warn(
+      `MIME structure could not be parsed (${err instanceof Error ? err.message : String(err)}); showing the raw body`,
+    );
+    const body = decodeLine(bodyOf(raw));
+    return {
+      headers,
+      text: isBlank(body) ? null : body,
+      html: null,
+      attachments: [],
+      calendars: [],
+      pgp: detectInlinePgp(isBlank(body) ? null : body),
+      warnings,
+    };
+  }
+  const structure = walkStructure(raw);
+  for (const w of structure.warnings) warn(w);
+  const leaves = structure.leaves;
   let cursor = 0;
   const attachments: ParsedAttachment[] = [];
+  const attachmentBytes: Uint8Array[] = [];
   const calendars: CalendarPart[] = [];
 
   for (const att of email.attachments) {
@@ -140,6 +241,7 @@ export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
       calendars.push({ partId, content, method: att.method ?? icalMethod(content) });
       if (!att.filename && att.disposition !== 'attachment') continue;
     }
+    attachmentBytes.push(bytes);
     attachments.push({
       partId,
       filename: cleanFilename(att.filename),
@@ -151,11 +253,89 @@ export async function parseMessage(raw: Uint8Array): Promise<ParsedMessage> {
     });
   }
 
+  let text = email.text ?? null;
+  let html = email.html ?? null;
+
+  for (const leaf of leaves) {
+    if (leaf.charset && !isKnownCharset(leaf.charset))
+      warn(`part ${leaf.partId}: charset "${leaf.charset.slice(0, 64)}" is unknown; read as windows-1252`);
+    if (!isBodyText(leaf) || leaf.cte !== 'base64') continue;
+    const encoded = latin1.decode(leaf.body).replace(/[ \t]+(?=\r?\n|$)/g, '');
+    const invalid = encoded.length - encoded.replace(NOT_BASE64, '').length;
+    if (invalid === 0) continue;
+    if (leaves.length === 1 && invalid > 4 && invalid * 100 > encoded.length) {
+      // Not base64 at all, only labelled so: decoding it skips the junk and turns the rest into
+      // noise. A single body part is shown as received instead.
+      warn(`part ${leaf.partId}: body labelled base64 is not base64; showing it as received`);
+      if (leaf.contentType === 'text/html') html = decodeLine(leaf.body);
+      else text = decodeLine(leaf.body);
+    } else warn(`part ${leaf.partId}: base64 body has characters outside base64; they were skipped`);
+  }
+  for (const att of attachments)
+    if (!att.partId)
+      warn(`attachment ${att.filename ?? att.contentType} could not be located in the MIME tree`);
+
+  if (text === null && html === null) {
+    // RFC 2045 5.2: a Content-Type that is not type/subtype is read as text/plain. postal-mime makes
+    // such a part a nameless attachment, which hid the whole body behind a download.
+    const idx = attachments.findIndex(
+      (a) => !a.contentType.includes('/') && !a.filename && a.disposition !== 'attachment',
+    );
+    const att = attachments[idx];
+    if (att) {
+      warn(
+        `part ${att.partId}: Content-Type "${att.contentType.slice(0, 64)}" is not a MIME type; read as text`,
+      );
+      text = decodeLine(attachmentBytes[idx] ?? new Uint8Array());
+      attachments.splice(idx, 1);
+      attachmentBytes.splice(idx, 1);
+    }
+  }
+
+  if (text === null && html === null && attachments.length === 0 && calendars.length === 0) {
+    // Nothing to show. That is right for an empty message, but if the source has text that
+    // decoding dropped (a multipart whose boundary never appears, a body that is not the base64
+    // it claims to be) the raw text is shown instead.
+    const lost =
+      leaves.length === 0
+        ? isBlank(decodeLine(bodyOf(raw)))
+          ? null
+          : bodyOf(raw)
+        : (leaves.find((l) => isBodyText(l) && leafHasText(l))?.body ?? null);
+    if (lost) {
+      warn('the message has text that could not be decoded; showing it as received');
+      text = decodeLine(lost);
+    }
+  }
+
+  const pgpMime = detectPgpMime(raw);
+  let listed = attachments;
+  if (pgpMime?.kind === 'encrypted') {
+    // Part 1 only says "Version: 1": not a file. The ciphertext is never a body, whatever its part
+    // claims to be (a text/html one is still only something to hand the browser), and stays listed.
+    const id = pgpMime.encryptedPartId;
+    listed = attachments.filter((a) => a.partId !== '1');
+    const leaf = leaves.find((l) => l.partId === id);
+    if (leaf && !listed.some((a) => a.partId === id)) {
+      listed.unshift({
+        partId: id,
+        filename: null,
+        contentType: leaf.contentType,
+        size: Buffer.byteLength(pgpMime.ciphertext ?? ''),
+        contentId: leaf.contentId,
+        disposition: null,
+      });
+    }
+    text = null;
+    html = null;
+  }
   return {
-    headers: buildHeaders(readHeaders(raw)),
-    text: email.text ?? null,
-    html: email.html ?? null,
-    attachments,
+    headers,
+    text,
+    html,
+    attachments: listed,
     calendars,
+    pgp: pgpMime ?? detectInlinePgp(text),
+    warnings,
   };
 }

@@ -1,0 +1,10 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <autocrypt-malformed@corpus.example.test>
+Subject: Autocrypt junk
+Autocrypt: addr=alice@example.test; keydata=!!!<script>alert(1)</script>
+Content-Type: text/plain; charset=us-ascii
+
+Broken keydata.

@@ -76,7 +76,7 @@ describe('Connector.open', () => {
     expect(created[1]?.options).toMatchObject({ disableAutoIdle: true, disableIMAP4rev2: true });
   });
 
-  it('force-closes a connect that hangs and reports it as a refusal-class timeout', async () => {
+  it('force-closes a connect that hangs and reports a timeout, not a refusal', async () => {
     const { c, created } = connector(['hang']);
     const p = c.open(creds, 'pool', profiles.generic);
     const check = expect(p).rejects.toThrow(/connect timeout/);
@@ -87,7 +87,7 @@ describe('Connector.open', () => {
     expect(f.logoutCalls).toBe(0);
     expect(c.admission.inUse('imap.example.org')).toBe(0);
     const err = await p.catch((e: unknown) => e);
-    expect(failureClass(extractImapError(err))).toBe('refusal');
+    expect(failureClass(extractImapError(err))).toBe('other');
   });
 
   it('force-closes a client whose login fails', async () => {

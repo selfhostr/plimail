@@ -53,7 +53,23 @@ export type TickHandler = (ctx: {
   mode: 'persistent' | 'poll-only';
 }) => Promise<void>;
 
-export type ConnWarningKind = 'idle_not_running' | 'sync_stale' | 'initial_sync_failed' | 'tick_failed';
+export type ConnWarningKind =
+  | 'idle_not_running'
+  | 'sync_stale'
+  | 'initial_sync_failed'
+  | 'tick_failed'
+  | 'reconnect_failing';
+
+/**
+ * What an account is doing, as the health check sees it:
+ * - `idle`: the persistent connection runs IDLE;
+ * - `syncing`: persistent and IDLE-capable, briefly out of IDLE (a command ran), not yet a miss;
+ * - `polling`: poll-only, a server without IDLE, or an IDLE-capable connection that stopped idling;
+ * - `reconnecting`: the persistent connection is gone and is being (or waiting to be) opened again;
+ * - `failed`: an error is shown, the reconnects keep failing, or no sync succeeded for too long;
+ * - `stopped`: not started.
+ */
+export type ConnState = 'idle' | 'syncing' | 'polling' | 'reconnecting' | 'failed' | 'stopped';
 
 export type ConnEvent =
   | { type: 'account_connected'; accountId: string }
@@ -67,6 +83,9 @@ export type ConnEvent =
   | { type: 'warning'; accountId: string; kind: ConnWarningKind; message: string };
 
 export type ConnHealth = {
+  state: ConnState;
+  /** Which invariant is broken, in words; null when the account is fine. */
+  problem: string | null;
   mode: 'persistent' | 'poll-only' | 'stopped';
   connected: boolean;
   idling: boolean;
@@ -74,7 +93,14 @@ export type ConnHealth = {
   idleExpected: boolean;
   /** Consecutive health checks that found an IDLE-capable connection not idling. */
   idleMissStreak: number;
+  /** Last successful sync; kept across reconnects, so its age is the account's real staleness. */
   lastSyncAt: string | null;
+  /** Age of lastSyncAt, or since the account was started when it never synced. */
+  lastSyncAgeMs: number;
+  /** Persistent connect attempts since the last stable session (the reconnect ladder). */
+  reconnectAttempts: number;
+  /** ISO time before which no new persistent connect is tried; null when one may run now. */
+  reconnectAfter: string | null;
   lastError: string | null;
   lastErrorCode: AccountErrorCode | null;
   /** ISO time until which connects are refused by a backoff ladder. */

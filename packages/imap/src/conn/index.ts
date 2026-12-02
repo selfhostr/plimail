@@ -19,6 +19,13 @@ export {
   parseMaxPersistentPerHost,
   parseSyncIntervalSeconds,
 } from './manager.ts';
+export {
+  isOAuthAccount,
+  isTokenRejection,
+  OAuthAuthError,
+  type OAuthFailureCode,
+  type TokenProvider,
+} from './oauth.ts';
 export type { LeaseOptions } from './pool.ts';
 export { type ProviderProfile, providerProfile } from './profiles.ts';
 export {

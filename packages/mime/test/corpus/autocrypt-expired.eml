@@ -1,0 +1,18 @@
+From: Old Test <old@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <autocrypt-expired@corpus.example.test>
+Subject: Autocrypt expired key
+Autocrypt: addr=old@example.test; keydata=
+ mDMEXgvhABYJKwYBBAHaRw8BAQdAEpWfU9YY/MeASELe52Bp25oEUMdLoRdSjt4mUgv0YJq0G09s
+ ZCBUZXN0IDxvbGRAZXhhbXBsZS50ZXN0PoiVBBMWCAA+FiEEpIJ3Hsy35gXxIeKpmDx98kY8+i0F
+ Al4L4QACGwMFCQABUYAFCwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQmDx98kY8+i0LyAD9HSKJ
+ ttlVPMae0nsj8DT/8HQAX7y5gXOew4fGOTtZeG4A+LOn0JxIz6bgp28VGosiSar7TY/SzhomTzIS
+ XOa/lQS4OAReC+E8EgorBgEEAZdVAQUBAQdAwwDRtOVUghXmjSzLmXJBlQAiSSgQq/2Tubk5ihai
+ 338DAQgHiH4EGBYIACYWIQSkgncezLfmBfEh4qmYPH3yRjz6LQUCXgvhPAIbDAUJAAFRgAAKCRCY
+ PH3yRjz6LYqRAQDz/L29HgiGFNjiqEv1Rf3TaFuu+cl4sTGoyUAP6SWj6wEA0M95kUcAeXqv3CPq
+ oNERd1g18H97uVqUBU0k/O2RJg4=
+Content-Type: text/plain; charset=us-ascii
+
+Old key.

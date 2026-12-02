@@ -4,6 +4,7 @@
 // backlog always drains.
 
 import type { Database, Logger } from '@plimail/core';
+import { detectInlinePgp, PGP_ENCRYPTED_SNIPPET, pgpKindOfStructure } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { sql } from 'kysely';
 import { downloadPart } from '../body/download.ts';
@@ -72,14 +73,22 @@ export async function hasSnippetBacklog(db: Database, accountId: string): Promis
 }
 
 /** The preview of one message, from its first text/plain and first text/html part. */
-export async function readSnippet(client: ImapFlow, uid: number, structure: StructNode): Promise<string> {
+export async function readSnippet(
+  client: ImapFlow,
+  uid: number,
+  structure: StructNode,
+  maxBytes = SNIPPET_PART_MAX_BYTES,
+): Promise<string> {
+  // PGP/MIME is only visible at the root; the list shows a fixed line, never ciphertext.
+  if (pgpKindOfStructure(structure) === 'encrypted') return PGP_ENCRYPTED_SNIPPET;
   const { bodyParts } = analyzeStructure(structure);
   const plain = bodyParts.find((p) => p.type === 'text/plain');
   const html = bodyParts.find((p) => p.type === 'text/html');
   const read = async (part: string | undefined) =>
-    part ? (await downloadPart(client, uid, part, SNIPPET_PART_MAX_BYTES)).toString('utf8') : null;
+    part ? (await downloadPart(client, uid, part, maxBytes)).toString('utf8') : null;
   // Both parts when there are both: a degenerate plain part ("view it in your browser") defers to the HTML.
   const text = await read(plain?.part);
+  if (detectInlinePgp(text)?.kind === 'inline-encrypted') return PGP_ENCRYPTED_SNIPPET;
   return snippetFromBody(text, await read(html?.part));
 }
 
@@ -110,8 +119,22 @@ async function indexBatch(
     }
   });
 
+  return storeSnippets(deps.db, accountId, folder, snippets, uids);
+}
+
+/**
+ * Writes the previews read for `uids` of one folder (never over one already there) and marks every
+ * one of them attempted, so the indexer does not read them again. Returns how many rows got one.
+ */
+export async function storeSnippets(
+  db: Database,
+  accountId: string,
+  folder: string,
+  snippets: ReadonlyMap<number, string>,
+  uids: readonly number[],
+): Promise<number> {
   let indexed = 0;
-  await deps.db.transaction().execute(async (tx) => {
+  await db.transaction().execute(async (tx) => {
     for (const [uid, snippet] of snippets) {
       const res = await tx
         .updateTable('messages')
@@ -136,7 +159,7 @@ async function indexBatch(
 }
 
 /**
- * One run over the account's backlog, the folder with the most missing previews first and the
+ * One run over the account's backlog, INBOX first, then the folder with the most missing previews and the
  * newest mail of each folder first. Stops at the run cap, on a provider refusal (the caller
  * backs the host off), after repeated failures, or when aborted; the next run resumes.
  */
@@ -159,6 +182,8 @@ export async function indexSnippets(
     .where('account_id', '=', accountId)
     .where(missing)
     .groupBy('folder')
+    // INBOX first whatever its size: it is what the user reads, and a huge archive must not starve it
+    .orderBy(sql`upper(folder) = 'INBOX'`, 'desc')
     .orderBy(sql`count(*)`, 'desc')
     .execute();
 

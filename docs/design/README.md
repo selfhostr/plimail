@@ -47,3 +47,7 @@ The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.
 `mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open
 thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in
 `apps/web/test-results/visual-mail/`.
+
+The sign-in screens (no mockup: the visual language of the boards above): `captures/auth-*.png`, sign-in, wrong
+password, too many attempts, expired session, TOTP, forced authenticator setup, invitation, forgot and reset
+password, lock screen, from `apps/web/e2e/auth.spec.ts` (which also runs axe on each, in both themes).

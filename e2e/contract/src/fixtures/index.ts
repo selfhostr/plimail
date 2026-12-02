@@ -9,6 +9,7 @@ import mailActions from './mail-actions.ts';
 import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
 import rules from './rules.ts';
+import senderFavicons from './sender-favicons.ts';
 import signatures from './signatures.ts';
 import type { DomainFixtures } from './types.ts';
 import v11Empty from './v1-1-empty.ts';
@@ -26,6 +27,7 @@ export const fixtureFiles: readonly DomainFixtures[] = [
   mailRead,
   mailSend,
   rules,
+  senderFavicons,
   signatures,
   v11Empty,
 ];

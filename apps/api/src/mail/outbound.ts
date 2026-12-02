@@ -14,7 +14,8 @@
 import { promises as dnsPromises } from 'node:dns';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
-import { isPrivateAddress, validateHostLiteral } from '../accounts/hosts.ts';
+import { isBlockedAddress } from '@plimail/core';
+import { validateHostLiteral } from '../accounts/hosts.ts';
 
 export type ResolvedAddress = { address: string; family: 4 | 6 };
 
@@ -82,6 +83,8 @@ export type GuardedResponse = {
   read(maxBytes: number): Promise<Uint8Array>;
   /** The body as it arrives, at most `maxBytes` in all; throws OutboundError like `read`. */
   stream(maxBytes: number): AsyncIterable<Uint8Array>;
+  /** Reads at most the first `maxBytes` of the body and drops the rest (no error past it). */
+  readPrefix(maxBytes: number): Promise<Uint8Array>;
   cancel(): void;
 };
 
@@ -91,7 +94,7 @@ export async function checkedAddress(url: URL, resolve: Resolve): Promise<Resolv
   if (validateHostLiteral(host)) throw new OutboundError('blocked', 'host not allowed');
   const family = isIP(host);
   if (family === 4 || family === 6) {
-    if (isPrivateAddress(host)) throw new OutboundError('blocked', 'host not allowed');
+    if (isBlockedAddress(host)) throw new OutboundError('blocked', 'host not allowed');
     return { address: host, family };
   }
   let addresses: ResolvedAddress[];
@@ -102,7 +105,7 @@ export async function checkedAddress(url: URL, resolve: Resolve): Promise<Resolv
   }
   const first = addresses[0];
   if (!first) throw new OutboundError('network', 'host not found');
-  if (addresses.some((a) => isPrivateAddress(a.address))) {
+  if (addresses.some((a) => isBlockedAddress(a.address))) {
     throw new OutboundError('blocked', 'host resolves to a private or reserved address');
   }
   return first;
@@ -170,6 +173,7 @@ export async function guardedFetch(
       cancel: () => res.cancel(),
       read: (maxBytes) => readLimited(res, maxBytes, deadline),
       stream: (maxBytes) => streamLimited(res, maxBytes, deadline),
+      readPrefix: (maxBytes) => readLimited(res, maxBytes, deadline, true),
     };
   }
 }
@@ -202,12 +206,19 @@ async function readLimited(
   res: TransportResponse,
   maxBytes: number,
   deadline: AbortSignal,
+  truncate = false,
 ): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
     for await (const chunk of res.body) {
       if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
+      if (truncate && size + chunk.byteLength >= maxBytes) {
+        chunks.push(chunk.subarray(0, maxBytes - size));
+        size = maxBytes;
+        res.cancel();
+        break;
+      }
       size += chunk.byteLength;
       if (size > maxBytes) throw new OutboundError('too_large', 'body too large');
       chunks.push(chunk);

@@ -14,6 +14,7 @@ import { registerOidcRoutes } from './oidc.ts';
 import { registerPasskeyRoutes } from './passkeys.ts';
 import { registerPgpRoutes } from './pgp.ts';
 import { registerRulesRoutes } from './rules.ts';
+import { senderFaviconRoutes } from './senderFavicons.ts';
 import { registerSignatureRoutes } from './signatures.ts';
 import { registerSystemRoutes } from './system.ts';
 import { registerTotpRoutes } from './totp.ts';
@@ -33,6 +34,7 @@ export const routeModules: RouteModule[] = [
   registerPasskeyRoutes,
   registerPgpRoutes,
   registerRulesRoutes,
+  senderFaviconRoutes(),
   registerSignatureRoutes,
   registerSystemRoutes,
   registerTotpRoutes,

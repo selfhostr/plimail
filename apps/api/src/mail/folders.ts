@@ -19,7 +19,9 @@ export async function createFolder(
 ): Promise<string> {
   const delimiter = await delimiterOf(ctx, accountId);
   const segments = name.split('/').filter((s) => s !== '');
-  const wanted = [...(parentPath ? [parentPath] : []), ...segments].join(delimiter);
+  // Levels joined with "/", as the old backend did: the engine splits on "/" and on the server's own
+  // delimiter and joins them with the latter, so the stored delimiter (maybe none yet) never shapes the path.
+  const wanted = [...(parentPath ? [parentPath] : []), ...segments].join('/');
   const path = await ctx.ops.createFolder(accountId, wanted);
   const leaf = segments[segments.length - 1] ?? name;
   await sql`INSERT INTO folders (account_id, name, path, delimiter) VALUES (${accountId}, ${leaf}, ${path}, ${delimiter})

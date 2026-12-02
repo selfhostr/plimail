@@ -1,6 +1,6 @@
 import type { ImapFlow } from 'imapflow';
 import { describe, expect, it } from 'vitest';
-import { deleteFolder, ensureFolder, renameFolder } from './folders.ts';
+import { deleteFolder, ensureFolder, ensureFolderPath, renameFolder } from './folders.ts';
 
 type Listed = { path: string; delimiter: string | undefined };
 
@@ -90,6 +90,42 @@ describe('ensureFolder names', () => {
       path: 'Work.Plans',
       created: false,
     });
+  });
+});
+
+describe('ensureFolderPath, the path the API asks for (parentPath + "/" + name)', () => {
+  it('makes a subfolder of INBOX where the delimiter is a slash', async () => {
+    const { calls, withClient } = fake([{ path: 'INBOX', delimiter: '/' }]);
+    expect(await ensureFolderPath(withClient, 'a', 'INBOX/Projects')).toEqual({
+      path: 'INBOX/Projects',
+      created: true,
+    });
+    expect(calls).toEqual(['create ["INBOX","Projects"]']);
+  });
+
+  it('joins the levels with the server delimiter where it is a dot, a dotted parent keeping its levels', async () => {
+    const { calls, withClient } = fake([{ path: 'INBOX', delimiter: '.' }]);
+    expect((await ensureFolderPath(withClient, 'a', 'INBOX/Projects')).path).toBe('INBOX.Projects');
+    expect((await ensureFolderPath(withClient, 'a', 'INBOX.Work/2026')).path).toBe('INBOX.Work.2026');
+    expect((await ensureFolderPath(withClient, 'a', 'Top')).path).toBe('Top');
+    expect(calls).toEqual([
+      'create ["INBOX","Projects"]',
+      'create ["INBOX","Work","2026"]',
+      'create ["Top"]',
+    ]);
+  });
+
+  it('refuses a nested path on a server with no hierarchy, and empty levels', async () => {
+    const flat = fake([{ path: 'INBOX', delimiter: undefined }]);
+    await expect(ensureFolderPath(flat.withClient, 'a', 'INBOX/X')).rejects.toMatchObject({
+      code: 'no_hierarchy',
+    });
+    expect((await ensureFolderPath(flat.withClient, 'a', 'ok.name')).path).toBe('ok.name');
+    const dotted = fake([{ path: 'INBOX', delimiter: '.' }]);
+    await expect(ensureFolderPath(dotted.withClient, 'a', 'INBOX/x.')).rejects.toMatchObject({
+      code: 'bad_name',
+    });
+    expect(dotted.calls).toEqual([]);
   });
 });
 

@@ -156,6 +156,22 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
         elsewhere: [],
       };
     },
+    async createTaskList(serverUrl, list, creds) {
+      tcall('DISCOVER', serverUrl, creds);
+      const url = `${home}${encodeURIComponent(list.name.toLowerCase())}-${++version}/`;
+      tcall('MKCALENDAR', url, creds);
+      lists.set(url, { name: list.name, tasks: new Map() });
+      return {
+        url,
+        name: list.name,
+        color: list.color ?? null,
+        ctag: null,
+        syncToken: null,
+        supportsSync: false,
+        readOnly: false,
+        components: ['VTODO'],
+      };
+    },
     async syncTaskList(url, _previous, creds): Promise<TaskSyncResult> {
       tcall('SYNC', url, creds);
       const list = lists.get(url);

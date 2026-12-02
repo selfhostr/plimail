@@ -15,6 +15,7 @@ export type CarddavApi = Pick<
 export type TasksApi = Pick<
   TasksClient,
   | 'discoverTaskLists'
+  | 'createTaskList'
   | 'syncTaskList'
   | 'getTask'
   | 'createTask'

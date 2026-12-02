@@ -8,8 +8,8 @@ import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
-import * as tasksFx from './tasksFixtures.ts';
 import * as reactions from './reactions.ts';
+import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
 

@@ -1,9 +1,9 @@
 import { Button, cx, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
+import { Overlays } from '../palette/Overlays.tsx';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
-import { Overlays } from '../palette/Overlays.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';

@@ -21,6 +21,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** A mail screen with its pane, reactions and a worker per test file: more than the default second on a busy machine. */
+const slow = { timeout: 5000 };
 const reading = () => screen.getByRole('region', { name: 'Lecture' });
 // The Sent message of the shadow run thread: the fixtures give it three reactions.
 const withReactions = `/mail?m=${id(7002)}`;
@@ -28,7 +30,7 @@ const withReactions = `/mail?m=${id(7002)}`;
 describe('reactions', () => {
   it('shows the reactions received under the mail, one chip per emoji', async () => {
     await renderApp(withReactions);
-    const list = await within(reading()).findByRole('list', { name: 'Réactions' });
+    const list = await within(reading()).findByRole('list', { name: 'Réactions' }, slow);
     const chips = within(list).getAllByRole('listitem');
     expect(chips.map((c) => c.getAttribute('aria-label'))).toEqual(['👍 Mathieu, Camille', '🎉 Inès']);
     expect(chips[0]?.textContent).toBe('👍2');
@@ -58,7 +60,7 @@ describe('reactions', () => {
     await waitFor(() => expect(sent).toEqual({ messageId: id(7001), emoji: '🎉' }));
     expect((await within(reading()).findByRole('status')).textContent).toBe('Réaction 🎉 envoyée.');
     // The Sent copy comes back with the next list: the chip shows, as the user's own.
-    const list = await within(reading()).findByRole('list', { name: 'Réactions' });
+    const list = await within(reading()).findByRole('list', { name: 'Réactions' }, slow);
     expect(within(list).getByRole('listitem').getAttribute('data-own')).toBe('true');
     server.events.removeAllListeners();
   });

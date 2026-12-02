@@ -74,7 +74,9 @@ export function CalendarNav({ zone = browserZone(), firstDay = 1 }: { zone?: str
             const inMonth = d.getUTCMonth() === month.getUTCMonth();
             const isToday = sameDay(d, today);
             const inPeriod =
-              view === 'week' ? sameDay(startOfWeek(d, firstDay), monday) : view === 'day' && sameDay(d, anchor);
+              view === 'week'
+                ? sameDay(startOfWeek(d, firstDay), monday)
+                : view === 'day' && sameDay(d, anchor);
             return (
               <AriaButton
                 key={d.getTime()}

@@ -1,5 +1,5 @@
 // The base schema of a fresh install. The new backend runs on the old backend's Postgres schema
-// (docs/PLAN.md, no data migration) and `applyMigrations` only adds to it, so an empty database needs
+// (docs/PLAN.md, no data migration but 0003/0004, see migrations.ts) and `applyMigrations` only adds to it, so an empty database needs
 // that schema first. It comes from the schema dump in @plimail/core (pg_dump -s of production).
 //
 // At startup, before the migrations:

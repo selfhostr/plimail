@@ -18,7 +18,7 @@ import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
 import { createApiLogger } from './logging.ts';
-import { applyMigrations } from './migrations.ts';
+import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
@@ -58,6 +58,9 @@ try {
   log.fatal({ err }, 'database migrations failed');
   process.exit(1);
 }
+await logDisplacedRecoveryEmails(db, log).catch((err) =>
+  log.error({ err }, 'could not read recovery_email_displaced'),
+);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );

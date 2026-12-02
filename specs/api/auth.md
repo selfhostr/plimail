@@ -162,6 +162,7 @@ the switch (trusted devices survive, they are in Postgres).
 | `sessionEpoch`                                | any completed sign-in                         | new: the user's epoch when this session signed in, see [Session epoch](#session-epoch)                                                |
 | `pendingSessionEpoch`                         | login with a second factor due                | new: the epoch when the password was checked; the completed sign-in keeps it                                                          |
 | `reauthAt`                                    | completed sign-in, password checked           | new: epoch ms of the last authentication, for [auth.updateRecoveryEmail](#authupdaterecoveryemail)                                    |
+| `signInIp`, `signInUserAgent`                 | any completed sign-in                         | new: client address and `User-Agent` (512 characters at most) of the sign-in, shown by [auth.sessions](#authsessions)                 |
 
 Every completed sign-in **regenerates** the session id before storing `userId` (no session fixation),
 which drops the pending fields.
@@ -195,6 +196,10 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
   writes nothing and sends no cookie. Only a new session id (sign-in, first write) is inserted.
   The update never lowers `sessionEpoch` either: a request of the same session that loaded it before
   its own password change cannot write the old epoch back and sign that session out.
+  Nor does it clear a stored `locked = true`: a request of the same session that loaded it before
+  [auth.lock](#authlock) and saves after (any dirty session data) cannot write `locked = false` back
+  and silently unlock the session. Only [auth.unlock](#authunlock) clears it, through a dedicated
+  write that is allowed to (`Session.unlock()`, `update(..., { unlock: true })`).
 
 ### Session epoch
 
@@ -550,11 +555,80 @@ reading unless `locked`.
 
 Source: `backend/src/routes/auth.js:633-643`, `frontend/src/App.jsx:66-100`
 
+## auth.sessions
+
+`GET /api/auth/sessions`. Auth: session. New route (the old backend has none; shape from the new
+frontend's request on #49).
+
+`200 { "sessions": [{ id, current, createdAt, lastSeenAt, ip, userAgent }] }`: the unexpired sessions
+whose user is the session user (sessions still waiting for a second factor have no user and are left
+out). Order: the current session first, then by `lastSeenAt`, newest first.
+
+- `id`: an opaque handle, the first 32 hex digits of SHA-256 of the session id. The session id itself is
+  a bearer secret (only its HMAC in the cookie stands between it and a forged cookie) and never leaves the
+  server.
+- `current`: this request's session.
+- `createdAt`: when the session row was created, which is the sign-in (every sign-in regenerates the id).
+- `lastSeenAt`: the rolling expiry minus 7 days, so the last request to within a minute (the expiry is
+  only rewritten when it moves by more than a minute, see Storage in Postgres).
+- `ip`, `userAgent`: `signInIp` and `signInUserAgent` of the session data, written by the sign-in;
+  `null` for sessions signed in before this was added.
+
+Deviation from the proposal: none in the shape; `id` is documented as a hash, not the session id.
+
+Source: new; session storage as in [Storage in Postgres](#storage-in-postgres).
+
+## auth.revokeOtherSessions
+
+`POST /api/auth/sessions/revoke-others`. Auth: session. No body. New route.
+
+Ends every other session of the user (one `DELETE` on `user_id`, the current one kept) and closes their
+WebSocket connections. `200 { "ok": true, "revoked": number }`. Logs `sessions_revoked` in
+`auth_events` when at least one was ended. No password asked: ending sessions only protects the account.
+
+Source: new; same store call as the password change (`auth.changePassword`).
+
+## auth.revokeSession
+
+`DELETE /api/auth/sessions/:id`. Auth: session. New route.
+
+`:id` is a handle from [auth.sessions](#authsessions). It is looked up among the session user's own
+sessions only (INV-24): a malformed handle, a handle of another user's session, a raw session id or an
+expired session answer `404 "Session not found"`. The current session:
+`400 "This is the current session: sign out instead"` (the frontend signs out with `auth.logout`).
+Otherwise the session row is deleted, its sockets are closed (`Unauthorized`), `session_revoked` is
+logged, and `200 { "ok": true }`.
+
+Source: new.
+
+## auth.events
+
+`GET /api/auth/events?limit=50&before=<ISO date>`. Auth: session. New route: the user's own part of the
+security log that `admin.getAuthEvents` shows in full.
+
+Query: `limit` a positive integer (default 50, values above 100 read as 100), else
+`400 "limit must be a positive integer"`; `before` a date `Date` parses (ISO 8601), else
+`400 "before must be an ISO 8601 date"`. Rows of `auth_events` whose `user_id` is the session user,
+created strictly before `before`, newest first (then by id).
+
+`200 { "events": [{ id: string, type, at, ip: string|null, userAgent: null, success: boolean }] }`.
+`type` is the stored `event_type` (`login_success`, `login_fail`, `totp_success`, `totp_fail`,
+`password_changed`, `passkey_added`, `session_revoked`, ...). Events without a user (a failed sign-in for
+an unknown name) are never shown.
+
+Deviation from the proposal: `userAgent` is always `null`, as `auth_events` (a table shared with the old
+backend) has no such column. Paging by `before` can skip an event that has the same timestamp as the last
+one of the previous page (microsecond timestamps make this rare).
+
+Source: new; table as in [Auth events](#auth-events).
+
 ## auth.lock
 
 `POST /api/auth/lock`. Auth: session. No body.
 
 Sets `locked = true`, saves the session, then closes the sockets of this session with reason `Locked`.
+A request of this session already in flight keeps the lock when it saves later (see
+[Storage in Postgres](#storage-in-postgres)).
 `200 { "ok": true }`. Works even when the user has no PIN (the frontend offers Lock only with one).
 
 Source: `backend/src/routes/auth.js:653-660`
@@ -570,7 +644,8 @@ Body: `{ pin: string }`.
 - Wrong PIN: `401 "Incorrect PIN"`. The 5th failure within 15 minutes destroys the session and answers
   `401 { "error": "Too many attempts", "signedOut": true }`; the frontend reads `signedOut` and goes
   to the login page.
-- Right PIN: clear the failure counter, `locked = false`, `200 { "ok": true }`.
+- Right PIN: clear the failure counter, `locked = false`, `200 { "ok": true }`. This is the only
+  write that may clear a stored lock (see [Storage in Postgres](#storage-in-postgres)).
 
 Only failures are counted, so a right PIN is never throttled.
 
@@ -710,7 +785,13 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   Also writes `undoSend` (`false` for `0`, else `true`), overriding an `undoSend` sent in the same body.
   The frontend passes it as `undoSeconds` on send (`mail-send.md`).
 - `shortcutsEnabled`: boolean, else `400 "shortcutsEnabled must be a boolean"`. `shortcuts` untouched.
-- `null` counts as absent for these three keys.
+- `calendarTimezone`: an IANA time zone name the server knows (`Europe/Zurich`, `UTC`; no offsets such
+  as `+01:00`), else `400 "calendarTimezone must be an IANA time zone name"`. Absent: the frontend uses
+  the browser's zone. Requested by the new frontend (#49), no old key.
+- `weekStart`: `monday`, `sunday` or `saturday`, else `400 "weekStart must be monday, sunday or saturday"`.
+  Absent: `monday` (frontend default). Requested by the new frontend (#49), no old key.
+- `null` counts as absent for these five keys. Both calendar keys are returned by `auth.getPreferences`
+  as stored, without a default.
 
 Normalized, silently dropped when invalid:
 
@@ -1103,6 +1184,9 @@ Options: rp name `Plimail`, rp id, user name = username, user id = the 16 bytes 
 display name = `display_name` or username, attestation `none`, `residentKey: "required"`,
 `userVerification: "required"`, existing credentials excluded, timeout 5 min. Challenge kept with
 purpose `register` and the user id. `200 { "options": PublicKeyCredentialCreationOptionsJSON }`.
+The contract types `options` (here and in `passkeys.loginOptions`) and the `response` bodies of the verify
+routes as loose objects: a client that parses with the contract keeps `rp`, `user`, `pubKeyCredParams`,
+`rawId` and the rest, which the browser and the server need.
 
 Source: `backend/src/routes/passkeys.js:196-243`, `backend/src/services/apiTokenReauth.js:123-136`
 
@@ -1208,3 +1292,11 @@ Source: `backend/src/routes/oidc.js:291-310`
    - _Unique recovery email in the schema._ Without an index, the write-time check above plus the
      reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
      (after fixing existing duplicates) is proposed to laupernoe (issue #49).
+7. **Requested by the new frontend (#49), not built yet.**
+   - _TOTP recovery codes_ (`POST /api/totp/recovery-codes`, `{ password }` to `{ codes }`). Neither the
+     old nor the new backend has recovery codes: regenerating them needs the codes themselves first (a
+     table of hashed one-time codes, codes issued by `totp.enable`, a recovery step in `auth.login` and
+     `auth.totpChallenge`, a rate limit, an auth event). That is a new second factor path, to be decided
+     and reviewed on its own.
+   - _App passwords_ (`/api/app-passwords`). Nothing authenticates with them today; their only possible
+     user is the CardDAV server (Basic auth with the account password). Left until a client needs them.

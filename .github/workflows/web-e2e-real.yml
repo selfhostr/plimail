@@ -1,0 +1,58 @@
+name: Web E2E (real chain)
+# The built web app served by apps/api, on a database of its own in the lab Postgres, with the lab's Dovecot
+# and Mailpit: every journey checks the IMAP server or Mailpit, not only the page, and every /api answer and
+# /ws frame the page gets is held against @plimail/contract (apps/web/e2e-real).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "apps/api/**"
+      - "packages/**"
+      - "lab/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/web-e2e-real.yml"
+  pull_request:
+    paths:
+      - "apps/web/**"
+      - "apps/api/**"
+      - "packages/**"
+      - "lab/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/web-e2e-real.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  web-e2e-real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Only what the journeys use: Dovecot (and its fake OAuth introspection), Mailpit, Postgres.
+      - run: docker compose -f lab/compose.yml up -d --wait dovecot mailpit postgres
+      - run: pnpm --filter @plimail/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @plimail/web e2e:real
+      - if: always()
+        name: Say so when apps/api ran the fake engine
+        run: |
+          if grep -qs 'fake mail engine' apps/web/test-results-real/api-*.log; then
+            echo "::warning::apps/api runs FakeMailEngine: the mail journeys were skipped (they need the real engine, #149)."
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-real
+          path: |
+            apps/web/test-results-real
+            apps/web/playwright-report-real
+          if-no-files-found: ignore
+      - if: failure()
+        run: docker compose -f lab/compose.yml logs --no-color dovecot mailpit postgres | tail -300

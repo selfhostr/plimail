@@ -19,8 +19,27 @@ function pwaFiles(): Plugin {
 // `apps/api` in development; PLIMAIL_API_URL points elsewhere (another port, a staging host).
 const api = process.env.PLIMAIL_API_URL ?? 'http://localhost:3000';
 
+/** Serves and emits `theme-init.js` as a classic script at the root: a blocking head script from 'self', since the
+ * CSP forbids inline ones. (`publicDir` is off in a real build, so it cannot just live in `public/`.) */
+const themeInit: Plugin = {
+  name: 'plimail-theme-init',
+  configureServer(server) {
+    server.middlewares.use('/theme-init.js', (_req, res) => {
+      res.setHeader('Content-Type', 'text/javascript');
+      res.end(readFileSync(new URL('./theme-init.js', import.meta.url)));
+    });
+  },
+  generateBundle() {
+    this.emitFile({
+      type: 'asset',
+      fileName: 'theme-init.js',
+      source: readFileSync(new URL('./theme-init.js', import.meta.url)),
+    });
+  },
+};
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), pwaFiles()],
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), themeInit, pwaFiles()],
   // `--mode mock` serves the API from MSW fixtures; its service worker must never ship in a real build.
   publicDir: mode === 'mock' ? 'mock-public' : false,
   // Makes every build's worker a different file, so the browser sees an update even when only the app changed.

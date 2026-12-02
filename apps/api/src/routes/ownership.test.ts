@@ -36,6 +36,7 @@ import {
   type TestDeps,
   testAccountsDeps,
 } from '../testing.ts';
+import { sessionHandle } from './authSessions.ts';
 import { routeModules } from './index.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
@@ -86,6 +87,8 @@ type Owned = {
   scheduledId: string;
   signatureId: string;
   signatureImageId: string;
+  /** Public handle of the user's session (auth.sessions). */
+  sessionHandle: string;
 };
 
 type World = {
@@ -143,7 +146,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   const tag = `${name}-${++n}-${randomUUID().slice(0, 8)}`;
   const userId = await insert('users', { username: tag, password_hash: 'x' });
   deps.users.add(userId);
-  const cookie = await loginCookie(deps, { userId });
+  const sessionId = `sess-${tag}`;
+  const cookie = await loginCookie(deps, { userId }, sessionId);
   const as = (method: string, path: string, body?: unknown) => call(app, cookie, method, path, body);
   const email = `${tag}@example.org`;
   const accountId = await insert('email_accounts', {
@@ -292,6 +296,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     scheduledId: pick(scheduled, 'id'),
     signatureId: pick(signature, 'id') || pick((signature as Row).signature, 'id'),
     signatureImageId: pick(image, 'id'),
+    sessionHandle: sessionHandle(sessionId),
   } satisfies Owned;
 }
 
@@ -361,7 +366,19 @@ const sendBody = (v: Owned, extra: Row = {}) => ({
   ...extra,
 });
 
+function sieveCases(reqs: Record<string, Case['req']>): Record<string, Case> {
+  const noControl = 'the owner would connect to the fixture host over ManageSieve';
+  return Object.fromEntries(
+    Object.entries(reqs).map(([id, req]) => [id, { error: 'Not found', noControl, req } satisfies Case]),
+  );
+}
+
 const CASES: Record<string, Case> = {
+  // Auth
+  'auth.revokeSession': {
+    error: 'Session not found',
+    req: (v) => del(`/api/auth/sessions/${v.sessionHandle}`),
+  },
   // Accounts
   'accounts.reorder': {
     status: 409,
@@ -372,6 +389,7 @@ const CASES: Record<string, Case> = {
   'accounts.delete': { error: ACCOUNT, req: (v) => del(`/api/accounts/${v.accountId}`) },
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },
+  'accounts.test': { error: ACCOUNT, req: (v) => post('/api/accounts/test', { accountId: v.accountId }) },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
     error: ACCOUNT,
@@ -408,7 +426,9 @@ const CASES: Record<string, Case> = {
   'mail.getMessage': { error: MESSAGE, req: (v) => get(`/api/mail/messages/${v.messageId}`) },
   'mail.messageByMessageId': {
     error: MESSAGE,
-    req: (v) => get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(`<${v.messageRef}>`)}`),
+    // The bare Message-ID: `messageIdForms` accepts it with or without brackets, and the coverage check
+    // compares the sent value with the owner's `messageRef` as is.
+    req: (v) => get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(v.messageRef)}`),
   },
   'mail.resolveMessage': {
     error: MESSAGE,
@@ -753,6 +773,27 @@ const CASES: Record<string, Case> = {
     req: (v) => put(`/api/signatures/${v.signatureId}`, { name: 's2', content: '<p>t</p>' }),
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
+
+  // Server filters (Sieve): the owner's own request would open a ManageSieve connection to the fixture's
+  // host, so there is no control; the bodies are valid, so the 404 is the account check (specs/api/sieve.md).
+  ...sieveCases({
+    'sieve.status': (v) => get(`/api/sieve/${v.accountId}`),
+    'sieve.getScript': (v) => get(`/api/sieve/${v.accountId}/scripts/plimail`),
+    'sieve.check': (v) => post(`/api/sieve/${v.accountId}/check`, { content: 'keep;' }),
+    'sieve.saveRules': (v) => put(`/api/sieve/${v.accountId}/rules`, { rules: [] }),
+    'sieve.saveVacation': (v) => put(`/api/sieve/${v.accountId}/vacation`, { vacation: {} }),
+    'sieve.saveScript': (v) => put(`/api/sieve/${v.accountId}/scripts/plimail`, { content: 'keep;' }),
+    'sieve.setActive': (v) => post(`/api/sieve/${v.accountId}/active`, { name: 'plimail' }),
+  }),
+};
+
+/** More requests of a route already in CASES, under a label of their own (the route id, then what differs). */
+const VARIANTS: Record<string, Case> = {
+  // The preview's type checks come after ownership: another user's PDF or image is not found, not 415.
+  'mail.getAttachment?inline=1': {
+    error: MESSAGE,
+    req: (v) => get(`/api/mail/messages/${v.messageId}/attachments/2?inline=1`),
+  },
 };
 
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */
@@ -769,6 +810,32 @@ const EXEMPT: Record<string, string> = {
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',
   'passkeys.rename': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
   'passkeys.remove': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
+  'addressBooks.updateAccount':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.syncAccount':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.removeAccount':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.listContacts':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.getContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.createContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.updateContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'addressBooks.deleteContact':
+    'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'tasks.listTasks':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.createTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.updateTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.completeTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
+  'tasks.deleteTask':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
 };
 
 type StringKey = { [K in keyof Owned]: Owned[K] extends string ? K : never }[keyof Owned];
@@ -1007,7 +1074,7 @@ function snapshot(w: World) {
 const flush = () => new Promise((r) => setTimeout(r, 15));
 
 describe('ids of another user never reach the engine (INV-24)', () => {
-  for (const [id, c] of Object.entries(CASES)) {
+  for (const [id, c] of [...Object.entries(CASES), ...Object.entries(VARIANTS)]) {
     it(id, async () => {
       const w = await world();
       const r = c.req(w.bob);
@@ -1130,6 +1197,10 @@ describe('coverage of INV-24', () => {
   it('has no case for a route that does not exist', () => {
     const known = new Set(routesTakingAnId());
     expect(Object.keys({ ...CASES, ...NESTED }).filter((id) => !known.has(id))).toEqual([]);
+  });
+
+  it('has variants only of routes that have a case', () => {
+    expect(Object.keys(VARIANTS).filter((label) => !((label.split('?')[0] as string) in CASES))).toEqual([]);
   });
 });
 

@@ -1,11 +1,13 @@
+import { route } from '@plimail/client';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { allTasks, lists, resetTasks } from '../../mocks/tasksFixtures.ts';
 import { emitCommand } from '../../palette/bus.ts';
-import { resetLocalPrefs, setLocalPref } from '../../settings/prefs.ts';
+import { setShortcutsEnabled, shortcutsEnabled } from '../../shortcuts/enabled.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { clearPendingDeletes } from './api.ts';
 import { clearToasts, pushToast } from './toasts.ts';
@@ -22,7 +24,7 @@ afterEach(() => {
   vi.useRealTimers();
   clearToasts();
   clearPendingDeletes();
-  resetLocalPrefs();
+  setShortcutsEnabled(true);
 });
 
 async function openTasks(path = '/tasks', waitFor = 'Payer la facture Swisscom') {
@@ -496,8 +498,13 @@ describe('keyboard', () => {
 
   it('is off when the shortcuts setting is off', async () => {
     const user = userEvent.setup();
-    setLocalPref('shortcuts', false);
+    server.use(
+      http.get(`*${route('auth.getPreferences').path}`, () =>
+        HttpResponse.json({ ...fx.preferences, shortcutsEnabled: false }),
+      ),
+    );
     await openTasks();
+    await waitFor(() => expect(shortcutsEnabled()).toBe(false));
     await user.keyboard('j');
     expect(document.activeElement?.getAttribute('role')).not.toBe('row');
   });

@@ -2,7 +2,7 @@ import { EmptyState, IconChevronRight, IconStar, Skeleton } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton, GridList, GridListItem, useDragAndDrop } from 'react-aria-components';
-import { useLocalPrefs } from '../../settings/prefs.ts';
+import { useGeneral } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
 import { useAllTasks, useTaskWrites } from './api.ts';
 import type { Task } from './contract.ts';
@@ -44,7 +44,7 @@ export function TasksPage({ now = new Date() }: { now?: Date }) {
   const view = search.list ?? 'today';
   const { lists, tasks, isPending, failedLists, refetch } = useAllTasks();
   const writes = useTaskWrites();
-  const prefs = useLocalPrefs();
+  const { general } = useGeneral();
   const [doneOpen, setDoneOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const doneId = useId();
@@ -90,7 +90,7 @@ export function TasksPage({ now = new Date() }: { now?: Date }) {
 
   const byId = (id: string | null) => (id ? tasks.find((x) => x.id === id) : undefined);
 
-  useTaskShortcuts(prefs.shortcuts, (shortcut) => {
+  useTaskShortcuts(general.shortcuts, (shortcut) => {
     const rows = [...(scroller.current?.querySelectorAll<HTMLElement>('[role="row"]') ?? [])];
     const focused =
       document.activeElement instanceof Element

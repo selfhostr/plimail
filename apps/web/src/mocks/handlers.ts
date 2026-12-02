@@ -60,5 +60,21 @@ export const handlers = [
   mock('mail.unreadCounts', () => fx.unreadCounts),
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),
   mock('calendar.listCalendars', () => fx.calendars),
-  mock('calendar.listEvents', () => ({ events: fx.upcomingEvents(new Date()) })),
+  mock(
+    'calendar.updateCalendar',
+    ({ params }) => fx.calendars.find((c) => c.id === params.id) ?? fx.calendars[0],
+  ),
+  http.get(`*${contractRoute('calendar.listEvents').path}`, ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const from = new Date(q.get('from') ?? '');
+    const to = new Date(q.get('to') ?? '');
+    const zone = q.get('tz') ?? 'UTC';
+    const hour = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' })
+      .formatToParts(from)
+      .find((p) => p.type === 'hour')?.value;
+    // The agenda asks for whole weeks from midnight, the sidebar for the next days from the current hour.
+    if (Number(hour) !== 0) return HttpResponse.json({ events: fx.upcomingEvents(new Date()) });
+    const events = fx.mockupWeekEvents().filter((e) => new Date(e.start) < to && new Date(e.end) > from);
+    return HttpResponse.json({ events });
+  }),
 ];

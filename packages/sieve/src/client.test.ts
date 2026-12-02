@@ -188,8 +188,15 @@ describe('openManageSieve', () => {
     expect(await codeOf(openManageSieve(base(f.port, { host: '127.0.0.1', policy: {} })))).toBe(
       'host_refused',
     );
-    // The ranges come from core: documentation and 6to4 forms are refused like the private ones.
-    for (const address of ['192.0.2.1', '2002:a9fe:a9fe::1']) {
+    // The ranges come from core: documentation, 6to4, NAT64, Teredo and SIIT forms are refused like the
+    // private ones.
+    for (const address of [
+      '192.0.2.1',
+      '2002:a9fe:a9fe::1',
+      '64:ff9b::5db8:d822',
+      '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '::ffff:0:7f00:1',
+    ]) {
       const lookup = async () => [{ address, family: address.includes(':') ? 6 : 4 }];
       expect(await codeOf(openManageSieve(base(f.port, { policy: {}, lookup })))).toBe('host_refused');
     }

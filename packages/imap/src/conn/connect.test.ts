@@ -97,8 +97,16 @@ describe('Connector.open', () => {
     await expect(c.open({ ...creds, secure: false }, 'pool', profiles.generic)).rejects.toThrow(/Plain-text/);
     const priv = connector([], async () => [{ address: '10.0.0.5', family: 4 }]);
     await expect(priv.c.open(creds, 'pool', profiles.generic)).rejects.toThrow(/private address/);
-    // The ranges come from core: documentation, 6to4 and NAT64 forms are refused like the private ones.
-    for (const address of ['192.0.2.1', '2002:a9fe:a9fe::1', '64:ff9b::5db8:d822', 'not-an-ip']) {
+    // The ranges come from core: documentation, 6to4, NAT64, Teredo and SIIT forms are refused like the
+    // private ones. The list imap kept before let Teredo and SIIT through.
+    for (const address of [
+      '192.0.2.1',
+      '2002:a9fe:a9fe::1',
+      '64:ff9b::5db8:d822',
+      '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '::ffff:0:7f00:1',
+      'not-an-ip',
+    ]) {
       const blocked = connector([], async () => [{ address, family: address.includes(':') ? 6 : 4 }]);
       await expect(blocked.c.open(creds, 'pool', profiles.generic)).rejects.toThrow(/private address/);
       expect(blocked.created).toHaveLength(0);

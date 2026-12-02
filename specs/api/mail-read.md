@@ -319,7 +319,8 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   replaced in the HTML by `data:` URIs of the parts. Unless `original=1`, data images over 256 KiB are
   shrunk for reading (`inlineImagesFitted: true` when any was). New backend: no shrinking yet (no image
   library), so `inlineImagesFitted` is always `false`; inline images over 10 MiB (30 MiB per body) and
-  non-raster parts (SVG included) are not embedded and keep their `cid:` reference.
+  non-raster parts (SVG included) are not embedded and keep their `cid:` reference; a part that is not
+  embedded stays in `attachments` (the old backend embedded SVG parts and left them out of the list).
 - **Dark mode.** Dark-scheme CSS found in the email is split out of the HTML into `darkCss`;
   `lightOnly` is true when the email declares itself light only (then `darkCss` is null).
 - **Where the body comes from.**

@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:contract": "vitest run --config vitest.contract.config.ts",
+    "coverage": "node scripts/coverage.ts",
     "test:diff": "vitest run --config vitest.diff.config.ts"
   },
   "dependencies": {

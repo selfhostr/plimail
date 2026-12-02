@@ -2,7 +2,8 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus } from '@plimail/core';
-import { loadPushRelay, loadVapid, PushStore, webPushSender } from '@plimail/push';
+import { createMailEngine } from '@plimail/imap';
+import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -22,32 +23,42 @@ import {
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { envFlag } from './config.ts';
+import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
+import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
-import { FakeMailEngine } from './fakeEngine.ts';
 import { createApiLogger } from './logging.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
+import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
+import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
+import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
 import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
 import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
+import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
-import { WsHub } from './ws/hub.ts';
 
-// `--check-config` (or PLIMAIL_CHECK_CONFIG=1): the same checks as a boot, then exit before the database.
-if (configCheckRequested(process.argv, process.env)) {
+// `--check-config[=cutover]` (or PLIMAIL_CHECK_CONFIG=1/cutover): the same checks as a boot, then exit before
+// the database.
+const checkMode = configCheckRequested(process.argv, process.env);
+if (checkMode) {
   process.exit(
-    runConfigCheck(process.env, {
-      stdout: (line) => process.stdout.write(`${line}\n`),
-      stderr: (line) => process.stderr.write(`${line}\n`),
-    }),
+    runConfigCheck(
+      process.env,
+      {
+        stdout: (line) => process.stdout.write(`${line}\n`),
+        stderr: (line) => process.stderr.write(`${line}\n`),
+      },
+      checkMode,
+    ),
   );
 }
 let boot: BootConfig;
@@ -79,9 +90,45 @@ await logDisplacedRecoveryEmails(db, log).catch((err) =>
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
-// Until the IMAP engine lands (#21), mail comes from the fake engine.
-log.warn('phase 1 wiring: fake mail engine');
-const engine = new FakeMailEngine();
+// Web Push for new INBOX mail, only when VAPID keys are configured; through the push relay when
+// PUSH_RELAY_* is set. PUSH_DISABLED (and IMAP_READ_ONLY) stop every push, read at each event.
+// The relay comes from `boot.pushRelay` (read and validated once at boot), shared by the new-mail and
+// scheduled-send pushes.
+const vapid = loadVapid(process.env);
+const relay = boot.pushRelay;
+if (vapid) {
+  startBusPush({
+    bus,
+    log,
+    notifier: createNewMailNotifier({ store: new PushStore(db), send: webPushSender(vapid, relay), log }),
+  });
+}
+// Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.
+// OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
+let tokens: Awaited<ReturnType<typeof createOAuthTokens>>;
+try {
+  tokens = await createOAuthTokens({ db, env: process.env, encryptionKey: config.encryptionKey, log });
+} catch (err) {
+  log.fatal({ err }, `OAuth clients not loaded: ${(err as Error).message}`);
+  process.exit(1);
+}
+const mailAccounts = createAccountsDeps({
+  store: new PgAccountStore(db),
+  encryptionKey: config.encryptionKey,
+  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
+});
+// The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
+// would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env.
+// The rule forwarder and the invitation recorder need the engine themselves: bound below, once deps exist.
+// The TLS and private-host policy comes from the admin settings, cached with the account routes.
+const { engine, bindHooks } = createEngineWithHooks(createMailEngine, {
+  db,
+  config,
+  log,
+  bus,
+  tokens,
+  policy: engineHostPolicy(mailAccounts.policy, process.env),
+});
 for (const line of boot.shadowGuards) log.warn(line);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
@@ -89,23 +136,19 @@ const auth = createAuthServices(
   new EngineMailConnections(db, engine, log),
 );
 const users = new PgUserDirectory(db, log);
-const hub = new WsHub({
+const hub = createWsHub({
   sessions,
   users,
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
   log,
+  mail: auth.mail,
 });
 hub.relay(bus);
-const mailAccounts = createAccountsDeps({
-  store: new PgAccountStore(db),
-  encryptionKey: config.encryptionKey,
-  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
-});
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 // One SMTP connector for every session opened with a user's account: sends and calendar invitations.
-const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log);
+const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
 const send = createSendServices({
   store: sendStore,
   mailbox: engineMailbox(engine),
@@ -115,7 +158,6 @@ const send = createSendServices({
   log,
   db,
 });
-const vapid = loadVapid(process.env);
 // The scheduled sender: recovers what a previous process left, then sends what falls due.
 send.scheduler = new ScheduledSender({
   ...send.deliver,
@@ -125,7 +167,7 @@ send.scheduler = new ScheduledSender({
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
   push: scheduledPush({
     store: new PushStore(db),
-    send: vapid ? webPushSender(vapid, loadPushRelay(process.env)) : null,
+    send: vapid ? webPushSender(vapid, relay) : null,
     log,
   }),
   log,
@@ -160,7 +202,19 @@ const deps: AppDeps = {
   db,
 };
 const app = createApp(deps);
-calendarRuntime(deps).sync.start();
+const calendar = calendarRuntime(deps);
+bindHooks({
+  ruleForwarder: createRuleForwarder({
+    store: sendStore,
+    ownerOf: pgAccountOwner(db),
+    mailbox: engineMailbox(engine),
+    smtp,
+    key: config.encryptionKey,
+    log,
+  }),
+  onNewMessages: calendar.newMessagesHook(),
+});
+calendar.sync.start();
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
@@ -184,24 +238,39 @@ hub.attach(server as Server);
 
 // Graceful stop (specs/api/mail-send.md, "Undo send"): held sends go out at once, the scheduled
 // sender stops claiming and lets its sends finish, the HTTP server closes, held sends a request made
-// meanwhile are flushed once more, and the process exits at 28 s at the latest.
-let stopping = false;
-function shutdown(): void {
-  if (stopping) return;
-  stopping = true;
-  const started = Date.now();
-  setTimeout(() => process.exit(0), FORCE_EXIT_MS).unref();
-  for (const t of housekeeping) clearInterval(t);
-  signatureImageCleanup.stop();
-  hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown);
-  void (async () => {
-    await flushSends(send.outbox.held, send.scheduler, FLUSH_MS);
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await flushHeld(send.outbox.held, FORCE_EXIT_MS - 1_000 - (Date.now() - started));
-    await snoozeWaker.stop();
-    await pool.end().catch(() => {});
-    process.exit(0);
-  })();
-}
+// meanwhile are flushed once more (their Sent copy still goes through the engine), the mail engine
+// closes every IMAP connection, and the process exits at 28 s at the latest. Installed before the
+// first top-level await below: a signal during the boot start must still flush the held sends.
+let accountsBoot: BootRun | undefined;
+let cancelInviteCatchUp: (() => void) | undefined;
+const shutdown = createShutdown({
+  forceExitMs: FORCE_EXIT_MS,
+  stopTimers: () => {
+    for (const t of housekeeping) clearInterval(t);
+    signatureImageCleanup.stop();
+  },
+  cancelBoot: () => {
+    accountsBoot?.cancel();
+    cancelInviteCatchUp?.();
+  },
+  closeSockets: () => hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown),
+  flushSends: () => flushSends(send.outbox.held, send.scheduler, FLUSH_MS),
+  closeServer: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  flushHeld: (budgetMs) => flushHeld(send.outbox.held, budgetMs),
+  closeEngine: async () => {
+    await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
+    await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
+  },
+  closePool: () => pool.end().catch(() => {}),
+  exit: (code) => process.exit(code),
+});
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);
+
+try {
+  accountsBoot = startAccounts(engine, await enabledAccounts(db), log);
+} catch (err) {
+  log.error({ err }, 'mail accounts not started at boot: they start when their user signs in');
+}
+// Records the invitations of recent mail that arrived while the process was down (30 s after start).
+cancelInviteCatchUp = calendar.startInviteCatchUp();

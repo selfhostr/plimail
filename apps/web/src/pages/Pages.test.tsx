@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeRouter } from '../app/router.tsx';
+import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { collectInfo as describeError, framesOf, screenOf } from './errorInfo.ts';
@@ -80,6 +81,25 @@ describe('pages', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Aide' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/help'));
+  });
+});
+
+describe('profile menu, admin', () => {
+  it('offers Administration to an admin only', async () => {
+    await renderApp('/mail');
+    await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Administration' })).toBeTruthy();
+  });
+  it('hides Administration from a user who is not one', async () => {
+    server.use(
+      http.get('*/api/auth/me', () =>
+        HttpResponse.json({ user: { ...fx.me, isAdmin: false } }),
+      ),
+    );
+    await renderApp('/mail');
+    await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
+    await screen.findByRole('menuitem', { name: 'Aide' });
+    expect(screen.queryByRole('menuitem', { name: 'Administration' })).toBeNull();
   });
 });
 

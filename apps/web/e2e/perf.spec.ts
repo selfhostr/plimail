@@ -248,8 +248,9 @@ test('a storm of 500 /ws events a second for 10 s neither freezes the screen nor
   await page.goto(`/mail?m=${open}`);
   const list = listRegion(page);
   await expect(page.frameLocator('iframe[title="Contenu du mail"]').getByText(/Paragraphe 1 /)).toBeVisible();
-  const search = list.getByRole('searchbox').or(list.getByRole('textbox')).first();
-  await search.fill('brouillon en cours');
+  // The keyboard cursor sits on another row than the open one.
+  const cursor = list.locator(`[data-msg-link="${rowId(6)}"]`);
+  await cursor.focus();
   await expect(list.locator(`[data-row="${clicked}"]`)).toBeVisible();
 
   const from = await startWindow(page);
@@ -336,7 +337,7 @@ test('a storm of 500 /ws events a second for 10 s neither freezes the screen nor
   await expect(page).toHaveURL(new RegExp(`m=${open}`));
   await expect(list.locator(`[data-row="${open}"]`)).toHaveAttribute('data-selected', 'true');
   await expect(page.frameLocator('iframe[title="Contenu du mail"]').getByText(/Paragraphe 1 /)).toBeVisible();
-  await expect(search).toHaveValue('brouillon en cours');
+  await expect(cursor).toBeFocused();
   // The page keeps up with the sender: before the batching, the busy page let it send under 700.
   expect(storm.sent).toBeGreaterThanOrEqual(2_500);
   expect(storm.clickMs).toBeGreaterThan(0);

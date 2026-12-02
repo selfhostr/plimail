@@ -243,7 +243,8 @@ test('journey: 2FA login, mail account, read, reply, undo send, move, delete, se
       );
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       expect((await created).status()).toBe(200);
-      await refetched;
+      // Its whole body: a context closed while the body is still coming records the call without one.
+      await (await refetched).body();
       await page.waitForLoadState('networkidle');
     });
   } finally {

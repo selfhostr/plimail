@@ -6,5 +6,8 @@ test('envoyer un mail : il arrive dans Mailpit, une copie dans Envoyés sur IMAP
 });
 
 test('rechercher un mail du serveur et l’ouvrir depuis les résultats', async () => {
-  test.fixme(true, "La recherche et la palette ⌘K (#241) ne sont pas sur main : le champ Rechercher n'agit pas.");
+  test.fixme(
+    true,
+    "La recherche et la palette ⌘K (#241) ne sont pas sur main : le champ Rechercher n'agit pas.",
+  );
 });

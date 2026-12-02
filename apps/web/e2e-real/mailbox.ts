@@ -2,8 +2,8 @@
 // server back: where a message is (by Message-ID) and with which flags. The server is the truth here, not
 // the API and not the page.
 import { randomBytes } from 'node:crypto';
-import { connect, lab, labUser } from '@plimail/lab';
 import type { APIRequestContext } from '@playwright/test';
+import { connect, lab, labUser } from '@plimail/lab';
 
 type ImapFlow = Awaited<ReturnType<typeof connect>>;
 
@@ -149,17 +149,6 @@ export class Mailbox {
         }
       }
       return found;
-    });
-  }
-
-  /** Number of messages in each folder, as the server counts them. */
-  async counts(): Promise<Record<string, number>> {
-    return this.imap(async (c) => {
-      const out: Record<string, number> = {};
-      for (const box of await c.list()) {
-        out[box.path] = (await c.status(box.path, { messages: true })).messages ?? 0;
-      }
-      return out;
     });
   }
 

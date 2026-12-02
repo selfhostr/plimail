@@ -7,8 +7,16 @@ import type { Located, Mail, Mailbox } from './mailbox.ts';
 async function seedThree(mailbox: Mailbox) {
   const mails = [
     mailbox.mail({ subject: 'Ordre du jour', from: 'Alice <alice@example.test>', text: 'Points 1 à 3.' }),
-    mailbox.mail({ subject: 'Photos du week-end', from: 'Bob <bob@example.test>', text: 'Voici les photos.' }),
-    mailbox.mail({ subject: 'Rappel facture', from: 'Compta <compta@example.test>', text: 'Échéance vendredi.' }),
+    mailbox.mail({
+      subject: 'Photos du week-end',
+      from: 'Bob <bob@example.test>',
+      text: 'Voici les photos.',
+    }),
+    mailbox.mail({
+      subject: 'Rappel facture',
+      from: 'Compta <compta@example.test>',
+      text: 'Échéance vendredi.',
+    }),
   ];
   for (const m of mails) await mailbox.append('INBOX', m);
   const ids = await mailbox.waitListed(mails);
@@ -49,7 +57,7 @@ test('suivre un mail pose \\Flagged sur IMAP, et ne plus le suivre le retire', a
   await expectNoLoss(mailbox, mails);
 });
 
-test("archiver déplace le mail dans Archive sur IMAP, et lui seul", async ({ page, mailbox }) => {
+test('archiver déplace le mail dans Archive sur IMAP, et lui seul', async ({ page, mailbox }) => {
   const { mails, ids } = await seedThree(mailbox);
   const [target] = mails as [Mail, Mail, Mail];
   await openInbox(page, mailbox, ids[0]);

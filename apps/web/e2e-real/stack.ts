@@ -6,8 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, type WriteStream } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createTestDatabase, type TestDatabase } from '@plimail/lab';
 import { type APIRequestContext, request } from '@playwright/test';
+import { createTestDatabase, type TestDatabase } from '@plimail/lab';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 

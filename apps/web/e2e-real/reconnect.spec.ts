@@ -35,7 +35,8 @@ test("l'API redémarre pendant que la page est ouverte : bandeau Reconnexion, pu
   await mailbox.imap(async (c) => {
     const lock = await c.getMailboxLock('INBOX');
     try {
-      const uids = (await c.search({ header: { 'message-id': readElsewhere.messageId } }, { uid: true })) || [];
+      const uids =
+        (await c.search({ header: { 'message-id': readElsewhere.messageId } }, { uid: true })) || [];
       await c.messageFlagsAdd(uids, ['\\Seen'], { uid: true });
     } finally {
       lock.release();
@@ -52,7 +53,8 @@ test("l'API redémarre pendant que la page est ouverte : bandeau Reconnexion, pu
   expect(await page.evaluate(() => (window as unknown as { e2eSamePage?: boolean }).e2eSamePage)).toBe(true);
 
   // The server agrees: all three in INBOX, flags as left.
-  const flags = async (messageId: string) => (await mailbox.locate(messageId)).map((l) => [l.folder, l.flags]);
+  const flags = async (messageId: string) =>
+    (await mailbox.locate(messageId)).map((l) => [l.folder, l.flags]);
   expect(await flags(starred.messageId)).toEqual([['INBOX', ['\\Flagged']]]);
   expect(await flags(readElsewhere.messageId)).toEqual([['INBOX', ['\\Seen']]]);
   expect(await flags(arrived.messageId)).toEqual([['INBOX', []]]);

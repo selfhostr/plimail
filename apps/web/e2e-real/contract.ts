@@ -1,8 +1,9 @@
 // Every /api answer the page receives and every /ws frame, held against @plimail/contract while the tests
 // run: a status the route does not declare, a JSON body its schema refuses, a call to a path the contract
 // does not have, or a frame WsServerEvent refuses is a drift between the web app and the real API.
-import * as contract from '@plimail/contract';
+
 import type { Page, Response } from '@playwright/test';
+import * as contract from '@plimail/contract';
 import type { z } from 'zod';
 
 type Route = contract.RouteContract;
@@ -27,7 +28,9 @@ function compile(route: Route): Compiled {
 
 const compiled: Compiled[] = Object.entries(contract)
   .filter(([name, value]) => name.endsWith('Routes') && Array.isArray(value))
-  .flatMap(([, value]) => (value as Route[]).filter((r) => r.path.startsWith('/api/')).map(compile))
+  .flatMap(([, value]) =>
+    (value as unknown as readonly Route[]).filter((r) => r.path.startsWith('/api/')).map(compile),
+  )
   // A literal segment wins over a parameter: `/api/accounts/order` before `/api/accounts/:id`.
   .sort((a, b) => b.literals - a.literals);
 
@@ -61,7 +64,9 @@ export function watchContract(page: Page): { drifts: () => Promise<Drift[]> } {
     const route = findRoute(method, url.pathname);
     const what = `${method} ${url.pathname}${url.search}`;
     if (!route) {
-      const known = PENDING.find((p) => p.method === method && p.pattern.test(url.pathname) && !hasRoute(p.id));
+      const known = PENDING.find(
+        (p) => p.method === method && p.pattern.test(url.pathname) && !hasRoute(p.id),
+      );
       if (!known) found.push({ what, detail: `no route of the contract (answered ${res.status()})` });
       return;
     }

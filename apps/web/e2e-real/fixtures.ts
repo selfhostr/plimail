@@ -44,7 +44,8 @@ export const test = base.extend<{ mailbox: Mailbox }, { stack: Stack }>({
       if (msg.type() === 'error' && /does not match the contract/.test(msg.text())) {
         errors.push(`console: ${msg.text()}`);
       }
-      if (msg.type() === 'warning' && /^ws: ignored frame/.test(msg.text())) errors.push(`console: ${msg.text()}`);
+      if (msg.type() === 'warning' && /^ws: ignored frame/.test(msg.text()))
+        errors.push(`console: ${msg.text()}`);
     });
     await use(page);
     const drifts: Drift[] = await contract.drifts();
@@ -53,7 +54,8 @@ export const test = base.extend<{ mailbox: Mailbox }, { stack: Stack }>({
         body: JSON.stringify({ drifts, errors }, null, 2),
         contentType: 'application/json',
       });
-      if (testInfo.status === testInfo.expectedStatus) await testInfo.attach('api.log', { body: apiLogTail(stack, 200) });
+      if (testInfo.status === testInfo.expectedStatus)
+        await testInfo.attach('api.log', { body: apiLogTail(stack, 200) });
     }
     expect.soft(drifts, 'answers of the API that break @plimail/contract').toEqual([]);
     expect.soft(errors, 'errors of the page').toEqual([]);
@@ -68,6 +70,13 @@ export function row(page: import('@playwright/test').Page, subject: string) {
     .getByRole('region', { name: 'Liste des mails' })
     .locator('[data-row]')
     .filter({ hasText: subject });
+}
+
+/** The INBOX of the (only) account in the left column, by its unread count: `'2 non lus'`, `'1 non lu'`. */
+export function inboxLink(page: import('@playwright/test').Page, unread: string) {
+  return page
+    .getByRole('navigation', { name: 'Boîtes aux lettres' })
+    .getByRole('link', { name: `Réception ${unread}`, exact: true });
 }
 
 /** Stars or unstars a message from its row; the star only shows while the row is hovered (or starred). */

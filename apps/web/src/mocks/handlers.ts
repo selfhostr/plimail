@@ -2,6 +2,7 @@
 // its mock too.
 import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
+import { composeHandlers } from './compose.ts';
 import * as fx from './fixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -25,4 +26,5 @@ export const handlers = [
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),
   mock('calendar.listCalendars', () => fx.calendars),
   mock('calendar.listEvents', () => ({ events: fx.upcomingEvents(new Date()) })),
+  ...composeHandlers,
 ];

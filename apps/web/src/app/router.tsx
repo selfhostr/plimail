@@ -1,4 +1,4 @@
-import { IconCalendar, IconContacts, IconMail, IconSettings, IconTasks } from '@plimail/ui';
+import { IconCalendar, IconContacts, IconSettings, IconTasks } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { MailWithCompose } from '../screens/compose/MailWithCompose.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { t } from '../strings.ts';
@@ -48,7 +49,7 @@ const index = createRoute({
 const mail = createRoute({
   getParentRoute: () => root,
   path: '/mail',
-  component: () => <Placeholder title={t.mail} icon={<IconMail />} />,
+  component: () => <MailWithCompose title={t.mail} />,
 });
 
 const mailFolder = createRoute({
@@ -56,7 +57,7 @@ const mailFolder = createRoute({
   path: '/mail/$accountId/$folder',
   component: function MailFolder() {
     const { folder } = mailFolder.useParams();
-    return <Placeholder title={folder} icon={<IconMail />} />;
+    return <MailWithCompose title={folder} />;
   },
 });
 

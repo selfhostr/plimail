@@ -1,5 +1,6 @@
 import { Button, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
+import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { MailNav } from './MailNav.tsx';
@@ -54,6 +55,7 @@ export function Shell() {
       <main id="main" className={s.main} tabIndex={-1}>
         <Outlet />
       </main>
+      <ComposeLayer />
     </div>
   );
 }

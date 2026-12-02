@@ -17,6 +17,7 @@ import { useParams, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { openCompose } from '../screens/compose/store.ts';
 import { t } from '../strings.ts';
 import { type FolderRole, folderCount, folderLabel, folderRole, sidebarFolders } from './folders.ts';
 import s from './Shell.module.css';
@@ -46,7 +47,12 @@ export function MailNav() {
 
   return (
     <>
-      <Button variant="primary" icon={<IconCompose />} className={s.primary}>
+      <Button
+        variant="primary"
+        icon={<IconCompose />}
+        className={s.primary}
+        onPress={() => openCompose({ mode: 'new' })}
+      >
         {t.compose}
       </Button>
       <nav aria-label={t.mailboxes} className={s.nav}>

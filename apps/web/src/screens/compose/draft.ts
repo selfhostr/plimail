@@ -1,0 +1,285 @@
+// What the composer holds and how it becomes the bodies of `mailSend.send`, `mailSend.saveDraft` and
+// `mailSend.createScheduled`. Pure: no React, no fetch.
+import type { RouteById } from '@plimail/client';
+import type { z } from 'zod';
+
+type BodyOf<Id extends 'mailSend.send' | 'mailSend.saveDraft' | 'mailSend.createScheduled'> = z.input<
+  NonNullable<RouteById<Id>['body']>
+>;
+export type SendBody = BodyOf<'mailSend.send'>;
+export type SaveDraftBody = BodyOf<'mailSend.saveDraft'>;
+export type CreateScheduledBody = BodyOf<'mailSend.createScheduled'>;
+
+export type Recipient = { email: string; name: string | null };
+
+export type Attachment = {
+  id: string;
+  filename: string;
+  contentType: string;
+  /** Bytes of the file. */
+  size: number;
+  /** Base64 of the file. */
+  content: string;
+};
+
+/** Where the last saved copy of the draft is, so the next save or the send replaces it. */
+export type DraftPointer = { uid: number; folder: string; accountId: string };
+
+/** What a reply or a forward carries besides what the user writes. */
+export type ReplyContext = {
+  inReplyTo?: string;
+  references?: string;
+  quotedBody?: string;
+  quotedBodyHtml?: string;
+  forwardedAttachments?: { messageId: string; part: string }[];
+};
+
+export type ComposeDraft = {
+  /** `account:<id>` or `alias:<aliasId>:<accountId>`, the format of the `defaultSender` preference. */
+  from: string;
+  to: Recipient[];
+  cc: Recipient[];
+  bcc: Recipient[];
+  subject: string;
+  /** The editor's HTML. */
+  html: string;
+  /** The editor's text, to tell an empty body from a written one. */
+  text: string;
+  attachments: Attachment[];
+  reply: ReplyContext | null;
+  pointer: DraftPointer | null;
+};
+
+export const emptyDraft = (from: string): ComposeDraft => ({
+  from,
+  to: [],
+  cc: [],
+  bcc: [],
+  subject: '',
+  html: '',
+  text: '',
+  attachments: [],
+  reply: null,
+  pointer: null,
+});
+
+/** The server keeps at most 5 files and 15 MB with a draft (spec, `mailSend.saveDraft`). */
+export const DRAFT_MAX_FILES = 5;
+export const DRAFT_MAX_BYTES = 15 * 1024 * 1024;
+/** Files travel base64 in a JSON body of at most 35 MB: 25 MB of files stays under it. */
+export const SEND_MAX_BYTES = 25 * 1024 * 1024;
+
+export function senderOf(from: string): { accountId: string; aliasId?: string } {
+  const [kind, a, b] = from.split(':');
+  if (kind === 'alias' && a && b) return { accountId: b, aliasId: a };
+  return { accountId: a ?? '' };
+}
+
+export function formatAddress(r: Recipient): string {
+  if (!r.name) return r.email;
+  const name = /[",;<>@()[\]\\:]/.test(r.name) ? `"${r.name.replace(/["\\]/g, '\\$&')}"` : r.name;
+  return `${name} <${r.email}>`;
+}
+
+const EMAIL = /^[^\s@<>(),;:"[\]]+@[^\s@<>(),;:"[\]]+\.[^\s@<>(),;:"[\]]+$/;
+
+export function isEmail(value: string): boolean {
+  return EMAIL.test(value.trim());
+}
+
+/** `Name <a@b.c>`, `"Name" <a@b.c>` or `a@b.c`; null when it is not an address. */
+export function parseRecipient(text: string): Recipient | null {
+  const t = text.trim();
+  const angle = /^(.*)<([^<>]+)>$/.exec(t);
+  if (angle) {
+    const email = (angle[2] ?? '').trim();
+    const name = (angle[1] ?? '')
+      .trim()
+      .replace(/^"(.*)"$/, '$1')
+      .trim();
+    return isEmail(email) ? { email, name: name || null } : null;
+  }
+  return isEmail(t) ? { email: t, name: null } : null;
+}
+
+/** Several addresses pasted or typed at once, split on `,` and `;` outside quotes. */
+export function parseRecipients(text: string): { recipients: Recipient[]; rest: string } {
+  const parts: string[] = [];
+  let cur = '';
+  let quoted = false;
+  for (const ch of text) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && (ch === ',' || ch === ';')) {
+      parts.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  parts.push(cur);
+  const recipients: Recipient[] = [];
+  const rest: string[] = [];
+  for (const p of parts) {
+    if (!p.trim()) continue;
+    const r = parseRecipient(p);
+    if (r) recipients.push(r);
+    else rest.push(p.trim());
+  }
+  return { recipients, rest: rest.join(', ') };
+}
+
+export function addRecipients(list: Recipient[], added: Recipient[]): Recipient[] {
+  const seen = new Set(list.map((r) => r.email.toLowerCase()));
+  const out = [...list];
+  for (const r of added) {
+    if (seen.has(r.email.toLowerCase())) continue;
+    seen.add(r.email.toLowerCase());
+    out.push(r);
+  }
+  return out;
+}
+
+/** Nothing worth keeping: no recipient, subject, text nor file. */
+export function isBlank(d: ComposeDraft): boolean {
+  return (
+    d.to.length + d.cc.length + d.bcc.length + d.attachments.length === 0 &&
+    !d.subject.trim() &&
+    !d.text.trim()
+  );
+}
+
+function replyFields(d: ComposeDraft) {
+  const r = d.reply;
+  return {
+    ...(r?.inReplyTo ? { inReplyTo: r.inReplyTo } : {}),
+    ...(r?.references ? { references: r.references } : {}),
+    ...(r?.quotedBody ? { quotedBody: r.quotedBody } : {}),
+    ...(r?.quotedBodyHtml ? { quotedBodyHtml: r.quotedBodyHtml } : {}),
+  };
+}
+
+function sendInput(d: ComposeDraft) {
+  const sender = senderOf(d.from);
+  return {
+    ...sender,
+    to: d.to.map(formatAddress),
+    ...(d.cc.length ? { cc: d.cc.map(formatAddress) } : {}),
+    ...(d.bcc.length ? { bcc: d.bcc.map(formatAddress) } : {}),
+    subject: d.subject,
+    body: d.html,
+    bodyIsHtml: true,
+    ...replyFields(d),
+    ...(d.attachments.length
+      ? {
+          attachments: d.attachments.map((a) => ({
+            filename: a.filename,
+            content: a.content,
+            contentType: a.contentType,
+            encoding: 'base64',
+          })),
+        }
+      : {}),
+    ...(d.reply?.forwardedAttachments?.length ? { forwardedAttachments: d.reply.forwardedAttachments } : {}),
+  };
+}
+
+/** `undoSeconds > 0` holds the message on the server for that long; the server deletes the draft once sent. */
+export function sendBody(d: ComposeDraft, undoSeconds: number): SendBody {
+  return { ...sendInput(d), undoSeconds, ...(d.pointer ? { draft: d.pointer } : {}) };
+}
+
+export function scheduledBody(
+  d: ComposeDraft,
+  sendAt: Date,
+  timeZone: string,
+  clientKey: string,
+): CreateScheduledBody {
+  return {
+    ...sendInput(d),
+    sendAt: sendAt.toISOString(),
+    timeZone,
+    clientKey,
+    ...(d.pointer ? { draft: d.pointer } : {}),
+  };
+}
+
+/** Files go with the draft while the server takes them; otherwise the draft is saved without them. */
+export function draftKeepsFiles(d: ComposeDraft): boolean {
+  return (
+    d.attachments.length <= DRAFT_MAX_FILES &&
+    d.attachments.reduce((n, a) => n + a.size, 0) <= DRAFT_MAX_BYTES
+  );
+}
+
+export function draftBody(d: ComposeDraft): SaveDraftBody {
+  const sender = senderOf(d.from);
+  const files = d.attachments.length > 0 && draftKeepsFiles(d);
+  return {
+    ...sender,
+    to: d.to.map(formatAddress),
+    cc: d.cc.map(formatAddress),
+    bcc: d.bcc.map(formatAddress),
+    subject: d.subject,
+    body: d.html,
+    bodyIsHtml: true,
+    ...replyFields(d),
+    ...(d.pointer
+      ? {
+          existingUid: d.pointer.uid,
+          existingFolder: d.pointer.folder,
+          existingAccountId: d.pointer.accountId,
+        }
+      : {}),
+    ...(files
+      ? {
+          attachments: d.attachments.map((a) => ({
+            filename: a.filename,
+            contentBase64: a.content,
+            contentType: a.contentType,
+          })),
+        }
+      : {}),
+  };
+}
+
+/** `Re: ` or `Fwd: ` once, whatever the case of the prefix already there. */
+export function prefixSubject(prefix: 'Re' | 'Fwd', subject: string | null): string {
+  const s = (subject ?? '').trim();
+  const re = prefix === 'Re' ? /^re\s*:/i : /^(fwd?|tr)\s*:/i;
+  return re.test(s) ? s : `${prefix}: ${s}`;
+}
+
+/** `96 Ko`, `1,4 Mo`, as the mockup writes sizes. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toLocaleString('fr-CH', { maximumFractionDigits: 1 })} Mo`;
+}
+
+/** The short type label of a file chip: its extension, upper case, at most four letters. */
+export function extLabel(filename: string): string {
+  const dot = filename.lastIndexOf('.');
+  if (dot <= 0 || dot === filename.length - 1) return '';
+  return filename
+    .slice(dot + 1)
+    .slice(0, 4)
+    .toUpperCase();
+}
+
+export function clockLabel(date: Date): string {
+  return date.toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * The undo delay of the settings (`plimail.settings.local`, kept in this browser by the Settings screen):
+ * 0, 5, 10 or 30 seconds, 10 when unset. The server caps it at 30.
+ */
+export function undoDelaySeconds(storage: Pick<Storage, 'getItem'> | undefined): number {
+  try {
+    const raw = storage?.getItem('plimail.settings.local');
+    const value = raw ? (JSON.parse(raw) as { undoDelay?: unknown }).undoDelay : undefined;
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return Math.min(value, 30);
+  } catch {
+    // An unreadable setting falls back to the default.
+  }
+  return 10;
+}

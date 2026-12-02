@@ -7,6 +7,7 @@ disagree with the tokens of the selfhostr guidelines, the mockups win.
 | File                      | Screen                                                                 |
 | ------------------------- | ---------------------------------------------------------------------- |
 | `Main.dc.html`            | Mail: left column, message list, reading pane                          |
+| `Ecrire.dc.html`          | Compose, in place of the reading pane                                  |
 | `Agenda.dc.html`          | Calendar                                                               |
 | `Contacts.dc.html`        | Contacts                                                               |
 | `Taches.dc.html`          | Tasks                                                                  |
@@ -41,3 +42,6 @@ visual comparison for its own area.
 app and their pixel diff side by side (`f0-left-column-mockup-app-diff.png`, 0 differing pixels at
 1440 × 900), and the whole app on `/mail` (`f0-shell-mail.png`). The test regenerates them in
 `apps/web/test-results/visual/`.
+
+`compose-app-mockup-diff.png`: the compose pane of the app, of `Ecrire.dc.html` and their pixel diff
+(`apps/web/e2e/compose.spec.ts`, regenerated in `apps/web/test-results/visual-compose/`).

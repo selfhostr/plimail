@@ -1,6 +1,7 @@
 import { route } from '@plimail/client';
 import type { RouteContract } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
+import * as cx from './compose.ts';
 import * as fx from './fixtures.ts';
 
 const now = new Date(2026, 10, 30, 9, 0); // a Monday
@@ -16,6 +17,10 @@ const answers: [Parameters<typeof route>[0], unknown][] = [
   ]),
   ['calendar.listCalendars', fx.calendars],
   ['calendar.listEvents', { events: fx.upcomingEvents(now) }],
+  ['auth.getPreferences', cx.preferences],
+  ['search.contacts', { contacts: cx.contacts }],
+  ['mail.getMessage', cx.message],
+  ['mail.getBody', cx.messageBody],
 ];
 
 describe('mock fixtures', () => {

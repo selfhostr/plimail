@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type ComposeDraft,
+  draftBody,
+  emptyDraft,
+  extLabel,
+  formatAddress,
+  formatSize,
+  isBlank,
+  parseRecipients,
+  prefixSubject,
+  sendBody,
+  senderOf,
+  undoDelaySeconds,
+} from './draft.ts';
+import { normalizeHref } from './Editor.tsx';
+import { outcomeOf } from './held.ts';
+import { nextMondayMorning, tomorrowMorning } from './Schedule.tsx';
+
+const file = (n: number, size = 10) => ({
+  id: String(n),
+  filename: `f${n}.txt`,
+  contentType: 'text/plain',
+  size,
+  content: 'eA==',
+});
+
+const draft = (patch: Partial<ComposeDraft> = {}): ComposeDraft => ({
+  ...emptyDraft('account:a1'),
+  to: [{ email: 'm@x.test', name: 'Mathieu' }],
+  ...patch,
+});
+
+describe('compose draft', () => {
+  it('reads the sender of an account or an alias', () => {
+    expect(senderOf('account:a1')).toEqual({ accountId: 'a1' });
+    expect(senderOf('alias:al9:a1')).toEqual({ accountId: 'a1', aliasId: 'al9' });
+  });
+
+  it('parses typed and pasted addresses, keeping what is not one', () => {
+    expect(parseRecipients('"Dubois, Marc" <marc@x.test>; ann@x.test, pas une adresse')).toEqual({
+      recipients: [
+        { email: 'marc@x.test', name: 'Dubois, Marc' },
+        { email: 'ann@x.test', name: null },
+      ],
+      rest: 'pas une adresse',
+    });
+  });
+
+  it('quotes display names that need it', () => {
+    expect(formatAddress({ email: 'a@x.test', name: 'Ann' })).toBe('Ann <a@x.test>');
+    expect(formatAddress({ email: 'a@x.test', name: 'Dubois, Ann' })).toBe('"Dubois, Ann" <a@x.test>');
+    expect(formatAddress({ email: 'a@x.test', name: null })).toBe('a@x.test');
+  });
+
+  it('prefixes Re and Fwd once', () => {
+    expect(prefixSubject('Re', 'Point')).toBe('Re: Point');
+    expect(prefixSubject('Re', 'RE: Point')).toBe('RE: Point');
+    expect(prefixSubject('Fwd', 'Tr: Point')).toBe('Tr: Point');
+    expect(prefixSubject('Fwd', null)).toBe('Fwd: ');
+  });
+
+  it('writes sizes and file types as the mockup does', () => {
+    expect(formatSize(96 * 1024)).toBe('96 Ko');
+    expect(formatSize(512)).toBe('512 o');
+    expect(formatSize(1.5 * 1024 * 1024)).toBe('1,5 Mo');
+    expect(extLabel('checklist-G3.pdf')).toBe('PDF');
+    expect(extLabel('README')).toBe('');
+  });
+
+  it('tells a blank message from a started one', () => {
+    expect(isBlank(emptyDraft('account:a1'))).toBe(true);
+    expect(isBlank({ ...emptyDraft('account:a1'), text: ' ' })).toBe(true);
+    expect(isBlank({ ...emptyDraft('account:a1'), subject: 'x' })).toBe(false);
+  });
+
+  it('builds the send body with the hold and the draft to delete', () => {
+    const body = sendBody(draft({ pointer: { uid: 7, folder: 'Drafts', accountId: 'a1' } }), 10);
+    expect(body).toMatchObject({
+      accountId: 'a1',
+      to: ['Mathieu <m@x.test>'],
+      bodyIsHtml: true,
+      undoSeconds: 10,
+      draft: { uid: 7, folder: 'Drafts', accountId: 'a1' },
+    });
+    expect('cc' in body).toBe(false);
+  });
+
+  it('keeps files with the draft only within the server limits, and replaces the previous copy', () => {
+    const five = draftBody(draft({ attachments: [1, 2, 3, 4, 5].map((n) => file(n)) }));
+    expect(five.attachments).toHaveLength(5);
+    const six = draftBody(draft({ attachments: [1, 2, 3, 4, 5, 6].map((n) => file(n)) }));
+    expect(six.attachments).toBeUndefined();
+    const big = draftBody(draft({ attachments: [file(1, 16 * 1024 * 1024)] }));
+    expect(big.attachments).toBeUndefined();
+    const again = draftBody(draft({ pointer: { uid: 7, folder: 'Drafts', accountId: 'a2' } }));
+    expect(again).toMatchObject({ existingUid: 7, existingFolder: 'Drafts', existingAccountId: 'a2' });
+  });
+
+  it('reads the undo delay of the settings, 10 s by default, 30 s at most', () => {
+    const store = (v: unknown) => ({ getItem: () => (v === undefined ? null : JSON.stringify(v)) });
+    expect(undoDelaySeconds(store(undefined))).toBe(10);
+    expect(undoDelaySeconds(store({ undoDelay: 0 }))).toBe(0);
+    expect(undoDelaySeconds(store({ undoDelay: 5 }))).toBe(5);
+    expect(undoDelaySeconds(store({ undoDelay: 90 }))).toBe(30);
+    expect(undoDelaySeconds(store({ undoDelay: 'x' }))).toBe(10);
+    expect(undoDelaySeconds({ getItem: () => '{' })).toBe(10);
+  });
+
+  it('keeps only web and mail links', () => {
+    expect(normalizeHref('selfhostr.ch')).toBe('https://selfhostr.ch');
+    expect(normalizeHref('noe@selfhostr.ch')).toBe('mailto:noe@selfhostr.ch');
+    expect(normalizeHref('javascript:alert(1)')).toBeNull();
+    expect(normalizeHref('  ')).toBeNull();
+  });
+
+  it('acts on each final status of a held send', () => {
+    expect(outcomeOf('pending')).toBeNull();
+    expect(outcomeOf('sending')).toBeNull();
+    expect(outcomeOf('sent')).toBe('done');
+    expect(outcomeOf('failed')).toBe('reopen');
+    expect(outcomeOf('lost')).toBe('reopen');
+    expect(outcomeOf('unknown')).toBe('check');
+  });
+
+  it('schedules tomorrow and next Monday at 08:00', () => {
+    const monday = new Date(2026, 10, 30, 9, 0);
+    expect(tomorrowMorning(monday)).toEqual(new Date(2026, 11, 1, 8, 0));
+    expect(nextMondayMorning(monday)).toEqual(new Date(2026, 11, 7, 8, 0));
+    expect(nextMondayMorning(new Date(2026, 11, 5, 9, 0))).toEqual(new Date(2026, 11, 7, 8, 0));
+  });
+});

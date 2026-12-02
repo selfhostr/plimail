@@ -279,11 +279,14 @@ describe('rules.run', () => {
       expect(await res.json()).toMatchObject({ code: 'rules_unavailable' });
       const listed = await bare.app.request('/api/rules', { headers: { cookie: bare.cookie } });
       expect(await listed.json()).toEqual([]);
-      // The catastrophic-backtracking guard holds without the engine too.
+      // The catastrophic-backtracking guard holds without the engine too (a backreference cannot run on the
+      // linear engine, so its nested quantifier is refused).
       const saved = await bare.app.request('/api/rules', {
         method: 'POST',
         headers: { cookie: bare.cookie, 'content-type': 'application/json', 'x-requested-with': 'test' },
-        body: JSON.stringify(rule({ conditions: [{ field: 'subject', operator: 'regex', value: '(a+)+' }] })),
+        body: JSON.stringify(
+          rule({ conditions: [{ field: 'subject', operator: 'regex', value: '(a+)+\\1' }] }),
+        ),
       });
       expect(saved.status).toBe(400);
       expect(await saved.json()).toEqual({

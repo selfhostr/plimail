@@ -5,13 +5,8 @@ import { type MoveTarget, moveMessages } from '../actions/move.ts';
 import { holdDestinations, type MoveGuards } from '../actions/moveGuard.ts';
 import type { ActionLogger, WithClient } from '../actions/types.ts';
 import type { FolderRoles } from '../sync/exec/roles.ts';
-import {
-  type Destination,
-  type InboxRule,
-  isUnsafePattern,
-  type MessagePlan,
-  planMessage,
-} from './evaluate.ts';
+import { type Destination, type InboxRule, type MessagePlan, planMessage } from './evaluate.ts';
+import { type UnsafeReason, unsafeReason } from './regex.ts';
 import { type CandidateRow, createRulesStore, type RulesStore } from './store.ts';
 
 export type RuleForwardRequest = {
@@ -62,13 +57,36 @@ export type RulesOutcome = {
   plans: Map<string, MessagePlan>;
 };
 
-/** A regex condition whose pattern must not run (a blank one never matches, so it is harmless). */
-function hasUnsafePattern(rule: InboxRule): boolean {
-  return rule.conditions.some((c) => {
-    if (c === null || typeof c !== 'object') return false;
+/** Why a regex condition of the rule must not run, or null (a blank one never matches, so it is harmless). */
+function unsafeRegexOf(rule: InboxRule): { pattern: string; reason: UnsafeReason } | null {
+  for (const c of rule.conditions) {
+    if (c === null || typeof c !== 'object') continue;
     const { operator, value } = c as { operator?: unknown; value?: unknown };
-    return operator === 'regex' && typeof value === 'string' && value.trim() !== '' && isUnsafePattern(value);
-  });
+    if (operator !== 'regex' || typeof value !== 'string' || value.trim() === '') continue;
+    const reason = unsafeReason(value);
+    if (reason) return { pattern: value, reason };
+  }
+  return null;
+}
+
+// (rule, pattern) pairs already reported as skipped: one warning per rule, not one per new message.
+const reported = new Set<string>();
+
+/** Warns once per rule and pattern that a stored rule is skipped because of its regex. */
+function reportSkipped(
+  log: Logger,
+  accountId: string,
+  ruleId: string,
+  unsafe: { pattern: string; reason: UnsafeReason },
+) {
+  const key = `${ruleId}\u0000${unsafe.pattern}`;
+  if (reported.has(key)) return;
+  if (reported.size >= 10_000) reported.clear();
+  reported.add(key);
+  log.warn(
+    { accountId, ruleId, pattern: unsafe.pattern, reason: unsafe.reason },
+    'inbox rules: rule skipped, its regex is unsafe',
+  );
 }
 
 // Rows being handled by a run in this process: a second run for the same rows leaves them alone.
@@ -118,9 +136,9 @@ async function run(
   ]);
   // A pattern is checked when it is saved, but the stored one is what runs: check it again.
   const rules = loaded.filter((rule) => {
-    if (!hasUnsafePattern(rule)) return true;
-    deps.log.warn({ accountId, ruleId: rule.id }, 'inbox rules: rule skipped, its regex is unsafe');
-    return false;
+    const unsafe = unsafeRegexOf(rule);
+    if (unsafe) reportSkipped(deps.log, accountId, rule.id, unsafe);
+    return !unsafe;
   });
   if (rules.length === 0 && blocked.size === 0) return;
 
@@ -141,6 +159,11 @@ async function run(
   for (const c of candidates) {
     const headers = { ...c.message.headers, ...extra.get(c.id) };
     outcome.plans.set(c.id, planMessage({ ...c.message, headers }, rules, blocked));
+  }
+  // A fallback pattern that missed its deadline did not match and is disabled from now on: say so.
+  for (const rule of rules) {
+    const unsafe = unsafeRegexOf(rule);
+    if (unsafe) reportSkipped(deps.log, accountId, rule.id, unsafe);
   }
 
   const acting = candidates.filter((c) => {

@@ -132,7 +132,9 @@ describe('MIGRATIONS', () => {
     // 0003 and 0004 are the data migrations agreed on #49 (option A), guarded and idempotent.
     for (const m of MIGRATIONS.filter((x) => !/^000[34]_/.test(x.name))) {
       for (const s of m.statements) {
-        expect(s.trimStart()).toMatch(/^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|INSERT INTO)/);
+        expect(s.trimStart()).toMatch(
+          /^(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|INSERT INTO)/,
+        );
       }
     }
   });

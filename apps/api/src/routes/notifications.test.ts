@@ -119,11 +119,22 @@ describe('NotificationStore', () => {
     expect((await store.list(u, 50)).notifications).toHaveLength(3);
   });
 
+  it('makes one line and one event out of concurrent identical adds', async () => {
+    const sent: unknown[] = [];
+    const store = new NotificationStore(t.db, (_u, e) => sent.push(e), silent);
+    const u = await user();
+    const n1 = { kind: 'rule_failed' as const, title: 'R', detail: 'storm', ref: 'rule' };
+    const ids = await Promise.all(Array.from({ length: 10 }, () => store.add(u, n1)));
+    expect(ids.filter((id) => id !== null)).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect((await store.list(u, 50)).notifications).toHaveLength(1);
+  });
+
   it('keeps 200 per user and nothing older than 30 days', async () => {
     const store = new NotificationStore(t.db, () => {}, silent);
     const u = await user();
     await q(
-      "INSERT INTO user_notifications (user_id, kind, title, at) SELECT $1, 'rule_failed', 't' || g, NOW() - make_interval(secs => g) FROM generate_series(1, 205) g",
+      "INSERT INTO user_notifications (user_id, kind, title, detail, at) SELECT $1, 'rule_failed', 't' || g, 'd' || g, NOW() - make_interval(secs => g) FROM generate_series(1, 205) g",
       [u],
     );
     await q(

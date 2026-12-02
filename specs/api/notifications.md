@@ -15,10 +15,13 @@ Kinds:
 - `ai_quota`: reserved for the AI assistant (a provider or instance limit reached); nothing produces it yet.
 
 Storage: `user_notifications` (migration `0013_user_notifications`, a new table the old backend ignores).
-Kept 30 days and at most 200 per user (older ones are deleted when a new one is added, and never listed).
-A new notification equal to an unread one of the last 24 hours (same `kind`, `ref` and `detail`) only moves
-that one's `at`: no new line and no event, so a rule failing on every new mail is said once a day. `title`
-is cut at 200 characters, `detail` at 1000.
+Kept 30 days and at most 200 per user (expired ones are deleted before a new one is added, the oldest past
+200 after it, and neither is ever listed).
+A new notification equal to an unread one (same `kind`, `ref` and `detail`) only moves that one's `at` (and
+takes the new `title` and `accountId`): no new line and no event, so a rule failing on every new mail is said once until the user reads it. This holds
+for concurrent adds too: one `INSERT ... ON CONFLICT` against a partial unique index on the unread rows
+(`user_id, kind, coalesce(ref, ''), md5(coalesce(detail, ''))`). `title` is cut at 200 characters,
+`detail` at 1000.
 
 Each added notification is announced on `/ws` to its user as `{ "type": "notification", "id", "kind" }`
 (`specs/ws.md#notification`); the web reads `notifications.list` again.

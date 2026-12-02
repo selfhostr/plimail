@@ -1,6 +1,6 @@
 // Server notifications per user (specs/api/notifications.md): what the browser cannot see by itself, kept
 // in `user_notifications`, announced on /ws as `notification`. Bounded: 30 days, 200 per user, and one
-// unread line per (kind, ref, detail) a day so a rule failing on every new mail is said once.
+// unread line per (kind, ref, detail) so a rule failing on every new mail is said once until it is read.
 import type { WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { type Generated, sql } from 'kysely';
@@ -29,8 +29,6 @@ export type NewNotification = {
 
 export const KEEP_PER_USER = 200;
 export const KEEP_DAYS = 30;
-/** An unread notification equal to a new one (kind, ref, detail) younger than this absorbs it. */
-export const REPEAT_WINDOW_HOURS = 24;
 export const TITLE_MAX = 200;
 export const DETAIL_MAX = 1000;
 
@@ -52,36 +50,27 @@ export class NotificationStore {
   }
 
   /**
-   * Adds a notification and announces it. A repeat of an unread one from the last 24 hours only moves its
-   * time (no new line, no event). Returns the id, or null when it was a repeat.
+   * Adds a notification and announces it. A repeat of an unread one (same kind, ref and detail) only moves
+   * its time (no new line, no event). Returns the id, or null when it was a repeat.
    */
   async add(userId: string, n: NewNotification): Promise<string | null> {
     const detail = n.detail ? clip(n.detail, DETAIL_MAX) : null;
     const ref = n.ref ?? null;
-    const repeat = await this.#t
-      .updateTable('user_notifications')
-      .set({ at: sql<Date>`NOW()` })
+    // An expired line must not absorb a new one: drop the user's expired lines first.
+    await this.#t
+      .deleteFrom('user_notifications')
       .where('user_id', '=', userId)
-      .where('kind', '=', n.kind)
-      .where('read', '=', false)
-      .where(sql<boolean>`ref IS NOT DISTINCT FROM ${ref}`)
-      .where(sql<boolean>`detail IS NOT DISTINCT FROM ${detail}`)
-      .where(sql<boolean>`at > NOW() - make_interval(hours => ${REPEAT_WINDOW_HOURS})`)
-      .returning('id')
-      .executeTakeFirst();
-    if (repeat) return null;
-    const row = await this.#t
-      .insertInto('user_notifications')
-      .values({
-        user_id: userId,
-        kind: n.kind,
-        title: clip(n.title, TITLE_MAX),
-        detail,
-        account_id: n.accountId ?? null,
-        ref,
-      })
-      .returning('id')
-      .executeTakeFirstOrThrow();
+      .where('at', '<', sql<Date>`NOW() - make_interval(days => ${KEEP_DAYS})`)
+      .execute();
+    // One statement against the partial unique index: concurrent adds of the same problem make one line.
+    const { rows } = await sql<{ id: string; inserted: boolean }>`
+      INSERT INTO user_notifications (user_id, kind, title, detail, account_id, ref)
+      VALUES (${userId}, ${n.kind}, ${clip(n.title, TITLE_MAX)}, ${detail}, ${n.accountId ?? null}, ${ref})
+      ON CONFLICT (user_id, kind, (coalesce(ref, '')), (md5(coalesce(detail, '')))) WHERE NOT read
+      DO UPDATE SET at = NOW(), title = EXCLUDED.title, account_id = EXCLUDED.account_id
+      RETURNING id, (xmax = 0) AS inserted`.execute(this.#db);
+    const row = rows[0];
+    if (!row?.inserted) return null;
     await this.prune(userId);
     this.#push(userId, { type: 'notification', id: row.id, kind: n.kind });
     return row.id;

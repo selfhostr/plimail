@@ -234,6 +234,9 @@ const APP_MIGRATIONS: Migration[] = [
         read        BOOLEAN NOT NULL DEFAULT FALSE
       )`,
       'CREATE INDEX IF NOT EXISTS user_notifications_user_at_idx ON user_notifications (user_id, at DESC)',
+      // One unread line per (kind, ref, detail): a repeat folds into it, even from concurrent adds.
+      `CREATE UNIQUE INDEX IF NOT EXISTS user_notifications_unread_key ON user_notifications
+        (user_id, kind, coalesce(ref, ''), md5(coalesce(detail, ''))) WHERE NOT read`,
     ],
   },
   {

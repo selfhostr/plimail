@@ -1,4 +1,4 @@
-import { IconCalendar, IconContacts, IconMail, IconSettings, IconTasks } from '@plimail/ui';
+import { IconCalendar, IconMail, IconSettings, IconTasks } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { t } from '../strings.ts';
@@ -18,10 +19,7 @@ import { Gate } from './Gate.tsx';
 function AriaRouter({ children }: { children: ReactNode }) {
   const router = useRouter();
   return (
-    <AriaRouterProvider
-      navigate={(href) => void router.navigate({ to: href as never })}
-      useHref={(href) => router.buildLocation({ to: href as never }).href}
-    >
+    <AriaRouterProvider navigate={(href) => router.history.push(href)} useHref={(href) => href}>
       {children}
     </AriaRouterProvider>
   );
@@ -69,7 +67,13 @@ const calendar = createRoute({
 const contacts = createRoute({
   getParentRoute: () => root,
   path: '/contacts',
-  component: () => <Placeholder title={t.contacts} icon={<IconContacts />} />,
+  validateSearch: (raw: Record<string, unknown>): { group?: string; c?: string } => ({
+    ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
+    ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
+  }),
+  component: function Contacts() {
+    return <ContactsPage search={contacts.useSearch()} />;
+  },
 });
 
 const tasks = createRoute({

@@ -1,0 +1,171 @@
+import { IconCalendar, IconContacts, IconMail } from '@plimail/ui';
+import { useState } from 'react';
+import { t } from '../../strings.ts';
+import s from './Detail.module.css';
+import { displayName, initials } from './model.ts';
+import { saveErrorOf, useContactDetail, useLocalGroups, useSetGroups } from './queries.ts';
+import type { Contact } from './routes.ts';
+
+const c = t.contactsPage;
+
+const phoneIcon = (
+  <svg
+    viewBox="0 0 24 24"
+    width={18}
+    height={18}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
+  </svg>
+);
+
+/** The card of the selected contact. Groups are the one thing it edits, under the card's etag. */
+export function Detail({
+  contact,
+  readOnly,
+  allGroups,
+}: {
+  contact: Contact | undefined;
+  readOnly: boolean;
+  allGroups: string[];
+}) {
+  const detail = useContactDetail(contact?.id, contact?.hasPhoto ?? false);
+  const save = useSetGroups();
+  const local = useLocalGroups();
+  const [adding, setAdding] = useState(false);
+  const [value, setValue] = useState('');
+
+  if (!contact) {
+    return (
+      <aside aria-label={c.detail} className={`${s.aside} ${s.empty}`}>
+        <IconContacts />
+        <p>{c.pick}</p>
+      </aside>
+    );
+  }
+
+  const name = displayName(contact) || c.unnamed;
+  const email = contact.emails[0]?.value;
+  const phone = contact.phones[0]?.value;
+  const photo = detail.data?.photo ?? null;
+  const set = (categories: string[]) => save.mutate({ contact, categories });
+  const options = [...new Set([...allGroups, ...local.groups])].filter(
+    (g) => !contact.categories.includes(g),
+  );
+  const add = () => {
+    const clean = value.trim();
+    if (clean && !contact.categories.includes(clean)) set([...contact.categories, clean]);
+    setValue('');
+    setAdding(false);
+  };
+  const error = save.isError ? saveErrorOf(save.error) : null;
+
+  return (
+    <aside aria-label={c.detail} className={s.aside}>
+      <div className={s.head}>
+        {photo ? (
+          <img src={photo} alt="" className={s.photo} />
+        ) : (
+          <span className={s.avatar} aria-hidden="true">
+            {initials(name)}
+          </span>
+        )}
+        <h2 className={s.name}>{name}</h2>
+        {contact.organization && <span className={s.org}>{contact.organization}</span>}
+        <div className={s.actions}>
+          {email && (
+            <a className={s.action} href={`mailto:${email}`} aria-label={c.write}>
+              <IconMail />
+            </a>
+          )}
+          {phone && (
+            <a className={s.action} href={`tel:${phone.replace(/\s/g, '')}`} aria-label={c.call}>
+              {phoneIcon}
+            </a>
+          )}
+          <a className={s.action} href="/calendar" aria-label={c.schedule}>
+            <IconCalendar />
+          </a>
+        </div>
+      </div>
+      <div className={s.fields}>
+        {contact.emails.length > 0 && (
+          <div className={s.field}>
+            <span className={s.label}>{c.email}</span>
+            {contact.emails.map((e) => (
+              <span key={e.value}>{e.value}</span>
+            ))}
+          </div>
+        )}
+        {contact.phones.length > 0 && (
+          <div className={s.field}>
+            <span className={s.label}>{c.phone}</span>
+            {contact.phones.map((p) => (
+              <span key={p.value}>{p.value}</span>
+            ))}
+          </div>
+        )}
+        <div className={s.field}>
+          <span className={s.label}>{c.groupsCol}</span>
+          <span className={s.chips}>
+            {contact.categories.map((g) => (
+              <span key={g} className={s.chip}>
+                {g}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className={s.x}
+                    aria-label={c.removeFromGroup(g)}
+                    disabled={save.isPending}
+                    onClick={() => set(contact.categories.filter((x) => x !== g))}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+            {!readOnly &&
+              (adding ? (
+                <span className={s.chip}>
+                  <input
+                    // biome-ignore lint/a11y/noAutofocus: the field opens on the user's press of "+ Groupe"
+                    autoFocus
+                    aria-label={c.addGroupName}
+                    list="contact-groups"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') add();
+                      if (e.key === 'Escape') setAdding(false);
+                    }}
+                    onBlur={add}
+                    className={s.addInput}
+                  />
+                  <datalist id="contact-groups">
+                    {options.map((g) => (
+                      <option key={g} value={g} />
+                    ))}
+                  </datalist>
+                </span>
+              ) : (
+                <button type="button" className={`${s.chip} ${s.dashed}`} onClick={() => setAdding(true)}>
+                  {c.addGroup}
+                </button>
+              ))}
+          </span>
+          {error && (
+            <span role="alert" className={s.error}>
+              {error === 'conflict' ? c.saveConflict : error === 'readOnly' ? c.saveReadOnly : c.saveFailed}
+            </span>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}

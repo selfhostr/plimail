@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bootstrap } from './bootstrap.ts';
+import { bootstrap, seedRun } from './bootstrap.ts';
 import { readEnv } from './env.ts';
 
 const steps: string[] = [];
@@ -52,5 +52,14 @@ describe('bootstrap', () => {
     expect(steps.indexOf('beforeSeed')).toBeGreaterThan(steps.indexOf('POST /api/auth/login'));
     expect(steps.indexOf('beforeSeed')).toBeLessThan(steps.indexOf('append'));
     expect(cookieJar).toBe(ctx.http.jar);
+  });
+
+  it('with deferSeed appends nothing until seedRun (G2 run 7)', async () => {
+    const env = readEnv({ CONTRACT_BASE_URL: 'http://backend.test' });
+    vi.stubGlobal('fetch', fakeBackend(env.mail.address));
+    const ctx = await bootstrap(env, { deferSeed: true });
+    expect(steps).not.toContain('append');
+    await seedRun(ctx);
+    expect(steps).toContain('append');
   });
 });

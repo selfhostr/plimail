@@ -10,6 +10,8 @@ export type Actions = {
   remove: (o: Occurrence) => void;
   reply: (o: Occurrence, answer: Answer) => void;
   move: (o: Occurrence, start: Date, end: Date) => void;
+  /** Moves by whole days (`move`) and moves the last edge by whole days (`grow`). */
+  moveDays: (o: Occurrence, move: number, grow: number) => void;
   create: (slot: { day: Date; start: number; end: number }) => void;
   /** The occurrence whose answer is being sent, so its buttons wait. */
   replying: string | null;

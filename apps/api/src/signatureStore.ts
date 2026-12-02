@@ -164,22 +164,8 @@ export class PgSignatureStore implements SignatureStore {
 
   async assign(userId: string, target: AssignTarget): Promise<AssignResult> {
     return this.db.transaction().execute(async (trx): Promise<AssignResult> => {
-      const account = await trx
-        .selectFrom('email_accounts')
-        .select('id')
-        .where('id', '=', target.accountId)
-        .where('user_id', '=', userId)
-        .executeTakeFirst();
-      if (!account) return { ok: false, missing: 'account' };
-      if (target.aliasId) {
-        const alias = await trx
-          .selectFrom('account_aliases')
-          .select('id')
-          .where('id', '=', target.aliasId)
-          .where('account_id', '=', target.accountId)
-          .executeTakeFirst();
-        if (!alias) return { ok: false, missing: 'alias' };
-      }
+      // The old library read the entry first (shared lock), then the alias or the account, so with several
+      // ids missing the answer names the entry before the alias before the account.
       let copy: string | null = null;
       if (target.signatureId) {
         // Shared lock: a concurrent edit waits for the assignment, then rewrites the copy too.
@@ -192,6 +178,25 @@ export class PgSignatureStore implements SignatureStore {
           .executeTakeFirst();
         if (!entry) return { ok: false, missing: 'signature' };
         copy = copyOf(entry.html, this.sanitize);
+      }
+      if (target.aliasId) {
+        const alias = await trx
+          .selectFrom('account_aliases')
+          .innerJoin('email_accounts', 'email_accounts.id', 'account_aliases.account_id')
+          .select('account_aliases.id')
+          .where('account_aliases.id', '=', target.aliasId)
+          .where('account_aliases.account_id', '=', target.accountId)
+          .where('email_accounts.user_id', '=', userId)
+          .executeTakeFirst();
+        if (!alias) return { ok: false, missing: 'alias' };
+      } else {
+        const account = await trx
+          .selectFrom('email_accounts')
+          .select('id')
+          .where('id', '=', target.accountId)
+          .where('user_id', '=', userId)
+          .executeTakeFirst();
+        if (!account) return { ok: false, missing: 'account' };
       }
       const set = { signature_id: target.signatureId, signature: copy };
       if (target.aliasId) {
@@ -291,18 +296,24 @@ export class MemorySignatureStore implements SignatureStore {
   }
 
   async assign(userId: string, target: AssignTarget): Promise<AssignResult> {
-    const account = this.accounts.get(target.accountId);
-    if (!account || account.userId !== userId) return { ok: false, missing: 'account' };
-    const alias = target.aliasId ? this.aliases.get(target.aliasId) : null;
-    if (target.aliasId && (!alias || alias.accountId !== target.accountId))
-      return { ok: false, missing: 'alias' };
+    // Entry, then alias (which names its account), then account: the order of the old library.
     let copy: string | null = null;
     if (target.signatureId) {
       const entry = this.entries.get(target.signatureId);
       if (!entry || entry.userId !== userId) return { ok: false, missing: 'signature' };
       copy = copyOf(entry.html, this.sanitize);
     }
-    const holder = alias ?? account;
+    const account = this.accounts.get(target.accountId);
+    const owned = account !== undefined && account.userId === userId;
+    let alias: { signatureId: string | null; signature: string | null } | null = null;
+    if (target.aliasId) {
+      const found = this.aliases.get(target.aliasId);
+      if (!owned || !found || found.accountId !== target.accountId) return { ok: false, missing: 'alias' };
+      alias = found;
+    } else if (!owned) {
+      return { ok: false, missing: 'account' };
+    }
+    const holder = alias ?? (account as NonNullable<typeof account>);
     holder.signatureId = target.signatureId;
     holder.signature = copy;
     return { ok: true, signature: copy };

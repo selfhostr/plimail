@@ -2,6 +2,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { systemRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
+import { rateLimitAddress } from '../auth/limits.ts';
 import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
 import { aggregateHealth, type ReportedHealth } from '../health.ts';
@@ -30,7 +31,7 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
   async function mayReadDetail(c: Context<AppEnv>): Promise<boolean> {
     if (system.healthToken && c.req.header('authorization')) {
       // Counted per address like a login: a hit per attempt, handed back when the token is right.
-      const key = `health-token:${clientAddress(c)}`;
+      const key = `health-token:${rateLimitAddress(clientAddress(c))}`;
       const { limited } = limiter.consume(key, HEALTH_TOKEN_MAX_FAILURES, HEALTH_TOKEN_WINDOW_MS);
       if (limited) {
         log.warn('health check: too many failed token attempts from one address');

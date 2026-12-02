@@ -127,6 +127,21 @@ describe('Connector.open', () => {
     expect(f.created).toHaveLength(1);
   });
 
+  it("checks the policy's private hosts against core's list: Teredo, SIIT and NAT64 are refused", async () => {
+    const policy = { allowPrivateHosts: false };
+    for (const address of ['2001:0:4136:e378:8000:63bf:3fff:fdd2', '::ffff:0:7f00:1', '64:ff9b:1::1:2:3:4']) {
+      const f = fakeFactory();
+      const c = new Connector({
+        factory: f.factory,
+        timings: defaultTimings,
+        lookup: async () => [{ address, family: 6 }],
+        policy: async () => policy,
+      });
+      await expect(c.open(creds, 'pool', profiles.generic)).rejects.toThrow(/private address/);
+      expect(f.created).toHaveLength(0);
+    }
+  });
+
   it('refuses private addresses unless the policy allows them', async () => {
     const priv = connector([], async () => [{ address: '10.0.0.5', family: 4 }]);
     await expect(priv.c.open(creds, 'pool', profiles.generic)).rejects.toThrow(/private address/);

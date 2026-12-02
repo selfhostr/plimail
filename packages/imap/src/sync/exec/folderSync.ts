@@ -31,6 +31,7 @@ import { formatUidSet, type Uid } from '../uidSet.ts';
 import { calendarPartsOf, type NewCalendarPart, type NewMessagesEvent } from './calendarParts.ts';
 import { FetchLadder, imapErrorText } from './fetchLadder.ts';
 import { loadFolderRoles } from './folderList.ts';
+import { type InsertedRow, InsertedRows } from './inserted.ts';
 import { flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
 import {
   dbNow,
@@ -215,7 +216,7 @@ type FetchState = {
   progressTotal: number;
   /** `backfill_progress` was sent at the start: `backfill_complete` closes it. */
   reportsProgress: boolean;
-  inserted: Array<{ id: string; row: MessageRow }>;
+  inserted: InsertedRows;
   /** INBOX only: invitations held back until the inbox rules ran, so their refs name where the mail ended up. */
   invites: NewMessagesEvent['messages'];
   omitted: number;
@@ -309,7 +310,8 @@ async function fetchRound(
   path: string,
   uidValidity: number,
   state: FetchState,
-  options: Required<Pick<FolderSyncOptions, 'backfill' | 'labelStore'>> & Pick<FolderSyncOptions, 'signal'>,
+  options: Required<Pick<FolderSyncOptions, 'backfill' | 'labelStore'>> &
+    Pick<FolderSyncOptions, 'signal' | 'onBatch'>,
 ): Promise<void> {
   const sleep = deps.sleep ?? defaultSleep;
   const tuning = options.backfill;
@@ -345,7 +347,7 @@ async function fetchRound(
           state.refiled++;
           continue;
         }
-        state.inserted.push({ id: w.id, row });
+        state.inserted.add({ id: w.id, row });
         fresh.push(row.uid);
         const calendarParts = calendar.get(w.uid);
         if (calendarParts) {
@@ -369,15 +371,16 @@ async function fetchRound(
       state.ladder.succeeded();
       state.queue.splice(0, batch.length);
       state.batchesDone++;
+      options.onBatch?.();
       if (state.batchesDone === 1) await stampFirstSync(deps.db, accountId);
       if (written.length > 0) await countsAfter(deps, accountId, path);
       // batches go newest first: once this many rows are in, the newest are among them
-      if (state.contactsDue && (state.inserted.length >= FIRST_SYNC_ANNOUNCED || state.queue.length === 0)) {
+      if (state.contactsDue && (state.inserted.count >= FIRST_SYNC_ANNOUNCED || state.queue.length === 0)) {
         state.contactsDue = false;
         await rememberWriters(deps, accountId, newestUnread(state));
       }
       if (state.totalBatches > 1 && state.batchesDone % PROGRESS_EVERY === 0) {
-        const synced = state.progressBase + state.inserted.length;
+        const synced = state.progressBase + state.inserted.count;
         deps.emit(accountId, ws.backfillProgress(accountId, synced, state.progressTotal));
       }
     } catch (err) {
@@ -596,7 +599,7 @@ async function runFolderSync(
           progressBase: plan.resetCache ? 0 : made.cached.messages.size - plan.deleteUids.length,
           progressTotal: server.exists,
           reportsProgress: false,
-          inserted: [],
+          inserted: new InsertedRows({ keepAll: plan.mode === 'incremental', newest: FIRST_SYNC_ANNOUNCED }),
           invites: [],
           omitted: 0,
           skipped: 0,
@@ -615,6 +618,7 @@ async function runFolderSync(
           backfill,
           labelStore,
           signal: options.signal,
+          onBatch: options.onBatch,
         });
       }),
     );
@@ -629,6 +633,7 @@ async function runFolderSync(
               backfill,
               labelStore,
               signal: options.signal,
+              onBatch: options.onBatch,
             }),
           ),
         );
@@ -646,7 +651,7 @@ async function runFolderSync(
       // invitations they are owed happen now or never. The original error is what the caller sees.
       const p = planned as Planned | null;
       const st = state as FetchState | null;
-      if (p && st && st.inserted.length > 0) {
+      if (p && st && st.inserted.count > 0) {
         try {
           await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, {
             ...options,
@@ -704,7 +709,7 @@ async function runFolderSync(
     incompleteReason,
     mode: p.plan.mode,
     resetReason: p.plan.resetReason,
-    inserted: st.inserted.length,
+    inserted: st.inserted.count,
     insertedIds,
     deleted,
     flagsChanged,
@@ -730,7 +735,7 @@ async function settleWritten(
   // A first sync fills the cache: none of it is news to the user, and no rule files it.
   const insertedIds =
     p.plan.mode === 'incremental'
-      ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
+      ? [...st.inserted.rows].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
       : [];
   await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options);
   if (st.invites.length > 0) await releaseInvites(deps, accountId, st.invites);
@@ -778,12 +783,12 @@ async function repairReadStateIfNeeded(
  * of a new account's INBOX are, as they were when the old engine's connect synced the newest 20.
  * A resumed or reset first sync adds nothing: its newest rows were cached before.
  */
-function firstInboxNews(st: FetchState): FetchState['inserted'] {
+function firstInboxNews(st: FetchState): readonly InsertedRow[] {
   return st.firstNews ? newestUnread(st) : [];
 }
 
-function newestUnread(st: FetchState): FetchState['inserted'] {
-  return [...st.inserted]
+function newestUnread(st: FetchState): readonly InsertedRow[] {
+  return [...st.inserted.rows]
     .sort((a, b) => b.row.uid - a.row.uid)
     .slice(0, FIRST_SYNC_ANNOUNCED)
     .filter((m) => !m.row.isRead)
@@ -802,10 +807,10 @@ async function announce(
   { screenNewMail, onDemand }: FolderSyncOptions,
 ): Promise<void> {
   const emit = (e: Parameters<SyncDeps['emit']>[1]) => deps.emit(accountId, e);
-  const inserted = st.inserted.length;
+  const inserted = st.inserted.count;
   if (st.reportsProgress) emit(ws.backfillComplete(accountId));
 
-  const byId = new Map(st.inserted.map((m) => [m.id, m]));
+  const byId = new Map(st.inserted.rows.map((m) => [m.id, m]));
   const unread = insertedIds.flatMap((id) => {
     const m = byId.get(id);
     return m && !m.row.isRead ? [m] : [];

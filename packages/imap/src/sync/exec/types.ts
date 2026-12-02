@@ -77,6 +77,8 @@ export type FolderSyncOptions = {
   reportBackfill?: boolean;
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
+  /** Called after each header batch is written: the sync is alive and moving. */
+  onBatch?: () => void;
   /**
    * Profile `snippetIndex`: a sync reads the previews of its newest new rows on the same client, first
    * sync or new mail, so they show in the list it reloads rather than after the snippet indexer.

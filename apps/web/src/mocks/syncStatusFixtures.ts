@@ -158,17 +158,17 @@ function notices(now: Date): ServerNotice[] {
   if (scenario() !== 'trouble') return [];
   return [
     {
-      id: fx.id(9001),
+      id: '3f6c1d2e-8b4a-4c7e-9a15-6d2f0b8e4a71',
       kind: 'rule_failed',
       at: minutes(now, 12),
       title: 'Factures vers Comptabilité',
       detail: 'Le dossier « Comptabilité » n’existe plus sur le serveur.',
       accountId: PERSO,
-      ref: fx.id(9101),
+      ref: '7a2d9e60-41c8-4b1f-a3e2-95c06b7f8d14',
       read: false,
     },
     {
-      id: fx.id(9002),
+      id: 'b81e5a04-2c9d-4f63-8e7a-0d4c9f13b25e',
       kind: 'ai_quota',
       at: minutes(now, 140),
       title: 'OpenRouter',
@@ -194,7 +194,7 @@ function scheduledAt(now: Date): In<typeof ScheduledMessage>[] {
   if (scenario() !== 'trouble') return [];
   return [
     {
-      id: fx.id(9201),
+      id: 'e4b07c19-6f2a-4d85-b9c3-1a8e5d2f7c60',
       accountId: PERSO,
       status: 'failed',
       sendAt: minutes(now, 30),

@@ -35,18 +35,57 @@ export const AccountSyncStatus = z.object({
 
 export const SyncStatusBody = z.object({ accounts: z.array(AccountSyncStatus) });
 
-export const ServerNotice = z.object({
+// The notification feed, exactly as #310 (`packages/contract/src/api/notifications.ts`) defines it. Delete
+// this copy and take `notificationsRoutes` from `@plimail/contract` once #310 is on main.
+export const NotificationKind = z.enum(['rule_failed', 'ai_quota']);
+
+export const ServerNotification = z.object({
   id: z.string(),
-  kind: z.enum(['rule_failed', 'ai_quota']),
-  at: iso,
+  kind: NotificationKind,
+  at: z.string(),
   title: z.string(),
   detail: z.string().nullable(),
   accountId: z.string().nullable(),
+  /** `rule_failed`: the rule id. */
   ref: z.string().nullable(),
   read: z.boolean(),
 });
 
-export const NoticesBody = z.object({ notifications: z.array(ServerNotice), unread: z.number().int() });
+export const notificationsRoutes = defineRoutes([
+  {
+    id: 'notifications.list',
+    method: 'GET',
+    path: '/api/notifications',
+    auth: 'session',
+    query: z.object({ limit: z.string().optional() }),
+    responses: {
+      200: z.object({ notifications: z.array(ServerNotification), unread: z.number().int().nonnegative() }),
+      400: ErrorBody,
+      401: ErrorBody,
+    },
+    spec: 'specs/api/notifications.md#notificationslist',
+  },
+  {
+    id: 'notifications.markRead',
+    method: 'POST',
+    path: '/api/notifications/read',
+    auth: 'session',
+    body: z.union([
+      z.object({ ids: z.array(z.string()).min(1).max(200) }),
+      z.object({ all: z.literal(true) }),
+    ]),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody },
+    spec: 'specs/api/notifications.md#notificationsmarkread',
+  },
+  {
+    id: 'notifications.clear',
+    method: 'DELETE',
+    path: '/api/notifications',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody },
+    spec: 'specs/api/notifications.md#notificationsclear',
+  },
+]);
 
 export const syncRoutes = defineRoutes([
   {
@@ -57,36 +96,11 @@ export const syncRoutes = defineRoutes([
     responses: { 200: SyncStatusBody, 401: ErrorBody, 404: ErrorBody },
     spec: 'issue #49, [noe] DEMANDE état de la synchronisation',
   },
-  {
-    id: 'notifications.list',
-    method: 'GET',
-    path: '/api/notifications',
-    auth: 'session',
-    query: z.object({ limit: z.string().optional() }),
-    responses: { 200: NoticesBody, 401: ErrorBody, 404: ErrorBody },
-    spec: 'issue #49, [noe] DEMANDE état de la synchronisation',
-  },
-  {
-    id: 'notifications.markRead',
-    method: 'POST',
-    path: '/api/notifications/read',
-    auth: 'session',
-    body: z.union([z.object({ ids: z.array(z.string()) }), z.object({ all: z.literal(true) })]),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
-    spec: 'issue #49, [noe] DEMANDE état de la synchronisation',
-  },
-  {
-    id: 'notifications.clear',
-    method: 'DELETE',
-    path: '/api/notifications',
-    auth: 'session',
-    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody },
-    spec: 'issue #49, [noe] DEMANDE état de la synchronisation',
-  },
 ]);
 
-export const [syncStatusRoute, noticesRoute, markNoticesReadRoute, clearNoticesRoute] = syncRoutes;
+export const [syncStatusRoute] = syncRoutes;
+export const [noticesRoute, markNoticesReadRoute, clearNoticesRoute] = notificationsRoutes;
 
 export type AccountSyncStatus = z.infer<typeof AccountSyncStatus>;
 export type FolderSyncStatus = z.infer<typeof FolderSyncStatus>;
-export type ServerNotice = z.infer<typeof ServerNotice>;
+export type ServerNotice = z.infer<typeof ServerNotification>;

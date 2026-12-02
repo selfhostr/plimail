@@ -101,7 +101,6 @@ export function AiFields() {
               {provider.needsKey ? (
                 <KeyRow
                   data={data}
-                  cleared={cleared}
                   onSave={(apiKey) => {
                     setCleared(false);
                     update.mutate({ apiKey });
@@ -129,6 +128,11 @@ export function AiFields() {
           </Row>
         </section>
       </div>
+      {cleared && !data.hasKey ? (
+        <p role="status" className={a.ok}>
+          {st.keyCleared}
+        </p>
+      ) : null}
       {update.isError ? (
         <p role="alert" className={s.error}>
           {/* A refusal of the server (an address that is not https or is private) is its own sentence. */}
@@ -179,22 +183,11 @@ function TextRow({
 }
 
 /** The key is typed, sent, and forgotten by the page. */
-function KeyRow({
-  data,
-  cleared,
-  onSave,
-}: {
-  data: AiSettingsData;
-  cleared: boolean;
-  onSave: (key: string | null) => void;
-}) {
+function KeyRow({ data, onSave }: { data: AiSettingsData; onSave: (key: string | null) => void }) {
   const [editing, setEditing] = useState(!data.hasKey);
   const [key, setKey] = useState('');
   return (
-    <Row
-      label={st.key}
-      hint={`${data.hasKey ? st.keyStored : cleared ? st.keyCleared : st.keyNone} ${st.keyHint}`}
-    >
+    <Row label={st.key} hint={`${data.hasKey ? st.keyStored : st.keyNone} ${st.keyHint}`}>
       {(aria) =>
         editing || !data.hasKey ? (
           <form

@@ -63,6 +63,7 @@
 }
 
 .icon[data-focus-visible],
+.dismiss[data-focus-visible],
 .today[data-focus-visible],
 .view[data-focus-visible] {
   outline: 2px solid var(--c-ink);
@@ -106,4 +107,37 @@
   border-bottom: 1px solid var(--c-line);
   color: var(--c-warning-ink);
   font-size: var(--fs-md);
+}
+
+.search {
+  width: 240px;
+  height: 32px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+  outline: none;
+}
+
+.search:focus-visible {
+  border-color: var(--c-ink-2);
+}
+
+.dismiss {
+  margin-left: var(--space-6);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  text-decoration: underline;
+  cursor: pointer;
+  outline: none;
+}
+
+.dismiss[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
 }

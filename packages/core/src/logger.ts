@@ -34,14 +34,17 @@ export const REDACTED_PATHS: readonly string[] = [
 
 const MAX_ERR_DEPTH = 3;
 
-// Bounded on both sides (RFC 5321: 64 for the local part, 255 for the domain) and with '@' excluded from the
-// classes, so a long run of address characters costs at most ~64 steps per start position instead of a scan
-// to the end of the text for each one (quadratic on `a`.repeat(100_000)).
-const ADDRESS = /[^\s<>"'(),;:@]{1,64}@[^\s<>"'(),;:@]{1,255}/g;
+// Bounded everywhere (RFC 5321: 64 for the local part, 63 per label) and with '@' excluded from the local
+// part, so a long run of address characters costs a bounded number of steps per start position instead of a
+// scan to the end of the text (quadratic on `a`.repeat(100_000)). The domain needs a dot and an alphabetic
+// TLD, which keeps `@scope/pkg` and `name@1.2.3_x` (pnpm paths in stacks) out of it.
+const ADDRESS = /[^\s<>"'(),;:@]{1,64}@((?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24})/g;
+// `pkg@1.2.3-beta.foo` still fits the domain shape; no real domain starts with three numeric labels.
+const SEMVER_HEAD = /^\d+\.\d+\.\d+/;
 
 /** Masks anything that looks like an address, whole, like `redact` does for the fields it knows by name. */
 export function maskAddresses(text: string): string {
-  return text.replace(ADDRESS, '[redacted]');
+  return text.replace(ADDRESS, (m, domain: string) => (SEMVER_HEAD.test(domain) ? m : '[redacted]'));
 }
 
 /**

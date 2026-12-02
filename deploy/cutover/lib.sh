@@ -6,7 +6,7 @@ DIR=${PLIMAIL_DIR:-$PWD}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8097/api/health}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-120}
 
-say() { printf '%s\n' "$*"; }
+say() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 # Runs a command, or only prints it under --dry-run.

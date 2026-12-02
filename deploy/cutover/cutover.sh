@@ -37,12 +37,31 @@ fi
 
 # An unclear tree could mix unreviewed edits into the cutover.
 if git -C "$DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$ALLOW_DIRTY" = 0 ]; then
-  dirty=$(git -C "$DIR" status --porcelain --untracked-files=no)
+  # Only the compose directory: in production it is a git-excluded folder of a whole checkout.
+  dirty=$(git -C "$DIR" status --porcelain --untracked-files=no -- .)
   [ -z "$dirty" ] || die "uncommitted changes in $DIR (commit, or pass --allow-dirty):
 $dirty"
 fi
 compose ps --status running --services 2>/dev/null | grep -qx postgres \
   || [ "$DRY" = 1 ] || die "postgres is not running; refusing to cut over without a dump"
+
+# The new image must accept this configuration before the old one stops: --check-config=cutover validates
+# the whole startup configuration without opening the database or the network (the run has none anyway),
+# and also refuses a shadow guard left on or a missing HEALTH_TOKEN. Exit 0 and `config ok` last, or nothing
+# is touched.
+if [ "$DRY" = 1 ]; then
+  printf '+ preflight: %s --check-config=cutover with the service environment and no network\n' "$IMAGE"
+else
+  say "preflight: $IMAGE against this configuration"
+  pre=$(mktemp "$DIR/.preflight.XXXXXX")
+  printf 'services:\n  plimail:\n    image: %s\n    network_mode: none\n    restart: "no"\n' "$IMAGE" > "$pre"
+  out=$(cd "$DIR" && timeout 120 docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$pre" \
+    run --rm --no-deps -T plimail node dist/server.mjs --check-config=cutover 2>&1) && ok=1 || ok=0
+  rm -f "$pre"
+  [ "$ok" = 1 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = 'config ok' ] \
+    || die "$IMAGE refuses this configuration (nothing changed):
+$out"
+fi
 
 STAMP=$(date +%Y%m%d-%H%M%S)
 BACKUPS=$DIR/backups
@@ -56,6 +75,7 @@ if [ "$DRY" = 1 ]; then
 else
   compose exec -T postgres pg_dump -U mailflow -Fc mailflow > "$DUMP" || { rm -f "$DUMP"; die "pg_dump failed"; }
   [ -s "$DUMP" ] || { rm -f "$DUMP"; die "pg_dump produced an empty file"; }
+  say "dump: $DUMP ($(du -h "$DUMP" | cut -f1))"
 fi
 run cp -p "$OVERRIDE" "$SAVED"
 
@@ -72,7 +92,10 @@ else
   ' "$OVERRIDE" > "$tmp"
   cat "$tmp" > "$OVERRIDE"; rm -f "$tmp"
 fi
-run docker compose --project-directory "$DIR" up -d plimail
+# --no-deps: postgres and redis stay as they run, even when their definition drifted from the file.
+say "switching plimail to $IMAGE"
+run docker compose --project-directory "$DIR" up -d --no-deps plimail
+say "started, waiting for $HEALTH_URL"
 
 if wait_health; then
   say "healthy on $IMAGE"

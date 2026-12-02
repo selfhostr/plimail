@@ -5,7 +5,8 @@
   "scripts": {
     "cutover-check": "node src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --dir src"
+    "test": "vitest run --dir src",
+    "rehearsal": "node src/rehearsal.ts"
   },
   "dependencies": {
     "@plimail/e2e-contract": "workspace:*",

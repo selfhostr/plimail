@@ -345,6 +345,17 @@ describe('StatusScheduler on a sync tick (poll-only accounts)', () => {
     expect(t.asked).toEqual(['INBOX', 'INBOX']);
   });
 
+  it('runs STATUS on every tick of a 60 s interval, though each cycle starts a little after its tick', async () => {
+    const t = setup([mkFolder('INBOX')], undefined, { tickDriven: true });
+    // the tick's own sync ran first: the cycle starts 3 s into the tick
+    await vi.advanceTimersByTimeAsync(3_000);
+    await t.sched.runOn('acc', t.client);
+    // the next tick, 60 s after the first, syncs for a second before its cycle
+    await vi.advanceTimersByTimeAsync(58_000);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked).toEqual(['INBOX', 'INBOX']);
+  });
+
   it('a forced refresh asked between two cycles still runs on the next tick, touched folders first', async () => {
     const folders = ['INBOX', 'A', 'B', 'C', 'D', 'E', 'Touched'].map((p) => mkFolder(p));
     const t = setup(folders, undefined, { tickDriven: true });

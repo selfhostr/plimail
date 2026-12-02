@@ -16,6 +16,9 @@ import {
 } from './rules.ts';
 import type { StatusStore } from './store.ts';
 
+/** How early a tick may come and still run a cycle that is due by the 60 s cadence. */
+const TICK_EARLY_TOLERANCE_MS = 10_000;
+
 /** Runs `fn` with an authenticated client that has no mailbox selected, so IDLE is left alone. */
 export type WithClient = <T>(accountId: string, fn: (client: ImapFlow) => Promise<T>) => Promise<T>;
 
@@ -161,7 +164,13 @@ export class StatusScheduler {
   async runOn(accountId: string, client: ImapFlow): Promise<void> {
     const s = this.state(accountId);
     const now = this.now();
-    if (s.running || (now < s.nextCheck && (s.failures > 0 || !s.forced))) return;
+    // Due from the start of the last cycle, not its end: that cycle ran after its tick's sync, so a
+    // tick at the same interval would always come a little early and STATUS would run every other one.
+    const due =
+      s.failures > 0
+        ? now >= s.nextCheck
+        : s.forced || now >= s.lastStart + STATUS_INTERVAL_MS - TICK_EARLY_TOLERANCE_MS;
+    if (s.running || !due) return;
     if (s.timer) clearTimeout(s.timer);
     s.timer = null;
     s.forced = false;

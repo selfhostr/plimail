@@ -70,6 +70,13 @@ Plain `--check-config` prints each as a `warning: <problem>` line on stderr and 
 on stderr, exit 1, after the `Invalid configuration:` block when there is one (one run lists everything).
 `deploy/cutover` and the G4 check-list of [GATES.md](GATES.md#g4-cutover-runbook) use the cutover mode.
 
+It also prints `warning: <NAME> is not read by plimail` on stderr for an unknown `PLIMAIL_*` variable, and adds
+`, did you mean <KNOWN>?` for a name within two edits of a known variable (`SMTP_DISABELD`). Warnings never
+change the exit code or the `config ok` line. The known names are `KNOWN_ENV` in `apps/api/src/knownEnv.ts`;
+`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_*`, `PLIMAIL_TAG` and `PLIMAIL_DIR` (tests and tooling) are never flagged. A test
+(`apps/api/src/envExample.test.ts`) fails when the code reads a variable that is missing from `KNOWN_ENV`, this
+file or `.env.example`.
+
 What it checks is exactly what a start refuses, from one function (`readBootConfig`,
 `apps/api/src/bootConfig.ts`) that `main.ts` calls first: the database, secret, port and log variables
 (`parseConfig` of `packages/core`), `TRUST_PROXY_HOPS`, `APP_URL` when `NODE_ENV=production`, and

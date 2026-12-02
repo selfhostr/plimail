@@ -203,6 +203,9 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
   [auth.lock](#authlock) and saves after (any dirty session data) cannot write `locked = false` back
   and silently unlock the session. Only [auth.unlock](#authunlock) clears it, through a dedicated
   write that is allowed to (`Session.unlock()`, `update(..., { unlock: true })`).
+  The unlock also bumps `lockGen` in the session data (absent = 0). A save whose `lockGen` is not the
+  stored one loaded the session before that unlock, so it leaves `locked` as stored: a request loaded
+  while locked (e.g. `auth.me`) cannot re-lock the session after a successful unlock.
 
 ### Session epoch
 
@@ -798,7 +801,12 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   the browser's zone. Requested by the new frontend (#49), no old key.
 - `weekStart`: `monday`, `sunday` or `saturday`, else `400 "weekStart must be monday, sunday or saturday"`.
   Absent: `monday` (frontend default). Requested by the new frontend (#49), no old key.
-- `null` counts as absent for these five keys. Both calendar keys are returned by `auth.getPreferences`
+- `savedSearches`: an array of at most 100 `{ id, name, q }` (`id` a uuid, unique in the array, stored in
+  lower case; `name` 1 to 80 and `q` 1 to 500 characters after the trim, no control characters), replacing
+  the stored array as a whole (`[]` empties it), else `400 "savedSearches must be an array of { id, name, q }"`.
+  Other fields of an entry are dropped. Absent: no saved search. Requested by the new frontend (#49,
+  2026-12-02 18:56), no old key; returned by `auth.getPreferences` as stored.
+- `null` counts as absent for these five keys and `savedSearches`. Both calendar keys are returned by `auth.getPreferences`
   as stored, without a default.
 
 Normalized, silently dropped when invalid:

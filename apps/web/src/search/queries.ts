@@ -30,12 +30,14 @@ export function asRow(r: SearchResult): Row {
 }
 
 /** One account's folder when the list shows one, every inbox's account otherwise. */
-export function searchParams(q: string, scope: Scope) {
+export function searchParams(q: string, scope: Scope, acc = '') {
+  // An account chosen in the filters replaces the screen's scope: all of its folders, not the open one.
+  if (acc) return { q, accountId: acc };
   return { q, ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : {}) };
 }
 
-export function useSearchResults(q: string, scope: Scope) {
-  const params = searchParams(q, scope);
+export function useSearchResults(q: string, scope: Scope, acc = '') {
+  const params = searchParams(q, scope, acc);
   return useInfiniteQuery({
     queryKey: ['mail.listMessages', { search: params }],
     queryFn: async ({ pageParam, signal }): Promise<ListPage> => {

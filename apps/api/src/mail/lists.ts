@@ -1,6 +1,7 @@
 // Message lists (specs/api/mail-read.md#maillistmessages): one folder of one account, the unified INBOX,
 // or the Snoozed view; flat or grouped by thread. Every ORDER BY is built from fixed SQL, never from
 // request text, and ends on a unique key so pages never repeat or skip a row.
+import type { MessageCategory } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { type RawBuilder, sql } from 'kysely';
 import { enabledAccounts, IS_DRAFT, NOT_PLACEHOLDER, resolveScope } from './store.ts';
@@ -14,8 +15,8 @@ export const ROW_COLUMNS = sql`m.id, m.uid, m.folder, m.message_id, m.subject, m
   coalesce(m.has_attachments, false) AS has_attachments, m.account_id,
   a.name AS account_name, a.email_address AS account_email, a.color AS account_color, m.delivery_addresses`;
 
-/** Fields of the list and thread rows beyond the common ones. `category` is V1.1: always null. */
-export const LIST_EXTRA = sql`NULL::text AS category, m.list_unsubscribe, m.list_unsubscribe_post, m.is_bulk,
+/** Fields of the list and thread rows beyond the common ones. `category` as stored (NULL is Primary). */
+export const LIST_EXTRA = sql`m.category, m.list_unsubscribe, m.list_unsubscribe_post, m.is_bulk,
   m.reaction_emoji`;
 
 export const CONTACT_PHOTO = sql<boolean>`EXISTS (SELECT 1 FROM contacts co WHERE co.user_id = a.user_id
@@ -35,6 +36,8 @@ export type ListOptions = {
   sort: 'date' | 'from' | 'subject';
   dir: 'asc' | 'desc';
   starredFirst: boolean;
+  /** One category's rows only (`primary`: NULL or `primary`). */
+  category?: MessageCategory;
 };
 
 export type ListResult =
@@ -87,6 +90,12 @@ const snoozedRows = (ids: string[]) => sql`m.id IN (
                  AND e.folder = own.snoozed_folder
   WHERE own.account_id = ANY(${ids}::uuid[]))`;
 
+/** Rows of one category tab: Primary also holds the rows nobody categorized (NULL). */
+export const categoryIs = (category: MessageCategory) =>
+  category === 'primary'
+    ? sql`(m.category IS NULL OR m.category = 'primary')`
+    : sql`m.category = ${category}`;
+
 export async function listMessages(db: Database, o: ListOptions): Promise<ListResult> {
   const accounts = await enabledAccounts(db, o.userId);
   const snoozedView = o.folder === SNOOZED_FOLDER;
@@ -102,6 +111,7 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
     conds.push(snoozedView ? snoozedRows(ids) : sql`m.folder = 'INBOX'`);
   }
   if (o.unreadOnly) conds.push(sql`coalesce(m.is_read, false) = false`);
+  if (o.category) conds.push(categoryIs(o.category));
   conds.push(NOT_PLACEHOLDER);
   const where = sql.join(conds, sql` AND `);
 
@@ -134,7 +144,10 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   return { messages: rows, total };
 }
 
-/** `total` of a flat list is the cached folder counter (not a row count); threaded counts threads. */
+/**
+ * `total` of a flat list is the cached folder counter (not a row count), but a category tab counts its rows;
+ * threaded counts threads.
+ */
 async function countTotal(
   db: Database,
   o: ListOptions,
@@ -144,6 +157,13 @@ async function countTotal(
   where: RawBuilder<unknown>,
 ): Promise<number> {
   if (o.threaded && !snoozedView) return 0;
+  if (o.category && !snoozedView) {
+    // The folder counters count every category: a tab's pages are its own rows.
+    const { rows } = await sql<{
+      n: number;
+    }>`SELECT count(*)::int AS n FROM messages m WHERE ${where}`.execute(db);
+    return rows[0]?.n ?? 0;
+  }
   const col = o.unreadOnly ? sql`unread_count` : sql`total_count`;
   if (accountId !== null) {
     const { rows } = await sql<{ n: number | null }>`
@@ -236,4 +256,34 @@ async function threadedPage(
     ORDER BY p.pos`.execute(db);
   const total = rows.length > 0 ? Number(rows[0]?.list_total) : null;
   return { messages: rows.map(({ list_total: _t, ...row }) => row), total };
+}
+
+export type CategoryCountsResult = { counts: Record<string, number>; totals?: Record<string, number> };
+
+/**
+ * The category tab badges (specs/api/mail-read.md#mailcategorycounts): per category of the live INBOX rows
+ * in scope (NULL counts as `primary`), unread rows and all rows. No account in scope: `{ counts: {} }`.
+ */
+export async function categoryCounts(
+  db: Database,
+  userId: string,
+  accountId: string | undefined,
+): Promise<CategoryCountsResult> {
+  const scope = resolveScope(await enabledAccounts(db, userId), accountId);
+  if (scope.ids.length === 0) return { counts: {} };
+  const { rows } = await sql<{ category: string; unread: number; total: number }>`
+    SELECT coalesce(m.category, 'primary') AS category,
+           count(*) FILTER (WHERE NOT coalesce(m.is_read, false))::int AS unread,
+           count(*)::int AS total
+    FROM messages m
+    WHERE m.account_id = ANY(${scope.ids}::uuid[]) AND m.folder = 'INBOX'
+      AND coalesce(m.is_deleted, false) = false AND ${NOT_PLACEHOLDER}
+    GROUP BY 1`.execute(db);
+  const counts: Record<string, number> = {};
+  const totals: Record<string, number> = {};
+  for (const r of rows) {
+    counts[r.category] = r.unread;
+    totals[r.category] = r.total;
+  }
+  return { counts, totals };
 }

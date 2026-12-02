@@ -20,6 +20,7 @@ import {
 } from './bootConfig.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
+import { systemCategoryListDeps } from './categories/sources.ts';
 import { envFlag } from './config.ts';
 import type { AppDeps } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
@@ -75,6 +76,8 @@ const bus = new EventBus((err, userId, event) =>
 // Until the IMAP engine lands (#21), mail comes from the fake engine.
 log.warn('phase 1 wiring: fake mail engine');
 const engine = new FakeMailEngine();
+// Categories are database only: the fake writes them with packages/imap's own queries.
+engine.useDatabase(db);
 for (const line of boot.shadowGuards) log.warn(line);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
@@ -128,6 +131,7 @@ const deps: AppDeps = {
   engine,
   send,
   mailAccounts,
+  categoryLists: systemCategoryListDeps(),
   signatures: new PgSignatureStore(db, sanitizeSignatureHtml),
   pgp: new PgPgpDirectory(db),
   passwords: new AuthPasswordVerifier(db, auth.limiter, log),

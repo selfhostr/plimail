@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { planMessage, type RuleMessage } from './evaluate.ts';
 import {
   createRegexBudget,
@@ -28,6 +28,11 @@ const timed = <T>(f: () => T): { value: T; ms: number } => {
 };
 
 afterEach(() => setFallbackWorkerSourceForTests(null));
+// The worker is warm in production (started when a pattern is compiled, before the rows are read); here a cold
+// start on a slow CI could eat the deadline, so each test starts with a warm worker.
+beforeEach(() => {
+  expect(regexMatches('(w)\\1', 'ww', roomy())).toBe(true);
+});
 
 describe('slow patterns are bounded or refused', () => {
   const field = 'a'.repeat(REGEX_INPUT_MAX);

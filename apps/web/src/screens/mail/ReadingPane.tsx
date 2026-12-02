@@ -51,9 +51,8 @@ export function ReadingPane(props: Props) {
     if (!detail.is_read) actions.setRead(detail.id, true);
   }, [detail, actions]);
 
-  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined, {
-    onReplyDraft: () => {},
-  });
+  // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
+  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined);
 
   return (
     <section className={s.pane} aria-label={t.messages.reading}>

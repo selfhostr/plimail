@@ -87,6 +87,15 @@ describe('the assistant in the reading pane', () => {
     expect(screen.queryByRole('region', { name: 'Résumé' })).toBeNull();
   });
 
+  it('drafts a reply as text to copy', async () => {
+    const { user, dialog } = await openMenu();
+    await user.click(within(dialog).getByRole('menuitem', { name: /Rédiger une réponse/ }));
+    const panel = await screen.findByRole('region', { name: 'Brouillon de réponse' });
+    await within(panel).findByText(/Merci pour la relecture/);
+    expect(runs).toEqual([{ action: 'reply', messageId: thread }]);
+    expect(within(panel).getByRole('button', { name: 'Copier' })).toBeTruthy();
+  });
+
   it('asks a free question', async () => {
     const { user, dialog } = await openMenu();
     await user.type(

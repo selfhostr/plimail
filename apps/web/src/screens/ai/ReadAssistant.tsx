@@ -27,12 +27,12 @@ type Message = {
 
 type Options = {
   /** "Rédiger une réponse" is done: open Écrire on a reply holding this text. */
-  onReplyDraft: (text: string) => void;
+  onReplyDraft?: (text: string) => void;
 };
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function useReadAssistant(message: Message | undefined, { onReplyDraft }: Options) {
+export function useReadAssistant(message: Message | undefined, { onReplyDraft }: Options = {}) {
   const { state, run, stop, reset } = useAiRun();
   const settings = useAiSettings();
   const onReply = useRef(onReplyDraft);
@@ -48,7 +48,7 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
 
   const start = async (input: AiRunInput) => {
     const result = await run(input);
-    if (result && input.action === 'reply' && result.text) onReply.current(result.text);
+    if (result && input.action === 'reply' && result.text) onReply.current?.(result.text);
   };
 
   const act = (action: ReadAction, options?: AiRunInput['options']) => {
@@ -114,8 +114,8 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
           ) : undefined
         }
         actions={
-          action === 'reply' && done?.text ? (
-            <Button onPress={() => onReply.current(done.text)}>{ta.panel.openCompose}</Button>
+          action === 'reply' && done?.text && onReplyDraft ? (
+            <Button onPress={() => onReply.current?.(done.text)}>{ta.panel.openCompose}</Button>
           ) : null
         }
       />

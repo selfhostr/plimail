@@ -9,11 +9,20 @@ const require = createRequire(import.meta.url);
 const outDir = join(import.meta.dirname, '..', 'test-results', 'light');
 const NOW = new Date('2026-12-01T09:00:00+01:00');
 const screens = ['/mail', '/calendar', '/contacts', '/tasks', '/settings'];
+const appLink: Record<string, string> = {
+  '/mail': 'Courrier',
+  '/calendar': 'Agenda',
+  '/contacts': 'Contacts',
+  '/tasks': 'Tâches',
+};
 
-async function open(page: Page, path: string, theme?: string) {
-  if (theme) await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
+async function open(page: Page, path: string) {
   await page.clock.setFixedTime(NOW);
   await page.goto(path);
+  await ready(page);
+}
+
+async function ready(page: Page) {
   await page.evaluate(() => document.fonts.ready);
   await expect(
     page
@@ -22,6 +31,19 @@ async function open(page: Page, path: string, theme?: string) {
       .first(),
   ).toBeVisible();
   await page.waitForLoadState('networkidle');
+}
+
+/**
+ * Picks `theme` in Réglages, as a user does (the server's preference wins over the cached one), then goes to
+ * `path` through the app switcher: the mock server keeps the preference only while the page lives.
+ */
+async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Système') {
+  await open(page, '/settings/general');
+  await page.getByText(theme, { exact: true }).click();
+  const link = appLink[path];
+  if (link)
+    await page.getByRole('navigation', { name: 'Applications' }).getByRole('link', { name: link }).click();
+  await ready(page);
 }
 
 async function violations(page: Page) {
@@ -37,7 +59,7 @@ for (const path of screens) {
   const name = path.slice(1);
   test(`light ${path}: screenshot, axe`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    await open(page, path, 'light');
+    await openWithTheme(page, path, 'Clair');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
       'rgb(252, 252, 252)',
@@ -54,7 +76,7 @@ for (const path of screens) {
 
 test('system follows prefers-color-scheme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await open(page, '/mail', 'system');
+  await openWithTheme(page, '/mail', 'Système');
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
     'rgb(252, 252, 252)',
   );

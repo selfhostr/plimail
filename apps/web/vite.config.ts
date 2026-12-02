@@ -1,6 +1,6 @@
+import { readFileSync } from 'node:fs';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
-import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
 // `apps/api` in development; PLIMAIL_API_URL points elsewhere (another port, a staging host).

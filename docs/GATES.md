@@ -284,7 +284,7 @@ every image built from `main` now has). A missing switch or line makes it refuse
 (`docker compose logs` does not work from `deploy/shadow`: compose wants the generated values first):
 
 ```bash
-docker logs plimail-shadow-api-1 2>&1 | grep -oE '"msg":"(IMAP_READ_ONLY|SMTP_DISABLED|CALDAV_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY|CARDDAV_READ_ONLY):[^"]*"'
+docker logs plimail-shadow-api-1 2>&1 | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CALDAV_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY|CARDDAV_READ_ONLY'
 ```
 
 | Variable                 | Boot line                                                                                        | Where                                    | On `main`  |

@@ -16,7 +16,11 @@ export const writeItems: readonly AiMenuItem[] = [
     id: 'tone',
     glyph: '≈',
     ...ta.write.tone,
-    children: (Object.keys(ta.tones) as Tone[]).map((tone) => ({ id: `tone:${tone}`, glyph: '·', label: ta.tones[tone] })),
+    children: (Object.keys(ta.tones) as Tone[]).map((tone) => ({
+      id: `tone:${tone}`,
+      glyph: '·',
+      label: ta.tones[tone],
+    })),
   },
 ];
 
@@ -27,7 +31,9 @@ export function textToDoc(text: string) {
     content: text
       .replace(/\r\n?/g, '\n')
       .split('\n')
-      .map((line) => (line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' })),
+      .map((line) =>
+        line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' },
+      ),
   };
 }
 

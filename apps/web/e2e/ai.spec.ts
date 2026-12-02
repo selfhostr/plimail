@@ -28,7 +28,9 @@ async function openMockupWithAi(page: Page) {
   const css = readFileSync(join(fontDir, 'wght.css'), 'utf8')
     .replaceAll("'Inter Variable'", "'Inter'")
     .replaceAll('url(./files/', 'url(http://mockup.local/fonts/');
-  await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: css }));
+  await page.route('https://fonts.googleapis.com/**', (r) =>
+    r.fulfill({ contentType: 'text/css', body: css }),
+  );
   await page.route('http://mockup.local/fonts/*', (r) =>
     r.fulfill({
       contentType: 'font/woff2',

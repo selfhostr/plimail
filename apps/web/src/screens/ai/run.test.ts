@@ -24,7 +24,9 @@ const path = `*${ai.run.path}`;
 
 describe('sseParser', () => {
   it('reads events split anywhere across chunks', () => {
-    expect(parse(['event: del', 'ta\ndata: {"text":"Bon', '"}\n', '\nevent: result\r\ndata: {}\r\n\r\n'])).toEqual([
+    expect(
+      parse(['event: del', 'ta\ndata: {"text":"Bon', '"}\n', '\nevent: result\r\ndata: {}\r\n\r\n']),
+    ).toEqual([
       { event: 'delta', data: '{"text":"Bon"}' },
       { event: 'result', data: '{}' },
     ]);
@@ -53,7 +55,9 @@ describe('runAi', () => {
   it('takes a JSON answer as well', async () => {
     server.use(http.post(path, () => HttpResponse.json({ action: 'fix', text: 'Corrigé.' })));
     const seen: string[] = [];
-    expect((await runAi({ action: 'fix', text: 'Corigé.' }, { onText: (t) => seen.push(t) })).text).toBe('Corrigé.');
+    expect((await runAi({ action: 'fix', text: 'Corigé.' }, { onText: (t) => seen.push(t) })).text).toBe(
+      'Corrigé.',
+    );
     expect(seen).toEqual(['Corrigé.']);
   });
 

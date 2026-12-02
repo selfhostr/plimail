@@ -257,7 +257,7 @@
 
 .fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-5) var(--space-6);
   margin: 0;
   padding: 0;

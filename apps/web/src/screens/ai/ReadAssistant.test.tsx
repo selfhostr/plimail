@@ -58,9 +58,9 @@ async function openMenu() {
 describe('the assistant in the reading pane', () => {
   it('opens the menu of the mockup: a question field, five actions, who gets the text', async () => {
     const { dialog } = await openMenu();
-    expect(screen.getByRole('button', { name: 'Assistant IA', hidden: true }).getAttribute('aria-expanded')).toBe(
-      'true',
-    );
+    expect(
+      screen.getByRole('button', { name: 'Assistant IA', hidden: true }).getAttribute('aria-expanded'),
+    ).toBe('true');
     const field = await within(dialog).findByRole('textbox', { name: "Demander à l'IA" });
     expect(field.getAttribute('placeholder')).toBe('Demander quelque chose sur ce mail…');
     const items = within(dialog).getAllByRole('menuitem');
@@ -89,7 +89,10 @@ describe('the assistant in the reading pane', () => {
 
   it('asks a free question', async () => {
     const { user, dialog } = await openMenu();
-    await user.type(within(dialog).getByRole('textbox', { name: "Demander à l'IA" }), 'Que veut Mathieu ?{Enter}');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: "Demander à l'IA" }),
+      'Que veut Mathieu ?{Enter}',
+    );
     const panel = await screen.findByRole('region', { name: 'Réponse' });
     await within(panel).findByText(/attend ta validation/);
     expect(runs).toEqual([{ action: 'ask', messageId: thread, options: { prompt: 'Que veut Mathieu ?' } }]);
@@ -145,7 +148,9 @@ describe('the assistant in the reading pane', () => {
     );
     await user.click(within(panel).getByRole('button', { name: 'Réessayer' }));
     await waitFor(() =>
-      expect(within(panel).getByRole('alert').textContent).toBe('Le fournisseur ne répond pas. Réessaie dans un moment.'),
+      expect(within(panel).getByRole('alert').textContent).toBe(
+        'Le fournisseur ne répond pas. Réessaie dans un moment.',
+      ),
     );
     expect(runs).toHaveLength(2);
   });
@@ -165,7 +170,11 @@ describe('the assistant in the reading pane', () => {
       'Répondre aux remarques sur le rôle en lecture seule',
       'Lancer le shadow run G3',
     ]);
-    expect(runs[0]).toMatchObject({ action: 'tasks', messageId: thread, options: { timeZone: 'Europe/Zurich' } });
+    expect(runs[0]).toMatchObject({
+      action: 'tasks',
+      messageId: thread,
+      options: { timeZone: 'Europe/Zurich' },
+    });
     const messageId = `<${thread}@selfhostr.test>`;
     expect(taskBodies).toEqual([
       {
@@ -177,7 +186,11 @@ describe('the assistant in the reading pane', () => {
       {
         summary: 'Lancer le shadow run G3',
         description: 'Sur la VM de build, en lecture seule.',
-        due: { value: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/), dateOnly: false, tzid: null },
+        due: {
+          value: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/),
+          dateOnly: false,
+          tzid: null,
+        },
         messageId,
       },
     ]);
@@ -189,7 +202,9 @@ describe('the assistant in the reading pane', () => {
     const panel = await screen.findByRole('region', { name: 'Événement proposé' });
     const title = await within(panel).findByRole('textbox', { name: 'Titre' });
     expect((title as HTMLInputElement).value).toBe('Shadow run G3');
-    expect((within(panel).getByRole('textbox', { name: 'Lieu' }) as HTMLInputElement).value).toBe('VM de build');
+    expect((within(panel).getByRole('textbox', { name: 'Lieu' }) as HTMLInputElement).value).toBe(
+      'VM de build',
+    );
     expect(createdEvents).toEqual([]);
     await user.clear(title);
     await user.type(title, 'Shadow run G3, lancement');
@@ -208,7 +223,11 @@ describe('the assistant in the reading pane', () => {
     const { user, dialog } = await openMenu();
     await user.click(within(dialog).getByRole('menuitem', { name: /Résumer/ }));
     await screen.findByRole('region', { name: 'Résumé' });
-    await user.click(within(screen.getByRole('region', { name: 'Liste des mails' })).getByRole('link', { name: /^Banque Raiffeisen/ }));
+    await user.click(
+      within(screen.getByRole('region', { name: 'Liste des mails' })).getByRole('link', {
+        name: /^Banque Raiffeisen/,
+      }),
+    );
     await within(reading()).findByRole('heading', { name: "Calendrier de l'Avent" });
     expect(screen.queryByRole('region', { name: 'Résumé' })).toBeNull();
   });

@@ -73,6 +73,18 @@ describe('Tasks screen', () => {
     expect(chip.getAttribute('href')).toMatch(/^\/mail\/[^/]+\/INBOX\?m=[0-9a-f-]+$/);
   });
 
+  it('opens the mail of the fallback link of the chip, found by its Message-ID', async () => {
+    const { router } = await renderApp('/mail?messageId=shadow-run-g3%40selfhostr.test');
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/mail\/[^/]+\/INBOX$/));
+    expect(router.state.location.search).toEqual({ m: expect.stringMatching(/^[0-9a-f-]+$/) });
+  });
+
+  it('stays on every inbox when the fallback link names a mail that is not synced', async () => {
+    const { router } = await renderApp('/mail?messageId=unknown%40example.org');
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    expect(router.state.location.pathname).toBe('/mail');
+  });
+
   it('says "Mail d\'origine" when the mail is not found', async () => {
     server.use(
       http.get('*/api/mail/messages/by-message-id', () =>

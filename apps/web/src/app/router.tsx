@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
+import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { SettingsPage } from '../settings/SettingsPage.tsx';
@@ -57,13 +58,20 @@ function mailSearch(search: Record<string, unknown>): { m?: string; q?: string }
   };
 }
 
+/** Every inbox also takes `?messageId=`, the mail chip of a task before its mail is looked up. */
+function unifiedSearch(search: Record<string, unknown>): { m?: string; q?: string; messageId?: string } {
+  const messageId = typeof search.messageId === 'string' ? search.messageId : '';
+  return { ...mailSearch(search), ...(messageId ? { messageId } : {}) };
+}
+
 /** "Toutes les boîtes": the INBOX of every account in the unified view. */
 const mail = createRoute({
   getParentRoute: () => root,
   path: '/mail',
-  validateSearch: mailSearch,
+  validateSearch: unifiedSearch,
   component: function UnifiedMail() {
-    const { m, q } = mail.useSearch();
+    const { m, q, messageId } = mail.useSearch();
+    useOpenByMessageId(messageId);
     return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} />;
   },
 });

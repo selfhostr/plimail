@@ -1,0 +1,217 @@
+# API: remote CardDAV address books (V1.1)
+
+Scope: `/api/address-books`, the address books a user keeps on a CardDAV server of their own (Nextcloud,
+Radicale, Fastmail, ...), read and written through `packages/carddav`. Not to be confused with the CardDAV
+**server** Plimail serves at `/carddav` (specs/api/contacts.md) or the local contacts of `/api/contacts`.
+
+Source: none. The old backend had no CardDAV client: `backend/src/routes/carddav.js` is the server side,
+`backend/src/routes/contacts.js` the local contacts, and `frontend/src/utils/api.js` calls no route of this
+file. These routes are new, additive, and called by no frontend today (the frontend plan lists the contacts
+page as "later"). Their shapes follow the calendar routes (specs/api/calendar.md) and the models of
+`packages/carddav`.
+
+## Conventions
+
+- Auth: session cookie, else `401 { "error": "Not authenticated" }`. Writes need `X-Requested-With` like
+  every other write (CSRF guard).
+- Errors are `{ "error": string }`, some with a `code` the front tells apart: `conflict` (409),
+  `read_only_book` (400), `carddav_read_only` (503).
+- Fields are camelCase. Timestamps are ISO strings.
+- Ownership (INV-24): every id (account, address book, contact) is resolved by a row filtered on the session's
+  user. Another user's id, or a malformed one, answers `404 { "error": "Not found" }` and no CardDAV request
+  leaves.
+- Storage: `carddav_accounts` (password encrypted with `ENCRYPTION_KEY`, as CalDAV), `carddav_books` (one per
+  address book the server lists, with the `SyncState` of `packages/carddav` stored as is) and `carddav_cards`
+  (the vCard text as the server sent it, its etag, and a summary for lists and suggestions). Migration
+  `0008_carddav_address_books` (apps/api); the old backend ignores the three tables after a rollback.
+- Host policy: the one of the calendar accounts. The server URL is http(s); plaintext HTTP only to a private
+  address and only when the admin allows private hosts (`allow_private_hosts`); the host must pass the admin
+  host policy. The client checks again at every connection (pinned IP, redirects included) and sends the
+  password to the server URL's origin only.
+- No WebSocket event. No periodic sync: a sync runs when an account is added (in the background) and on
+  `addressBooks.syncAccount`.
+- Text inputs (`RemoteContactInput`, account `name`, `serverUrl`, `username`) refuse any control character
+  (`\x00`-`\x1f`, `\x7f`): `400 { "error": "Invalid body: ..." }`, nothing sent. Leading and trailing white
+  space (line breaks included) is trimmed first.
+- Errors: the messages of the CardDAV client (`packages/carddav`) and of the sync limits are shown as they are;
+  anything unexpected is logged and answered with a generic line (`Could not check the CardDAV server`,
+  `Sync failed`), never its own message.
+- What comes from the server is stored without NUL (Postgres refuses it in text and JSON): vCard text, book
+  name and description, etag, sync state. A `%00` in an address is dropped from its key.
+
+### Address book writes switched off
+
+With `CARDDAV_READ_ONLY` on (fails closed: any value but empty, `0` or `false`; docs/CONFIG.md), the shadow
+run never writes to a CardDAV server. `createContact`, `updateContact` and `deleteContact` answer
+`503 { "error": "Address book writes are turned off on this server (CARDDAV_READ_ONLY).", "code": "carddav_read_only" }`
+after the ownership check and before anything else: nothing is written locally either. The CardDAV transport
+refuses every write verb again before any DNS lookup or socket (`apps/api/src/addressBooks/transport.ts`).
+If the switch turns on between the route's check and the request, the transport's refusal (kept by the client
+as the error's code and cause) answers the same 503, not a 502.
+Reads, discovery and sync still work. At boot, `CARDDAV_READ_ONLY_BOOT_LINE` is logged.
+
+### Shapes
+
+`CarddavAccount`:
+
+```json
+{
+  "id": "uuid",
+  "name": "dav.example.org",
+  "serverUrl": "https://dav.example.org/",
+  "username": "ann",
+  "lastSyncAt": "2026-12-02T10:00:00.000Z",
+  "lastError": null,
+  "bookCount": 1,
+  "contactCount": 42
+}
+```
+
+`AddressBook`: `{ id, accountId, accountName, name, description: string|null, readOnly, contactCount,
+lastError: string|null }`. `lastError` says why the last sync of this book failed or left cards out; null when
+it went through.
+
+`RemoteContact` (lists): `{ id, bookId, uid: string|null, etag: string|null, formattedName, name, emails,
+phones, organization: string|null, categories: string[], hasPhoto }`. `name` is null or
+`{ family, given, additional, prefixes, suffixes }`; `emails` and `phones` are `[{ value, types, pref }]`
+with `types` lowercased (`work`, `home`, `cell`, ...). The detail adds `photo`: a `data:` URI for an inline
+PNG, JPEG, GIF or WebP photo of at most 512 KiB of base64 (`PHOTO_MAX_BASE64`, about 384 KB of image), else
+null (`hasPhoto` stays true). A photo given as a link is never fetched nor returned.
+
+`RemoteContactInput` (writes, all optional): `formattedName` (max 500), `name` (null clears it; given parts
+replace those parts), `emails` (max 50, each `{ value (1-320), types? (max 5, `[a-z0-9-]{1,30}`), pref? }`),
+`phones` (same, value max 100), `organization` (null or empty clears it), `categories` (max 50, each 1-100).
+A field left out keeps the card's value. Everything else on the card (birthday, addresses, notes, photo,
+other clients' properties, the group of a value that is kept) is written back unchanged. With no
+`formattedName`, it is built from the name, then the organization, then the first email address.
+
+---
+
+## addressBooks.listAccounts
+
+`GET /api/address-books/accounts`. Auth: session.
+
+200: `[CarddavAccount]`, oldest first. The password is never returned. `contactCount` leaves out the cards that
+are not listed (unreadable, or past the size cap), as `addressBooks.list` does.
+
+## addressBooks.addAccount
+
+`POST /api/address-books/accounts`. Auth: session. Body `{ serverUrl, username, password, name? }`.
+
+- Any of the three missing or empty: `400 { "error": "Server URL, username, and password are required" }`.
+- Server URL refused by the host policy: `400` with the reason (`Invalid server URL`, `Server URL must use
+  HTTPS.`, ...). A URL with credentials in it: `400 { "error": "Put the username and password in their own fields" }`.
+- A new account counts as a sync in the limit of `addressBooks.syncAccount` (10 per user and minute, shared):
+  past it, `429 { "error": "Too many syncs, try again in a minute" }` with `Retry-After` (seconds); nothing sent,
+  nothing stored.
+- The server is asked first (discovery, then the listing of the address book home). Any failure (no answer,
+  401, not CardDAV, a redirect to another origin): `400 { "error": <the client's message> }`, nothing stored.
+  A server that cannot be reached (refused, reset, timed out) is always
+  `400 { "error": "Could not reach the CardDAV server" }`, without the socket reason (logged): the URL may name
+  any public host and port, and the reason would tell which ports are open. The old backend appended it.
+  An unexpected failure: `400 { "error": "Could not check the CardDAV server" }`.
+- 200: the `CarddavAccount`. `name` defaults to the server's host name (trimmed, max 100). The same server and
+  username again replaces the password and name and clears `lastError`. The first sync runs in the
+  background, so `bookCount` may still be 0.
+
+Sharp edge: the password is checked by the discovery only; a server that lists an empty home is accepted.
+
+Memory bound: `addAccount`, `syncAccount`, `createContact`, `updateContact` and `deleteContact` ask the server,
+each answer buffered up to 10 MB and a sync up to 128 MB per book. They run at most 2 at once per user, shared
+with the task routes (`apps/api/src/addressBooks/davSlots.ts`); the next one waits for a slot. Account syncs,
+background first syncs included, run at most 2 at once in the API process (`MAX_PARALLEL_SYNCS`); a waiting one
+already counts as running for the 409 of `syncAccount`.
+
+## addressBooks.updateAccount
+
+`PATCH /api/address-books/accounts/:id`. Body `{ name?, password? }`. A blank name is ignored; a new password
+clears `lastError`. 200: the account. Unknown or foreign id: 404.
+
+## addressBooks.syncAccount
+
+`POST /api/address-books/accounts/:id/sync`. Runs a sync and waits for it.
+
+- 200 `{ ok: true, account }` or `{ ok: false, error, account }` (the error is also stored in `lastError`).
+  When discovery or the listing fails, `error` is that failure. When books fail, the others still sync (INV-14)
+  and `error` is `"<n> address book(s) not synced: <book>: <its error>; ..."` (max 500 characters); each failed
+  book keeps its own error in `AddressBook.lastError`. `lastSyncAt` moves only on a run without error.
+- A sync of this account already running (the background first sync, or another call): `409 { "error": "A sync is already in progress" }`.
+  "Running" is known to the API process only (`isSyncing`); one process serves the app.
+- More than 10 syncs started by the user in a minute: `429 { "error": "Too many syncs, try again in a minute" }`
+  with `Retry-After` (seconds); nothing sent.
+- Sync: discovery, then the address books of the home. A book on another origin is left out. A book the home
+  no longer lists is dropped with its cards. Each book is brought up to date with sync-collection, or ctag and
+  etags when the server lacks it; a card is removed locally only when the server says it is gone. A book's
+  changes and its new sync state are written in one transaction, after the server answered, 50 rows per
+  statement and at most 1000 keys per `IN (...)` list.
+- Limits (`SYNC_LIMITS`, apps/api/src/addressBooks/sync.ts): a book of more than 20000 cards, or whose stored
+  vCards would exceed 64 MB, fails with an error saying so and keeps nothing of that run. One book's sync
+  downloads at most 128 MB, listings included (counted across the requests, so the memory of a run is bounded
+  before anything is stored); past it the book fails. A vCard over 1 MB is kept as a placeholder (no text,
+  left out of lists and counts) so the sync state stays true, and the book's error says how many were left out.
+- A route write during a sync (create, update, delete of a card of that book) wins: the sync leaves alone every
+  row whose etag changed since it started (or that appeared or went away), and the next sync settles it with
+  the server, which has the route's version.
+
+## addressBooks.removeAccount
+
+`DELETE /api/address-books/accounts/:id`. 200 `{ ok: true }`; its books and cards go with it (local only,
+nothing is deleted on the server). Unknown or foreign id: 404.
+
+## addressBooks.list
+
+`GET /api/address-books`. 200: `[AddressBook]` of every account, by account then name. `contactCount` leaves
+out cards that could not be read.
+
+## addressBooks.listContacts
+
+`GET /api/address-books/:id/contacts?q=`. 200 `{ contacts: [RemoteContact], truncated: boolean }` sorted by
+name (else first address). `q` (trimmed, max 200, control characters dropped) keeps the cards whose name,
+organization, an address or a number contains it, ignoring case and accents; `%` and `_` are plain characters.
+The filter runs in SQL on a folded search text stored with the card, and the list stops at 5000 cards by name
+(`CONTACTS_MAX`), `truncated` then true. Cards that could not be read are left out. Unknown or foreign book:
+404.
+
+## addressBooks.getContact
+
+`GET /api/address-books/contacts/:id`. 200: `RemoteContact` plus `photo`. Unknown, foreign or unreadable: 404.
+
+## addressBooks.createContact
+
+`POST /api/address-books/:id/contacts`. Body `RemoteContactInput`.
+
+- Unknown or foreign book: 404. `CARDDAV_READ_ONLY`: 503. A book the server marks read-only:
+  `400 { "error": "This address book is read-only", "code": "read_only_book" }`.
+- No name, organization, address or number: `400 { "error": "Give a name, an organization, an email address or a phone number" }`.
+- Invalid body: `400 { "error": "Invalid body: ..." }`.
+- The card is a vCard 3.0 with a new UID, written as `<uid>.vcf` with `If-None-Match: *`. 201: the new
+  `RemoteContact`. `etag` is null when the server rewrote the card; the next sync fetches it.
+- A card already at that address: 409 `conflict`. Any other refusal or network failure: `502 { "error" }`.
+
+## addressBooks.updateContact
+
+`PUT /api/address-books/contacts/:id`. Body `RemoteContactInput` plus `etag` (the one the client read).
+
+- Unknown or foreign card: 404. `CARDDAV_READ_ONLY`: 503. Read-only book: 400 `read_only_book`.
+- `etag` is not the stored one, or the stored one is null (the server did not say which version it kept):
+  `409 { "error": "This contact changed on the server: sync the address book and try again", "code": "conflict" }`,
+  nothing sent.
+- The stored card is edited (see Conventions) and written with `If-Match`. The server answering 412: the same
+  409, nothing changed. Gone on the server: 404. Other failure: 502.
+- 200: the `RemoteContact` with its new etag.
+
+## addressBooks.deleteContact
+
+`DELETE /api/address-books/contacts/:id?etag=`. Same checks as the update (404, 503, 400 `read_only_book`,
+409 when `etag` differs). Deleted with `If-Match`; a 412 is a 409. Already gone on the server counts as
+deleted. 200 `{ ok: true }`, the local row removed.
+
+## addressBooks.suggest
+
+`GET /api/address-books/suggest?q=&limit=&exclude=`. Recipient autocompletion over the synced cards
+(`suggestRecipients` of `packages/carddav`). `q` trimmed, max 200; empty gives `{ suggestions: [] }`.
+`limit` 1-50, default 10. `exclude` (repeatable, at most 500 kept): addresses already in the recipient list.
+200 `{ suggestions: [{ name, email, uid }] }`, best first, one per address: every word typed must start a
+word of the name, organization or address, or appear inside the address; case and accents ignored. SQL keeps
+the cards with an address whose search text holds every word typed (at most the first 10 words), at most 500
+of them, which are then ranked.

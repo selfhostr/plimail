@@ -130,8 +130,14 @@ export function unescapeText(value: string): string {
   return value.replace(/\\([\\,;nN])/g, (_, c: string) => (c === 'n' || c === 'N' ? '\n' : c));
 }
 
+// Every line break the parser splits on (CRLF, lone CR, lone LF) becomes `\n`: a raw CR left in a value
+// would start a new property for the reader (`FN:Ann\rEMAIL:...`).
 export function escapeText(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
 }
 
 // ── Reading ──────────────────────────────────────────────────────────────────

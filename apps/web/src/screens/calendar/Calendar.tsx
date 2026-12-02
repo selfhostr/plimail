@@ -1,71 +1,442 @@
 import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { useCalendars } from '../../app/api.ts';
+import { type Occurrence, useCalendars } from '../../app/api.ts';
+import { useCommand } from '../../palette/bus.ts';
 import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
+import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import s from './Calendar.module.css';
+import {
+  createBody,
+  type Draft,
+  draftFromOccurrence,
+  draftProblem,
+  isUnchanged,
+  moveBody,
+  newDraft,
+  updateBody,
+} from './draft.ts';
+import { EventForm } from './EventForm.tsx';
+import { writeError } from './errors.ts';
 import { Next, Prev, Search } from './icons.tsx';
+import { MonthGrid } from './MonthGrid.tsx';
 import { useNow } from './now.ts';
-import { useWeekEvents } from './queries.ts';
-import { WeekGrid } from './WeekGrid.tsx';
-import { shiftWeek, useWeek } from './week.ts';
-import { browserZone, isoDay, weekTitle } from './zone.ts';
+import {
+  useCreateEvent,
+  useDeleteEvent,
+  useMoveEvent,
+  useRangeEvents,
+  useReplyEvent,
+  useUpdateEvent,
+} from './queries.ts';
+import { ScopeDialog } from './ScopeDialog.tsx';
+import { SearchResults } from './SearchPanel.tsx';
+import { TimeGrid } from './TimeGrid.tsx';
+import { anchorOf, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
+import {
+  addDays,
+  browserZone,
+  dayLong,
+  monthTitle,
+  parseIsoDay,
+  startOfMonth,
+  wall,
+  weekTitle,
+} from './zone.ts';
 
-/** The agenda, week view: `/calendar?week=YYYY-MM-DD`. */
-export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
+type Form = { draft: Draft; initial: Draft | null };
+type Target = {
+  eventId: string;
+  recurrenceId: string | null;
+  isRecurring: boolean;
+  title: string;
+  guests: boolean;
+};
+type Pending = { kind: 'save' } | { kind: 'delete'; target: Target; fromForm: boolean };
+
+const VIEWS: { view: View; label: string }[] = [
+  { view: 'day', label: t.agenda.day },
+  { view: 'week', label: t.agenda.week },
+  { view: 'month', label: t.agenda.month },
+];
+
+function periodTitle(view: View, anchor: Date, first: Date): string {
+  if (view === 'day') return dayLong(anchor);
+  if (view === 'month') return monthTitle(anchor);
+  return weekTitle(first);
+}
+
+const LABELS: Record<View, { previous: string; next: string }> = {
+  day: { previous: t.agenda.previousDay, next: t.agenda.nextDay },
+  week: { previous: t.agenda.previousWeek, next: t.agenda.nextWeek },
+  month: { previous: t.agenda.previousMonth, next: t.agenda.nextMonth },
+};
+
+function targetOf(o: Occurrence): Target {
+  return {
+    eventId: o.eventId,
+    recurrenceId: o.recurrenceId,
+    isRecurring: o.isRecurring,
+    title: o.summary || t.agenda.untitled,
+    guests: o.attendees.length > 0,
+  };
+}
+
+/** The agenda: day, week and month views, search, and the creation and edition of events. */
+export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: string; firstDay?: number }) {
   const now = useNow();
-  const monday = useWeek(now, zone);
+  const params = useAgendaSearch();
+  const view: View = params.view ?? 'week';
+  const anchor = anchorOf(params.week, now, zone);
+  const { first, count } = viewDays(view, anchor, firstDay);
   const navigate = useNavigate();
-  const events = useWeekEvents(monday, zone);
-  const calendars = useCalendars();
+  const events = useRangeEvents(first, count, zone);
+  const calendarsQuery = useCalendars();
+  const calendars = calendarsQuery.data ?? [];
 
-  const go = (week: Date | null) =>
-    void navigate({ to: '/calendar', search: week ? { week: isoDay(week) } : {} });
+  const create = useCreateEvent();
+  const update = useUpdateEvent();
+  const moveEvent = useMoveEvent();
+  const remove = useDeleteEvent();
+  const replyEvent = useReplyEvent();
+
+  const [form, setForm] = useState<Form | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [replying, setReplying] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const go = (nextView: View, day: Date | null) =>
+    void navigate({ to: '/calendar', search: searchFor(nextView, day) });
+  const step = (n: number) => go(view, stepAnchor(view, anchor, n));
+  /** Changing view keeps what the user is looking at: today when the period shown holds it, else its middle. */
+  const switchTo = (next: View) => {
+    const today = wall(now, zone).day;
+    const holdsToday =
+      today.getTime() >= first.getTime() && today.getTime() <= addDays(first, count - 1).getTime();
+    const middle = view === 'week' && next === 'month' ? addDays(first, 3) : anchor;
+    go(next, next === view ? anchor : holdsToday ? today : middle);
+  };
 
   // A calendar the user hid shows no events; before the list loads, everything shows.
-  const hidden = new Set((calendars.data ?? []).filter((c) => !c.visible || c.ignored).map((c) => c.id));
+  const hidden = new Set(calendars.filter((c) => !c.visible || c.ignored).map((c) => c.id));
   const visible = (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId));
 
+  const writable = calendars.filter((c) => !c.readOnly && !c.ignored);
+  const defaultCalendar = (writable.find((c) => c.visible) ?? writable[0])?.id ?? '';
+
+  const openNew = (slot: { day: Date; start: number; end: number }) => {
+    setFormError(null);
+    setForm({ draft: newDraft({ ...slot, calendarId: defaultCalendar }), initial: null });
+  };
+
+  // "Nouvel événement" of the left column asks through `?new=1`: the next full hour of today, else 9:00.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opens once per request, whatever else changes
+  useEffect(() => {
+    if (!params.new) return;
+    const today = wall(now, zone);
+    const lastShown = addDays(first, count - 1);
+    // Today when the period shown holds it, else the day the agenda is on.
+    const day =
+      today.day.getTime() >= first.getTime() && today.day.getTime() <= lastShown.getTime()
+        ? today.day
+        : anchor;
+    const start =
+      day.getTime() === today.day.getTime()
+        ? Math.min((Math.floor(today.minutes / 60) + 1) * 60, 22 * 60)
+        : 9 * 60;
+    openNew({ day, start, end: start + 60 });
+    void navigate({
+      to: '/calendar',
+      search: searchFor(view, parseIsoDay(params.week ?? '')),
+      replace: true,
+    });
+  }, [params.new]);
+
+  // « Nouvel événement » of the command palette, which brings the agenda up first: the same as the button.
+  useCommand('newEvent', () => {
+    void navigate({
+      to: '/calendar',
+      search: { ...searchFor(view, parseIsoDay(params.week ?? '')), new: '1' },
+    });
+  });
+
+  // The calendar list may load after the form opened.
+  useEffect(() => {
+    if (form && form.draft.calendarId === '' && defaultCalendar) {
+      setForm({ ...form, draft: { ...form.draft, calendarId: defaultCalendar } });
+    }
+  }, [form, defaultCalendar]);
+
+  const finishWrite = (result: { inviteError?: string | undefined }) => {
+    if (result.inviteError) setNotice(t.agenda.errors.inviteFailed(result.inviteError));
+  };
+
+  async function save(scope: 'this' | 'all') {
+    if (!form) return;
+    const { draft, initial } = form;
+    setFormError(null);
+    try {
+      if (!initial) {
+        const body = createBody(draft, zone);
+        if (!body) return;
+        finishWrite(await create.mutateAsync(body));
+      } else {
+        if (!draft.eventId) return;
+        const body = updateBody(draft, initial, zone, scope);
+        if (!body) return;
+        finishWrite(await update.mutateAsync({ eventId: draft.eventId, body }));
+      }
+      setForm(null);
+    } catch (err) {
+      setFormError(writeError(err));
+    }
+  }
+
+  const submit = () => {
+    if (!form) return;
+    if (form.initial && isUnchanged(form.draft, form.initial, zone)) {
+      setForm(null);
+      return;
+    }
+    if (form.initial && form.draft.isRecurring) setPending({ kind: 'save' });
+    else void save('all');
+  };
+
+  async function doMove(o: Occurrence, start: Date, end: Date) {
+    try {
+      finishWrite(await moveEvent.mutateAsync({ eventId: o.eventId, body: moveBody(o, start, end, zone) }));
+    } catch (err) {
+      setNotice(writeError(err));
+    }
+  }
+
+  async function doDelete(target: Target, scope: 'this' | 'all', fromForm: boolean) {
+    try {
+      finishWrite(
+        await remove.mutateAsync({ eventId: target.eventId, scope, recurrenceId: target.recurrenceId }),
+      );
+      if (fromForm) setForm(null);
+    } catch (err) {
+      if (fromForm) setFormError(writeError(err));
+      else setNotice(writeError(err));
+    }
+  }
+
+  const actions: Actions = {
+    zone,
+    replying,
+    create: openNew,
+    edit: (o) => {
+      setFormError(null);
+      const draft = draftFromOccurrence(o, zone);
+      setForm({ draft, initial: draft });
+    },
+    remove: (o) => setPending({ kind: 'delete', target: targetOf(o), fromForm: false }),
+    move: (o, start, end) => {
+      setNotice(null);
+      void doMove(o, start, end);
+    },
+    reply: async (o: Occurrence, answer: Answer) => {
+      setNotice(null);
+      setReplying(o.id);
+      try {
+        finishWrite(await replyEvent.mutateAsync({ eventId: o.eventId, status: answer, zone }));
+      } catch (err) {
+        setNotice(writeError(err));
+      } finally {
+        setReplying(null);
+      }
+    },
+  };
+
+  const days = Array.from({ length: count }, (_, i) => addDays(first, i));
+  const ghost =
+    form &&
+    !form.initial &&
+    !form.draft.allDay &&
+    form.draft.startDay === form.draft.endDay &&
+    !draftProblem(form.draft, zone)
+      ? (() => {
+          const d = form.draft;
+          const day = parseIsoDay(d.startDay);
+          const [sh, sm] = d.startTime.split(':').map(Number);
+          const [eh, em] = d.endTime.split(':').map(Number);
+          if (!day) return null;
+          return {
+            day,
+            start: (sh ?? 0) * 60 + (sm ?? 0),
+            end: (eh ?? 0) * 60 + (em ?? 0),
+            label: d.summary || t.agenda.untitled,
+          };
+        })()
+      : null;
+
+  const deleting = pending?.kind === 'delete' ? pending : null;
+
   return (
-    <div className={s.page}>
-      <header className={s.header}>
-        <h1 className={s.title}>{weekTitle(monday)}</h1>
-        <AriaButton
-          className={s.icon}
-          aria-label={t.agenda.previousWeek}
-          onPress={() => go(shiftWeek(monday, -1))}
-        >
-          <Prev />
-        </AriaButton>
-        <AriaButton
-          className={s.icon}
-          aria-label={t.agenda.nextWeek}
-          onPress={() => go(shiftWeek(monday, 1))}
-        >
-          <Next />
-        </AriaButton>
-        <AriaButton className={s.today} onPress={() => go(null)}>
-          {t.agenda.today}
-        </AriaButton>
-        <div className={s.spacer} />
-        <fieldset className={s.views}>
-          <legend className="sr-only">{t.agenda.view}</legend>
-          <AriaButton className={s.view} isDisabled>
-            {t.agenda.day}
+    <ActionsContext.Provider value={actions}>
+      <div className={s.page}>
+        <header className={s.header}>
+          <h1 className={s.title}>{periodTitle(view, anchor, first)}</h1>
+          <AriaButton className={s.icon} aria-label={LABELS[view].previous} onPress={() => step(-1)}>
+            <Prev />
           </AriaButton>
-          <AriaButton className={s.view} data-current aria-pressed="true">
-            {t.agenda.week}
+          <AriaButton className={s.icon} aria-label={LABELS[view].next} onPress={() => step(1)}>
+            <Next />
           </AriaButton>
-          <AriaButton className={s.view} isDisabled>
-            {t.agenda.month}
+          <AriaButton className={s.today} onPress={() => go(view, null)}>
+            {t.agenda.today}
           </AriaButton>
-        </fieldset>
-        <AriaButton className={s.icon} aria-label={t.agenda.search} isDisabled>
-          <Search />
-        </AriaButton>
-      </header>
-      {events.isError && <LoadError message={t.agenda.unavailable} onRetry={() => void events.refetch()} />}
-      <WeekGrid monday={monday} now={now} zone={zone} events={visible} calendars={calendars.data ?? []} />
-    </div>
+          <div className={s.spacer} />
+          {searching && (
+            <input
+              type="search"
+              className={s.search}
+              aria-label={t.agenda.searchLabel}
+              placeholder={t.agenda.searchPlaceholder}
+              // biome-ignore lint/a11y/noAutofocus: the field appears because the user asked to search
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSearching(false);
+              }}
+            />
+          )}
+          <fieldset className={s.views}>
+            <legend className="sr-only">{t.agenda.view}</legend>
+            {VIEWS.map((v) => (
+              <AriaButton
+                key={v.view}
+                className={s.view}
+                data-current={view === v.view || undefined}
+                aria-pressed={view === v.view}
+                onPress={() => {
+                  setSearching(false);
+                  switchTo(v.view);
+                }}
+              >
+                {v.label}
+              </AriaButton>
+            ))}
+          </fieldset>
+          <AriaButton
+            className={s.icon}
+            aria-label={searching ? t.agenda.searchClose : t.agenda.search}
+            aria-pressed={searching}
+            onPress={() => setSearching((on) => !on)}
+          >
+            <Search />
+          </AriaButton>
+        </header>
+        {events.isError && <LoadError message={t.agenda.unavailable} onRetry={() => void events.refetch()} />}
+        {notice && (
+          <div role="alert" className={s.error}>
+            <span>{notice}</span>
+            <AriaButton className={s.dismiss} onPress={() => setNotice(null)}>
+              {t.agenda.errors.dismiss}
+            </AriaButton>
+          </div>
+        )}
+        {searching ? (
+          <SearchResults
+            query={query}
+            zone={zone}
+            calendars={calendars}
+            onOpen={(e) => {
+              const day = e.allDay ? parseIsoDay(e.start) : wall(new Date(e.start), zone).day;
+              setSearching(false);
+              go(view === 'month' ? 'month' : view, day);
+            }}
+          />
+        ) : view === 'month' ? (
+          <MonthGrid
+            days={days}
+            month={startOfMonth(anchor)}
+            now={now}
+            events={visible}
+            calendars={calendars}
+            onOpenDay={(d) => go('day', d)}
+          />
+        ) : (
+          <TimeGrid days={days} now={now} zone={zone} events={visible} calendars={calendars} ghost={ghost} />
+        )}
+      </div>
+
+      {form && (
+        <EventForm
+          draft={form.draft}
+          onChange={(draft) => setForm({ ...form, draft })}
+          calendars={calendars}
+          zone={zone}
+          error={formError}
+          busy={create.isPending || update.isPending || remove.isPending}
+          onSubmit={submit}
+          onCancel={() => setForm(null)}
+          onDelete={
+            form.initial && form.draft.eventId
+              ? () =>
+                  setPending({
+                    kind: 'delete',
+                    fromForm: true,
+                    target: {
+                      eventId: form.draft.eventId ?? '',
+                      recurrenceId: form.draft.recurrenceId,
+                      isRecurring: form.draft.isRecurring,
+                      title: form.draft.summary || t.agenda.untitled,
+                      guests: form.draft.attendees.length > 0,
+                    },
+                  })
+              : undefined
+          }
+        />
+      )}
+
+      {pending && pending.kind !== 'delete' && (
+        <ScopeDialog
+          title={t.agenda.scope.save}
+          text={t.agenda.scope.saveText}
+          choices={[
+            { key: 'this', label: t.agenda.scope.this, primary: true },
+            { key: 'all', label: t.agenda.scope.all },
+          ]}
+          onCancel={() => setPending(null)}
+          onChoose={(key) => {
+            setPending(null);
+            void save(key === 'this' ? 'this' : 'all');
+          }}
+        />
+      )}
+
+      {deleting && (
+        <ScopeDialog
+          title={deleting.target.isRecurring ? t.agenda.scope.remove : t.agenda.scope.confirmTitle}
+          text={
+            deleting.target.isRecurring
+              ? t.agenda.scope.removeText
+              : t.agenda.scope.confirmText(deleting.target.title)
+          }
+          note={deleting.target.guests ? t.agenda.scope.confirmGuests : undefined}
+          choices={
+            deleting.target.isRecurring
+              ? [
+                  { key: 'this', label: t.agenda.scope.this, danger: true },
+                  { key: 'all', label: t.agenda.scope.all, danger: true },
+                ]
+              : [{ key: 'all', label: t.agenda.delete, danger: true }]
+          }
+          onCancel={() => setPending(null)}
+          onChoose={(key) => {
+            const current = deleting;
+            setPending(null);
+            void doDelete(current.target, key === 'this' ? 'this' : 'all', current.fromForm);
+          }}
+        />
+      )}
+    </ActionsContext.Provider>
   );
 }

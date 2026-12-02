@@ -1,4 +1,4 @@
-import { headerBlock, readHeaders } from './headers.ts';
+import { headerEnd, readHeaders } from './headers.ts';
 
 export interface Leaf {
   /** IMAP-style part number: "1", "2.1", ... */
@@ -35,14 +35,7 @@ function paramCharset(contentType: string): string | null {
 }
 
 export function bodyOf(raw: Uint8Array): Uint8Array {
-  const head = headerBlock(raw);
-  let i = head.length;
-  // skip the blank line that ends the header block
-  if (raw[i] === 0x0d) i++;
-  if (raw[i] === 0x0a) i++;
-  if (raw[i] === 0x0d) i++;
-  if (raw[i] === 0x0a) i++;
-  return raw.subarray(Math.min(i, raw.length));
+  return raw.subarray(headerEnd(raw).body);
 }
 
 // A delimiter is a whole line: "--" boundary, then "--" for the closing one, then only whitespace
@@ -65,7 +58,22 @@ function delimiterAt(
   return close ? 'close' : 'open';
 }
 
-export function splitMultipart(body: Uint8Array, boundary: string): { parts: Uint8Array[]; closed: boolean } {
+interface Split {
+  parts: Uint8Array[];
+  closed: boolean;
+  /** The epilogue, after the closing delimiter, holds more than blank lines. */
+  textAfterClose: boolean;
+}
+
+function hasTextFrom(text: string, i: number): boolean {
+  for (; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c !== 0x20 && c !== 0x09 && c !== 0x0d && c !== 0x0a) return true;
+  }
+  return false;
+}
+
+export function splitMultipart(body: Uint8Array, boundary: string): Split {
   const text = dec.decode(body); // latin1 keeps byte offsets
   const delim = `--${boundary}`;
   const parts: Uint8Array[] = [];
@@ -82,7 +90,10 @@ export function splitMultipart(body: Uint8Array, boundary: string): { parts: Uin
         if (end > start && text[end - 1] === '\r') end--;
         parts.push(body.subarray(start, end));
       }
-      if (kind === 'close') return { parts, closed: true };
+      // The epilogue is skipped, by postal-mime as by every parser. It is blank in sane mail; text
+      // there is usually parts of a nested multipart that reused this boundary and closed it early.
+      if (kind === 'close')
+        return { parts, closed: true, textAfterClose: nl !== -1 && hasTextFrom(text, nl + 1) };
       start = nl === -1 ? text.length : nl + 1;
     }
     if (nl === -1) break;
@@ -90,7 +101,7 @@ export function splitMultipart(body: Uint8Array, boundary: string): { parts: Uin
   }
   // never closed: the last part runs to the end
   if (start !== -1) parts.push(body.subarray(start));
-  return { parts, closed: false };
+  return { parts, closed: false, textAfterClose: false };
 }
 
 /**
@@ -110,10 +121,12 @@ export function walkStructure(raw: Uint8Array): Structure {
         `part ${id || '1'}: MIME nesting deeper than ${MAX_DEPTH} levels; the parts below are not numbered`,
       );
     } else if (boundary) {
-      const { parts, closed } = splitMultipart(bodyOf(part), boundary);
+      const { parts, closed, textAfterClose } = splitMultipart(bodyOf(part), boundary);
       if (parts.length === 0)
         warnings.push(`part ${id || '1'}: ${type} has no part delimited by its boundary`);
       else if (!closed) warnings.push(`part ${id || '1'}: ${type} is missing its closing boundary`);
+      if (textAfterClose)
+        warnings.push(`part ${id || '1'}: ${type} has text after its closing boundary; it is not shown`);
       parts.forEach((child, i) => {
         visit(child, id ? `${id}.${i + 1}` : `${i + 1}`, depth + 1);
       });

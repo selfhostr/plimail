@@ -120,7 +120,9 @@ test('extracted tasks and the proposed event wait for a confirmation', async ({ 
   await page.screenshot({ path: join(outDir, 'ai-event.png') });
 });
 
-test('axe finds no violation with the menu open, nor with an answer shown', async ({ page }) => {
+for (const theme of ['dark', 'light'] as const) {
+  test(`axe finds no violation with the menu open, nor with an answer shown (${theme})`, async ({ page }) => {
+  await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
   await openThread(page);
   await openMenu(page);
   expect(await axe(page)).toEqual([]);
@@ -134,3 +136,4 @@ test('axe finds no violation with the menu open, nor with an answer shown', asyn
   await expect(page.getByRole('region', { name: 'Tâches proposées' }).getByRole('checkbox')).toHaveCount(3);
   expect(await axe(page)).toEqual([]);
 });
+}

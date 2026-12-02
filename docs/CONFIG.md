@@ -180,6 +180,7 @@ Notes:
 | Variable                       | Role                                                                                                            | Default   | Accepted values and handling of invalid values                                                                  | Reader                                        | Sensitive |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------- |
 | `IMAP_MAX_PERSISTENT_PER_HOST` | Most accounts per server that keep a permanent (IDLE) connection; the others poll. The budget is per host name. | unlimited | positive number (fractions are rounded down). Empty, `0`, negative or non-numeric means **unlimited**, silently | `packages/imap` (`parseMaxPersistentPerHost`) | no        |
+| `INVITE_CATCHUP`               | Once, shortly after start, records the calendar invitations of recent mail the live hook never saw. | on | `0` or `false` (any case, trimmed) turns it off; anything else, including empty, leaves it on | `apps/api` (`calendar/runtime.ts`) | no |
 | `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                            | off       | exactly `1` or `true`                                                                                           | `packages/imap`                               | no        |
 | `ALLOW_PRIVATE_IMAP_HOSTS`     | See [Outbound network](#outbound-network).                                                                      | off       | exactly `1` or `true`                                                                                           | `apps/api` (passed to `packages/imap`)        | no        |
 
@@ -229,6 +230,20 @@ Notes:
 | `VAPID_PUBLIC_KEY`  | Public application server key given to browsers. | none                                          | string, trimmed. Push is off unless both keys are set | `apps/api` (`/api/auth/push/vapid-key`), `packages/push` (`loadVapid`) | no        |
 | `VAPID_PRIVATE_KEY` | Signs push requests.                             | none                                          | string, trimmed                                       | `packages/push` (`loadVapid`), presence checked by `apps/api`          | yes       |
 | `VAPID_SUBJECT`     | Contact claim in the VAPID token.                | `APP_URL`, else `mailto:admin@mailflow.local` | URL or `mailto:` string                               | `packages/push` (`loadVapid`)                                          | no        |
+
+Native apps do not talk to a browser push service: they register with a push relay (`apps/push-relay`, its own
+image) and the instance sends the same Web Push to the relay, which forwards it, still encrypted, to APNs or FCM.
+
+| Variable           | Role                                                          | Default | Accepted values and handling of invalid values                                                                     | Reader                                | Sensitive |
+| ------------------ | ------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------- | --------- |
+| `PUSH_RELAY_URL`   | Origin of the relay that receives pushes for native apps.     | none    | `https` URL. Both relay variables or neither: one alone, an `http` URL or a bad URL is an error                    | `packages/push` (`loadPushRelay`)     | no        |
+| `PUSH_RELAY_TOKEN` | Token this instance proves itself with, in `X-Relay-Token`.   | none    | at least 32 characters. The relay holds only its SHA-256 (`RELAY_INSTANCES`)                                       | `packages/push` (`loadPushRelay`)     | yes       |
+
+Without a relay, browser subscriptions work and native-app endpoints answer 401. Wiring status: `loadPushRelay` is
+exported by `packages/push` but `main.ts` does not call it yet, so these two variables have no effect on `main`.
+The relay's own variables (`RELAY_PUBLIC_URL`, `RELAY_INSTANCES`, `RELAY_DB`, `PORT`, `TRUST_PROXY`, `APNS_*`,
+`FCM_*`) are listed in [`apps/push-relay/README.md`](../apps/push-relay/README.md) and
+[`relay.env.example`](../apps/push-relay/relay.env.example); they are not read by the main image.
 
 Pushes are sent for new INBOX mail only, skip muted and disabled accounts, and are limited to 10 per user per
 minute (extra ones are dropped and logged). The old backend has no quiet hours, so there is no "do not disturb"
@@ -359,8 +374,9 @@ Removed:
 
 New:
 
-- `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`: shadow run safeguards.
+- `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`: shadow run safeguards.
 - `DATABASE_URL`: alternative to the `DB_*` group (used by the shadow compose file).
-- `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`.
+- `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`, `INVITE_CATCHUP`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`, `PLIMAIL_CHECK_CONFIG`,
+  `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`, `HEALTH_TOKEN`.
 - Test and tooling variables (`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_DATABASE_URL`, `CONTRACT_*`, `LAB_*`,
   `RENDER_*`, `OLD_DATABASE_URL`, `NEW_DATABASE_URL`, and the `deploy/` ones).

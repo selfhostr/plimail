@@ -78,7 +78,7 @@ export const VCF_IMPORT_BYTES = 6 * MB;
 const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
- * 1 MB everywhere, 35 MB on send, draft and scheduled. Those three answer 401 to a signed-out
+ * 1 MB everywhere, 35 MB on send, draft and scheduled, 6 MB on a .vcf import. Those answer 401 to a signed-out
  * request before reading its body, so nobody can make the server buffer 35 MB without signing in.
  */
 export function bodyLimits(): MiddlewareHandler<AppEnv> {

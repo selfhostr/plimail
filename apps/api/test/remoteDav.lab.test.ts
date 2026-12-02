@@ -188,4 +188,17 @@ describe.skipIf(!url)('address books and tasks against Radicale', () => {
     expect(del.status).toBe(200);
     expect((await jsonOf(await call('GET', `/api/tasks/lists/${list.id}/tasks`))).tasks).toEqual([]);
   });
+
+  it('tasks: a new list (MKCALENDAR, VTODO only) takes a task at once', async () => {
+    const created = await call('POST', '/api/tasks/lists', { name: `New ${run}`, color: '#3366ff' });
+    expect(created.status).toBe(201);
+    const list = await jsonOf(created);
+    expect(list).toMatchObject({ name: `New ${run}`, readOnly: false });
+    const task = await call('POST', `/api/tasks/lists/${list.id}/tasks`, { summary: 'In the new list' });
+    expect(task.status).toBe(201);
+    const { lists } = await jsonOf(await call('GET', '/api/tasks/lists'));
+    expect(lists.map((l: { id: string }) => l.id)).toContain(list.id);
+    const url = Buffer.from(list.id.slice(list.id.indexOf('.') + 1), 'base64url').toString('utf8');
+    expect(await dav('DELETE', url)).toBeLessThan(300);
+  });
 });

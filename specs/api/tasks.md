@@ -38,7 +38,7 @@ follow the `Task` model of `packages/tasks`.
 ### Task writes switched off
 
 Tasks live on CalDAV servers, so `CALDAV_READ_ONLY` covers them (specs/api/calendar.md, "Calendar writes
-switched off"): `createTask`, `updateTask`, `completeTask` and `deleteTask` answer
+switched off"): `createList`, `createTask`, `updateTask`, `completeTask` and `deleteTask` answer
 `503 { "error": "Calendar writes are turned off on this server (CALDAV_READ_ONLY).", "code": "caldav_read_only" }`
 after the ownership check and before any request. `packages/tasks` asserts the verb again before its transport.
 
@@ -86,6 +86,28 @@ status is `COMPLETED`, removed otherwise. A field left out keeps its value.
 calendars of every CalDAV account that accept VTODO (a server that does not say accepts everything). An
 account that fails (no answer, 401, another origin) is listed in `errors` and the others still answer. The
 error is the CalDAV client's message; anything unexpected is logged and shown as `Could not read the task lists`.
+
+## tasks.createList
+
+`POST /api/tasks/lists`. Body `{ name, accountId?, color? }`: `name` 1-100 characters (trimmed, no control
+character), `accountId` the CalDAV account (uuid; may be left out when the user has exactly one), `color`
+`#RRGGBB` or null. 201: the new `TaskList`, as the server lists it afterwards.
+
+- Account: resolved among the session user's CalDAV accounts (INV-24); another user's or unknown:
+  `404 { "error": "Not found" }`, no request sent. Without `accountId`: no account,
+  `400 { "error": "Add a CalDAV account first" }`; several, `400 { "error": "Choose the account of the new list" }`.
+- `CALDAV_READ_ONLY`: `503` with `code: "caldav_read_only"` after the account check, before any request
+  (`packages/tasks` asserts the verb again).
+- On the server: discovery of the account's calendar home, then `MKCALENDAR` (RFC 4791 5.3.1) of
+  `<home>/<new uuid>/` with `displayname`, `supported-calendar-component-set` = `VTODO` only, and the Apple
+  `calendar-color` when given. A server that answers `405` or `501` gets the extended `MKCOL` (RFC 5689)
+  with the same properties and `resourcetype` collection + calendar. Same transport and host policy as the
+  other task routes (origin-bound credentials, pinned IP, `allow_private_hosts`).
+- The home is then listed again and the new list read from it, so `name`, `color` and `readOnly` are what
+  the server keeps. A server that does not list it as accepting VTODO:
+  `502 { "error": "The CalDAV server made the list but does not offer it for tasks" }` (the collection stays
+  on the server). Any other refusal or network failure: `502 { "error" }`.
+- The new list joins the lists known for the account, so its id resolves at once.
 
 ## tasks.listTasks
 

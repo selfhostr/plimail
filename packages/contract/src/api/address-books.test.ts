@@ -8,7 +8,7 @@ import {
   RemoteContactDetail,
   RemoteContactInput,
 } from './address-books.ts';
-import { TaskInputBody, TaskItem, TaskListInfo, tasksRoutes } from './tasks.ts';
+import { TaskInputBody, TaskItem, TaskListCreateBody, TaskListInfo, tasksRoutes } from './tasks.ts';
 
 const anchorsOf = (file: string) =>
   new Set(
@@ -86,6 +86,23 @@ describe('address book shapes', () => {
     expect(RemoteContactDetail.safeParse({ ...contact, photo: 'data:image/png;base64,AAAA' }).success).toBe(
       true,
     );
+  });
+
+  it('bounds a new task list', () => {
+    expect(TaskListCreateBody.safeParse({ name: 'Errands', color: '#3366ff', accountId: ID }).success).toBe(
+      true,
+    );
+    expect(TaskListCreateBody.parse({ name: '  Errands ' })).toEqual({ name: 'Errands' });
+    for (const bad of [
+      { name: '' },
+      { name: '   ' },
+      { name: 'x'.repeat(101) },
+      { name: 'a\u0007' },
+      { name: 'x', color: 'red' },
+      { name: 'x', accountId: 'nope' },
+    ]) {
+      expect(TaskListCreateBody.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
   });
 
   it('bounds what a write sends', () => {

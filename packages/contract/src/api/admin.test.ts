@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
 import { adminRoutes } from './admin.ts';
 
 const ROOT = new URL('../../../../', import.meta.url);
@@ -173,6 +174,14 @@ describe('adminRoutes', () => {
     for (const route of adminRoutes) {
       expect(route.auth, route.id).toBe('session');
       expect(route.responses[403], route.id).toBeDefined();
+    }
+  });
+
+  it('lets a repeated paging key through, as the old backend read parseInt of its text', () => {
+    for (const id of ['admin.listUsers', 'admin.getAuthEvents', 'admin.listInvites']) {
+      const route = adminRoutes.find((r) => r.id === id) as { query: z.ZodType } | undefined;
+      expect(route?.query.safeParse({ limit: ['1', '2'], offset: ['3', '4'] }).success, id).toBe(true);
+      expect(route?.query.safeParse({ limit: '5' }).success, id).toBe(true);
     }
   });
 });

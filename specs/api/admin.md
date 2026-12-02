@@ -25,7 +25,8 @@ or turning off their 2FA ([admin.disableUserTotp](#admindisableusertotp)).
 ## admin.listUsers
 
 `GET /api/admin/users?limit=&offset=`. `limit` defaults to 100, at most 200 (a non-number gives 100);
-`offset` defaults to 0, never negative.
+`offset` defaults to 0, never negative. A key sent twice (`?limit=1&limit=2`) reads as the old backend
+read it, `parseInt` of its text (`1`), not as a 400. A negative `limit` reads as 1 (the old backend answered 500).
 
 `200 { "users": AdminUser[], "total": number }`, ordered by `created_at` ascending. `AdminUser`:
 

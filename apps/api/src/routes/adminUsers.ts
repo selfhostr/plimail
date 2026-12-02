@@ -27,7 +27,7 @@ function pageNumber(v: unknown, fallback: number): number {
   return Number.isNaN(n) || n === 0 ? fallback : n;
 }
 
-function paging(query: { limit?: string; offset?: string }, max: number) {
+function paging(query: { limit?: unknown; offset?: unknown }, max: number) {
   return {
     limit: Math.max(Math.min(pageNumber(query.limit, 100), max), 1),
     offset: Math.max(pageNumber(query.offset, 0), 0),

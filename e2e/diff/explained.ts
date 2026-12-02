@@ -61,7 +61,7 @@ export const explained: readonly Rule[] = [
   {
     route: v11,
     reason:
-      'V1.1-empty: sieve, categories, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
+      'V1.1-empty: sieve, AI categorization, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
   },
   {
     route: 'rules.run',
@@ -73,12 +73,6 @@ export const explained: readonly Rule[] = [
     route: 'WS receive rules_run_complete',
     kind: 'missing-call',
     reason: 'no rules run until the rules engine of #87 is wired (see rules.run)',
-  },
-  {
-    route: '*',
-    path: ['response.**.category', 'response.**.category_*'],
-    new: (v) => v === null || v === undefined,
-    reason: 'V1.1-empty: no categories in V1, a message has `category: null`',
   },
   {
     route: '*',
@@ -138,13 +132,6 @@ export const explained: readonly Rule[] = [
     kind: 'extra-key',
     reason:
       'the new health check also lists each account (connected, IDLE running, mode): AGENTS.md asks that IDLE be asserted; extra keys do not bother the frontend',
-  },
-  {
-    route: 'mail.categoryCounts*',
-    path: ['response.counts.*', 'response.totals.*'],
-    kind: 'missing-key',
-    reason:
-      'V1.1-empty: no categories in V1, the category tabs get `{ counts: {}, totals: {} }` (specs/api/mail-read.md)',
   },
   {
     route: 'rules.test*',
@@ -401,7 +388,7 @@ export const explained: readonly Rule[] = [
 // ---- Render differential (`pnpm diff:render`, src/render.ts) -------------------------------------
 // Matched on the cases `<message> <part>` (`lab/latin1-body body:default`) and on paths under
 // `response.`; the HTML is compared by its features (`response.html.text`, `.images`, `.unsafe`...).
-// The G2 rules above apply too (V1.1 `pgp` and `category` are null in the new backend).
+// The G2 rules above apply too (V1.1 `pgp` is null in the new backend).
 export const renderExplained: readonly Rule[] = [
   // ---- Better on purpose ----------------------------------------------------------------------
   {

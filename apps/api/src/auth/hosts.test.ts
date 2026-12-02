@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicAddress, isPublicHost } from './hosts.ts';
+import { isPublicHost } from './hosts.ts';
 
 describe('isPublicHost', () => {
   it('refuses local names and private literals', async () => {
@@ -27,9 +27,9 @@ describe('isPublicHost', () => {
     expect(await isPublicHost('push.invalid', async () => [])).toBe(true);
   });
 
-  it('knows mapped and reserved IPv6', () => {
-    expect(isPublicAddress('::ffff:10.0.0.1')).toBe(false);
-    expect(isPublicAddress('fd00::1')).toBe(false);
-    expect(isPublicAddress('2606:4700::1111')).toBe(true);
+  it('knows mapped and reserved IPv6', async () => {
+    expect(await isPublicHost('[::ffff:10.0.0.1]')).toBe(false);
+    expect(await isPublicHost('[fd00::1]')).toBe(false);
+    expect(await isPublicHost('[2606:4700::1111]')).toBe(true);
   });
 });

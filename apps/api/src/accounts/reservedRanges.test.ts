@@ -1,10 +1,13 @@
 // One table of reserved ranges, checked through every path that applies the host policy: the literal check
 // (account hosts), the resolved-address check (accounts, CalDAV, SMTP), and the outbound guard that serves the
-// image proxy and the unsubscribe call.
+// image proxy and the unsubscribe call, and the public-host check of the system SMTP and push endpoints.
+// The ranges are core's `isBlockedAddress`.
+import { isBlockedAddress } from '@plimail/core';
 import { describe, expect, it } from 'vitest';
+import { isPublicHost } from '../auth/hosts.ts';
 import { checkAddresses } from '../calendar/transport.ts';
 import { checkedAddress, OutboundError } from '../mail/outbound.ts';
-import { isPrivateAddress, validateHost, validateHostLiteral } from './hosts.ts';
+import { validateHost, validateHostLiteral } from './hosts.ts';
 
 const REFUSED = [
   // IPv4 special-purpose registry
@@ -58,7 +61,10 @@ const REFUSED = [
   // 64:ff9b:1::/48 (RFC 8215): IPv4 in bits 48-63 and 72-87, here 127.0.0.1 and 169.254.169.254
   '64:ff9b:1:7f00:0:1:0:0',
   '64:ff9b:1:a9fe:0:a9:fe00:0',
-  // the rest of that range is refused whatever it carries
+  // NAT64 is refused whatever it carries, a public IPv4 address too: the translator is a gateway on the
+  // instance's own network (93.184.216.34 in both prefixes, then other forms of the local-use one).
+  '64:ff9b::5db8:d822',
+  '64:ff9b:1:5db8:0:d8:2200:0',
   '64:ff9b:1::1:2:3:4',
   '64:ff9b:1:808:100:808:800:0',
 ];
@@ -76,9 +82,6 @@ const ALLOWED = [
   '2002:5db8:d822::1',
   '2001:4860:4860::8888',
   '::ffff:93.184.216.34',
-  '64:ff9b::5db8:d822',
-  // 93.184.216.34 in the local-use NAT64 prefix: 5db8 | 00 d8 | 22 00
-  '64:ff9b:1:5db8:0:d8:2200:0',
   '3ffe::1',
 ];
 
@@ -87,12 +90,21 @@ const resolver = (address: string) => async () => [
 ];
 
 describe('reserved ranges', () => {
-  it.each(REFUSED)('isPrivateAddress refuses %s', (ip) => {
-    expect(isPrivateAddress(ip)).toBe(true);
+  it.each(REFUSED)('isBlockedAddress refuses %s', (ip) => {
+    expect(isBlockedAddress(ip)).toBe(true);
   });
 
-  it.each(ALLOWED)('isPrivateAddress accepts %s', (ip) => {
-    expect(isPrivateAddress(ip)).toBe(false);
+  it.each(ALLOWED)('isBlockedAddress accepts %s', (ip) => {
+    expect(isBlockedAddress(ip)).toBe(false);
+  });
+
+  it.each(REFUSED)('system SMTP and push host check refuses %s, literal or resolved', async (ip) => {
+    expect(await isPublicHost(ip.includes(':') ? `[${ip}]` : ip)).toBe(false);
+    expect(await isPublicHost('smtp.example', async () => [ip])).toBe(false);
+  });
+
+  it.each(ALLOWED)('system SMTP and push host check accepts %s', async (ip) => {
+    expect(await isPublicHost('smtp.example', async () => [ip])).toBe(true);
   });
 
   it.each(REFUSED)('account host literal refuses %s', (ip) => {

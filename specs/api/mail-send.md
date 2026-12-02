@@ -109,8 +109,11 @@ Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
   (`forceRefresh`) and the send tried once more, never a third time; nothing can have been delivered.
   The old backend did not retry and answered `500` for a failed refresh. The same applies to calendar
   invitations sent from an OAuth account.
-- **Host check**: the SMTP host is resolved and checked against the admin connection policy (private
-  addresses refused unless allowed). Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
+- **Host check**: the SMTP host is resolved once and checked against the admin connection policy (private
+  addresses refused unless allowed, a port other than 25, 465 or 587 refused unless non-standard ports are
+  allowed). The connection goes to the addresses that were checked, with the host name as TLS servername,
+  never to the name again: a DNS answer that changes after the check is not followed. A name that does
+  not resolve answers `502`. Calendar invitations (iTIP) go through the same connector. Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
   `403 Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"` unless the policy
   allows insecure TLS. `secure` when `smtp_tls = 'SSL'` or port 465 (and not `none`); otherwise
   `requireTLS` unless insecure TLS is allowed, so a stripped STARTTLS never sends credentials in clear.

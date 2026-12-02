@@ -101,13 +101,12 @@ describe('pending_flag_pushes', () => {
 });
 
 describe('MIGRATIONS', () => {
-  it('has unique names, run in the order of their names, the core ones included', () => {
+  it('has unique names, run in the order of their names (numbers may repeat), the core ones included', () => {
     const names = MIGRATIONS.map((m) => m.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([...names].sort());
-    // One numbering for apps/api and @plimail/core: a number is never used twice.
-    const numbers = names.map((n) => n.slice(0, 4));
-    expect(new Set(numbers).size).toBe(numbers.length);
+    // One sequence for apps/api and @plimail/core, ordered by name. A number may be shared (several
+    // 0005_*): names already applied somewhere cannot be renamed, the full name keeps them apart.
     for (const core of CORE_MIGRATIONS) expect(names).toContain(core.name);
   });
 

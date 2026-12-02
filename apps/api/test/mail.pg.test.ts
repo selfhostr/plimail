@@ -480,11 +480,30 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('answers 504 when the body fetch fails with a timeout and 500 with the raw error otherwise', async () => {
       const m = await msg('INBOX');
-      deps.engine.failNext('fetchBody', new Error('Connection reset'));
+      deps.engine.failNext('fetchBody', new Error('Unexpected engine failure'));
       expect(await get(`/api/mail/messages/${m.id}/body`)).toMatchObject({
         status: 500,
-        data: { error: 'Connection reset' },
+        data: { error: 'Unexpected engine failure' },
       });
+    });
+
+    it('answers 503 unreachable when the mail server cannot be reached (greeting timeout, reset)', async () => {
+      const m = await msg('INBOX');
+      for (const err of [
+        Object.assign(new Error('Failed to receive greeting from server in required time'), {
+          code: 'ETIMEOUT',
+        }),
+        new Error('Connection reset'),
+      ]) {
+        deps.engine.failNext('fetchBody', err);
+        expect(await get(`/api/mail/messages/${m.id}/body`)).toMatchObject({
+          status: 503,
+          data: {
+            error: 'The mail server could not be reached. Please try again in a moment.',
+            unreachable: true,
+          },
+        });
+      }
     });
 
     it('downloads an attachment, a ZIP of them, the raw source and the headers', async () => {

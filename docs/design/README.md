@@ -47,3 +47,9 @@ The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.
 `mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open
 thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in
 `apps/web/test-results/visual-mail/`.
+
+`captures/mail-extras/` shows the mail screen's additions, which have no mockup of their own and reuse the
+Main mockup's surfaces, menus and rows: the selection bar, the undo bar, the move menu, a folder's menu,
+the whole thread under the open message, the remote images bar, a PDF preview, the original headers, the
+snooze menu and the snoozed view, and the scheduled sends. `apps/web/e2e/mail-extras.spec.ts` and
+`mail-pdf.spec.ts` regenerate them in `apps/web/test-results/mail-extras/`, with axe on each state.

@@ -202,7 +202,6 @@ export const handlers = [
   mock('mail.unreadCounts', () => fx.unreadCounts),
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),
   mock('calendar.listCalendars', () => fx.calendars),
-  mock('calendar.listEvents', () => ({ events: fx.upcomingEvents(new Date()) })),
   ...composeHandlers,
   mock(
     'calendar.updateCalendar',

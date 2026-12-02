@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
+import { useCompose } from '../screens/compose/store.ts';
 
 const realFetch = globalThis.fetch;
 
@@ -24,6 +25,8 @@ afterEach(() => {
   server.resetHandlers();
   resetMailMock();
   resetReactionsMock();
+  // An open composer replaces the reading pane: it must not outlive its test.
+  useCompose.setState({ session: null, toast: null });
 });
 afterAll(() => {
   server.close();

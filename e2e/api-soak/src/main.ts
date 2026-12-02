@@ -140,6 +140,7 @@ function startApi(): ChildProcess {
     // The shadow safeguards, except IMAP_READ_ONLY: the soak writes to the lab mailboxes on purpose.
     SMTP_DISABLED: '1',
     CALDAV_READ_ONLY: '1',
+    CARDDAV_READ_ONLY: '1',
     PUSH_DISABLED: '1',
     OAUTH_REFRESH_DISABLED: '1',
     SIEVE_READ_ONLY: '1',

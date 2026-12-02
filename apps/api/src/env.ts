@@ -2,6 +2,7 @@
 import type { MailEngine } from '@plimail/contract';
 import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
+import type { RemoteDavClients } from './addressBooks/clients.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
@@ -79,6 +80,11 @@ export type AppDeps = {
   rules?: RulesRunner;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */
   sieve?: SieveConnectOptions;
+  /**
+   * The CardDAV and CalDAV-task clients of routes/addressBooks.ts and routes/tasks.ts. Absent in production:
+   * built from `calendar.transport` and `mailAccounts.resolveHost` (addressBooks/clients.ts). Tests set doubles.
+   */
+  remoteDav?: RemoteDavClients;
 };
 
 export type AppEnv = {

@@ -1,4 +1,5 @@
 import accounts from './accounts.ts';
+import addressBooks from './address-books.ts';
 import admin from './admin.ts';
 import auth from './auth.ts';
 import calendar from './calendar.ts';
@@ -11,12 +12,14 @@ import rules from './rules.ts';
 import senderFavicons from './sender-favicons.ts';
 import sieve from './sieve.ts';
 import signatures from './signatures.ts';
+import tasks from './tasks.ts';
 import type { DomainFixtures } from './types.ts';
 import v11Empty from './v1-1-empty.ts';
 
 /** One file per contract domain. A new domain: add its file here. */
 export const fixtureFiles: readonly DomainFixtures[] = [
   accounts,
+  addressBooks,
   admin,
   auth,
   calendar,
@@ -29,5 +32,6 @@ export const fixtureFiles: readonly DomainFixtures[] = [
   sieve,
   senderFavicons,
   signatures,
+  tasks,
   v11Empty,
 ];

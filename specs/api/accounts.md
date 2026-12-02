@@ -468,6 +468,62 @@ treats any result other than `failed` as success.
 
 Source: `backend/src/routes/accounts.js` l. 471-490; `services/connectReport.js`.
 
+## accounts.test
+
+`POST /api/accounts/test`. Session. New route: the old backend has none (its front created the account,
+then read `sync_error`). The shape is the new frontend's proposal (issue #49, 2026-12-02), which uses it
+in the account form and the first-run flow instead of `create` then `reconnect?wait=1` then `delete`.
+
+Tests settings without saving anything: one IMAP login and, when an SMTP server is given, one SMTP AUTH,
+both closed at once. No row is written, the engine is not called, no event is emitted.
+
+Body: the connection fields of `accounts.create`, all optional (`email_address`, `imap_host`,
+`imap_port`, `imap_skip_tls_verify`, `smtp_host`, `smtp_port`, `smtp_tls`, `auth_user`, `auth_pass`,
+`smtp_auth_user`, `smtp_auth_pass`), plus `accountId` (uuid) to test an edit of a saved account: a field
+left out is then the saved one, the passwords included (decrypted in memory, never returned). Other
+keys are ignored. Effective values: IMAP user `auth_user`, else `email_address`; SMTP user
+`smtp_auth_user`, else the IMAP user; SMTP password `smtp_auth_pass`, else the IMAP one; implicit TLS on
+any x993 IMAP port, STARTTLS elsewhere (as `create`); `smtp_tls` defaults to `STARTTLS`; an empty or
+null `smtp_host` means no SMTP test.
+
+Checks, in order, all before any connection:
+
+- `429 Too many connection tests, try again in a minute` with `Retry-After`: 10 tests per user per
+  minute (each one opens two connections to a host the user chose).
+- `accountId` not one of the session user's accounts: `404 Account not found` (INV-24).
+- An OAuth account: `400 This account signs in with OAuth: use Reconnect to test it`.
+- No IMAP host: `400 IMAP host required`.
+- With `accountId`, a host that differs from the saved one while its password is not typed again:
+  `400 { error, code: "password_required_for_host" }`, the rule of `accounts.update` ("Password and
+  hosts"): a saved password is never sent to a host the account does not already use.
+- Control characters in a user name: `400`.
+- No password: `400 Password required`.
+- The hosts and ports policy of `create` ("Ports and hosts policy"), same messages (`IMAP: ...`,
+  `SMTP: ...`), and `imap_skip_tls_verify: true` refused without the insecure TLS setting (unless the
+  saved account already has it, as `update`).
+- A body that does not parse: `400 Invalid body: <field> <reason>`.
+
+Then both servers are tried in parallel, each bounded by 20 s (the wait of `reconnect?wait=1`); a probe
+that hangs past it answers a timeout. The connection rules are the engine's: the host is resolved once,
+every address is checked against the blocked ranges (unless private hosts are allowed), and the client
+connects to a checked address with the name only as TLS servername, so a DNS answer that changes between
+the check and the connection is not followed; certificates are verified unless insecure TLS is allowed
+and the account skips the check; a non-TLS IMAP port must upgrade with STARTTLS, and SMTP refuses plain
+text, unless insecure TLS is allowed. With `SMTP_DISABLED`, the SMTP side contacts nothing and answers
+`{ ok: false, code: "connection", error: <the SMTP_DISABLED text> }`.
+
+`200 { "ok": true, "imap": <result>, "smtp": <result> | null }`, whatever the servers said. A result is
+`{ "ok": true }` or `{ "ok": false, "code": <error code>, "error": <text> }`: `code` is one of the
+account error codes above (`auth_failed` for a rejected login, else `connection`), `error` the server's
+text prefixed `IMAP: ` or `SMTP: `, at most 300 characters, with the password masked if a server echoed
+it. Neither the body nor a password is ever logged.
+
+Deviation from the proposal: none in the shape. The IMAP probe opens its own client in `apps/api`
+(`accounts/probe.ts`) with the rules of the engine's connector, because `@plimail/imap` does not export
+the connector; it should move there once it does.
+
+Source: no old route; behaviour of the new frontend's request (issue #49, 2026-12-02 13:24Z and 13:47Z).
+
 ## accounts.listAliases
 
 `GET /api/accounts/:id/aliases`. Session. `200` array of alias objects ordered by creation:

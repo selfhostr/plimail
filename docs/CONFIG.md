@@ -58,9 +58,10 @@ never printed, only variable names and rules. `PLIMAIL_CHECK_CONFIG` is on for `
 What it checks is exactly what a start refuses, from one function (`readBootConfig`,
 `apps/api/src/bootConfig.ts`) that `main.ts` calls first: the database, secret, port and log variables
 (`parseConfig` of `packages/core`), `TRUST_PROXY_HOPS`, `APP_URL` when `NODE_ENV=production`, and
-`HEALTH_TOKEN` (32 characters or more). It also reads the VAPID keys, the OAuth client variables and the
-shadow guards the same way a start does; those have no invalid value today (half a VAPID pair or a blank
-OAuth variable counts as unset, a guard fails closed). A rule added to the start belongs in that function, so
+`HEALTH_TOKEN` (32 characters or more), and the push relay (`PUSH_RELAY_URL` https, both relay variables or
+none, `PUSH_RELAY_TOKEN` 32 characters or more) when the VAPID pair is set, as the start does. It also reads the
+OAuth client variables and the shadow guards the same way a start does; those have no invalid value today (half a
+VAPID pair or a blank OAuth variable counts as unset, a guard fails closed). A rule added to the start belongs in that function, so
 the check follows. It does not check what needs the database or the network: migrations, the OAuth clients
 saved on the Settings page, the system email.
 
@@ -135,6 +136,7 @@ without allowing it to change anything. Each safeguard is independent; set all o
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
 | `SMTP_DISABLED`          | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                                                                                                                                                                                    | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
 | `CALDAV_READ_ONLY`       | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed.                                                                                                                                                            | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
+| `CARDDAV_READ_ONLY`      | No CardDAV write verb (PUT, DELETE, MKCOL, PROPPATCH, POST...) leaves for a remote address book server; reads and sync pass. Writes of `/api/address-books` answer 503 `carddav_read_only`, nothing written locally. Fails closed.                                                                                                | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`addressBooks/readOnly.ts`, `bootGuards.ts`)              | no        |
 | `IMAP_READ_ONLY`         | Mail engine only: refuses every IMAP command that would change a mailbox (allowlist of reads, mailboxes opened with EXAMINE), pauses the pending-write queues and only evaluates and logs rules; logs a warning at start. Does not guard SMTP, CalDAV or OAuth refresh (own switches), but also turns Web Push off. Fails closed. | off     | same rule as `SMTP_DISABLED`. Read once, when the engine is created                                                         | `packages/imap` (`createMailEngine`)                                  | no        |
 | `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed.                                                                                                                  | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
 | `PUSH_DISABLED`          | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                                                                                                                                                                                   | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
@@ -149,11 +151,12 @@ Notes:
   settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
   log says `system email not configured`): configure it, or password reset by email does not work. Only
   admin invites still fall back to the admin's own account with SMTP.
-- Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on
-  logs one warn line at boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`,
+- Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on
+  logs one warn line at boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `CARDDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`,
   `PUSH_DISABLED_BOOT_LINE`), exported for `deploy/shadow` to match.
   Sieve script writes log `SIEVE_READ_ONLY_BOOT_LINE` (`SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve
   server`) when `SIEVE_READ_ONLY` or `IMAP_READ_ONLY` is on.
+- `CALDAV_READ_ONLY` also covers the task routes (`/api/tasks`): tasks live on the CalDAV accounts.
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.
@@ -237,14 +240,12 @@ Notes:
 Native apps do not talk to a browser push service: they register with a push relay (`apps/push-relay`, its own
 image) and the instance sends the same Web Push to the relay, which forwards it, still encrypted, to APNs or FCM.
 
-| Variable           | Role                                                        | Default | Accepted values and handling of invalid values                                                  | Reader                            | Sensitive |
-| ------------------ | ----------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- | --------------------------------- | --------- |
-| `PUSH_RELAY_URL`   | Origin of the relay that receives pushes for native apps.   | none    | `https` URL. Both relay variables or neither: one alone, an `http` URL or a bad URL is an error | `packages/push` (`loadPushRelay`) | no        |
-| `PUSH_RELAY_TOKEN` | Token this instance proves itself with, in `X-Relay-Token`. | none    | at least 32 characters. The relay holds only its SHA-256 (`RELAY_INSTANCES`)                    | `packages/push` (`loadPushRelay`) | yes       |
+| Variable           | Role                                                                  | Default | Accepted values and handling of invalid values                                                                                                | Reader                                                           | Sensitive |
+| ------------------ | --------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------- |
+| `PUSH_RELAY_URL`   | Push relay that serves native app endpoints (origin of the endpoint). | none    | `https` URL, set together with `PUSH_RELAY_TOKEN`. Checked only when the VAPID pair is set; invalid is fatal at start and in `--check-config` | `packages/push` (`loadPushRelay`), `apps/api` (`readBootConfig`) | no        |
+| `PUSH_RELAY_TOKEN` | Sent to the relay only, never to a browser's push service.            | none    | 32 characters or more, set together with `PUSH_RELAY_URL`; same handling                                                                      | same                                                             | yes       |
 
-Without a relay, browser subscriptions work and native-app endpoints answer 401. Wiring status: `loadPushRelay` is
-exported by `packages/push` but `main.ts` does not call it yet, so these two variables have no effect on `main`.
-The relay's own variables (`RELAY_PUBLIC_URL`, `RELAY_INSTANCES`, `RELAY_DB`, `PORT`, `TRUST_PROXY`, `APNS_*`,
+Without a relay, browser subscriptions work and native-app endpoints answer 401. The relay's own variables (`RELAY_PUBLIC_URL`, `RELAY_INSTANCES`, `RELAY_DB`, `PORT`, `TRUST_PROXY`, `APNS_*`,
 `FCM_*`) are listed in [`apps/push-relay/README.md`](../apps/push-relay/README.md) and
 [`relay.env.example`](../apps/push-relay/relay.env.example); they are not read by the main image.
 
@@ -338,13 +339,13 @@ The switches read by `apps/api` all go through one helper, `envFlag(raw, rule)` 
 four rules that keep the legacy outcome of each variable. Write `1` for every switch below: it is accepted by all
 of them (for `INVITE_CATCHUP`, `1` or unset means on).
 
-| Rule         | Variables                                                                                                                                                               | Off                                            | On                                               |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------ |
-| `failClosed` | `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `IMAP_READ_ONLY` (push and engine); `SMTP_DISABLED` and `CALDAV_READ_ONLY` in their packages; `SIEVE_READ_ONLY` (`apps/api`) | unset, empty, `0`, `false` (trimmed, any case) | anything else                                    |
-| `strict`     | `ALLOW_PRIVATE_IMAP_HOSTS`, `PLIMAIL_CHECK_CONFIG`                                                                                                                      | anything but the two on values                 | exactly `1` or `true`                            |
-| `words`      | `UPDATE_CHECK_DISABLED`                                                                                                                                                 | anything but the on values                     | `1`, `true`, `yes`, `on` (any case, not trimmed) |
-| `defaultOn`  | `INVITE_CATCHUP`                                                                                                                                                        | `0`, `false` (trimmed, any case)               | unset or anything else                           |
-| (scripts)    | `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED`                                                                                                      | exactly `0`                                    | anything else                                    |
+| Rule         | Variables                                                                                                                                                                                    | Off                                            | On                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------ |
+| `failClosed` | `OAUTH_REFRESH_DISABLED`, `PUSH_DISABLED`, `IMAP_READ_ONLY` (push and engine); `CARDDAV_READ_ONLY`; `SMTP_DISABLED` and `CALDAV_READ_ONLY` in their packages; `SIEVE_READ_ONLY` (`apps/api`) | unset, empty, `0`, `false` (trimmed, any case) | anything else                                    |
+| `strict`     | `ALLOW_PRIVATE_IMAP_HOSTS`, `PLIMAIL_CHECK_CONFIG`                                                                                                                                           | anything but the two on values                 | exactly `1` or `true`                            |
+| `words`      | `UPDATE_CHECK_DISABLED`                                                                                                                                                                      | anything but the on values                     | `1`, `true`, `yes`, `on` (any case, not trimmed) |
+| `defaultOn`  | `INVITE_CATCHUP`                                                                                                                                                                             | `0`, `false` (trimmed, any case)               | unset or anything else                           |
+| (scripts)    | `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED`                                                                                                                           | exactly `0`                                    | anything else                                    |
 
 ## Differences from the old backend
 

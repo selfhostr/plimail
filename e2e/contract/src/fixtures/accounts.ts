@@ -63,6 +63,29 @@ export default defineFixtures({
   'accounts.reorder': { body: (ctx) => ({ ids: [ctx.account.id, stored<string>(ctx, 'account2')] }) },
   'accounts.autodiscover': { skip: 'looks the domain up on the internet (DNS, ISPDB)' },
   'accounts.update': { params: account2, body: { name: 'Lab second, renamed', color: '#10b981' } },
+  'accounts.updateNotificationFolders': [
+    {
+      name: 'ok',
+      params: account2,
+      body: { folders: ['INBOX'] },
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+    {
+      name: 'not a list',
+      params: account2,
+      body: { folders: 'INBOX' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+    {
+      name: 'unknown account',
+      params: { id: NO_ID },
+      body: { folders: ['INBOX'] },
+      expectStatus: 404,
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+  ],
   'accounts.reconnect': [
     { name: 'background', params: account2 },
     { name: 'wait', params: account2, query: { wait: '1' } },

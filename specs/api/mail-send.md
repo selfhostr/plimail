@@ -952,9 +952,10 @@ Source: `backend/src/routes/signatureImages.js` l. 46-54; `signatureImages.js` l
 
 Found by the route-by-route audit (#25).
 
-- **Read receipts (open).** `getReadReceipt` reads the flags from the local row, not from IMAP: a
-  receipt answered in another client and not yet synced is offered again. Needs an engine call that
-  returns the flags with the headers.
+- **Read receipts: closed.** `getReadReceipt` and `answerReadReceipt` read the headers and the flags from
+  the server in one FETCH (`MailEngine.fetchHeaders(ref, { withFlags: true })`), never from the synced row:
+  a receipt answered here or in another client and not yet synced is `done`. A read that fails (or a server
+  that answers no FLAGS) is the `502` above, never a fallback to the row's flags.
 - **Reply draft lookup.** `getReplyDraft` searches the local Drafts rows, not the server (old: IMAP
   SEARCH), so a draft saved by another client and not yet synced is missed; `MailEngine.findDrafts` now
   exists and could close it. The opened draft's body is not stored.

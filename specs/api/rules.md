@@ -173,7 +173,9 @@ Runs the rules now on mail already in INBOX ("Run rules now").
 
 - `accountId` set and not one of the user's accounts: `404 { "error": "Account not found" }`.
 - No rules engine in this server (no `RulesRunner` wired): `503 { "error": "Rules cannot run on this
-  server yet", "code": "rules_unavailable" }`. New backend only, until the engine hook of #87 is wired.
+  server yet", "code": "rules_unavailable" }`. New backend only, until main.ts sets `deps.rules =
+  createEngineRulesRunner(engine)` (`apps/api/src/rules/runner.ts`: `MailEngine.applyInboxRules` with
+  `skipBlockList`, and the engine package's `planMessage` and `isUnsafePattern`).
 - A run of this user already going on: `409 { "error": "Rules are already running" }`. One run per user.
 - Otherwise `202 { "ok": true, "started": true }` at once; the run goes on in the background (a large
   mailbox takes minutes, past any proxy timeout). For each account in turn: skipped when the user has no

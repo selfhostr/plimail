@@ -274,9 +274,12 @@ export function registerMailSendRoutes(api: Api): void {
     const row = await svc.store.message(userId, id);
     if (!row) return { error: [404, 'Message not found'] };
     if (!(await svc.store.account(userId, row.account_id))) return { error: [404, 'Account not found'] };
+    // Headers and flags as the server has them now: a receipt answered here or in another client since the
+    // last sync must not go out twice.
     let raw: Uint8Array;
+    let flags: string[];
     try {
-      raw = await svc.mailbox.fetchHeaderBlock(refOf(row));
+      ({ block: raw, flags } = await svc.mailbox.fetchHeadersAndFlags(refOf(row)));
     } catch (err) {
       log.warn({ err }, 'read receipt: message not read');
       return { error: [502, 'Could not read this message from the mail server.'] };
@@ -291,7 +294,7 @@ export function registerMailSendRoutes(api: Api): void {
       row,
       mode: mode === 'never' ? 'ask' : mode,
       h,
-      assessment: assessReceipt(h, row.flags, role, row.is_bulk),
+      assessment: assessReceipt(h, flags, role, row.is_bulk),
     };
   }
 

@@ -472,6 +472,11 @@ export const explained: readonly Rule[] = [
 // Matched on the cases `<message> <part>` (`lab/latin1-body body:default`) and on paths under
 // `response.`; the HTML is compared by its features (`response.html.text`, `.images`, `.unsafe`...).
 // The G2 rules above apply too (V1.1 `pgp` and `category` are null in the new backend).
+/** The SVG part of the render corpus's `cid-related` message, as the new backend lists it. */
+const SVG_PART = { part: '4', filename: 'vector.svg', type: 'image/svg+xml', encoding: '7bit', size: 92 };
+const svgListed =
+  'specs/api/mail-read.md#mailgetbody: the SVG part is not embedded, so it stays in the attachments where the reader can still open it; the old backend embedded it (its script included) and left it out of the list';
+
 export const renderExplained: readonly Rule[] = [
   // ---- Better on purpose ----------------------------------------------------------------------
   {
@@ -538,5 +543,21 @@ export const renderExplained: readonly Rule[] = [
     new: 'cid:vector@render.test',
     reason:
       'specs/api/mail-read.md#mailgetbody: non-raster inline parts (SVG included) are not embedded in the new backend and keep their cid: reference',
+  },
+  {
+    route: 'cid-related body:*',
+    path: 'response.attachments',
+    kind: 'length',
+    legacy: 1,
+    new: 2,
+    reason: svgListed,
+  },
+  {
+    // The arrays are compared by index: the SVG comes first in the new list, before the PNG both list.
+    route: 'cid-related body:*',
+    path: 'response.attachments[].*',
+    kind: 'value',
+    new: (v) => Object.values(SVG_PART).includes(v as string | number),
+    reason: svgListed,
   },
 ];

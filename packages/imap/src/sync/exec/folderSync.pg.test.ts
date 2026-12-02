@@ -671,6 +671,51 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(seen.map((e) => e.messages.map((m) => [m.ref.folder, m.ref.uid]))).toEqual([[['INBOX', written]]]);
   });
 
+  it('screens and announces the INBOX rows already written when the connection drops mid-sync', async () => {
+    box.add('old');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    events.length = 0;
+    box.add('lost one');
+    // newest first: the first batch writes this one, the second batch's FETCH dies with the connection
+    box.add('written one');
+    let fetches = 0;
+    deps.withClient = async (_a, fn) => {
+      const client = box.client();
+      const fetchAll = client.fetchAll.bind(client);
+      client.fetchAll = (async (...args: Parameters<typeof fetchAll>) => {
+        const query = args[1] as { headers?: boolean };
+        if (query.headers && ++fetches > 1) {
+          (client as { usable: boolean }).usable = false;
+          throw new Error('Connection closed');
+        }
+        return fetchAll(...args);
+      }) as typeof client.fetchAll;
+      return fn(client);
+    };
+    const screened: string[][] = [];
+    const screenNewMail: FolderSyncOptions['screenNewMail'] = async (ids) => {
+      screened.push(ids);
+      return { remaining: ids, muted: [], notify: [] };
+    };
+    await expect(
+      syncFolder(
+        deps,
+        accountId,
+        'INBOX',
+        opts({
+          screenNewMail,
+          backfill: { batchSize: 1, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 15 },
+        }),
+      ),
+    ).rejects.toThrow('Connection closed');
+    // the next sync finds the row cached: the rules and the announcement happen now or never
+    expect(screened).toHaveLength(1);
+    const news = events.filter((e) => e.type === 'new_messages');
+    expect(news.map((e) => (e.type === 'new_messages' ? e.messages.map((m) => m.subject) : []))).toEqual([
+      ['written one'],
+    ]);
+  });
+
   it('remembers who wrote the newest unread INBOX mail of the first sync, then of new mail', async () => {
     const contacts = async () =>
       (

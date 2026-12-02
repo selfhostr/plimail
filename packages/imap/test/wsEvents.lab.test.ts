@@ -95,7 +95,8 @@ describe.skipIf(!url)('engine events of a new account on Dovecot', () => {
       // as before: the first INBOX sync is announced, then the walk of the folders runs
       expect(types().indexOf('new_messages')).toBeLessThan(types().indexOf('backfill_all_start'));
       expect(types().filter((t) => t === 'backfill_all_start')).toHaveLength(1);
-      expect(types().filter((t) => t === 'folders_synced')).toHaveLength(1);
+      // a new account's first LIST is not announced, as the old engine's connect did not
+      expect(types()).not.toContain('folders_synced');
       // Archive had mail to fetch: the walk reported it, inside start .. complete
       const walk = types().slice(types().indexOf('backfill_all_start'));
       expect(walk).toContain('backfill_progress');

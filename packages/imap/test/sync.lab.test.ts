@@ -157,7 +157,8 @@ describe.skipIf(!url)('folder sync on Dovecot', () => {
     expect(paths).toEqual(
       expect.arrayContaining(['INBOX', 'Bulk', 'Drafts', 'Sent', 'Trash', 'Junk', 'Archive']),
     );
-    expect(events).toContainEqual({ type: 'folders_synced', accountId });
+    // the account's first LIST: not announced
+    expect(events).not.toContainEqual({ type: 'folders_synced', accountId });
   });
 
   it('initial sync of INBOX and of the 10 000 message folder matches the server', async () => {

@@ -662,6 +662,8 @@ export function registerAuthRoutes(api: Api): void {
         .set({ preferences: sql`preferences || ${JSON.stringify(result.set)}::jsonb` })
         .where('id', '=', c.get('userId'))
         .execute();
+      // The engine caches the switch per account: the next sync must see the new one.
+      if ('categorizationEnabled' in result.set) deps.engine.invalidateCategories(c.get('userId'));
     }
     // syncInterval and folderSyncInterval also retimed the user's IMAP polling in the old backend;
     // MailEngine has no per-user interval yet, so the stored value is all that changes for now.

@@ -431,6 +431,20 @@ describe('accounts', () => {
     expect((await call('DELETE', `/api/accounts/${a.id}`)).status).toBe(404);
   });
 
+  it('tells the engine to read the categorization switch again when it changes, not otherwise', async () => {
+    const { deps, call, add, tick } = await setup();
+    const a = await add();
+    await tick();
+    deps.engine.calls.length = 0;
+    await call('PUT', `/api/accounts/${a.id}`, { color: '#00ff00' });
+    expect(deps.engine.calls.filter((c) => c.method === 'invalidateCategories')).toEqual([]);
+    const r = await call('PUT', `/api/accounts/${a.id}`, { categorization_enabled: true });
+    expect(r.json.categorization_enabled).toBe(true);
+    expect(deps.engine.calls.filter((c) => c.method === 'invalidateCategories')).toEqual([
+      { method: 'invalidateCategories', args: ['u1'] },
+    ]);
+  });
+
   describe('reorder', () => {
     it('rewrites sort_order, 409 when the list is not exactly the accounts, 400 when malformed', async () => {
       const { call, add } = await setup();

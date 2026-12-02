@@ -338,7 +338,7 @@ How two answers are compared (`diff/src`):
   `CONTRACT_NEW_CALDAV_URL`.
 
 **Explained differences** (`diff/explained.ts`): one commented rule per known and wanted difference
-(V1.1-empty routes, `category`/`pgp` null in V1, a 400 where the old backend answered 500...), matched
+(V1.1-empty routes, `pgp` null in V1, a 400 where the old backend answered 500...), matched
 on the route (key, contract id or case title), the path (`*` one segment, `**` any), the kind and the
 values. The report lists unexplained differences first, then the explained ones by reason, then the
 rules that matched nothing (remove them once the gate is green).
@@ -399,7 +399,7 @@ RENDER_NEW_URL=http://localhost:13101 pnpm diff:render
   hash), CSS `url()`s and anything that could run. Texts are compared without line-end or trailing
   blank noise; UUIDs become `<uuid>`, ISO dates one form, the account fields (`id`, `account_*`) are
   dropped, and the new side's mailbox name is aliased to the old one's.
-- **Allowlist.** `renderExplained` in `diff/explained.ts`, plus the G2 rules (V1.1 `pgp`, `category`).
+- **Allowlist.** `renderExplained` in `diff/explained.ts`, plus the G2 rules (V1.1 `pgp`).
 - **Output** in `RENDER_OUT` (`e2e/diff/out/render`): `render.md`, and `legacy.json` / `new.json` with
   every raw answer, to look at the HTML itself.
 

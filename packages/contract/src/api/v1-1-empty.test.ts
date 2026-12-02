@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   AiStatusOff,
   ApiTokensDisabled,
-  CategorySources,
   ContactGroupsEmpty,
   IntegrationsStatusOff,
   OauthResult,
@@ -62,7 +61,6 @@ describe('v1-1-empty contract', () => {
   it('accepts the empty answers', () => {
     expect(V11EmptyList.parse([])).toEqual([]);
     expect(V11EmptyList.safeParse([{}]).success).toBe(false);
-    expect(CategorySources.parse({ sources: [], builtinSets: [] })).toBeTruthy();
     expect(SieveUnsupported.parse({ supported: false, reason: 'unreachable' })).toBeTruthy();
     expect(SieveUnsupported.safeParse({ supported: true, reason: 'x' }).success).toBe(false);
     expect(PgpKeys.parse({ keys: [] })).toBeTruthy();

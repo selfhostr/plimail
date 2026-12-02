@@ -20,8 +20,8 @@ export const MailAddress = z.object({ name: z.string(), email: z.string() });
 /** `to_addresses`, `cc_addresses`, `reply_to`: an array, `null` on old rows. */
 export const MailAddressList = z.array(MailAddress).nullable();
 
-/** V1.1 (categories): the new backend always sends `null`; the old one sent the stored category. */
-export const V11Category = z.string().nullable();
+/** `messages.category` as stored: null (not chosen yet, shown as `primary`) or a category name. */
+export const StoredCategory = z.string().nullable();
 
 const MessageIdParams = z.object({ id: z.uuid() });
 
@@ -60,7 +60,7 @@ const Unsubscribe = {
 
 /** A row of the flat list (`threaded` not set), including the Snoozed view. No `thread_id`. */
 export const MessageListItem = MessageRowBase.extend({
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
@@ -78,7 +78,7 @@ export const ThreadListItem = MessageRowBase.extend({
   reply_from_name: z.string().nullable(),
   reply_from_email: z.string().nullable(),
   reply_subject: z.string().nullable(),
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
@@ -91,7 +91,7 @@ export const ThreadListItem = MessageRowBase.extend({
 /** A message of `GET /api/mail/thread`. */
 export const ThreadMessage = MessageRowBase.extend({
   thread_id: z.string().nullable(),
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   unsubscribed_at: IsoDateTime.nullable(),
   is_bulk: z.boolean().nullable(),
@@ -102,7 +102,7 @@ export const ThreadMessage = MessageRowBase.extend({
 
 /** `GET /api/mail/messages/:id`. No `thread_id`. */
 export const MessageDetail = MessageRowBase.extend({
-  category: V11Category,
+  category: StoredCategory,
   ...Unsubscribe,
   unsubscribed_at: IsoDateTime.nullable(),
 });
@@ -152,7 +152,10 @@ export const UnreadCounts = z.object({
   scheduled: z.object({ pending: z.int().min(0), attention: z.int().min(0) }),
 });
 
-/** V1.1-empty: the new backend answers `{ counts: {}, totals: {} }`. */
+/**
+ * Per category of the INBOX (`primary` for NULL): unread rows in `counts`, all rows in `totals`. A user
+ * with no account in scope gets `{ counts: {} }`, without `totals`, as from the old backend.
+ */
 export const CategoryCounts = z.object({
   counts: z.record(z.string(), z.int()),
   totals: z.record(z.string(), z.int()).optional(),
@@ -172,7 +175,7 @@ export const ListMessagesQuery = z.object({
   sort: z.enum(['date', 'from', 'subject']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
   starredFirst: QueryFlag.optional(),
-  /** V1.1: ignored by the new backend. */
+  /** One of the five categories (`primary` = NULL or `primary`); any other value is ignored. */
   category: z.string().optional(),
 });
 

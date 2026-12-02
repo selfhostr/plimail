@@ -807,6 +807,25 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.shutdown();
   });
 
+  it('createFolder of a subfolder ("INBOX/Name" from the API) sends its levels on a "/" and a "." server', async () => {
+    for (const delimiter of ['/', '.']) {
+      const { client } = fakeClient({ folders: { INBOX: [] } });
+      const sent: unknown[] = [];
+      Object.assign(client, {
+        list: async () => [{ path: 'INBOX', delimiter }],
+        mailboxCreate: async (path: string[]) => {
+          sent.push(path);
+          return { path: path.join(delimiter), created: true };
+        },
+      });
+      const t = setup({ client });
+      await t.engine.start('a');
+      expect(await t.engine.createFolder('a', 'INBOX/Name')).toBe(`INBOX${delimiter}Name`);
+      expect(sent).toEqual([['INBOX', 'Name']]);
+      await t.engine.shutdown();
+    }
+  });
+
   it('in read-only mode refuses every change before it reaches the server', async () => {
     const { client, calls } = fakeClient({
       capabilities: ['MOVE', 'UIDPLUS'],

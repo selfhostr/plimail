@@ -5,6 +5,7 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { aiHandlers } from './aiFixtures.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
@@ -143,6 +144,15 @@ export function mockLocal(r: Local, resolve: Resolver, status = 200) {
   );
 }
 
+/** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
+let preferences: Record<string, unknown> = { ...fx.preferences };
+/** The bodies of the PATCH requests it received, oldest first. */
+export const preferencePatches: Record<string, unknown>[] = [];
+export function resetPreferences() {
+  preferences = { ...fx.preferences };
+  preferencePatches.length = 0;
+}
+
 export const handlers = [
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
@@ -150,6 +160,13 @@ export const handlers = [
     else client.send(JSON.stringify({ type: 'connected' }));
   }),
   mock('auth.me', () => ({ user: fx.me })),
+  mock('auth.getPreferences', () => preferences),
+  http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
+    const patch = (await request.json()) as Record<string, unknown>;
+    preferencePatches.push(patch);
+    preferences = { ...preferences, ...patch };
+    return HttpResponse.json({ ok: true });
+  }),
   mock('accounts.list', () => fx.accounts),
   mock('mail.unreadCounts', () => fx.unreadCounts),
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),
@@ -175,4 +192,5 @@ export const handlers = [
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
+  ...aiHandlers,
 ];

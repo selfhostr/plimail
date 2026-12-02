@@ -30,7 +30,7 @@ function setup(
   const m = new ConnectionManager({
     credentials: async (id) => accounts[id] ?? null,
     createClient: f.factory,
-    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    lookup: async () => [{ address: '93.184.216.10', family: 4 }],
     tick,
     ...(opts.maxPersistentPerHost !== undefined ? { maxPersistentPerHost: opts.maxPersistentPerHost } : {}),
     // the IDLE deafness probe opens pooled sessions: only the tests about it turn it on

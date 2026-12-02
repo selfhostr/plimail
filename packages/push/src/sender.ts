@@ -1,3 +1,7 @@
+import dns from 'node:dns';
+import { Agent } from 'node:https';
+import { isIP } from 'node:net';
+import { isBlockedAddress } from '@plimail/core';
 // web-push 4 is ESM with named exports only: a default import is undefined and every send would throw.
 import { sendNotification } from 'web-push';
 import { type PushRelay, relayHeaders } from './relay.ts';
@@ -11,12 +15,77 @@ export type PushSender = (target: PushTarget, body: string) => Promise<void>;
 /** How long (seconds) the push service keeps an undelivered message: a day, then it is no longer timely. */
 export const PUSH_TTL_SECONDS = 86400;
 
+/** Resolves a push service's name to its addresses. Injected in tests so they never touch the network. */
+export type PushLookup = (hostname: string) => Promise<dns.LookupAddress[]>;
+
+export type PushNetworkOptions = {
+  lookup?: PushLookup;
+  /**
+   * Tests only (a local push service on 127.0.0.1 and a random port): no address or port check, and the
+   * default agent. Never set in production.
+   */
+  allowLocal?: boolean;
+};
+
+/** The endpoint was refused before any connection: private or reserved address, or a port other than 443. */
+export class PushEndpointRefused extends Error {
+  override name = 'PushEndpointRefused';
+  readonly code = 'ERR_PUSH_ENDPOINT_REFUSED';
+}
+
+const systemLookup: PushLookup = (hostname) => dns.promises.lookup(hostname, { all: true, verbatim: true });
+
+type LookupCallback = (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void;
+
+/**
+ * An agent whose sockets connect only to addresses checked at that very connection: the name is resolved
+ * once, every address must be public, and the socket uses those addresses. A subscription is checked when
+ * it is saved, but its DNS can be re-pointed afterwards; this is the check that counts.
+ */
+function guardedAgent(lookup: PushLookup): Agent {
+  const guarded = (hostname: string, options: dns.LookupOptions, callback: LookupCallback): void => {
+    lookup(hostname).then(
+      (addresses) => {
+        if (addresses.length === 0) {
+          return callback(Object.assign(new Error(`${hostname} did not resolve`), { code: 'ENOTFOUND' }));
+        }
+        if (addresses.some((a) => isBlockedAddress(a.address))) {
+          return callback(new PushEndpointRefused('Push endpoint resolves to a private or reserved address'));
+        }
+        if (options?.all) return callback(null, addresses);
+        const [first] = addresses as [dns.LookupAddress];
+        callback(null, first.address, first.family);
+      },
+      (err: Error) => callback(err),
+    );
+  };
+  // Agent options reach the socket's connect options, `lookup` included; no keep-alive across endpoints.
+  return new Agent({ lookup: guarded as never, keepAlive: false });
+}
+
+/** Refuses an endpoint the agent alone cannot: a literal address (no lookup) and a port other than 443. */
+function checkEndpoint(endpoint: string): void {
+  const url = new URL(endpoint);
+  if (url.protocol !== 'https:') throw new PushEndpointRefused('Push endpoint must use HTTPS');
+  if (url.port !== '' && url.port !== '443') throw new PushEndpointRefused('Push endpoint port is not 443');
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (isIP(host) && isBlockedAddress(host)) {
+    throw new PushEndpointRefused('Push endpoint is a private or reserved address');
+  }
+}
+
 /**
  * The only place that talks to a real push service. Tests use a fake PushSender. With a `relay`, an
  * endpoint on that relay also gets the instance token (a native app's subscription); other endpoints do not.
  */
-export function webPushSender(vapid: Vapid, relay: PushRelay | null = null): PushSender {
+export function webPushSender(
+  vapid: Vapid,
+  relay: PushRelay | null = null,
+  network: PushNetworkOptions = {},
+): PushSender {
+  const agent = network.allowLocal ? undefined : guardedAgent(network.lookup ?? systemLookup);
   return async (target, body) => {
+    if (!network.allowLocal) checkEndpoint(target.endpoint);
     await sendNotification(
       { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
       body,
@@ -24,6 +93,7 @@ export function webPushSender(vapid: Vapid, relay: PushRelay | null = null): Pus
         TTL: PUSH_TTL_SECONDS,
         vapidDetails: { subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
         headers: relayHeaders(relay, target.endpoint),
+        ...(agent ? { agent } : {}),
       },
     );
   };

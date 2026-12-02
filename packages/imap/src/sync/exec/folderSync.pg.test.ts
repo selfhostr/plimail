@@ -587,6 +587,17 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(events).toContainEqual({ type: 'sync_complete', accountId });
   });
 
+  it('ends the first sync of a folder in the walk with backfill_complete only, as the old walk did', async () => {
+    await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'Archive', 'Archive')`, [
+      accountId,
+    ]);
+    for (let i = 0; i < 3; i++) box.add(`a${i}`);
+    await syncFolder(deps, accountId, 'Archive', opts({ reportBackfill: true }));
+    const reloads = ['new_messages', 'backfill_complete', 'sync_complete'];
+    expect(events.map((e) => e.type).filter((t) => reloads.includes(t))).toEqual(['backfill_complete']);
+    expect(events.some((e) => e.type === 'backfill_progress')).toBe(true);
+  });
+
   it('announces nothing when a first INBOX sync resumes over cached rows', async () => {
     box.add('cached');
     await syncFolder(deps, accountId, 'INBOX', opts());

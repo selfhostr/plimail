@@ -386,6 +386,10 @@ const CASES: Record<string, Case> = {
     req: (v) => patch('/api/accounts/order', { ids: [v.accountId] }),
   },
   'accounts.update': { error: ACCOUNT, req: (v) => put(`/api/accounts/${v.accountId}`, { name: 'x' }) },
+  'accounts.updateNotificationFolders': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/accounts/${v.accountId}/notification-folders`, { folders: ['INBOX'] }),
+  },
   'accounts.delete': { error: ACCOUNT, req: (v) => del(`/api/accounts/${v.accountId}`) },
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },

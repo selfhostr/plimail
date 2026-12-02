@@ -4,7 +4,7 @@
 // migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
 // NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
 // (G4, Migrations) for what to count and backfill before the cutover.
-import type { Database } from '@plimail/core';
+import { CORE_MIGRATIONS, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 
 export type Migration = { name: string; statements: string[] };
@@ -156,12 +156,26 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
+  ...CORE_MIGRATIONS,
 ];
 
+// Distinct from the base schema lock in baseline.ts: two replicas starting together run the migrations one
+// after the other (CREATE TABLE IF NOT EXISTS alone can still fail when two sessions race on it).
+const LOCK_KEY = 7_361_204_919;
+
+/**
+ * Runs MIGRATIONS in order in one transaction under an advisory lock: all or nothing, serialized across
+ * processes, and a no-op on a database that already has everything. There is no migrations table, the
+ * statements themselves are idempotent.
+ */
 export async function applyMigrations(db: Database): Promise<void> {
-  for (const m of MIGRATIONS) {
-    for (const statement of m.statements) await sql.raw(statement).execute(db);
-  }
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
+    for (const m of MIGRATIONS) {
+      for (const statement of m.statements) await sql.raw(statement).execute(trx);
+    }
+  });
 }
 
 /**

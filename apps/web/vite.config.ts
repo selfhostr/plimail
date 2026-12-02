@@ -39,12 +39,19 @@ const themeInit: Plugin = {
   },
 };
 
+const webVersion =
+  (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string })
+    .version ?? 'dev';
+
 export default defineConfig(({ mode }) => ({
   plugins: [react(), babel({ presets: [reactCompilerPreset()] }), themeInit, renderBodyFont(), pwaFiles()],
   // `--mode mock` serves the API from MSW fixtures; its service worker must never ship in a real build.
   publicDir: mode === 'mock' ? 'mock-public' : false,
-  // Makes every build's worker a different file, so the browser sees an update even when only the app changed.
-  define: { __BUILD_ID__: JSON.stringify(new Date().toISOString()) },
+  define: {
+    'import.meta.env.VITE_WEB_VERSION': JSON.stringify(webVersion),
+    // Makes every build's worker a different file, so the browser sees an update even when only the app changed.
+    __BUILD_ID__: JSON.stringify(new Date().toISOString()),
+  },
   server: {
     proxy: {
       '/api': { target: api, changeOrigin: true },

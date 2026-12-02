@@ -240,6 +240,9 @@ docker compose down -v                       # when done: the copy holds real ma
 - `CALDAV_READ_ONLY=1`: no CalDAV write verb leaves (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST). Writes
   answer 503 `caldav_read_only`. Fails closed, same parsing as `SMTP_DISABLED`. `IMAP_READ_ONLY=1` is the
   engine's; on `main` it parses `1` and `true` only (`docs/CONFIG.md`), and #107 makes it fail closed too.
+- `CARDDAV_READ_ONLY=1` (#196, draft): no write verb leaves for a remote CardDAV address book (PUT, DELETE,
+  MKCOL, PROPPATCH, POST). Writes answer 503 `carddav_read_only`. Fails closed, same parsing as
+  `SMTP_DISABLED`. Its own switch: `CALDAV_READ_ONLY` does not cover it, nor the reverse.
 - `PUSH_DISABLED=1` (#148, open): no Web Push to a real browser. On when the variable is set (fails closed, like
   `SMTP_DISABLED`) or when `IMAP_READ_ONLY` is `1`/`true`. The wiring in `main.ts` waits for #80.
 - `OAUTH_REFRESH_DISABLED=1` (#145, open): the token provider never contacts Google or Microsoft and writes
@@ -251,10 +254,10 @@ docker compose down -v                       # when done: the copy holds real ma
 - Boot lines: each surface variable that is on logs one warn line at start, from `logShadowGuards` in
   `apps/api/src/bootGuards.ts`. On `main` it holds `SMTP_DISABLED_BOOT_LINE` (`packages/smtp/src/guard.ts`) and
   `CALDAV_READ_ONLY_BOOT_LINE` (`packages/calendar/src/readOnly.ts`); #148 and #145 add theirs there, #156 its
-  own. The engine logs its own for IMAP. The launcher must find the lines of every guard in the log of the
+  own, #196 `CARDDAV_READ_ONLY_BOOT_LINE` (`apps/api/src/addressBooks/readOnly.ts`). The engine logs its own for IMAP. The launcher must find the lines of every guard in the log of the
   running container, and the image must be one that contains the unsubscribe fix: the CalDAV line shipped
   with it in #123, so an image without the line is refused. After a start, grep them by hand:
-  `docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|IMAP_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY'`.
+  `docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|CARDDAV_READ_ONLY|IMAP_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY'`.
 - `HEALTH_TOKEN`: anonymous `GET /api/health` returns only `{ "status": "ok" | "degraded" }`, still HTTP 200
   (#101). The per-account detail (connected, idling, mode, last sync, last error) is for an unlocked admin
   session or `Authorization: Bearer <HEALTH_TOKEN>`, compared in constant time; unset, the token is disabled.
@@ -338,7 +341,8 @@ do not run `record` against production, it empties folders.
   `cutover.sh` (which only reads the status code) calls the stack healthy even with accounts down. Look at the
   detail with `HEALTH_TOKEN` (set it in the production environment) or an admin session right after.
 - The shadow guards are off in production: `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY` and, once
-  they merge, `PUSH_DISABLED` (#148), `OAUTH_REFRESH_DISABLED` (#145) and `SIEVE_READ_ONLY` (#156) must be
+  they merge, `PUSH_DISABLED` (#148), `OAUTH_REFRESH_DISABLED` (#145), `SIEVE_READ_ONLY` (#156) and
+  `CARDDAV_READ_ONLY` (#196) must be
   unset or `0`. A leftover `1` from the shadow `.env` silently stops sending, pushing or token refresh (the
   Gmail and Microsoft accounts would stop after an hour). Check the boot log has none of these lines.
 - `HEALTH_TOKEN` must be set in production and be at least 32 characters (#154, open): a shorter one stops the
@@ -382,6 +386,8 @@ ticking.
       #80, so that the boot lines exist before the launcher checks them.
 - [ ] rox: land the Sieve routes (#156, draft) with `SIEVE_READ_ONLY`, after `packages/sieve` of noe, or decide
       that the shadow runs without them (they are V1.1-empty on `main`).
+- [ ] rox: land the address book routes (#196, draft) with `CARDDAV_READ_ONLY=1` in `deploy/shadow/.env`, and
+      the launcher checking its boot line like the others.
 - [ ] rox: merge #113 (contract job), then #147 (mail domains, draft) after #80.
 - [ ] rox: run G2 a fourth time on `main` with #80, bring the unexplained counts to 0 (HAR 44, contract 86 of
       574, render 32 at run 3) and keep the explained rules honest.
@@ -399,8 +405,8 @@ ticking.
 - [ ] rox: G2 green (0 unexplained).
 - [ ] noe: G3 green (one night, read only), logs read.
 - [ ] rox: `HEALTH_TOKEN` of 32 characters or more in the production environment; none of the shadow guards
-      (`SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`,
-      `SIEVE_READ_ONLY`) left over from the shadow `.env`.
+      (`SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
+      `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY`) left over from the shadow `.env`.
 - [ ] rox: `cutover-check` 0 fail and `deploy/cutover/test.sh` green on the final image.
 - [ ] rox and noe: read the `--dry-run` of `cutover.sh` and `rollback.sh` together; rehearse the rollback.
 - [ ] rox: fix a date and write the announcement for the re-login (the Redis sessions are not reused; SSO-only

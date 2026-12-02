@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
 import { useCommand } from '../../palette/bus.ts';
+import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import s from './Calendar.module.css';
@@ -383,11 +384,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             <Search />
           </AriaButton>
         </header>
-        {events.isError && (
-          <p role="alert" className={s.error}>
-            {t.agenda.unavailable}
-          </p>
-        )}
+        {events.isError && <LoadError message={t.agenda.unavailable} onRetry={() => void events.refetch()} />}
         {notice && (
           <div role="alert" className={s.error}>
             <span>{notice}</span>

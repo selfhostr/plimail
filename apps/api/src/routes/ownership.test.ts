@@ -67,6 +67,8 @@ async function insert(table: string, row: Row): Promise<string> {
 type Owned = {
   userId: string;
   cookie: string;
+  /** Address of the mail account. */
+  email: string;
   accountId: string;
   messageId: string;
   /** Message-ID header of `messageId`. */
@@ -273,6 +275,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   return {
     userId,
     cookie,
+    email,
     accountId,
     messageId,
     messageRef,
@@ -536,7 +539,10 @@ const CASES: Record<string, Case> = {
   },
 
   // Sending, drafts, receipts
-  'mailSend.send': { error: ACCOUNT, req: (v) => post('/api/mail/send', sendBody(v)) },
+  'mailSend.send': {
+    error: ACCOUNT,
+    req: (v) => post('/api/mail/send', sendBody(v)),
+  },
   'mailSend.sendReaction': {
     error: MESSAGE,
     req: (v) => post('/api/mail/send/reaction', { messageId: v.messageId, emoji: '👍' }),
@@ -759,6 +765,224 @@ const EXEMPT: Record<string, string> = {
   'passkeys.remove': 'the session user’s own passkeys (passkeys tests); no engine, SMTP or CalDAV',
 };
 
+type StringKey = { [K in keyof Owned]: Owned[K] extends string ? K : never }[keyof Owned];
+/** The id to send at a path of the request: the other user's for the one path under test, else the sender's. */
+type IdAt = (path: string, key: StringKey) => string;
+
+/** An id field that CASES does not reach (nested, optional or secondary): tried one field at a time. */
+type NestedCase = {
+  /** What the other user's id gets. Default: any 4xx. */
+  status?: number;
+  /**
+   * Paths whose foreign id the route drops, going on with the sender's own data: no status or control then
+   * (the answer is the sender's own), only `check`, `verify` and the reach check of the other user's ids.
+   */
+  ignored?: readonly string[];
+  /** After the request: the other user's rows are untouched. */
+  verify?: (w: World) => Promise<void>;
+  error?: string;
+  check?: (body: Row) => void;
+  /** Rows to read from the world before the request, e.g. the edit token of a hold. */
+  prepare?: (w: World) => Promise<Row>;
+  req: (id: IdAt, mine: Owned, extra: Row) => Req;
+};
+
+/** The id fields (`body.draft.accountId`) a nested case sends, with the Owned key each one takes. */
+function declaredPaths(c: NestedCase): Record<string, StringKey> {
+  const found: Record<string, StringKey> = {};
+  c.req(
+    (path, key) => {
+      found[path] = key;
+      return '';
+    },
+    {} as Owned,
+    {},
+  );
+  return found;
+}
+
+const FUTURE = () => new Date(Date.now() + 86_400_000).toISOString();
+const holdOf = async (w: World): Promise<Row> =>
+  (await json(
+    await call(w.app, w.ann.cookie, 'POST', `/api/mail/scheduled/${w.ann.scheduledId}/hold`, {}),
+  )) as Row;
+
+const forwarding = (id: IdAt, mine: Owned): Row => ({
+  accountId: mine.accountId,
+  to: ['carl@example.org'],
+  subject: 's',
+  body: 'b',
+  aliasId: id('body.aliasId', 'aliasId'),
+  forwardedAttachments: [{ messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' }],
+  forwardedMessages: [id('body.forwardedMessages[]', 'messageId')],
+});
+
+/** Id fields that CASES does not send: nested, optional or secondary (INV-24 on every id of a request). */
+const NESTED: Record<string, NestedCase> = {
+  'mailSend.send': {
+    ignored: ['body.aliasId', 'body.draft.accountId'],
+    req: (id, mine) => ({
+      method: 'POST',
+      path: '/api/mail/send',
+      body: {
+        ...forwarding(id, mine),
+        draft: { accountId: id('body.draft.accountId', 'accountId'), folder: 'Drafts', uid: mine.draftUid },
+      },
+    }),
+  },
+  'mailSend.createScheduled': {
+    ignored: ['body.aliasId', 'body.draft.accountId'],
+    req: (id, mine) => ({
+      method: 'POST',
+      path: '/api/mail/scheduled',
+      body: {
+        ...forwarding(id, mine),
+        clientKey: randomUUID(),
+        sendAt: FUTURE(),
+        draft: { accountId: id('body.draft.accountId', 'accountId'), folder: 'Drafts', uid: mine.draftUid },
+      },
+    }),
+  },
+  'mailSend.updateScheduled': {
+    prepare: holdOf,
+    req: (id, mine, extra) => ({
+      method: 'PUT',
+      path: `/api/mail/scheduled/${mine.scheduledId}`,
+      body: {
+        ...forwarding(id, mine),
+        sendAt: FUTURE(),
+        editToken: extra.editToken,
+        version: extra.version ?? 1,
+      },
+    }),
+  },
+  'mailSend.saveDraft': {
+    ignored: ['body.aliasId', 'body.existingAccountId', 'body.fromScheduled.id'],
+    prepare: holdOf,
+    // The other user's scheduled message is not removed by a request that names it.
+    verify: async (w) => {
+      const rows = await q('SELECT id FROM scheduled_messages WHERE id = $1', [w.bob.scheduledId]);
+      expect(rows).toHaveLength(1);
+    },
+    req: (id, mine, extra) => ({
+      method: 'POST',
+      path: '/api/mail/draft',
+      body: {
+        accountId: mine.accountId,
+        to: ['carl@example.org'],
+        subject: 's',
+        body: 'b',
+        aliasId: id('body.aliasId', 'aliasId'),
+        existingAccountId: id('body.existingAccountId', 'accountId'),
+        existingFolder: 'Drafts',
+        existingUid: mine.draftUid,
+        fromScheduled: { id: id('body.fromScheduled.id', 'scheduledId'), editToken: extra.editToken },
+      },
+    }),
+  },
+  'mailSend.replyDraftIndicators': {
+    status: 200,
+    check: (b) => expect(b).toEqual({ indicators: {} }),
+    req: (id, mine) => ({
+      method: 'POST',
+      path: '/api/mail/reply-drafts/indicators',
+      body: { ids: [mine.messageId], accountId: id('body.accountId', 'accountId') },
+    }),
+  },
+  'mailSend.getReplyDraft': {
+    req: (id, mine) => ({
+      method: 'GET',
+      path: `/api/mail/messages/${mine.messageId}/reply-draft?open=true&accountId=${id('query.accountId', 'accountId')}`,
+    }),
+  },
+  'mail.getThread': {
+    status: 200,
+    check: (b) => expect(b).toEqual({ messages: [] }),
+    req: (id) => ({ method: 'GET', path: `/api/mail/thread?id=${id('query.id', 'threadKey')}` }),
+  },
+  'calendar.updateEvent': {
+    error: 'Calendar not found',
+    req: (id, mine) => ({
+      method: 'PATCH',
+      path: `/api/calendar/events/${mine.eventId}`,
+      body: { title: 'u', calendarId: id('body.calendarId', 'calendarId') },
+    }),
+  },
+  'calendar.replyInvitation': {
+    ignored: ['body.calendarId'],
+    // The invitation is the sender's own, from mail; the other user's calendar is not written to.
+    prepare: async (w) => {
+      const uid = `inv-${randomUUID()}`;
+      const ref = `${uid}@example.org`;
+      const msgUid = Math.floor(Math.random() * 1e6);
+      const mid = await insert('messages', {
+        account_id: w.ann.accountId,
+        folder: 'INBOX',
+        uid: msgUid,
+        message_id: `<${ref}>`,
+        date: new Date(),
+      });
+      await q('INSERT INTO mail_invites (message_id, account_id, parts) VALUES ($1, $2, $3)', [
+        mid,
+        w.ann.accountId,
+        JSON.stringify([
+          { part: '1.2', type: 'text/calendar', encoding: '7bit', charset: 'utf-8', method: 'REQUEST' },
+        ]),
+      ]);
+      w.deps.calendar.partBytes.set(
+        `${w.ann.accountId}/INBOX/${msgUid}/1.2`,
+        enc(
+          ics({
+            method: 'REQUEST',
+            uid,
+            summary: 'Board',
+            organizer: 'boss@example.org',
+            attendees: [{ email: w.ann.email }],
+          }),
+        ),
+      );
+      await call(w.app, w.ann.cookie, 'GET', '/api/calendar/invitations');
+      return { uid };
+    },
+    check: (b) => expect(b).toMatchObject({ noCalendar: true }),
+    req: (id, _mine, extra) => ({
+      method: 'POST',
+      path: '/api/calendar/invitations/reply',
+      body: { uid: extra.uid, status: 'ACCEPTED', calendarId: id('body.calendarId', 'calendarId') },
+    }),
+  },
+  'rules.update': {
+    req: (id, mine) => ({
+      method: 'PUT',
+      path: `/api/rules/${mine.ruleId}`,
+      body: {
+        name: 'r2',
+        accountId: id('body.accountId', 'accountId'),
+        conditions: [{ field: 'from', operator: 'contains', value: 'x' }],
+        actions: [{ type: 'mark_read' }],
+      },
+    }),
+  },
+  'rules.test': {
+    req: (id, mine) => ({
+      method: 'POST',
+      path: '/api/rules/test',
+      body: { messageId: mine.messageId, ruleId: id('body.ruleId', 'ruleId') },
+    }),
+  },
+  'signatures.assign': {
+    req: (id, mine) => ({
+      method: 'PUT',
+      path: '/api/signatures/assignment',
+      body: {
+        accountId: mine.accountId,
+        aliasId: id('body.aliasId', 'aliasId'),
+        signatureId: id('body.signatureId', 'signatureId'),
+      },
+    }),
+  },
+};
+
 /** Admin routes act on any user by design, behind the admin guard (users.is_admin read again). */
 const isAdminOnly = (id: string) => id.startsWith('admin.');
 
@@ -805,28 +1029,68 @@ describe('ids of another user never reach the engine (INV-24)', () => {
   }
 });
 
-/** Top-level keys of a zod object, through optional, pipe and transform wrappers. */
-function keysOf(schema: unknown): string[] {
+const ID_NAME = /^(id|ids|ref|refs)$|(Id|Ids|Ref|Refs)$/;
+/** Named like an id, or shaped like one, but not a resource of a user: an occurrence date, a token, a client key. */
+const NOT_A_RESOURCE = new Set(['recurrenceId', 'editToken', 'undoToken', 'clientKey']);
+
+/**
+ * The id fields of a request schema, as paths (`accountId`, `ids[]`, `forwardedAttachments[].messageId`):
+ * every leaf under a key named `id`, `...Id`, `...Ids`, `ref` or `...Refs`, and every uuid string. The walk
+ * goes through objects, arrays, unions, optional and pipe wrappers, so nested ids are found too.
+ */
+function idPaths(schema: unknown, prefix = '', idLike = false): string[] {
   const s = schema as
     | { shape?: Record<string, unknown>; _zod?: { def?: Record<string, unknown> } }
     | undefined;
-  if (s?.shape) return Object.keys(s.shape);
   const def = s?._zod?.def;
-  const inner = def?.in ?? def?.innerType ?? def?.schema;
-  return inner ? keysOf(inner) : [];
+  if (!def) return [];
+  const type = def.type as string;
+  if (type === 'object') {
+    return Object.entries(s?.shape ?? {})
+      .filter(([k]) => !NOT_A_RESOURCE.has(k))
+      .flatMap(([k, v]) => idPaths(v, prefix ? `${prefix}.${k}` : k, ID_NAME.test(k)));
+  }
+  if (type === 'array') return idPaths(def.element, `${prefix}[]`, idLike);
+  if (type === 'union')
+    return [...new Set((def.options as unknown[]).flatMap((o) => idPaths(o, prefix, idLike)))];
+  if (type === 'intersection')
+    return [...idPaths(def.left, prefix, idLike), ...idPaths(def.right, prefix, idLike)];
+  if (type === 'pipe') return idPaths(def.in, prefix, idLike);
+  if (['optional', 'nullable', 'default', 'readonly', 'catch', 'nonoptional'].includes(type)) {
+    return idPaths(def.innerType, prefix, idLike);
+  }
+  if (['record', 'lazy', 'custom'].includes(type)) return [];
+  const checks = (def.checks ?? []) as { _zod?: { def?: { pattern?: RegExp } } }[];
+  const uuidShaped =
+    def.format === 'uuid' || checks.some((c) => c._zod?.def?.pattern?.source.includes('[0-9a-f]{8}-'));
+  return idLike || uuidShaped ? [prefix] : [];
 }
 
-/** Every registered route that takes an id: a path parameter, or an `...Id`, `...Ids` or `ids` field. */
-function routesTakingAnId(): string[] {
+/** The values found at a path of `idPaths` in a JSON value. */
+function valuesAt(value: unknown, path: string): unknown[] {
+  let level: unknown[] = [value];
+  for (const seg of path.split('.')) {
+    const many = seg.endsWith('[]');
+    const key = many ? seg.slice(0, -2) : seg;
+    level = level.flatMap((v) => {
+      const got = v && typeof v === 'object' ? (v as Row)[key] : undefined;
+      return many ? (Array.isArray(got) ? got : []) : [got];
+    });
+  }
+  return level.filter((v) => v !== undefined);
+}
+
+type Schemas = { body?: unknown; query?: unknown; params: boolean };
+
+/** Every registered route that is not V1.1-empty, with the schemas of its request. */
+function registeredRoutes(): Map<string, Schemas> {
   const v11 = new Set<string>(v11EmptyRoutes.map((r) => r.id));
-  const out: string[] = [];
+  const out = new Map<string, Schemas>();
   const api = createApi(new Hono() as never, createTestDeps());
   const spy = {
     deps: api.deps,
     route(c: RouteContract, h: never, o?: never) {
-      const params = /:\w+/.test(c.path);
-      const fields = [...keysOf(c.query), ...keysOf(c.body)].some((k) => /Ids?$|^ids$/.test(k));
-      if ((params || fields) && !v11.has(c.id)) out.push(c.id);
+      if (!v11.has(c.id)) out.set(c.id, { body: c.body, query: c.query, params: /:\w+/.test(c.path) });
       api.route(c, h, o);
     },
   };
@@ -834,9 +1098,24 @@ function routesTakingAnId(): string[] {
   return out;
 }
 
+/** The id fields of a route's body and query, as `body.<path>` and `query.<path>`. */
+const requestIdPaths = (r: Schemas): string[] => [
+  ...idPaths(r.body).map((p) => `body.${p}`),
+  ...idPaths(r.query).map((p) => `query.${p}`),
+];
+
+/** Every registered route that takes an id: a path parameter, or an id field (nested ones too). */
+function routesTakingAnId(): string[] {
+  return [...registeredRoutes()]
+    .filter(([, r]) => r.params || requestIdPaths(r).length > 0)
+    .map(([id]) => id);
+}
+
 describe('coverage of INV-24', () => {
   it('has a case or a stated exemption for every route that takes an id', () => {
-    const missing = routesTakingAnId().filter((id) => !(id in CASES) && !(id in EXEMPT) && !isAdminOnly(id));
+    const missing = routesTakingAnId().filter(
+      (id) => !(id in CASES) && !(id in NESTED) && !(id in EXEMPT) && !isAdminOnly(id),
+    );
     expect(missing, 'add these routes to CASES (or EXEMPT, with the reason) in ownership.test.ts').toEqual(
       [],
     );
@@ -844,6 +1123,117 @@ describe('coverage of INV-24', () => {
 
   it('has no case for a route that does not exist', () => {
     const known = new Set(routesTakingAnId());
-    expect(Object.keys(CASES).filter((id) => !known.has(id))).toEqual([]);
+    expect(Object.keys({ ...CASES, ...NESTED }).filter((id) => !known.has(id))).toEqual([]);
+  });
+});
+
+/** The strings of what a user owns: any of them in a request that reaches the engine is a leak. */
+const ownedStrings = (o: Owned) => Object.values(o).filter((v): v is string => typeof v === 'string');
+
+/** The request of a case as the id fields see it: body and query. */
+function requestValues(r: Req) {
+  const query = Object.fromEntries(new URL(r.path, 'http://x').searchParams);
+  return { body: r.body, query };
+}
+
+describe('every id field of a request is exercised with another user’s id (INV-24)', () => {
+  it('has a case for each id field of each route, nested ones included', async () => {
+    const w = await world();
+    const bob = new Set(ownedStrings(w.bob));
+    const missing: string[] = [];
+    for (const [id, r] of registeredRoutes()) {
+      if (id in EXEMPT || isAdminOnly(id)) continue;
+      const paths = requestIdPaths(r);
+      if (paths.length === 0) continue;
+      const base = CASES[id] ? requestValues(CASES[id].req(w.bob)) : undefined;
+      const nested = NESTED[id] ? new Set(Object.keys(declaredPaths(NESTED[id]))) : new Set<string>();
+      for (const p of paths) {
+        const [kind, ...rest] = p.split('.');
+        const path = rest.join('.');
+        const hit = base && valuesAt(base[kind as 'body' | 'query'], path).some((v) => bob.has(v as string));
+        if (!hit && !nested.has(p)) missing.push(`${id} ${p}`);
+      }
+    }
+    expect(
+      missing,
+      'send these id fields another user’s id: add them to CASES (as the request) or NESTED (one field at a time)',
+    ).toEqual([]);
+  });
+
+  it('declares only id fields that exist in the contract', () => {
+    const routes = registeredRoutes();
+    const unknown = Object.entries(NESTED).flatMap(([id, c]) => {
+      const known = new Set(requestIdPaths(routes.get(id) ?? { params: false }));
+      return Object.keys(declaredPaths(c))
+        .filter((p) => !known.has(p))
+        .map((p) => `${id} ${p}`);
+    });
+    expect(unknown).toEqual([]);
+  });
+
+  for (const [id, c] of Object.entries(NESTED)) {
+    for (const path of Object.keys(declaredPaths(c))) {
+      it(`${id} ${path}`, async () => {
+        const w = await world();
+        const key = declaredPaths(c)[path] as keyof Owned;
+        const extra = (await c.prepare?.(w)) ?? {};
+        const swapped = c.req(
+          (p, k) => (p === path ? (w.bob[k] as string) : (w.ann[k] as string)),
+          w.ann,
+          extra,
+        );
+        const before = snapshot(w);
+        const res = await call(w.app, w.ann.cookie, swapped.method, swapped.path, swapped.body);
+        const body = (await json(res)) as Row;
+        await flush();
+        const dropped = c.ignored?.includes(path) ?? false;
+        if (!dropped && c.status === undefined)
+          expect(res.status, JSON.stringify(body)).toBeGreaterThanOrEqual(400);
+        else if (!dropped) expect(res.status, JSON.stringify(body)).toBe(c.status);
+        if (c.error !== undefined && !dropped) expect(body).toMatchObject({ error: c.error });
+        c.check?.(body);
+        // The sender's own ids in the same request may reach the engine; the other user's never do (below).
+        const { engine: _e, ...after } = snapshot(w);
+        const { engine: _b, ...was } = before;
+        if (!dropped) expect(after, `${id} ${path}: reached SMTP, CalDAV or rules`).toEqual(was);
+        const reached = JSON.stringify([w.deps.engine.calls, w.deps.smtp.sent, w.runner.calls]);
+        for (const owned of ownedStrings(w.bob))
+          expect(reached, `${id} ${path}: ${owned}`).not.toContain(owned);
+        expect(key in w.bob).toBe(true);
+        await c.verify?.(w);
+        if (dropped) return;
+
+        // Control: the same request with the sender's own id at that path is not that answer.
+        const own = c.req((_p, k) => w.ann[k] as string, w.ann, extra);
+        const ownRes = await call(w.app, w.ann.cookie, own.method, own.path, own.body);
+        const ownBody = await json(ownRes);
+        await flush();
+        expect({ status: ownRes.status, body: ownBody }, `${id} ${path}: control`).not.toEqual({
+          status: res.status,
+          body,
+        });
+      });
+    }
+  }
+});
+
+describe('a disabled account of the user is never synced', () => {
+  it('answers 200 like the old backend (its ownership check ignores `enabled`) and reaches no engine', async () => {
+    const w = await world();
+    await q('UPDATE email_accounts SET enabled = false WHERE id = $1', [w.ann.accountId]);
+    w.deps.engine.calls.length = 0;
+    const events: unknown[] = [];
+    w.deps.hub.send = ((_u: string, e: unknown) => events.push(e)) as never;
+    for (const [path, body] of [
+      ['/api/mail/sync-folder', { accountId: w.ann.accountId, folder: 'INBOX' }],
+      ['/api/mail/sync', { accountId: w.ann.accountId }],
+      ['/api/mail/sync-folders', { accountId: w.ann.accountId }],
+    ] as const) {
+      const res = await call(w.app, w.ann.cookie, 'POST', path, body);
+      expect([path, res.status, await json(res)]).toEqual([path, 200, { ok: true }]);
+    }
+    await flush();
+    expect(w.deps.engine.calls).toEqual([]);
+    expect(events).toEqual([expect.objectContaining({ type: 'sync_complete', accountId: w.ann.accountId })]);
   });
 });

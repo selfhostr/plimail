@@ -10,6 +10,7 @@ import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import * as reactions from './reactions.ts';
+import { settingsHandlers } from './settings/index.ts';
 import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -222,4 +223,6 @@ export const handlers = [
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
   ...aiHandlers,
+  // Last: the routes only the settings call. A settings test puts its own section's handlers first.
+  ...settingsHandlers,
 ];

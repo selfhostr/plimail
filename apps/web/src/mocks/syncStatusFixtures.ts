@@ -223,15 +223,13 @@ function scheduledAt(now: Date): In<typeof ScheduledMessage>[] {
 }
 
 function update(): In<typeof UpdateStatusBody> {
-  return scenario() === 'trouble'
-    ? {
-        current: '1.4.0',
-        latest: '1.5.0',
-        url: 'https://github.com/selfhostr/plimail/releases/tag/v1.5.0',
-        updateAvailable: true,
-        disabled: false,
-      }
-    : { current: '1.4.0', latest: '1.4.0', updateAvailable: false, disabled: false };
+  return {
+    current: '1.4.0',
+    latest: '1.5.0',
+    url: 'https://github.com/selfhostr/plimail/releases/tag/v1.5.0',
+    updateAvailable: true,
+    disabled: false,
+  };
 }
 
 const at = (r: { path: string }) => `*${r.path}`;
@@ -265,15 +263,23 @@ export const syncHandlers = [
   http.get(at(contractRoute('mailSend.listScheduled')), () =>
     HttpResponse.json({ messages: scheduledAt(new Date()), moreSent: false }),
   ),
-  http.get(at(contractRoute('system.update')), () => HttpResponse.json(update())),
-  http.post(at(contractRoute('mail.syncNow')), () => HttpResponse.json({ ok: true })),
+  // The routes below belong to other screens' mocks too (settings/advanced.ts, settings/accounts.ts): this
+  // file answers them only in the trouble scenario, and defers to those otherwise.
+  http.get(at(contractRoute('system.update')), () =>
+    scenario() === 'trouble' ? HttpResponse.json(update()) : undefined,
+  ),
+  http.post(at(contractRoute('mail.syncNow')), () =>
+    scenario() === 'trouble' ? HttpResponse.json({ ok: true }) : undefined,
+  ),
   http.post(at(contractRoute('mail.syncFolder')), () => HttpResponse.json({ ok: true })),
   http.post(at(contractRoute('accounts.reconnect')), ({ params }) =>
-    HttpResponse.json(
-      scenario() === 'trouble' && params.id === GMAIL
-        ? { ok: true, connection: 'failed', code: 'auth_failed', error: AUTH_ERROR }
-        : { ok: true, connection: 'connected' },
-    ),
+    scenario() === 'trouble'
+      ? HttpResponse.json(
+          params.id === GMAIL
+            ? { ok: true, connection: 'failed', code: 'auth_failed', error: AUTH_ERROR }
+            : { ok: true, connection: 'connected' },
+        )
+      : undefined,
   ),
 ];
 

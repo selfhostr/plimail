@@ -94,6 +94,17 @@ describe('État de la synchronisation', () => {
   });
 });
 
+describe('entries', () => {
+  it('opens from an account of Réglages › Comptes, on that account', async () => {
+    const { router } = await renderApp('/settings/accounts');
+    await userEvent.click(await screen.findByRole('button', { name: "Plus d'actions : Gmail" }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'État de la synchronisation' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/status'));
+    expect(router.state.location.search).toEqual({ account: GMAIL });
+    expect(await screen.findByRole('region', { name: 'Gmail' })).toBeTruthy();
+  });
+});
+
 describe('account dots', () => {
   it('give each account its state in words, not only a colour', async () => {
     await renderApp('/mail');

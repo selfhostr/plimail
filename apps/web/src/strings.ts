@@ -600,6 +600,7 @@ export const t = {
       security: 'Sécurité',
       ai: 'Assistant IA',
       advanced: 'Avancé',
+      data: 'Données',
     },
   },
   help: {
@@ -652,6 +653,7 @@ export const t = {
     security: 'Sécurité',
     ai: 'Assistant IA',
     advanced: 'Avancé',
+    data: 'Données',
   },
   groups: { display: 'Affichage', reading: 'Lecture', sending: 'Envoi' },
   general: {
@@ -666,8 +668,8 @@ export const t = {
     threadsHint: "Les réponses s'empilent sous le premier mail.",
     markRead: 'Marquer comme lu',
     markReadOptions: {
-      open: "À l'ouverture",
-      delay: 'Après 2 secondes',
+      immediate: "À l'ouverture",
+      delay: (seconds: number) => (seconds === 1 ? 'Après 1 seconde' : `Après ${seconds} secondes`),
       manual: 'Jamais automatiquement',
     },
     images: 'Images distantes',

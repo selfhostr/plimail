@@ -12,7 +12,7 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { api } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
@@ -21,6 +21,7 @@ import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
+import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
@@ -113,14 +114,11 @@ export function ReadingPane(props: Props) {
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
 
-  // Opening a message marks it read, once: marking it unread again from the menu sticks.
-  const autoRead = useRef<string | null>(null);
+  // Opening a message marks it read as the user's setting says (Réglages > Général).
   const { actions } = props;
-  useEffect(() => {
-    if (!detail || autoRead.current === detail.id) return;
-    autoRead.current = detail.id;
-    if (!detail.is_read) actions.setRead([entryOfDetail(detail)], true);
-  }, [detail, actions]);
+  useAutoRead(detail, (_id, read) => {
+    if (detail) actions.setRead([entryOfDetail(detail)], read);
+  });
 
   // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
   const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined);

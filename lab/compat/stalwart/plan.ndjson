@@ -1,0 +1,5 @@
+{"@type":"upsert","object":"Domain","matchOn":["name"],"value":{"dom":{"name":"lab.test"}}}
+{"@type":"upsert","object":"Account","matchOn":["name"],"value":{"u1":{"@type":"User","name":"u1","domainId":"#dom","credentials":{"0":{"@type":"Password","secret":"compat-lab-zebra-quartz"}}}}}
+{"@type":"update","object":"SystemSettings","value":{"defaultDomainId":"#dom","defaultHostname":"mail.lab.test"}}
+{"@type":"upsert","object":"NetworkListener","matchOn":["name"],"value":{"imap":{"name":"imap","protocol":"imap","bind":{"[::]:143":true},"useTls":false},"http":{"name":"http","protocol":"http","bind":{"[::]:8080":true},"useTls":false}}}
+{"@type":"update","object":"Imap","value":{"allowPlainTextAuth":true}}

@@ -14,8 +14,12 @@ export type ShutdownParts = {
   /** Sends held by requests made while the server closed; gets the budget left in ms. */
   flushHeld(budgetMs: number): Promise<void>;
   closeEngine(): Promise<void>;
+  /** Background work still running (calendar first syncs, invitation catch-up), awaited before the pool closes. */
+  drainBackground(): Promise<void>;
   closePool(): Promise<void>;
   exit(code: number): void;
+  /** A step that threw or ran past its budget; the next steps still run. */
+  stepFailed(step: string, err: unknown): void;
   now?: () => number;
 };
 
@@ -24,6 +28,50 @@ export type ShutdownParts = {
  * after the senders exist, so a signal during the boot start still flushes held and scheduled sends.
  * The returned function takes the exit code (0 for a signal, 1 for a crash); the highest one received wins.
  */
+/** The longest each closing step may take (also bounded by the time left before the forced exit). */
+export const STEP_BUDGET_MS = {
+  closeServer: 5_000,
+  closeEngine: 10_000,
+  drainBackground: 5_000,
+  closePool: 2_000,
+} as const;
+
+export class StepTimeout extends Error {
+  override name = 'StepTimeout';
+}
+
+/** Runs a step to its end, its failure or its budget, whichever comes first; true when it ran out. Never rejects. */
+async function runStep(
+  name: string,
+  work: () => Promise<void>,
+  budgetMs: number,
+  failed: ShutdownParts['stepFailed'],
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(
+      () => {
+        timedOut = true;
+        failed(name, new StepTimeout(`${name} did not finish within ${Math.max(0, budgetMs)} ms`));
+        resolve();
+      },
+      Math.max(0, budgetMs),
+    );
+    timer.unref?.();
+  });
+  const done = (async () => {
+    try {
+      await work();
+    } catch (err) {
+      failed(name, err);
+    }
+  })();
+  await Promise.race([done, timeout]);
+  clearTimeout(timer);
+  return timedOut;
+}
+
 export function createShutdown(parts: ShutdownParts): (code?: number) => void {
   const now = parts.now ?? Date.now;
   let stopping = false;
@@ -34,16 +82,31 @@ export function createShutdown(parts: ShutdownParts): (code?: number) => void {
     if (stopping) return;
     stopping = true;
     const started = now();
-    setTimeout(() => parts.exit(0), parts.forceExitMs).unref();
-    parts.stopTimers();
-    parts.cancelBoot();
-    parts.closeSockets();
+    const left = () => parts.forceExitMs - 1_000 - (now() - started);
+    const step = async (name: string, work: () => Promise<void>, capMs = Number.POSITIVE_INFINITY) => {
+      // A step that hangs makes the stop unclean: exit 1. A step that throws is only logged.
+      if (await runStep(name, work, Math.min(capMs, left()), parts.stepFailed)) exitCode = 1;
+    };
+    // The forced exit means a step hung: never a clean exit.
+    setTimeout(() => parts.exit(1), parts.forceExitMs).unref();
+    for (const [name, sync] of [
+      ['stopTimers', parts.stopTimers],
+      ['cancelBoot', parts.cancelBoot],
+      ['closeSockets', parts.closeSockets],
+    ] as const) {
+      try {
+        sync();
+      } catch (err) {
+        parts.stepFailed(name, err);
+      }
+    }
     void (async () => {
-      await parts.flushSends();
-      await parts.closeServer();
-      await parts.flushHeld(parts.forceExitMs - 1_000 - (now() - started));
-      await parts.closeEngine();
-      await parts.closePool();
+      await step('flushSends', () => parts.flushSends());
+      await step('closeServer', () => parts.closeServer(), STEP_BUDGET_MS.closeServer);
+      await step('flushHeld', () => parts.flushHeld(left()));
+      await step('closeEngine', () => parts.closeEngine(), STEP_BUDGET_MS.closeEngine);
+      await step('drainBackground', () => parts.drainBackground(), STEP_BUDGET_MS.drainBackground);
+      await step('closePool', () => parts.closePool(), STEP_BUDGET_MS.closePool);
       parts.exit(exitCode);
     })();
   };

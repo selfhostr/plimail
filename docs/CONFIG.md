@@ -98,16 +98,20 @@ saved on the Settings page, the system email.
 Read by `loadConfig` in `packages/core/src/config.ts`, called from `apps/api/src/main.ts`. All errors are
 collected and reported together; an invalid value is a fatal start-up error, never a silent fallback.
 
-| Variable         | Role                                                                              | Default    | Accepted values                                                   | Sensitive                |
-| ---------------- | --------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- | ------------------------ |
-| `DATABASE_URL`   | Full PostgreSQL connection URL. Wins over the `DB_*` variables.                   | none       | non-empty string                                                  | yes (holds the password) |
-| `DB_HOST`        | PostgreSQL host, used when `DATABASE_URL` is unset.                               | `postgres` | non-empty string                                                  | no                       |
-| `DB_PORT`        | PostgreSQL port.                                                                  | `5432`     | integer 1 to 65535                                                | no                       |
-| `DB_USER`        | PostgreSQL user.                                                                  | `mailflow` | non-empty string                                                  | no                       |
-| `DB_PASSWORD`    | PostgreSQL password. Required when `DATABASE_URL` is unset.                       | none       | non-empty string                                                  | yes                      |
-| `DB_NAME`        | PostgreSQL database.                                                              | `mailflow` | non-empty string                                                  | no                       |
-| `SESSION_SECRET` | Signs session cookies. Required.                                                  | none       | at least 32 characters                                            | yes                      |
-| `ENCRYPTION_KEY` | AES-256-GCM key for stored mail passwords, OAuth tokens, SMTP settings. Required. | none       | exactly 64 hexadecimal characters (either case, stored lowercase) | yes                      |
+| Variable                  | Role                                                                              | Default    | Accepted values                                                   | Sensitive                |
+| ------------------------- | --------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- | ------------------------ |
+| `DATABASE_URL`            | Full PostgreSQL connection URL. Wins over the `DB_*` variables.                   | none       | non-empty string                                                  | yes (holds the password) |
+| `DB_HOST`                 | PostgreSQL host, used when `DATABASE_URL` is unset.                               | `postgres` | non-empty string                                                  | no                       |
+| `DB_PORT`                 | PostgreSQL port.                                                                  | `5432`     | integer 1 to 65535                                                | no                       |
+| `DB_USER`                 | PostgreSQL user.                                                                  | `mailflow` | non-empty string                                                  | no                       |
+| `DB_PASSWORD`             | PostgreSQL password. Required when `DATABASE_URL` is unset.                       | none       | non-empty string                                                  | yes                      |
+| `DB_NAME`                 | PostgreSQL database.                                                              | `mailflow` | non-empty string                                                  | no                       |
+| `PG_POOL_MAX`             | Connections of the PostgreSQL pool.                                               | `10`       | integer 1 to 1000                                                 | no                       |
+| `PG_STATEMENT_TIMEOUT_MS` | Longest a query may run (ms); `0` for no limit. Migrations are exempt.            | `30000`    | integer 0 to 86400000                                             | no                       |
+| `SESSION_SECRET`          | Signs session cookies. Required.                                                  | none       | at least 32 characters                                            | yes                      |
+| `ENCRYPTION_KEY`          | AES-256-GCM key for stored mail passwords, OAuth tokens, SMTP settings. Required. | none       | exactly 64 hexadecimal characters (either case, stored lowercase) | yes                      |
+
+A request waits at most 10 seconds for a free pool connection, then fails instead of queueing without bound.
 
 Reader of all of the above: `packages/core` (`parseConfig`). `ENCRYPTION_KEY` and `SESSION_SECRET` are then
 passed to `apps/api`, `packages/smtp` and the mail engine.

@@ -267,8 +267,12 @@ shutdown = createShutdown({
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
     await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
   },
-  closePool: () => pool.end().catch(() => {}),
+  // Calendar work started by requests or the boot (first syncs, invitation catch-up) must not hit an
+  // ended pool. After the engine: its IMAP connections are closed, so that work ends quickly.
+  drainBackground: () => calendar.idle(),
+  closePool: () => pool.end(),
   exit: (code) => process.exit(code),
+  stepFailed: (step, err) => log.error({ err, step }, `shutdown: ${step} failed`),
 });
 // Wrapped: Node passes the signal name, which is not an exit code.
 const stopOnSignal = () => shutdown?.();

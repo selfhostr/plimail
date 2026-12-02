@@ -62,8 +62,10 @@ describe('installCrashHandlers', () => {
       closeServer: async () => {},
       flushHeld: async () => void calls.push('flushHeld'),
       closeEngine: async () => {},
+      drainBackground: async () => {},
       closePool: async () => {},
       exit: (code) => void calls.push(`exit:${code}`),
+      stepFailed: () => {},
       now: () => 0,
     });
     installCrashHandlers(proc, { fatal: () => {} }, shutdown);

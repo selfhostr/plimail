@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createShutdown } from './shutdown.ts';
+import { createShutdown, STEP_BUDGET_MS } from './shutdown.ts';
 
 function parts() {
   const calls: string[] = [];
@@ -15,8 +15,10 @@ function parts() {
       closeServer: step('server'),
       flushHeld: async (ms: number) => void calls.push(`flushHeld:${ms}`),
       closeEngine: step('engine'),
+      drainBackground: step('background'),
       closePool: step('pool'),
       exit: (code: number) => void calls.push(`exit:${code}`),
+      stepFailed: (name: string, err: unknown) => void calls.push(`failed:${name}:${(err as Error).name}`),
       now: () => 0,
     },
   };
@@ -35,6 +37,7 @@ describe('createShutdown', () => {
       'server',
       'flushHeld:27000',
       'engine',
+      'background',
       'pool',
       'exit:0',
     ]);
@@ -62,5 +65,82 @@ describe('createShutdown', () => {
     stop(1);
     await vi.waitFor(() => expect(calls.at(-1)).toBe('exit:1'));
     expect(calls.filter((c) => c === 'flushSends')).toHaveLength(1);
+  });
+
+  it('runs the next steps when one throws, and logs it', async () => {
+    const { calls, parts: p } = parts();
+    const stop = createShutdown({
+      ...p,
+      closeServer: async () => {
+        throw new Error('server');
+      },
+      closeEngine: async () => {
+        throw new TypeError('engine');
+      },
+      stopTimers: () => {
+        throw new Error('timers');
+      },
+    });
+    stop();
+    await vi.waitFor(() => expect(calls.at(-1)).toMatch(/^exit:/));
+    expect(calls).toEqual([
+      'failed:stopTimers:Error',
+      'cancelBoot',
+      'sockets',
+      'flushSends',
+      'failed:closeServer:Error',
+      'flushHeld:27000',
+      'failed:closeEngine:TypeError',
+      'background',
+      'pool',
+      'exit:0',
+    ]);
+  });
+
+  it('gives up on a hung step after its budget, closes the pool and exits 1', async () => {
+    vi.useFakeTimers();
+    try {
+      const { calls, parts: p } = parts();
+      createShutdown({ ...p, closeEngine: () => new Promise<void>(() => {}) })();
+      await vi.advanceTimersByTimeAsync(STEP_BUDGET_MS.closeEngine - 1);
+      expect(calls).not.toContain('background');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls.slice(-4)).toEqual(['failed:closeEngine:StepTimeout', 'background', 'pool', 'exit:1']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('awaits the background work before it closes the pool', async () => {
+    const { calls, parts: p } = parts();
+    let finish = () => {};
+    createShutdown({
+      ...p,
+      drainBackground: () =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            calls.push('background');
+            resolve();
+          };
+        }),
+    })();
+    await vi.waitFor(() => expect(calls.at(-1)).toBe('engine'));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(calls).not.toContain('pool');
+    finish();
+    await vi.waitFor(() => expect(calls.slice(-3)).toEqual(['background', 'pool', 'exit:0']));
+  });
+
+  it('exits 1 when the forced exit fires', async () => {
+    vi.useFakeTimers();
+    try {
+      const { calls, parts: p } = parts();
+      createShutdown({ ...p, flushSends: () => new Promise<void>(() => {}) })();
+      await vi.advanceTimersByTimeAsync(28_000);
+      expect(calls).toContain('exit:1');
+      expect(calls).not.toContain('exit:0');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

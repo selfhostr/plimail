@@ -11,7 +11,7 @@ disagree with the tokens of the selfhostr guidelines, the mockups win.
 | `Contacts.dc.html`        | Contacts                                                               |
 | `Taches.dc.html`          | Tasks                                                                  |
 | `Reglages.dc.html`        | Settings as a full page                                                |
-| `ReglagesPanneau.dc.html` | Settings as a panel on the right                                       |
+| `ReglagesPanneau.dc.html` | Settings as a panel on the right: dropped, settings are a full page    |
 | `canvas.json`             | The design canvas that lays the boards out; not needed to read a board |
 
 The other boards of the canvas (Focus, Triage, Comptes) were dropped and are not kept here.
@@ -47,3 +47,8 @@ The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.
 `mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open
 thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in
 `apps/web/test-results/visual-mail/`.
+
+The AI assistant (`apps/web/e2e/ai.spec.ts`): `captures/ai-menu-mockup-app-diff.png` is its menu against
+`aiOpen` of `Main.dc.html` (mockup, app, pixel diff; 2.58 % of the menu's pixels differ, all in the
+antialiasing of its text). `ai-summary.png`, `ai-tasks.png` and `ai-event.png` show the answer panel under the
+mail's header, `ai-settings.png` Réglages › Assistant IA. No mockup draws those.

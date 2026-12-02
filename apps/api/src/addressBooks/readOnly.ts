@@ -5,6 +5,8 @@
 // `transport.test.ts` ("one point of control for CardDAV writes") fails if a CardDAV client is built on
 // anything but that transport.
 
+import { envFlag } from '../config.ts';
+
 export const CARDDAV_READ_ONLY_CODE = 'carddav_read_only';
 /** The line `apps/api` logs at boot while address book writes are off; `deploy/shadow` greps for it. */
 export const CARDDAV_READ_ONLY_BOOT_LINE =
@@ -28,8 +30,7 @@ export class CarddavReadOnlyError extends Error {
  * value but empty, `0` or `false` turns writes off (the rule of `CALDAV_READ_ONLY` and `SMTP_DISABLED`).
  */
 export function carddavReadOnly(env: NodeJS.ProcessEnv = process.env): boolean {
-  const v = env.CARDDAV_READ_ONLY?.trim().toLowerCase();
-  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+  return envFlag(env.CARDDAV_READ_ONLY, 'failClosed');
 }
 
 /** The verbs that only read. Everything else (PUT, DELETE, MKCOL, PROPPATCH, POST, ...) writes. */

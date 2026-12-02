@@ -34,7 +34,8 @@ export type ApiConfig = {
 };
 
 /** One row of `users` as the guards need it. */
-export type UserRecord = { id: string; isAdmin: boolean };
+/** `sessionEpoch`: user_session_epochs.epoch (0 without a row), see auth/sessionEpoch.ts. */
+export type UserRecord = { id: string; isAdmin: boolean; sessionEpoch: number };
 
 /** User lookups the guards need. The Postgres implementation sits in main.ts; tests use a Map. */
 export interface UserDirectory {

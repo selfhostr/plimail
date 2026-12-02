@@ -85,6 +85,8 @@ export const screens: Screen[] = [
   },
   { name: 'Colonne de gauche (Agenda)', url: '/calendar', scope: SIDEBAR_TOP },
   { name: 'Agenda', url: '/calendar', scope: 'main', sample: 3 },
+  { name: 'Agenda, jour', url: '/calendar?view=day', scope: 'main', sample: 3 },
+  { name: 'Agenda, mois', url: '/calendar?view=month', scope: 'main', sample: 3 },
   {
     name: 'Événement (agenda)',
     url: '/calendar',
@@ -110,6 +112,13 @@ export const screens: Screen[] = [
   { name: 'Tâches', url: '/tasks', scope: 'main', sample: 3 },
   { name: 'Colonne de gauche (Réglages)', url: '/settings/general', scope: SIDEBAR_TOP },
   ...settingsSections.map((id) => ({ name: `Réglages › ${id}`, url: `/settings/${id}`, scope: 'main' })),
+  { name: 'Colonne de gauche (Administration)', url: '/admin/users', scope: SIDEBAR_TOP },
+  ...['users', 'signup', 'health', 'audit'].map((id) => ({
+    name: `Administration › ${id}`,
+    url: `/admin/${id}`,
+    scope: 'main',
+    sample: 3,
+  })),
 ];
 
 /** The shortcuts the help lists for the mail list, pressed with a message open. */

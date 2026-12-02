@@ -154,6 +154,15 @@ describe('agenda, left column', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('14 déc. – 20 déc. 2026');
   });
 
+  it("puts the focus on today when « Aujourd'hui » is pressed on this month", async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/calendar?week=2026-12-01&view=month');
+    await user.click(screen.getByRole('button', { name: "Aujourd'hui" }));
+    expect(router.state.location.search).toEqual({ week: '2026-12-01', view: 'month' });
+    expect(document.activeElement?.getAttribute('aria-current')).toBe('date');
+    expect(document.activeElement?.closest('main')).toBeTruthy();
+  });
+
   it('opens the week of a day of the next month, dimmed in the month shown', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp(week);

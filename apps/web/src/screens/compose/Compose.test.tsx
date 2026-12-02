@@ -1,7 +1,7 @@
+import { route } from '@plimail/client';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { route } from '@plimail/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { composeState, message, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';

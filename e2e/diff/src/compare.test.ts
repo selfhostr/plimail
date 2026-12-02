@@ -567,3 +567,54 @@ describe('shipped allowlist, G2 run 5 (issue #49): the recovery address confirme
     ).toBe(1);
   });
 });
+
+describe('shipped allowlist, G2 run 5 (issue #49): ManageSieve without STARTTLS in the lab', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const diff = (
+    routeId: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: routeId,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+
+  it('the old no_starttls status against the status of the server the new backend reached', () => {
+    expect(
+      unexplained([
+        diff('sieve.status', 'response.supported', 'value', false, true),
+        diff('sieve.status', 'response.reason', 'missing-key', 'no_starttls', undefined),
+        diff('sieve.status', 'response.scripts', 'extra-key', undefined, []),
+        diff('sieve.status', 'response.active', 'null-vs-absent', undefined, null),
+        diff('sieve.status', 'response.plimail', 'extra-key', undefined, { exists: false }),
+      ]),
+    ).toBe(0);
+    // The new backend losing Sieve, another refusal reason, or a changed field stays reported.
+    expect(unexplained([diff('sieve.status', 'response.supported', 'value', true, false)])).toBe(1);
+    expect(unexplained([diff('sieve.status', 'response.reason', 'missing-key', 'timeout', undefined)])).toBe(
+      1,
+    );
+    expect(unexplained([diff('sieve.status', 'response.scripts', 'length', ['a'], [])])).toBe(1);
+  });
+
+  it('the writes the old backend refused with 502, only when the new one succeeded', () => {
+    for (const id of [
+      'sieve.check',
+      'sieve.getScript',
+      'sieve.saveRules',
+      'sieve.saveVacation',
+      'sieve.setActive',
+    ])
+      expect(unexplained([diff(id, 'status', 'status', 502, 200)])).toBe(0);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 502, 503)])).toBe(1);
+    expect(unexplained([diff('sieve.saveRules', 'status', 'status', 200, 502)])).toBe(1);
+  });
+});

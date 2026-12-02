@@ -65,7 +65,9 @@ function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; 
 }
 
 /** Every inbox also takes `?messageId=`, the mail chip of a task before its mail is looked up. */
-function unifiedSearch(search: Record<string, unknown>): ReturnType<typeof mailSearch> & { messageId?: string } {
+function unifiedSearch(
+  search: Record<string, unknown>,
+): ReturnType<typeof mailSearch> & { messageId?: string } {
   const messageId = typeof search.messageId === 'string' ? search.messageId : '';
   return { ...mailSearch(search), ...(messageId ? { messageId } : {}) };
 }

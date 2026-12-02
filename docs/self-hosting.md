@@ -182,6 +182,9 @@ Take a dump first (migrations run at start and are not reversible in practice). 
 again; do not `pg_restore` over data newer than the dump.
 
 Coming from the old Plimail/MailFlow backend: see [`migrating.md`](migrating.md).
+On such a database the start checks the old backend's `schema_migrations` first and refuses a database older than
+the one it was built against, naming the missing migrations: upgrade the old backend and start it once, then
+switch. `--check-config=schema` runs that check alone (read only).
 
 ## `stop_grace_period`
 

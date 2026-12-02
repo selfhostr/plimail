@@ -417,6 +417,10 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it; `cutover.sh` no
       longer greps the boot log for `database migrations failed` (the base schema check fails first since #165,
       and that grep missed `HEALTH_TOKEN`).
+- [ ] **Old backend schema level.** The production database must have every migration of
+      `apps/api/src/oldMigrations.ts` in `schema_migrations`: an older one is refused at start (exit 1, the
+      missing migrations named; upgrade the old backend and start it once first), unknown extra ones only warn.
+      Check it before the switch with `--check-config=schema` (opens the database, reads only, prints `schema ok`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and

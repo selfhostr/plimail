@@ -517,3 +517,53 @@ describe('aliases', () => {
     expect(result.unexplained).toBe(0);
   });
 });
+
+describe('shipped allowlist, G2 run 5 (issue #49): the recovery address confirmed by a link (#153)', () => {
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+  const status = (c: string, routeId: string, legacy: number, neu: number): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId,
+    case: c,
+    path: 'status',
+    kind: 'status',
+    legacy,
+    new: neu,
+  });
+
+  it('pendingEmail is a new field, null or a string, never one the old backend had', () => {
+    const url = '/api/auth/profile/recovery-email';
+    const rules = { rules: explained };
+    expect(
+      diffRecordings([get(url, { email: null })], [get(url, { email: null, pendingEmail: null })], rules)
+        .unexplained,
+    ).toBe(0);
+    expect(
+      diffRecordings([get(url, { email: null })], [get(url, { email: null, pendingEmail: 'a@b.c' })], rules)
+        .unexplained,
+    ).toBe(0);
+    expect(
+      diffRecordings([get(url, { email: 'a@b.c' })], [get(url, { email: null, pendingEmail: null })], rules)
+        .unexplained,
+    ).toBe(1);
+  });
+
+  it('the confirmation routes are new: the old SPA page or 404 against any answer of ours', () => {
+    expect(
+      unexplained([
+        status('auth.recoveryEmailConfirmPage [unknown token]', 'auth.recoveryEmailConfirmPage', 200, 400),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        status('auth.confirmRecoveryEmail [unknown token]', 'auth.confirmRecoveryEmail', 404, 400),
+      ]),
+    ).toBe(0);
+    // Another status on the old side is not the missing route.
+    expect(
+      unexplained([
+        status('auth.confirmRecoveryEmail [unknown token]', 'auth.confirmRecoveryEmail', 200, 400),
+      ]),
+    ).toBe(1);
+  });
+});

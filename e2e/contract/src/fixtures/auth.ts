@@ -152,6 +152,18 @@ export default defineFixtures({
   'totp.cancel': { client: totpUser },
   // Answers ok even when two-factor is off.
   'totp.disable': { client: totpUser, body: { password: INVITED_PASSWORD } },
+  'totp.recoveryCodesStatus': {
+    name: 'two-factor off',
+    client: totpUser,
+    legacySkip: 'new route: the old backend has no recovery codes',
+  },
+  'totp.recoveryCodes': {
+    name: 'two-factor off',
+    client: totpUser,
+    body: { password: INVITED_PASSWORD },
+    expectStatus: 400,
+    legacySkip: 'new route: the old backend has no recovery codes',
+  },
   'passkeys.loginOptions': { anonymous: true },
   'passkeys.loginVerify': {
     name: 'bogus answer',

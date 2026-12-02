@@ -91,7 +91,8 @@ Source: `backend/src/routes/admin.js:267-284`
 
 - Self: `400 "Use your account settings to manage your own 2FA."`. Missing: `404 "User not found"`.
 - In one transaction: clear `totp_secret`, `totp_enabled = false`, delete **all** the user's API
-  tokens (V1.1 table). Event `admin_totp_disable`.
+  tokens (V1.1 table) and, new, all the user's TOTP recovery codes
+  ([auth.md#totprecoverycodes](auth.md#totprecoverycodes)). Event `admin_totp_disable`.
 
 `200 { "ok": true }`.
 

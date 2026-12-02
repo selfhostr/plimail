@@ -3,12 +3,18 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Outlet,
   type RouterHistory,
   redirect,
   useRouter,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { AuthWatcher } from '../screens/auth/AuthWatcher.tsx';
+import { LoginPage } from '../screens/auth/LoginPage.tsx';
+import { ForgotPage, ResetPage } from '../screens/auth/RecoveryPages.tsx';
+import { RegisterPage } from '../screens/auth/RegisterPage.tsx';
+import { validateLoginSearch } from '../screens/auth/session.ts';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
@@ -29,23 +35,66 @@ function AriaRouter({ children }: { children: ReactNode }) {
   );
 }
 
-const root = createRootRoute({
+const top = createRootRoute({
   component: () => (
     <AriaRouter>
-      <Gate>
-        <Shell />
-      </Gate>
+      <AuthWatcher />
+      <Outlet />
     </AriaRouter>
+  ),
+});
+
+/** Every page of a signed-in user: behind the Gate, in the Shell. */
+const root = createRoute({
+  getParentRoute: () => top,
+  id: 'app',
+  component: () => (
+    <Gate>
+      <Shell />
+    </Gate>
   ),
 });
 
 const index = createRoute({
   getParentRoute: () => root,
   path: '/',
-  beforeLoad: () => {
+  // The password reset link is `/?reset_token=`: the token goes into the history entry, out of the address bar.
+  validateSearch: (search: Record<string, unknown>): { reset_token?: string } =>
+    typeof search.reset_token === 'string' ? { reset_token: search.reset_token } : {},
+  beforeLoad: ({ search }) => {
+    if (search.reset_token) {
+      throw redirect({ to: '/reset', state: { resetToken: search.reset_token } as never, replace: true });
+    }
     throw redirect({ to: '/mail' });
   },
 });
+
+const login = createRoute({
+  getParentRoute: () => top,
+  path: '/login',
+  validateSearch: validateLoginSearch,
+  component: function Login() {
+    return <LoginPage search={login.useSearch()} />;
+  },
+});
+
+const register = createRoute({
+  getParentRoute: () => top,
+  path: '/register',
+  // The invitation link is `/register?invite=`: same as the reset token, kept out of the address bar.
+  validateSearch: (search: Record<string, unknown>): { invite?: string } =>
+    typeof search.invite === 'string' ? { invite: search.invite } : {},
+  beforeLoad: ({ search }) => {
+    if (search.invite) {
+      throw redirect({ to: '/register', state: { invite: search.invite } as never, replace: true });
+    }
+  },
+  component: () => <RegisterPage />,
+});
+
+const forgot = createRoute({ getParentRoute: () => top, path: '/forgot', component: () => <ForgotPage /> });
+
+const reset = createRoute({ getParentRoute: () => top, path: '/reset', component: () => <ResetPage /> });
 
 const mail = createRoute({
   getParentRoute: () => root,
@@ -92,7 +141,13 @@ const settings = createRoute({
   component: () => <Placeholder title={t.settings} icon={<IconSettings />} />,
 });
 
-export const routeTree = root.addChildren([index, mail, mailFolder, calendar, contacts, tasks, settings]);
+export const routeTree = top.addChildren([
+  root.addChildren([index, mail, mailFolder, calendar, contacts, tasks, settings]),
+  login,
+  register,
+  forgot,
+  reset,
+]);
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, history, defaultPreload: false });

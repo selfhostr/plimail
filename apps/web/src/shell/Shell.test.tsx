@@ -209,7 +209,7 @@ describe('session', () => {
       http.get('*/api/auth/me', () => HttpResponse.json({ error: 'Not authenticated' }, { status: 401 })),
     );
     await renderApp('/mail');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Connexion requise' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connexion' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
   });
 

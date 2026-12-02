@@ -3,6 +3,7 @@
 import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { authHandlers } from './authHandlers.ts';
 import * as fx from './fixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -55,7 +56,7 @@ function tasksHandlers() {
 export const handlers = [
   ...tasksHandlers(),
   live.addEventListener('connection', () => {}),
-  mock('auth.me', () => ({ user: fx.me })),
+  ...authHandlers(),
   mock('accounts.list', () => fx.accounts),
   mock('mail.unreadCounts', () => fx.unreadCounts),
   mock('mail.listFolders', ({ params }) => fx.folders[String(params.id)] ?? []),

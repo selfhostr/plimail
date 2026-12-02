@@ -326,7 +326,16 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   from the served HTML. When not blocked, every remote image reference is rewritten to the image proxy
   (`/api/mail/messages/<id>/image?u=<encoded reference>[&w=<width>]`, see `mail.getImage`), and known
   tracking pixels are dropped and counted. The stored HTML always keeps the original references; the
-  blocking and rewriting happen per response.
+  blocking and rewriting happen per response, on the whole stored body, its dark-scheme CSS
+  included (`darkCss` is blocked or proxied like the HTML).
+- **Local references.** In image attributes (`src`, `srcset`, `background`), inline styles and
+  `<style>` text (dark-scheme CSS included) only absolute http(s), `cid:` and `data:` URLs stay. A
+  relative one (`image?u=...`, `attachments/2`, `/\host`, `#x`) would load from Plimail itself (the
+  page showing the body is same-origin), e.g. this message's image proxy with images blocked: it is
+  removed when the body is stored, and again when a body stored before is served. A
+  protocol-relative one is stored as https. CSS that would still load a local URL once its escapes
+  are decoded is dropped whole. Exception: the composer's `/api/signature-images/<uuid>` path.
+  New backend only (the old one kept relative references).
 - **Inline (cid) images.** There is no cid route: when the body is fetched, `cid:` references are
   replaced in the HTML by `data:` URIs of the parts. Unless `original=1`, data images over 256 KiB are
   shrunk for reading (`inlineImagesFitted: true` when any was). New backend: no shrinking yet (no image
@@ -411,6 +420,58 @@ Source: `backend/src/routes/mail.js:273-286,443-747`, `backend/src/services/mess
 `backend/src/services/imageProxy.js:29-39`, `backend/src/services/inlineImageFit.js:12-16`,
 `backend/src/services/imapManager.js:6775-7096` (`fetchMessageBody`, cid to data URI),
 `backend/src/services/imapManager.js:1195-1300` (attachment entries).
+
+## mail.renderBody
+
+`GET /api/mail/messages/:id/render`
+
+New route (no old-backend equivalent). The body of `mail.getBody` as a page of its own, for the reading
+pane's sandboxed iframe (`<iframe src=... sandbox="allow-same-origin allow-popups
+allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
+
+- **Auth.** Session. Ownership as `mail.getBody` (INV-24): an id that is not the user's is 404, and
+  nothing reaches the engine.
+- **Query.**
+  - `theme`: `dark` (default) or `light`. Anything else is a 400.
+  - `remoteImages=1`: show remote images for this view, as in `mail.getBody`.
+- **Body.** The same stored body and the same pipeline as `mail.getBody`: a missing body is fetched from
+  IMAP (at most 40 s) and stored, a stored body due a repair gets the same 8 s repair; same sanitized
+  HTML, same local-reference and remote-image rules (blocked by default, allowed by the user's preference, the sender
+  whitelist or `remoteImages=1`, and then rewritten to the image proxy, a same-origin URL). With no HTML,
+  the text part, HTML-escaped, in `<div class="plimail-text">` (`white-space: pre-wrap`). With neither,
+  an empty body.
+- **200.** `text/html; charset=utf-8`, a whole document:
+
+  ```html
+  <!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer"><style>@font-face{...} html{...} body{...}</style>
+  <style>/* darkCss, dark theme only */</style></head><body>...</body></html>
+  ```
+
+  - Base style: `@font-face` `"Inter Variable"` from `RENDER_BODY_FONT_PATH`
+    (`/fonts/inter-latin-wght-normal.woff2`, served by the web app; nothing is fetched from another
+    origin), then `body{margin:0;font:15px/1.65 "Inter Variable",Inter,system-ui,...,sans-serif}`. When
+    the font file is missing the system stack applies.
+  - `theme=dark`: `html{color-scheme:dark;background:transparent}`, text `#d4d7dc`, then the email's
+    `darkCss` (see `mail.getBody`) in its own `<style>`. A `darkCss` that contains `</style` is dropped.
+  - `theme=light`: `html{color-scheme:light;background:#ffffff}`, text `#1f2329`, no `darkCss`.
+  - The page does not choose the theme from `lightOnly`: the frontend reads `lightOnly` from
+    `mail.getBody` and asks for `theme=light` when it wants to.
+- **Headers (200).**
+  - `Content-Security-Policy: sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox;
+    default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline';
+    font-src 'self' data:; form-action 'none'; frame-ancestors 'self'` (exactly, `RENDER_BODY_CSP`).
+    The `sandbox` directive keeps the page inert when the URL is opened directly in a tab.
+  - `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`,
+    `X-Frame-Options: SAMEORIGIN` (instead of the app's `DENY`, so the app can frame it).
+- **400.** `{ "error": "Invalid message id" }` for a bad id; `{ "error": "Invalid query: ..." }` for a bad
+  `theme` or `remoteImages`.
+- **401.** `{ "error": "Not authenticated" }`, as every session route.
+- **404.** `{ "error": "Message not found" }`.
+- **500, 503, 504.** As `mail.getBody` (JSON). No prefetch: never 204.
+- **Side effects.** As `mail.getBody` (IMAP fetch and DB write of a missing body). No WS event.
+
+Source: none (new). FRONTEND-PLAN D3 (Mail rendering), issue #49.
 
 ## mail.getHeaders
 
@@ -641,8 +702,9 @@ front does not depend on any of them.
   `accountId` is a 400 (the old routes ignored them). A non-UUID account id on listFolders is 404 (old:
   500). An undecodable attachment `part` is 404 `Attachment not found` (Hono decodes once and never
   throws). The control-character check of `folder` runs after the `sort` and `dir` checks.
-- **Dark-scheme CSS** is split from the HTML before remote images are blocked or proxied; store-time
-  sanitizing already empties `url()` in it.
+- **Dark-scheme CSS** is blocked or proxied with the rest of the body, then split out (the old route
+  split it first and left it as stored). Relative image and CSS URLs are dropped (see getBody,
+  "Local references").
 - **Rendering (found by the render differential, G2).** An encoded-word whose base64 is invalid
   (`=?UTF-8?B?not base64!?=`) stays as written in the subject, where the old route showed the decoded
   noise. In a `multipart/mixed` message the inline parts are concatenated in order (RFC 2046) into

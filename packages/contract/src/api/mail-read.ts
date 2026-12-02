@@ -239,6 +239,25 @@ export const MessageBody = z.object({
 });
 
 /** The body route's 503 and 504 carry one flag saying why. */
+/** Query of `mail.renderBody`: the page theme, and `remoteImages=1` as in `mail.getBody`. */
+export const RenderBodyQuery = z.object({
+  theme: z.enum(['dark', 'light']).optional(),
+  remoteImages: z.literal('1').optional(),
+});
+
+/** The Content-Security-Policy of `mail.renderBody`, word for word (FRONTEND-PLAN D3). */
+export const RENDER_BODY_CSP =
+  "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; frame-ancestors 'self'";
+
+/**
+ * Same-origin URL of the body font that `mail.renderBody` declares (`Inter Variable`, latin, woff2). The
+ * web app serves the file there; without it the page falls back to the system sans-serif stack.
+ */
+export const RENDER_BODY_FONT_PATH = '/fonts/inter-latin-wght-normal.woff2';
+
+/** A whole HTML document (`text/html; charset=utf-8`). */
+export const HtmlDocument = z.string();
+
 export const BodyFetchError = ErrorBody.extend({
   throttled: z.literal(true).optional(),
   providerLimited: z.literal(true).optional(),
@@ -387,6 +406,25 @@ export const mailReadRoutes = defineRoutes([
       504: BodyFetchError,
     },
     spec: `${SPEC}#mailgetbody`,
+  },
+  {
+    // New (no old-backend route): the body as a sandboxed page of its own, for the reading pane iframe.
+    id: 'mail.renderBody',
+    method: 'GET',
+    path: '/api/mail/messages/:id/render',
+    auth: 'session',
+    params: MessageIdParams,
+    query: RenderBodyQuery,
+    responses: {
+      200: HtmlDocument,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      500: ErrorBody,
+      503: BodyFetchError,
+      504: BodyFetchError,
+    },
+    spec: `${SPEC}#mailrenderbody`,
   },
   {
     id: 'mail.getHeaders',

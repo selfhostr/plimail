@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { CORE_MIGRATIONS, type DB } from '@plimail/core';
+import { CORE_MIGRATIONS, type DB, searchSetupGaps } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,6 +15,8 @@ import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
 const PLAIN_OK =
   /^(CREATE TABLE IF NOT EXISTS|CREATE INDEX IF NOT EXISTS|CREATE EXTENSION IF NOT EXISTS|CREATE OR REPLACE FUNCTION public\.plimail_|INSERT INTO)/;
 const OUR_FUNCTION = /CREATE OR REPLACE FUNCTION public\.plimail_\w+/g;
+/** In a DO block, to catch the error of a role that may not create it (the search extensions). */
+const EXTENSION = /CREATE EXTENSION IF NOT EXISTS \w+ WITH SCHEMA public/g;
 
 function isAllowedStatement(sql: string): boolean {
   const text = sql.trim();
@@ -26,7 +28,8 @@ function isAllowedStatement(sql: string): boolean {
   if (body.includes(tag)) return false;
   if (/\b(DROP|ALTER|UPDATE|DELETE|TRUNCATE|INSERT|GRANT|REVOKE)\b/i.test(body)) return false;
   const creates = body.match(/\bCREATE\b/gi) ?? [];
-  return creates.length > 0 && creates.length === (body.match(OUR_FUNCTION) ?? []).length;
+  const ours = (body.match(OUR_FUNCTION) ?? []).length + (body.match(EXTENSION) ?? []).length;
+  return creates.length > 0 && creates.length === ours;
 }
 
 const EXPECTED: Record<string, string> = {
@@ -151,7 +154,8 @@ describe('MIGRATIONS', () => {
 
   it('gives each migration a number of its own, apps/api and core together', () => {
     const numbers = MIGRATIONS.map((m) => m.name.slice(0, 4));
-    expect(new Set(numbers).size).toBe(numbers.length);
+    // 0005 is held twice (recovery_email_changes, user_session_epochs): the full names still order them.
+    expect(numbers.filter((n, i) => numbers.indexOf(n) !== i)).toEqual(['0005']);
   });
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
@@ -179,6 +183,13 @@ describe('isAllowedStatement', () => {
     }
     expect(isAllowedStatement(fold.replace('END $do$', 'DELETE FROM t; END $do$'))).toBe(false);
     expect(isAllowedStatement(fold.replace('END $do$', 'TRUNCATE t; END $do$'))).toBe(false);
+  });
+  it('accepts a DO block that creates an extension if it may', () => {
+    const ext = `DO $do$ BEGIN BEGIN CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'no'; END; END $do$`;
+    expect(isAllowedStatement(ext)).toBe(true);
+    expect(isAllowedStatement(ext.replace('WITH SCHEMA public', 'WITH SCHEMA other'))).toBe(false);
+    expect(isAllowedStatement(ext.replace('END; END', 'END; DROP EXTENSION unaccent; END'))).toBe(false);
   });
   it('rejects a DO block that creates anything else', () => {
     expect(isAllowedStatement(fold.replace('plimail_fold', 'other_fold'))).toBe(false);
@@ -300,17 +311,19 @@ describe('buildIndexesInBackground', () => {
     const lines: [string, unknown, string?][] = [];
     const log = {
       info: (a: unknown, b?: string) => lines.push(['info', a, b]),
+      warn: (a: unknown, b?: string) => lines.push(['warn', a, b]),
       error: (a: unknown, b?: string) => lines.push(['error', a, b]),
     } as never;
     return { lines, log };
   };
   const db = {} as never;
+  const none = async () => ({ extensions: [], notOwned: [], statements: [] });
 
   it('logs what it built, nothing when everything was there, and who holds the lock', async () => {
     const { lines, log } = logs();
-    await buildIndexesInBackground(db, log, async () => ['idx_messages_search_trgm']);
-    await buildIndexesInBackground(db, log, async () => []);
-    await buildIndexesInBackground(db, log, async () => null);
+    await buildIndexesInBackground(db, log, async () => ['idx_messages_search_trgm'], none);
+    await buildIndexesInBackground(db, log, async () => [], none);
+    await buildIndexesInBackground(db, log, async () => null, none);
     expect(lines.map(([level, a, b]) => [level, b ?? a])).toEqual([
       ['info', 'search indexes built'],
       ['info', 'search indexes: another process is building them'],
@@ -322,13 +335,45 @@ describe('buildIndexesInBackground', () => {
     const { lines, log } = logs();
     const boom = new Error('canceling statement due to lock timeout');
     await expect(
-      buildIndexesInBackground(db, log, async () => {
-        throw boom;
-      }),
+      buildIndexesInBackground(
+        db,
+        log,
+        async () => {
+          throw boom;
+        },
+        none,
+      ),
     ).resolves.toBeUndefined();
     expect(lines).toEqual([
       ['error', { err: boom }, 'search indexes not built: search works, but scans the messages'],
     ]);
+  });
+
+  it('warns once with the SQL to run when the role could not create an extension, and still builds', async () => {
+    const { lines, log } = logs();
+    const gaps = async () => ({
+      extensions: ['unaccent'],
+      notOwned: [],
+      statements: ['CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;'],
+    });
+    await buildIndexesInBackground(db, log, async () => ['idx_messages_search_order'], gaps);
+    expect(lines.map(([level]) => level)).toEqual(['warn', 'info']);
+    expect(lines[0]?.[1]).toEqual({
+      extensions: ['unaccent'],
+      notOwned: [],
+      sql: 'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
+    });
+  });
+
+  it('on the real search setup of a fresh database, finds nothing missing', async () => {
+    const t = await createTestDb();
+    try {
+      const { lines, log } = logs();
+      await buildIndexesInBackground(t.db, log);
+      expect(lines.filter(([level]) => level !== 'info')).toEqual([]);
+    } finally {
+      await t.close();
+    }
   });
 });
 
@@ -344,5 +389,27 @@ describe('search functions (core migration *_search_functions)', () => {
          public.plimail_search_recipients('"text"'::jsonb, NULL) AS none`,
     );
     expect(rows[0]).toEqual({ f: 'eleve ca', r: 'zoe\nz@x.org', none: '' });
+  });
+});
+
+describe('search functions without unaccent', () => {
+  it('does not stop the start without unaccent: folds case only and says what to run', async () => {
+    // PGlite without the unaccent extension: CREATE EXTENSION fails as it does for a role without the right.
+    const client = new PGlite({ extensions: { pg_trgm: PGLITE_EXTENSIONS.pg_trgm } });
+    const db = new Kysely<DB>({ dialect: new PGliteDialect(client) });
+    try {
+      await ensureBaseSchema(db);
+      await applyMigrations(db);
+      await applyMigrations(db);
+      const { rows } = await client.query<{ f: string }>(`SELECT public.plimail_fold('Élève ÇA') AS f`);
+      expect(rows[0]?.f).toBe('élève ça');
+      expect(await searchSetupGaps(db)).toEqual({
+        extensions: ['unaccent'],
+        notOwned: [],
+        statements: ['CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;'],
+      });
+    } finally {
+      await db.destroy();
+    }
   });
 });

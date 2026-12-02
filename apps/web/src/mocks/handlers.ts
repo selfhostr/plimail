@@ -185,6 +185,7 @@ export const handlers = [
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
     else client.send(JSON.stringify({ type: 'connected' }));
   }),
+  mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   mock('auth.me', () => ({ user: fx.me })),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {

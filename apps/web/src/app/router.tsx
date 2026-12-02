@@ -8,6 +8,10 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
+import { AboutPage } from '../pages/AboutPage.tsx';
+import { ErrorView } from '../pages/ErrorView.tsx';
+import { HelpPage } from '../pages/HelpPage.tsx';
+import { NotFound } from '../pages/NotFound.tsx';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
@@ -134,6 +138,9 @@ const settingsSection = createRoute({
   },
 });
 
+const help = createRoute({ getParentRoute: () => root, path: '/help', component: HelpPage });
+const about = createRoute({ getParentRoute: () => root, path: '/about', component: AboutPage });
+
 export const routeTree = root.addChildren([
   index,
   mail,
@@ -143,10 +150,18 @@ export const routeTree = root.addChildren([
   tasks,
   settings,
   settingsSection,
+  help,
+  about,
 ]);
 
 export function makeRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history, defaultPreload: false });
+  return createRouter({
+    routeTree,
+    history,
+    defaultPreload: false,
+    defaultNotFoundComponent: NotFound,
+    defaultErrorComponent: ({ error }) => <ErrorView error={error} />,
+  });
 }
 
 declare module '@tanstack/react-router' {

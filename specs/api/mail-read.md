@@ -476,6 +476,13 @@ One attachment's bytes.
   `Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<encoded>` where the name has
   slashes replaced by `_`, control and bidi characters removed, at most 255 characters, `attachment`
   when empty; the ASCII form replaces non-ASCII, `"` and `\` by `_`. `Content-Length` set.
+  Stricter than the old backend on purpose (the bytes are the sender's, served under Plimail's
+  origin): `Content-Security-Policy: sandbox; default-src 'none'`, `X-Content-Type-Options: nosniff`
+  and `Cross-Origin-Resource-Policy: same-origin` on every answer, and an active type (HTML, XHTML,
+  SVG, XML, XSL, CSS, JavaScript or any `*script` type, or a malformed one) is served as
+  `application/octet-stream`, so a `<script src>` or `<link>` can never load it. The frontend reads
+  the type from the body's list and sniffs the bytes for its viewer, never from this header. The
+  ZIP (`mail.getAttachmentsZip`) and the raw source (`mail.getRaw`) carry the same headers.
 - **400.** `{ "error": "Invalid message id" }`, `{ "error": "Invalid attachment part identifier" }`
   (undecodable `part`).
 - **404.** `{ "error": "Message not found" }`, `{ "error": "Attachment not found" }` (no such part in

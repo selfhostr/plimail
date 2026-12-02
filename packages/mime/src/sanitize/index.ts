@@ -35,6 +35,13 @@
 //   (meta color-scheme or CSS "only light") is marked <!--mf-light-only--> with no dark CSS.
 // - Draft mode (preserveDraftSignature): <div data-mailflow-signature> is kept, <style> is not.
 //
+// - Remote is decided as the browser decides (stricter than the old backend, which matched text as
+//   written): CSS escapes are decoded and comments skipped before url(), image-set(), @import and
+//   function names are recognized (./cssTokens.ts), a url( closed by the end of the text counts,
+//   and every URL is classified by WHATWG parsing (./remoteUrl.ts: `\` as `/` for http(s), tabs and
+//   line breaks dropped, C0 and spaces trimmed, any case, `//host`, `http:host`). In <style> text,
+//   an http(s) url() that is remote only once decoded or parsed is emptied at store time too.
+//
 // Serve time, on the stored body, never written back:
 // - blockRemoteImages: remote <img src> becomes a gray SVG placeholder sized from the image's
 //   width/height (600x200 by default); a srcset with a remote candidate is removed; a remote

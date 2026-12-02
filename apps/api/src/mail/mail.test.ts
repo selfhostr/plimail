@@ -13,6 +13,7 @@ import {
   messageIdFromHeaders,
   safeFilename,
   sameMessageId,
+  servedAttachmentType,
   uniqueNames,
 } from './body.ts';
 import { MailOps } from './engine.ts';
@@ -213,6 +214,40 @@ describe('small rules', () => {
       `attachment; filename="r_sum_ _1_.pdf"; filename*=UTF-8''r%C3%A9sum%C3%A9%20%221%22.pdf`,
     );
     expect(contentDisposition('')).toMatch(/^attachment; filename="attachment"/);
+  });
+
+  it('serves active attachment types as opaque bytes and keeps the others', () => {
+    for (const type of [
+      'text/html',
+      'TEXT/HTML; charset=utf-8',
+      'image/svg+xml',
+      'application/xhtml+xml',
+      'text/xml',
+      'application/xml',
+      'application/rss+xml',
+      'text/javascript',
+      'application/javascript',
+      'application/x-javascript',
+      'text/ecmascript',
+      'text/vbscript',
+      'text/css',
+      'text/xsl',
+      'not a type',
+      'text/plain\r\nX: y',
+      '',
+      null,
+    ]) {
+      expect([type, servedAttachmentType(type)]).toEqual([type, 'application/octet-stream']);
+    }
+    for (const type of [
+      'application/pdf',
+      'image/png',
+      'text/plain; charset=utf-8',
+      'application/zip',
+      'text/calendar',
+    ]) {
+      expect(servedAttachmentType(type)).toBe(type);
+    }
   });
 
   it('makes names safe on Windows too', () => {

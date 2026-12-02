@@ -1,4 +1,4 @@
-import type { Config, Database, EventBus, Logger } from '@plimail/core';
+import type { Database, EventBus, KeyInput, Logger } from '@plimail/core';
 import type { Timings } from '../conn/constants.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
@@ -37,7 +37,8 @@ export {
 
 export type CreateMailEngineOptions = {
   db: Database;
-  config: Pick<Config, 'encryptionKey'>;
+  /** A bare key, or a keyring (current + previous) so rows sealed before a rotation still decrypt. */
+  config: { encryptionKey: KeyInput };
   log: Logger;
   /** When given, the engine publishes every event for the account's owner (then do not bridge it again). */
   bus?: EventBus;

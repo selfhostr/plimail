@@ -24,6 +24,24 @@ x`),
     expect(m2.headers.subject).toBe('Привет');
   });
 
+  it("keeps the sender's own U+E000 in a subject and a display name", () => {
+    const h = parseHeadersOnly(
+      new TextEncoder().encode('Subject: a\u{E000}b\nFrom: "x\u{E000}y" <a@b.c>\n\nx'),
+    );
+    expect(h.subject).toBe('a\u{E000}b');
+    expect(h.from[0]?.name).toBe('x\u{E000}y');
+  });
+
+  it('still keeps an invalid-base64 word as written when the sender used U+E000 too', () => {
+    const h = parseHeadersOnly(
+      new TextEncoder().encode(
+        'Subject: \u{E000} =?UTF-8?B?!!!?= \u{E000}\nFrom: "\u{E000} =?UTF-8?B?!!!?=" <a@b.c>\n\nx',
+      ),
+    );
+    expect(h.subject).toBe('\u{E000} =?UTF-8?B?!!!?= \u{E000}');
+    expect(h.from[0]?.name).toBe('\u{E000} =?UTF-8?B?!!!?=');
+  });
+
   it('reads a raw 8-bit Latin-1 subject instead of producing U+FFFD', () => {
     const h = parseHeadersOnly(
       latin1('Subject: Caf\xe9 cr\xe8me\nFrom: =?UTF-8?Q?Andr=C3=A9?= <a@b.c>\n\nx'),

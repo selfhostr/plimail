@@ -38,7 +38,6 @@ const redirect =
 
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
-  'sieve.status': json({ supported: false, reason: 'unreachable' }),
   'pgp.listKeys': json({ keys: [] }),
   'pgp.listKeyring': json({ keys: [] }),
   'pgp.lookup': (c, body) => {

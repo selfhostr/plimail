@@ -1,9 +1,9 @@
 import { NetworkError, SessionExpiredError } from '@plimail/client';
+import { ai } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resetAiMock } from '../../mocks/aiFixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { ai } from './contract.ts';
 import { AiRunError, runAi, type SseEvent, sseParser } from './run.ts';
 
 beforeEach(() => resetAiMock({}, 0));

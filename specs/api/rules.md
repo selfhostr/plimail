@@ -107,13 +107,13 @@ Source: `backend/src/routes/rules.js` l. 93-104.
 `POST /api/rules`. Session. Body `{ name?, accountId?, conditionLogic?, conditions: [], actions: [],
 enabled?, stopProcessing? }`.
 
-- Checks: see [Validation](#validation). `name` longer than 255 characters: `400` (the old backend failed
+- Checks: see [Validation](#validation). `name` longer than 255 characters: `400 A rule name may be at most 255 characters` (the old backend failed
   with 500).
 - `accountId` set and not one of the user's accounts (or not a UUID): `403 { "error": "Account not found" }`.
 - A `move` whose folder is not among the account's known folders: `400 { "error": "Move destination
   folder not found for this account" }`. When the account has no folder rows yet, any path is accepted.
 - Stored: `name` (`''` when missing), `account_id` (null when empty), `enabled` (true unless `false`),
-  `stop_processing` (true only for `true`), `condition_logic` (`OR` only for exactly `OR`, else `AND`),
+  `stop_processing` (`!!stopProcessing`: any truthy value), `condition_logic` (`OR` only for exactly `OR`, else `AND`),
   `conditions` as sent, the normalized actions, and `priority` = the number of rules the user has, so the
   new rule goes last.
 - `201` the new row. `500 { "error": "Failed to create rule" }`.

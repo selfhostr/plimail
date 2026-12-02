@@ -310,6 +310,8 @@ describe('drafts', () => {
     expect(await (await call('DELETE', `/api/mail/draft/5?folder=Drafts`)).json()).toEqual({
       error: 'accountId and folder required',
     });
+    // The uid is read before the query: a bad uid with no query is `Invalid uid`.
+    expect(await (await call('DELETE', `/api/mail/draft/abc`)).json()).toEqual({ error: 'Invalid uid' });
     const saved = await json(call('POST', '/api/mail/draft', { accountId, subject: 'D' }));
     // Another client put a different message at that uid.
     const m = deps.engine.messages(accountId, 'Drafts').find((x) => x.uid === saved.uid);
@@ -563,6 +565,16 @@ describe('signature images', () => {
     expect((await app.request(img.url, { headers: { cookie: other } })).status).toBe(404);
   });
 
+  it('answers an empty upload as the old raw parser did: 415, not an image', async () => {
+    const res = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { cookie, ...XRW, 'content-type': 'image/png' },
+      body: '',
+    });
+    expect(res.status).toBe(415);
+    expect(await res.json()).toEqual({ error: 'Use a PNG, JPEG, GIF or WebP image' });
+  });
+
   it('refuses what is not a PNG, JPEG, GIF or WebP', async () => {
     const res = await app.request('/api/signature-images', {
       method: 'POST',
@@ -637,6 +649,14 @@ describe('SMTP_DISABLED: every send refused, the transport never called', () => 
       ['POST', '/api/mail/scheduled/nope/send-now'],
     ] as const) {
       const res = await call(method, path, {});
+      expect(res.status, path).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Scheduled message not found' });
+    }
+  });
+
+  it('scheduled attachment: a malformed id is a missing message, whatever the index', async () => {
+    for (const path of ['/api/mail/scheduled/nope/attachments/0', '/api/mail/scheduled/nope/attachments/x']) {
+      const res = await call('GET', path);
       expect(res.status, path).toBe(404);
       expect(await res.json()).toEqual({ error: 'Scheduled message not found' });
     }

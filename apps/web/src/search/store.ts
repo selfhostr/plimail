@@ -22,8 +22,7 @@ export function useSavedSearches(): SavedSearch[] {
 export function useSavedSearchActions() {
   const qc = useQueryClient();
   const patch = usePatchPreferences();
-  const current = () =>
-    qc.getQueryData<{ savedSearches?: SavedSearch[] }>(PREFS_KEY)?.savedSearches ?? [];
+  const current = () => qc.getQueryData<{ savedSearches?: SavedSearch[] }>(PREFS_KEY)?.savedSearches ?? [];
   const write = (next: SavedSearch[]) => patch.mutate({ savedSearches: next });
   return {
     save(name: string, q: string): boolean {

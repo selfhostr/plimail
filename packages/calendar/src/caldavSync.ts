@@ -155,6 +155,11 @@ export class CaldavSync {
     });
   }
 
+  /** The account's calendar home: the one kept from the last listing, else discovered again. */
+  async calendarHome(account: CaldavAccountRow, creds: CaldavCredentials): Promise<string> {
+    return (await this.#remoteCalendars(account, creds, false)).home;
+  }
+
   async #remoteCalendars(
     account: CaldavAccountRow,
     creds: CaldavCredentials,

@@ -1,5 +1,6 @@
 // /api/calendar: CalDAV accounts, calendars, events expanded for display, writes to the server, and
 // invitations (specs/api/calendar.md). Contracts: packages/contract/src/api/calendar.ts.
+import { randomUUID } from 'node:crypto';
 import {
   applyEdit,
   buildEvent,
@@ -8,6 +9,7 @@ import {
   expandResourceAsync,
   inviteContent,
   inviteInfo,
+  kyselySyncStore,
   occurrenceOnly,
   removeOccurrence,
   roleOf,
@@ -422,6 +424,76 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   });
 
   api.route(
+    R['calendar.createCalendar'],
+    async (c, { body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
+      const userId = c.get('userId');
+      if (!UUID_RE.test(body.accountId)) return notFound(c);
+      const name = body.name.replace(/[\r\n]+/g, ' ').trim();
+      if (!name || name.length > 200) return bad(c, 'Invalid name');
+      if (body.color !== undefined && !COLOR_RE.test(body.color)) return bad(c, 'Invalid color');
+      const found = await loadAccount(db, userId, body.accountId);
+      if (!found) return notFound(c);
+      const account = { ...found, user_id: userId };
+      try {
+        const creds = await rt.sync.credentialsFor(account);
+        const home = await rt.sync.calendarHome(account, creds);
+        const url = new URL(`${randomUUID()}/`, home.endsWith('/') ? home : `${home}/`).href;
+        await rt.client.makeCalendar(url, creds, { name, color: body.color ?? null });
+        const row = await kyselySyncStore(db).upsertCalendar(account, url, {
+          url,
+          name,
+          color: body.color?.toLowerCase() ?? null,
+          ctag: null,
+          readOnly: false,
+        });
+        if (body.color) {
+          await db
+            .updateTable('calendars')
+            .set({ color: body.color.toLowerCase() })
+            .where('id', '=', row.id)
+            .execute();
+        }
+        return c.json(publicCalendar(await loadCalendarRow(db, row.id)), 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, account.id));
+      }
+    },
+    {
+      onInvalid: messages(
+        { name: 'Invalid name', color: 'Invalid color', accountId: { error: 'Not found', status: 404 } },
+        'Invalid request',
+      ),
+    },
+  );
+
+  api.route(R['calendar.deleteCalendar'], async (c, { params }) => {
+    const off = calendarWritesOff(c);
+    if (off) return off;
+    const userId = c.get('userId');
+    if (!UUID_RE.test(params.id)) return notFound(c);
+    const calendar = await db
+      .selectFrom('calendars as c')
+      .innerJoin('caldav_accounts as a', 'a.id', 'c.account_id')
+      .select(['c.id', 'c.url', 'c.read_only', 'c.account_id', 'a.server_url', 'a.username', 'a.password'])
+      .where('c.id', '=', params.id)
+      .where('c.user_id', '=', userId)
+      .executeTakeFirst();
+    if (!calendar) return notFound(c);
+    if (calendar.read_only) return fail(c, readOnly());
+    try {
+      const creds = await writes.credentialsFor({ ...calendar, id: calendar.account_id, user_id: userId });
+      await rt.client.deleteCalendar(calendar.url, creds);
+    } catch (err) {
+      return fail(c, await writeFailure(deps, err, calendar.account_id));
+    }
+    // Events go with the row (ON DELETE CASCADE).
+    await db.deleteFrom('calendars').where('id', '=', calendar.id).where('user_id', '=', userId).execute();
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(
     R['calendar.listEvents'],
     async (c, { query }) => {
       const userId = c.get('userId');
@@ -744,6 +816,55 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       return c.json({ error: 'Could not load invitations' }, 500);
     }
   });
+
+  api.route(R['calendar.getMessageInvitation'], async (c, { params }) => {
+    if (!UUID_RE.test(params.id)) return notFound(c);
+    try {
+      const invitation = await invitations.forMessage(c.get('userId'), params.id);
+      if (invitation === undefined) return notFound(c);
+      return c.json({ invitation } as never, 200);
+    } catch (err) {
+      deps.log.warn({ err }, 'calendar: the invitation of a mail could not be read');
+      return c.json({ error: 'Could not load the invitation' }, 500);
+    }
+  });
+
+  dav(
+    R['calendar.addInvitation'],
+    async (c, { body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
+      const userId = c.get('userId');
+      const { uid, calendarId } = body;
+      const recurrenceId = body.recurrenceId ?? null;
+      const unlock = invitations.lock(userId, uid, recurrenceId);
+      if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
+      try {
+        const inv = (await invitations.load(userId)).find(
+          (i) => i.uid === uid && (i.recurrenceId || null) === recurrenceId,
+        );
+        if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
+        const added = await invitations.addToCalendar(userId, inv, calendarId);
+        if ('error' in added) return fail(c, await writeFailure(deps, added.error, added.accountId));
+        if ('noCalendar' in added) {
+          return c.json({ error: 'No calendar can take this event', code: 'no_calendar' }, 404);
+        }
+        return c.json({ ok: true as const, ...added }, 200);
+      } finally {
+        unlock();
+      }
+    },
+    {
+      onInvalid: messages(
+        {
+          uid: 'Invalid invitation',
+          recurrenceId: 'Invalid occurrence',
+          calendarId: { error: 'Calendar not found', status: 404 },
+        },
+        'Invalid request',
+      ),
+    },
+  );
 
   dav(
     R['calendar.replyInvitation'],

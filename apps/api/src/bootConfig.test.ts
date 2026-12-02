@@ -80,6 +80,55 @@ describe('readBootConfig', () => {
   });
 });
 
+describe('readBootConfig push relay', () => {
+  const vapid = { VAPID_PUBLIC_KEY: 'pub-key-value', VAPID_PRIVATE_KEY: 'priv-key-value' };
+  const token = 't'.repeat(32);
+  it('returns the validated relay, or null without one', () => {
+    expect(readBootConfig({ ...valid, ...vapid }).pushRelay).toBeNull();
+    const boot = readBootConfig({
+      ...valid,
+      ...vapid,
+      PUSH_RELAY_URL: 'https://push.example.org/',
+      PUSH_RELAY_TOKEN: token,
+    });
+    expect(boot.pushRelay).toEqual({ origin: 'https://push.example.org', token });
+  });
+  it.each([
+    ['url without token', { PUSH_RELAY_URL: 'https://push.example.org' }, /go together/],
+    ['token without url', { PUSH_RELAY_TOKEN: 't'.repeat(32) }, /go together/],
+    [
+      'http url',
+      { PUSH_RELAY_URL: 'http://push.example.org', PUSH_RELAY_TOKEN: 't'.repeat(32) },
+      /must be https/,
+    ],
+    [
+      'short token',
+      { PUSH_RELAY_URL: 'https://push.example.org', PUSH_RELAY_TOKEN: 'short-secret' },
+      /at least 32/,
+    ],
+    ['unparsable url', { PUSH_RELAY_URL: 'not a url', PUSH_RELAY_TOKEN: 't'.repeat(32) }, /PUSH_RELAY_URL/],
+  ])('refuses %s when push is on, without printing a value', (_name, relay, re) => {
+    const issues = issuesOf({ ...valid, ...vapid, ...relay });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(re);
+    for (const v of Object.values(relay)) expect(issues.join('\n')).not.toContain(v);
+  });
+  it('lists the relay problem together with the others', () => {
+    const issues = issuesOf({
+      ...valid,
+      ...vapid,
+      HEALTH_TOKEN: 'short',
+      PUSH_RELAY_URL: 'http://x.example.org',
+      PUSH_RELAY_TOKEN: token,
+    });
+    expect(issues).toHaveLength(2);
+  });
+  it('ignores the relay while push is off, like the boot', () => {
+    expect(issuesOf({ ...valid, PUSH_RELAY_URL: 'http://push.example.org' })).toEqual([]);
+    expect(readBootConfig({ ...valid, PUSH_RELAY_URL: 'http://x' }).pushRelay).toBeNull();
+  });
+});
+
 describe('runConfigCheck', () => {
   const run = (env: Record<string, string | undefined>) => {
     const out: string[] = [];

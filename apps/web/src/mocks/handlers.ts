@@ -11,6 +11,7 @@ import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import * as perf from './perfFixtures.ts';
+import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { settingsHandlers } from './settings/index.ts';
 import * as tasksFx from './tasksFixtures.ts';
@@ -62,8 +63,7 @@ export const mailHandlers = [
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.body(m)) : notFound();
   }),
-  // `mail.renderBody` is not in the contract yet (asked on issue #49): its path is written out here.
-  http.get('*/api/mail/messages/:id/render', ({ params, request }) => {
+  http.get(`*${contractRoute('mail.renderBody').path}`, ({ params, request }) => {
     const theme = new URL(request.url).searchParams.get('theme') === 'light' ? 'light' : 'dark';
     const large = perf.renderDocument(String(params.id), theme);
     if (large) return new HttpResponse(large, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -227,7 +227,7 @@ export const handlers = [
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
     const patch = (await request.json()) as Record<string, unknown>;
     preferencePatches.push(patch);
-    preferences = { ...preferences, ...patch };
+    preferences = applyPreferencesPatch(preferences, patch);
     return HttpResponse.json({ ok: true });
   }),
   mock('accounts.list', () => fx.accounts),

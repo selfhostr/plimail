@@ -204,6 +204,8 @@ const found = (m: FetchMessageObject | false): FetchMessageObject | undefined =>
   m === false ? undefined : m;
 
 type Verdict<T> = { ok: true; value: T } | { ok: false; error: Error };
+/** A sync's deps, and the connection the inbox rules of its new INBOX mail move with. */
+type EngineSyncDeps = SyncDeps & { rulesWithClient: WithClient };
 
 export class ImapMailEngine implements MailEngine {
   private readonly db: Database;
@@ -219,7 +221,7 @@ export class ImapMailEngine implements MailEngine {
   private readonly onNewMessages: NewMessagesHook | undefined;
   private readonly emitter: EngineEmitter;
   private readonly withClient: WithClient;
-  private readonly deps: SyncDeps;
+  private readonly deps: EngineSyncDeps;
   private readonly bodies: BodyService;
   private readonly scheduler: StatusScheduler;
   private readonly flagQueue: FlagPushQueue;
@@ -905,9 +907,14 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private async runTick({ accountId, client, reason, mode }: Parameters<TickHandler>[0]): Promise<void> {
+    const own = this.readOnly ? readOnlyClient(client) : client;
     const deps =
       mode === 'poll-only'
-        ? this.syncDeps(async (_id, fn) => fn(this.readOnly ? readOnlyClient(client) : client))
+        ? this.syncDeps(
+            async (_id, fn) => fn(own),
+            // A sync that failed settles its rows after the tick's connection broke: its rules move on the pool.
+            (id, fn) => (client.usable ? fn(own) : this.withClient(id, fn)),
+          )
         : this.deps;
     if (reason === 'initial' || mode === 'poll-only') await this.sync.syncFolderList(deps, accountId);
     // Counts of every folder right after a connect, on a pooled client, alongside the INBOX sync.
@@ -922,8 +929,7 @@ export class ImapMailEngine implements MailEngine {
     }
     // Poll-only: the scheduler never opens a client for this account, so its STATUS rides this tick,
     // and the folders it finds changed are synced right below, on the same connection.
-    if (mode === 'poll-only')
-      await this.scheduler.runOn(accountId, this.readOnly ? readOnlyClient(client) : client);
+    if (mode === 'poll-only') await this.scheduler.runOn(accountId, own);
     await this.drain(accountId, deps);
   }
 
@@ -931,10 +937,11 @@ export class ImapMailEngine implements MailEngine {
     return this.conn.health(accountId).mode === 'poll-only';
   }
 
-  private syncDeps(withClient: WithClient): SyncDeps {
+  private syncDeps(withClient: WithClient, rulesWithClient: WithClient = withClient): EngineSyncDeps {
     return {
       db: this.db,
       withClient,
+      rulesWithClient,
       log: this.log,
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
       moveGuard: this.moveGuards,
@@ -955,9 +962,14 @@ export class ImapMailEngine implements MailEngine {
     return options;
   }
 
-  private async runFolderSync(deps: SyncDeps, accountId: string, folder: string): Promise<FolderSyncResult> {
+  private async runFolderSync(
+    deps: EngineSyncDeps,
+    accountId: string,
+    folder: string,
+  ): Promise<FolderSyncResult> {
     const options = this.folderOptions(accountId);
-    if (folder === 'INBOX') options.screenNewMail = (ids) => this.applyRules(deps, accountId, ids);
+    if (folder === 'INBOX')
+      options.screenNewMail = (ids) => this.applyRules(deps.rulesWithClient, accountId, ids);
     const result = await this.sync.syncFolder(deps, accountId, folder, options);
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
     if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
@@ -970,7 +982,7 @@ export class ImapMailEngine implements MailEngine {
    * connection and before the sync announces them. They only ever move mail; `readOnly` evaluates and logs.
    */
   private applyRules(
-    deps: SyncDeps,
+    withClient: WithClient,
     accountId: string,
     ids: string[],
     options: RulesOptions = {},
@@ -978,7 +990,7 @@ export class ImapMailEngine implements MailEngine {
     return applyRulesToNewMessages(
       {
         db: this.db,
-        withClient: deps.withClient,
+        withClient,
         log: this.log,
         readOnly: this.readOnly,
         moveGuard: this.moveGuards,
@@ -1002,7 +1014,7 @@ export class ImapMailEngine implements MailEngine {
    * are left out of `remaining`.
    */
   applyInboxRules(accountId: string, rowIds: string[], options: RulesOptions = {}): Promise<RulesOutcome> {
-    return this.applyRules(this.deps, accountId, rowIds, options);
+    return this.applyRules(this.withClient, accountId, rowIds, options);
   }
 
   /** StatusScheduler: a folder's STATUS disagrees with the cache. */
@@ -1020,7 +1032,7 @@ export class ImapMailEngine implements MailEngine {
   }
 
   /** Syncs the queued folders one after the other; one drain per account at a time. */
-  private drain(accountId: string, deps: SyncDeps): Promise<void> {
+  private drain(accountId: string, deps: EngineSyncDeps): Promise<void> {
     const running = this.drains.get(accountId);
     if (running) return running;
     const run = (async () => {

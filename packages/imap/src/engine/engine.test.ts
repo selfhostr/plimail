@@ -9,7 +9,7 @@ import type { InboxReader } from '../conn/staleness.ts';
 import type { ConnEvent, ConnHealth, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { type WsEvent, ws } from '../events/index.ts';
 import { ReadOnlyError } from '../readonly.ts';
-import type { StatusStore } from '../status/index.ts';
+import type { StatusStore, WithClient } from '../status/index.ts';
 import type { FolderState } from '../status/rules.ts';
 import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/index.ts';
 import { type ConnLike, ImapMailEngine, type ImapMailEngineDeps, type SyncOps } from './engine.ts';
@@ -339,6 +339,36 @@ describe('ImapMailEngine wiring', () => {
       mode: 'poll-only',
     });
     expect(seen).toEqual([tickClient]);
+    await t.engine.shutdown();
+  });
+
+  it('a poll-only tick runs the inbox rules on its own client, on the pool once that client broke', async () => {
+    const pooled = fakeClient({ folders: {} }).client;
+    const live = fakeClient({ folders: {} }).client;
+    const dead = fakeClient({ folders: {} }).client;
+    Object.assign(live, { usable: true });
+    // the error path of a failed sync: its rows are screened after the connection dropped
+    Object.assign(dead, { usable: false });
+    const t = setup({
+      client: pooled,
+      onSync: async (_deps, _accountId, folder, options) => {
+        if (folder === 'INBOX') await options?.screenNewMail?.(['r1']);
+      },
+    });
+    const seen: ImapFlow[] = [];
+    const engine = t.engine as unknown as {
+      tick: TickHandler;
+      applyRules(withClient: WithClient, accountId: string, ids: string[]): Promise<unknown>;
+    };
+    vi.spyOn(engine, 'applyRules').mockImplementation(async (withClient, accountId, ids) => {
+      await withClient(accountId, async (c) => void seen.push(c));
+      return { remaining: ids, muted: [], notify: [] };
+    });
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ mode: 'poll-only' }));
+    for (const client of [live, dead])
+      await engine.tick({ accountId: 'a', client, reason: 'poll', mode: 'poll-only' });
+    expect(seen).toEqual([live, pooled]);
     await t.engine.shutdown();
   });
 

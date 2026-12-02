@@ -298,7 +298,6 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     return { account: found.account, creds, task };
   }
 
-<<<<<<< HEAD
   const listInfo = (account: AccountRow, l: TaskList) => ({
     id: encodeRef(account.id, l.url),
     accountId: account.id,
@@ -324,10 +323,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
       409,
     );
 
-  api.route(R['tasks.listLists'], async (c) => {
-=======
   route(R['tasks.listLists'], async (c) => {
->>>>>>> origin/main
     const over = limited(c);
     if (over) return over;
     const accounts = await listAccounts(db, c.get('userId'));
@@ -394,8 +390,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
-<<<<<<< HEAD
-  api.route(R['tasks.renameList'], async (c, { params, body }) => {
+  route(R['tasks.renameList'], async (c, { params, body }) => {
     const found = await resolve(c, params.id, 'list');
     if (!found) return notFound(c);
     const off = calendarWritesOff(c);
@@ -418,7 +413,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['tasks.deleteList'], async (c, { params }) => {
+  route(R['tasks.deleteList'], async (c, { params }) => {
     const found = await resolve(c, params.id, 'list');
     if (!found) return notFound(c);
     const off = calendarWritesOff(c);
@@ -446,10 +441,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(R['tasks.listTasks'], async (c, { params }) => {
-=======
   route(R['tasks.listTasks'], async (c, { params }) => {
->>>>>>> origin/main
     const over = limited(c);
     if (over) return over;
     const found = await resolve(c, params.id, 'list');

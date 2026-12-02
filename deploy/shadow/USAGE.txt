@@ -8,4 +8,5 @@ Watch: tail -f compare.log (comparison + api line every 15 min) or ./compare.sh 
 "OK: no difference" = every compared account and folder has the same live UIDs, \Seen, \Flagged and counts in prod's database and in the copy.
 A folder in one loop run only is usually mail one side saw seconds earlier; PERSISTENT (two loop runs in a row) is a real finding for #23.
 Pass: last runs all OK, nothing PERSISTENT, health=ok and idle_not_running=0 in the api lines after the first minutes, rss_kb flat.
+Memory: the api is capped (SHADOW_MEM_LIMIT); the compare loop shares its process namespace (pid: service:api), so an api killed at the cap restarts the loop too, which runs npm ci again: a restart count above 0 in the api line means it hit the cap.
 Stop: ./stop.sh (deletes the copy, which holds real mail headers; the logs stay). Prod is never restarted. ./test.sh re-checks every refusal.

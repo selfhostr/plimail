@@ -4,6 +4,7 @@ import type { EventInput } from '@plimail/calendar';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { InputPart } from '../route.ts';
+import { UUID_RE } from './store.ts';
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const RID_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z?)?$/;
@@ -41,6 +42,37 @@ export function messages(
     const hit = fields[key] ?? fallback;
     const { error: message, status } = typeof hit === 'string' ? { error: hit, status: 400 as const } : hit;
     return c.json({ error: message }, status);
+  };
+}
+
+/**
+ * `onInvalid` that answers the generic 404 of the old `router.param` for a malformed `:param` before any
+ * body error (the old router rejected the id before it ran the handler), and `inner` otherwise.
+ * `inner` defaults to the framework's `Invalid <part>: ...` line.
+ */
+export function idFirst(param: string, inner?: (c: Context, part: InputPart, error: z.ZodError) => Response) {
+  return (c: Context, part: InputPart, error: z.ZodError): Response => {
+    if (!UUID_RE.test(c.req.param(param) ?? '')) return c.json({ error: 'Not found' }, 404);
+    if (inner) return inner(c, part, error);
+    const issue = error.issues[0];
+    const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
+    return c.json({ error: `Invalid ${part}: ${where}${issue?.message ?? ''}` }, 400);
+  };
+}
+
+/**
+ * Wraps an `onInvalid` of the event routes: an attendee that is not an object with a string `email` is the
+ * old `Invalid attendee address` (code `bad_attendee`), not the generic `Invalid attendees`.
+ */
+export function attendeeFirst(inner: (c: Context, part: InputPart, error: z.ZodError) => Response) {
+  return (c: Context, part: InputPart, error: z.ZodError): Response => {
+    const path = error.issues[0]?.path ?? [];
+    if (part === 'body' && path[0] === 'attendees' && typeof path[1] === 'number') {
+      if (path.length === 2 || path[2] === 'email') {
+        return c.json({ error: 'Invalid attendee address', code: 'bad_attendee' }, 400);
+      }
+    }
+    return inner(c, part, error);
   };
 }
 

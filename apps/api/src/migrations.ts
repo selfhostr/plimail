@@ -60,6 +60,13 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/auth.md#session-epoch: bumped by a password change, a reset or an admin password set; a
+    // session signed in under an older value is revoked. The old backend ignores the column after a
+    // rollback, and rows it inserts get the default.
+    name: '0010_users_session_epoch',
+    statements: ['ALTER TABLE users ADD COLUMN IF NOT EXISTS session_epoch INTEGER NOT NULL DEFAULT 0'],
+  },
   // the mail engine's own tables (pending_flag_pushes), declared in @plimail/core
   ...CORE_MIGRATIONS,
 ];

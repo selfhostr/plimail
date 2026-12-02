@@ -23,8 +23,13 @@ export type StoredSession = { data: SessionData; expiresAt: Date };
 /** Session persistence. `get` returns null for an unknown or expired id. */
 export interface SessionStore {
   get(id: string): Promise<StoredSession | null>;
-  /** Creates or replaces the session. `data.userId` is what `destroyUser` matches on. */
-  set(id: string, data: SessionData, expiresAt: Date): Promise<void>;
+  /** Stores a new session under a fresh id. `data.userId` is what `destroyUser` matches on. */
+  create(id: string, data: SessionData, expiresAt: Date): Promise<void>;
+  /**
+   * Rewrites an existing session. Never creates one: a session deleted meanwhile (logout, revocation by
+   * `destroyUser`) stays deleted even when a request that loaded it before saves after. False then.
+   */
+  update(id: string, data: SessionData, expiresAt: Date): Promise<boolean>;
   /** Moves the expiry of an unchanged session (rolling cookie). */
   touch(id: string, expiresAt: Date): Promise<void>;
   destroy(id: string): Promise<void>;
@@ -50,8 +55,14 @@ export class MemorySessionStore implements SessionStore {
     return { data: structuredClone(s.data), expiresAt: s.expiresAt };
   }
 
-  async set(id: string, data: SessionData, expiresAt: Date): Promise<void> {
+  async create(id: string, data: SessionData, expiresAt: Date): Promise<void> {
     this.sessions.set(id, { data: structuredClone(data), expiresAt });
+  }
+
+  async update(id: string, data: SessionData, expiresAt: Date): Promise<boolean> {
+    if (!this.sessions.has(id)) return false;
+    this.sessions.set(id, { data: structuredClone(data), expiresAt });
+    return true;
   }
 
   async touch(id: string, expiresAt: Date): Promise<void> {
@@ -237,9 +248,11 @@ export function sessionMiddleware(
     const expiresAt = new Date(t + SESSION_IDLE_MS);
     if (session.id === null) {
       session.id = newSessionId();
-      await opts.store.set(session.id, session.data, expiresAt);
+      await opts.store.create(session.id, session.data, expiresAt);
     } else if (session.dirty) {
-      await opts.store.set(session.id, session.data, expiresAt);
+      // Only an update: the session may have been revoked while this request ran. Then it stays gone
+      // and no cookie goes out for it.
+      if (!(await opts.store.update(session.id, session.data, expiresAt))) return;
     } else {
       await opts.store.touch(session.id, expiresAt);
     }

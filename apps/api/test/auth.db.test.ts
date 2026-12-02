@@ -125,10 +125,10 @@ describe('PgSessionStore', () => {
       .returning('id')
       .executeTakeFirstOrThrow();
     const later = new Date(Date.now() + 60_000);
-    await store.set('a', { userId: id, username: 'u' }, later);
-    await store.set('b', { userId: id }, later);
-    await store.set('pending', { pendingUserId: id }, later);
-    await store.set('ghost', { userId: '00000000-0000-4000-8000-000000000000' }, later);
+    await store.create('a', { userId: id, username: 'u' }, later);
+    await store.create('b', { userId: id }, later);
+    await store.create('pending', { pendingUserId: id }, later);
+    await store.create('ghost', { userId: '00000000-0000-4000-8000-000000000000' }, later);
     expect((await store.get('a'))?.data).toEqual({ userId: id, username: 'u' });
     const rows = await sql<{
       id: string;
@@ -142,7 +142,7 @@ describe('PgSessionStore', () => {
     ]);
     expect(await store.destroyUser(id, 'a')).toEqual(['b']);
     expect(await store.get('b')).toBeNull();
-    await store.set('old', {}, new Date(Date.now() - 1000));
+    await store.create('old', {}, new Date(Date.now() - 1000));
     expect(await store.get('old')).toBeNull();
     expect(await store.prune()).toBe(1);
     await db.deleteFrom('users').where('id', '=', id).execute();
@@ -401,6 +401,188 @@ describe('password', () => {
     ).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 100)); // the background send has failed by now
     expect(await db.selectFrom('password_reset_tokens').selectAll().execute()).toEqual([]);
+  });
+});
+
+describe('session revocation (security audit, findings 1, 4 and 9)', () => {
+  /** Holds the write-back of one session until `release`, as a slow request would. */
+  function holdWrites(deps: TestDeps, sessionId: () => string | undefined) {
+    const store = deps.sessions as unknown as PgSessionStore;
+    const update = store.update.bind(store);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let held!: () => void;
+    const reached = new Promise<void>((r) => (held = r));
+    store.update = async (id, data, expiresAt) => {
+      if (id === sessionId()) {
+        held();
+        await gate;
+      }
+      return update(id, data, expiresAt);
+    };
+    return { reached, release };
+  }
+
+  const sessionIds = async () =>
+    (await sql<{ id: string }>`SELECT id FROM sessions ORDER BY id`.execute(db)).rows.map((r) => r.id);
+
+  const sid = (b: Browser) => {
+    const raw = decodeURIComponent(b.cookies.get('connect.sid') ?? '');
+    return raw.slice(2, raw.lastIndexOf('.'));
+  };
+
+  it('a request in flight during a password change does not bring the other session back', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    const thief = new Browser(app);
+    await thief.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    const thiefId = sid(thief);
+    const { reached, release } = holdWrites(deps, () => thiefId);
+    // The thief's request has loaded the session and written a new TOTP secret into it.
+    const inflight = thief.get('/api/totp/setup');
+    await reached;
+    expect(
+      (await b.post('/api/auth/password', { currentPassword: 'password-123', newPassword: 'new-password' }))
+        .status,
+    ).toBe(200);
+    release();
+    expect((await inflight).status).toBe(200);
+    expect(await sessionIds()).toEqual([sid(b)]);
+    expect((await thief.get('/api/auth/me')).status).toBe(401);
+    expect((await b.get('/api/auth/me')).status).toBe(200);
+  });
+
+  it('looping GET /api/totp/setup across a password change keeps nothing alive', async () => {
+    const { app, deps } = build();
+    const { b, r } = await register(app, 'alice');
+    const thief = new Browser(app);
+    await thief.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    const stolen = thief.cookies.get('connect.sid') as string;
+    let done = false;
+    let calls = 0;
+    const loop = async () => {
+      while (!done) {
+        // The setup limit is its own defence; here the loop stays under it to test the session alone.
+        deps.auth.limiter.reset(`totp-setup:${r.body.user.id}`);
+        // A fresh browser per request with the stolen cookie: the revocation's cleared cookie is ignored.
+        const t = new Browser(app);
+        t.cookies.set('connect.sid', stolen);
+        await t.get('/api/totp/setup');
+        calls++;
+      }
+    };
+    const loops = Promise.all([loop(), loop(), loop(), loop()]);
+    const changed = await b.post('/api/auth/password', {
+      currentPassword: 'password-123',
+      newPassword: 'new-password',
+    });
+    done = true;
+    await loops;
+    expect(changed.status).toBe(200);
+    expect(calls).toBeGreaterThan(4);
+    const t = new Browser(app);
+    t.cookies.set('connect.sid', stolen);
+    expect((await t.get('/api/auth/me')).status).toBe(401);
+    expect(await sessionIds()).toEqual([sid(b)]);
+  });
+
+  it('refuses a session signed in before the epoch moved, even when its row is still there', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    const [id] = await sessionIds();
+    // A reset by the old backend after a rollback, or a row written back by any path: the epoch decides.
+    await sql`UPDATE users SET session_epoch = session_epoch + 1`.execute(db);
+    expect((await b.get('/api/auth/me')).status).toBe(401);
+    expect(await sessionIds()).not.toContain(id);
+  });
+
+  it('a second factor completes under the epoch of its password check', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    await db.updateTable('users').set({ totp_secret: OLD.totpStored, totp_enabled: true }).execute();
+    now = OLD.epochMs;
+    const thief = new Browser(app);
+    expect(
+      (await thief.post('/api/auth/login', { username: 'alice', password: 'password-123' })).body
+        .requiresTOTP,
+    ).toBe(true);
+    expect(
+      (await b.post('/api/auth/password', { currentPassword: 'password-123', newPassword: 'new-password' }))
+        .status,
+    ).toBe(200);
+    expect((await thief.post('/api/auth/2fa/challenge', { code: OLD.token })).status).toBe(200);
+    expect((await thief.get('/api/auth/me')).status).toBe(401);
+  });
+
+  it('a password change forgets the trusted devices', async () => {
+    const { app } = build();
+    const { b } = await register(app, 'alice');
+    await db.updateTable('users').set({ totp_secret: OLD.totpStored, totp_enabled: true }).execute();
+    now = OLD.epochMs;
+    const device = new Browser(app);
+    await device.post('/api/auth/login', { username: 'alice', password: 'password-123' });
+    await device.post('/api/auth/2fa/challenge', { code: OLD.token, rememberDevice: true });
+    expect(await db.selectFrom('trusted_devices').select('id').execute()).toHaveLength(1);
+    expect(
+      (await b.post('/api/auth/password', { currentPassword: 'password-123', newPassword: 'new-password' }))
+        .status,
+    ).toBe(200);
+    expect(await db.selectFrom('trusted_devices').select('id').execute()).toEqual([]);
+    expect(
+      (await device.post('/api/auth/login', { username: 'alice', password: 'new-password' })).body
+        .requiresTOTP,
+    ).toBe(true);
+  });
+
+  it('admin password set and reset revoke by epoch too', async () => {
+    const { app } = build();
+    const { b: admin } = await register(app, 'root');
+    await db
+      .insertInto('system_settings')
+      .values({ key: 'registration_open', value: 'true' })
+      .onConflict((oc) => oc.column('key').doUpdateSet({ value: 'true' }))
+      .execute();
+    const { b: bob, r } = await register(app, 'bob');
+    expect(r.status).toBe(200);
+    const bobId = r.body.user.id as string;
+    expect(
+      (await admin.post(`/api/admin/users/${bobId}/password`, { password: 'admin-set-pw' })).status,
+    ).toBe(200);
+    expect((await bob.get('/api/auth/me')).status).toBe(401);
+    expect((await admin.get('/api/auth/me')).status).toBe(200);
+    const epoch = await sql<{ e: number }>`SELECT session_epoch AS e FROM users WHERE id = ${bobId}`.execute(
+      db,
+    );
+    expect(epoch.rows[0]?.e).toBe(1);
+  });
+
+  it('changing or removing the recovery email needs the password or a recent sign-in', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    await setRecoveryEmail(app, deps, b, 'alice@example.com');
+    // Past the 10 minutes after sign-in.
+    now += 11 * 60 * 1000;
+    const patch = (body: unknown) => b.req('PATCH', '/api/auth/profile/recovery-email', body);
+    expect(await patch({ email: 'thief@example.com' })).toEqual({
+      status: 403,
+      body: { error: 'Enter your current password to change the recovery email.', code: 'reauth_required' },
+    });
+    expect((await patch({ email: null })).body.code).toBe('reauth_required');
+    // The active address again needs nothing.
+    expect((await patch({ email: 'Alice@example.com' })).status).toBe(200);
+    expect(await patch({ email: null, currentPassword: 'wrong-password' })).toEqual({
+      status: 403,
+      body: { error: 'The current password is wrong', code: 'wrong_password' },
+    });
+    expect(deps.auth.mailer.sent).toHaveLength(0);
+    expect((await patch({ email: 'new@example.com', currentPassword: 'password-123' })).body).toEqual({
+      ok: true,
+    });
+    expect(deps.auth.mailer.sent.at(-1)?.to).toBe('new@example.com');
+    // The checked password counts as a fresh re-authentication for the next minutes.
+    expect((await patch({ email: null })).body).toEqual({ ok: true });
+    const row = await db.selectFrom('users').select('recovery_email').executeTakeFirstOrThrow();
+    expect(row.recovery_email).toBeNull();
   });
 });
 

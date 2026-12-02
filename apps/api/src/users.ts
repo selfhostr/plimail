@@ -33,10 +33,11 @@ export class PgUserDirectory implements UserDirectory {
 
   async find(userId: string): Promise<UserRecord | null> {
     const row = await this.db
+      .withTables<{ users: { session_epoch: number } }>()
       .selectFrom('users')
-      .select(['id', 'is_admin'])
+      .select(['id', 'is_admin', 'session_epoch'])
       .where('id', '=', userId)
       .executeTakeFirst();
-    return row ? { id: row.id, isAdmin: row.is_admin } : null;
+    return row ? { id: row.id, isAdmin: row.is_admin, sessionEpoch: row.session_epoch } : null;
   }
 }

@@ -104,7 +104,7 @@ describe('session middleware', () => {
 
   it('ignores a cookie whose signature is wrong', async () => {
     const { app, store } = build();
-    await store.set('known', { userId: 'u1' }, new Date(2_000_000_000_000));
+    await store.create('known', { userId: 'u1' }, new Date(2_000_000_000_000));
     const res = await app.request('/read', { headers: { cookie: 'connect.sid=s%3Aknown.bad' } });
     expect(await res.json()).toEqual({});
   });
@@ -114,7 +114,7 @@ describe('MemorySessionStore', () => {
   it('forgets expired sessions', async () => {
     let t = 0;
     const store = new MemorySessionStore(() => t);
-    await store.set('a', { userId: 'u' }, new Date(100));
+    await store.create('a', { userId: 'u' }, new Date(100));
     expect(await store.get('a')).not.toBeNull();
     t = 100;
     expect(await store.get('a')).toBeNull();
@@ -123,9 +123,9 @@ describe('MemorySessionStore', () => {
   it('ends every session of a user except the kept one', async () => {
     const store = new MemorySessionStore();
     const later = new Date(Date.now() + 1000);
-    await store.set('a', { userId: 'u' }, later);
-    await store.set('b', { userId: 'u' }, later);
-    await store.set('c', { userId: 'v' }, later);
+    await store.create('a', { userId: 'u' }, later);
+    await store.create('b', { userId: 'u' }, later);
+    await store.create('c', { userId: 'v' }, later);
     expect(await store.destroyUser('u', 'b')).toEqual(['a']);
     expect([...store.sessions.keys()].sort()).toEqual(['b', 'c']);
   });
@@ -145,5 +145,43 @@ describe('afterSave', () => {
     });
     await app.request('/lock', { method: 'POST' });
     expect(seen).toEqual([true]);
+  });
+});
+
+describe('revocation while a request is in flight (security audit, finding 1)', () => {
+  it('a request that loaded the session before destroyUser does not write it back', async () => {
+    const store = new MemorySessionStore();
+    await store.create('victim', { userId: 'u1' }, new Date(Date.now() + 1e6));
+    const app = new Hono<{ Variables: { session: Session } }>();
+    app.use('*', sessionMiddleware({ store, secret: SECRET, isSecure: () => false }));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let loaded!: () => void;
+    const started = new Promise<void>((r) => (loaded = r));
+    // Stands in for GET /api/totp/setup: loads the session, waits, writes a new secret into it.
+    app.get('/setup', async (c) => {
+      loaded();
+      await gate;
+      c.get('session').data.pendingTOTPSecret = 'NEWSECRET';
+      return c.json({});
+    });
+    const cookie = `connect.sid=${encodeURIComponent(signSessionId('victim', SECRET))}`;
+    const inflight = app.request('/setup', { headers: { cookie } });
+    await started;
+    expect(await store.destroyUser('u1')).toEqual(['victim']);
+    release();
+    const res = await inflight;
+    expect(await store.get('victim')).toBeNull();
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('update never creates a session, create always does', async () => {
+    const store = new MemorySessionStore();
+    const later = new Date(Date.now() + 1000);
+    expect(await store.update('gone', { userId: 'u' }, later)).toBe(false);
+    expect(store.sessions.size).toBe(0);
+    await store.create('new', { userId: 'u' }, later);
+    expect(await store.update('new', { userId: 'u', x: 1 }, later)).toBe(true);
+    expect((await store.get('new'))?.data).toEqual({ userId: 'u', x: 1 });
   });
 });

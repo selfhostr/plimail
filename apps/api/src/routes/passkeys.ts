@@ -220,7 +220,7 @@ export function registerPasskeyRoutes(api: Api): void {
     }
     attempt.succeeded();
     budget.release();
-    return c.json(completeSignIn(c, user, 'login_success'));
+    return c.json(await completeSignIn(c, user, 'login_success'));
   });
 
   api.route(R['passkeys.list'], async (c) => {

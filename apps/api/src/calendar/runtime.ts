@@ -10,6 +10,7 @@ import {
 } from '@plimail/calendar';
 import { decrypt } from '@plimail/core';
 import { SmtpDisabledError, smtpDisabled } from '@plimail/smtp';
+import { envFlag } from '../config.ts';
 import type { AppDeps } from '../env.ts';
 import { catchUpInvites, createInviteRecorder, type NewMessagesHook } from './inviteRecorder.ts';
 
@@ -61,8 +62,7 @@ export class CalendarRuntime {
    * `INVITE_CATCHUP` is `0` or `false`. Returns a function that cancels the pending run.
    */
   startInviteCatchUp(opts: { delayMs?: number; days?: number; maxProbes?: number } = {}): () => void {
-    const flag = (process.env.INVITE_CATCHUP ?? '').trim().toLowerCase();
-    if (flag === '0' || flag === 'false') return () => {};
+    if (!envFlag(process.env.INVITE_CATCHUP, 'defaultOn')) return () => {};
     const deps = this.#deps;
     const timer = setTimeout(() => {
       this.background(

@@ -2,7 +2,9 @@
 // its mock too.
 import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
+import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -52,6 +54,16 @@ function tasksHandlers() {
   ];
 }
 
+type Local = (typeof bookRoutes)[keyof typeof bookRoutes];
+
+/** Mocks a route that is not in the contract yet (see `screens/contacts/routes.ts`), same shape as `mock`. */
+export function mockLocal(r: Local, resolve: Resolver, status = 200) {
+  const method = r.method.toLowerCase() as 'get' | 'put';
+  return http[method](`*${r.path}`, ({ params }) =>
+    HttpResponse.json(resolve({ params }) as never, { status }),
+  );
+}
+
 export const handlers = [
   ...tasksHandlers(),
   live.addEventListener('connection', () => {}),
@@ -77,4 +89,7 @@ export const handlers = [
     const events = fx.mockupWeekEvents().filter((e) => new Date(e.start) < to && new Date(e.end) > from);
     return HttpResponse.json({ events });
   }),
+  mockLocal(bookRoutes.list, () => cx.books),
+  mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
+  mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
 ];

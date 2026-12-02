@@ -1,6 +1,7 @@
 import { Button, cx, IconChevronLeft, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
+import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { t } from '../strings.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
@@ -44,6 +45,7 @@ export function Shell() {
             </Button>
           )}
           {app === 'calendar' && <CalendarNav />}
+          {app === 'contacts' && <ContactsNav />}
           {app === 'settings' && (
             <NavItem
               href="/mail"

@@ -6,11 +6,13 @@ import { copyErrorKind } from './actions.ts';
 import {
   bccFromHeaders,
   buildZip,
+  bytesMatchPreviewType,
   contentDisposition,
   crc32,
   headersFromRow,
   imagesBlocked,
   messageIdFromHeaders,
+  previewType,
   safeFilename,
   sameMessageId,
   servedAttachmentType,
@@ -290,6 +292,75 @@ describe('small rules', () => {
     ]) {
       expect(servedAttachmentType(type)).toBe(type);
     }
+  });
+
+  it('previews only PDF and raster images, under the allowlisted type', () => {
+    expect(previewType('application/pdf; name="a.pdf"')).toBe('application/pdf');
+    expect(previewType('IMAGE/PNG')).toBe('image/png');
+    expect(previewType('image/jpg')).toBe('image/jpeg');
+    expect(previewType('image/pjpeg')).toBe('image/jpeg');
+    for (const t of ['image/gif', 'image/webp', 'image/avif']) expect(previewType(t)).toBe(t);
+    for (const type of [
+      'image/svg+xml',
+      'text/html',
+      'text/plain',
+      'application/xhtml+xml',
+      'application/rss+xml',
+      'image/bmp',
+      'image/x-icon',
+      'application/octet-stream',
+      'application/pdf\r\nX: y',
+      'toString',
+      '__proto__',
+      '',
+      null,
+    ]) {
+      expect([type, previewType(type)]).toEqual([type, null]);
+    }
+  });
+
+  it('checks the first bytes against the previewed type', () => {
+    const b = (...x: number[]) => new Uint8Array(x);
+    const s = (t: string) => new TextEncoder().encode(t);
+    expect(bytesMatchPreviewType('application/pdf', s('%PDF-1.4\n'))).toBe(true);
+    expect(bytesMatchPreviewType('application/pdf', s(' %PDF-1.4'))).toBe(false);
+    expect(bytesMatchPreviewType('application/pdf', s('<html>%PDF-'))).toBe(false);
+    expect(bytesMatchPreviewType('image/png', b(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))).toBe(true);
+    expect(bytesMatchPreviewType('image/png', b(0x89, 0x50, 0x4e, 0x47))).toBe(false);
+    expect(bytesMatchPreviewType('image/jpeg', b(0xff, 0xd8, 0xff, 0xdb))).toBe(true);
+    expect(bytesMatchPreviewType('image/gif', s('GIF87a'))).toBe(true);
+    expect(bytesMatchPreviewType('image/gif', s('GIF88a'))).toBe(false);
+    expect(bytesMatchPreviewType('image/webp', s('RIFF\0\0\0\0WEBPVP8L'))).toBe(true);
+    expect(bytesMatchPreviewType('image/webp', s('RIFF\0\0\0\0WAVEfmt '))).toBe(false);
+    const ftyp = (size: number, ...brands: string[]) =>
+      new Uint8Array([
+        0,
+        0,
+        0,
+        size,
+        ...s('ftyp'),
+        ...s(brands[0] ?? ''),
+        0,
+        0,
+        0,
+        0,
+        ...s(brands.slice(1).join('')),
+      ]);
+    expect(bytesMatchPreviewType('image/avif', ftyp(20, 'avif', 'mif1'))).toBe(true);
+    expect(bytesMatchPreviewType('image/avif', ftyp(24, 'mif1', 'miaf', 'avis'))).toBe(true);
+    // A brand past the box's own size is not one of its brands; HEIC is not AVIF.
+    expect(bytesMatchPreviewType('image/avif', ftyp(20, 'mif1', 'heic', 'avif'))).toBe(false);
+    expect(bytesMatchPreviewType('image/avif', ftyp(20, 'heic', 'mif1'))).toBe(false);
+    // The right bytes under another type, or an unknown type: refused.
+    expect(bytesMatchPreviewType('image/png', s('%PDF-1.4'))).toBe(false);
+    expect(bytesMatchPreviewType('image/svg+xml', s('<svg'))).toBe(false);
+    expect(bytesMatchPreviewType('application/pdf', new Uint8Array())).toBe(false);
+  });
+
+  it('builds an inline Content-Disposition with the same cleaned name', () => {
+    expect(contentDisposition('a/b‮.pdf', 'inline')).toBe(
+      `inline; filename="a_b.pdf"; filename*=UTF-8''a_b.pdf`,
+    );
   });
 
   it('makes names safe on Windows too', () => {

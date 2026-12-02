@@ -1,0 +1,48 @@
+// Texts shared by the settings sections. Each section keeps its own texts in `<section>/strings.ts`, so
+// sections stay in their own files; they move to the app's i18n with the rest of `src/strings.ts`.
+import type { SectionId } from '../sections.tsx';
+
+export const k = {
+  cancel: 'Annuler',
+  save: 'Enregistrer',
+  add: 'Ajouter',
+  edit: 'Modifier',
+  remove: 'Supprimer',
+  rename: 'Renommer',
+  more: (what: string) => `Plus d'actions : ${what}`,
+  pending: 'Un instant…',
+  loading: 'Chargement…',
+  loadError: 'Impossible de charger cette section. Réessaie dans un instant.',
+  saveError: "Impossible d'enregistrer. Réessaie dans un instant.",
+  unavailable: 'Pas encore disponible sur ce serveur.',
+  /** The subtitle under each section's title. */
+  hints: {
+    general: "S'applique à tous tes comptes, sur cet appareil et les autres.",
+    accounts: 'Tes boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
+    signatures: 'Une bibliothèque de signatures, puis laquelle va avec chaque compte et chaque identité.',
+    rules: "Ce qui arrive au courrier entrant : règles de Plimail, filtres du serveur et réponse d'absence.",
+    notifications: 'Les notifications de ce navigateur, et les comptes qui en envoient.',
+    calendar: 'Les agendas affichés, le fuseau horaire et le premier jour de la semaine.',
+    contacts: "Les carnets d'adresses synchronisés et ce qu'ils contiennent.",
+    security: "Mot de passe, double authentification, clés d'accès et jetons.",
+    ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
+    advanced: "La version du serveur, la synchronisation et l'index de recherche.",
+  } satisfies Record<SectionId, string>,
+};
+
+/** « il y a 3 min », « hier », « 12 mars » : when something last happened, from an ISO time. */
+export function ago(iso: string | null | undefined, now = Date.now()): string | null {
+  if (!iso) return null;
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return null;
+  const s = Math.max(0, Math.round((now - then) / 1000));
+  if (s < 45) return "à l'instant";
+  const m = Math.round(s / 60);
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `il y a ${h} h`;
+  const d = Math.round(h / 24);
+  if (d === 1) return 'hier';
+  if (d < 7) return `il y a ${d} jours`;
+  return new Date(then).toLocaleDateString('fr-CH', { day: 'numeric', month: 'long', year: 'numeric' });
+}

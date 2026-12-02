@@ -1,4 +1,7 @@
+import * as contract from '@plimail/contract';
+import { collectRoutes } from '../routes.ts';
 import accounts from './accounts.ts';
+import addressBooks from './address-books.ts';
 import admin from './admin.ts';
 import auth from './auth.ts';
 import calendar from './calendar.ts';
@@ -9,13 +12,18 @@ import mailRead from './mail-read.ts';
 import mailSend from './mail-send.ts';
 import rules from './rules.ts';
 import senderFavicons from './sender-favicons.ts';
+import { withIdErrors } from './shared-errors.ts';
+import sieve from './sieve.ts';
 import signatures from './signatures.ts';
+import sync from './sync.ts';
+import tasks from './tasks.ts';
 import type { DomainFixtures } from './types.ts';
 import v11Empty from './v1-1-empty.ts';
 
 /** One file per contract domain. A new domain: add its file here. */
-export const fixtureFiles: readonly DomainFixtures[] = [
+const domainFiles: readonly DomainFixtures[] = [
   accounts,
+  addressBooks,
   admin,
   auth,
   calendar,
@@ -25,7 +33,16 @@ export const fixtureFiles: readonly DomainFixtures[] = [
   mailRead,
   mailSend,
   rules,
+  sieve,
   senderFavicons,
   signatures,
+  sync,
+  tasks,
   v11Empty,
 ];
+
+/** The domain files, plus the id error cases of `shared-errors.ts`. */
+export const fixtureFiles: readonly DomainFixtures[] = withIdErrors(
+  domainFiles,
+  collectRoutes(contract as Record<string, unknown>).flatMap((d) => d.routes),
+);

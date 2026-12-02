@@ -3,11 +3,13 @@
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
 import type { MessageRef, WsServerEvent } from '@plimail/contract';
+import { PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeEngineToBus } from '../src/engineBridge.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
+import { SEARCH_TIMEOUT_MS } from '../src/mail/search.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
@@ -246,6 +248,155 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const p1 = await get(`/api/mail/messages?accountId=${acc}&limit=2`);
       const p2 = await get(`/api/mail/messages?accountId=${acc}&limit=2&offset=2`);
       expect(new Set([...p1.data.messages, ...p2.data.messages].map((m) => m.id))).toEqual(new Set(ids));
+    });
+
+    describe('cursor pages (keyset)', () => {
+      const key = (m: Row) => String(m.thread_id ?? m.id);
+      /** Every page of a list through `nextCursor`, checking each page's shape on the way. */
+      async function walk(query: string, limit: number) {
+        const seen: string[] = [];
+        let cursor: string | null | undefined;
+        for (let i = 0; i < 50; i++) {
+          const c = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+          const { status, data } = await get(`/api/mail/messages?${query}&limit=${limit}${c}`);
+          expect(status).toBe(200);
+          expect(data.messages.length).toBeLessThanOrEqual(limit);
+          seen.push(...data.messages.map(key));
+          cursor = data.nextCursor as string | null;
+          if (cursor === null) return seen;
+          expect(typeof cursor).toBe('string');
+        }
+        throw new Error('no end of list');
+      }
+      /** The same list in one page: the reference order. */
+      const whole = async (query: string) =>
+        (await get(`/api/mail/messages?${query}&limit=500`)).data.messages.map(key);
+
+      async function seed() {
+        // Ties on one date, null dates, and dates one microsecond apart: the cursor must keep each apart.
+        const same = '2026-11-05T08:00:00.123456Z';
+        for (let i = 0; i < 3; i++) await msg('INBOX', { date: same });
+        await msg('INBOX', { date: '2026-11-05T08:00:00.123457Z' });
+        await msg('INBOX', { date: '2026-11-05T08:00:00.123Z' });
+        await msg('INBOX', { date: null });
+        await msg('INBOX', { date: null, is_starred: true });
+        await msg('INBOX', { is_starred: true });
+        await msg('INBOX', { is_read: true });
+        for (let i = 0; i < 4; i++) await msg('INBOX', { thread_id: 'cur-t1' });
+        for (let i = 0; i < 2; i++) await msg('INBOX', { thread_id: 'cur-t2', date: same });
+      }
+
+      it('walks every flat and threaded order to the same rows as one page, ending on null', async () => {
+        await seed();
+        for (const query of [
+          `accountId=${acc}`,
+          `accountId=${acc}&dir=asc`,
+          `accountId=${acc}&starredFirst=true`,
+          `accountId=${acc}&starredFirst=true&dir=asc`,
+          `accountId=${acc}&unreadOnly=true`,
+          'folder=INBOX',
+          `accountId=${acc}&threaded=true`,
+          `accountId=${acc}&threaded=true&dir=asc`,
+          `accountId=${acc}&threaded=true&starredFirst=true`,
+          'threaded=true',
+        ]) {
+          const all = await whole(query);
+          expect(all.length, query).toBeGreaterThan(3);
+          for (const limit of [1, 2, 3])
+            expect([query, limit, await walk(query, limit)]).toEqual([query, limit, all]);
+        }
+        const { data } = await get(`/api/mail/messages?accountId=${acc}&limit=500`);
+        expect(data.nextCursor).toBeNull();
+        expect(data.messages[0]).not.toHaveProperty('cursor_date');
+      });
+
+      it('is stable under new mail between pages, where offset shifts', async () => {
+        const ids: string[] = [];
+        for (let i = 0; i < 6; i++) ids.push((await msg('INBOX')).id);
+        const p1 = await get(`/api/mail/messages?accountId=${acc}&limit=3`);
+        expect(p1.data.messages.map((m) => m.id)).toEqual(ids.slice(3).reverse());
+        await msg('INBOX', { date: new Date('2026-12-01T08:00:00Z') });
+        const c = encodeURIComponent(p1.data.nextCursor as string);
+        const p2 = await get(`/api/mail/messages?accountId=${acc}&limit=3&cursor=${c}`);
+        expect(p2.data.messages.map((m) => m.id)).toEqual(ids.slice(0, 3).reverse());
+        expect(p2.data.nextCursor).toBeNull();
+        expect(p2.data.total).toBe(10);
+        // `offset` with a cursor is ignored.
+        const p2o = await get(`/api/mail/messages?accountId=${acc}&limit=3&offset=1&cursor=${c}`);
+        expect(p2o.data.messages.map((m) => m.id)).toEqual(ids.slice(0, 3).reverse());
+        // The legacy offset page, unchanged: shifted by one.
+        const off = await get(`/api/mail/messages?accountId=${acc}&limit=3&offset=3`);
+        expect(off.data.messages.map((m) => m.id)).toEqual(ids.slice(1, 4).reverse());
+      });
+
+      it('threaded: `total` counts every thread on each page, past the end too', async () => {
+        for (let i = 0; i < 3; i++) await msg('INBOX', { thread_id: `tt${i}` });
+        const p1 = await get(`/api/mail/messages?accountId=${acc}&threaded=true&limit=2`);
+        expect(p1.data).toMatchObject({ threaded: true, total: 3 });
+        const c = encodeURIComponent(p1.data.nextCursor as string);
+        const p2 = await get(`/api/mail/messages?accountId=${acc}&threaded=true&limit=2&cursor=${c}`);
+        expect(p2.data).toMatchObject({ threaded: true, total: 3, nextCursor: null });
+        expect(p2.data.messages).toHaveLength(1);
+        const last = encodeURIComponent(
+          Buffer.from(
+            JSON.stringify({ t: 1, a: 0, f: 0, d: '1970-01-01T00:00:00.000000Z', k: 'x' }),
+          ).toString('base64url'),
+        );
+        const past = await get(`/api/mail/messages?accountId=${acc}&threaded=true&cursor=${last}`);
+        expect(past.data).toEqual({ messages: [], total: 3, threaded: true, nextCursor: null });
+      });
+
+      it('answers 400 Invalid cursor for a cursor of another order or list, and no nextCursor where offset rules', async () => {
+        await msg('INBOX');
+        await msg('INBOX');
+        const flat = (await get(`/api/mail/messages?accountId=${acc}&limit=1`)).data.nextCursor as string;
+        const c = encodeURIComponent(flat);
+        for (const query of [
+          `threaded=true&cursor=${c}`,
+          `dir=asc&cursor=${c}`,
+          `starredFirst=true&cursor=${c}`,
+          `sort=from&cursor=${c}`,
+          `sort=subject&cursor=${c}`,
+          `folder=Snoozed&cursor=${c}`,
+          'cursor=',
+          'cursor=not-a-cursor',
+          `cursor=${Buffer.from('{"t":0,"a":0,"f":0,"d":"yesterday","k":"x"}').toString('base64url')}`,
+          `cursor=${'a'.repeat(4097)}`,
+        ]) {
+          const res = await get(`/api/mail/messages?accountId=${acc}&${query}`);
+          expect([query.slice(0, 40), res.status, res.data]).toEqual([
+            query.slice(0, 40),
+            400,
+            { error: 'Invalid cursor' },
+          ]);
+        }
+        for (const query of ['sort=from', 'sort=subject', 'folder=Snoozed']) {
+          const { status, data } = await get(`/api/mail/messages?accountId=${acc}&${query}`);
+          expect(status).toBe(200);
+          expect('nextCursor' in data, query).toBe(false);
+        }
+      });
+
+      it("INV-24: a cursor naming another user's message only moves the start within the user's own rows", async () => {
+        const mine = [(await msg('INBOX')).id, (await msg('INBOX')).id];
+        const other = await account('Other');
+        await folder('INBOX', {}, other);
+        const theirs = await msg('INBOX', { date: new Date('2030-01-01T00:00:00Z') }, other);
+        const [stranger] = await q(
+          `INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`,
+          [`mail-cursor-${Date.now()}`],
+        );
+        await q('UPDATE email_accounts SET user_id = $1 WHERE id = $2', [stranger?.id, other]);
+        const forged = Buffer.from(
+          JSON.stringify({ t: 0, a: 0, f: 0, d: '2030-01-01T00:00:00.000000Z', k: theirs.id }),
+        ).toString('base64url');
+        for (const scope of [`accountId=${acc}&`, `accountId=${other}&`, '']) {
+          const { status, data } = await get(`/api/mail/messages?${scope}cursor=${forged}`);
+          expect(status).toBe(200);
+          expect(JSON.stringify(data)).not.toContain(theirs.id);
+          expect(data.messages.map((m) => m.id)).toEqual([...mine].reverse());
+        }
+      });
     });
 
     it('groups by thread: newest row, opener subject and sender, counts across folders', async () => {
@@ -517,6 +668,50 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(deps.engine.calls.filter((c) => c.method === 'fetchBody').length).toBe(1);
     });
 
+    it('serves pgp from the body the engine returns, on the first open and on the next ones', async () => {
+      const enc = await msg('INBOX');
+      fakeAt('INBOX', enc.uid, acc).body = { html: null, text: null, attachments: [] };
+      // The real engine stores the marker as the snippet of an encrypted message while it fetches the body.
+      const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+      deps.engine.fetchBody = async (ref) => {
+        const body = await fetchBody(ref);
+        if (ref.uid === enc.uid) {
+          await q('UPDATE messages SET snippet = $2 WHERE id = $1', [enc.id, PGP_ENCRYPTED_SNIPPET]);
+        }
+        return body;
+      };
+      const signed = await msg('INBOX');
+      fakeAt('INBOX', signed.uid, acc).body = {
+        html: null,
+        text: 'Hello Bob, this message is signed.',
+        attachments: [
+          { partId: '2', filename: 'signature.asc', contentType: 'application/pgp-signature', size: 9 },
+        ],
+      };
+      const plain = await msg('INBOX');
+      for (const [m, pgp] of [
+        [enc, 'encrypted'],
+        [signed, 'signed'],
+        [plain, null],
+      ] as const) {
+        const first = await get(`/api/mail/messages/${m.id}/body`);
+        const second = await get(`/api/mail/messages/${m.id}/body`);
+        expect(first.data.pgp).toBe(pgp);
+        expect(second.data.pgp).toBe(pgp);
+      }
+      expect((await rowById(enc.id))?.snippet).toBe(PGP_ENCRYPTED_SNIPPET);
+    });
+
+    it('serves an encrypted message as pgp from its list marker, before any body is fetched', async () => {
+      const m = await msg('INBOX');
+      await q('UPDATE messages SET snippet = $2, body_html = $3 WHERE id = $1', [
+        m.id,
+        PGP_ENCRYPTED_SNIPPET,
+        '<p>x</p>',
+      ]);
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.pgp).toBe('encrypted');
+    });
+
     it('answers 504 when the body fetch fails with a timeout and 500 with the raw error otherwise', async () => {
       const m = await msg('INBOX');
       deps.engine.failNext('fetchBody', new Error('Unexpected engine failure'));
@@ -615,6 +810,95 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(raw.headers.get('content-disposition')).toContain('Invoice.eml');
       const headers = await get(`/api/mail/messages/${m.id}/headers`);
       expect(headers.data).toEqual({ headers: `Message-ID: <${m.messageId}>`, subject: 'Invoice' });
+    });
+
+    it('previews a PDF or a raster image inline, under the allowlisted type and a sandboxing CSP', async () => {
+      const bytes = (...b: number[]) => new Uint8Array([...b, 0, 0, 0, 0, 0, 0, 0, 0]);
+      const avif = new Uint8Array([
+        ...[0, 0, 0, 0x1c],
+        ...enc('ftypmif1'),
+        ...[0, 0, 0, 0],
+        ...enc('mif1avifmiaf'),
+        ...[0, 0, 0, 0],
+      ]);
+      const cases: Array<[string, string, Uint8Array, string]> = [
+        ['application/pdf; name="r.pdf"', 'r.pdf', enc('%PDF-1.7\n'), 'application/pdf'],
+        ['image/png', 'p.png', bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), 'image/png'],
+        ['IMAGE/JPG', 'j.jpg', bytes(0xff, 0xd8, 0xff, 0xe0), 'image/jpeg'],
+        ['image/gif', 'g.gif', enc('GIF89a.......'), 'image/gif'],
+        ['image/webp', 'w.webp', enc('RIFF\0\0\0\0WEBPVP8 '), 'image/webp'],
+        ['image/avif', 'a.avif', avif, 'image/avif'],
+      ];
+      const m = await msg('INBOX', {
+        attachments: cases.map(([type, filename, data], i) => ({
+          part: String(i + 2),
+          filename,
+          type,
+          size: data.byteLength,
+        })),
+      });
+      const fake = fakeAt('INBOX', m.uid, acc);
+      for (const [i, [type, filename, data, served]] of cases.entries()) {
+        const part = String(i + 2);
+        fake.parts.set(part, { partId: part, data, contentType: type, filename });
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}?inline=1`);
+        expect([filename, res.status]).toEqual([filename, 200]);
+        expect(res.data).toEqual(data);
+        expect(res.headers.get('content-type')).toBe(served);
+        expect(res.headers.get('content-disposition')).toBe(
+          `inline; filename="${filename}"; filename*=UTF-8''${filename}`,
+        );
+        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+        expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+        expect(res.headers.get('content-security-policy')).toBe(
+          "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'",
+        );
+      }
+      // Without the flag, the same file is still a download.
+      const plain = await get(`/api/mail/messages/${m.id}/attachments/2`);
+      expect(plain.headers.get('content-disposition')).toMatch(/^attachment;/);
+      expect(plain.headers.get('cache-control')).toBeNull();
+    });
+
+    it('refuses to preview a type off the allowlist, or bytes that are not the declared type', async () => {
+      const m = await msg('INBOX', {
+        attachments: [
+          { part: '2', filename: 'x.svg', type: 'image/svg+xml', size: 9 },
+          { part: '3', filename: 'x.html', type: 'text/html', size: 9 },
+          { part: '4', filename: 'x.txt', type: 'text/plain', size: 9 },
+          { part: '5', filename: 'x.xml', type: 'application/atom+xml', size: 9 },
+          { part: '6', filename: 'x.bmp', type: 'image/bmp', size: 9 },
+          { part: '7', filename: 'x.pdf', type: 'application/pdf', size: 9 },
+          { part: '8', filename: 'x.png', type: 'image/png', size: 9 },
+          { part: '9', filename: 'x.bin', type: '', size: 9 },
+        ],
+      });
+      const fake = fakeAt('INBOX', m.uid, acc);
+      // An HTML page declared as a PDF, and a PDF declared as a PNG.
+      fake.parts.set('7', {
+        partId: '7',
+        data: enc('<script>alert(1)</script>'),
+        contentType: 'application/pdf',
+        filename: null,
+      });
+      fake.parts.set('8', { partId: '8', data: enc('%PDF-1.7'), contentType: 'image/png', filename: null });
+      const fetchesBefore = deps.engine.calls.filter((c) => c.method === 'fetchParts').length;
+      for (const part of ['2', '3', '4', '5', '6', '9']) {
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}?inline=1`);
+        expect([part, res.status, res.data]).toEqual([part, 415, { error: 'Not previewable' }]);
+      }
+      // Refused on the declared type alone: nothing was fetched from the server.
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchParts')).toHaveLength(fetchesBefore);
+      for (const part of ['7', '8']) {
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}?inline=1`);
+        expect([part, res.status, res.data]).toEqual([part, 415, { error: 'Not previewable' }]);
+      }
+      expect((await get(`/api/mail/messages/${m.id}/attachments/7?inline=true`)).data).toEqual({
+        error: 'Invalid inline flag',
+      });
+      // Ownership and the size limit come first, as for the download.
+      expect((await get(`/api/mail/messages/${m.id}/attachments/99?inline=1`)).status).toBe(404);
     });
 
     it("reads a draft's Bcc from the row, else from the server, and refuses a changed draft", async () => {
@@ -791,6 +1075,29 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await s('a b c d e f g h i j acme')).data.messages).toEqual([]);
     });
 
+    it('answers 503 when Postgres cancels a search past its timeout', async () => {
+      await msg('INBOX', { subject: 'Slow search' });
+      runtime.searchTimeoutMs = 300;
+      // A real server here (the file is skipped on PGlite): the pool is node-postgres's.
+      type Client = { query(text: string): Promise<unknown>; release(): void };
+      const blocker = await (pool as unknown as { connect(): Promise<Client> }).connect();
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('LOCK TABLE messages IN ACCESS EXCLUSIVE MODE');
+        const res = await get('/api/search?q=slow');
+        expect([res.status, res.data]).toEqual([
+          503,
+          { error: 'Search took too long. Try a more specific query.' },
+        ]);
+      } finally {
+        await blocker.query('ROLLBACK');
+        blocker.release();
+        runtime.searchTimeoutMs = SEARCH_TIMEOUT_MS;
+      }
+      // The timeout was local to the search's transaction: the next search on the pool runs normally.
+      expect((await get('/api/search?q=slow')).data.messages).toHaveLength(1);
+    });
+
     it('suggests contacts first, then senders, skipping machines', async () => {
       const [book] = await q('INSERT INTO address_books (user_id) VALUES ($1) RETURNING id', [userId]);
       await q(
@@ -886,6 +1193,26 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect([one.status, two.status].sort()).toEqual([200, 409]);
       expect([one.data, two.data]).toContainEqual({ error: 'This message is already being deleted' });
       expect(deps.engine.calls.filter((c) => c.method === 'move')).toHaveLength(1);
+    });
+
+    it('a second delete in flight is the 409 even when the row is already gone, as the old route', async () => {
+      const a = await msg('INBOX');
+      const move = deps.engine.move.bind(deps.engine);
+      let moving!: () => void;
+      const started = new Promise<void>((r) => {
+        moving = r;
+      });
+      deps.engine.move = async (refs, target) => {
+        moving();
+        await new Promise((r) => setTimeout(r, 50));
+        return move(refs, target);
+      };
+      const first = call('DELETE', `/api/mail/messages/${a.id}`);
+      await started;
+      await q('DELETE FROM messages WHERE id = $1', [a.id]);
+      const second = await call('DELETE', `/api/mail/messages/${a.id.toUpperCase()}`);
+      expect([second.status, second.data]).toEqual([409, { error: 'This message is already being deleted' }]);
+      await first;
     });
 
     it('INV-01: a Trash delete whose UID now holds another message deletes nothing on the server', async () => {
@@ -1537,6 +1864,33 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         { type: 'folder_emptied', accountId: acc, folder: 'Trash', ok: true },
         { type: 'sync_complete', accountId: acc },
       ]);
+    });
+
+    it('emptying a folder keeps the rows of mail that arrived meanwhile', async () => {
+      await msg('Trash');
+      await msg('Trash', { is_read: true });
+      let late: { id: unknown } | undefined;
+      deps.engine.emptyFolder = async () => {
+        // A new mail lands on the server and the sync records it while the folder is being emptied.
+        late = await msg('Trash');
+        return 2;
+      };
+      const res = await app.request('/api/mail/folders/empty', {
+        method: 'POST',
+        headers: { cookie, ...XRW, 'content-type': 'application/json' },
+        body: JSON.stringify({ accountId: acc, path: 'Trash' }),
+      });
+      expect(res.status).toBe(202);
+      await runtime.idle();
+      expect(
+        await q('SELECT id FROM messages WHERE account_id = $1 AND folder = $2', [acc, 'Trash']),
+      ).toEqual([{ id: late?.id }]);
+      expect(
+        await q('SELECT total_count, unread_count FROM folders WHERE account_id = $1 AND path = $2', [
+          acc,
+          'Trash',
+        ]),
+      ).toEqual([{ total_count: 1, unread_count: 1 }]);
     });
 
     it('records an unsubscribe and gives back the link', async () => {

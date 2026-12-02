@@ -6,10 +6,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   APP_URL_REQUIRED,
   BootConfigError,
+  CHECK_CONFIG_USAGE,
   configCheckRequested,
+  cutoverIssues,
+  HEALTH_TOKEN_MISSING,
   readBootConfig,
   runConfigCheck,
+  SHADOW_GUARD_VARIABLES,
+  shadowIssues,
 } from './bootConfig.ts';
+import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
+import { SIEVE_READ_ONLY_BOOT_LINE } from './sieve/readOnly.ts';
 
 const SESSION_SECRET = 's'.repeat(40);
 const ENCRYPTION_KEY = 'ab'.repeat(32);
@@ -75,8 +82,69 @@ describe('readBootConfig', () => {
     ]);
   });
 
+  it('reports a missing APP_URL even when TRUST_PROXY_HOPS is invalid in the same run', () => {
+    const issues = issuesOf({ ...valid, APP_URL: undefined, TRUST_PROXY_HOPS: 'abc' });
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatch(/^TRUST_PROXY_HOPS must be a whole number/);
+    expect(issues[1]).toBe(APP_URL_REQUIRED);
+  });
+
+  it('never echoes an invalid TRUST_PROXY_HOPS', () => {
+    const issues = issuesOf({ ...valid, TRUST_PROXY_HOPS: 'abc-proxy-value' });
+    expect(issues).toEqual(['TRUST_PROXY_HOPS must be a whole number (0 for no proxy)']);
+  });
+
   it('does not need APP_URL outside production', () => {
     expect(issuesOf({ ...valid, NODE_ENV: 'development', APP_URL: undefined })).toEqual([]);
+  });
+});
+
+describe('readBootConfig push relay', () => {
+  const vapid = { VAPID_PUBLIC_KEY: 'pub-key-value', VAPID_PRIVATE_KEY: 'priv-key-value' };
+  const token = 't'.repeat(32);
+  it('returns the validated relay, or null without one', () => {
+    expect(readBootConfig({ ...valid, ...vapid }).pushRelay).toBeNull();
+    const boot = readBootConfig({
+      ...valid,
+      ...vapid,
+      PUSH_RELAY_URL: 'https://push.example.org/',
+      PUSH_RELAY_TOKEN: token,
+    });
+    expect(boot.pushRelay).toEqual({ origin: 'https://push.example.org', token });
+  });
+  it.each([
+    ['url without token', { PUSH_RELAY_URL: 'https://push.example.org' }, /go together/],
+    ['token without url', { PUSH_RELAY_TOKEN: 't'.repeat(32) }, /go together/],
+    [
+      'http url',
+      { PUSH_RELAY_URL: 'http://push.example.org', PUSH_RELAY_TOKEN: 't'.repeat(32) },
+      /must be https/,
+    ],
+    [
+      'short token',
+      { PUSH_RELAY_URL: 'https://push.example.org', PUSH_RELAY_TOKEN: 'short-secret' },
+      /at least 32/,
+    ],
+    ['unparsable url', { PUSH_RELAY_URL: 'not a url', PUSH_RELAY_TOKEN: 't'.repeat(32) }, /PUSH_RELAY_URL/],
+  ])('refuses %s when push is on, without printing a value', (_name, relay, re) => {
+    const issues = issuesOf({ ...valid, ...vapid, ...relay });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(re);
+    for (const v of Object.values(relay)) expect(issues.join('\n')).not.toContain(v);
+  });
+  it('lists the relay problem together with the others', () => {
+    const issues = issuesOf({
+      ...valid,
+      ...vapid,
+      HEALTH_TOKEN: 'short',
+      PUSH_RELAY_URL: 'http://x.example.org',
+      PUSH_RELAY_TOKEN: token,
+    });
+    expect(issues).toHaveLength(2);
+  });
+  it('ignores the relay while push is off, like the boot', () => {
+    expect(issuesOf({ ...valid, PUSH_RELAY_URL: 'http://push.example.org' })).toEqual([]);
+    expect(readBootConfig({ ...valid, PUSH_RELAY_URL: 'http://x' }).pushRelay).toBeNull();
   });
 });
 
@@ -110,15 +178,188 @@ describe('runConfigCheck', () => {
   });
 });
 
+describe('runConfigCheck unknown variables', () => {
+  const run = (env: Record<string, string | undefined>) => {
+    const err: string[] = [];
+    const out: string[] = [];
+    const code = runConfigCheck(env, { stdout: (l) => void out.push(l), stderr: (l) => void err.push(l) });
+    return { code, out, err };
+  };
+
+  it('warns on stderr about a typo and an unknown PLIMAIL_ name, and still passes', () => {
+    const r = run({ ...valid, SMTP_DISABELD: '1', PLIMAIL_STATIC_DIRR: 'x', PLIMAIL_NOPE: 'secret-value' });
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(['config ok']);
+    expect(r.err).toEqual([
+      'warning: PLIMAIL_NOPE is not read by plimail',
+      'warning: PLIMAIL_STATIC_DIRR is not read by plimail, did you mean PLIMAIL_STATIC_DIR?',
+      'warning: SMTP_DISABELD is not read by plimail, did you mean SMTP_DISABLED?',
+    ]);
+    expect(r.err.join('\n')).not.toContain('secret-value');
+  });
+
+  it('stays quiet for known, tooling and unrelated variables', () => {
+    const r = run({
+      ...valid,
+      PATH: '/bin',
+      HOME: '/root',
+      PLIMAIL_TEST_DATABASE_URL: 'x',
+      PLIMAIL_TAG: 'y',
+    });
+    expect(r.err).toEqual([]);
+  });
+});
+
+describe('cutover mode', () => {
+  const run = (env: Record<string, string | undefined>, mode: 'start' | 'cutover') => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = runConfigCheck(
+      env,
+      { stdout: (l) => void out.push(l), stderr: (l) => void err.push(l) },
+      mode,
+    );
+    return { code, out, err: err.join('\n') };
+  };
+
+  it('finds nothing in a production environment ready for the switch', () => {
+    expect(cutoverIssues(valid)).toEqual([]);
+    expect(run(valid, 'cutover')).toEqual({ code: 0, out: ['config ok'], err: '' });
+  });
+
+  it.each(SHADOW_GUARD_VARIABLES)('fails when %s is left on, naming it', (name) => {
+    const r = run({ ...valid, [name]: 'Yes-secret-ish' }, 'cutover');
+    expect(r.code).toBe(1);
+    expect(r.out).toEqual([]);
+    expect(r.err).toMatch(/^Not ready for the cutover:\n {2}- /);
+    expect(r.err).toContain(name);
+    expect(r.err).not.toContain('Yes-secret-ish');
+  });
+
+  it('uses the boot lines of shadowGuardLines', () => {
+    expect(cutoverIssues({ ...valid, SMTP_DISABLED: '1' })).toEqual([
+      `${SMTP_DISABLED_BOOT_LINE} (shadow guard, unset it before the switch)`,
+    ]);
+    // IMAP_READ_ONLY turns push and Sieve writes off too: all are reported.
+    expect(cutoverIssues({ ...valid, IMAP_READ_ONLY: '1' })).toEqual([
+      `${PUSH_DISABLED_BOOT_LINE} (shadow guard, unset it before the switch)`,
+      `${SIEVE_READ_ONLY_BOOT_LINE} (shadow guard, unset it before the switch)`,
+      'IMAP_READ_ONLY is on (shadow guard, unset it before the switch)',
+    ]);
+  });
+
+  it('treats 0, false and empty as off, like the guards', () => {
+    const off = Object.fromEntries(
+      SHADOW_GUARD_VARIABLES.map((n, i) => [n, ['0', 'false', ' FALSE ', ''][i % 4]]),
+    );
+    expect(cutoverIssues({ ...valid, ...off })).toEqual([]);
+  });
+
+  it('fails without HEALTH_TOKEN, or with a blank one', () => {
+    expect(cutoverIssues({ ...valid, HEALTH_TOKEN: undefined })).toEqual([HEALTH_TOKEN_MISSING]);
+    expect(cutoverIssues({ ...valid, HEALTH_TOKEN: '  ' })).toEqual([HEALTH_TOKEN_MISSING]);
+    const r = run({ ...valid, HEALTH_TOKEN: undefined }, 'cutover');
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(HEALTH_TOKEN_MISSING);
+  });
+
+  it('plain --check-config prints them as warnings and still passes', () => {
+    const r = run({ ...valid, HEALTH_TOKEN: undefined, SMTP_DISABLED: '1' }, 'start');
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(['config ok']);
+    expect(r.err.split('\n')).toEqual([
+      `warning: ${SMTP_DISABLED_BOOT_LINE} (shadow guard, unset it before the switch)`,
+      `warning: ${HEALTH_TOKEN_MISSING}`,
+    ]);
+  });
+
+  it('lists configuration problems and cutover problems in one run', () => {
+    const r = run({ ...valid, SESSION_SECRET: 'short', PUSH_DISABLED: '1' }, 'cutover');
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/^Invalid configuration:\n {2}- SESSION_SECRET/);
+    expect(r.err).toContain(`Not ready for the cutover:\n  - ${PUSH_DISABLED_BOOT_LINE}`);
+  });
+
+  it('refuses an unknown mode instead of starting', () => {
+    expect(run(valid, 'invalid' as 'start')).toEqual({ code: 1, out: [], err: CHECK_CONFIG_USAGE });
+  });
+});
+
+describe('shadow mode', () => {
+  const allOn = Object.fromEntries(SHADOW_GUARD_VARIABLES.map((name) => [name, '1']));
+  const run = (env: Record<string, string | undefined>) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = runConfigCheck(
+      env,
+      { stdout: (l) => void out.push(l), stderr: (l) => void err.push(l) },
+      'shadow',
+    );
+    return { code, out, err: err.join('\n') };
+  };
+
+  it('passes when every guard is on, without warning about them', () => {
+    expect(shadowIssues({ ...valid, ...allOn })).toEqual([]);
+    expect(run({ ...valid, ...allOn })).toEqual({ code: 0, out: ['config ok'], err: '' });
+  });
+
+  it.each(SHADOW_GUARD_VARIABLES)('fails when %s is missing or off, naming it', (name) => {
+    for (const value of [undefined, '', '0', 'false', ' FALSE ']) {
+      const r = run({ ...valid, ...allOn, [name]: value });
+      expect(r.code).toBe(1);
+      expect(r.out).toEqual([]);
+      expect(r.err).toBe(
+        `Not ready for a shadow run:\n  - ${name} is off: a shadow run needs every guard on (set it to 1)`,
+      );
+    }
+  });
+
+  it('reads every guard as fail-closed: any other value is on', () => {
+    for (const value of ['1', 'true', 'yes', 'on', 'x']) {
+      const env = Object.fromEntries(SHADOW_GUARD_VARIABLES.map((name) => [name, value]));
+      expect(shadowIssues(env)).toEqual([]);
+    }
+  });
+
+  it('lists configuration problems and every guard that is off in one run', () => {
+    const r = run({ ...valid, SESSION_SECRET: 'short' });
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/^Invalid configuration:/);
+    for (const name of SHADOW_GUARD_VARIABLES) expect(r.err).toContain(`  - ${name} is off`);
+  });
+});
+
 describe('configCheckRequested', () => {
-  it('is on for --check-config or PLIMAIL_CHECK_CONFIG=1/true', () => {
-    expect(configCheckRequested(['node', 'server.mjs', '--check-config'], {})).toBe(true);
-    expect(configCheckRequested(['node', 'server.mjs'], { PLIMAIL_CHECK_CONFIG: '1' })).toBe(true);
-    expect(configCheckRequested(['node', 'server.mjs'], { PLIMAIL_CHECK_CONFIG: 'true' })).toBe(true);
-    expect(configCheckRequested(['node', 'server.mjs'], {})).toBe(false);
-    expect(configCheckRequested(['node', 'server.mjs'], { PLIMAIL_CHECK_CONFIG: '0' })).toBe(false);
+  const argv = (...a: string[]) => ['node', 'server.mjs', ...a];
+  it('is start for --check-config or PLIMAIL_CHECK_CONFIG=1/true', () => {
+    expect(configCheckRequested(argv('--check-config'), {})).toBe('start');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: '1' })).toBe('start');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: 'true' })).toBe('start');
+    expect(configCheckRequested(argv(), {})).toBeNull();
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: '0' })).toBeNull();
     // An argument of the node binary itself does not count.
-    expect(configCheckRequested(['--check-config', 'server.mjs'], {})).toBe(false);
+    expect(configCheckRequested(['--check-config', 'server.mjs'], {})).toBeNull();
+  });
+
+  it('is cutover for --check-config=cutover or PLIMAIL_CHECK_CONFIG=cutover', () => {
+    expect(configCheckRequested(argv('--check-config=cutover'), {})).toBe('cutover');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: 'cutover' })).toBe('cutover');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: ' Cutover ' })).toBe('cutover');
+  });
+
+  it('is shadow for --check-config=shadow or PLIMAIL_CHECK_CONFIG=shadow', () => {
+    expect(configCheckRequested(argv('--check-config=shadow'), {})).toBe('shadow');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: ' Shadow ' })).toBe('shadow');
+  });
+
+  it('is schema for --check-config=schema or PLIMAIL_CHECK_CONFIG=schema', () => {
+    expect(configCheckRequested(argv('--check-config=schema'), {})).toBe('schema');
+    expect(configCheckRequested(argv(), { PLIMAIL_CHECK_CONFIG: 'schema' })).toBe('schema');
+  });
+
+  it('never reads an unknown --check-config= value as a normal start', () => {
+    expect(configCheckRequested(argv('--check-config=cutovr'), {})).toBe('invalid');
+    expect(configCheckRequested(argv('--check-config='), {})).toBe('invalid');
   });
 });
 
@@ -182,6 +423,44 @@ describe('main.ts --check-config', () => {
     expect(r.stdout).toBe('');
     expect(r.stderr).toContain('HEALTH_TOKEN is too short');
     expect(r.stderr).not.toContain('short-token');
+    expect(connections).toBe(before);
+  }, 30_000);
+
+  it('--check-config=cutover exits 1 on a shadow guard left on, before the database', async () => {
+    const before = connections;
+    const r = await runMain(['--check-config=cutover'], { ...valid, SMTP_DISABLED: '1' });
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('Not ready for the cutover');
+    expect(r.stderr).toContain('SMTP_DISABLED');
+    expect(connections).toBe(before);
+  }, 30_000);
+
+  it('PLIMAIL_CHECK_CONFIG=cutover passes a ready environment, plain mode only warns', async () => {
+    const ready = await runMain([], { ...valid, PLIMAIL_CHECK_CONFIG: 'cutover' });
+    expect(ready).toMatchObject({ code: 0, stdout: 'config ok\n', stderr: '' });
+    const plain = await runMain(['--check-config'], { ...valid, HEALTH_TOKEN: undefined });
+    expect(plain).toMatchObject({ code: 0, stdout: 'config ok\n' });
+    expect(plain.stderr).toContain(`warning: ${HEALTH_TOKEN_MISSING}`);
+  }, 30_000);
+
+  it('--check-config=shadow exits 1 on a guard that is off, before the database', async () => {
+    const before = connections;
+    const on = Object.fromEntries(SHADOW_GUARD_VARIABLES.map((name) => [name, '1']));
+    const r = await runMain(['--check-config=shadow'], { ...valid, ...on, CARDDAV_READ_ONLY: '0' });
+    expect(r).toMatchObject({ code: 1, stdout: '' });
+    expect(r.stderr).toContain('Not ready for a shadow run');
+    expect(r.stderr).toContain('CARDDAV_READ_ONLY is off');
+    expect(connections).toBe(before);
+    const ok = await runMain(['--check-config=shadow'], { ...valid, ...on });
+    expect(ok).toMatchObject({ code: 0, stdout: 'config ok\n', stderr: '' });
+  }, 30_000);
+
+  it('exits 1 on an unknown mode without opening the database', async () => {
+    const before = connections;
+    const r = await runMain(['--check-config=nope'], valid);
+    expect(r).toMatchObject({ code: 1, stdout: '' });
+    expect(r.stderr).toContain(CHECK_CONFIG_USAGE);
     expect(connections).toBe(before);
   }, 30_000);
 

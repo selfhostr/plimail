@@ -14,21 +14,23 @@ same name.
 
 Every route has a `## <route id>` heading in its spec and one entry in the contract.
 
-| Spec                                       | Contract              | Scope                                                                               | Level      |
-| ------------------------------------------ | --------------------- | ----------------------------------------------------------------------------------- | ---------- |
-| [api/auth.md](api/auth.md)                 | `api/auth.ts`         | `/api/auth`, `/api/totp`, `/api/passkeys`, OIDC read routes, session, request chain | V1         |
-| [api/accounts.md](api/accounts.md)         | `api/accounts.ts`     | `/api/accounts`: mail account CRUD, aliases, reconnect, order                       | V1         |
-| [api/mail-read.md](api/mail-read.md)       | `api/mail-read.ts`    | folders, counts, message lists, threads, bodies, attachments, search                | V1         |
-| [api/mail-actions.md](api/mail-actions.md) | `api/mail-actions.ts` | flags, move, delete, spam, snooze, folders, sync                                    | V1         |
-| [api/mail-send.md](api/mail-send.md)       | `api/mail-send.ts`    | send, drafts, scheduled sends, read receipts, signature images                      | V1         |
-| [api/signatures.md](api/signatures.md)     | `api/signatures.ts`   | the signature library                                                               | V1         |
-| [api/calendar.md](api/calendar.md)         | `api/calendar.ts`     | `/api/calendar`                                                                     | V1         |
-| [api/contacts.md](api/contacts.md)         | `api/contacts.ts`     | `/api/contacts` and the CardDAV server                                              | V1         |
-| [api/admin.md](api/admin.md)               | `api/admin.ts`        | `/api/admin`: users, invites, sign-in settings, backup, system email                | V1         |
-| [api/system.md](api/system.md)             | `api/system.ts`       | `/api/health`, `/api/version`, `/api/update`                                        | V1         |
-| [api/v1-1-empty.md](api/v1-1-empty.md)     | `api/v1-1-empty.ts`   | routes of V1.1 and removed features the frontend still calls                        | V1.1-empty |
-| [ws.md](ws.md)                             | `ws.ts`               | the `/ws` socket and its events                                                     | V1         |
-| [invariants.md](invariants.md)             | none                  | rules the engine and API must hold                                                  | V1         |
+| Spec                                         | Contract               | Scope                                                                               | Level      |
+| -------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------- | ---------- |
+| [api/auth.md](api/auth.md)                   | `api/auth.ts`          | `/api/auth`, `/api/totp`, `/api/passkeys`, OIDC read routes, session, request chain | V1         |
+| [api/accounts.md](api/accounts.md)           | `api/accounts.ts`      | `/api/accounts`: mail account CRUD, aliases, reconnect, order                       | V1         |
+| [api/mail-read.md](api/mail-read.md)         | `api/mail-read.ts`     | folders, counts, message lists, threads, bodies, attachments, search                | V1         |
+| [api/mail-actions.md](api/mail-actions.md)   | `api/mail-actions.ts`  | flags, move, delete, spam, snooze, folders, sync                                    | V1         |
+| [api/mail-send.md](api/mail-send.md)         | `api/mail-send.ts`     | send, drafts, scheduled sends, read receipts, signature images                      | V1         |
+| [api/signatures.md](api/signatures.md)       | `api/signatures.ts`    | the signature library                                                               | V1         |
+| [api/calendar.md](api/calendar.md)           | `api/calendar.ts`      | `/api/calendar`                                                                     | V1         |
+| [api/contacts.md](api/contacts.md)           | `api/contacts.ts`      | `/api/contacts` and the CardDAV server                                              | V1         |
+| [api/admin.md](api/admin.md)                 | `api/admin.ts`         | `/api/admin`: users, invites, sign-in settings, backup, system email                | V1         |
+| [api/system.md](api/system.md)               | `api/system.ts`        | `/api/health`, `/api/version`, `/api/update`                                        | V1         |
+| [api/address-books.md](api/address-books.md) | `api/address-books.ts` | `/api/address-books`: remote CardDAV address books (new, no old route)              | V1.1       |
+| [api/tasks.md](api/tasks.md)                 | `api/tasks.ts`         | `/api/tasks`: CalDAV task lists (new, no old route)                                 | V1.1       |
+| [api/v1-1-empty.md](api/v1-1-empty.md)       | `api/v1-1-empty.ts`    | routes of V1.1 and removed features the frontend still calls                        | V1.1-empty |
+| [ws.md](ws.md)                               | `ws.ts`                | the `/ws` socket and its events                                                     | V1         |
+| [invariants.md](invariants.md)               | none                   | rules the engine and API must hold                                                  | V1         |
 
 Shared schemas (`ErrorBody`, `CodedErrorBody`, `OkBody`, `BinaryBody`) live in `packages/contract/src/common.ts`.
 
@@ -58,6 +60,11 @@ Shared schemas (`ErrorBody`, `CodedErrorBody`, `OkBody`, `BinaryBody`) live in `
   `null`, never dropped; an optional field is omitted when the old code omitted it. Contract objects are not
   strict (`z.object`): they validate what the frontend reads, and extra fields are tolerated. Do not
   "tidy" a `null` into an absent field or an empty string; the screens test for it.
+- **Malformed JSON.** A body sent as `application/json` that does not parse answers
+  `400 { "error": "Invalid JSON body" }` before any validation or lookup, on every route that reads a
+  JSON body. The old backend answered `500 { "error": "Internal server error" }` (its error handler ignored
+  the parser's status). Intended: bad input is a `400`, never a `500` (e2e/diff/explained.ts, Errors).
+  Source: `backend/src/index.js:235-238` (error handler); new code in `apps/api/src/route.ts` (`readJsonBody`).
 - **Limits.** JSON bodies are capped at 1 MB on auth routes; the larger limits for send and import are
   per route (`413 { "error": ... }`).
 

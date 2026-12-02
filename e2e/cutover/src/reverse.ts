@@ -45,6 +45,13 @@ export type Rewritten = {
   inviteMarkers: { count: number; simulated: boolean };
   /** A password reset link the new backend mailed (through its system email) to user2's recovery address. */
   resetToken: string;
+  /** user2's password once the old backend has reset it (the last check of step 4). */
+  user2ResetPassword: string;
+  /**
+   * Sessions the new backend opened in step 4, kept for step 5: the old backend never ends them. Absent
+   * when the run stopped before they existed.
+   */
+  newSessions?: { user2: HttpClient; admin: HttpClient };
   errors: string[];
 };
 
@@ -397,6 +404,8 @@ export async function writeNew(
     sessions,
     inviteMarkers,
     resetToken,
+    user2ResetPassword: `${user2Password}-reset`,
+    newSessions: { user2: u2, admin },
     errors,
   };
 }
@@ -575,7 +584,7 @@ export async function readReverse(
   await checks.run('auth', 'password reset link mailed by the new backend works on the old one', async () => {
     if (!rw.resetToken) return 'no link was mailed';
     const anon = new HttpClient(baseUrl);
-    const password = `${rw.user2Password}-reset`;
+    const password = rw.user2ResetPassword;
     const reset = await anon.post('/api/auth/reset-password', { token: rw.resetToken, password });
     if (reset.status !== 200) return `reset answered ${reset.status}: ${short(reset.body)}`;
     const login = await new HttpClient(baseUrl).post('/api/auth/login', {

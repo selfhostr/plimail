@@ -8,6 +8,7 @@ import { columnChanges, diffList, snapshot } from './db.ts';
 import { readAll } from './read.ts';
 import { Checks, renderReport } from './report.ts';
 import { readReverse, writeNew } from './reverse.ts';
+import { rollForward } from './rollforward.ts';
 import {
   checkNewConfig,
   ensureLegacyEnv,
@@ -161,6 +162,9 @@ try {
       `${Date.now() - restartAt} ms`,
     );
     await readReverse(cfg, legacyUrl(cfg), world, rewritten, checks);
+
+    checks.phase = 'roll forward';
+    await rollForward(cfg, world, rewritten, checks, newLog, log);
   }
 } catch (error) {
   fatal = error;

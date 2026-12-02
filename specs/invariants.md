@@ -41,6 +41,7 @@ repository.
 | INV-21 | Error listeners on long-lived emitters are never removed                | core + imap + api |
 | INV-22 | No live mail on a socket without a valid, unlocked session              | api               |
 | INV-23 | New-mail alerts only for new unread mail, never for backfill            | imap + api        |
+| INV-24 | Every id of a request is resolved from rows of the session's user       | api               |
 
 ## INV-01
 
@@ -329,6 +330,12 @@ counts, rows of the same account with the same Message-ID (Gmail "All Mail", the
 message also in INBOX) are shown once, preferring the INBOX copy. The same Message-ID in two different
 accounts (one mail delivered to two connected accounts) is two items, both visible.
 
+A thread is keyed by its thread key alone, across the accounts of the scope: the threaded list, the
+thread route and `message_count` put the copies of every account in one conversation, each copy listed
+(the Thunderbird model the old backend chose). This is kept on purpose: grouping by (account, thread
+key) would change the meaning of `thread_id`, which the frontend matches across routes
+(specs/api/mail-read.md#maillistmessages).
+
 **Why.** #476: a dedup key on the bare Message-ID dropped one account's copy, which vanished from the
 conversation and the grouped list and was not reachable anywhere in the UI. Tests:
 `backend/src/services/messageService.test.js:213,231`, `backend/src/routes/mail.threadAccountScope.test.js:32`.
@@ -511,3 +518,33 @@ applied until reconnect). Tests: `backend/src/services/inboxRules.test.js:970-10
 **Test.** Lab: backfill a 10 000-message folder: no `new_messages` with alerts; append one unread
 message to INBOX: one alert; append one `\Seen` message: `sync_complete`, no alert; mute the account,
 append: listed, `alertCount` 0.
+
+## INV-24
+
+**Every id of a request is resolved from rows of the session's user before anything acts on it.**
+`MailEngine`, the SMTP side, the CalDAV client and the rules runner trust what they are handed: they take
+an `accountId` or a `MessageRef` and never check who owns it. So a route never passes on an id read from
+the request. It looks the id up in a query filtered on the session's `user_id` (`ownedAccount`,
+`ownedMessages`, `bodyRow` in `apps/api/src/mail/`, `store.find` of the accounts and send stores, the
+`user_id` filters of the calendar, contacts, rules and scheduled stores), answers the route's "not found"
+when there is no row, and builds what it hands on (`accountId`, `refOf(row)`, folder paths of that
+account) from the row it found. This covers background work a route starts (sync after a move, mark all
+read, rules run, recategorize, draft replacement, scheduled sends): it only receives ids resolved that
+way. Admin routes act on any user by design, behind the admin guard.
+
+An id that is not the user's gets the same answer as an id that does not exist (404 with the route's
+message, or what its spec gives: a bulk route lists it as `not_found`, a list falls back to the user's
+own scope), so ids of other users cannot be told apart from unknown ones.
+
+**Why.** Security audit of the engine side (issue #49, 2026-12-02): the engine has no notion of a user,
+so the API is the only trust boundary. The old backend wrote these lookups once
+(`backend/src/services/ownership.js`) and tested them: `backend/src/routes/mail.ownership.test.js`,
+`ownership.routes.test.js`, `send.ownership.test.js`, `carddav.ownership.test.js` (another user's id is
+refused with the usual status and body, before anything is written or sent to IMAP).
+
+**Test.** Unit (API), `apps/api/src/routes/ownership.test.ts`: one case per route that takes an id. A
+user sends the id of another user's account, message, draft, folder, calendar, event, contact, rule,
+scheduled message or signature: the answer is the documented one (checked against the contract), and
+the fake engine, SMTP, CalDAV and the rules runner record no call; the owner's own request is the
+control. A coverage test lists every registered route that takes an id (path parameter, or an `...Id`,
+`...Ids` or `ids` field) and fails while one is neither a case nor an exemption with its reason.

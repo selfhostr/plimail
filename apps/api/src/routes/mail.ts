@@ -163,6 +163,23 @@ export function bodyFetchRefusal(
   return null;
 }
 
+/**
+ * Runs `sync` and gives the accounts whose `sync_complete` from the engine reached the user meanwhile, so
+ * a route does not send a second one. Throws what `sync` throws.
+ */
+async function syncAnnounced(ctx: MailContext, userId: string, sync: () => Promise<unknown>) {
+  const announced = new Set<string>();
+  const off = ctx.listen(userId, (event) => {
+    if (event.type === 'sync_complete') announced.add(event.accountId);
+  });
+  try {
+    await sync();
+  } finally {
+    off();
+  }
+  return announced;
+}
+
 export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = systemOutbound()): RouteModule {
   return (api: Api) => {
     const ctx: MailContext = {
@@ -170,6 +187,7 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
       ops: new MailOps(api.deps.engine, api.deps.log),
       log: api.deps.log,
       notify: (userId, event) => api.deps.hub.send(userId, event),
+      listen: (userId, fn) => api.deps.bus.subscribe((_user, event) => fn(event), userId),
       runtime,
       outbound,
     };
@@ -909,13 +927,23 @@ function registerActions(api: Api, ctx: MailContext) {
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
-      // `sync_complete` once every INBOX sync is over, whatever happened: the Sync button waits for it.
+      // The Sync button waits for a `sync_complete` once every INBOX sync is over, whatever happened. The
+      // old backend sent exactly one, at the end (`accountId` null for all accounts). The engine already
+      // ends each on-demand run with its own (MailEngine.syncFolder), so for one account ours would be a
+      // second one: we send it only when the engine's did not reach the user (sync failed, account
+      // disabled, engine not bridged yet). For all accounts the null one is always ours.
       ctx.runtime.background(ctx.log, 'manual sync', async () => {
-        const results = await Promise.allSettled(ids.map((id) => ctx.ops.syncFolder(id, 'INBOX')));
-        for (const r of results) {
-          if (r.status === 'rejected') ctx.log.warn({ err: r.reason }, 'manual sync failed');
+        const announced = await syncAnnounced(ctx, userId, () =>
+          Promise.allSettled(ids.map((id) => ctx.ops.syncFolder(id, 'INBOX'))).then((results) => {
+            for (const r of results) {
+              if (r.status === 'rejected') ctx.log.warn({ err: r.reason }, 'manual sync failed');
+            }
+          }),
+        );
+        const accountId = body.accountId ?? null;
+        if (accountId === null || !announced.has(accountId)) {
+          ctx.notify(userId, { type: 'sync_complete', accountId });
         }
-        ctx.notify(userId, { type: 'sync_complete', accountId: body.accountId ?? null });
       });
       return c.json({ ok: true as const });
     },
@@ -945,10 +973,16 @@ function registerActions(api: Api, ctx: MailContext) {
       const userId = c.get('userId');
       const ids = await accountsFor(userId, body.accountId);
       if (!ids) return fail(c, 404, 'Account not found');
-      // `sync_complete` after a successful on-demand sync: the list reloads on it.
+      // One `sync_complete` after a successful on-demand sync (none after a failed one, as the old
+      // backend): the list reloads on it. The engine sends it itself (MailEngine.syncFolder); ours only
+      // stands in when the engine's did not reach the user.
       ctx.runtime.background(ctx.log, 'folder sync', async () => {
-        await ctx.ops.syncFolder(body.accountId, body.folder);
-        ctx.notify(userId, { type: 'sync_complete', accountId: body.accountId });
+        const announced = await syncAnnounced(ctx, userId, () =>
+          ctx.ops.syncFolder(body.accountId, body.folder),
+        );
+        if (!announced.has(body.accountId)) {
+          ctx.notify(userId, { type: 'sync_complete', accountId: body.accountId });
+        }
       });
       return c.json({ ok: true as const });
     },

@@ -26,6 +26,7 @@ export const k = {
     contacts: "Les carnets d'adresses synchronisés et ce qu'ils contiennent.",
     security: "Mot de passe, double authentification, clés d'accès et jetons.",
     ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
+    data: 'Exporter, importer, retirer un compte ou supprimer ton compte Plimail.',
     advanced: "La version du serveur, la synchronisation et l'index de recherche.",
   } satisfies Record<SectionId, string>,
 };

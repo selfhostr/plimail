@@ -229,7 +229,9 @@ export async function wakeSnoozed(
     if (markUnread) {
       if (kept) await markUnreadOnWake(ctx, userId, kept);
       else
-        ctx.runtime.background(ctx.log, 'snooze wake-up unread', () => unreadAfterSync(ctx, userId, msg, dest));
+        ctx.runtime.background(ctx.log, 'snooze wake-up unread', () =>
+          unreadAfterSync(ctx, userId, msg, dest),
+        );
     }
     await ctx.db.deleteFrom('snoozed_messages').where('id', '=', rec.id).execute();
     await adjustCounts(ctx.db, msg.account_id, msg.folder, -1, msg.is_read ? 0 : -1);

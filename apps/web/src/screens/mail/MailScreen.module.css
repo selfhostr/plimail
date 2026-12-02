@@ -1,0 +1,129 @@
+.screen {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.listPane {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  width: 400px;
+  min-height: 0;
+  border-right: 1px solid var(--c-line);
+}
+
+.searchWrap {
+  padding: var(--space-8) var(--space-8) var(--space-4);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 38px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  color: var(--c-ink-3);
+  font-size: var(--fs-base);
+}
+
+.search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  outline: none;
+}
+
+.searchInput::placeholder {
+  color: #757575;
+}
+
+.searchKey {
+  font-size: var(--fs-sm);
+}
+
+.notices {
+  position: absolute;
+  right: var(--space-8);
+  bottom: var(--space-8);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 420px;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-7);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  line-height: 1.4;
+}
+
+.noticeText {
+  flex: 1;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.55);
+}
+
+.modal {
+  width: min(420px, calc(100vw - 32px));
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-10);
+  outline: none;
+}
+
+.dialogTitle {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.dialogText {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}

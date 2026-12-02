@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import {
+  extLabel,
+  faviconDomain,
+  fileSize,
+  groupLabel,
+  initial,
+  readingDate,
+  recipients,
+  rowTime,
+  senderLabel,
+  threadTime,
+} from './format.ts';
+
+const now = new Date(2026, 10, 30, 12, 0); // Monday 30 November 2026, noon
+const at = (day: number, h: number, m: number, month = 10, year = 2026) =>
+  new Date(year, month, day, h, m).toISOString();
+
+describe('day groups and times', () => {
+  it('names today, yesterday, the days of the last week, then the month', () => {
+    expect(groupLabel(at(30, 9, 52), now)).toBe("Aujourd'hui");
+    expect(groupLabel(at(29, 20, 41), now)).toBe('Hier');
+    expect(groupLabel(at(26, 8, 0), now)).toBe('Jeudi');
+    expect(groupLabel(at(2, 8, 0), now)).toBe('Novembre');
+    expect(groupLabel(at(2, 8, 0, 9, 2025), now)).toBe('Octobre 2025');
+    expect(groupLabel(null, now)).toBe('Sans date');
+  });
+
+  it('prints the hour under today and yesterday, the day before that', () => {
+    expect(rowTime(at(30, 9, 52), now)).toBe('09:52');
+    expect(rowTime(at(29, 20, 41), now)).toBe('20:41');
+    expect(rowTime(at(23, 14, 20), now)).toBe('23 nov.');
+  });
+
+  it('says "Hier" for a message of an open thread, which has no heading', () => {
+    expect(threadTime(at(30, 8, 15), now)).toBe('08:15');
+    expect(threadTime(at(29, 17, 5), now)).toBe('Hier');
+  });
+
+  it('dates the open message with its day unless it is today', () => {
+    expect(readingDate(at(30, 9, 52), now)).toBe('09:52');
+    expect(readingDate(at(23, 14, 20), now)).toBe('23 nov., 14:20');
+  });
+});
+
+describe('people', () => {
+  const own = new Set(['noe@selfhostr.test']);
+
+  it('calls the user "Moi", else uses the name, else the address', () => {
+    expect(senderLabel({ name: 'Noé', email: 'NOE@selfhostr.test' }, own)).toBe('Moi');
+    expect(senderLabel({ name: ' Mathieu ', email: 'm@x.test' }, own)).toBe('Mathieu');
+    expect(senderLabel({ name: '', email: 'm@x.test' }, own)).toBe('m@x.test');
+    expect(senderLabel({ name: null, email: null }, own)).toBe('(sans expéditeur)');
+  });
+
+  it('lists recipients by name when known', () => {
+    expect(
+      recipients([
+        [{ name: '', email: 'noe@selfhostr.ch' }],
+        [{ name: 'Sophie Martin', email: 's@x.test' }],
+        null,
+      ]),
+    ).toBe('noe@selfhostr.ch, Sophie Martin');
+  });
+
+  it('takes the first letter for the avatar', () => {
+    expect(initial('mathieu')).toBe('M');
+    expect(initial('Élodie')).toBe('É');
+    expect(initial('  ')).toBe('?');
+  });
+
+  it('asks a favicon for company domains, not for mail providers', () => {
+    expect(faviconDomain('info@raiffeisen.ch')).toBe('raiffeisen.ch');
+    expect(faviconDomain('Sophie.Martin@GMAIL.com')).toBeNull();
+    expect(faviconDomain('no-domain')).toBeNull();
+    expect(faviconDomain(null)).toBeNull();
+  });
+});
+
+describe('attachments', () => {
+  it('prints sizes as the mockup does', () => {
+    expect(fileSize(240 * 1024)).toBe('240 Ko');
+    expect(fileSize(18 * 1024)).toBe('18 Ko');
+    expect(fileSize(Math.round(1.2 * 1024 * 1024))).toBe('1,2 Mo');
+    expect(fileSize(500)).toBe('500 o');
+    expect(fileSize(0)).toBe('');
+  });
+
+  it('labels a chip with the extension, or the type when there is none', () => {
+    expect(extLabel('rapport-shadow-run.pdf', 'application/pdf')).toBe('PDF');
+    expect(extLabel('compare.log', 'text/plain')).toBe('LOG');
+    expect(extLabel('scan', 'image/x-png')).toBe('PNG');
+  });
+});

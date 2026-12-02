@@ -11,4 +11,6 @@ export default defineConfig({
   noExternal: [/.*/],
   minify: true,
   clean: true,
+  // The base schema of a fresh install (src/baseline.ts), read next to server.mjs at startup.
+  copy: [{ from: '../../packages/core/test/schema.sql', to: 'dist', rename: 'baseline.sql' }],
 });

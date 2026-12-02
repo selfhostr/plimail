@@ -882,7 +882,11 @@ async function announce(
       }),
     );
   }
-  const closesFill = filled && (news || st.reportsProgress);
+  // The old connect synced the newest 20 of a new account's INBOX and announced them; its backfill then
+  // found no UID missing and sent nothing. A first INBOX sync within those 20 is that connect: its
+  // new_messages already reloaded the list and the counts, a backfill_complete would reload the list again.
+  const connectOnly = st.firstNews && inserted <= FIRST_SYNC_ANNOUNCED;
+  const closesFill = filled && (st.reportsProgress || (news && !connectOnly));
   if (closesFill) emit(ws.backfillComplete(accountId));
   const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
   const written = inserted + st.refiled;

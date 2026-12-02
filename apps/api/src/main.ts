@@ -18,7 +18,7 @@ import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
-import { createEngineWithHooks, createWsHub } from './engineWiring.ts';
+import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { applyMigrations } from './migrations.ts';
@@ -93,10 +93,23 @@ try {
   log.fatal({ err }, `OAuth clients not loaded: ${(err as Error).message}`);
   process.exit(1);
 }
+const mailAccounts = createAccountsDeps({
+  store: new PgAccountStore(db),
+  encryptionKey: config.encryptionKey,
+  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
+});
 // The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
-// would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env.
+// would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env;
+// the TLS and private-host policy from the admin settings, cached with the account routes.
 // The rule forwarder and the invitation recorder need the engine themselves: bound below, once deps exist.
-const { engine, bindHooks } = createEngineWithHooks(createMailEngine, { db, config, log, bus, tokens });
+const { engine, bindHooks } = createEngineWithHooks(createMailEngine, {
+  db,
+  config,
+  log,
+  bus,
+  tokens,
+  policy: engineHostPolicy(mailAccounts.policy, process.env),
+});
 logShadowGuards(log);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
@@ -112,11 +125,6 @@ const hub = createWsHub({
   mail: auth.mail,
 });
 hub.relay(bus);
-const mailAccounts = createAccountsDeps({
-  store: new PgAccountStore(db),
-  encryptionKey: config.encryptionKey,
-  allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
-});
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
 const send = createSendServices({

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuMs } from '../../test/cpuTime.ts';
 import {
   blockedImagePlaceholder,
   blockRemoteImages,
@@ -9,16 +10,6 @@ import {
   remoteImageRefs,
   TRACKER_REPLACEMENT,
 } from './remoteImages.ts';
-
-function fastestMs(fn: () => void): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 3; i += 1) {
-    const start = performance.now();
-    fn();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
-}
 
 describe('blockRemoteImages', () => {
   it('turns a remote <img> into the placeholder the frontend recognizes, sized like the image', () => {
@@ -80,7 +71,7 @@ describe('blockRemoteImages', () => {
     ]) {
       const html = `<style>${css.repeat(40000)}</style>`;
       expect(
-        fastestMs(() => blockRemoteImages(html)),
+        cpuMs(() => blockRemoteImages(html), 3),
         css,
       ).toBeLessThan(1500);
     }
@@ -144,7 +135,7 @@ describe('proxyRemoteImages', () => {
     const html = '<style>@import url(https://fonts.example/a.css); p{}</style>';
     expect(proxyRemoteImages(html, toProxy)).toBe(html);
     expect(
-      fastestMs(() => proxyRemoteImages(`<style>${'a{b:image-set("//x" '.repeat(40000)}</style>`, toProxy)),
+      cpuMs(() => proxyRemoteImages(`<style>${'a{b:image-set("//x" '.repeat(40000)}</style>`, toProxy), 3),
     ).toBeLessThan(1500);
   });
 });

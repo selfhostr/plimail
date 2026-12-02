@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { contrast } from './contrast.ts';
-import { type ColorToken, color, cssVar, renderCss } from './tokens.ts';
+import { type ColorToken, color, colorLight, cssVar, renderCss } from './tokens.ts';
+
+const themes = { dark: color, light: colorLight } as const;
 
 type Pair = [fg: ColorToken, bg: ColorToken];
 
@@ -46,16 +48,28 @@ describe('contrast', () => {
     expect(contrast('#777777', '#ffffff')).toBeCloseTo(4.48, 2);
   });
 
-  it.each(textPairs)('text %s on %s is at least 4.5:1', (fg, bg) => {
-    expect(contrast(color[fg], color[bg])).toBeGreaterThanOrEqual(4.5);
-  });
+  for (const [name, palette] of Object.entries(themes)) {
+    describe(`${name} theme`, () => {
+      it.each(textPairs)('text %s on %s is at least 4.5:1', (fg, bg) => {
+        expect(contrast(palette[fg], palette[bg])).toBeGreaterThanOrEqual(4.5);
+      });
 
-  it.each(uiPairs)('UI %s on %s is at least 3:1', (fg, bg) => {
-    expect(contrast(color[fg], color[bg])).toBeGreaterThanOrEqual(3);
-  });
+      it.each(uiPairs)('UI %s on %s is at least 3:1', (fg, bg) => {
+        expect(contrast(palette[fg], palette[bg])).toBeGreaterThanOrEqual(3);
+      });
+    });
+  }
 
-  it('ink-3 on the active-item ground is below 4.5:1, so it is not in the text pairs', () => {
+  it('ink-3 on the active-item ground is below 4.5:1 in the dark theme, so it is not in the text pairs', () => {
     expect(contrast(color.ink3, color.line)).toBeLessThan(4.5);
+  });
+
+  it('the light palette has no tint: every ground and ink is a pure grey', () => {
+    for (const k of Object.keys(color) as ColorToken[]) {
+      if (['signal', 'advisory', 'warning', 'warningInk', 'info'].includes(k)) continue;
+      const hex = colorLight[k].slice(1);
+      expect(hex.slice(0, 2) === hex.slice(2, 4) && hex.slice(2, 4) === hex.slice(4, 6), k).toBe(true);
+    }
   });
 });
 
@@ -72,5 +86,12 @@ describe('tokens.css', () => {
     expect(cssVar('space', '8')).toBe('--space-8');
     expect(cssVar('size', 'primaryButton')).toBe('--size-primary-button');
     expect(renderCss()).toContain('--c-on-primary: #07080a;');
+  });
+
+  it('has a light block for data-theme=light and one for system under prefers-color-scheme', () => {
+    const css = renderCss();
+    expect(css).toContain(':root[data-theme="light"] {');
+    expect(css).toMatch(/@media \(prefers-color-scheme: light\) \{\n {2}:root\[data-theme="system"\] \{/);
+    expect(css.match(/--c-on-primary: #fcfcfc;/g)).toHaveLength(2);
   });
 });

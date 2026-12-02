@@ -5,8 +5,9 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { api } from '../app/api.ts';
+import { type Theme, toTheme } from '../theme.ts';
 
-export type Theme = 'dark' | 'light' | 'system';
+export type { Theme };
 export type Language = 'fr' | 'en' | 'de';
 export type ImagesMode = 'ask' | 'always' | 'never';
 export type MarkRead = 'open' | 'delay' | 'manual';
@@ -111,7 +112,6 @@ export function useLocalPrefs(): LocalPrefs {
   );
 }
 
-const themes: readonly string[] = ['dark', 'light', 'system'];
 const languages: readonly string[] = ['fr', 'en', 'de'];
 
 export type General = {
@@ -128,7 +128,7 @@ export function useGeneral() {
   const local = useLocalPrefs();
   const p = query.data;
   const general: General = {
-    theme: themes.includes(p?.theme ?? '') ? (p?.theme as Theme) : 'dark',
+    theme: toTheme(p?.theme),
     language: languages.includes(p?.language ?? '') ? (p?.language as Language) : 'fr',
     threads: p?.threadedView ?? true,
     images: p?.blockRemoteImages === false ? 'always' : local.imagesNever ? 'never' : 'ask',
@@ -143,9 +143,4 @@ export function useGeneral() {
       patch.mutate({ blockRemoteImages: mode !== 'always' });
     },
   };
-}
-
-/** Marks the page with the chosen theme. Only the dark tokens exist for now, so nothing else changes. */
-export function applyTheme(theme: Theme) {
-  document.documentElement.dataset.theme = theme;
 }

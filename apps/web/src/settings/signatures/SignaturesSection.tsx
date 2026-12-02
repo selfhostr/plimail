@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { Select, Toggle } from '../Controls.tsx';
+import f from '../Fields.module.css';
 import {
   ConfirmDialog,
   Empty,
@@ -62,7 +63,7 @@ export function SignaturesSection() {
   const close = () => setDialog(null);
 
   return (
-    <>
+    <div className={f.page}>
       <Grid>
         <Group
           title={sg.library}
@@ -119,7 +120,7 @@ export function SignaturesSection() {
       {dialog?.kind === 'delete' && (
         <DeleteDialog sig={dialog.sig} users={usersOf(dialog.sig.id, accounts.data ?? [])} onClose={close} />
       )}
-    </>
+    </div>
   );
 }
 

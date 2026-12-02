@@ -33,7 +33,7 @@ function initialSignatures(): Sig[] {
 }
 
 function initialAccounts(): Acc[] {
-  const base = fx.accounts.slice(0, 3).map((a) => ({ ...a, aliases: [...a.aliases] }));
+  const base = fx.accounts.map((a) => ({ ...a, aliases: [...a.aliases] }));
   const first = base[0];
   if (first) {
     first.signature_id = PERSO;

@@ -4,7 +4,7 @@ import { useMe } from '../app/api.ts';
 import { t } from '../strings.ts';
 import s from './BottomBar.module.css';
 
-export type AppId = 'mail' | 'calendar' | 'contacts' | 'tasks' | 'settings';
+export type AppId = 'mail' | 'calendar' | 'contacts' | 'tasks' | 'settings' | 'admin';
 
 const apps = [
   { id: 'mail', href: '/mail', label: t.mail, icon: <IconMail /> },
@@ -22,7 +22,7 @@ export function BottomBar({ app }: { app: AppId }) {
       <Link
         href="/settings"
         aria-current={app === 'settings' ? 'page' : undefined}
-        className={cx(s.profile, app === 'settings' && s.active)}
+        className={cx(s.profile, (app === 'settings' || app === 'admin') && s.active)}
       >
         <span aria-hidden="true" className={s.avatar}>
           {name.charAt(0).toUpperCase()}

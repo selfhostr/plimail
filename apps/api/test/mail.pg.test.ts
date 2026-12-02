@@ -2,7 +2,7 @@
 // fake engine for IMAP. Runs only when PLIMAIL_TEST_DATABASE_URL is set, at the validation gates:
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
-import type { WsServerEvent } from '@plimail/contract';
+import type { MessageRef, WsServerEvent } from '@plimail/contract';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeEngineToBus } from '../src/engineBridge.ts';
@@ -1328,6 +1328,73 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await rowById(a.id))?.folder).toBe('INBOX');
       expect(events).toContainEqual({ type: 'snooze_wakeup', accountId: acc });
       expect(await q('SELECT 1 FROM snoozed_messages WHERE user_id = $1', [userId])).toEqual([]);
+    });
+
+    describe('I6: the move guard', () => {
+      const order = () =>
+        deps.engine.calls
+          .map((c) => c.method)
+          .filter((m) => m === 'guardMove' || m === 'move' || m === 'releaseGuard');
+
+      for (const [name, path, method, body, dest] of [
+        [
+          'bulk move',
+          '/api/mail/messages/bulk-move',
+          'POST',
+          (id: string) => ({ ids: [id], folder: 'Projects' }),
+          'Projects',
+        ],
+        ['archive', '/api/mail/messages/bulk-archive', 'POST', (id: string) => ({ ids: [id] }), 'Archive'],
+        ['single delete to Trash', '/api/mail/messages/:id', 'DELETE', () => undefined, 'Trash'],
+        [
+          'bulk delete to Trash',
+          '/api/mail/messages/bulk-delete',
+          'POST',
+          (id: string) => ({ ids: [id] }),
+          'Trash',
+        ],
+        ['spam', '/api/mail/messages/:id/spam', 'POST', () => undefined, 'Junk'],
+      ] as const) {
+        it(`${name} takes the guard before move and releases it after the row update`, async () => {
+          const a = await msg('INBOX');
+          const res = await call(method, path.replace(':id', a.id), body(a.id));
+          expect(res.status).toBe(200);
+          expect(order()).toEqual(['guardMove', 'move', 'releaseGuard']);
+          expect(deps.engine.heldGuards).toBe(0);
+          const [row] = await q('SELECT folder FROM messages WHERE account_id = $1 AND folder = $2', [
+            acc,
+            dest,
+          ]);
+          expect(row?.folder).toBe(dest);
+          const guarded = deps.engine.calls.find((c) => c.method === 'guardMove')?.args[0] as MessageRef[];
+          expect(guarded.map((r) => r.uid)).toEqual([a.uid]);
+        });
+      }
+
+      it('snooze and unsnooze guard each message they move', async () => {
+        const a = await msg('INBOX');
+        const until = new Date(Date.now() + 86_400_000).toISOString();
+        expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).status).toBe(200);
+        expect(order()).toEqual(['guardMove', 'move', 'releaseGuard']);
+        expect((await call('POST', `/api/mail/messages/${a.id}/unsnooze`)).status).toBe(200);
+        expect(order()).toEqual(['guardMove', 'move', 'releaseGuard', 'guardMove', 'move', 'releaseGuard']);
+        expect(deps.engine.heldGuards).toBe(0);
+      });
+
+      it('releases the guard when move throws', async () => {
+        const a = await msg('INBOX');
+        deps.engine.failNext('move', new Error('connection lost'));
+        const res = await call('POST', '/api/mail/messages/bulk-move', { ids: [a.id], folder: 'Projects' });
+        expect(res.status).toBe(200);
+        expect(order()).toEqual(['guardMove', 'move', 'releaseGuard']);
+        expect(deps.engine.heldGuards).toBe(0);
+      });
+
+      it('does not guard a permanent delete', async () => {
+        const a = await msg('Trash');
+        expect((await call('DELETE', `/api/mail/messages/${a.id}`)).status).toBe(200);
+        expect(deps.engine.calls.some((c) => c.method === 'guardMove')).toBe(false);
+      });
     });
 
     it('creates, renames (with the subtree and snoozes) and deletes folders', async () => {

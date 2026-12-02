@@ -66,6 +66,14 @@
   list-style: none;
 }
 
+/* A long list in a wide group flows into as many columns as 520 px each allows, so a row never
+   stretches over the whole width of a 2560 px screen with its status far from its name. */
+.wide > .list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
+  column-gap: 48px;
+}
+
 .lead {
   display: flex;
   align-items: center;

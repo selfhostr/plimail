@@ -114,8 +114,8 @@ With `SIEVE_READ_ONLY` or `IMAP_READ_ONLY` set (the shadow run on real accounts 
 server (SIEVE_READ_ONLY).", "code": "sieve_read_only" }` before anything else (no account lookup, no
 connection), and the session the routes get refuses PUTSCRIPT and SETACTIVE as a second lock. `sieve.status`,
 `sieve.getScript` and `sieve.check` still log in and read (CHECKSCRIPT stores nothing). Both variables fail
-closed: any value but empty, `0` or `false` turns writes off (stricter than the mail engine's reading of
-`IMAP_READ_ONLY`, on purpose). Read at every request. While on, the API logs at boot
+closed: any value but empty, `0` or `false` turns writes off (the mail engine reads
+`IMAP_READ_ONLY` the same way). Read at every request. While on, the API logs at boot
 `SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server` (`SIEVE_READ_ONLY_BOOT_LINE`,
 `apps/api/src/sieve/readOnly.ts`). The front shows its generic error for the 503.
 

@@ -135,13 +135,14 @@ without allowing it to change anything. Each safeguard is independent; set all o
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
 | `SMTP_DISABLED`          | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                                                                   | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
 | `CALDAV_READ_ONLY`       | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed.                                           | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
-| `IMAP_READ_ONLY`         | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                                                                         | off     | exactly `1` or `true`. **Any other value, including `yes` or `TRUE`, leaves the engine writable**                           | `packages/imap` (`createMailEngine`)                                  | no        |
+| `IMAP_READ_ONLY`         | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                                                                         | off     | same rule as `SMTP_DISABLED`. Read once at start                                                                            | `packages/imap` (`createMailEngine`)                                  | no        |
 | `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
 | `PUSH_DISABLED`          | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                                                                  | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
 
 Notes:
 
-- `IMAP_READ_ONLY` fails open while the others fail closed: write `1` and nothing else.
+- `IMAP_READ_ONLY` fails closed like the others (`createMailEngine`, since the engine batch of #167), but is
+  read once at start: restart after changing it.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
 - The password reset link and the email sign-in code leave **only** through the system email (admin
@@ -154,8 +155,11 @@ Notes:
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.
-- Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
-  the two engine variables below only take effect once the real engine is wired.
+- `IMAP_READ_ONLY` has no line of its own in `logShadowGuards`: `createMailEngine` logs
+  `IMAP_READ_ONLY: the mail engine will not change any mailbox` at start, and the push line follows from it.
+- Wiring status: `main.ts` runs the real mail engine (`createEngineWithHooks` in `apps/api/src/engineWiring.ts`),
+  so `IMAP_READ_ONLY` and the engine variables below take effect. The fake engine (`fakeEngine.ts`) is used
+  by tests only.
 
 ## Outbound network
 
@@ -219,8 +223,9 @@ Notes:
   shadow from contacting Google or Microsoft at all: OAuth accounts then work until their stored token
   expires (about an hour), then show a connection error. Note that the copied `integration_config` table
   can hold the clients even when the variables are empty.
-- Wiring status: `main.ts` passes the provider to the engine and the send side once the real engine is
-  wired (#80); until then the factory `createOAuthTokens` is exported but unused.
+- Wiring status: `main.ts` builds one provider with `createOAuthTokens` at start and hands it to the mail
+  engine (IMAP XOAUTH2), the send side, the rule forwarder and the calendar invitations (SMTP XOAUTH2).
+  A failure to load the clients stops the process at start.
 
 ## Web Push
 
@@ -233,7 +238,10 @@ Notes:
 Pushes are sent for new INBOX mail only, skip muted and disabled accounts, and are limited to 10 per user per
 minute (extra ones are dropped and logged). The old backend has no quiet hours, so there is no "do not disturb"
 mode. `PUSH_DISABLED` and `IMAP_READ_ONLY` turn sending off, see
-[Shadow run safeguards](#shadow-run-safeguards).
+[Shadow run safeguards](#shadow-run-safeguards). When `PUSH_RELAY_URL` and `PUSH_RELAY_TOKEN` are set
+(`packages/push`, `loadPushRelay`: both or neither, `https` only, token of 32 characters or more, otherwise the
+process stops at start), endpoints on that relay (the native apps) also get the instance token; browser push
+services never see it. Scheduled sends still push nothing of their own (the open tab gets `scheduled_changed`).
 
 The names are the old backend's: keep the same key pair, because subscriptions already stored in browsers are
 bound to the public key they were created with. Changing the pair silently drops every subscription.
@@ -321,8 +329,8 @@ switch below: it is accepted by all of them.
 
 | Variable                                                           | Off                            | On                                  |
 | ------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
-| `SMTP_DISABLED`, `CALDAV_READ_ONLY`                                | empty, `0`, `false` (any case) | anything else                       |
-| `IMAP_READ_ONLY`, `ALLOW_PRIVATE_IMAP_HOSTS`                       | anything but the two on values | exactly `1` or `true`               |
+| `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`              | empty, `0`, `false` (any case) | anything else                       |
+| `ALLOW_PRIVATE_IMAP_HOSTS`                                         | anything but the two on values | exactly `1` or `true`               |
 | `UPDATE_CHECK_DISABLED`                                            | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
 | `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED` | exactly `0`                    | anything else                       |
 

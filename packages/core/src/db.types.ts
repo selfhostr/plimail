@@ -378,7 +378,7 @@ export interface Messages {
   id: Generated<string>;
   in_reply_to: string | null;
   is_bulk: boolean | null;
-  is_deleted: Generated<boolean | null>;
+  is_deleted: Generated<boolean>;
   is_read: Generated<boolean | null>;
   is_starred: Generated<boolean | null>;
   list_unsubscribe: string | null;

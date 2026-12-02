@@ -15,7 +15,8 @@ V1 = mail IMAP/SMTP, agenda, contacts, connexion. Le reste répond vide (liste v
 
 ## Choix techniques
 
-Node 22, Hono, zod, Kysely sur le **schéma Postgres actuel** (aucune migration de données), sessions en
+Node 22, Hono, zod, Kysely sur le **schéma Postgres actuel** (aucune migration de données, sauf l'exception décidée sur #49 :
+`messages.is_deleted` NOT NULL et adresse de récupération unique, migrations 0003/0004 de `apps/api`), sessions en
 Postgres (plus de Redis), imapflow, postal-mime, sanitize-html, nodemailer, bcryptjs, otplib,
 @simplewebauthn/server, ical.js. Chiffrement AES-256-GCM compatible avec la `ENCRYPTION_KEY` actuelle.
 

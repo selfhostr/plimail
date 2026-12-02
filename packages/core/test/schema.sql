@@ -547,7 +547,7 @@ CREATE TABLE public.messages (
     body_html text,
     is_read boolean DEFAULT false,
     is_starred boolean DEFAULT false,
-    is_deleted boolean DEFAULT false,
+    is_deleted boolean DEFAULT false NOT NULL,
     has_attachments boolean DEFAULT false,
     attachments jsonb DEFAULT '[]'::jsonb,
     flags jsonb DEFAULT '[]'::jsonb,
@@ -1800,6 +1800,13 @@ CREATE INDEX idx_messages_thread_key_lookup ON public.messages USING btree (acco
 --
 
 CREATE INDEX idx_messages_threaded_dedup ON public.messages USING btree (account_id, folder, thread_key, message_id, date) WHERE (is_deleted = false);
+
+
+--
+-- Name: users_recovery_email_lower_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX users_recovery_email_lower_key ON public.users USING btree (lower((recovery_email)::text)) WHERE (recovery_email IS NOT NULL);
 
 
 --

@@ -1,0 +1,143 @@
+// French copy of the assistant. It joins `src/strings.ts` when `packages/i18n` takes them all.
+import type { Tone } from './contract.ts';
+
+export const ta = {
+  assistant: 'Assistant IA',
+  composeButton: "Rédiger avec l'IA",
+  askLabel: "Demander à l'IA",
+  askPlaceholder: 'Demander quelque chose sur ce mail…',
+  draftLabel: 'Rédiger à partir de quelques mots',
+  draftPlaceholder: 'Quelques mots sur ce que tu veux écrire…',
+  read: {
+    summarize: { label: 'Résumer', hint: 'Les points clés du fil en 3 lignes' },
+    reply: { label: 'Rédiger une réponse', hint: 'Un brouillon à relire avant envoi' },
+    translate: { label: 'Traduire', hint: 'Dans la langue de ton choix' },
+    tasks: { label: 'Extraire les tâches', hint: 'Dates, demandes, rendez-vous' },
+    event: { label: 'Ajouter à l’agenda', hint: 'Si le mail parle d’un rendez-vous' },
+  },
+  write: {
+    improve: { label: 'Améliorer', hint: 'Plus clair, sans changer le sens' },
+    shorten: { label: 'Raccourcir', hint: "L'essentiel, en moins de mots" },
+    fix: { label: 'Corriger', hint: 'Orthographe et grammaire' },
+    tone: { label: 'Changer le ton', hint: 'Plus formel, plus amical ou plus direct' },
+  },
+  tones: { formal: 'Plus formel', friendly: 'Plus amical', direct: 'Plus direct' } satisfies Record<
+    Tone,
+    string
+  >,
+  toneBack: 'Retour',
+  /** What leaves the server, said where the user acts. */
+  sendsTo: (provider: string) => `Le texte part chez ${provider}.`,
+  sendsToLocal: (provider: string) => `Le texte reste sur ce serveur (${provider}).`,
+  disabled: "L'assistant IA est désactivé : rien n'est envoyé.",
+  enableIn: 'Activer dans les réglages',
+  openSettings: "Ouvrir les réglages de l'assistant",
+  unavailable: "L'assistant IA n'est pas proposé sur ce serveur.",
+  settingsError: "Impossible de savoir si l'assistant est actif.",
+  panel: {
+    ask: 'Réponse',
+    summarize: 'Résumé',
+    reply: 'Brouillon de réponse',
+    translate: (language: string) => `Traduction en ${language}`,
+    tasks: 'Tâches proposées',
+    event: 'Événement proposé',
+    improve: 'Texte amélioré',
+    shorten: 'Texte raccourci',
+    fix: 'Texte corrigé',
+    tone: 'Nouveau ton',
+    draft: 'Brouillon',
+    writing: "L'IA écrit…",
+    close: 'Fermer',
+    stop: 'Arrêter',
+    copy: 'Copier',
+    copied: 'Copié',
+    retry: 'Réessayer',
+    replace: 'Remplacer le texte',
+    insert: 'Insérer',
+    discard: 'Ignorer',
+    openCompose: 'Ouvrir dans Écrire',
+    language: 'Langue',
+    disclaimer: "Écrit par l'IA : relis avant de t'en servir.",
+  },
+  tasks: {
+    none: "L'IA n'a trouvé aucune tâche dans ce mail.",
+    list: 'Liste',
+    noList: 'Aucune liste de tâches modifiable.',
+    due: (when: string) => `Échéance ${when}`,
+    create: (n: number) => (n === 1 ? 'Créer 1 tâche' : `Créer ${n} tâches`),
+    created: (n: number) => (n === 1 ? '1 tâche créée.' : `${n} tâches créées.`),
+    failed: (n: number) =>
+      n === 1 ? '1 tâche n’a pas pu être créée.' : `${n} tâches n’ont pas pu être créées.`,
+  },
+  event: {
+    none: "L'IA n'a trouvé aucun rendez-vous dans ce mail.",
+    title: 'Titre',
+    start: 'Début',
+    end: 'Fin',
+    allDay: 'Toute la journée',
+    location: 'Lieu',
+    calendar: 'Agenda',
+    noCalendar: 'Aucun agenda modifiable.',
+    add: "Ajouter à l'agenda",
+    added: "Ajouté à l'agenda.",
+    failed: "L'événement n'a pas pu être ajouté.",
+  },
+  errors: {
+    ai_disabled: "L'assistant IA est désactivé.",
+    ai_not_configured:
+      "L'assistant IA n'est pas configuré : choisis un fournisseur et sa clé dans les réglages.",
+    ai_quota: 'Quota du fournisseur atteint. Réessaie plus tard.',
+    ai_quota_after: (minutes: number) =>
+      minutes <= 1
+        ? 'Quota du fournisseur atteint. Réessaie dans une minute.'
+        : `Quota du fournisseur atteint. Réessaie dans ${minutes} minutes.`,
+    ai_unreachable: 'Le fournisseur ne répond pas. Réessaie dans un moment.',
+    ai_provider_error: 'Le fournisseur a refusé la demande. Vérifie la clé et le modèle dans les réglages.',
+    network: 'Pas de connexion au serveur.',
+    unknown: "L'assistant n'a pas pu répondre.",
+  },
+  settings: {
+    hint: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
+    enable: "Activer l'assistant IA",
+    enableHint:
+      'Quand il est actif, le texte du mail ou du brouillon sur lequel tu lances une action est envoyé au fournisseur choisi. Jamais automatiquement.',
+    provider: 'Fournisseur',
+    providerLocal: 'sur ce serveur',
+    model: 'Modèle',
+    modelHint: 'Laisse vide pour le modèle par défaut du fournisseur.',
+    baseUrl: 'Adresse du serveur',
+    baseUrlHint: 'Par exemple http://ollama:11434.',
+    key: 'Clé API',
+    keyHint: "Enregistrée sur le serveur et chiffrée. Elle n'est jamais réaffichée.",
+    keyStored: 'Une clé est enregistrée.',
+    keyNone: 'Aucune clé enregistrée.',
+    keyPlaceholder: 'Colle la clé ici',
+    keySave: 'Enregistrer la clé',
+    keyReplace: 'Remplacer',
+    keyDelete: 'Supprimer la clé',
+    translateTo: 'Traduire vers',
+    translateToHint: 'La langue par défaut de « Traduire ».',
+    saved: 'Enregistré.',
+    saveError: "L'enregistrement a échoué.",
+    loadError: 'Impossible de charger les réglages de l’assistant.',
+    sections: { assistant: 'Assistant', provider: 'Fournisseur', translation: 'Traduction' },
+    noProvider:
+      "Aucun fournisseur n'est proposé sur ce serveur. L'administrateur l'active dans la configuration.",
+    chooseProvider: 'Choisir…',
+  },
+} as const;
+
+/** The languages offered for translation, by BCP 47 tag. */
+export const languages: readonly { tag: string; label: string }[] = [
+  { tag: 'fr', label: 'français' },
+  { tag: 'en', label: 'anglais' },
+  { tag: 'de', label: 'allemand' },
+  { tag: 'it', label: 'italien' },
+  { tag: 'es', label: 'espagnol' },
+  { tag: 'pt', label: 'portugais' },
+  { tag: 'nl', label: 'néerlandais' },
+];
+
+export function languageLabel(tag: string): string {
+  return languages.find((l) => l.tag === tag)?.label ?? tag;
+}

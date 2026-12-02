@@ -1,0 +1,187 @@
+// The sparkle button and its menu, as `aiOpen` draws it in docs/design/Main.dc.html: a field to ask
+// anything, then the actions with a hint each. Reading and Écrire share it with their own items.
+import { IconButton, Skeleton } from '@plimail/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
+import s from './Ai.module.css';
+import { IconSparkle } from './icons.tsx';
+import { providerOf, useAiSettings } from './queries.ts';
+import { ta } from './strings.ts';
+
+export type AiMenuItem = {
+  id: string;
+  glyph: string;
+  label: string;
+  hint?: string;
+  /** Picking it shows these instead, with a way back. */
+  children?: readonly AiMenuItem[];
+};
+
+type Props = {
+  /** The trigger's name: "Assistant IA" in the reading pane, "Rédiger avec l'IA" in Écrire. */
+  label: string;
+  field: { label: string; placeholder: string };
+  items: readonly AiMenuItem[];
+  /** The field was submitted with this text. */
+  onAsk: (text: string) => void;
+  /** An item (or one of its children) was picked. */
+  onAction: (id: string) => void;
+  className?: string;
+  /** Where the menu sits under its button: the reading pane's mockup puts it 18 px right of the button. */
+  crossOffset?: number;
+};
+
+export function AiMenu({ label, field, items, onAsk, onAction, className, crossOffset = 0 }: Props) {
+  const [open, setOpen] = useState(false);
+  return (
+    <DialogTrigger isOpen={open} onOpenChange={setOpen}>
+      <IconButton
+        aria-label={label}
+        aria-expanded={open}
+        className={[s.trigger, className].filter(Boolean).join(' ')}
+        icon={<IconSparkle />}
+      />
+      <Popover placement="bottom end" offset={6} crossOffset={crossOffset} className={s.popover}>
+        <Dialog aria-label={ta.assistant} className={s.dialog}>
+          <Content
+            field={field}
+            items={items}
+            onAsk={(text) => {
+              setOpen(false);
+              onAsk(text);
+            }}
+            onAction={(id) => {
+              setOpen(false);
+              onAction(id);
+            }}
+            onLeave={() => setOpen(false)}
+          />
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}
+
+function Content({
+  field,
+  items,
+  onAsk,
+  onAction,
+  onLeave,
+}: Pick<Props, 'field' | 'items' | 'onAsk' | 'onAction'> & { onLeave: () => void }) {
+  const settings = useAiSettings();
+  const [text, setText] = useState('');
+  const [parent, setParent] = useState<AiMenuItem | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const ready = settings.data?.enabled === true && settings.data.provider !== null;
+  // The caret waits in the field, as in the mockup: typing a question is the first thing offered.
+  useEffect(() => {
+    if (ready && !parent) input.current?.focus();
+  }, [ready, parent]);
+
+  if (settings.isPending) {
+    return (
+      <div role="status" aria-label={ta.assistant} className={s.off}>
+        <Skeleton width="80%" />
+        <Skeleton width="60%" />
+      </div>
+    );
+  }
+  if (settings.isError) {
+    return (
+      <div className={s.off}>
+        <p role="alert">{ta.settingsError}</p>
+      </div>
+    );
+  }
+  const data = settings.data;
+  if (data.providers.length === 0) {
+    return (
+      <div className={s.off}>
+        <p>{ta.unavailable}</p>
+      </div>
+    );
+  }
+  if (!data.enabled) {
+    return (
+      <div className={s.off}>
+        <p>{ta.disabled}</p>
+        <Link href="/settings/ai" className={s.link} onPress={onLeave}>
+          {ta.enableIn}
+        </Link>
+      </div>
+    );
+  }
+
+  const provider = providerOf(data);
+  if (!provider) {
+    return (
+      <div className={s.off}>
+        <p>{ta.errors.ai_not_configured}</p>
+        <Link href="/settings/ai" className={s.link} onPress={onLeave}>
+          {ta.openSettings}
+        </Link>
+      </div>
+    );
+  }
+  const shown = parent?.children ?? items;
+  return (
+    <>
+      {parent ? null : (
+        <form
+          className={s.ask}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = text.trim();
+            if (q) onAsk(q);
+          }}
+        >
+          <input
+            className={s.askInput}
+            aria-label={field.label}
+            placeholder={field.placeholder}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            ref={input}
+            maxLength={2000}
+          />
+        </form>
+      )}
+      <Menu
+        aria-label={parent ? parent.label : ta.assistant}
+        className={s.menu}
+        autoFocus={parent ? 'first' : undefined}
+        onAction={(key) => {
+          const id = String(key);
+          if (id === '__back') return setParent(null);
+          const picked = shown.find((i) => i.id === id);
+          if (picked?.children) return setParent(picked);
+          onAction(id);
+        }}
+      >
+        {parent ? (
+          <MenuItem id="__back" textValue={ta.toneBack} className={s.item}>
+            <span aria-hidden="true" className={s.glyph}>
+              ‹
+            </span>
+            <span className={s.itemText}>{ta.toneBack}</span>
+          </MenuItem>
+        ) : null}
+        {shown.map((x) => (
+          <MenuItem key={x.id} id={x.id} textValue={x.label} className={s.item}>
+            <span aria-hidden="true" className={s.glyph}>
+              {x.glyph}
+            </span>
+            <span className={s.itemText}>
+              <span>{x.label}</span>
+              {x.hint ? <span className={s.itemHint}>{x.hint}</span> : null}
+            </span>
+          </MenuItem>
+        ))}
+      </Menu>
+      <p className={s.notice}>
+        {provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)}
+      </p>
+    </>
+  );
+}

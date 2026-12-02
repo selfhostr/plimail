@@ -51,18 +51,25 @@ container_env() {
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n "s/^$2=//p" | head -n 1
 }
 
+# A service's container in this project, found by its compose labels. Not through compose: compose
+# interpolates compose.yml first and refuses even `ps` while a required variable is unset.
+service_container() {
+  docker ps -a -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-plimail-shadow}" \
+    --filter "label=com.docker.compose.service=$1" | head -n 1
+}
+
 # The values start.sh generated for this run, read back from its containers; placeholders when
 # nothing runs (compose wants every required variable, even to stop).
 run_values() {
   local c
-  c=$(compose ps -a -q db 2>/dev/null || true)
+  c=$(service_container db)
   SHADOW_DB_PASSWORD=${c:+$(container_env "$c" POSTGRES_PASSWORD)}
   # All of the api's, so that no compose call can see a changed api and recreate it.
-  c=$(compose ps -a -q api 2>/dev/null || true)
+  c=$(service_container api)
   HEALTH_TOKEN=${c:+$(container_env "$c" HEALTH_TOKEN)}
   SESSION_SECRET=${c:+$(container_env "$c" SESSION_SECRET)}
   ENCRYPTION_KEY=${c:+$(container_env "$c" ENCRYPTION_KEY)}
-  c=$(compose ps -a -q compare 2>/dev/null || true)
+  c=$(service_container compare)
   SKIP_ACCOUNTS=${c:+$(container_env "$c" SKIP_ACCOUNTS)}
   [ -n "${OLD_DATABASE_URL:-}" ] || OLD_DATABASE_URL=${c:+$(container_env "$c" OLD_DATABASE_URL)}
   export SHADOW_DB_PASSWORD=${SHADOW_DB_PASSWORD:-unused} HEALTH_TOKEN=${HEALTH_TOKEN:-unused} SKIP_ACCOUNTS

@@ -94,6 +94,20 @@ ok "all guards set: started, OAuth account off and counted, system mail settings
 if out=$(start_with ''); then fail "second start: $out"; fi
 grep -q 'already there' <<<"$out" && [ "$(left)" -ge 3 ] || fail "second start: $out"
 ok "second start refused, the running shadow kept"
+# Compose v5.8.1 refuses even `ps` while a required variable of compose.yml is unset: the values of the
+# run must be read back without it.
+got=$(
+  # shellcheck source=lib.sh
+  . "$here/lib.sh"
+  compose() { echo 'required variable SHADOW_DB_PASSWORD is missing a value' >&2; return 1; }
+  unset SHADOW_DB_PASSWORD HEALTH_TOKEN SESSION_SECRET
+  run_values
+  echo "$SHADOW_DB_PASSWORD $HEALTH_TOKEN"
+)
+want="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$db" | sed -n 's/^POSTGRES_PASSWORD=//p') \
+$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$api" | sed -n 's/^HEALTH_TOKEN=//p')"
+[ "$got" = "$want" ] || fail "run_values without compose: got [$got]"
+ok "run values read back from the containers, without compose"
 out=$("$here/compare.sh" 2>&1) || fail "compare: $out"
 [ "$(docker ps -q -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" -f label=com.docker.compose.service=api)" = "$api" ] &&
   [ "$(docker inspect -f '{{.RestartCount}}' "$api")" = 0 ] || fail "compare.sh recreated or restarted the api"

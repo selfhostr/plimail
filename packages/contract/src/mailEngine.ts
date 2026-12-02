@@ -64,15 +64,71 @@ export type RemoveDraftOutcome = 'removed' | 'gone' | 'not_a_draft';
 /** Header values to look for in a Drafts folder; any match counts. Message-IDs keep their angle brackets. */
 export type DraftQuery = { inReplyTo?: string[]; references?: string[] };
 
+/**
+ * The connection layer's state of an account: `idle` (persistent connection, waiting in IDLE or between
+ * polls), `syncing`, `polling` (poll-only tick), `reconnecting` (after a failure, backoff included), `failed`
+ * (the reconnect ladder gave up until an explicit retry), `stopped`.
+ */
+export type AccountState = 'idle' | 'syncing' | 'polling' | 'reconnecting' | 'failed' | 'stopped';
+
 export type AccountHealth = {
   connected: boolean;
+  /** A snapshot: false for a moment while a command runs. Health checks read `problem`, not this. */
   idling: boolean;
-  /** `idle`: a persistent connection runs IDLE. `poll`: over the per-host budget, polled. null: not connected. */
+  /**
+   * `idle`: a persistent connection runs IDLE. `poll`: polled at an interval (over the per-host budget, or a
+   * server without IDLE). null: not connected.
+   */
   mode: 'idle' | 'poll' | null;
   lastSyncAt: string | null;
   lastError: string | null;
   /** ISO time the reconnect backoff ends, when the account is waiting after a failure; else null. */
   cooldownUntil?: string | null;
+  state: AccountState;
+  /**
+   * The engine's verdict: which invariant is broken, in words (IDLE expected but missing on several checks in
+   * a row, no sync for too long, reconnect ladder exhausted...); null when the account is fine.
+   */
+  problem: string | null;
+  /** Milliseconds since `lastSyncAt`, or since the account was started when it never synced. */
+  lastSyncAgeMs: number;
+};
+
+/** `fetchBody` options. `background`: a prefetch (hover, warm-up), not the user reading the message. */
+export type FetchBodyOptions = { background?: boolean };
+
+/** `fetchHeaders(ref, { withFlags: true })`: the header block and the server's flags, from one FETCH. */
+export type HeadersWithFlags = { headers: string; flags: string[] };
+
+export type MarkAllReadOptions = {
+  /**
+   * Only messages up to this UID: what the user saw when they clicked. Default: the highest UID the cache
+   * holds, read before anything reaches the server. 0 marks nothing.
+   */
+  uidCeiling?: number;
+  /** The UIDVALIDITY the ceiling belongs to (default: the cache's). A folder renumbered since is refused. */
+  uidValidity?: number;
+  onProgress?: (done: number, total: number) => void;
+};
+
+export type MarkAllReadResult = {
+  /** Messages `\Seen` was added to. */
+  marked: number;
+  /** Unseen messages under the ceiling left alone because the cache holds them as unread. */
+  skipped: number;
+  uidCeiling: number;
+};
+
+/** `applyInboxRules` options. `skipBlockList`: the rules only ("run now"); new mail always gets the block list. */
+export type InboxRulesOptions = { skipBlockList?: boolean };
+
+export type InboxRulesOutcome = {
+  /** Rows still in the folder after the rules ran. */
+  remaining: string[];
+  /** Part of `remaining` a mark_read rule silenced: no sound, toast or push. */
+  muted: string[];
+  /** Mail a notify rule filed elsewhere: alert for it as for inbox mail. */
+  notify: Array<{ id: string; folder: string }>;
 };
 
 /**
@@ -146,7 +202,11 @@ export interface MailEngine {
    * emits what a tick would (rows it wrote); the ticks keep emitting it only when the content changed.
    */
   syncFolder(accountId: string, folder: string): Promise<void>;
-  fetchBody(ref: MessageRef): Promise<StoredBody>;
+  /**
+   * The stored body, read from the server when not stored yet. `background`: a prefetch, which leaves the
+   * user-activity stamp alone and takes the low-priority connection path.
+   */
+  fetchBody(ref: MessageRef, opts?: FetchBodyOptions): Promise<StoredBody>;
   /**
    * Reads parts of one message (attachments, text/calendar), in the order asked; a part id that does not
    * exist is left out. Same checks as `fetchRaw`.
@@ -154,6 +214,13 @@ export interface MailEngine {
   fetchParts(ref: MessageRef, partIds: string[]): Promise<FetchedPart[]>;
   /** The whole message as stored on the server. Throws when the ref no longer names the message. */
   fetchRaw(ref: MessageRef): Promise<Uint8Array>;
+  /**
+   * The raw header block of one message. Same checks as `fetchRaw`. `withFlags` adds the server's flags of
+   * the same message from the same FETCH (read receipts must not trust the synced row: `$MDNSent` may have
+   * been set by another client since). Throws when the server answers no FLAGS.
+   */
+  fetchHeaders(ref: MessageRef): Promise<string>;
+  fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
   /** `UID SEARCH HEADER Message-ID` in one folder: the UID, or null. */
   findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null>;
   /** Searches a Drafts folder by `In-Reply-To` and `References`: the matching drafts. */
@@ -172,6 +239,23 @@ export interface MailEngine {
   emptyFolder(accountId: string, folder: string): Promise<number>;
   /** APPEND once, never retried. The new UID, or null when the server does not say (no UIDPLUS). */
   append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[]): Promise<number | null>;
+  /**
+   * `\Seen` on the folder's unseen messages up to a UID ceiling, so mail that arrives meanwhile stays
+   * unread. Rows the cache holds as unread when the server search runs are skipped: the caller marks its
+   * rows read first. Refused (read-only mode, folder renumbered since the ceiling) by throwing.
+   */
+  markAllRead(accountId: string, folder: string, options?: MarkAllReadOptions): Promise<MarkAllReadResult>;
+  /** A reindex of the account is running, the API's or the one the engine starts for a new account. */
+  reindexRunning(accountId: string): boolean;
+  /**
+   * The inbox rules (and the block list, unless `skipBlockList`) on existing INBOX rows, on demand ("run
+   * now"). Never throws for one message; rows no longer in INBOX are left out of `remaining`.
+   */
+  applyInboxRules(
+    accountId: string,
+    rowIds: string[],
+    options?: InboxRulesOptions,
+  ): Promise<InboxRulesOutcome>;
   health(accountId: string): AccountHealth;
   /** Subscribes to one event type; returns the unsubscribe function. */
   on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void;

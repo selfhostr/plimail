@@ -26,7 +26,7 @@ function setup(timings: Record<string, number> = {}) {
   const m = new ConnectionManager({
     credentials: async () => ({ host: 'imap.example.org', port: 993, secure: true, user: 'u', pass: 'p' }),
     createClient: f.factory,
-    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    lookup: async () => [{ address: '93.184.216.10', family: 4 }],
     tick,
     logger,
     timings: { idleProbeMs: 30_000, idleProbeGraceMs: 5_000, ...timings },

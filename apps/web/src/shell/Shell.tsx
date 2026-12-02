@@ -6,6 +6,7 @@ import { Overlays } from '../palette/Overlays.tsx';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { t } from '../strings.ts';
@@ -35,6 +36,7 @@ export function Shell() {
   const action = primaryAction[app];
   // The mail column belongs to the mail screens only, not to /help, /about or a page that does not exist.
   const mailNav = app === 'mail' && ['', 'mail'].includes(pathname.split('/')[1] ?? '');
+  const calendarView = useCalendarView();
   const prefs = usePreferencesQuery().data;
   // Until the preferences load, the theme theme-init.js took from the cache stays.
   const theme = prefs ? toTheme(prefs.theme) : undefined;
@@ -59,7 +61,7 @@ export function Shell() {
               {action}
             </Button>
           )}
-          {app === 'calendar' && <CalendarNav />}
+          {app === 'calendar' && <CalendarNav {...calendarView} />}
           {app === 'contacts' && <ContactsNav />}
           {app === 'settings' && <SettingsNav />}
         </div>

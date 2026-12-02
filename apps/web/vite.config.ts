@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { renderBodyFont } from './build/renderBodyFont.ts';
 
 // The manifest and the icons, copied to the site root in every build. They live apart from `publicDir`, which
 // the mock build uses for MSW's worker.
@@ -39,7 +40,7 @@ const themeInit: Plugin = {
 };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), themeInit, pwaFiles()],
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), themeInit, renderBodyFont(), pwaFiles()],
   // `--mode mock` serves the API from MSW fixtures; its service worker must never ship in a real build.
   publicDir: mode === 'mock' ? 'mock-public' : false,
   // Makes every build's worker a different file, so the browser sees an update even when only the app changed.

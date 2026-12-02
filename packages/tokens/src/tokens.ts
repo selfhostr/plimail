@@ -139,6 +139,8 @@ export const shadow = {
   lift: '0 1px 0 rgb(255 255 255 / 0.02) inset, 0 1px 2px rgb(0 0 0 / 0.5)',
   float: '0 2px 8px rgb(0 0 0 / 0.5), 0 24px 48px -16px rgb(0 0 0 / 0.8)',
   panel: '-24px 0 48px rgb(0 0 0 / 0.45)',
+  /** The veil behind a modal dialog (a colour, kept in this group because it changes with the theme like the shadows). */
+  scrim: 'rgb(0 0 0 / 0.55)',
 } as const;
 
 /** Shadows of the light theme: the dark ones are black at 0.5 to 0.8, far too heavy on a white ground. */
@@ -146,6 +148,7 @@ export const shadowLight: Record<keyof typeof shadow, string> = {
   lift: '0 1px 0 rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(0 0 0 / 0.12)',
   float: '0 2px 8px rgb(0 0 0 / 0.1), 0 24px 48px -16px rgb(0 0 0 / 0.2)',
   panel: '-24px 0 48px rgb(0 0 0 / 0.1)',
+  scrim: 'rgb(0 0 0 / 0.3)',
 };
 
 export const motion = {

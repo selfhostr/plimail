@@ -574,6 +574,55 @@ account the message is in, null for calendar-only), `eventId`, `calendarId` (the
 Errors: 500 `{ "error": "Could not load invitations" }`. Source: `routes/calendar.js` 789-870 (`loadInvitations` 792, `conflictsOf` 811);
 `services/calendarInbox.js`; `services/mailInvites.js`; `services/inviteParts.js`.
 
+## calendar.getMessageInvitation
+
+`GET /api/calendar/invitations/by-message/:id` (`:id` = a mail's row id). Auth: session. New in the rewrite
+(asked by the new web client on #49, 2026-12-02 18:39): the invitation card of one mail.
+`calendar.listInvitations` lists only open requests and says nothing of cancellations or updates.
+
+`:id` must be a mail of the user that is not deleted, else 404 `Not found` (INV-24). The mailed objects still
+to read are read first, as for `calendar.listInvitations` (4 s at most).
+
+Response 200 `{ "invitation": MessageInvitation | null }`. `null` when the mail carries no `text/calendar`
+part that reads as an iMIP `REQUEST`, `CANCEL` or `REPLY` with a UID.
+
+`MessageInvitation` is an `Invitation` (see `calendar.listInvitations`) with `conflicts` and:
+
+- `method`: the iMIP method of this mail.
+- `updated`, `previousStart`: for a `REQUEST`, `updated` is true when an earlier revision of the same UID
+  is known (another mail of the user with a lower SEQUENCE, else the calendar's copy with a lower one), and
+  `previousStart` is the start of that revision; otherwise `false` and `null`.
+- `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`;
+  otherwise `null`.
+
+An open `REQUEST` is the entry `calendar.listInvitations` shows (same answer, calendar copy and
+`messageIds`), with its conflicts. Otherwise (a `CANCEL`, a `REPLY`, a request whose meeting is over or
+already answered) the fields are read from the mail itself: the next occurrence, else the first one (a
+cancelled object is read as if it were not, so the card shows what was cancelled), `status` from the user's
+recorded answer at this SEQUENCE or higher, else the attendee line, `eventId`/`calendarId` from a calendar
+copy with the same UID, `conflicts` empty. It writes nothing and reaches no server.
+
+Errors: 401, 404, and 500 `Could not load the invitation` when reading fails.
+
+## calendar.addInvitation
+
+`POST /api/calendar/invitations/add`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39): "Add to
+calendar" without answering.
+
+Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `calendarId` (optional, a
+writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
+lock of `calendar.replyInvitation` (409 `busy`).
+
+The invitation must be open (as `calendar.replyInvitation` finds it), else 404 `{ code: "gone" }`. One that
+is already in a calendar is not written again: its `eventId` and `calendarId` are returned. Otherwise the
+calendar is the one asked for, else the one `calendar.replyInvitation` would pick; none is 404
+`{ code: "no_calendar" }`. The mailed object is PUT there as a new event (`If-None-Match: *`, no
+`METHOD`, PARTSTAT untouched, `Schedule-Reply: F`): nothing is mailed to the organizer, no answer is
+recorded, and the invitation stays open. Server errors as for event writes (403 `read_only`, 409 `conflict`,
+502).
+
+Response 200 `{ "ok": true, "eventId", "calendarId" }`.
+
 ## calendar.replyInvitation
 
 `POST /api/calendar/invitations/reply`. Auth: session. Answers an entry of `calendar.listInvitations`, whether it

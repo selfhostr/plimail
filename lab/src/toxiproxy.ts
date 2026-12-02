@@ -46,3 +46,18 @@ export async function heal(name = 'imap'): Promise<void> {
   for (const t of toxics) await api(`${proxyPath(name)}/toxics/${t.name}`, { method: 'DELETE' });
   await api(proxyPath(name), { method: 'POST', body: JSON.stringify({ enabled: true }) });
 }
+
+/**
+ * A proxy of the test's own on `port` (the compose file publishes 1150-1199): cutting it leaves the shared
+ * `imap` proxy and every other test alone. Delete it when done.
+ */
+export async function createProxy(name: string, port: number, upstream = 'dovecot:143'): Promise<void> {
+  await api('/proxies', {
+    method: 'POST',
+    body: JSON.stringify({ name, listen: `[::]:${port}`, upstream, enabled: true }),
+  });
+}
+
+export async function deleteProxy(name: string): Promise<void> {
+  await api(proxyPath(name), { method: 'DELETE' });
+}

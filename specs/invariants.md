@@ -126,6 +126,14 @@ snooze) and making the message vanish until the destination synced. Code: `imapM
 **Test.** Unit: guard twice, release once, the UID is still guarded. Lab: Toxiproxy latency on a bulk
 move while reconcile runs; no row of the moved set is deleted by reconcile.
 
+**New backend (I6).** `MailEngine.guardMove(refs): MoveGuard` (contract, `{ release() }`, idempotent). Until
+release, a sync deletes none of the rows of `refs` and inserts none for the UIDs `move` gives them in the
+destination. The API takes it before `move` and releases it in a `finally` after the row update, through
+`MailOps.guarded` (`apps/api/src/mail/engine.ts`), for bulk move, archive, Trash moves, spam and ham, snooze
+and unsnooze. `remove` is not guarded. A guard never released expires after 10 minutes. `relocate` still
+handles "a sync already placed this UID" for the window where the destination UID is not yet known.
+Tests: `apps/api/src/mail/mail.test.ts` (`MailOps.guarded`), `apps/api/test/mail.pg.test.ts` (I6).
+
 ## INV-05
 
 **Reconcile never trusts an empty or short UID list.** Rows are deleted as "expunged elsewhere" only

@@ -9,6 +9,8 @@ services:
     image: dovecot/dovecot:latest
     ports:
       - "127.0.0.1:1143:143"
+      # LMTP: the contract run delivers its seed messages here, as an MTA would (CONTRACT_SEED_VIA).
+      - "127.0.0.1:2424:24"
     volumes:
       - ../../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ../../../lab/dovecot/users:/etc/dovecot/users:ro

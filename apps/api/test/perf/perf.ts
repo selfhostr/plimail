@@ -43,7 +43,7 @@ try {
   const tSeed = performance.now();
   await t.pool.query(SEED);
   if (args.sql) {
-    await t.pool.query(readFileSync(args.sql, 'utf8')); // e.g. proposed-indexes.sql, to measure a proposal
+    await t.pool.query(readFileSync(args.sql, 'utf8')); // a schema proposal to measure
     await t.pool.query('ANALYZE');
   }
   const { rows: n } = await t.pool.query('SELECT count(*)::int AS n FROM messages');

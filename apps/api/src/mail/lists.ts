@@ -94,7 +94,7 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   const ids = snoozedView && scope.accountId === null ? accounts.map((a) => a.id) : scope.ids;
   if (ids.length === 0) return { messages: [], total: 0 };
 
-  const conds: RawBuilder<unknown>[] = [sql`coalesce(m.is_deleted, false) = false`];
+  const conds: RawBuilder<unknown>[] = [sql`m.is_deleted = false`];
   if (scope.accountId !== null) {
     conds.push(sql`m.account_id = ${scope.accountId}`, sql`m.folder = ${o.folder}`);
   } else {
@@ -200,7 +200,7 @@ async function threadedPage(
     in_threads AS MATERIALIZED (
       SELECT m.account_id, m.message_id, m.thread_key, m.folder, m.flags
       FROM messages m
-      WHERE m.account_id = ANY(${ids}::uuid[]) AND coalesce(m.is_deleted, false) = false
+      WHERE m.account_id = ANY(${ids}::uuid[]) AND m.is_deleted = false
         AND m.message_id IS NOT NULL AND m.thread_key IN (SELECT tk FROM page)
     ),
     totals AS (

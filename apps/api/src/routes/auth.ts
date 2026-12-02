@@ -1154,8 +1154,9 @@ export function registerAuthRoutes(api: Api): void {
 
 /**
  * The forgot-password mail, run after the answer. Only an address held by exactly one account with a
- * password gets a link: `recovery_email` has no unique index, and with several holders there is no right
- * account to pick, so none is mailed and the admin is told in the log.
+ * password gets a link. A unique index on `lower(recovery_email)` now prevents duplicates; the several-holders
+ * check stays as a guard for a database that has not been migrated yet, where there is no right account to
+ * pick, so none is mailed and the admin is told in the log.
  */
 async function sendResetLink(c: Ctx, address: string): Promise<void> {
   const { db, auth, config, log } = c.get('deps');

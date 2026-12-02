@@ -188,11 +188,19 @@ differential), `diff:render` exit 0, the smoke tour with 0 failed screens. The n
 merged locally (run 3: #80, #119, #122, #124, #125, #126, #132, #135, #141 and `noe/move-guard`; none of it is
 in the PRs):
 
-| Measure (unexplained)              | Run 1 (#94) | Run 2 (#120) | Run 3 (#152) |
-| ---------------------------------- | ----------- | ------------ | ------------ |
-| HAR journey                        | green, 198  | green, 108   | green, 44    |
-| Contract differential (574 cases)  | 108         | 104          | 86           |
-| Render (44 messages, 44/44 paired) | 31          | 41           | 32           |
+| Measure (unexplained)              | Run 1 (#94) | Run 2 (#120) | Run 3 (#152) | Run 8, main + #149 | Run 8, + #272 + #274 |
+| ---------------------------------- | ----------- | ------------ | ------------ | ------------------ | -------------------- |
+| HAR journey                        | green, 198  | green, 108   | green, 44    | green, 0           | green, 0             |
+| Contract differential              | 108         | 104          | 86           | 10                 | 0 (4 runs: 0 each)   |
+| Render (44 messages, 44/44 paired) | 31          | 41           | 32           | 7                  | 0                    |
+
+**Run 8 (2026-12-02)**, on origin/main 40690bb4 with #149 (the real engine wiring, open) merged locally. Of the
+17 differences, 5 were a bug (the engine's header block is bytes: `mail.getHeaders`, `mail.getBcc` 500, the read
+receipt routes 409), fixed by #272 (merged); the other 12 are wanted and explained by #274 (the new routes
+`mail.renderBody` and `mail.messageByMessageId`, the local image references of #233, an invitation of the shared
+box u5 not yet synced by the old backend). **0 unexplained holds only with #149, #272 and #274 together**; on
+`main` alone the engine is the fake one and the HAR and render runs are meaningless. #150 (PGP filled on the
+body) landed after run 8: the next run confirms it. The text below describes run 3.
 
 Run 3 measured the engine fixes; #152 only holds the tooling side (four commented allowlist rules: the
 `new_messages` preview, folder counts the old backend has not observed yet, `accounts.reconnect [wait]`,
@@ -206,9 +214,7 @@ backend on the fake engine: 436 passed, 4 skipped, 0 failed (#113, open).
 
 **Left.**
 
-- A fourth run once the engine PRs (#80, #98, the batches of laupernoe) are on `main`. #115 (inbox rules and
-  invitations hooks) is merged but not wired in `main.ts` of #80 yet: #149 (draft) prepares that wiring.
-- Bring the unexplained count to 0, by fixing the engine or, for a wanted difference, by an allowlist rule.
+- Merge #149 (the real engine in `main.ts`), then run 9 on `main` alone to confirm run 8's 0 unexplained.
 - Merge #113 (contract in CI), then #147 (mail domains in CI) after #80.
 - Record `legacy.har.json` again if the old image changes.
 
@@ -426,12 +432,12 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                            | Blocking                     |
-| ---- | -------------------------------------------------- | ------------------------------------------------------------ | ---------------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                       | none, done                   |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                   | per PR; #112 after #110      |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152) | engine gaps, #149, next run  |
-| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap    | prerequisites above, a night |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                     | check-list above, G2, G3     |
+| Gate | Command (short)                                    | Last known result                                          | Blocking                     |
+| ---- | -------------------------------------------------- | ---------------------------------------------------------- | ---------------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                     | none, done                   |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                 | per PR; #112 after #110      |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 8: HAR 0, contract 0, render 0 (with #149, #272, #274) | #149, #274, run 9 on main    |
+| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap  | prerequisites above, a night |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                   | check-list above, G2, G3     |
 
 Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.

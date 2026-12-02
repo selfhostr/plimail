@@ -152,3 +152,38 @@ export function stripPsqlMeta(sql: string): string {
     .filter((l) => !l.startsWith('\\'))
     .join('\n');
 }
+
+/** Time after which no new fault may start: leaves room for the quiet phase and the final UID comparison. */
+export function faultCutoff(started: number, deadline: number): number {
+  return deadline - Math.min(8 * 60_000, (deadline - started) * 0.3);
+}
+
+export type FaultLoopEnv = {
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  stopping: () => boolean;
+  started: number;
+  deadline: number;
+  /** First fault delay and spacing between the end of one fault and the start of the next. */
+  firstAfterMs: number;
+  everyMs: number;
+};
+
+/**
+ * Runs `runOne(index)` on schedule until the cutoff, the deadline or a stop request, whichever comes first.
+ * The wait for the next fault is bounded by the cutoff, so the loop ends even when the next fault would
+ * fall after the end of the run.
+ */
+export async function faultLoop(env: FaultLoopEnv, runOne: (index: number) => Promise<void>): Promise<void> {
+  const cutoff = faultCutoff(env.started, env.deadline);
+  let k = 0;
+  let next = env.started + env.firstAfterMs;
+  while (!env.stopping() && env.now() < cutoff) {
+    if (env.now() < next) {
+      await env.sleep(Math.max(0, Math.min(1_000, next - env.now(), cutoff - env.now())));
+      continue;
+    }
+    await runOne(k++);
+    next = env.now() + env.everyMs;
+  }
+}

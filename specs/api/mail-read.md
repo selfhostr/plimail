@@ -224,6 +224,17 @@ thread.
     route shows, so a received message plus its reply in Sent counts 2.
   - `unread_count`: unread rows among the listed, deduplicated rows of the thread.
   - `others_starred`: some listed row of the thread other than this one is starred.
+- **Threads span accounts** (deliberate, INV-15). Rows are grouped by the thread key alone, not by
+  (account, thread key), and `thread_id` is that bare key. In the unified INBOX, one email delivered to
+  two connected accounts, or one conversation held in both, is **one** row: `account_id` and the
+  `account_*` fields are those of the row's newest message, `message_count` and `unread_count` count
+  both accounts' copies. In one account's list the `WHERE` keeps that account only, so the row is
+  that account's. The frontend is built on this: it keys its thread cache, the selected conversation
+  and the delete guards by `thread_id` alone, acts on every copy from a unified row and filters the
+  conversation by `account_id` outside it. Splitting per account would give two rows with the same
+  `thread_id` in the unified INBOX (the frontend would merge their caches and act on both from either
+  row), and a `thread_id` with the account in it would no longer match the raw `thread_id` the thread,
+  resolve and search routes return. Gmail threads (`gm:<X-GM-THRID>`) are per account and do not merge.
 - **Snoozed view** (`folder=Snoozed`). With an account: that account's `Snoozed` folder. Without one:
   every enabled account (not only the unified scope), folder `Snoozed`, plus messages in any other
   folder that a snooze record of theirs names. Always flat, ordered by `snooze_until` (soonest first,
@@ -249,7 +260,8 @@ threaded row.
 - **200.** `{ "messages": ThreadMessage[] }`, oldest first (ties by account, then id). Includes every
   folder (Sent replies, Trash copies, drafts), deleted rows excluded. Copies of one email in the same
   account (same Message-ID) collapse to one, the INBOX copy first, else the oldest; copies in two
-  different accounts both stay. Each row adds `is_draft` (Draft flag or a drafts folder) and
+  different accounts both stay: the thread is the key in every account of the scope, as in the
+  threaded list (INV-15). Each row adds `is_draft` (Draft flag or a drafts folder) and
   `in_trash` (in the account's trash folder).
 - **200 empty.** `{ "messages": [] }` when the user has no account in scope or nothing matches.
 - **400.** `{ "error": "threadId required" }` when `id` is missing or empty.
@@ -380,7 +392,12 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   `{ "error": "The mail server is limiting connections for this account. Plimail is backing off and will retry automatically; please try again shortly.", "providerLimited": true }`
   (the engine's `providerRefusing` error, or a connection-refusal text);
   `{ "error": "This account is busy with other mail operations. Please try again in a moment.", "busy": true }`
-  (the engine's `poolExhausted` error: our own connection pool is full).
+  (the engine's `poolExhausted` error: our own connection pool is full);
+  `{ "error": "The mail server could not be reached. Please try again in a moment.", "unreachable": true }`
+  (last: the network path to the server failed, e.g. imapflow's "Failed to receive greeting from server
+  in required time" when the server accepts the connection and never answers, a reset, a refusal, a DNS
+  or TLS failure, or a stalled connection; found by the 8 h soak, it used to be a 500. New backend only,
+  the old one answered 500). Only the body load does this: other routes keep their 500.
 - **504.** `{ "error": "This message is taking too long to load, the mail server may be temporarily unreachable. Please try again.", "timeout": true }`
   when the IMAP fetch exceeds 40 s. The old text had a dash where the comma is. It must not contain
   `timed out`: the front retries a body error matching that (`utils/messageBody.js`), up to 3 x 40 s.
@@ -619,4 +636,8 @@ front does not depend on any of them.
   throws). The control-character check of `folder` runs after the `sort` and `dir` checks.
 - **Dark-scheme CSS** is split from the HTML before remote images are blocked or proxied; store-time
   sanitizing already empties `url()` in it.
+- **Rendering (found by the render differential, G2).** An encoded-word whose base64 is invalid
+  (`=?UTF-8?B?not base64!?=`) stays as written in the subject, where the old route showed the decoded
+  noise. In a `multipart/mixed` message the inline parts are concatenated in order (RFC 2046) into
+  `html.text`, `text` and the snippet, where the old route took the HTML alone and the last text part.
 - **Raw source.** A zero-byte source is 404 `Could not fetch message source` (old: an empty file).

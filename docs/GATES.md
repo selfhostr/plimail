@@ -4,7 +4,8 @@ One sheet per gate of `docs/PLAN.md` (G0 to G4): the criterion, the commands tha
 today, what they need, how to read the result, where things stand and what is left. It covers the surface
 (`apps/api`, `packages/contract`, `packages/smtp`, `packages/calendar`, `e2e/`). The engine side (sync, IDLE,
 labo of `packages/imap`) is laupernoe's; the shadow run and the cutover scripts are hers too (`deploy/shadow`,
-`deploy/cutover`), and this sheet only lists the surface points of G3 and G4.
+`deploy/cutover`). G0 to G2 are check sheets; G3 and G4 are operational runbooks (prerequisites, pass
+criteria, how to measure, rollback) that reference the deployment files without repeating them.
 
 Figures are those known when the sheet was written (see the date in the last section). PR numbers are
 `selfhostr/plimail` pull requests; "open" means not on `main` yet, so the command may not exist on a fresh
@@ -211,214 +212,178 @@ backend on the fake engine: 436 passed, 4 skipped, 0 failed (#113, open).
 - Merge #113 (contract in CI), then #147 (mail domains in CI) after #80.
 - Record `legacy.har.json` again if the old image changes.
 
-## G3, shadow
+## G3, shadow run (runbook)
 
 **Criterion.** One night on real accounts, read only: same UIDs, IDLE active, memory stable.
 
-This gate is run by laupernoe from `deploy/shadow` (`compose.yml`, `env.example`; the guarded one-command
-launcher `start.sh`, `compare.sh`, `stop.sh`, `test.sh` and `USAGE.txt` are in #107, open, changes requested). Read them there;
-this sheet does not duplicate them. The database comparison is `scripts/shadow-compare.ts` (UID sets and
-flags of two databases, exit 0 same, 1 diff, 2 failure; `pnpm test:scripts`). The G2 stacks cannot run it:
-each backend creates its own accounts.
+The shadow stack is laupernoe's (`deploy/shadow`: `compose.yml`, `env.example`; the guarded launcher is #107).
+Read it there, it is not repeated here. The database comparison is `scripts/shadow-compare.ts` (exit 0 same,
+1 diff, 2 failure).
 
-**Command (from `deploy/shadow/env.example`, until `start.sh` merges).**
+### Prerequisites (tick all before the night)
+
+- [ ] Engine batch merged (#163, #167), then #149 (real engine wired in `apps/api`, replaces #80). Without it
+      the API runs the fake engine and nothing is measured.
+- [ ] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
+      `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
+- [ ] #172 (bounded regex rules), #173 and #187 (migrations and search indexes, see G4).
+- [ ] #107 (guarded launcher) merged, or the manual commands of `deploy/shadow/env.example` followed to the letter.
+- [ ] `ENCRYPTION_KEY` and `SESSION_SECRET` are the production values, on a **copy** of the database
+      (`pg_dump | pg_restore`) with `smtp_host` set to NULL.
+- [ ] `HEALTH_TOKEN` of 32 characters or more in the shadow `.env` (a shorter one stops the process at start).
+- [ ] Someone is named to read `compare.log` and the API log the next morning.
+
+### Guards: all on, and their boot lines
+
+Every guard fails closed (any value but empty, `0` or `false` turns it on) except `IMAP_READ_ONLY`, which the
+engine parses as `1`/`true` (#107 makes it fail closed). After the start, each line must be in the log of the
+running container:
 
 ```bash
-docker build -t plimail-ts:shadow .          # repo root, an image that has the real engine
-cd deploy/shadow && cp env.example .env      # ENCRYPTION_KEY and SESSION_SECRET: the production values
-docker compose up -d db                      # then pg_dump | pg_restore of a COPY, smtp_host set to NULL
-docker compose up -d api compare             # api on 127.0.0.1:8098, compare.log every 15 min
-docker compose run --rm compare-once         # one comparison now: exit 0 same, 1 diff, 2 failure
-docker compose down -v                       # when done: the copy holds real mail headers
+docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|IMAP_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY'
 ```
 
-**Surface points to check before and during the night.**
+| Variable                 | Boot line starts with                                         | Where                                   | On `main` |
+| ------------------------ | ------------------------------------------------------------- | --------------------------------------- | --------- |
+| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                        | `logShadowGuards`, `packages/smtp`      | yes       |
+| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`                 | `logShadowGuards`, `packages/calendar`  | yes       |
+| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox` | engine (`createMailEngine`)             | with #149 |
+| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`             | `logShadowGuards`, `apps/api/src/push`  | yes       |
+| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`         | `logShadowGuards`, `apps/api/src/oauth` | yes       |
+| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`                 | `logShadowGuards` (#156, draft)         | no        |
 
-- `SMTP_DISABLED=1`: nothing is sent. It refuses every send, opens no SMTP connection, and also blocks the
-  one-click unsubscribe POST (the route answers the `url`/`mailto` fallback). Fails closed: any value but
-  empty, `0` or `false` turns it on. Belt and braces: `smtp_host = NULL` in the copied database.
-- `CALDAV_READ_ONLY=1`: no CalDAV write verb leaves (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST). Writes
-  answer 503 `caldav_read_only`. Fails closed, same parsing as `SMTP_DISABLED`. `IMAP_READ_ONLY=1` is the
-  engine's; on `main` it parses `1` and `true` only (`docs/CONFIG.md`), and #107 makes it fail closed too.
-- `PUSH_DISABLED=1` (#148, open): no Web Push to a real browser. On when the variable is set (fails closed, like
-  `SMTP_DISABLED`) or when `IMAP_READ_ONLY` is `1`/`true`. The wiring in `main.ts` waits for #80.
-- `OAUTH_REFRESH_DISABLED=1` (#145, open): the token provider never contacts Google or Microsoft and writes
-  neither tokens nor `sync_error` into the copy (`IMAP_READ_ONLY` does not cover a refresh). Same parsing as
-  `SMTP_DISABLED`. An OAuth account then stops syncing after its token's hour: expected for one night.
-- `SIEVE_READ_ONLY=1` (#156, draft, needs `packages/sieve` of laupernoe): script writes over ManageSieve answer
-  503 `sieve_read_only`; `IMAP_READ_ONLY` turns it on too. Not on `main`, and the ManageSieve routes are
-  V1.1-empty there, so nothing writes a script until it merges.
-- Boot lines: each surface variable that is on logs one warn line at start, from `logShadowGuards` in
-  `apps/api/src/bootGuards.ts`. On `main` it holds `SMTP_DISABLED_BOOT_LINE` (`packages/smtp/src/guard.ts`) and
-  `CALDAV_READ_ONLY_BOOT_LINE` (`packages/calendar/src/readOnly.ts`); #148 and #145 add theirs there, #156 its
-  own. The engine logs its own for IMAP. The launcher must find the lines of every guard in the log of the
-  running container, and the image must be one that contains the unsubscribe fix: the CalDAV line shipped
-  with it in #123, so an image without the line is refused. After a start, grep them by hand:
-  `docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|IMAP_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY'`.
-- `HEALTH_TOKEN`: anonymous `GET /api/health` returns only `{ "status": "ok" | "degraded" }`, still HTTP 200
-  (#101). The per-account detail (connected, idling, mode, last sync, last error) is for an unlocked admin
-  session or `Authorization: Bearer <HEALTH_TOKEN>`, compared in constant time; unset, the token is disabled.
-  Once #154 (open) merges, a token shorter than 32 characters makes the process refuse to start, and failed
-  Bearer attempts are limited to 10 per minute per client address.
-  G3 asks "IDLE active": set a token in the shadow `.env` and have the monitor read the detail with it, or
-  read the engine's logs; without it the public route cannot prove IDLE. The shadow compose does not set it
-  today.
-- The sessions table is new (`sessions`); the copy is a throwaway so nothing depends on it.
-- The new backend runs a night alongside the old one syncing the same mailboxes: short diffs right after new
-  mail are normal (the two sync a few seconds apart). A folder that differs twice in a row is a real gap.
+- `SMTP_DISABLED` also blocks the one-click unsubscribe POST. `PUSH_DISABLED` is also on when `IMAP_READ_ONLY`
+  is on. `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
+- There is no `CARDDAV_READ_ONLY` anywhere in the code today, so no such line exists. CardDAV has no shadow
+  guard: decide with laupernoe whether the shadow accounts may write contacts, or add one before the night.
+- `deploy/shadow/compose.yml` on `main` sets only `IMAP_READ_ONLY` and `SMTP_DISABLED`. Add the others
+  to the service environment (or use #107) before the start. A guard whose line is missing means the night does not start.
+- `SIEVE_READ_ONLY` only matters once #156 merges (the ManageSieve routes are V1.1-empty on `main`).
 
-**Green means (surface).** No send, no CalDAV write and no IMAP write during the night (the three guards
-logged and refusals counted, Dovecot's flags and expunges unchanged); `compare.log` ends on "OK: no
-difference" with no persistent folder; the process memory is flat; no `health check: degraded` after start-up;
-no 5xx in the API log for the browsing the reviewer does (log in, list, open, search, calendar, contacts).
+### Pass criteria
 
-**State.** Tooling proven on the lab by laupernoe (#107, open, changes requested: 3 h, 21 runs, memory 56 to 70 MiB, 0 degraded,
-0 IMAP writes; every guard removed or set to 0 is refused and torn down). The guards on our side are on `main`
-(#76 SMTP_DISABLED, #77 CALDAV_READ_ONLY, #123 unsubscribe POST and boot line). No night on real accounts yet:
-it needs the real engine on `main` (#80, open, changes requested; #149 is a draft that prepares its three
-blocking points) and the PRs above. The security work of the surface is in #99, #100, #101, #102 and #123
-(merged) and #151 and #154 (open), see "Before G3".
+| Measure        | Pass                                                                                |
+| -------------- | ----------------------------------------------------------------------------------- |
+| Heap after GC  | slope under 10 MB/h after a 10 minute warm-up                                       |
+| IDLE           | every account in IDLE outside injected faults (`GET /api/health` detail)            |
+| UIDs and flags | 0 persistent difference against Dovecot (`compare.log` ends on "OK: no difference") |
+| Duration       | one night (`docs/PLAN.md`: "une nuit"); the preview below ran 8 h                   |
+| Writes         | no send, no CalDAV write, no IMAP write; Dovecot flags and expunges unchanged       |
+| Errors         | no `degraded` after start-up; no 5xx on the reviewer's browsing                     |
 
-**Left.** The checklist "Before G3" below. Sync gaps found go to issue #24.
+A folder that differs once right after new mail is normal (two backends sync seconds apart). A folder that
+differs twice in a row, 60 s apart, is a real gap: report it on issue #24.
 
-## G4, prod
+### How to measure
+
+- `GET /api/health` with `Authorization: Bearer <HEALTH_TOKEN>` (or an unlocked admin session) gives per account
+  `connected`, `idling`, `mode`, last sync and last error. Without the token the public route answers only
+  `{ "status": "ok" | "degraded" }` with HTTP 200 and cannot prove IDLE. Failed Bearer attempts are limited to
+  10 per minute per client address.
+- Memory: RSS of the container (`docker stats`) every minute is enough for a night; for a heap after a forced GC
+  use the inspector, as the soak does.
+- UIDs: `docker compose run --rm compare-once`, or the 15 minute `compare.log`.
+- `e2e/api-soak` (#161, merged; #188 open) is the reference tooling: it samples RSS, heap after GC, IMAP sockets
+  and health every minute, injects Toxiproxy faults, compares UIDs and flags with Dovecot every 10 minutes and
+  gives a verdict (exit 0 pass). Its README has the flags and the output files. It runs against the lab, never
+  against real accounts, and it is the model for what to read from the shadow run. #188 makes its fault driver
+  stop at the deadline (without it the quiet phase and the final comparison were skipped).
+
+### Preview result (soak, 2026-12-02, 8 h, `main` + #149 + #137, 10 accounts, 8 faults)
+
+PASS. Heap after GC 48.1 to 52.0 MB, 0.19 MB/h (limit 10); RSS 1.0 MB/h; IMAP sockets steady at 28 to 32;
+IDLE 100 % of samples outside faults; 47 UID comparisons, 0 persistent difference; 8 of 8 faults recovered,
+longest 94 s after the fault ended; 0 errors in the log. Two HTTP 500 of about 16 800 calls, both during an
+injected fault: `getBody` on a hung account (fixed by #189, now 503 `unreachable`; open) and `deleteMessage`
+on a cut account (500 as the spec says). Ten "staleness probe" recycles (missed IDLE caught by the probe, no
+UID gap). This is a lab result, not G3.
+
+**Next.** The prerequisites above, then the night.
+
+## G4, cutover (runbook)
 
 **Criterion.** Health checks and the journey are green on the production data; the rollback has been tested.
 
-Run by both developers from `deploy/cutover` (`cutover.sh`, `rollback.sh`, `lib.sh`, `test.sh`, `USAGE.txt`),
-on the production host, never from the dev VM. Read `USAGE.txt` there. What it does: refuses on a dirty git
-tree, a missing image pin or a stopped postgres; `pg_dump -Fc` into `backups/`; saves the override; pins the
-new image; `up -d plimail`; waits `HEALTH_TIMEOUT` (120 s) for health, else rolls back by itself. Always run
-`--dry-run` first. `rollback.sh` restores the saved override only: **the data is not restored**, the dump is for
-a manual `pg_restore`.
+Run by both developers on the production host from `deploy/cutover` (`cutover.sh`, `rollback.sh`, `lib.sh`,
+`test.sh`, `USAGE.txt`, and the rehearsal of #146), never from the dev VM. The deployment steps, `--dry-run` and
+`HEALTH_TIMEOUT` are laupernoe's and are in `USAGE.txt`; this sheet only adds the application side.
 
-**What we can check from the surface side before the day.**
+### Check-list before the switch
 
-```bash
-pnpm --filter @plimail/e2e-cutover cutover-check          # forward and reverse on one database
-CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutover cutover-check
-bash deploy/cutover/test.sh                               # both scripts on a throwaway stack (docker)
-```
+- [ ] **System email.** `APP_URL` set (the process exits at start without it with `NODE_ENV=production`),
+      `ENCRYPTION_KEY` is the production one (`SESSION_SECRET` may change, it only drops sessions),
+      `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
+      #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
+      could reset a password. Send one reset by hand.
+- [ ] **Disk for search.** The GIN search index (built in the background after the start by #187) takes about 1.5
+      times the text of the mails: about 300 MB per 100 000 messages of 2 KB, up to about 1.5 GB with 10 KB
+      bodies. Check free space on the PostgreSQL volume first. Postgres needs the `unaccent` and `pg_trgm`
+      extensions (trusted: the database owner is enough); a managed Postgres without CREATE rights needs them
+      created beforehand. After a major PostgreSQL upgrade, `REINDEX` the trigram index.
+- [ ] **Shadow guards removed.** None of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
+      `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY` is left from the shadow `.env`, and none of their boot lines is in
+      the log. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts stop
+      after an hour).
+- [ ] **`HEALTH_TOKEN`** set, 32 characters or more (`openssl rand -hex 32`). A shorter one stops the backend
+      from starting, which `cutover.sh` reads as unhealthy and rolls back. `/api/health` answers 200 with
+      `degraded` when an account is down, so read the detail with the token right after the switch.
+- [ ] **Configuration preflight.** The new image accepts the production environment:
+      `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config` (or
+      `-e PLIMAIL_CHECK_CONFIG=1`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every start-up
+      check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening the
+      database ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems,
+      never the values. `cutover.sh` calls it; it no longer greps the boot log for `database migrations failed`
+      (the base schema check fails first since #165, and that grep missed `HEALTH_TOKEN`).
+- [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
+      ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
+- [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
+      the search functions (`0007`, #187), all idempotent and run at start before the server listens, so the time
+      counts against `HEALTH_TIMEOUT`. Time them on a restored, production-sized copy of the dump and raise
+      `HEALTH_TIMEOUT` if close to 120 s. The old search indexes (`idx_messages_search_vector`, the three
+      `*_trgm`) stay as long as a return to the old backend is possible. #110 (`is_deleted` NOT NULL, unique recovery
+      email, open) is the one migration that is not additive: count the duplicate recovery emails beforehand.
+- [ ] **Cutover check, both ways, on the final image.**
+      `pnpm --filter @plimail/e2e-cutover cutover-check` (forward: old writes, new reads; reverse: new writes,
+      old reads) and `bash deploy/cutover/test.sh`. Local result of 2026-12-02: forward 35 pass, 0 fail, 1 expected
+      (the old backend's Redis sessions); reverse 18 pass, 0 fail. Green means 0 `fail`; the report is
+      `e2e/cutover/out/report.md`.
+- [ ] G2 green (0 unexplained) and G3 green, logs read.
+- [ ] Re-login announced: everybody signs in again (second factor and trusted device still work); SSO-only accounts
+      cannot sign in on V1.
+- [ ] `--dry-run` of `cutover.sh` and `rollback.sh` read by both developers; rollback rehearsed.
 
-`cutover-check` (`e2e/cutover`, #111, merged) runs a private stack (the old image, PostgreSQL on 35433, a
-private Dovecot on 31143 with `u7`, Radicale) and a fresh `ENCRYPTION_KEY` per run. The old backend writes
-through its API (users, settings, encrypted passwords, signatures, rules, contacts, CalDAV, drafts, a send
-scheduled in 3 days, TOTP and a trusted device); it stops; the new backend starts on the same database with
-the same key and must read all of it; then the new one writes and the old one starts again and must read that.
-Results per check: `pass`, `fail` or `expected`, in `e2e/cutover/out/report.md`; exit 1 on any failure. It
-needs Mailpit from the lab (never emptied) and Docker; it does not need the shared Dovecot. Green means 0
-`fail`; the one `expected` is the old backend's sessions (they lived in Redis and are not reused).
+After the switch: log in, send and receive a test mail, read `/api/health` with the token, watch the logs for an
+hour. The journey is the HAR/smoke tour with a test account on the production URL; never run `record` against
+production, it empties folders.
 
-After the cutover, by hand (`USAGE.txt`): log in, open a mailbox, send and receive a test mail, watch the
-logs for an hour. The journey for G4 is the HAR/smoke tour pointed at the production URL with a test account;
-do not run `record` against production, it empties folders.
+### Rollback
 
-**Surface points.**
+`rollback.sh` restores the saved override (old image, same database). The data is **not** restored; a restore from
+the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
 
-- Migration #110 against `HEALTH_TIMEOUT`. #110 (open, changes requested) adds two migrations that run at each start of the new
-  backend, with no applied-versions table: both are guarded and are no-ops once applied. `0003` makes
-  `messages.is_deleted` NOT NULL (an UPDATE of the NULL rows, then a `LOCK TABLE ... SHARE ROW EXCLUSIVE` for
-  one scan of the table: measured 10 s for 50 000 rows with 5 000 NULL). `0004` builds a unique index on
-  `lower(users.recovery_email)`, after clearing the duplicates the old backend allowed (the oldest account keeps
-  the address; cleared ones go to `recovery_email_displaced`). Migrations run at start, before the server listens (`apps/api/src/main.ts`), so `/api/health` does not answer meanwhile and
-  the whole duration counts against `HEALTH_TIMEOUT`. Time it on a restored copy of the production dump with
-  the production row count (`messages` can be far above 50 000), and raise `HEALTH_TIMEOUT` for the cutover if
-  it is close to 120 s. Otherwise `cutover.sh` rolls back while the migration is half done (`0004` is one
-  transaction; `0003` is not, but is idempotent). Count the duplicate recovery emails beforehand: those users
-  lose the address and their pending reset links.
-- Password reset: since #151 (open) the reset link goes out through the **system email** only; there is no
-  fallback to an admin's or a user's own account, and without a working system email nothing is sent (the
-  route still answers 200). The old backend used the first SMTP account. So the system email
-  (`system_settings`) must be configured and tested before G4, or nobody can reset a password on V1.
-- Sessions: the old backend's sessions lived in Redis and are not read. Everybody has to sign in again at the
-  cutover (the second factor and the trusted-device cookie still work, as `cutover-check` proves). Tell the
-  users. Accounts that can only sign in through SSO cannot sign in on V1.
-- `SESSION_SECRET` may change (it only drops sessions); `ENCRYPTION_KEY` must be the production one.
-- Health: `/api/health` is HTTP 200 with `degraded` rather than 503 when an account has a problem, so
-  `cutover.sh` (which only reads the status code) calls the stack healthy even with accounts down. Look at the
-  detail with `HEALTH_TOKEN` (set it in the production environment) or an admin session right after.
-- The shadow guards are off in production: `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY` and, once
-  they merge, `PUSH_DISABLED` (#148), `OAUTH_REFRESH_DISABLED` (#145) and `SIEVE_READ_ONLY` (#156) must be
-  unset or `0`. A leftover `1` from the shadow `.env` silently stops sending, pushing or token refresh (the
-  Gmail and Microsoft accounts would stop after an hour). Check the boot log has none of these lines.
-- `HEALTH_TOKEN` must be set in production and be at least 32 characters (#154, open): a shorter one stops the
-  backend from starting, which `cutover.sh` reads as an unhealthy stack and rolls back.
-- Rollback, what would break. The code path is `rollback.sh` (old image, same database); `cutover-check` step 4
-  proves the old backend reads what the new one wrote. What stays different after a rollback: the data written
-  by the new backend remains (no restore); the `sessions` table and the `mail_invites` markers stay (harmless to
-  the old backend); the migrations of #110 stay (the old backend then gets a unique-index error when someone
-  saves an already used recovery email, and has no NULL `is_deleted` rows any more); users are signed out
-  again (Redis sessions are the old ones, the cookies of the new backend are not valid there); mail sent
-  between the cutover and the rollback is not undone, scheduled sends created by the new backend are sent by
-  the old one. A restore from the dump loses everything written since the cutover and is a decision, not a
-  script.
-- Rollback and `ENCRYPTION_KEY`. The new backend writes only `enc:v1` (the old backend's format) unless an
-  admin runs `rotate-encryption-key --format=v2`; no route and no startup path writes `enc:v2`. The old
-  backend knows one key: do not roll back in the middle of a key rotation (`ENCRYPTION_KEY_PREVIOUS` set).
-  Finish it first (the script reports nothing to rewrite, old backend given the new key), and if `v2` was
-  ever written, run the script with `--format=v1` before `rollback.sh`.
+- Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
+- Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers) and the new
+  search functions and indexes stay and are harmless to the old backend (the old search indexes were kept).
+- **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
+  backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
+  are sent by the old one. Users are signed out again.
+- A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
+  part of the rollback.
+- **Key rotation.** If `ENCRYPTION_KEY_PREVIOUS` is set (#192, open), do not roll back in the middle of a rotation.
+  The new backend never writes the `enc:v2` format by itself (only `rotate-encryption-key --format=v2`, an admin
+  action); if v2 was ever written, run `--format=v1` first, or the old backend cannot read those values.
 
-**Green means.** `cutover-check` 0 fail, `test.sh` green, a dry run read by both developers, the migration timed
-on a copy, health green after the real cutover, a login, a send and a receive by hand, a rollback rehearsed
-(`rollback.sh --dry-run`, then `test.sh`, which runs the real script on a throwaway stack), logs quiet for an
-hour.
-
-**State.** Both directions green on the real engine: **forward 34 passed, 0 failed, 1 expected; reverse 17
-passed, 0 failed** (#111, merged). On the fake engine everything but the live IMAP login check also passes.
-Cutover scripts: #72 (merged).
-
-**Left.** The checklist "Before G4" below.
-
-## Before G3
-
-Owner: rox (Theroxat) or noe (laupernoe). State as of the date at the end of this sheet; check each PR before
-ticking.
-
-- [ ] noe: fix the blocking review points of #80 (real engine in `apps/api`, open, changes requested) and merge
-      it; #149 (draft, rox) prepares the merge of `main`, the rule and invitation hooks and the lab test policy.
-- [ ] noe: fix and merge #107 (guarded shadow launcher, open, changes requested).
-- [ ] noe: fix and merge #110 (`is_deleted` NOT NULL, unique recovery email, open, changes requested); rox then
-      merges #112 (partial indexes).
-- [ ] noe: fix the ReDoS in the rules engine (regex conditions); the surface only caps a rule at 20 conditions
-      and a pattern at 200 characters (#154), which does not fix the engine.
-- [ ] rox: merge #154 (second audit, surface: caps, ZIP, bcrypt queue, `HEALTH_TOKEN` of 32 characters or more)
-      and #151 (reset mail through the system email only). Merged already: #99, #100, #101, #102, #123.
-- [ ] rox: merge #148 (`PUSH_DISABLED`) and #145 (`OAUTH_REFRESH_DISABLED`), then wire them in `main.ts` after
-      #80, so that the boot lines exist before the launcher checks them.
-- [ ] rox: land the Sieve routes (#156, draft) with `SIEVE_READ_ONLY`, after `packages/sieve` of noe, or decide
-      that the shadow runs without them (they are V1.1-empty on `main`).
-- [ ] rox: merge #113 (contract job), then #147 (mail domains, draft) after #80.
-- [ ] rox: run G2 a fourth time on `main` with #80, bring the unexplained counts to 0 (HAR 44, contract 86 of
-      574, render 32 at run 3) and keep the explained rules honest.
-- [ ] noe: set `HEALTH_TOKEN` (32 characters or more) in `deploy/shadow/.env` so the monitor reads IDLE state.
-- [ ] noe: choose the night and who reads `compare.log` and the API log the next morning.
-
-## Before G4
-
-- [ ] rox: configure and test the system email (reset mails go through it only since #151); send one reset by
-      hand on the production configuration.
-- [ ] noe: #110 merged and the migrations timed on a restored, production-sized copy of the dump; raise
-      `HEALTH_TIMEOUT` if it comes close to 120 s; count the duplicate recovery emails beforehand.
-- [ ] rox: the OAuth accounts of the old image keep working after the cutover (#145, open; needs the
-      `TokenProvider` of noe on `main`); check with `OAUTH_REFRESH_DISABLED` unset.
-- [ ] rox: G2 green (0 unexplained).
-- [ ] noe: G3 green (one night, read only), logs read.
-- [ ] rox: `HEALTH_TOKEN` of 32 characters or more in the production environment; none of the shadow guards
-      (`SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`,
-      `SIEVE_READ_ONLY`) left over from the shadow `.env`.
-- [ ] rox: `cutover-check` 0 fail and `deploy/cutover/test.sh` green on the final image.
-- [ ] rox and noe: read the `--dry-run` of `cutover.sh` and `rollback.sh` together; rehearse the rollback.
-- [ ] rox: fix a date and write the announcement for the re-login (the Redis sessions are not reused; SSO-only
-      accounts cannot sign in on V1).
+**Green means.** Check-list ticked, `cutover-check` 0 fail, `test.sh` green, health green after the real switch,
+a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                            | Blocking                |
-| ---- | -------------------------------------------------- | ------------------------------------------------------------ | ----------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                       | none, done              |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                   | per PR; #112 after #110 |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152) | engine gaps, #80, run 4 |
-| G3   | `deploy/shadow` (laupernoe)                        | lab proof only (#107)                                        | "Before G3", a night    |
-| G4   | `cutover-check`, `deploy/cutover`                  | forward 34 + reverse 17 green (#111)                         | "Before G4", G2, G3     |
+| Gate | Command (short)                                    | Last known result                                            | Blocking                     |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------ | ---------------------------- |
+| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                       | none, done                   |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                   | per PR; #112 after #110      |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 3: HAR 44, contract 86/574, render 32; 71 screens (#152) | engine gaps, #149, next run  |
+| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap    | prerequisites above, a night |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                     | check-list above, G2, G3     |
 
-Written on 2026-12-01 (open and merged states checked on GitHub that day). Update the "State" and "Left" paragraphs with the date of each run when a gate moves.
+Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.

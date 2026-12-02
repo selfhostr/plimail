@@ -37,80 +37,90 @@ export async function retimeUserAccounts(
   }
 }
 
-/** Shortest time between two retimes of one user's accounts. */
-export const RETIME_MIN_GAP_MS = 30_000;
+/** A change waits this long for others of the same user before the restart (coalescing window). */
+export const RETIME_COALESCE_MS = 30_000;
+/** At most one restart of a user's accounts per this long. */
+export const RETIME_MIN_GAP_MS = 60_000;
 
-type RetimeState = {
-  running: boolean;
-  queued: boolean;
-  last: number;
-  timer: ReturnType<typeof setTimeout> | null;
-};
+type Timer = object;
 
 /**
- * Retimes a user's accounts at most once at a time and at most once every `minGapMs`: a burst of interval
- * changes collapses into one trailing retime, which reads the value stored by then. Without it, a loop of
- * preference writes would reconnect the user's IMAP servers nonstop, and a provider may then throttle or ban
- * the instance's address, which every user shares (audit L3).
+ * Debounces the restarts a `syncInterval` change causes, per user: changes arriving within
+ * `coalesceMs` of the first one share one restart, and two restarts of the same user are at least
+ * `minGapMs` apart. Without it a loop of preference writes reconnects the user's IMAP servers
+ * continuously, which a provider may answer by throttling the instance's address. The restart reads the
+ * stored preference when it runs, so the last value wins.
  */
-export class AccountRetimer {
+export class RetimeScheduler {
+  readonly #entries = new Map<string, { timer: Timer | null; last: number }>();
   readonly #run: (userId: string) => Promise<void>;
-  readonly #gap: number;
+  readonly #coalesceMs: number;
+  readonly #minGapMs: number;
   readonly #now: () => number;
-  readonly #users = new Map<string, RetimeState>();
+  readonly #setTimer: (fn: () => void, ms: number) => Timer;
+  readonly #clearTimer: (t: Timer) => void;
 
-  constructor(run: (userId: string) => Promise<void>, opts: { minGapMs?: number; now?: () => number } = {}) {
+  constructor(
+    run: (userId: string) => Promise<void>,
+    opts: {
+      coalesceMs?: number;
+      minGapMs?: number;
+      now?: () => number;
+      setTimer?: (fn: () => void, ms: number) => Timer;
+      clearTimer?: (t: Timer) => void;
+    } = {},
+  ) {
     this.#run = run;
-    this.#gap = opts.minGapMs ?? RETIME_MIN_GAP_MS;
+    this.#coalesceMs = opts.coalesceMs ?? RETIME_COALESCE_MS;
+    this.#minGapMs = opts.minGapMs ?? RETIME_MIN_GAP_MS;
     this.#now = opts.now ?? Date.now;
+    this.#setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    this.#clearTimer = opts.clearTimer ?? ((t) => clearTimeout(t as NodeJS.Timeout));
   }
 
-  request(userId: string): void {
-    let s = this.#users.get(userId);
-    if (!s) {
-      s = { running: false, queued: false, last: Number.NEGATIVE_INFINITY, timer: null };
-      this.#users.set(userId, s);
+  /** Asks for a restart of this user's accounts; a request already waiting absorbs this one. */
+  schedule(userId: string): void {
+    const now = this.#now();
+    for (const [id, e] of this.#entries) {
+      if (!e.timer && now - e.last >= this.#minGapMs) this.#entries.delete(id);
     }
-    if (s.timer || s.queued) return;
-    if (s.running) {
-      s.queued = true;
-      return;
-    }
-    this.#schedule(userId, s);
+    const entry = this.#entries.get(userId) ?? { timer: null, last: Number.NEGATIVE_INFINITY };
+    this.#entries.set(userId, entry);
+    if (entry.timer) return;
+    const wait = Math.max(this.#coalesceMs, entry.last + this.#minGapMs - now);
+    const timer = this.#setTimer(() => void this.#fire(userId), wait);
+    (timer as { unref?: () => unknown }).unref?.();
+    entry.timer = timer;
   }
 
-  /** Cancels the pending retimes (shutdown, tests). */
-  stop(): void {
-    for (const s of this.#users.values()) if (s.timer) clearTimeout(s.timer);
-    this.#users.clear();
+  async #fire(userId: string): Promise<void> {
+    const entry = this.#entries.get(userId);
+    if (!entry) return;
+    entry.timer = null;
+    entry.last = this.#now();
+    await this.#run(userId);
   }
 
-  #schedule(userId: string, s: RetimeState): void {
-    const wait = s.last + this.#gap - this.#now();
-    if (wait <= 0) {
-      void this.#go(userId, s);
-      return;
-    }
-    s.timer = setTimeout(() => {
-      s.timer = null;
-      void this.#go(userId, s);
-    }, wait);
-    s.timer.unref?.();
+  /** Runs every waiting restart now (tests, shutdown). */
+  async flush(): Promise<void> {
+    const waiting = [...this.#entries].filter(([, e]) => e.timer);
+    for (const [, e] of waiting) if (e.timer) this.#clearTimer(e.timer);
+    await Promise.all(waiting.map(([id]) => this.#fire(id)));
   }
+}
 
-  async #go(userId: string, s: RetimeState): Promise<void> {
-    s.running = true;
-    try {
-      await this.#run(userId);
-    } catch {
-      // The runner logs its own failures.
-    } finally {
-      s.running = false;
-      s.last = this.#now();
-      if (s.queued) {
-        s.queued = false;
-        this.#schedule(userId, s);
-      }
-    }
+const schedulers = new WeakMap<object, RetimeScheduler>();
+
+/** The restart scheduler of one app. */
+export function retimeScheduler(deps: {
+  db: Database;
+  engine: Pick<MailEngine, 'start' | 'stop'>;
+  log: Logger;
+}): RetimeScheduler {
+  let s = schedulers.get(deps);
+  if (!s) {
+    s = new RetimeScheduler((userId) => retimeUserAccounts(deps.db, deps.engine, deps.log, userId));
+    schedulers.set(deps, s);
   }
+  return s;
 }

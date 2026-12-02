@@ -59,7 +59,7 @@ import {
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import { background } from '../background.ts';
-import { AccountRetimer, retimeUserAccounts, syncIntervalChanged } from '../mail/syncInterval.ts';
+import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
@@ -237,7 +237,6 @@ async function recoveryReauth(
 export function registerAuthRoutes(api: Api): void {
   const R = byId(authRoutes);
   const { deps } = api;
-  const retimer = new AccountRetimer((userId) => retimeUserAccounts(deps.db, deps.engine, deps.log, userId));
 
   api.route(loose(R['auth.register']), async (c, { body }) => {
     const budget = await signInBudgetHit(c);
@@ -764,9 +763,10 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
     }
     // The engine reads syncInterval when it connects an account: connect the user's accounts again so
-    // the new interval applies now, as the old backend retimed its pollers (at most once every 30 s per
-    // user, see AccountRetimer). folderSyncInterval is read the same way and only applies on the next connect.
-    if (retime) retimer.request(userId);
+    // the new interval applies now, as the old backend retimed its pollers. folderSyncInterval is read
+    // the same way and only applies on the next connect. Debounced per user: a burst of changes shares one
+    // restart, and a user's accounts are never restarted more than once a minute.
+    if (retime) retimeScheduler(deps).schedule(userId);
     return c.json({ ok: true as const });
   });
 

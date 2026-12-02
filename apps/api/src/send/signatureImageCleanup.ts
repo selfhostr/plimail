@@ -55,23 +55,41 @@ export async function deleteUnreferencedSignatureImages(
   }
 }
 
-export type SignatureImageCleanup = { stop(): void };
+export type SignatureImageCleanup = {
+  stop(): void;
+  /** Resolves when the most recently started run has finished (never rejects). */
+  settled(): Promise<void>;
+};
+
+/** The timer functions the job uses; tests inject their own to tick by hand. */
+export type CleanupClock = {
+  setInterval(fn: () => void, ms: number): { unref(): unknown };
+  clearInterval(timer: { unref(): unknown }): void;
+};
+
+const realClock: CleanupClock = {
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (timer) => clearInterval(timer as NodeJS.Timeout),
+};
 
 /** Runs once now, then every 6 hours. A failed run is logged and the next one tries again. */
 export function startSignatureImageCleanup(
   db: Database,
   log: Logger,
   intervalMs: number = CLEANUP_MS,
+  clock: CleanupClock = realClock,
 ): SignatureImageCleanup {
-  const run = () =>
-    deleteUnreferencedSignatureImages(db).then(
+  let last: Promise<void> = Promise.resolve();
+  const run = () => {
+    last = deleteUnreferencedSignatureImages(db).then(
       (n) => {
         if (n) log.info({ deleted: n }, 'signature images no signature uses were deleted');
       },
       (err) => log.error({ err }, 'signature image cleanup failed'),
     );
-  void run();
-  const timer = setInterval(() => void run(), intervalMs);
+  };
+  run();
+  const timer = clock.setInterval(run, intervalMs);
   timer.unref();
-  return { stop: () => clearInterval(timer) };
+  return { stop: () => clock.clearInterval(timer), settled: () => last };
 }

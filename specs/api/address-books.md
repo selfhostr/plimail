@@ -101,6 +101,9 @@ are not listed (unreadable, or past the size cap), as `addressBooks.list` does.
 - Any of the three missing or empty: `400 { "error": "Server URL, username, and password are required" }`.
 - Server URL refused by the host policy: `400` with the reason (`Invalid server URL`, `Server URL must use
   HTTPS.`, ...). A URL with credentials in it: `400 { "error": "Put the username and password in their own fields" }`.
+- A new account counts as a sync in the limit of `addressBooks.syncAccount` (10 per user and minute, shared):
+  past it, `429 { "error": "Too many syncs, try again in a minute" }` with `Retry-After` (seconds); nothing sent,
+  nothing stored.
 - The server is asked first (discovery, then the listing of the address book home). Any failure (no answer,
   401, not CardDAV, a redirect to another origin): `400 { "error": <the client's message> }`, nothing stored.
   A server that cannot be reached (refused, reset, timed out) is always
@@ -112,6 +115,12 @@ are not listed (unreadable, or past the size cap), as `addressBooks.list` does.
   background, so `bookCount` may still be 0.
 
 Sharp edge: the password is checked by the discovery only; a server that lists an empty home is accepted.
+
+Memory bound: `addAccount`, `syncAccount`, `createContact`, `updateContact` and `deleteContact` ask the server,
+each answer buffered up to 10 MB and a sync up to 128 MB per book. They run at most 2 at once per user, shared
+with the task routes (`apps/api/src/addressBooks/davSlots.ts`); the next one waits for a slot. Account syncs,
+background first syncs included, run at most 2 at once in the API process (`MAX_PARALLEL_SYNCS`); a waiting one
+already counts as running for the 409 of `syncAccount`.
 
 ## addressBooks.updateAccount
 

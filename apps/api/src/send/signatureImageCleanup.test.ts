@@ -99,16 +99,28 @@ describe('deleteUnreferencedSignatureImages lock retries', () => {
 
 describe('startSignatureImageCleanup', () => {
   it('runs at once and again on its interval until stopped', async () => {
+    let tick: () => void = () => {};
+    let cleared = false;
+    const clock = {
+      setInterval: (fn: () => void) => {
+        tick = fn;
+        return { unref() {} };
+      },
+      clearInterval: () => {
+        cleared = true;
+      },
+    };
     await image(7, U2, '30 days');
-    const job = startSignatureImageCleanup(t.db, { info() {}, error() {} } as never, 20);
-    await new Promise((r) => setTimeout(r, 150));
+    const job = startSignatureImageCleanup(t.db, { info() {}, error() {} } as never, 20, clock);
+    await job.settled();
     expect(await left()).not.toContain(id(7));
     await image(8, U2, '30 days');
-    await new Promise((r) => setTimeout(r, 150));
+    tick();
+    await job.settled();
     expect(await left()).not.toContain(id(8));
     job.stop();
+    expect(cleared).toBe(true);
     await image(9, U2, '30 days');
-    await new Promise((r) => setTimeout(r, 150));
     expect(await left()).toContain(id(9));
   });
 });

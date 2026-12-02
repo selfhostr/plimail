@@ -1,11 +1,11 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeMailEngine } from '../fakeEngine.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import {
-  AccountRetimer,
   effectiveSyncSeconds,
-  RETIME_MIN_GAP_MS,
+  RetimeScheduler,
+  retimeScheduler,
   retimeUserAccounts,
   syncIntervalChanged,
 } from './syncInterval.ts';
@@ -69,7 +69,10 @@ describe('PATCH /api/auth/preferences syncInterval', () => {
       body: JSON.stringify(body),
     });
     expect(await jsonOf(res)).toEqual({ ok: true });
+    // Debounced: nothing restarts before the window is over.
     await new Promise((r) => setTimeout(r, 50));
+    expect(deps.engine.calls).toEqual([]);
+    await retimeScheduler(deps).flush();
     return deps.engine.calls.map((c) => c.method);
   }
 
@@ -81,62 +84,90 @@ describe('PATCH /api/auth/preferences syncInterval', () => {
     expect(await patch({ fontSize: 14 })).toEqual([]);
     expect(await patch({ syncInterval: 45 })).toEqual(['stop', 'start']);
   });
+
+  it('coalesces a burst of changes into one restart', async () => {
+    const deps = createTestDeps({}, t.db);
+    deps.users.add(USER);
+    const { app } = createTestApp(deps);
+    const Cookie = await loginCookie(deps, { userId: USER });
+    for (const syncInterval of [15, 120, 15, 90]) {
+      await app.request('/api/auth/preferences', {
+        method: 'PATCH',
+        headers: { ...XRW, Cookie },
+        body: JSON.stringify({ syncInterval }),
+      });
+    }
+    await retimeScheduler(deps).flush();
+    expect(deps.engine.calls.map((c) => c.method)).toEqual(['stop', 'start']);
+  });
 });
 
-describe('AccountRetimer', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  function setup() {
-    vi.useFakeTimers();
-    const runs: string[] = [];
-    const held: (() => void)[] = [];
-    let hold = false;
-    const retimer = new AccountRetimer(async (userId) => {
-      runs.push(userId);
-      if (hold) await new Promise<void>((r) => held.push(r));
-    });
-    return {
-      runs,
-      retimer,
-      hold: (on: boolean) => (hold = on),
-      release: () => {
-        for (const r of held.splice(0)) r();
+describe('RetimeScheduler', () => {
+  function harness() {
+    let now = 0;
+    const timers: Array<{ at: number; fn: () => void; live: boolean }> = [];
+    const runs: Array<[string, number]> = [];
+    const scheduler = new RetimeScheduler(
+      async (userId) => {
+        runs.push([userId, now]);
       },
+      {
+        now: () => now,
+        setTimer: (fn, ms) => {
+          const timer = { at: now + ms, fn, live: true };
+          timers.push(timer);
+          return timer;
+        },
+        clearTimer: (timer) => {
+          (timer as { live: boolean }).live = false;
+        },
+      },
+    );
+    const advance = async (ms: number) => {
+      const end = now + ms;
+      for (;;) {
+        const next = timers.filter((x) => x.live && x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        next.live = false;
+        now = next.at;
+        next.fn();
+        await Promise.resolve();
+      }
+      now = end;
     };
+    return { scheduler, runs, advance };
   }
 
-  it('retimes at once, then collapses a burst into one trailing retime after the gap', async () => {
-    const { runs, retimer } = setup();
-    retimer.request('u1');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(runs).toEqual(['u1']);
-    for (let i = 0; i < 50; i++) retimer.request('u1');
-    await vi.advanceTimersByTimeAsync(RETIME_MIN_GAP_MS - 1);
-    expect(runs).toEqual(['u1']);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(runs).toEqual(['u1', 'u1']);
-    await vi.advanceTimersByTimeAsync(10 * RETIME_MIN_GAP_MS);
-    expect(runs).toEqual(['u1', 'u1']);
-    retimer.stop();
+  it('waits 30 s and runs once for changes in that window', async () => {
+    const { scheduler, runs, advance } = harness();
+    scheduler.schedule('u');
+    await advance(10_000);
+    scheduler.schedule('u');
+    await advance(19_000);
+    expect(runs).toEqual([]);
+    await advance(1_000);
+    expect(runs).toEqual([['u', 30_000]]);
   });
 
-  it('never runs two retimes of one user at once, and keeps users apart', async () => {
-    const { runs, retimer, hold, release } = setup();
-    hold(true);
-    retimer.request('u1');
-    await vi.advanceTimersByTimeAsync(0);
-    retimer.request('u1');
-    retimer.request('u2');
-    await vi.advanceTimersByTimeAsync(5 * RETIME_MIN_GAP_MS);
-    expect(runs).toEqual(['u1', 'u2']); // u1's second waits for the first to end
-    hold(false);
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(runs).toEqual(['u1', 'u2']); // then the gap
-    await vi.advanceTimersByTimeAsync(RETIME_MIN_GAP_MS);
-    expect(runs).toEqual(['u1', 'u2', 'u1']);
-    retimer.stop();
+  it('restarts a user at most once a minute', async () => {
+    const { scheduler, runs, advance } = harness();
+    scheduler.schedule('u');
+    await advance(30_000);
+    scheduler.schedule('u');
+    await advance(59_000);
+    expect(runs).toHaveLength(1);
+    await advance(1_000);
+    expect(runs).toEqual([
+      ['u', 30_000],
+      ['u', 90_000],
+    ]);
+  });
+
+  it('keeps users apart', async () => {
+    const { scheduler, runs, advance } = harness();
+    scheduler.schedule('a');
+    scheduler.schedule('b');
+    await advance(30_000);
+    expect(runs.map(([id]) => id).sort()).toEqual(['a', 'b']);
   });
 });

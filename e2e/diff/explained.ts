@@ -598,7 +598,8 @@ export const explained: readonly Rule[] = [
     kind: 'status',
     legacy: 500,
     new: 400,
-    reason: 'bad input is a 400 in the new backend; the old one let it reach the database and answered 500',
+    reason:
+      'bad input is a 400 in the new backend; the old one let it reach the database and answered 500. This includes a malformed JSON body: 400 `Invalid JSON body` where the old error handler answered 500 `Internal server error` (specs/api.md, Malformed JSON)',
   },
 ];
 

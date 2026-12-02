@@ -123,15 +123,31 @@ export function emptyFolder(ctx: MailContext, userId: string, accountId: string,
   ctx.runtime.emptying.add(key);
   ctx.runtime.background(ctx.log, 'empty folder', async () => {
     try {
-      await ctx.ops.emptyFolder(accountId, path);
-      await ctx.db
-        .deleteFrom('messages')
+      // The highest UID known before the server empties the folder: a mail that arrives (and is synced)
+      // while the folder is being emptied has a higher UID, is not expunged, and must keep its row.
+      const seen = await ctx.db
+        .selectFrom('messages')
+        .select((eb) => eb.fn.max('uid').as('max'))
         .where('account_id', '=', accountId)
         .where('folder', '=', path)
-        .execute();
+        .executeTakeFirst();
+      await ctx.ops.emptyFolder(accountId, path);
+      if (seen?.max != null) {
+        await ctx.db
+          .deleteFrom('messages')
+          .where('account_id', '=', accountId)
+          .where('folder', '=', path)
+          .where('uid', '<=', seen.max)
+          .execute();
+      }
+      // The cached counts follow what is left (usually nothing), counted as the sync counts them.
+      const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
       await ctx.db
         .updateTable('folders')
-        .set({ total_count: 0, unread_count: 0 })
+        .set({
+          total_count: sql<number>`(SELECT count(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
+          unread_count: sql<number>`(SELECT count(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
+        })
         .where('account_id', '=', accountId)
         .where('path', '=', path)
         .execute();

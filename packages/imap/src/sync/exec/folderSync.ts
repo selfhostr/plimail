@@ -803,7 +803,10 @@ async function announce(
 ): Promise<void> {
   const emit = (e: Parameters<SyncDeps['emit']>[1]) => deps.emit(accountId, e);
   const inserted = st.inserted.length;
-  if (st.reportsProgress) emit(ws.backfillComplete(accountId));
+  // A first sync is the folder's backfill: its backfill_complete comes after its new_messages, as the old
+  // engine's connect sent them, and stands for the sync_complete; new_messages only reloads the list shown.
+  const filled = p.plan.mode === 'initial' && inserted > 0;
+  if (st.reportsProgress && !filled) emit(ws.backfillComplete(accountId));
 
   const byId = new Map(st.inserted.map((m) => [m.id, m]));
   const unread = insertedIds.flatMap((id) => {
@@ -831,7 +834,8 @@ async function announce(
           ...(screen ? await filedAlerts(deps, accountId, unread, screen.notify) : []),
         ]
       : [];
-  if (messages.length > 0 || alerts.length > 0) {
+  const news = messages.length > 0 || alerts.length > 0;
+  if (news) {
     emit(
       ws.newMessages({
         accountId,
@@ -843,16 +847,10 @@ async function announce(
       }),
     );
   }
+  if (filled && (news || st.reportsProgress)) emit(ws.backfillComplete(accountId));
   const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
   const written = inserted + st.refiled;
-  // A first sync that filled rows reloads the lists, its news or not: new_messages only reloads the one shown.
-  const filled = p.plan.mode === 'initial' && inserted > 0;
-  if (
-    onDemand === true ||
-    filed ||
-    filled ||
-    (messages.length === 0 && alerts.length === 0 && (written > 0 || deleted > 0))
-  ) {
+  if (onDemand === true || filed || (!news && (written > 0 || deleted > 0))) {
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));

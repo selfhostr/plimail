@@ -17,8 +17,7 @@ const on = (value: string | undefined): boolean => {
 /**
  * Whether Sieve script writes are off: `SIEVE_READ_ONLY`, or `IMAP_READ_ONLY` (the shadow run sets that one,
  * and a Sieve script changes how the server files mail just as an IMAP write would). Both fail closed: any
- * value but empty, `0` or `false` turns writes off, which is stricter than the engine's reading of
- * `IMAP_READ_ONLY` on purpose. Read at every call.
+ * value but empty, `0` or `false` turns writes off, as the engine reads `IMAP_READ_ONLY`. Read at every call.
  */
 export function sieveReadOnly(env: NodeJS.ProcessEnv = process.env): boolean {
   return on(env.SIEVE_READ_ONLY) || on(env.IMAP_READ_ONLY);

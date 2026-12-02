@@ -514,6 +514,29 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     expect((await b.get('/api/auth/preferences')).status).toBe(200);
   });
 
+  it('a request loaded while locked does not re-lock the session when it saves after the unlock', async () => {
+    const { app, deps } = build();
+    const { b } = await register(app, 'alice');
+    expect((await b.post('/api/auth/lock-pin', { pin: '4815' })).status).toBe(200);
+    expect((await b.post('/api/auth/lock')).status).toBe(200);
+    const id = sid(b);
+    // auth.me saves the session only when it changes: make the stored isAdmin stale so that it does.
+    await sql`UPDATE sessions SET data = jsonb_set(data, '{isAdmin}', to_jsonb(NOT COALESCE((data->>'isAdmin')::boolean, false))) WHERE id = ${id}`.execute(
+      db,
+    );
+    let hold = true;
+    const { reached, release } = holdWrites(deps, () => (hold ? id : undefined));
+    // Loaded the session locked and waits to save.
+    const inflight = b.get('/api/auth/me');
+    await reached;
+    hold = false;
+    expect((await b.post('/api/auth/unlock', { pin: '4815' })).body).toEqual({ ok: true });
+    release();
+    await inflight;
+    expect((await b.get('/api/auth/me')).body.user.locked).toBe(false);
+    expect((await b.get('/api/auth/preferences')).status).toBe(200);
+  });
+
   it('refuses a session signed in before the epoch moved, even when its row is still there', async () => {
     const { app } = build();
     const { b } = await register(app, 'alice');

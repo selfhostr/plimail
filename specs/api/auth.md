@@ -200,6 +200,9 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
   [auth.lock](#authlock) and saves after (any dirty session data) cannot write `locked = false` back
   and silently unlock the session. Only [auth.unlock](#authunlock) clears it, through a dedicated
   write that is allowed to (`Session.unlock()`, `update(..., { unlock: true })`).
+  The unlock also bumps `lockGen` in the session data (absent = 0). A save whose `lockGen` is not the
+  stored one loaded the session before that unlock, so it leaves `locked` as stored: a request loaded
+  while locked (e.g. `auth.me`) cannot re-lock the session after a successful unlock.
 
 ### Session epoch
 

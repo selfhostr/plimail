@@ -5,11 +5,14 @@ import type { MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
+  detectInlinePgp,
   dropLocalImageRefs,
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
+  PGP_ENCRYPTED_SNIPPET,
   parseHeadersOnly,
+  pgpBodyKind,
   proxyRemoteImages,
   sanitizeEmail,
   splitDarkScheme,
@@ -45,6 +48,7 @@ export type BodyRow = {
   uid: string;
   message_id: string | null;
   subject: string | null;
+  snippet: string | null;
   from_email: string | null;
   body_html: string | null;
   body_text: string | null;
@@ -80,6 +84,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.uid',
       'm.message_id',
       'm.subject',
+      'm.snippet',
       'm.from_email',
       'm.from_name',
       'm.body_html',
@@ -290,10 +295,10 @@ export async function inlineCids(
 async function storedSince(
   db: Database,
   row: BodyRow,
-): Promise<Pick<BodyRow, 'body_html' | 'body_text' | 'attachments'> | null> {
+): Promise<Pick<BodyRow, 'body_html' | 'body_text' | 'attachments' | 'snippet'> | null> {
   const now = await db
     .selectFrom('messages')
-    .select(['body_html', 'body_text', 'attachments', 'uid', 'folder'])
+    .select(['body_html', 'body_text', 'attachments', 'snippet', 'uid', 'folder'])
     .where('id', '=', row.id)
     .executeTakeFirst()
     .catch(() => undefined);
@@ -305,8 +310,32 @@ async function storedSince(
     now.body_text !== row.body_text ||
     JSON.stringify(list) !== JSON.stringify(attachmentsOf(row.attachments));
   return changed
-    ? { body_html: now.body_html, body_text: now.body_text, attachments: now.attachments }
+    ? {
+        body_html: now.body_html,
+        body_text: now.body_text,
+        attachments: now.attachments,
+        snippet: now.snippet,
+      }
     : null;
+}
+
+/**
+ * Whether the engine marked this message as encrypted while it fetched the body (it stores the marker as
+ * the snippet; MailEngine.fetchBody does not return it). Same row, same place as the message we fetched.
+ */
+async function engineMarked(db: Database, row: BodyRow): Promise<boolean> {
+  const now = await db
+    .selectFrom('messages')
+    .select(['snippet', 'uid', 'folder'])
+    .where('id', '=', row.id)
+    .executeTakeFirst()
+    .catch(() => undefined);
+  return (
+    !!now &&
+    String(now.uid) === String(row.uid) &&
+    now.folder === row.folder &&
+    now.snippet === PGP_ENCRYPTED_SNIPPET
+  );
 }
 
 /**
@@ -346,15 +375,19 @@ export async function fetchBodyInto(
       const kept = await keepBodySettled(db, row.id, over).catch(() => null);
       return kept ? { ...row, body_html: kept } : row;
     }
-    return { ...row, body_html: null, body_text: null, attachments: [] };
+    const snippet = (await engineMarked(db, row)) ? PGP_ENCRYPTED_SNIPPET : row.snippet;
+    return { ...row, body_html: null, body_text: null, attachments: [], snippet };
   }
   const stored = await storedSince(db, row);
   if (stored) return { ...row, ...stored };
-  const snippet = (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  // An encrypted message lists as the marker, and the marker is how its row remembers it (see pgpOf).
+  const snippet = (await engineMarked(db, row))
+    ? PGP_ENCRYPTED_SNIPPET
+    : (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
   await storeBody(db, row.id, { html, text, attachments, snippet, cidsComplete: complete }, { over }).catch(
     () => false,
   );
-  return { ...row, body_html: html, body_text: text, attachments };
+  return { ...row, body_html: html, body_text: text, attachments, snippet };
 }
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -373,6 +406,23 @@ export function imageProxyPath(messageId: string, raw: string, width: number | n
   );
   const w = width !== null && Number.isInteger(width) && width >= 1 && width <= 4000 ? `&w=${width}` : '';
   return `/api/mail/messages/${messageId}/image?u=${u}${w}`;
+}
+
+/**
+ * The `pgp` of a body: `"encrypted"`, `"signed"` or null. The server only recognizes OpenPGP mail
+ * (no keys); the browser decrypts or verifies from the raw message. Nothing but the snippet is stored for
+ * it: an encrypted message is recognized by its snippet marker (written at sync and at body fetch), a
+ * signed one by its text (inline) and its `application/pgp-signature` attachment (PGP/MIME).
+ */
+export function pgpOf(
+  row: Pick<BodyRow, 'snippet' | 'body_html' | 'body_text' | 'attachments'>,
+): 'encrypted' | 'signed' | null {
+  if (row.snippet === PGP_ENCRYPTED_SNIPPET) return 'encrypted';
+  return pgpBodyKind({
+    pgp: detectInlinePgp(row.body_text),
+    html: row.body_html,
+    attachments: attachmentsOf(row.attachments).map((a) => ({ contentType: a.type })),
+  });
 }
 
 /** The served body: dark CSS split out, remote images blocked or proxied for this response only. */
@@ -411,7 +461,7 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     inlineImagesFitted: false,
     text: row.body_text,
     attachments: attachmentsOf(row.attachments),
-    pgp: null,
+    pgp: pgpOf(row),
     hasBlockedRemoteImages: hasBlocked,
     remoteImagesBlocked: blocked,
     remoteImagesProxied: !blocked,

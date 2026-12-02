@@ -33,6 +33,11 @@ export type ContractEnv = {
   reportFile: string | undefined;
   /** `CONTRACT_DOMAINS=auth,admin`: only these domains (`domainOf` names); all when unset. */
   domains: string[] | undefined;
+  /**
+   * `CONTRACT_SKIP`: route ids or case titles (`mail.setStar`, `rules.delete [sender rule]`) left out of the
+   * run. For a backend that cannot serve them yet (the fake engine has no mail); empty by default.
+   */
+  skip: string[];
 };
 
 type Source = Record<string, string | undefined>;
@@ -84,6 +89,10 @@ export function readEnv(source: Source = process.env): ContractEnv {
           .map((d) => d.trim())
           .filter(Boolean)
       : undefined,
+    skip: (source.CONTRACT_SKIP ?? '')
+      .split(',')
+      .map((d) => d.trim())
+      .filter(Boolean),
   };
 }
 

@@ -1,6 +1,7 @@
 import type { Config, Database, EventBus, Logger } from '@plimail/core';
 import type { Timings } from '../conn/constants.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
+import type { TokenProvider } from '../conn/oauth.ts';
 import type { RuleForwarder } from '../rules/index.ts';
 import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
@@ -9,8 +10,13 @@ import { createEngineStore } from './store.ts';
 
 export {
   type ConnLike,
+  CopyGoneError,
+  CopyRefusedError,
   type EngineHealth,
+  type EngineMarkAllReadOptions,
+  type FetchBodyOptions,
   FlagsRefusedError,
+  type HeadersWithFlags,
   ImapMailEngine,
   type ImapMailEngineDeps,
   type SyncOps,
@@ -49,14 +55,24 @@ export type CreateMailEngineOptions = {
    * (incremental syncs and backfill), parts read from BODYSTRUCTURE. Never awaited; a rejection is logged.
    */
   onNewMessages?: NewMessagesHook;
+  /**
+   * Access tokens of OAuth (Gmail, Microsoft 365) accounts, refreshed by the caller with the stored
+   * refresh token. Without it OAuth accounts log in with the stored access token and never refresh.
+   */
+  tokens?: TokenProvider;
 };
 
 const truthy = (v: string | undefined) => v === '1' || v === 'true';
+/** Fail-closed: a value set by mistake ("yes", "on", a typo) keeps the engine read-only. */
+const readOnlyFlag = (v: string | undefined) => {
+  const s = (v ?? '').trim().toLowerCase();
+  return s !== '' && s !== '0' && s !== 'false';
+};
 
 /** The production engine: Postgres for accounts and cache, imapflow for the servers. */
 export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
   const env = opts.env ?? process.env;
-  const readOnly = truthy(env.IMAP_READ_ONLY);
+  const readOnly = readOnlyFlag(env.IMAP_READ_ONLY);
   if (readOnly) opts.log.warn('IMAP_READ_ONLY: the mail engine will not change any mailbox');
   return new ImapMailEngine({
     db: opts.db,
@@ -75,6 +91,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
         policy: { allowInsecureTls: true, allowPrivateHosts: truthy(env.ALLOW_PRIVATE_IMAP_HOSTS) },
         maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
         ...(opts.timings ? { timings: opts.timings } : {}),
+        ...(opts.tokens ? { tokens: opts.tokens } : {}),
         logger: opts.log,
       }),
   });

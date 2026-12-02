@@ -5,13 +5,19 @@ export interface ConnectOptions {
   user?: string;
   /** Go through Toxiproxy (port 1144) instead of straight to Dovecot (port 1143). */
   proxied?: boolean;
+  /** Another Dovecot than the lab's, e.g. a throwaway one with a new config. */
+  port?: number;
 }
 
 /** A logged-in imapflow session on the lab. The caller closes it. */
-export async function connect({ user = 'u1', proxied = false }: ConnectOptions = {}): Promise<ImapFlow> {
+export async function connect({
+  user = 'u1',
+  proxied = false,
+  port,
+}: ConnectOptions = {}): Promise<ImapFlow> {
   const client = new ImapFlow({
     host: lab.host,
-    port: proxied ? lab.imapProxied.port : lab.imap.port,
+    port: port ?? (proxied ? lab.imapProxied.port : lab.imap.port),
     secure: false,
     doSTARTTLS: false,
     auth: { user, pass: lab.password },

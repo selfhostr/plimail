@@ -257,7 +257,7 @@ Source: `backend/src/routes/pgp.js` l. 125.
 
 **V1.1-empty.** `200` `{ "results": { "ann@example.org": { "source": null, "keys": [] } } }`.
 
-Front: Body `{ emails: string[] (at most 50, 320 chars each), local?: true }`, else `400`. The composer (`ComposeModal.jsx` l. 1548, `PgpSendPanel.jsx` l. 29) and the reader (`utils/pgpReader.js` `senderKeysFor`) read `results[<address>]` with `keys` and `source`. Answer one entry per requested address with no key: `{ source: null, keys: [] }`, keyed by the address exactly as sent and, if different, its lowercase form (the reader looks up the lowercase one, the composer the one it sent). Never set `error: true` (the composer reads it as a failed lookup and blocks encryption with an error, instead of "no key found").
+Front: Body `{ emails: string[] (at most 50, 320 chars each), local?: true }`, else `400 { "error": "emails must be an array of at most 50 addresses" }`; `local` is read as in the old route (only `true` means local, any other value is ignored). The composer (`ComposeModal.jsx` l. 1548, `PgpSendPanel.jsx` l. 29) and the reader (`utils/pgpReader.js` `senderKeysFor`) read `results[<address>]` with `keys` and `source`. Answer one entry per requested address with no key: `{ source: null, keys: [] }`, keyed by the address exactly as sent and, if different, its lowercase form (the reader looks up the lowercase one, the composer the one it sent). Never set `error: true` (the composer reads it as a failed lookup and blocks encryption with an error, instead of "no key found").
 
 Source: `backend/src/routes/pgp.js` l. 138-170.
 

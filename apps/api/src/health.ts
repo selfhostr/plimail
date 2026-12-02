@@ -23,9 +23,11 @@ export type HealthReport = {
 };
 
 /**
- * An enabled account is degraded when it is not connected, carries an error, has had no successful sync
- * within `staleMs` (an account that never synced counts from `startedAt`), or is IDLE-capable and
- * persistent but not idling.
+ * An enabled account is degraded when the engine reports a `problem` (reconnects failing, an error, no sync
+ * for too long, IDLE expected but missing on several checks in a row), carries an error, is not connected, or
+ * has had no successful sync within `staleMs` (an account that never synced counts from `startedAt`).
+ * `idling` alone proves nothing: it is false for a moment whenever a command runs, and a polled account
+ * (`mode: 'poll'`) never idles.
  */
 export function aggregateHealth(
   accounts: Array<{ accountId: string; health: ReportedHealth }>,
@@ -44,9 +46,9 @@ export function aggregateHealth(
     };
     const lastSync = h.lastSyncAt ? Date.parse(h.lastSyncAt) : Number.NaN;
     const since = Number.isNaN(lastSync) ? startedAt : lastSync;
-    if (h.lastError) report.problem = `error: ${h.lastError}`;
+    if (h.problem) report.problem = h.problem;
+    else if (h.lastError) report.problem = `error: ${h.lastError}`;
     else if (!h.connected) report.problem = 'not connected';
-    else if (h.mode === 'idle' && !h.idling) report.problem = 'IDLE is not running';
     else if (now - since > staleMs) report.problem = 'no successful sync recently';
     return report;
   });

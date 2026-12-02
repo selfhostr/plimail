@@ -100,6 +100,33 @@ describe('selectInviteParts', () => {
 });
 
 describe('invite recorder hook', () => {
+  it("records the message where its ref says, not under the event's folder (a rule filed it away)", async () => {
+    const recorded: unknown[][] = [];
+    const hook = createInviteRecorder({
+      mailInvites: { recordInviteParts: async (...args) => void recorded.push(args) },
+      log: { warn: () => {} },
+    });
+    await hook({
+      accountId: 'acc',
+      folder: 'INBOX',
+      messages: [
+        {
+          rowId: 'row-1',
+          ref: { accountId: 'acc', folder: 'Meetings', uid: 7, uidValidity: 3, messageId: '<m@x>' },
+          calendarParts: [{ partId: '2', method: 'REQUEST' }],
+        },
+      ],
+    });
+    expect(recorded).toEqual([
+      [
+        'acc',
+        'Meetings',
+        7,
+        [{ part: '2', type: 'text/calendar', encoding: '7bit', charset: 'utf-8', method: 'REQUEST' }],
+      ],
+    ]);
+  });
+
   it('records a REQUEST, lists it, and answers it', async () => {
     const acc = await setup();
     const m = await seedMail(acc, { ical: invite('REQUEST') });

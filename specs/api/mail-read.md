@@ -378,8 +378,10 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   server may decline with `204`, no body, and header `X-Prefetch` set to `later` (the provider is
   being backed off), `never` (prefetches are off for this account) or `repair` (the stored body is
   due a repair, which the real click does). A prefetch never counts as user activity.
-  New backend: `later` is answered while the engine's health reports a connection cooldown
-  (`cooldownUntil`); `never` is not answered (no per-provider prefetch profile).
+  New backend: a prefetch that fetches calls `MailEngine.fetchBody(ref, { background: true })` (low
+  priority, no user-activity stamp); a real read calls it with `background: false`. `later` is answered
+  while the engine's health reports a connection cooldown (`cooldownUntil`); `never` is not answered (no
+  per-provider prefetch profile).
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`. Deleted rows are still served if they belong to the user.
 - **503.** Fixed sentences, never the raw error, checked in this order:
@@ -612,8 +614,8 @@ front does not depend on any of them.
   store time what the old route patched at serve time. A stored `''`, or a body of attachments only,
   counts as stored (S/MIME), where the old route fetched again. The snippet of a fetched body is
   built from its text part only.
-- **Prefetch and user activity.** `MailEngine.fetchBody` has no `background` flag: a hover prefetch
-  counts as user activity in the engine, and getBcc no longer marks activity. Needs a contract change.
+- **Prefetch and user activity: closed.** `prefetch=1` passes `fetchBody(ref, { background: true })`, so a
+  hover prefetch no longer counts as user activity in the engine. getBcc no longer marks activity.
 - **Reactions with an unknown emoji** are not read from the server again (V1.1; the new sync always
   stores the emoji with the reaction).
 - **Threads.** Rows without a Message-ID are kept one by one (the old `DISTINCT ON` merged them), and a

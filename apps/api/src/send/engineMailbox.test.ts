@@ -27,14 +27,23 @@ describe('removeIfMessageId (INV-01: a draft is never expunged on a guess)', () 
 });
 
 describe('the rest of the port', () => {
-  it('reads the header block alone when the engine can, as bytes ended by a blank line', async () => {
-    const block = await mailbox({ fetchHeaders: async () => 'Subject: é' }).fetchHeaderBlock(ref);
+  it('reads the header block and the server flags in one call, the block as bytes ended by a blank line', async () => {
+    const calls: unknown[][] = [];
+    const fetchHeaders = async (...args: unknown[]) => {
+      calls.push(args);
+      return { headers: 'Subject: é', flags: ['$MDNSent', '\\Seen'] };
+    };
+    const { block, flags } = await mailbox({ fetchHeaders }).fetchHeadersAndFlags(ref);
     expect(Buffer.from(block).toString('latin1')).toBe('Subject: é\r\n\r\n');
+    expect(flags).toEqual(['$MDNSent', '\\Seen']);
+    expect(calls).toEqual([[ref, { withFlags: true }]]);
   });
 
-  it('falls back to the whole message when it cannot', async () => {
-    const raw = new Uint8Array([1, 2, 3]);
-    expect(await mailbox({ fetchRaw: async () => raw }).fetchHeaderBlock(ref)).toBe(raw);
+  it('never falls back to the synced flags: a failed read throws', async () => {
+    const fetchHeaders = async () => {
+      throw new Error('the server returned no FLAGS');
+    };
+    await expect(mailbox({ fetchHeaders }).fetchHeadersAndFlags(ref)).rejects.toThrow('no FLAGS');
   });
 
   it('answers null for a part that is not there', async () => {

@@ -122,11 +122,6 @@ export const registerAccountRoutes: RouteModule = (api) => {
   const serialized = createKeyedSerializer();
   const reconnects = new ReconnectQueue();
   const reindexing = new Set<string>();
-  /** The engine's own view, when it has one (packages/imap `ImapMailEngine.reindexRunning`; not in MailEngine). */
-  const reindexRunning = (accountId: string): boolean => {
-    const probe = (engine as { reindexRunning?: (accountId: string) => boolean }).reindexRunning;
-    return typeof probe === 'function' ? probe.call(engine, accountId) === true : false;
-  };
 
   const seal = (value: string | null | undefined) => encrypt(value, acc.encryptionKey);
   const ownerId = (c: Context<AppEnv>) => c.get('userId');
@@ -660,7 +655,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         const account = await store.find(ownerId(c), params.id);
         if (!account?.enabled || account.protocol !== 'imap') return notFound(c);
         // The engine also starts a reindex by itself, for a new account (#122): that one counts too.
-        const alreadyRunning = reindexing.has(account.id) || reindexRunning(account.id);
+        const alreadyRunning = reindexing.has(account.id) || engine.reindexRunning(account.id);
         if (!alreadyRunning) {
           reindexing.add(account.id);
           void (async () => {

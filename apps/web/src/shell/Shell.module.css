@@ -1,0 +1,124 @@
+.app {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font-family: var(--font-ui);
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: var(--size-sidebar);
+  border-right: 1px solid var(--c-line);
+}
+
+.top {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+  padding: var(--space-8) var(--space-6);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.primary {
+  flex-shrink: 0;
+  margin-bottom: var(--space-5);
+}
+
+.spacer {
+  flex-shrink: 0;
+  height: var(--space-5);
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.account {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  height: var(--size-account-row);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-base) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.account[data-hovered] {
+  background: var(--c-surface);
+}
+
+.account[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.chevron {
+  display: flex;
+  width: 14px;
+  color: var(--c-ink-3);
+}
+
+.accountName {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.accountCount {
+  color: var(--c-ink-2);
+  font-weight: var(--fw-regular);
+}
+
+.folders {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: var(--space-3);
+  padding-left: var(--space-12);
+}
+
+.note {
+  margin: var(--space-2) var(--space-5);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.skeletonRow {
+  display: flex;
+  align-items: center;
+  height: var(--size-account-row);
+  padding: 0 var(--space-5);
+}
+
+.back {
+  height: var(--size-primary-button);
+  margin-bottom: var(--space-5);
+  color: var(--c-ink);
+}

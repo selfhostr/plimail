@@ -1,5 +1,6 @@
 // What each settings section shows under its title. Each section lives in its own folder.
 import type { ComponentType } from 'react';
+import { AiFields } from './AiFields.tsx';
 import { AccountsSection } from './accounts/AccountsSection.tsx';
 import { AdvancedSection } from './advanced/AdvancedSection.tsx';
 import { CalendarSection } from './calendar/CalendarSection.tsx';
@@ -11,7 +12,6 @@ import type { SectionId } from './sections.tsx';
 import { SecuritySection } from './security/SecuritySection.tsx';
 import { SignaturesSection } from './signatures/SignaturesSection.tsx';
 
-/** Assistant IA stays empty here: another change fills it. */
 export const sectionContent: Record<SectionId, ComponentType | null> = {
   general: GeneralFields,
   accounts: AccountsSection,
@@ -21,6 +21,6 @@ export const sectionContent: Record<SectionId, ComponentType | null> = {
   calendar: CalendarSection,
   contacts: ContactsSection,
   security: SecuritySection,
-  ai: null,
+  ai: AiFields,
   advanced: AdvancedSection,
 };

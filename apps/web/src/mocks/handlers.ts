@@ -5,9 +5,11 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import { HttpResponse, http, ws } from 'msw';
 import { bookRoutes } from '../screens/contacts/routes.ts';
 import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
+import { aiHandlers } from './aiFixtures.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
+import * as reactions from './reactions.ts';
 import { settingsHandlers } from './settings/index.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -65,6 +67,31 @@ export const mailHandlers = [
     return svg
       ? new HttpResponse(svg, { headers: { 'Content-Type': 'image/svg+xml' } })
       : HttpResponse.json({ error: 'Not available' }, { status: 404 });
+  }),
+  http.get(path('search.messages'), ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const text = q.get('q') ?? '';
+    if (!text.trim()) return HttpResponse.json({ messages: [] });
+    return HttpResponse.json(
+      mail.searchResults(new Date(), text, {
+        accountId: q.get('accountId'),
+        folder: q.get('folder'),
+        offset: Number(q.get('offset') ?? 0),
+        limit: Number(q.get('limit') ?? 50),
+      }),
+    );
+  }),
+  http.get(path('mail.getReactions'), ({ params }) => {
+    const messageId = String(params.id);
+    return mail.findMail(messageId)
+      ? HttpResponse.json({ reactions: reactions.reactionsOf(messageId) })
+      : notFound();
+  }),
+  http.post(path('mailSend.sendReaction'), async ({ request }) => {
+    const { messageId, emoji } = (await request.json()) as { messageId: string; emoji: string };
+    if (!mail.findMail(messageId)) return notFound();
+    reactions.addReaction(messageId, emoji);
+    return HttpResponse.json({ ok: true, emoji });
   }),
   http.patch(path('mail.setRead'), async ({ params, request }) => {
     const id = String(params.id);
@@ -192,6 +219,7 @@ export const handlers = [
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
+  ...aiHandlers,
   // Last: the routes only the settings call. A settings test puts its own section's handlers first.
   ...settingsHandlers,
 ];

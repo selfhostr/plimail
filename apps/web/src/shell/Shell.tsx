@@ -1,6 +1,7 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
+import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
@@ -67,6 +68,7 @@ export function Shell() {
         <ConnectionBanner />
         <Outlet />
       </main>
+      <Overlays />
     </div>
   );
 }

@@ -9,7 +9,7 @@
 //   evidence (INV-01, date + sender + subject) nothing proves the UID still holds it. It comes back failed.
 // - Capabilities MailEngine does not have (headers, copy, folder management) are called when the engine
 //   object provides them, and throw EngineUnsupportedError otherwise.
-import type { AttachmentMeta, MailEngine, MessageRef } from '@plimail/contract';
+import type { AttachmentMeta, MailEngine, MessageRef, MoveGuard } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 
@@ -36,7 +36,10 @@ export class EngineUnsupportedError extends Error {
 export type EngineExtras = {
   fetchHeaders?(ref: MessageRef): Promise<string>;
   copy?(refs: MessageRef[], target: string): Promise<Array<{ from: MessageRef; newUid: number | null }>>;
-  /** Creates the folder (an existing one is not an error) and returns its real server path. */
+  /**
+   * Creates the folder (an existing one is not an error) and returns its real server path. `path` names
+   * its levels with `/` (or the server delimiter); the engine joins them with the server delimiter.
+   */
   createFolder?(accountId: string, path: string): Promise<string>;
   renameFolder?(accountId: string, oldPath: string, newPath: string): Promise<void>;
   deleteFolder?(accountId: string, path: string): Promise<void>;
@@ -161,6 +164,19 @@ export class MailOps {
       }
     }
     return report;
+  }
+
+  /**
+   * I6: holds `refs` against sync from before `fn` (the move and the row update) until it settles, even
+   * when it throws. Moves go through here; `remove` does not need it.
+   */
+  async guarded<T>(refs: MessageRef[], fn: () => Promise<T>): Promise<T> {
+    const guard: MoveGuard = this.engine.guardMove(refs);
+    try {
+      return await fn();
+    } finally {
+      guard.release();
+    }
   }
 
   /** Permanent delete, checked by the engine (INV-01). A UID already gone counts as deleted. Never throws. */

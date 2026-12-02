@@ -108,10 +108,10 @@ describe('settings page', () => {
     expect(JSON.parse(localStorage.getItem('plimail.settings.local') ?? '{}').replyDefault).toBe('replyAll');
   });
 
-  it('keeps Assistant IA empty under its title', async () => {
+  it('shows the assistant settings under Assistant IA', async () => {
     await renderApp('/settings/ai');
     expect(await screen.findByRole('heading', { level: 1, name: 'Assistant IA' })).toBeTruthy();
-    expect(screen.getByText('Cette section arrive bientôt.')).toBeTruthy();
+    expect(await screen.findByRole('switch', { name: "Activer l'assistant IA" })).toBeTruthy();
   });
 
   it('sends an unknown section back to Général', async () => {

@@ -25,7 +25,7 @@ export const k = {
     calendar: 'Les agendas affichés, le fuseau horaire et le premier jour de la semaine.',
     contacts: "Les carnets d'adresses synchronisés et ce qu'ils contiennent.",
     security: "Mot de passe, double authentification, clés d'accès et jetons.",
-    ai: 'Cette section arrive bientôt.',
+    ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
     advanced: "La version du serveur, la synchronisation et l'index de recherche.",
   } satisfies Record<SectionId, string>,
 };

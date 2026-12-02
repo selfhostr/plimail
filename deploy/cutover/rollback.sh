@@ -18,6 +18,6 @@ done
 
 say "restoring $SAVED"
 run cp -p "$SAVED" "$DIR/docker-compose.override.yml"
-run docker compose --project-directory "$DIR" up -d plimail
+run docker compose --project-directory "$DIR" up -d --no-deps plimail
 wait_health || die "rolled back but $HEALTH_URL is still not healthy: check the logs"
 say "healthy after rollback"

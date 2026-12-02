@@ -15,6 +15,12 @@ function reading() {
   return screen.getByRole('region', { name: 'Lecture' });
 }
 
+/** The name of the signs button: what they are about, then each plate, spaces as the browser joins them. */
+function signsName(...labels: string[]): RegExp {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^Sécurité de l'expéditeur :\\s*${labels.map(esc).join('\\s*,\\s*')}$`);
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 10, 30, 12, 0));
@@ -49,7 +55,7 @@ describe('sender', () => {
   it('says a failed authentication loudly, and a first contact', async () => {
     await open(PHISHING);
     const signs = await within(reading()).findByRole('button', {
-      name: "Sécurité de l'expéditeur : Non authentifié, Premier contact, Externe",
+      name: signsName('Non authentifié', 'Premier contact', 'Externe'),
     });
     expect(
       within(reading()).getByText(
@@ -64,7 +70,9 @@ describe('sender', () => {
 
   it("warns when a contact's name comes from another address, even when that address passes", async () => {
     await open(NAMESAKE);
-    await within(reading()).findByRole('button', { name: /Vérifié, Premier contact, Externe/ });
+    await within(reading()).findByRole('button', {
+      name: signsName('Vérifié', 'Premier contact', 'Externe'),
+    });
     expect(
       await within(reading()).findByText(
         'Mathieu Roux est dans tes contacts avec mathieu@selfhostr.test, mais ce mail vient de mathieu.roux@freemail.test.',
@@ -74,14 +82,16 @@ describe('sender', () => {
 
   it('shows a signed message as signed, and says the signature is not checked', async () => {
     await open(SIGNED);
-    const signs = await within(reading()).findByRole('button', { name: /Vérifié, Externe, Signé/ });
+    const signs = await within(reading()).findByRole('button', {
+      name: signsName('Vérifié', 'Externe', 'Signé'),
+    });
     await userEvent.click(signs);
     expect(await screen.findByText(/Plimail ne vérifie pas encore la signature/)).toBeTruthy();
   });
 
   it('shows an encrypted message, relayed by a list', async () => {
     await open(ENCRYPTED);
-    await within(reading()).findByRole('button', { name: /Via un relais, Externe, Chiffré/ });
+    await within(reading()).findByRole('button', { name: signsName('Via un relais', 'Externe', 'Chiffré') });
   });
 
   it('shows no sign when the API sends no safety field', async () => {
@@ -95,9 +105,7 @@ describe('sender', () => {
   it('shows nothing for "Externe" on a personal domain: no one else in the contacts there', async () => {
     server.use(http.get('*/api/contacts', () => HttpResponse.json({ contacts: [], total: 0 })));
     await open(PHISHING);
-    await within(reading()).findByRole('button', {
-      name: "Sécurité de l'expéditeur : Non authentifié, Premier contact",
-    });
+    await within(reading()).findByRole('button', { name: signsName('Non authentifié', 'Premier contact') });
   });
 });
 

@@ -10,6 +10,7 @@ import {
   createRegexSet,
   prepareRulePatterns,
   type RegexSet,
+  regexSetReady,
   releaseRegexSet,
   type SkipReason,
   type UnsafeReason,
@@ -181,6 +182,10 @@ async function run(
   outcome.remaining = candidates.map((c) => c.id);
   try {
     for (const c of candidates) {
+      // One message's regexes can take most of a second: let the rest of the process run between messages,
+      // and let a fallback worker replacing one stopped at a deadline start before this message needs it.
+      await new Promise(setImmediate);
+      await regexSetReady(prepared);
       const headers = { ...c.message.headers, ...extra.get(c.id) };
       outcome.plans.set(c.id, planMessage({ ...c.message, headers }, rules, blocked, prepared));
     }

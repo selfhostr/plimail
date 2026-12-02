@@ -6,12 +6,16 @@
 //    REGEX_INPUT_MAX characters is refused.
 // 2. Fallback (what RE2 cannot express: backreferences, lookaheads, identity escapes such as "\p" or "\A"
 //    that RE2 reads differently, counts over 1000): V8 in a worker thread, on the first REGEX_INPUT_MAX
-//    characters, waited for at most FALLBACK_DEADLINE_MS. A miss means "no match" for that call only: a
-//    pattern is never disabled because of what one mail contained. A fallback pattern shaped for exponential
-//    backtracking (a quantified group holding a quantifier or an alternation) is refused, as the old engine did.
+//    characters, waited for at most FALLBACK_DEADLINE_MS once the worker listens (its start, 100 to 200 ms on a
+//    loaded host, is never counted). A miss means "no match" for that call only: a pattern is never disabled
+//    because of what one mail contained, and the worker replacing the one stopped serves the next mail. A
+//    fallback pattern shaped for exponential backtracking (a quantified group holding a quantifier or an
+//    alternation) is refused, as the old engine did.
 // Every match draws on a RegexBudget, one per message: linear work and fallback time are both capped, so a
 // message with many recipients or many rules cannot stall the server either. Past the budget a condition
-// does not match, and the skip is reported to the caller (which logs it).
+// does not match, and the skip is reported to the caller (which logs it). In a prepared run, part of the linear
+// work is kept so that every pattern can read REGEX_INPUT_MAX characters: an early rule reading a long body in
+// full cannot leave the later ones nothing.
 // Semantics follow JavaScript's `new RegExp(pattern, 'i')`: before compiling for RE2, "." and "\s" are
 // rewritten to JavaScript's sets, and any escape whose meaning could differ goes to the fallback instead.
 // Known differences: RE2 reads code points where JavaScript without the u flag reads UTF-16 units ("^.$"
@@ -41,6 +45,8 @@ export const FOLD_WORK_PER_CODE_POINT = 2;
 export const MAX_FOLD_SPAN = 200_000;
 /** How long one fallback match may run, and every fallback match of one message together. */
 export const FALLBACK_DEADLINE_MS = 50;
+/** How long a fallback worker may take to start before a match needing it gives up (not counted in a deadline). */
+export const WORKER_START_MS = 1_000;
 /** Compilation work a rules run may do for patterns missing from the cache; the rest wait for a later run. */
 export const RUN_COMPILE_WORK = 5_000_000;
 /** Distinct regex patterns one rules run prepares at most: rules past it are skipped (and logged). */
@@ -56,6 +62,10 @@ export type RegexBudget = {
   prepared?: RegexSet;
   /** Work left for linear matches and compilations. */
   linearWork: number;
+  /** Prepared linear patterns this message has not run yet, and the work kept for each to read REGEX_INPUT_MAX. */
+  reserved: Map<string, number>;
+  /** The sum of `reserved`. */
+  reservedWork: number;
   fallbackMs: number;
   /** The most one fallback match may take. */
   deadlineMs: number;
@@ -65,9 +75,18 @@ export type RegexBudget = {
 export function createRegexBudget(
   o: { linearWork?: number; fallbackMs?: number; deadlineMs?: number; prepared?: RegexSet } = {},
 ): RegexBudget {
+  const reserved = new Map<string, number>();
+  let reservedWork = 0;
+  for (const [pattern, c] of o.prepared?.compiled ?? []) {
+    if (c.kind !== 'linear') continue;
+    reserved.set(pattern, c.size * REGEX_INPUT_MAX);
+    reservedWork += c.size * REGEX_INPUT_MAX;
+  }
   return {
     ...(o.prepared ? { prepared: o.prepared } : {}),
     linearWork: o.linearWork ?? MESSAGE_LINEAR_WORK,
+    reserved,
+    reservedWork,
     fallbackMs: o.fallbackMs ?? FALLBACK_DEADLINE_MS,
     deadlineMs: o.deadlineMs ?? FALLBACK_DEADLINE_MS,
     skips: [],
@@ -408,7 +427,7 @@ export function patternEngine(
 }
 
 // The fallback worker. Shared state: [0] id of the last answer, [1] its result (0 no, 1 yes, 2 error),
-// [2] 1 once the worker listens.
+// [2] 1 once the worker listens. It also posts one message then, for a caller waiting without blocking.
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
 const state = new Int32Array(workerData);
@@ -421,21 +440,31 @@ parentPort.on('message', ({ id, source, input }) => {
 });
 Atomics.store(state, 2, 1);
 Atomics.notify(state, 2);
+parentPort.postMessage('ready');
 `;
 
+/** `readyBy`: when a match stops waiting for it to listen (performance.now()). */
+type FallbackWorker = { worker: Worker; state: Int32Array; readyBy: number; ready: Promise<void> };
+
 let workerSource = WORKER_SOURCE;
-let fallback: { worker: Worker; state: Int32Array } | null = null;
+let fallback: FallbackWorker | null = null;
 let lastId = 0;
 
 /** Starts the fallback worker if none is running; never waits for it. */
-function startWorker(): { worker: Worker; state: Int32Array } | null {
+function startWorker(): FallbackWorker | null {
   if (fallback) return fallback;
   try {
     const state = new Int32Array(new SharedArrayBuffer(12));
     const worker = new Worker(workerSource, { eval: true, workerData: state.buffer });
     worker.unref();
-    const self = { worker, state };
+    let settle = () => {};
+    const ready = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    worker.once('message', () => settle());
+    const self = { worker, state, readyBy: performance.now() + WORKER_START_MS, ready };
     const drop = () => {
+      settle();
       if (fallback === self) fallback = null;
     };
     worker.on('error', drop);
@@ -454,10 +483,29 @@ export function stopFallbackWorker(): void {
   if (w) void w.worker.terminate();
 }
 
-/** Tests only: replace the worker's source (null restores it), to simulate a worker that never starts. */
-export function setFallbackWorkerSourceForTests(source: string | null): void {
+/**
+ * Waits, without blocking the event loop, until the set's fallback patterns have a worker listening (or it is
+ * past WORKER_START_MS). A run calls it before each message, so a worker started to replace one stopped at a
+ * deadline is ready before the next message needs it.
+ */
+export async function regexSetReady(set: RegexSet): Promise<void> {
+  if (![...set.compiled.values()].some((c) => c.kind === 'fallback')) return;
+  const w = startWorker();
+  if (!w || Atomics.load(w.state, 2) !== 0) return;
+  const left = w.readyBy - performance.now();
+  if (left <= 0) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([w.ready, new Promise((resolve) => (timer = setTimeout(resolve, left)))]);
+  clearTimeout(timer);
+}
+
+/**
+ * Tests only: replace the worker's source (null restores it), to simulate a worker that never starts; a
+ * function gets the real source.
+ */
+export function setFallbackWorkerSourceForTests(source: string | null | ((real: string) => string)): void {
   stopFallbackWorker();
-  workerSource = source ?? WORKER_SOURCE;
+  workerSource = typeof source === 'function' ? source(WORKER_SOURCE) : (source ?? WORKER_SOURCE);
 }
 
 /** Waits until `state[index]` leaves `from` or `deadline` (performance.now()) passes. */
@@ -470,24 +518,34 @@ function waitWhile(state: Int32Array, index: number, from: number, deadline: num
   }
 }
 
-/** Runs a fallback pattern in the worker within `deadline`. */
-function runFallback(source: string, input: string, deadline: number): boolean | 'timed_out' | 'unavailable' {
+/** Runs a fallback pattern in the worker for at most `ms`; `spent`: how long the match itself took. */
+function runFallback(
+  source: string,
+  input: string,
+  ms: number,
+): { result: boolean | 'timed_out' | 'unavailable'; spent: number } {
   const w = startWorker();
-  if (!w) return 'unavailable';
-  // Normally warm already (started when the pattern was compiled); its start counts against the deadline.
-  if (!waitWhile(w.state, 2, 0, deadline)) return 'unavailable';
+  if (!w) return { result: 'unavailable', spent: 0 };
+  // Normally listening already (a run awaits regexSetReady). Its start is not the pattern's time: the deadline
+  // runs from when it listens.
+  if (!waitWhile(w.state, 2, 0, w.readyBy)) {
+    stopFallbackWorker(); // the next message tries a new one
+    return { result: 'unavailable', spent: 0 };
+  }
+  const started = performance.now();
+  const deadline = started + ms;
   lastId = (lastId % 0x7fffffff) + 1;
   const id = lastId;
   // One match at a time, and a worker answers only its own: the next change of [0] is this answer.
   const before = Atomics.load(w.state, 0);
   w.worker.postMessage({ id, source, input });
   if (waitWhile(w.state, 0, before, deadline) && Atomics.load(w.state, 0) === id) {
-    return Atomics.load(w.state, 1) === 1;
+    return { result: Atomics.load(w.state, 1) === 1, spent: performance.now() - started };
   }
   // Still running: stop it (V8 interrupts the regex) and warm a new one for the next match.
   stopFallbackWorker();
   startWorker();
-  return 'timed_out';
+  return { result: 'timed_out', spent: performance.now() - started };
 }
 
 /**
@@ -510,21 +568,29 @@ export function regexMatches(
   }
   if (c.kind === 'unsafe') return false;
   if (c.kind === 'linear') {
+    const own = budget.reserved.get(pattern);
+    if (own !== undefined) {
+      budget.reserved.delete(pattern);
+      budget.reservedWork -= own;
+    }
     // Read what the pattern's size and the work left allow, but at least REGEX_INPUT_MAX characters (or the
-    // whole field): past that, skip rather than read less.
-    const affordable = Math.min(c.read, Math.floor(budget.linearWork / c.size));
-    if (affordable < Math.min(input.length, REGEX_INPUT_MAX)) return skip(budget, pattern, 'budget');
+    // whole field): past that, skip rather than read less. Beyond that minimum, only the work not kept for the
+    // prepared patterns still to run.
+    const least = Math.min(input.length, REGEX_INPUT_MAX);
+    const spare = Math.floor((budget.linearWork - budget.reservedWork) / c.size);
+    const affordable = Math.min(c.read, Math.floor(budget.linearWork / c.size), Math.max(least, spare));
+    if (affordable < least) return skip(budget, pattern, 'budget');
     const text = input.length > affordable ? input.slice(0, affordable) : input;
     budget.linearWork -= c.size * Math.max(text.length, 1);
     return c.re.test(text);
   }
   if (budget.fallbackMs <= 0) return skip(budget, pattern, 'budget');
-  const started = performance.now();
-  const result = runFallback(
+  const { result, spent } = runFallback(
     c.source,
     input.length > REGEX_INPUT_MAX ? input.slice(0, REGEX_INPUT_MAX) : input,
-    started + Math.min(budget.deadlineMs, budget.fallbackMs),
+    Math.min(budget.deadlineMs, budget.fallbackMs),
   );
-  budget.fallbackMs -= performance.now() - started;
+  // A worker that did not start is not waited for again in this message.
+  budget.fallbackMs = result === 'unavailable' ? 0 : budget.fallbackMs - spent;
   return typeof result === 'boolean' ? result : skip(budget, pattern, result);
 }

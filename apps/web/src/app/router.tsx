@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { isAdminSectionId } from '../admin/strings.ts';
+import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { AboutPage } from '../pages/AboutPage.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { HelpPage } from '../pages/HelpPage.tsx';
@@ -52,7 +53,9 @@ const root = createRootRoute({
   component: () => (
     <AriaRouter>
       <Gate>
-        <Shell />
+        <FirstRun>
+          <Shell />
+        </FirstRun>
       </Gate>
     </AriaRouter>
   ),

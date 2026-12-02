@@ -4,6 +4,7 @@ process.env.TZ = 'Europe/Zurich';
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
+import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
 import { resetPerfMock } from '../mocks/perfFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
@@ -25,6 +26,8 @@ afterEach(() => {
   server.resetHandlers();
   resetMailMock();
   resetPerfMock();
+  resetOnboardingMock();
+  (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
 });
 afterAll(() => {

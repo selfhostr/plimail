@@ -13,6 +13,7 @@ import {
   SchemaRefusedError,
 } from './baseline.ts';
 import { applyMigrations } from './migrations.ts';
+import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
 import { registerAdminSettingsRoutes } from './routes/adminSettings.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
@@ -107,6 +108,16 @@ describe('ensureBaseSchema', () => {
         'registration_open',
       ].sort(),
     );
+  });
+
+  it('records the old backend migrations, so a rollback does not replay them (0051 is not idempotent)', async () => {
+    const { db } = emptyPglite();
+    await ensureBaseSchema(db);
+    await applyMigrations(db);
+    const { rows } = await client.query<{ n: number }>('SELECT count(*)::int AS n FROM schema_migrations');
+    expect(rows[0]?.n).toBe(OLD_BACKEND_MIGRATIONS.length);
+    expect(OLD_BACKEND_MIGRATIONS).toContain('0051_folder_server_status');
+    expect(OLD_BACKEND_MIGRATIONS).toEqual([...OLD_BACKEND_MIGRATIONS].sort());
   });
 
   it('applies nothing on a database that already has the schema', async () => {

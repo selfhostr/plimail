@@ -12,10 +12,11 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { t } from '../../strings.ts';
+import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
 import type { Detail } from './cache.ts';
 import { extLabel, fileSize, fullDate, initial, readingDate, recipients, senderLabel } from './format.ts';
-import { IconContrast, IconMore, IconReact, IconReply, IconSparkle } from './icons.tsx';
+import { IconContrast, IconMore, IconReact, IconReply } from './icons.tsx';
 import type { Entry } from './items.ts';
 import type { MailActions } from './queries.ts';
 import { useBody, useMessage } from './queries.ts';
@@ -50,11 +51,14 @@ export function ReadingPane(props: Props) {
     if (!detail.is_read) actions.setRead(detail.id, true);
   }, [detail, actions]);
 
+  // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
+  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined);
+
   return (
     <section className={s.pane} aria-label={t.messages.reading}>
       <header className={s.toolbar}>
         <div className={s.spacer} />
-        {detail ? <Toolbar detail={detail} {...props} /> : null}
+        {detail ? <Toolbar detail={detail} ai={assistant.menu} {...props} /> : null}
       </header>
       {!id ? (
         <div className={s.empty}>
@@ -81,13 +85,13 @@ export function ReadingPane(props: Props) {
           <Skeleton width="90%" />
         </div>
       ) : (
-        <Message key={detail.id} detail={detail} {...props} />
+        <Message key={detail.id} detail={detail} ai={assistant.panel} {...props} />
       )}
     </section>
   );
 }
 
-function Toolbar({ detail, actions, onArchive, onDelete }: Props & { detail: Detail }) {
+function Toolbar({ detail, ai, actions, onArchive, onDelete }: Props & { detail: Detail; ai: ReactNode }) {
   const entry = entryOfDetail(detail);
   return (
     <>
@@ -108,8 +112,7 @@ function Toolbar({ detail, actions, onArchive, onDelete }: Props & { detail: Det
           </Menu>
         </Popover>
       </MenuTrigger>
-      {/* The AI assistant has no backend yet: the button is here, nothing behind it. */}
-      <IconButton aria-label={t.messages.ai} icon={<IconSparkle />} />
+      {ai}
       <IconButton aria-label={t.messages.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={t.messages.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
       <MenuTrigger>
@@ -135,7 +138,7 @@ function attachmentUrl(id: string, part: string): string {
   return buildPath(route('mail.getAttachment').path, { id, part });
 }
 
-function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: Detail }) {
+function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detail: Detail; ai: ReactNode }) {
   const body = useBody(detail.id);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const loaded = body.data ?? null;
@@ -219,6 +222,7 @@ function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: D
           </li>
         </ul>
       ) : null}
+      {ai}
       {content}
     </article>
   );

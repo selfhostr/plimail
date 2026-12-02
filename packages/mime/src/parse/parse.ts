@@ -18,7 +18,7 @@
 import PostalMime from 'postal-mime';
 import { detectInlinePgp, detectPgpMime, type PgpInfo } from '../pgp/detect.ts';
 import { keepChosenAlternatives } from './alternatives.ts';
-import { resolveUnknownCharsets } from './charset.ts';
+import { type Fallback, mayNeedFallback, resolveUnknownCharsets } from './charset.ts';
 import {
   type Addr,
   decodeHeaderText,
@@ -181,8 +181,11 @@ export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {
   const { warnings, warn } = warningList();
   const raw = crOnlyAsCrlf(input, warn);
   const headers = buildHeaders(readHeaders(raw), warn);
-  const structure = walkStructure(raw);
-  const resolved = resolveUnknownCharsets(raw, structure.leaves);
+  // A first walk only to pick the fallback charsets, and only when a label calls for one: dropped before
+  // postal-mime runs, so its leaves do not add to postal-mime's peak memory on a message with very many parts.
+  const resolved = mayNeedFallback(raw)
+    ? resolveUnknownCharsets(raw, walkStructure(raw).leaves)
+    : { raw, chosen: new Map<string, Fallback>() };
   let email: Awaited<ReturnType<typeof PostalMime.parse>>;
   try {
     email = await PostalMime.parse(keepChosenAlternatives(resolved.raw), {
@@ -206,6 +209,7 @@ export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {
       warnings,
     };
   }
+  const structure = walkStructure(raw);
   for (const w of structure.warnings) warn(w);
   const leaves = structure.leaves;
   let cursor = 0;

@@ -102,6 +102,21 @@ function charsetSpan(head: Uint8Array): { start: number; end: number; label: str
   return { start, end: start + quoted.length, label: quoted.replace(/^"|"$/g, '').trim() };
 }
 
+const ANY_CHARSET = /charset\s*=\s*"?([^\s";]+)/gi;
+
+/**
+ * Whether any charset parameter in the message calls for a fallback: a cheap scan, so a message with none (most
+ * mail) skips the structure walk of `resolveUnknownCharsets`, whose cost on a message with very many parts would
+ * add to postal-mime's peak memory.
+ */
+export function mayNeedFallback(raw: Uint8Array): boolean {
+  const text = latin1.decode(raw);
+  for (const m of text.matchAll(ANY_CHARSET)) {
+    if (needsFallback(m[1] ?? '')) return true;
+  }
+  return false;
+}
+
 const isText = (leaf: Leaf) => leaf.contentType === 'text/plain' || leaf.contentType === 'text/html';
 
 /**

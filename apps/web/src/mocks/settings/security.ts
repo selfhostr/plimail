@@ -1,0 +1,208 @@
+import { route } from '@plimail/client';
+import type { RequestHandler } from 'msw';
+import { proposedRoutes } from '../../settings/security/proposedRoutes.ts';
+import { me } from '../fixtures.ts';
+import { body, fail, mockRoute } from './route.ts';
+
+/** The password the mock account has. */
+export const PASSWORD = 'motdepasse';
+/** The code the mock accepts for the TOTP setup. */
+export const TOTP_CODE = '123456';
+const SECRET = 'JBSWY3DPEHPK3PXP';
+// A 1x1 PNG, enough for an <img>.
+const QR =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+type Passkey = { id: string; name: string; createdAt: string; lastUsedAt: string | null; backedUp: boolean };
+type Session = {
+  id: string;
+  current: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  ip: string | null;
+  userAgent: string | null;
+};
+
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+const uuid = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`;
+
+function initial() {
+  return {
+    hasPassword: true,
+    totpEnabled: false,
+    totpPending: false,
+    /** What `totp.setup` answers as `qrCode`. */
+    qrCode: QR,
+    /** `false` makes the sessions routes answer 404, as a server without them would. */
+    sessionsRoutes: true,
+    /** `false` makes the recovery codes route answer 404. */
+    recoveryRoute: true,
+    passkeyStatus: { available: true, rpId: 'plimail.test' } as
+      | { available: true; rpId: string }
+      | { available: false; reason: 'noAppUrl' | 'ip' | 'insecure' },
+    passkeys: [
+      {
+        id: uuid(1),
+        name: 'Portable',
+        createdAt: ago(40 * 86_400_000),
+        lastUsedAt: ago(2 * 3_600_000),
+        backedUp: true,
+      },
+      { id: uuid(2), name: 'Clé USB', createdAt: ago(10 * 86_400_000), lastUsedAt: null, backedUp: false },
+    ] as Passkey[],
+    sessions: [
+      {
+        id: 's-current',
+        current: true,
+        createdAt: ago(86_400_000),
+        lastSeenAt: ago(10_000),
+        ip: '192.0.2.10',
+        userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0',
+      },
+      {
+        id: 's-phone',
+        current: false,
+        createdAt: ago(5 * 86_400_000),
+        lastSeenAt: ago(3 * 3_600_000),
+        ip: '198.51.100.7',
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+      },
+      {
+        id: 's-laptop',
+        current: false,
+        createdAt: ago(9 * 86_400_000),
+        lastSeenAt: ago(2 * 86_400_000),
+        ip: null,
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36',
+      },
+    ] as Session[],
+    /** What the mock server received, for the tests to look at. */
+    calls: { passkeyOptions: 0, cancelled: 0 },
+    lastPasskeyName: null as string | null,
+  };
+}
+
+/** The state of the mock server; tests change it before rendering. */
+export const security = initial();
+
+const [fullOptions, recovery, sessions, revokeOne, revokeOthers] = proposedRoutes;
+
+export const securityHandlers: RequestHandler[] = [
+  mockRoute(route('auth.me'), () => ({
+    user: { ...me, hasPassword: security.hasPassword, totpEnabled: security.totpEnabled },
+  })),
+  mockRoute(route('auth.changePassword'), async ({ request }) => {
+    const { currentPassword, newPassword } = await body<{ currentPassword: string; newPassword: string }>(
+      request,
+    );
+    if (!security.hasPassword)
+      return fail(400, 'This account signs in without a password', { code: 'no_password' });
+    if (currentPassword !== PASSWORD)
+      return fail(403, 'The current password is wrong', { code: 'wrong_password' });
+    if (newPassword.length < 8) return fail(400, 'Password must be at least 8 characters');
+    return { ok: true };
+  }),
+  mockRoute(route('totp.setup'), () => {
+    security.totpPending = true;
+    return { secret: SECRET, qrCode: security.qrCode };
+  }),
+  mockRoute(route('totp.enable'), async ({ request }) => {
+    const { code } = await body<{ code: string }>(request);
+    if (code !== TOTP_CODE) return fail(400, 'Invalid code, check your device clock and try again.');
+    security.totpEnabled = true;
+    security.totpPending = false;
+    return { ok: true };
+  }),
+  mockRoute(route('totp.cancel'), () => {
+    security.totpPending = false;
+    security.calls.cancelled += 1;
+    return { ok: true };
+  }),
+  mockRoute(route('totp.disable'), async ({ request }) => {
+    const { password } = await body<{ password: string }>(request);
+    if (password !== PASSWORD) return fail(403, 'Incorrect password');
+    security.totpEnabled = false;
+    return { ok: true };
+  }),
+  mockRoute(recovery, async ({ request }) => {
+    if (!security.recoveryRoute) return fail(404, 'Not found');
+    const { password } = await body<{ password: string }>(request);
+    if (password !== PASSWORD) return fail(403, 'Incorrect password');
+    return { codes: ['a1b2-c3d4', 'e5f6-a7b8', 'c9d0-e1f2', 'a3b4-c5d6'] };
+  }),
+  mockRoute(route('passkeys.status'), () => security.passkeyStatus),
+  mockRoute(route('passkeys.list'), () => ({ passkeys: security.passkeys })),
+  mockRoute(fullOptions, async ({ request }) => {
+    const { password } = await body<{ password: string }>(request);
+    if (password !== PASSWORD) return fail(400, 'Incorrect password', { reauth: 'password' });
+    security.calls.passkeyOptions += 1;
+    return {
+      options: {
+        challenge: 'Y2hhbGxlbmdl',
+        rp: { name: 'Plimail', id: 'plimail.test' },
+        user: { id: 'dXNlcg', name: 'noe' },
+      },
+    };
+  }),
+  mockRoute(route('passkeys.registrationVerify'), async ({ request }) => {
+    const { name } = await body<{ name?: string }>(request);
+    security.lastPasskeyName = name ?? null;
+    const passkey = {
+      id: uuid(10 + security.passkeys.length),
+      name: name || 'Passkey',
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+      backedUp: false,
+    };
+    security.passkeys.push(passkey);
+    return new Response(JSON.stringify({ passkey }), {
+      status: 201,
+      headers: { 'content-type': 'application/json' },
+    });
+  }),
+  mockRoute(route('passkeys.rename'), async ({ params, request }) => {
+    const { name } = await body<{ name: string }>(request);
+    const p = security.passkeys.find((x) => x.id === params.id);
+    if (!p) return fail(404, 'Passkey not found');
+    p.name = name;
+    return { passkey: p };
+  }),
+  mockRoute(route('passkeys.remove'), async ({ params, request }) => {
+    const { password } = await body<{ password: string }>(request);
+    if (password !== PASSWORD) return fail(400, 'Incorrect password', { reauth: 'password' });
+    const i = security.passkeys.findIndex((x) => x.id === params.id);
+    if (i < 0) return fail(404, 'Passkey not found');
+    security.passkeys.splice(i, 1);
+    return { ok: true };
+  }),
+  mockRoute(sessions, () =>
+    security.sessionsRoutes ? { sessions: security.sessions } : fail(404, 'Not found'),
+  ),
+  mockRoute(revokeOne, ({ params }) => {
+    if (!security.sessionsRoutes) return fail(404, 'Not found');
+    const target = security.sessions.find((x) => x.id === params.id);
+    if (!target) return fail(404, 'Session not found');
+    if (target.current) return fail(400, 'This is the current session');
+    security.sessions = security.sessions.filter((x) => x.id !== params.id);
+    return { ok: true };
+  }),
+  mockRoute(revokeOthers, () => {
+    if (!security.sessionsRoutes) return fail(404, 'Not found');
+    const revoked = security.sessions.filter((x) => !x.current).length;
+    security.sessions = security.sessions.filter((x) => x.current);
+    return { ok: true, revoked };
+  }),
+  mockRoute(route('apiTokens.list'), () => ({
+    enabled: false,
+    reauth: 'password',
+    expiryChoices: [],
+    maxTokens: 20,
+    tokens: [],
+  })),
+];
+
+/** Puts the mock state back as it was (between tests). */
+export function resetSecurityMocks() {
+  Object.assign(security, initial());
+}

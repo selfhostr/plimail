@@ -1,11 +1,11 @@
+import { route } from '@plimail/client';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
 import { Toggle } from '../Controls.tsx';
 import { AreaField, ErrorText, Field, kit, Note, PrimaryButton, Row, Status } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import s from './Rules.module.css';
-import { useSieveSave } from './sieveApi.tsx';
-import { type SieveSupported, sieveRoute } from './sieveRoutes.ts';
+import { type SieveSupported, useSieveSave } from './sieveApi.tsx';
 import { rt } from './strings.ts';
 
 const ADDRESS_SEPARATORS = /[\s,;]+/;
@@ -35,7 +35,7 @@ export function VacationForm({ accountId, status }: { accountId: string; status:
   });
 
   const saver = useSieveSave(accountId, status, (flags) =>
-    api.call(sieveRoute('sieve.saveVacation'), {
+    api.call(route('sieve.saveVacation'), {
       params: { accountId },
       body: { vacation: payload(), ...flags },
     }),

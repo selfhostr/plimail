@@ -81,3 +81,28 @@
 .start {
   align-self: flex-start;
 }
+
+.probes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.probe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A failure names the server's reason, which can be long: it wraps instead of leaving the dialog. */
+.probe > span {
+  align-items: flex-start;
+  white-space: normal;
+}
+
+.probe > span::before {
+  margin-top: 0.45em;
+}

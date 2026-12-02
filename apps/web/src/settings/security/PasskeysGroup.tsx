@@ -18,7 +18,6 @@ import {
 } from '../kit/Kit.tsx';
 import { ago, k } from '../kit/strings.ts';
 import { codeOf, isReauth, statusOf } from './errors.ts';
-import { fullPasskeyOptionsRoute } from './proposedRoutes.ts';
 import { sec } from './strings.ts';
 import { webAuthn } from './webauthn.ts';
 
@@ -65,7 +64,7 @@ function AddDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const add = useMutation({
     mutationFn: async () => {
-      const { options } = await api.call(fullPasskeyOptionsRoute, { body: { password } });
+      const { options } = await api.call(route('passkeys.registrationOptions'), { body: { password } });
       let response: unknown;
       try {
         response = await webAuthn().create(options);

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
-import { abRoute, useCarddavAccounts } from '../kit/addressBooks.ts';
+import { useCarddavAccounts } from '../kit/addressBooks.ts';
 import {
   Check,
   ConfirmDialog,
@@ -102,7 +102,7 @@ const calendarOps: Ops = {
 
 const carddavOps: Ops = {
   add: (v) =>
-    api.call(abRoute('addressBooks.addAccount'), {
+    api.call(route('addressBooks.addAccount'), {
       body: {
         serverUrl: v.serverUrl.trim(),
         username: v.username.trim(),
@@ -111,12 +111,12 @@ const carddavOps: Ops = {
       },
     }),
   update: (id, v) =>
-    api.call(abRoute('addressBooks.updateAccount'), {
+    api.call(route('addressBooks.updateAccount'), {
       params: { id },
       body: { ...(v.name.trim() && { name: v.name.trim() }), ...(v.password && { password: v.password }) },
     }),
-  sync: (id) => api.call(abRoute('addressBooks.syncAccount'), { params: { id } }),
-  remove: (id) => api.call(abRoute('addressBooks.removeAccount'), { params: { id } }),
+  sync: (id) => api.call(route('addressBooks.syncAccount'), { params: { id } }),
+  remove: (id) => api.call(route('addressBooks.removeAccount'), { params: { id } }),
 };
 
 export function CaldavGroup() {

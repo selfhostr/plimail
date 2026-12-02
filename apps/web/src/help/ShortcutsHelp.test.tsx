@@ -1,13 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
+import { preferences } from '../mocks/fixtures.ts';
+import { server } from '../mocks/server.ts';
 import { closeLayer } from '../palette/openState.ts';
+import { setShortcutsEnabled, shortcutsEnabled } from '../shortcuts/enabled.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { shortcutRows } from './ShortcutsHelp.tsx';
 
 afterEach(() => {
   closeLayer();
-  localStorage.clear();
+  setShortcutsEnabled(true);
 });
 
 describe('the shortcuts help', () => {
@@ -35,9 +39,14 @@ describe('the shortcuts help', () => {
   });
 
   it('is off when the Raccourcis setting is off', async () => {
-    localStorage.setItem('plimail.settings.local', JSON.stringify({ shortcuts: false }));
+    server.use(
+      http.get('*/api/auth/preferences', () =>
+        HttpResponse.json({ ...preferences, shortcutsEnabled: false }),
+      ),
+    );
     const user = userEvent.setup();
     await renderApp('/calendar');
+    await waitFor(() => expect(shortcutsEnabled()).toBe(false));
     await user.keyboard('?');
     expect(screen.queryByRole('dialog')).toBeNull();
     // The palette is not a single-key shortcut: it stays.

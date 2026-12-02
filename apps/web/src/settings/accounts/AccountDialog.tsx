@@ -1,12 +1,14 @@
-// Add and edit a mail account. Adding is detect (autodiscover) -> create -> test (reconnect with wait=1):
-// there is no test route that saves nothing, so a failed test leaves the account created and lets the
-// person fix it (accounts.update, then test again) or delete it.
-import { type CallResult, type RouteById, route } from '@plimail/client';
+// Add and edit a mail account. Adding is detect (autodiscover) -> test -> create. `accounts.test` tries the
+// servers with what the form holds and saves nothing, so a wrong password is found before the account
+// exists. A failed test shows what failed; the person fixes it, tests again, or adds the account anyway.
+import { ApiError, type CallResult, type RouteById, route } from '@plimail/client';
+import type { ConnectionProbe } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import type { z } from 'zod';
 import { api } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
-import { Check, ConfirmDialog, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
+import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
 import { codeOf, codeText, statusOf } from './errors.ts';
@@ -62,28 +64,33 @@ const securityOptions = [
   { value: 'STARTTLS' as const, label: a.form.starttls },
 ];
 
+type Probe = z.infer<typeof ConnectionProbe>;
 type Test =
   | { state: 'running' }
-  | { state: 'connected' }
-  | { state: 'connecting' }
-  | { state: 'failed'; code: string; message: string }
+  | { state: 'done'; imap: Probe; smtp: Probe | null }
+  | { state: 'invalid'; message: string }
+  | { state: 'tooMany' }
   | { state: 'unreachable' };
+
+const passed = (t: Test | null) => t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
 
 export function AccountDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
   const qc = useQueryClient();
   const adding = account === null;
   const oauth = account?.oauth_provider ?? null;
   const [draft, setDraft] = useState(() => draftOf(account));
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const [test, setTest] = useState<Test | null>(null);
+  // A result is about the form as it was tested: any change to the form makes it stale.
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+    setTest((t) => (t?.state === 'running' ? t : null));
+  };
   const [showServer, setShowServer] = useState(!adding);
   const [discovered, setDiscovered] = useState<Discovered | null>(null);
   const [detectError, setDetectError] = useState<string | null>(null);
-  const [created, setCreated] = useState<Account | null>(null);
-  const [test, setTest] = useState<Test | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const current = created ?? account;
+  const current = account;
   const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
 
   const integrations = useQuery({
@@ -120,18 +127,38 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
     },
   });
 
-  async function runTest(id: string) {
+  /** Tries the servers with the form's values, saving nothing. Resolves to the result (also kept for display). */
+  async function runTest(): Promise<Test> {
     setTest({ state: 'running' });
+    const smtpHost = draft.smtpHost.trim();
+    let result: Test;
     try {
-      const r = await api.call(route('accounts.reconnect'), { params: { id }, query: { wait: '1' } });
-      if (!('connection' in r)) setTest({ state: 'connecting' });
-      else if (r.connection === 'connected') setTest({ state: 'connected' });
-      else if (r.connection === 'connecting') setTest({ state: 'connecting' });
-      else setTest({ state: 'failed', code: r.code, message: r.error });
-    } catch {
-      setTest({ state: 'unreachable' });
+      const r = await api.call(route('accounts.test'), {
+        body: {
+          ...(current && { accountId: current.id }),
+          email_address: draft.email.trim(),
+          imap_host: draft.imapHost.trim(),
+          imap_port: Number(draft.imapPort),
+          imap_skip_tls_verify: draft.skipVerify,
+          smtp_host: smtpHost || null,
+          ...(smtpHost && { smtp_port: Number(draft.smtpPort), smtp_tls: draft.smtpSecurity }),
+          auth_user: draft.user.trim() || draft.email.trim(),
+          ...(draft.password && { auth_pass: draft.password }),
+          smtp_auth_user: draft.smtpUser.trim() || null,
+        },
+      });
+      result = { state: 'done', imap: r.imap, smtp: r.smtp };
+    } catch (err) {
+      const status = statusOf(err);
+      result =
+        status === 429
+          ? { state: 'tooMany' }
+          : status === 400 && err instanceof ApiError
+            ? { state: 'invalid', message: err.message }
+            : { state: 'unreachable' };
     }
-    void refresh();
+    setTest(result);
+    return result;
   }
 
   const save = useMutation({
@@ -158,7 +185,7 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
             smtp_auth_user: smtpUser,
           },
         });
-        return { acc, adding: true };
+        return acc;
       }
       const acc = await api.call(route('accounts.update'), {
         params: { id: current.id },
@@ -180,28 +207,17 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
           }),
         },
       });
-      return { acc, adding: false };
+      return acc;
     },
-    onSuccess: ({ acc, adding: wasAdding }) => {
+    onSuccess: () => {
       setError(null);
       setPasswordError(null);
       void refresh();
-      if (adding) {
-        setCreated(acc as Account);
-        void runTest(acc.id);
-      } else if (!wasAdding) onClose();
+      onClose();
     },
     onError: (err) => {
       if (codeOf(err) === 'password_required_for_host') setPasswordError(a.form.passwordRequired);
       else setError(a.form.saveError);
-    },
-  });
-
-  const remove = useMutation({
-    mutationFn: (id: string) => api.call(route('accounts.delete'), { params: { id } }),
-    onSuccess: () => {
-      void refresh();
-      onClose();
     },
   });
 
@@ -210,11 +226,14 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
     draft.name.trim() !== '' &&
     (adding ? draft.email.trim() !== '' && draft.imapHost.trim() !== '' && draft.password !== '' : true) &&
     (oauth !== null || portsOk);
-  const testDone = test !== null && test.state !== 'running' && test.state !== 'failed';
-  const failed = test?.state === 'failed' || test?.state === 'unreachable';
+  const testRunning = test?.state === 'running';
+  /** Adding after a failed test: the second press adds the account anyway. */
+  const failedTest = adding && test !== null && !testRunning && !passed(test);
 
-  function submit() {
-    if (adding && testDone) return onClose();
+  async function submit() {
+    if (adding && !failedTest && !passed(test)) {
+      if (!(await runTest().then(passed))) return;
+    }
     if (
       !adding &&
       !oauth &&
@@ -233,167 +252,150 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
   const oauthName = oauthKind ? a.mail.oauth(oauthKind) : '';
   const configured = oauthKind && integrations.data ? integrations.data[oauthKind].configured : false;
 
-  const submitLabel = adding
-    ? created
-      ? testDone
-        ? a.form.submitDone
-        : a.form.submitRetry
-      : a.form.submitAdd
-    : a.dav.save;
-  const hideForm = adding && testDone;
+  const submitLabel = adding ? (failedTest ? a.form.submitAnyway : a.form.submitAdd) : a.dav.save;
 
   return (
     <>
       <FormDialog
-        open={!removing}
+        open
         title={account ? a.form.editTitle(account.name) : a.form.addTitle}
         submitLabel={submitLabel}
-        pending={save.isPending || test?.state === 'running'}
-        canSubmit={testDone || base}
+        pending={save.isPending || testRunning}
+        canSubmit={base}
         error={error}
-        onSubmit={submit}
+        onSubmit={() => void submit()}
         onClose={onClose}
         extraAction={
-          adding && created && failed ? (
-            <TextButton danger onPress={() => setRemoving(true)}>
-              {a.form.removeCreated}
+          oauth === null ? (
+            <TextButton onPress={() => void runTest()} isDisabled={!base || testRunning || save.isPending}>
+              {a.form.test}
             </TextButton>
           ) : undefined
         }
       >
-        {test && <TestResult test={test} created={created !== null} />}
-        {!hideForm && (
-          <>
-            {adding ? (
-              <div className={s.inline}>
-                <Field
-                  label={a.form.email}
-                  type="email"
-                  value={draft.email}
-                  onChange={(v) => set('email', v)}
-                  isDisabled={created !== null}
-                  autoComplete="off"
-                  autoFocus
-                  error={detectError}
-                />
-                <TextButton
-                  onPress={() => detect.mutate(draft.email.trim())}
-                  isDisabled={draft.email.trim() === '' || detect.isPending || created !== null}
-                >
-                  {detect.isPending ? a.form.detecting : a.form.detect}
-                </TextButton>
-              </div>
-            ) : (
-              <Field label={a.form.email} value={draft.email} onChange={() => {}} isDisabled />
-            )}
-            {discovered && (
-              <p role="status" className={s.hintBox}>
-                {a.form.detected(a.form.sources[discovered.source] ?? discovered.source, discovered.domain)}
-              </p>
-            )}
-            {oauthKind && (
-              <OauthChoice
-                kind={oauthKind}
-                name={oauthName}
-                loading={integrations.isPending}
-                configured={configured}
-              />
-            )}
-            <div className={s.half}>
+        {test && <TestResult test={test} />}
+        <>
+          {adding ? (
+            <div className={s.inline}>
               <Field
-                label={a.form.name}
-                value={draft.name}
-                onChange={(v) => set('name', v)}
+                label={a.form.email}
+                type="email"
+                value={draft.email}
+                onChange={(v) => set('email', v)}
                 autoComplete="off"
+                autoFocus
+                error={detectError}
               />
-              <Field
-                label={a.form.senderName}
-                value={draft.senderName}
-                onChange={(v) => set('senderName', v)}
-                hint={a.form.senderHint}
-              />
+              <TextButton
+                onPress={() => detect.mutate(draft.email.trim())}
+                isDisabled={draft.email.trim() === '' || detect.isPending}
+              >
+                {detect.isPending ? a.form.detecting : a.form.detect}
+              </TextButton>
             </div>
-            {!oauth && (
-              <Field
-                label={a.form.password}
-                type="password"
-                value={draft.password}
-                onChange={(v) => {
-                  set('password', v);
-                  setPasswordError(null);
-                }}
-                autoComplete="new-password"
-                hint={adding ? undefined : a.form.passwordKeep}
-                error={passwordError}
-              />
-            )}
-            {!adding && (
-              <>
-                <div className={s.fieldGroup}>
-                  <label className={s.fieldLabel} htmlFor="account-color">
-                    {a.form.color}
-                  </label>
-                  <input
-                    id="account-color"
-                    type="color"
-                    className={s.colorInput}
-                    value={draft.color}
-                    onChange={(e) => set('color', e.target.value)}
-                  />
-                </div>
-                <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
-              </>
-            )}
-            <TextButton
-              className={s.start}
-              onPress={() => setShowServer((v) => !v)}
-              aria-expanded={showServer}
-            >
-              {showServer ? a.form.serverHide : a.form.serverShow}
-            </TextButton>
-            {showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
-            {!adding && account && <AliasList accountId={account.id} />}
-          </>
-        )}
+          ) : (
+            <Field label={a.form.email} value={draft.email} onChange={() => {}} isDisabled />
+          )}
+          {discovered && (
+            <p role="status" className={s.hintBox}>
+              {a.form.detected(a.form.sources[discovered.source] ?? discovered.source, discovered.domain)}
+            </p>
+          )}
+          {oauthKind && (
+            <OauthChoice
+              kind={oauthKind}
+              name={oauthName}
+              loading={integrations.isPending}
+              configured={configured}
+            />
+          )}
+          <div className={s.half}>
+            <Field
+              label={a.form.name}
+              value={draft.name}
+              onChange={(v) => set('name', v)}
+              autoComplete="off"
+            />
+            <Field
+              label={a.form.senderName}
+              value={draft.senderName}
+              onChange={(v) => set('senderName', v)}
+              hint={a.form.senderHint}
+            />
+          </div>
+          {!oauth && (
+            <Field
+              label={a.form.password}
+              type="password"
+              value={draft.password}
+              onChange={(v) => {
+                set('password', v);
+                setPasswordError(null);
+              }}
+              autoComplete="new-password"
+              hint={adding ? undefined : a.form.passwordKeep}
+              error={passwordError}
+            />
+          )}
+          {!adding && (
+            <>
+              <div className={s.fieldGroup}>
+                <label className={s.fieldLabel} htmlFor="account-color">
+                  {a.form.color}
+                </label>
+                <input
+                  id="account-color"
+                  type="color"
+                  className={s.colorInput}
+                  value={draft.color}
+                  onChange={(e) => set('color', e.target.value)}
+                />
+              </div>
+              <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
+            </>
+          )}
+          <TextButton className={s.start} onPress={() => setShowServer((v) => !v)} aria-expanded={showServer}>
+            {showServer ? a.form.serverHide : a.form.serverShow}
+          </TextButton>
+          {showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
+          {!adding && account && <AliasList accountId={account.id} />}
+        </>
       </FormDialog>
-      <ConfirmDialog
-        open={removing}
-        title={a.mail.removeTitle(current?.name ?? '')}
-        body={a.mail.removeBody(current?.name ?? '', current?.email_address ?? '')}
-        confirmLabel={a.mail.removeConfirm}
-        pending={remove.isPending}
-        error={remove.isError ? a.mail.actionError : null}
-        onConfirm={() => current && remove.mutate(current.id)}
-        onCancel={() => setRemoving(false)}
-      />
     </>
   );
 }
 
-function TestResult({ test, created }: { test: Test; created: boolean }) {
+function probeLine(label: string, probe: Probe) {
+  return (
+    <li key={label} className={s.probe}>
+      <Status tone={probe.ok ? 'ok' : 'bad'}>
+        {probe.ok ? a.test.ok(label) : a.test.failed(label, probe.code, codeText(probe.code))}
+      </Status>
+      {!probe.ok && probe.error && <p className={s.hintBox}>{probe.error}</p>}
+    </li>
+  );
+}
+
+function TestResult({ test }: { test: Test }) {
+  if (test.state === 'done') {
+    return (
+      <ul className={s.probes} aria-label={a.test.title}>
+        {probeLine(a.test.imap, test.imap)}
+        {test.smtp ? probeLine(a.test.smtp, test.smtp) : null}
+      </ul>
+    );
+  }
   const text =
     test.state === 'running'
       ? a.test.running
-      : test.state === 'connected'
-        ? a.test.connected
-        : test.state === 'connecting'
-          ? a.test.connecting
-          : test.state === 'failed'
-            ? a.test.failed(test.code, codeText(test.code))
-            : a.test.unreachable;
-  const tone =
-    test.state === 'connected'
-      ? 'ok'
-      : test.state === 'running' || test.state === 'connecting'
-        ? 'busy'
-        : 'bad';
+      : test.state === 'invalid'
+        ? a.test.invalid(test.message)
+        : test.state === 'tooMany'
+          ? a.test.tooMany
+          : a.test.unreachable;
   return (
     <div role="status" className={s.fieldGroup} aria-label={a.test.title}>
-      <Status tone={tone}>{text}</Status>
-      {created && (test.state === 'failed' || test.state === 'unreachable') && (
-        <p className={s.hintBox}>{a.test.failedCreated}</p>
-      )}
-      {test.state === 'failed' && test.message && <p className={s.hintBox}>{test.message}</p>}
+      <Status tone={test.state === 'running' ? 'busy' : 'bad'}>{text}</Status>
     </div>
   );
 }

@@ -1,5 +1,6 @@
+import { route } from '@plimail/client';
 import type { RequestHandler } from 'msw';
-import { type AddressBook, abRoute, type CarddavAccount } from '../../settings/kit/addressBooks.ts';
+import type { AddressBook, CarddavAccount } from '../../settings/kit/addressBooks.ts';
 import { fail, mockRoute } from './route.ts';
 
 const seedAccounts = (): CarddavAccount[] => [
@@ -48,9 +49,9 @@ export const contactsMock = {
 };
 
 export const contactsHandlers: RequestHandler[] = [
-  mockRoute(abRoute('addressBooks.listAccounts'), () => contactsMock.accounts),
-  mockRoute(abRoute('addressBooks.list'), () => contactsMock.books),
-  mockRoute(abRoute('addressBooks.syncAccount'), ({ params }) => {
+  mockRoute(route('addressBooks.listAccounts'), () => contactsMock.accounts),
+  mockRoute(route('addressBooks.list'), () => contactsMock.books),
+  mockRoute(route('addressBooks.syncAccount'), ({ params }) => {
     const account = contactsMock.accounts.find((a) => a.id === String(params.id));
     if (!account) return fail(404, 'Account not found');
     if (contactsMock.syncStatus !== 200) return fail(contactsMock.syncStatus, 'busy');

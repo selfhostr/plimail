@@ -109,7 +109,7 @@ export class PgSendStore implements SendTables {
         FROM messages m
         JOIN email_accounts ea ON ea.id = m.account_id
         LEFT JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
-       WHERE COALESCE(m.is_deleted, false) = false AND ${where}`.execute(this.db);
+       WHERE m.is_deleted = false AND ${where}`.execute(this.db);
     return rows.map(toMessage);
   }
 
@@ -296,7 +296,7 @@ export class PgSendStore implements SendTables {
     const r = await sql<{ n: number; same: boolean | null }>`
       SELECT COUNT(DISTINCT reaction_emoji)::int AS n, bool_or(reaction_emoji = ${emoji}) AS same
         FROM messages
-       WHERE account_id = ${accountId} AND in_reply_to = ${inReplyTo} AND COALESCE(is_deleted, false) = false
+       WHERE account_id = ${accountId} AND in_reply_to = ${inReplyTo} AND is_deleted = false
          AND reaction_parts IS NOT NULL AND COALESCE(reaction_emoji, '') <> ''
          AND lower(from_email) = ANY(${own}::text[])`.execute(this.db);
     return { count: r.rows[0]?.n ?? 0, same: r.rows[0]?.same === true };
@@ -320,7 +320,7 @@ export class PgSendStore implements SendTables {
         const { rows } = await sql<{ message_id: string | null; n: number }>`
           SELECT m.message_id, COUNT(*) OVER ()::int AS n FROM messages m JOIN email_accounts ea ON ea.id = m.account_id
            WHERE ea.user_id = ${q.userId} AND m.folder = 'INBOX' AND m.thread_key = ${row.thread_key}
-             AND COALESCE(m.is_deleted, false) = false AND ${scope}
+             AND m.is_deleted = false AND ${scope}
            LIMIT 10001`.execute(this.db);
         if ((rows[0]?.n ?? 0) > 10_000) {
           out.set(row.id, { unknown: true });

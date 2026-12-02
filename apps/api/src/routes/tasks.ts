@@ -13,10 +13,12 @@ import { tasksRoutes } from '@plimail/contract';
 import { decrypt } from '@plimail/core';
 import {
   type RemoteTask,
+  rruleProblem,
   type Task,
   TaskConflictError,
   TaskFormatError,
   type TaskInput,
+  type TaskList,
 } from '@plimail/tasks';
 import { remoteDavClients } from '../addressBooks/clients.ts';
 import { listAccounts, loadAccount } from '../calendar/store.ts';
@@ -87,6 +89,8 @@ function publicTask(accountId: string, remote: RemoteTask | (RemoteTask & { adva
     parentUid: t.parentUid,
     rrule: t.rrule,
     messageId: t.messageId,
+    reminderMinutes: t.reminderMinutes,
+    sortOrder: t.sortOrder,
     ...('advanced' in remote ? { advanced: remote.advanced } : {}),
   };
 }
@@ -101,12 +105,19 @@ type Fields = {
   categories?: string[] | undefined;
   parentUid?: string | null | undefined;
   messageId?: string | null | undefined;
+  rrule?: string | null | undefined;
+  reminderMinutes?: number | null | undefined;
+  sortOrder?: number | null | undefined;
 };
 
 const date = (d: Fields['start']) => (d ? { value: d.value, dateOnly: d.dateOnly, tzid: d.tzid ?? null } : d);
 
-/** `base` with the fields a write sets; a field left out keeps its value. */
-function merge(base: Task, f: Fields): TaskInput {
+/**
+ * `base` with the fields a write sets; a field left out keeps its value. A new repeat needs a start or due
+ * date to count from, and a reminder a due date to ring before: asked without, it is an error. A due date
+ * removed takes the reminder with it, and the repeat too when no start is left (a field the body sets wins).
+ */
+function merge(base: Task, f: Fields): { input: TaskInput } | { error: string } {
   const next: TaskInput = { ...base };
   if (f.summary !== undefined) next.summary = f.summary;
   if (f.description !== undefined) next.description = f.description || null;
@@ -121,7 +132,27 @@ function merge(base: Task, f: Fields): TaskInput {
     // Completed now; any other status clears the completion time.
     next.completed = null;
   }
-  return next;
+  // A task that had no date to count from or ring before (another client's) keeps what it had.
+  const wasAnchored = Boolean(base.start || base.due);
+  const anchored = Boolean(next.start || next.due);
+  if (f.rrule !== undefined) {
+    const rule = f.rrule || null;
+    const problem = rule && rule !== base.rrule ? rruleProblem(rule) : null;
+    if (problem) return { error: problem };
+    if (rule && !anchored && (rule !== base.rrule || wasAnchored)) {
+      return { error: 'A repeating task needs a start or due date' };
+    }
+    next.rrule = rule;
+  } else if (next.rrule && !anchored && wasAnchored) next.rrule = null;
+  if (f.reminderMinutes !== undefined) {
+    const minutes = f.reminderMinutes;
+    if (minutes !== null && !next.due && (minutes !== base.reminderMinutes || base.due)) {
+      return { error: 'A reminder needs a due date' };
+    }
+    next.reminderMinutes = minutes;
+  } else if (next.reminderMinutes !== null && !next.due && base.due) next.reminderMinutes = null;
+  if (f.sortOrder !== undefined) next.sortOrder = f.sortOrder;
+  return { input: next };
 }
 
 const emptyTask = (summary: string): Task => ({
@@ -136,6 +167,8 @@ const emptyTask = (summary: string): Task => ({
   categories: [],
   parentUid: null,
   rrule: null,
+  reminderMinutes: null,
+  sortOrder: null,
   messageId: null,
   messageUrl: null,
 });
@@ -259,6 +292,31 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     return { account: found.account, creds, task };
   }
 
+  const listInfo = (account: AccountRow, l: TaskList) => ({
+    id: encodeRef(account.id, l.url),
+    accountId: account.id,
+    accountName: account.name,
+    name: l.name,
+    color: l.color,
+    readOnly: l.readOnly,
+  });
+
+  /** The list at `url` as the account's discovery lists it now (and the lists held refreshed), or null. */
+  async function freshList(account: AccountRow, url: string, creds: CaldavCredentials) {
+    const listing = await client().discoverTaskLists(account.server_url, creds);
+    remember(
+      account.id,
+      listing.lists.map((l) => l.url),
+    );
+    return listing.lists.find((l) => asCollection(l.url) === asCollection(url)) ?? null;
+  }
+
+  const readOnlyList = (c: Ctx) =>
+    c.json(
+      { error: 'The CalDAV server does not let this account change this list', code: 'read_only_list' },
+      409,
+    );
+
   api.route(R['tasks.listLists'], async (c) => {
     const over = limited(c);
     if (over) return over;
@@ -272,16 +330,7 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
           account.id,
           listing.lists.map((l) => l.url),
         );
-        for (const l of listing.lists) {
-          lists.push({
-            id: encodeRef(account.id, l.url),
-            accountId: account.id,
-            accountName: account.name,
-            name: l.name,
-            color: l.color,
-            readOnly: l.readOnly,
-          });
-        }
+        for (const l of listing.lists) lists.push(listInfo(account, l));
       } catch (err) {
         if (!(err instanceof CaldavError))
           deps.log.warn({ err, accountId: account.id }, 'tasks: listing failed');
@@ -335,6 +384,57 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     }
   });
 
+  api.route(R['tasks.renameList'], async (c, { params, body }) => {
+    const found = await resolve(c, params.id, 'list');
+    if (!found) return notFound(c);
+    const off = calendarWritesOff(c);
+    if (off) return off as never;
+    try {
+      const creds = await credentials(found.account);
+      const list = await freshList(found.account, found.url, creds);
+      if (!list) return notFound(c);
+      if (list.readOnly) return readOnlyList(c) as never;
+      await client().updateTaskList(
+        list.url,
+        { name: body.name, ...(body.color !== undefined ? { color: body.color } : {}) },
+        creds,
+      );
+      const renamed = await freshList(found.account, list.url, creds);
+      if (!renamed) return notFound(c);
+      return c.json(listInfo(found.account, renamed), 200);
+    } catch (err) {
+      return failed(c, err) as never;
+    }
+  });
+
+  api.route(R['tasks.deleteList'], async (c, { params }) => {
+    const found = await resolve(c, params.id, 'list');
+    if (!found) return notFound(c);
+    const off = calendarWritesOff(c);
+    if (off) return off as never;
+    try {
+      const creds = await credentials(found.account);
+      const list = await freshList(found.account, found.url, creds);
+      if (!list) return notFound(c);
+      if (list.readOnly) return readOnlyList(c) as never;
+      // A collection that takes events too is a calendar: deleting it would delete its events.
+      if (list.components.length !== 1 || list.components[0] !== 'VTODO') {
+        return c.json(
+          {
+            error: 'This list is also a calendar with events: delete it from the calendar app',
+            code: 'calendar_list',
+          },
+          409,
+        ) as never;
+      }
+      await client().deleteTaskList(list.url, creds);
+      known.get(found.account.id)?.lists.delete(asCollection(list.url));
+      return c.json({ ok: true as const }, 200);
+    } catch (err) {
+      return failed(c, err) as never;
+    }
+  });
+
   api.route(R['tasks.listTasks'], async (c, { params }) => {
     const over = limited(c);
     if (over) return over;
@@ -360,8 +460,9 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     if (off) return off as never;
     if (!body.summary) return c.json({ error: 'A task needs a title' }, 400);
     try {
-      const input = merge(emptyTask(body.summary), body);
-      const saved = await client().createTask(found.url, input, await credentials(found.account));
+      const merged = merge(emptyTask(body.summary), body);
+      if ('error' in merged) return c.json({ error: merged.error }, 400);
+      const saved = await client().createTask(found.url, merged.input, await credentials(found.account));
       return c.json(publicTask(found.account.id, saved), 201);
     } catch (err) {
       return failed(c, err);
@@ -377,7 +478,9 @@ export const registerTaskRoutes: RouteModule = (api: Api) => {
     try {
       const got = await current(c, params.id, body.etag);
       if ('response' in got) return got.response as never;
-      const saved = await client().updateTask(got.task, merge(got.task.task, body), got.creds);
+      const merged = merge(got.task.task, body);
+      if ('error' in merged) return c.json({ error: merged.error }, 400);
+      const saved = await client().updateTask(got.task, merged.input, got.creds);
       return c.json(publicTask(got.account.id, saved), 200);
     } catch (err) {
       return failed(c, err);

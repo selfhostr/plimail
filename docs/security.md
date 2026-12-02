@@ -5,14 +5,14 @@
 Plimail holds the credentials to your mailboxes and renders mail written by strangers. The things it
 protects against, and how:
 
-| Threat | Defence |
-| --- | --- |
-| Hostile mail running script in the reader | HTML is sanitized with an allowlist before it is stored; the body is shown in an isolated frame (below) |
-| Mail tracking and remote content | Remote images are blocked until the reader allows them, then fetched through the server's image proxy; known open-tracking pixels are replaced |
-| Stolen database | Mail passwords, OAuth tokens and SMTP settings are encrypted with `ENCRYPTION_KEY`, which is not in the database |
-| Forged requests from other sites | A mutating `/api` request needs an `X-Requested-With` header |
-| The server as a way into your network | Outbound fetches (image proxy, autoconfig, CalDAV discovery) refuse private addresses unless the instance allows them |
-| Direct access bypassing the proxy | `TRUST_PROXY_HOPS` and publishing the port on a private address only (see [`self-hosting.md`](self-hosting.md)) |
+| Threat                                    | Defence                                                                                                                                        |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hostile mail running script in the reader | HTML is sanitized with an allowlist before it is stored; the body is shown in an isolated frame (below)                                        |
+| Mail tracking and remote content          | Remote images are blocked until the reader allows them, then fetched through the server's image proxy; known open-tracking pixels are replaced |
+| Stolen database                           | Mail passwords, OAuth tokens and SMTP settings are encrypted with `ENCRYPTION_KEY`, which is not in the database                               |
+| Forged requests from other sites          | A mutating `/api` request needs an `X-Requested-With` header                                                                                   |
+| The server as a way into your network     | Outbound fetches (image proxy, autoconfig, CalDAV discovery) refuse private addresses unless the instance allows them                          |
+| Direct access bypassing the proxy         | `TRUST_PROXY_HOPS` and publishing the port on a private address only (see [`self-hosting.md`](self-hosting.md))                                |
 
 Out of scope: a compromised host or Docker daemon, a compromised mail provider, and anyone who holds both
 the database and the `ENCRYPTION_KEY`.

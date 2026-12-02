@@ -16,8 +16,8 @@ import {
 import type { ImapFlow } from 'imapflow';
 import type { WithClient } from '../status/index.ts';
 import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
-import { type BodyPgp, pgpOfStored } from './pgp.ts';
 import { createParseWarningReporter, type ParseWarningReporter } from './parseWarnings.ts';
+import { type BodyPgp, pgpOfStored } from './pgp.ts';
 import { snippetFromBody } from './snippet.ts';
 
 /** The route's deadline for one body fetch. */

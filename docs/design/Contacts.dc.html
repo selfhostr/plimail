@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Plimail, contacts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07080a}
+a{color:#eceef1}a:hover{color:#ffffff}
+.ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sico{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.item{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:#8a919c;font-size:14px;text-decoration:none}
+.iconbtn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.appbtn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.av{width:36px;height:36px;border-radius:50%;background:#23272e;color:#eceef1;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0}
+.crow{display:grid;grid-template-columns:36px minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:16px;height:56px;padding:0 16px;border-radius:10px;text-decoration:none;color:#8a919c;font-size:14px}
+.field{display:flex;flex-direction:column;gap:2px;font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;background:#16191e;color:#eceef1;font-size:12px}
+</style>
+</helmet>
+<div style="display: flex; width: 100%; height: 900px; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; overflow: hidden">
+
+  <aside style="width: 260px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid #16191e">
+    <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px">
+      <button style="height: 40px; border: 0; border-radius: 10px; background: #eceef1; color: #07080a; font: 600 14px Inter, sans-serif; display: flex; align-items: center; gap: 8px; padding: 0 14px; cursor: pointer; margin-bottom: 10px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouveau contact</button>
+      <a class="item" href="#" style="background: #16191e; color: #eceef1; font-weight: 500"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg><span style="flex: 1">Tous les contacts</span><span style="font-size: 12px">248</span></a>
+      <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg><span style="flex: 1">Favoris</span><span style="font-size: 12px">12</span></a>
+      <a class="item" href="#"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v4l3 2"></path></svg><span style="flex: 1">Récents</span></a>
+
+      <div style="display: flex; align-items: center; justify-content: space-between; margin: 18px 0 4px; padding: 0 4px 0 10px">
+        <span style="font-size: 12px; color: #7a818c">Groupes</span>
+        <button class="iconbtn" aria-label="Nouveau groupe" style="width: 26px; height: 26px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+      </div>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+        <a class="item" href="#" style="{{g.style}}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.4"></circle><path d="M3 20c1-3.2 3.3-4.8 6-4.8s5 1.6 6 4.8"></path><circle cx="17" cy="8" r="2.6"></circle><path d="M17 13.4c2 0 3.6 1.2 4.3 3.6"></path></svg><span style="flex: 1">{{g.name}}</span><span style="font-size: 12px">{{g.n}}</span></a>
+      </sc-for>
+      <div style="margin: 6px 4px 0; padding: 10px; border-radius: 10px; border: 1px dashed #23272e; display: flex; align-items: center; gap: 8px">
+        <svg class="sico" viewBox="0 0 24 24" aria-hidden="true" style="color: #8a919c"><path d="M12 5v14M5 12h14"></path></svg>
+        <input aria-label="Nom du nouveau groupe" value="Club de foot" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #eceef1; font: 14px Inter, sans-serif; outline: none">
+        <span style="font-size: 11px; color: #7a818c">Entrée</span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 10px 0 12px; border-top: 1px solid #16191e">
+      <button aria-label="Profil et réglages" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: #eceef1; font: 500 14px Inter, sans-serif; cursor: pointer">
+        <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 50%; background: #23272e; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">N</span>Noé
+      </button>
+      <button class="appbtn" aria-label="Courrier"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg></button>
+      <button class="appbtn" aria-label="Agenda"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg></button>
+      <button class="appbtn" aria-label="Contacts" style="color: #eceef1; background: #16191e"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg></button>
+      <button class="appbtn" aria-label="Tâches"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="m8.5 12 2.5 2.5 4.5-5"></path></svg></button>
+    </div>
+  </aside>
+
+  <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 16px 24px 0">
+    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px">
+      <label style="flex: 1; max-width: 520px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 10px; background: #111419; color: #7a818c; font-size: 14px">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+        <input aria-label="Rechercher un contact" placeholder="Rechercher un contact" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #eceef1; font: 14px Inter, sans-serif; outline: none">
+      </label>
+      <div style="flex: 1"></div>
+      <span style="font-size: 13px; color: #8a919c">2 sélectionnés</span>
+      <button style="height: 34px; padding: 0 12px; border: 1px solid #23272e; border-radius: 9px; background: transparent; color: #eceef1; font: 500 13px Inter, sans-serif; display: flex; align-items: center; gap: 6px; cursor: pointer"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Ajouter au groupe</button>
+    </div>
+
+    <div class="crow" style="height: 36px; font-size: 12px; color: #7a818c">
+      <span></span><span>Nom</span><span>E-mail</span><span>Téléphone</span><span>Groupes</span>
+    </div>
+    <sc-for list="{{sections}}" as="sec" hint-placeholder-count="3">
+      <p style="margin: 8px 16px 2px; font-size: 12px; color: #7a818c">{{sec.letter}}</p>
+      <sc-for list="{{sec.people}}" as="c" hint-placeholder-count="3">
+        <a class="crow" href="#" style="{{c.style}}">
+          <span class="av">{{c.initials}}</span>
+          <span style="color: #eceef1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.name}}</span>
+          <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.email}}</span>
+          <span>{{c.phone}}</span>
+          <span style="display: flex; gap: 4px; flex-wrap: wrap"><sc-for list="{{c.groups}}" as="gr" hint-placeholder-count="1"><span class="chip">{{gr}}</span></sc-for></span>
+        </a>
+      </sc-for>
+    </sc-for>
+  </main>
+
+  <aside aria-label="Fiche contact" style="width: 340px; flex-shrink: 0; border-left: 1px solid #16191e; padding: 28px 24px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+      <span class="av" style="width: 72px; height: 72px; font-size: 24px">SM</span>
+      <span style="font-size: 20px; font-weight: 600">Sophie Martin</span>
+      <span style="font-size: 13px; color: #8a919c">Graphiste, Atelier Lumen</span>
+      <div style="display: flex; gap: 6px">
+        <button class="iconbtn" aria-label="Écrire un mail" style="border: 1px solid #23272e"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg></button>
+        <button class="iconbtn" aria-label="Appeler" style="border: 1px solid #23272e"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"></path></svg></button>
+        <button class="iconbtn" aria-label="Planifier un rendez-vous" style="border: 1px solid #23272e"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg></button>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <div class="field"><span style="font-size: 12px; color: #7a818c">E-mail</span><span>sophie.martin@exemple.ch</span></div>
+      <div class="field"><span style="font-size: 12px; color: #7a818c">Téléphone</span><span>+41 79 123 45 67</span></div>
+      <div class="field"><span style="font-size: 12px; color: #7a818c">Anniversaire</span><span>14 mars</span></div>
+      <div class="field"><span style="font-size: 12px; color: #7a818c">Groupes</span>
+        <span style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px">
+          <span class="chip">Amis <button aria-label="Retirer du groupe Amis" style="border: 0; background: transparent; color: #8a919c; padding: 0; cursor: pointer">×</button></span>
+          <span class="chip">Club de foot <button aria-label="Retirer du groupe Club de foot" style="border: 0; background: transparent; color: #8a919c; padding: 0; cursor: pointer">×</button></span>
+          <button class="chip" style="border: 1px dashed #23272e; background: transparent; color: #8a919c; cursor: pointer">+ Groupe</button>
+        </span>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <span style="font-size: 12px; color: #7a818c">Derniers échanges</span>
+      <a href="#" style="display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #eceef1; text-decoration: none"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Photos du week-end</span><span style="color: #8a919c">Hier</span></a>
+      <a href="#" style="display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #eceef1; text-decoration: none"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Déjeuner mardi ?</span><span style="color: #8a919c">28 nov.</span></a>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const sel = 'background: #16191e';
+    const p = (name, initials, email, phone, groups, style) => ({ name, initials, email, phone, groups, style: style || '' });
+    return {
+      groups: [
+        { name: 'Famille', n: 9, style: '' },
+        { name: 'Amis', n: 23, style: '' },
+        { name: 'selfhostr', n: 6, style: '' },
+        { name: 'Association', n: 41, style: '' }
+      ],
+      sections: [
+        { letter: 'L', people: [
+          p('Léa Dubois', 'LD', 'lea.dubois@exemple.ch', '+41 78 555 12 34', ['Famille']),
+          p('Lucas Favre', 'LF', 'lucas@favre.ch', '+41 76 222 98 10', ['Association'])
+        ] },
+        { letter: 'M', people: [
+          p('Mathieu', 'M', 'mathieu@selfhostr.ch', '', ['selfhostr'], sel),
+          p('Marc Rochat', 'MR', 'marc.rochat@exemple.ch', '+41 79 888 01 02', [])
+        ] },
+        { letter: 'S', people: [
+          p('Sophie Martin', 'SM', 'sophie.martin@exemple.ch', '+41 79 123 45 67', ['Amis', 'Club de foot'], sel + '; box-shadow: inset 0 0 0 1px #2c3340'),
+          p('Sarah Keller', 'SK', 'sarah.k@exemple.ch', '+41 77 444 56 78', ['Amis'])
+        ] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -32,6 +32,9 @@ export const t = {
   lockedHint: "Déverrouille la session. L'écran de verrouillage arrive à l'étape suivante.",
   unread: (n: number) => (n === 1 ? '1 non lu' : `${n} non lus`),
   comingSoon: "Cet écran arrive à l'étape suivante.",
+  reconnecting: 'Reconnexion…',
+  lastSyncAt: (time: string) => `Dernière synchro à ${time}`,
+  lastSyncOn: (day: string, time: string) => `Dernière synchro le ${day} à ${time}`,
   folders: {
     inbox: 'Réception',
     sent: 'Envoyés',

@@ -14,11 +14,18 @@ export function mock(id: RouteId, resolve: Resolver, status = 200) {
   );
 }
 
-/** `/ws` accepts the connection and stays quiet; tests push events through it when they need to. */
+/**
+ * `/ws` accepts the connection, says `connected` as the hub does, then stays quiet; tests push events
+ * through it when they need to. A page that sets `window.__mockWsDown` before it loads has every connection
+ * closed at once instead (the "Reconnexion…" banner in Playwright).
+ */
 export const live = ws.link(/\/ws$/);
 
 export const handlers = [
-  live.addEventListener('connection', () => {}),
+  live.addEventListener('connection', ({ client }) => {
+    if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
+    else client.send(JSON.stringify({ type: 'connected' }));
+  }),
   mock('auth.me', () => ({ user: fx.me })),
   mock('accounts.list', () => fx.accounts),
   mock('mail.unreadCounts', () => fx.unreadCounts),

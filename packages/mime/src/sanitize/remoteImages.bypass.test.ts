@@ -4,6 +4,7 @@
 // through the proxy. Explicit cases first, then generated ones (fast-check).
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { cpuMs } from '../../test/cpuTime.ts';
 import { rewriteEscapedCssUrls } from './cssTokens.ts';
 import { sanitizeEmail } from './email.ts';
 import { blockRemoteImages, hasRemoteImages, proxyRemoteImages, remoteImageRefs } from './remoteImages.ts';
@@ -288,34 +289,34 @@ describe('generated remote references', () => {
   });
 });
 
+// Each hostile shape is run at 200 KB and at 2 MB, and the bound is on the ratio of the two CPU
+// times: linear grows about 10x, quadratic about 100x. An absolute wall-clock limit only measured
+// the CI runner, which is what made this test flaky.
 describe('cost', () => {
-  function fastestMs(fn: () => void): number {
-    let best = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 3; i += 1) {
-      const start = performance.now();
-      fn();
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
-  }
+  const MAX_RATIO = 35;
+  // Below this the small run is mostly noise (timer, GC), so the ratio is taken against the floor.
+  const BASELINE_FLOOR_MS = 10;
+  const SMALL = 200_000;
+  const BIG = 2_000_000;
+  const hostile = (css: string, size: number) => `<style>${css.repeat(Math.ceil(size / css.length))}</style>`;
 
-  it('stays linear on hostile CSS', () => {
-    for (const css of [
-      '\\75rl(\\68ttps://x',
-      'url("\\',
-      '@\\69mport "',
-      '@import/*',
-      '@import url(',
-      'image-set(image-set("',
-      '\\\\\\',
-      'a{b:url(x y',
-      '\\0000000000',
-    ]) {
-      const html = `<style>${css.repeat(Math.ceil(2_000_000 / css.length))}</style>`;
-      expect(
-        fastestMs(() => blockRemoteImages(html)),
-        css,
-      ).toBeLessThan(3000);
-    }
+  it.each([
+    '\\75rl(\\68ttps://x',
+    'url("\\',
+    '@\\69mport "',
+    '@import/*',
+    '@import url(',
+    'image-set(image-set("',
+    '\\\\\\',
+    'a{b:url(x y',
+    '\\0000000000',
+  ])('stays linear on hostile CSS %s', (css) => {
+    const small = hostile(css, SMALL);
+    const big = hostile(css, BIG);
+    // The lowest of three small runs: the first pays for compiling.
+    const base = cpuMs(() => blockRemoteImages(small), 3);
+    expect(cpuMs(() => blockRemoteImages(big), 1)).toBeLessThan(
+      Math.max(base, BASELINE_FLOOR_MS) * MAX_RATIO,
+    );
   });
 });

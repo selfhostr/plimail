@@ -121,6 +121,41 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
 
 /** The mail routes on a runtime of their own; tests pass one to wait for the background work. */
 
+const NETWORK_CODES = new Set([
+  'ETIMEOUT',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'EPIPE',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'NoConnection',
+  'ClosedAfterConnectTLS',
+  'ClosedAfterConnectText',
+]);
+const NETWORK_TEXT =
+  /failed to receive greeting|socket hang up|socket timeout|connection (closed|reset|lost)|unexpected close|closed unexpectedly|client network socket disconnected|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bEPIPE\b|\bENOTFOUND\b|nothing received for|ssl routines|tls (handshake|connection)|certificate|self[- ]signed/i;
+
+/**
+ * A failure of the network path to the mail server (connect or greeting timeout, reset, refused, DNS, TLS,
+ * a stalled connection), as opposed to a bug of ours: the server side of the body load. Looks through
+ * `cause` and aggregated errors.
+ */
+export function isMailServerUnreachable(err: unknown, depth = 0): boolean {
+  if (err == null || typeof err !== 'object' || depth > 4) return false;
+  const e = err as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown; errors?: unknown };
+  if (e.name === 'StallError' || e.name === 'TimeoutError') return true;
+  if (typeof e.code === 'string' && (NETWORK_CODES.has(e.code) || /^(ERR_(SSL|TLS)|ERR_OSSL)/.test(e.code)))
+    return true;
+  if (typeof e.message === 'string' && NETWORK_TEXT.test(e.message)) return true;
+  if (isMailServerUnreachable(e.cause, depth + 1)) return true;
+  return Array.isArray(e.errors) && e.errors.some((x) => isMailServerUnreachable(x, depth + 1));
+}
+
 /**
  * The 503 and 504 answers of a failed body fetch, with the old backend's fixed sentences (the front shows
  * them as is, and retries on "timed out", so the timeout text must not contain it). Null: a plain 500.
@@ -158,6 +193,13 @@ export function bodyFetchRefusal(
       status: 503,
       error: 'This account is busy with other mail operations. Please try again in a moment.',
       flag: { busy: true },
+    };
+  }
+  if (isMailServerUnreachable(err)) {
+    return {
+      status: 503,
+      error: 'The mail server could not be reached. Please try again in a moment.',
+      flag: { unreachable: true },
     };
   }
   return null;

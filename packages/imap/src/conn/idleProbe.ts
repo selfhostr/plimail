@@ -33,6 +33,11 @@ export function idleMissed(server: InboxStatus, view: IdleView, baseline: IdleBa
 export type IdleProbeHealth = {
   /** Last probe that got an answer, ISO; null before the first. */
   lastProbeAt: string | null;
+  /**
+   * Probes skipped because no pooled session was idle: the probe never logs in for itself, so an account
+   * with no recent activity on its pool is not probed (the interval tick still bounds the delay).
+   */
+  skippedNoSession: number;
   /** Last time the probe found mail IDLE had not announced (`idle_deaf`), ISO. */
   lastMissAt: string | null;
   /** Misses since the account was started. */
@@ -43,6 +48,7 @@ export type IdleProbeHealth = {
 
 export const emptyIdleProbeHealth = (): IdleProbeHealth => ({
   lastProbeAt: null,
+  skippedNoSession: 0,
   lastMissAt: null,
   misses: 0,
   lastError: null,

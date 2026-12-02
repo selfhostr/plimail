@@ -34,7 +34,8 @@ function setup(timings: Record<string, number> = {}) {
   m.on((e) => events.push(e));
   const deaf = () => events.filter((e) => e.type === 'warning' && e.kind === 'idle_deaf');
   const live = () => f.created.find((c) => c.options.disableAutoIdle === false && !c.closed);
-  return { m, inbox: f.inbox, created: f.created, events, ticks, warned, deaf, live };
+  const pooled = () => f.created.filter((c) => c.options.disableAutoIdle !== false);
+  return { m, inbox: f.inbox, created: f.created, events, ticks, warned, deaf, live, pooled };
 }
 
 describe('ConnectionManager IDLE deafness probe', () => {
@@ -50,6 +51,7 @@ describe('ConnectionManager IDLE deafness probe', () => {
   async function started(timings: Record<string, number> = {}) {
     const s = setup(timings);
     await s.m.start('a1');
+    await vi.advanceTimersByTimeAsync(0); // the pool's prewarmed session
     const c = s.live();
     if (!c?.mailbox) throw new Error('no persistent session');
     c.mailbox.exists = 3;
@@ -127,9 +129,43 @@ describe('ConnectionManager IDLE deafness probe', () => {
     expect(deaf()).toHaveLength(0);
     expect(m.health('a1').idleProbe.lastError).toContain('server went away');
     inbox.fail = undefined;
+    // the failed session was closed, and the probe does not open another
+    await m.probeIdle();
+    expect(m.health('a1').idleProbe).toMatchObject({ skippedNoSession: 1 });
+    expect(m.health('a1').idleProbe.lastError).toContain('server went away');
+    // real work opens one; the next probe uses it
+    await m.withClient('a1', async () => {});
     await m.probeIdle();
     expect(m.health('a1').idleProbe).toMatchObject({ lastError: null });
     expect(m.health('a1').idleProbe.lastProbeAt).not.toBeNull();
+    await m.shutdown();
+  });
+
+  it('never logs in to probe: with no idle pooled session every cycle is skipped and counted', async () => {
+    const { m, inbox, pooled, deaf } = await started();
+    m.evictPool('a1');
+    const before = pooled().length;
+    inbox.messages = 9;
+    for (let i = 0; i < 10; i++) await vi.advanceTimersByTimeAsync(30_000);
+    expect(pooled()).toHaveLength(before);
+    expect(deaf()).toHaveLength(0);
+    expect(m.health('a1').idleProbe).toMatchObject({ lastProbeAt: null, skippedNoSession: 10 });
+    await m.shutdown();
+  });
+
+  it('reuses the idle pooled session, opens none, and never keeps it open by itself', async () => {
+    const { m, pooled } = await started();
+    expect(pooled()).toHaveLength(1);
+    const [session] = pooled();
+    // 20 probes over 10 minutes, the pool's idle TTL is 4 minutes
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(30_000);
+    expect(pooled()).toHaveLength(1);
+    expect(session?.statusCalls).toBeGreaterThanOrEqual(7);
+    // retired at its TTL from the last real use, whatever the probes did meanwhile
+    expect(session?.logoutCalls).toBe(1);
+    const h = m.health('a1').idleProbe;
+    expect(h.skippedNoSession).toBeGreaterThanOrEqual(10);
+    expect(h.lastError).toBeNull();
     await m.shutdown();
   });
 

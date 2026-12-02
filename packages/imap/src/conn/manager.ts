@@ -404,10 +404,10 @@ export class ConnectionManager {
   // ---- internals
 
   /**
-   * SPEC rule 37a. STATUS INBOX on a pooled session while the persistent one idles: mail the server holds
-   * that IDLE has not announced after a grace period means the session is deaf. The miss is logged, counted
-   * in health and emitted as an `idle_deaf` warning, and a tick fetches the mail now instead of at the next
-   * interval. A probe that fails says nothing about IDLE: it is recorded in health and logged at debug.
+   * SPEC rule 37a. STATUS INBOX on an already idle pooled session (none: the cycle is skipped and counted)
+   * while the persistent one idles: mail the server holds that IDLE has not announced after a grace period
+   * means the session is deaf. The miss is logged, counted in health and emitted as an `idle_deaf` warning,
+   * and a tick fetches the mail now instead of at the next interval. A probe that fails says nothing about IDLE: it is recorded in health and logged at debug.
    */
   private async probeIdleAccount(a: Account): Promise<void> {
     const client = a.client;
@@ -419,11 +419,17 @@ export class ConnectionManager {
     try {
       let server: InboxStatus;
       try {
-        server = await withTimeout(
-          this.withClient(a.id, (c) => inboxStatus(c), { background: true }),
+        // only on a session that is already idle: a probe never logs in, nor keeps a session open, by itself
+        const got = await withTimeout(
+          a.pool.withIdle((c) => inboxStatus(c)),
           this.t.idleProbeTimeoutMs,
           'IDLE probe STATUS timed out',
         );
+        if (!got) {
+          if (same()) a.idleProbe.skippedNoSession++;
+          return;
+        }
+        server = got.value;
       } catch (err) {
         if (!same()) return;
         a.idleProbe.lastError = extractImapError(err);

@@ -176,9 +176,11 @@ send that was still being held.
 Plimail keeps one IMAP IDLE connection per account, so new mail should appear within a second or two. If it
 appears only after up to 30 seconds (or at the next sync interval) while the account health still says
 `idle`, the mail server is not pushing it. Plimail checks for this: every `IMAP_IDLE_PROBE_SECONDS` (30 by
-default) it compares `STATUS INBOX` on a second connection with what IDLE announced. A miss logs a warning
+default) it compares `STATUS INBOX` on a pooled connection that is already open and idle with what IDLE
+announced. The check never opens a connection and never keeps one open by itself: when the account has no
+idle pooled connection (nothing used it for about 4 minutes), that check is skipped. A miss logs a warning
 with `"signal":"idle_deaf"` ("IDLE missed new mail"), counts in the account's engine health (`idleProbe.misses`)
-and fetches the mail at once, so the delay is bounded by that period.
+and fetches the mail at once.
 
 With Dovecot the usual cause is the inotify limit. Dovecot watches each mailbox with an inotify instance per
 IMAP process; when the user it runs as (often uid 1000, shared with every other process of that uid on the

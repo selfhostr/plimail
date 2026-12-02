@@ -13,6 +13,9 @@ import type { Rule } from './src/allowlist.ts';
 
 const v11 = v11EmptyRoutes.map((r) => r.id);
 
+const sieveNoStarttls =
+  "the old backend always requires STARTTLS on ManageSieve and the lab's Dovecot offers none, so it answers `no_starttls`; the new one talks plain text to it because the lab's admin settings allow insecure TLS (specs/api/sieve.md, Which server)";
+
 /**
  * The fields of the old backend's `new_messages` items that the frontend never reads (specs/ws.md#new_messages).
  * The ones it reads are the keys of `WsNewMessagePreview` and stay compared (a unit test checks both lists).
@@ -187,6 +190,14 @@ export const explained: readonly Rule[] = [
       'specs/api/auth.md#authgetrecoveryemail: `pendingEmail` is new (#153), the address that waits for its confirmation link; the frontend does not read it',
   },
   {
+    route: 'mail.listMessages*',
+    path: 'response.nextCursor',
+    kind: ['null-vs-absent', 'extra-key'],
+    legacy: '(absent)',
+    reason:
+      'specs/api/mail-read.md#maillistmessages: `nextCursor` is new (#49), the keyset position of the next page for the new frontend; the old frontend pages with `offset` and does not read it',
+  },
+  {
     route: 'auth.recoveryEmailConfirmPage*',
     kind: 'status',
     legacy: 200,
@@ -215,6 +226,77 @@ export const explained: readonly Rule[] = [
     legacy: 400,
     reason:
       'a new route (#232, specs/api/mail-read.md#mailmessagebymessageid): the old backend has none and takes `by-message-id` for the `:id` of `GET /api/mail/messages/:id`, which is not a UUID: 400 "Invalid message ID"',
+  },
+  {
+    route: ['auth.sessions*', 'auth.revokeSession*', 'auth.revokeOtherSessions*', 'auth.events*'],
+    source: 'contract',
+    kind: 'status',
+    legacy: 404,
+    reason:
+      'new routes (#261, specs/api/auth.md#authsessions, #authrevokesession, #authrevokeothersessions, #authevents: own sessions and own security log): the old backend has none and answers 404',
+  },
+  {
+    route: 'auth.revokeSession [unknown handle]',
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: (v) => v === 'text/html' || (typeof v === 'string' && v.startsWith('<!DOCTYPE html>')),
+    reason:
+      'a new route (#261, specs/api/auth.md#authrevokesession): the old backend has none and answers a DELETE it does not know with its HTML 404 page, the new one with `{ error }`',
+  },
+  {
+    route: 'mail.getAttachment [text inline refused]',
+    source: 'contract',
+    kind: 'status',
+    legacy: 200,
+    new: 415,
+    reason:
+      'the inline preview is new (#262, specs/api/mail-read.md#mailgetattachment): the old backend ignores `inline=1` and serves the download, the new one previews only PDF and raster images and refuses a text file with 415',
+  },
+  {
+    route: 'sieve.status',
+    path: 'response.supported',
+    kind: 'value',
+    legacy: false,
+    new: true,
+    reason: sieveNoStarttls,
+  },
+  {
+    route: 'sieve.status',
+    path: 'response.reason',
+    kind: 'missing-key',
+    legacy: 'no_starttls',
+    reason: sieveNoStarttls,
+  },
+  {
+    route: 'sieve.status',
+    path: [
+      'response.implementation',
+      'response.extensions',
+      'response.scripts',
+      'response.active',
+      'response.otherActive',
+      'response.placement',
+      'response.canInclude',
+      'response.plimail',
+    ],
+    kind: ['extra-key', 'null-vs-absent'],
+    legacy: '(absent)',
+    reason: `${sieveNoStarttls}: the status of a reachable server`,
+  },
+  {
+    route: [
+      'sieve.check',
+      'sieve.getScript',
+      'sieve.saveRules',
+      'sieve.saveVacation',
+      'sieve.saveScript',
+      'sieve.setActive',
+    ],
+    kind: 'status',
+    legacy: 502,
+    new: 200,
+    reason: `${sieveNoStarttls}: the old backend refuses with 502 what the new one does`,
   },
 
   {
@@ -303,9 +385,10 @@ export const explained: readonly Rule[] = [
     path: 'response.error',
     kind: 'value',
     legacy: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
-    new: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
+    new: (v) =>
+      typeof v === 'string' && (CALDAV_REFUSED.test(v) || v === 'Could not reach the CalDAV server'),
     reason:
-      'the same refusal; the message ends with the address tried, which is the Docker gateway (an IP) for the old backend and the host name for the new one, on whatever port the lab gives the server',
+      'the same refusal; the message ends with the address tried, which is the Docker gateway (an IP) for the old backend and the host name for the new one, on whatever port the lab gives the server. calendar.addAccount leaves out the socket reason, which would tell a user which ports of a public host are open',
   },
   {
     route: ['mailSend.send', 'mailSend.send *'],
@@ -437,6 +520,22 @@ export const explained: readonly Rule[] = [
       'the login page shown after the logout fires these calls and the journey navigates away at once: the browser records the answer of a call cut there without its body, on one side or the other. A body on both sides is still compared',
   },
   {
+    route: 'auth.logout',
+    source: 'har',
+    path: 'response',
+    kind: ['missing-key', 'extra-key'],
+    reason:
+      'the logout answer is cut by the navigation to the login page it triggers: the browser records it without its body on one side or the other (both backends answer `{ ok: true, endSessionUrl: null }`, specs/api/auth.md#authlogout). G2 run 9',
+  },
+  {
+    route: 'passkeys.status',
+    source: 'har',
+    kind: ['missing-call', 'extra-call'],
+    times: 1,
+    reason:
+      'the login page shown after the logout (above) may start once more while the navigation settles: the browser records one more status call, cut without its body, on one side only. Once only (G2 run 9)',
+  },
+  {
     route: 'passkeys.loginOptions',
     source: 'har',
     kind: ['missing-call', 'extra-call'],
@@ -541,7 +640,8 @@ export const explained: readonly Rule[] = [
     kind: 'status',
     legacy: 500,
     new: 400,
-    reason: 'bad input is a 400 in the new backend; the old one let it reach the database and answered 500',
+    reason:
+      'bad input is a 400 in the new backend; the old one let it reach the database and answered 500. This includes a malformed JSON body: 400 `Invalid JSON body` where the old error handler answered 500 `Internal server error` (specs/api.md, Malformed JSON)',
   },
 ];
 
@@ -576,6 +676,15 @@ export const renderExplained: readonly Rule[] = [
     new: (v) => typeof v === 'string' && !v.includes('�'),
     reason:
       'INV-13: raw 8-bit header bytes are decoded (Latin-1 fallback) instead of becoming U+FFFD as in the old backend',
+  },
+  {
+    route: ['unknown-charset *', '8bit-no-content-type-latin1 *', 'html-meta-charset *'],
+    path: ['response.snippet', 'response.text', 'response.html.text'],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('�'),
+    new: (v) => typeof v === 'string' && !v.includes('�'),
+    reason:
+      'INV-13: a body part with no charset, us-ascii or an unknown label is read as UTF-8 when its bytes are UTF-8, else as windows-1252 (Café, “Quoted” – €5); the old backend, like imapflow alone, read it as UTF-8 and showed U+FFFD',
   },
   {
     route: 'html-trap body:*',

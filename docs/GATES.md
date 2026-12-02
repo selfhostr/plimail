@@ -54,13 +54,11 @@ Gravatar and autodiscover; V1.1-empty routes, which are `legacySkip`).
 
 **State.** Green: **222 pass, 0 fail, 0 todo, 103 skip** on the old backend, two runs in a row (#57, closes #6).
 The unit tests of the harness run in CI (`check`). Against the new backend the contract run is the first step
-of G2 (below); on the fake engine CI runs it for the non-mail domains (#113, open, its CI is green: 436
-passed, 4 skipped).
+of G2 (below). CI job `contract` (`contract.yml`) runs it on every PR: the non-mail domains since #113
+(merged 2026-12-02), and the mail domains against the real engine since #147 (merged 2026-12-02, after #149
+wired the engine), with the lab, `CONTRACT_SEED=1` and an empty `CONTRACT_SKIP`.
 
-**Left.** Merge #113. The mail domains are prepared in #147 (open, draft, depends on #113 and #80): with the real
-engine merged locally it gave 595 passed, 4 skipped, 1 failed (`calendar.replyInvitation [mail invitation]`,
-the invitation hook not wired in `main.ts` yet). Its job stays red until #80 is on `main`. Then `CONTRACT_SKIP`
-is dropped and the job runs with the lab and `CONTRACT_SEED=1`.
+**Left.** Nothing for G0 itself. Keep the `contract` job green.
 
 ## G1, package
 
@@ -97,7 +95,7 @@ create and drop their own database.
 
 **Reading the result.** CI jobs (`.github/workflows`): `check` (`ci.yml`: biome, typecheck, tests on PGlite),
 `lab` (`lab.yml`: the same tests on the lab Postgres, then the lab tests of core, imap, smtp, and `test:db`),
-and `contract` (`contract.yml`, #113, open; the mail domains in #147, draft). `perf` prints a table (rows, p50, p95); `load` prints one table
+and `contract` (`contract.yml`, #113 and #147, merged). `perf` prints a table (rows, p50, p95); `load` prints one table
 per scenario (read it: it does not enforce thresholds). Compare two runs made back to back, never numbers of
 different days or machines.
 
@@ -109,10 +107,12 @@ the generator: WebSocket 2 000 events/s then a 10 000 event burst, 0 lost, deliv
 85 to 110 ms in the burst, heap 40 to 42 MB after GC; mixed reads 50 and 100 req/s, 0 errors, p50 8 ms, p99 77
 to 90 ms; 50 simultaneous logins no longer block reads (read p95 13 s to 117 ms after moving bcrypt to worker
 threads); pool of 10 never errors up to 100 concurrent clients, queueing instead (p50 1.3 s at 100). Read
-queries (#103, merged; #112, open, needs #110): search in a body 4.5 s to 16-20 ms, threaded lists 364 to 55 ms
-and then to about 30 ms with `is_deleted = false` (#112).
+queries (#103, merged): search in a body 4.5 s to 16-20 ms, threaded lists 364 to 55 ms, then to about 30 ms
+with `is_deleted = false` (#254, merged, supersedes #112, on top of #208, which superseded #110). Read indexes
+of 0012 (#289, merged): threaded list page 157 to 49 ms on a 65 000 message INBOX, Message-ID fallback 80 to
+1 ms.
 
-**Left.** #112 waits for #110. No automatic regression threshold on `perf` or `load` yet (numbers are read by
+**Left.** No automatic regression threshold on `perf` or `load` yet (numbers are read by
 a person). Route-by-route conformance to the specs is on `main` (#131, merged).
 
 ## G2, integration
@@ -158,7 +158,8 @@ holds that port, so `1143=21143` is needed; check the recording's `imap_port` an
   `system_settings` at start). The journey registers its own first user and the contract run registers `contract-admin`, so they
   need two separate databases.
 - `ALLOW_PRIVATE_IMAP_HOSTS=true` on the new backend (the lab is private, plain, on port 1143).
-- The real engine (#80, open, changes requested); on the fake engine the HAR and render runs are meaningless (nothing syncs).
+- The real engine, wired in `main.ts` by #149 (merged, replaces #80); `apps/api` with the fake engine makes the
+  HAR and render runs meaningless (nothing syncs).
 - Mailboxes: `u6` (recording the old backend), `u7` (replay and render on the new backend), `u4`/`u5`
   (contract). The journey empties the folders it uses: use a lab you can throw away.
 - For the smoke tour: its own compose file `e2e/har/smoke.compose.yml` and `PLIMAIL_STATIC_DIR` pointing at the
@@ -194,13 +195,13 @@ in the PRs):
 | Contract differential              | 108         | 104          | 86           | 10                 | 0 (4 runs: 0 each)   |
 | Render (44 messages, 44/44 paired) | 31          | 41           | 32           | 7                  | 0                    |
 
-**Run 8 (2026-12-02)**, on origin/main 40690bb4 with #149 (the real engine wiring, open) merged locally. Of the
+**Run 8 (2026-12-02)**, on origin/main 40690bb4 with #149 (the real engine wiring, merged since) merged locally. Of the
 17 differences, 5 were a bug (the engine's header block is bytes: `mail.getHeaders`, `mail.getBcc` 500, the read
 receipt routes 409), fixed by #272 (merged); the other 12 are wanted and explained by #274 (the new routes
 `mail.renderBody` and `mail.messageByMessageId`, the local image references of #233, an invitation of the shared
-box u5 not yet synced by the old backend). **0 unexplained holds only with #149, #272 and #274 together**; on
-`main` alone the engine is the fake one and the HAR and render runs are meaningless. #150 (PGP filled on the
-body) landed after run 8: the next run confirms it. The text below describes run 3.
+box u5 not yet synced by the old backend). **0 unexplained needs #149, #272 and #274 together**: all three are
+merged now (2026-12-02), but no run has been made on `main` alone yet. #150 (PGP filled on the body) landed
+after run 8: the next run confirms it. The text below describes run 3.
 
 Run 3 measured the engine fixes; #152 only holds the tooling side (four commented allowlist rules: the
 `new_messages` preview, folder counts the old backend has not observed yet, `accounts.reconnect [wait]`,
@@ -210,109 +211,174 @@ snippets filled by the indexer after the first reads, folder counters written at
 auto-contacts, mail invitations whose hook is not wired in `main.ts`, three MIME and attachment items of the
 render), listed on #49. Screen tour (#121, merged): 71 screens green on the real engine; it found one 500 on
 our side (folder rename), fixed in the same PR; #155 made its subject selectors exact. Contract on the new
-backend on the fake engine: 436 passed, 4 skipped, 0 failed (#113, open).
+backend: 436 passed, 4 skipped, 0 failed on the fake engine (#113); the mail domains on the real engine run in
+CI since #147.
 
 **Left.**
 
-- Merge #149 (the real engine in `main.ts`), then run 9 on `main` alone to confirm run 8's 0 unexplained.
-- Merge #113 (contract in CI), then #147 (mail domains in CI) after #80.
+- Run 9 on `main` alone (#149, #272, #274 and #150 are merged) to confirm run 8's 0 unexplained.
 - Record `legacy.har.json` again if the old image changes.
 
 ## G3, shadow run (runbook)
 
 **Criterion.** One night on real accounts, read only: same UIDs, IDLE active, memory stable.
 
-The shadow stack is laupernoe's (`deploy/shadow`, #107: `start.sh`, `compare.sh`, `stop.sh`, `test.sh`,
+The shadow stack is laupernoe's (`deploy/shadow`, #107, landed by #351: `start.sh`, `compare.sh`, `stop.sh`, `test.sh`,
 `compose.yml`, `env.example`). The steps are in `deploy/shadow/USAGE.txt` and are not repeated here: `./start.sh`
 takes a fresh read-only `pg_dump` of the old database into the shadow's own Postgres, starts the API and the
 15 minute compare loop, and refuses (tearing everything down) unless the guards, ports, networks and roles check
 out; `./compare.sh` runs one comparison now; `./stop.sh` stops everything and deletes the copy. The database
 comparison is `scripts/shadow-compare.ts` (exit 0 same, 1 diff, 2 failure).
 
-The shadow image is built from noe/batch-2 + #149 + #171 + #107 (`plimail-ts:shadow`, see `USAGE.txt`).
+#107 stalled with conflicts on `main`. **#351** (`rox/shadow-tooling`, open, under review on 2026-12-02)
+supersedes it: it keeps #107's commits as they are, resolves the conflicts (`packages/imap/src/engine/index.ts`,
+`docs/CONFIG.md`) and adds on top: the node RSS in the `compare.log` api lines instead of `tini`'s, the
+`--check-config=shadow` step inside `start.sh`, `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` boot lines made
+mandatory, and `USAGE.txt` without #80 and #123. Until #351 merges, the shadow image (`plimail-ts:shadow`) is
+built from that branch; batch-2 reached `main` through #205, and #149 and #171 are merged.
+
+```bash
+git worktree add ../g3 origin/main && cd ../g3
+git merge origin/rox/shadow-tooling   # #351, while it is open
+docker build -t plimail-ts:shadow .
+```
 
 ### Prerequisites (tick all before the night)
 
-- [ ] Engine batch merged (#163, #167), then #149 (real engine wired in `apps/api`, replaces #80). Without it
-      the API runs the fake engine and nothing is measured.
-- [ ] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
+- [x] Engine batch on `main` (#163, then #167 through #205).
+- [x] #149 (real engine wired in `apps/api`, replaces #80). Without it the API runs the fake engine and nothing
+      is measured.
+- [x] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
-- [ ] #172 (bounded regex rules), #173 and #187 (migrations and search indexes, see G4).
-- [ ] #107 (guarded launcher) merged. There is no manual path: start the run with `./start.sh` only.
+- [x] #172 (bounded regex rules), #173 (core migrations). [ ] #187 (search indexes, see G4).
+- [ ] #351 (guarded launcher, supersedes #107) merged. There is no manual path: start the run with `./start.sh` only.
 - [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
       backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
       `USAGE.txt` shows. **No production `SESSION_SECRET`**: `start.sh` generates a fresh one per run, with
       `HEALTH_TOKEN` and the copy's database password. It also sets `smtp_host` to NULL in the copy and leaves
       OAuth accounts off.
+- [ ] Run `./start.sh` from a fresh shell: a variable already exported in the shell wins over `.env` (an
+      `OLD_DATABASE_URL` left from another tool makes the role check fail with "cannot connect").
 - [ ] Someone is named to read `compare.log` and the API log the next morning.
+
+### Configuration check
+
+`start.sh` on `main` does not run `--check-config` yet; with #351 its step 4 runs `--check-config=shadow` in the
+running API and aborts on failure. Without #351, run it by hand right after the start, inside the running API, so it
+sees exactly the environment that was checked. `--check-config=shadow` fails unless all seven guards below are
+on; it must print `config ok` and exit 0 (an image older than this mode only knows plain `--check-config`,
+which warns about each guard instead):
+
+```bash
+docker exec plimail-shadow-api-1 node dist/server.mjs --check-config=shadow
+```
+
+Do not use `docker compose run ... api` from `deploy/shadow` with #107's compose file: compose refuses without
+the values `start.sh` generates, and once they are given it creates the project's network and an empty
+`shadow-db` volume, which then has to be removed (`./stop.sh`) before `./start.sh`.
+`apps/api/src/shadowCompose.test.ts` fails if `deploy/shadow/compose.yml` loses one of the seven guards.
 
 ### Guards: all on, and their boot lines
 
 Seven guards, all set to `1` by `deploy/shadow/compose.yml`. Every one fails closed (any value but empty, `0`
 or `false` turns it on; the engine reads `IMAP_READ_ONLY` that way since batch-2). `start.sh` checks them twice:
 in the created containers before any dump is taken, then in `/proc/1/environ` of the running API together with
-the boot line of each (for `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only when the image has their code; an image
-that names one must log its line). A missing switch or line makes it refuse. To read them yourself:
+the boot line of each (for `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only when the image has their code, which
+every image built from `main` now has). A missing switch or line makes it refuse. To read them yourself
+(`docker compose logs` does not work from `deploy/shadow`: compose wants the generated values first):
 
 ```bash
-docker compose logs api | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CALDAV_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY|CARDDAV_READ_ONLY'
+docker logs plimail-shadow-api-1 2>&1 | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CALDAV_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY|CARDDAV_READ_ONLY'
 ```
 
-| Variable                 | Boot line starts with                                         | Where                                    | On `main` |
-| ------------------------ | ------------------------------------------------------------- | ---------------------------------------- | --------- |
-| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox` | engine (`createMailEngine`)              | with #149 |
-| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                        | `shadowGuardLines`, `packages/smtp`      | yes       |
-| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`                 | `shadowGuardLines`, `packages/calendar`  | yes       |
-| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`             | `shadowGuardLines`, `apps/api/src/push`  | yes       |
-| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`         | `shadowGuardLines`, `apps/api/src/oauth` | yes       |
-| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`                 | `shadowGuardLines` (#156)                | no        |
-| `CARDDAV_READ_ONLY`      | `CARDDAV_READ_ONLY: no address book write is sent`            | `shadowGuardLines` (#196)                | no        |
+| Variable                 | Boot line                                                                                        | Where                                    | On `main`  |
+| ------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------- | ---------- |
+| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox`                                    | engine (`createMailEngine`)              | yes (#149) |
+| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused and no SMTP server is contacted`                           | `shadowGuardLines`, `packages/smtp`      | yes        |
+| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server`                               | `shadowGuardLines`, `packages/calendar`  | yes        |
+| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent to any browser`                                 | `shadowGuardLines`, `apps/api/src/push`  | yes        |
+| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted` | `shadowGuardLines`, `apps/api/src/oauth` | yes        |
+| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server`                          | `shadowGuardLines` (#156)                | yes        |
+| `CARDDAV_READ_ONLY`      | `CARDDAV_READ_ONLY: no address book write is sent to any CardDAV server`                         | `shadowGuardLines` (#196)                | yes        |
 
-- `SMTP_DISABLED` also blocks the one-click unsubscribe POST. `PUSH_DISABLED` is also on when `IMAP_READ_ONLY`
-  is on. `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
-- `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only matter once #156 and #196 merge (before that the image has
-  no ManageSieve or CardDAV write); `start.sh` then requires their lines like the five others.
+- `SMTP_DISABLED` also blocks the one-click unsubscribe POST and puts scheduled sending on hold (boot line
+  `scheduled sending is on hold: SMTP_DISABLED`). `PUSH_DISABLED` is also on when `IMAP_READ_ONLY` is on.
+  `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
 - A guard whose line is missing means the night does not start.
 
 ### Pass criteria
 
-| Measure        | Pass                                                                                |
-| -------------- | ----------------------------------------------------------------------------------- |
-| Heap after GC  | slope under 10 MB/h after a 10 minute warm-up                                       |
-| IDLE           | every account in IDLE outside injected faults (`GET /api/health` detail)            |
-| UIDs and flags | 0 persistent difference against Dovecot (`compare.log` ends on "OK: no difference") |
-| Duration       | one night (`docs/PLAN.md`: "une nuit"); the preview below ran 8 h                   |
-| Writes         | no send, no CalDAV write, no IMAP write; Dovecot flags and expunges unchanged       |
-| Errors         | no `degraded` after start-up; no 5xx on the reviewer's browsing                     |
+| Measure        | Pass                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| Memory         | RSS of the API's node process flat after a 10 minute warm-up (heap after GC: only the soak measures it) |
+| IDLE           | every account in IDLE (`GET /api/health` detail; `idle_not_running=0` in the `compare.log` api lines)   |
+| UIDs and flags | 0 persistent difference between the old database and the copy (`./compare.sh`, `compare.log`)           |
+| Duration       | one night (`docs/PLAN.md`: "une nuit"), 8 h or more                                                     |
+| Writes         | no send, no CalDAV, CardDAV or Sieve write, no IMAP write from the shadow                               |
+| Errors         | no `degraded` after start-up; no error line in the API log; no 5xx on the reviewer's browsing           |
 
-A folder that differs once right after new mail is normal (two backends sync seconds apart). A folder that
-differs twice in a row, 60 s apart, is a real gap: report it on issue #24.
+A folder that differs in one loop run is normal right after new mail (two backends sync seconds apart). A folder
+that differs in two loop runs in a row (15 minutes apart, `./compare.sh` prints it as PERSISTENT) is a real gap:
+report it on issue #24.
 
 ### How to measure
 
 - `GET /api/health` with `Authorization: Bearer <HEALTH_TOKEN>` (or an unlocked admin session) gives per account
   `connected`, `idling`, `mode`, last sync and last error. Without the token the public route answers only
   `{ "status": "ok" | "degraded" }` with HTTP 200 and cannot prove IDLE. Failed Bearer attempts are limited to
-  10 per minute per client address.
-- Memory: RSS of the container (`docker stats`) every minute is enough for a night; for a heap after a forced GC
-  use the inspector, as the soak does.
-- UIDs: `docker compose run --rm compare-once`, or the 15 minute `compare.log`.
-- `e2e/api-soak` (#161, merged; #188 open) is the reference tooling: it samples RSS, heap after GC, IMAP sockets
+  10 per minute per client address. `start.sh` generates the token and does not print it:
+  `docker exec plimail-shadow-api-1 printenv HEALTH_TOKEN`.
+- Memory: the `rss_kb` of the `compare.log` api lines is the one of `/proc/1`, which is `tini` (about 550 kB,
+  always flat), not node: do not read it until #351 fixes it (it reads the `node dist/server.mjs` process). Sample node itself every minute instead:
+  `docker exec plimail-shadow-api-1 sh -c 'for p in /proc/[0-9]*; do grep -q server.mjs $p/cmdline && ! grep -q tini $p/cmdline && grep VmRSS $p/status; done'`
+  (`docker stats` gives the container's memory, which also moves with the page cache). The heap after a forced
+  GC needs the inspector, as the soak does.
+- UIDs: `./compare.sh` (one run now, plus the loop's history), or the 15 minute `compare.log`. Not
+  `docker compose run --rm compare-once`: compose refuses without the generated values.
+- Writes: on real accounts the provider's logs are out of reach, so the proof is the guards above, the API log
+  (no refused write is expected when nobody browses) and the rehearsal below, where Dovecot logged every write.
+- `e2e/api-soak` (#161, #188 merged) is the reference tooling: it samples RSS, heap after GC, IMAP sockets
   and health every minute, injects Toxiproxy faults, compares UIDs and flags with Dovecot every 10 minutes and
   gives a verdict (exit 0 pass). Its README has the flags and the output files. It runs against the lab, never
-  against real accounts, and it is the model for what to read from the shadow run. #188 makes its fault driver
-  stop at the deadline (without it the quiet phase and the final comparison were skipped).
+  against real accounts, and it is the model for what to read from the shadow run.
 
-### Preview result (soak, 2026-12-02, 8 h, `main` + #149 + #137, 10 accounts, 8 faults)
+### Lab rehearsal (2026-12-02, 2 h, `main` + #149 + #107; written up by #315)
 
-PASS. Heap after GC 48.1 to 52.0 MB, 0.19 MB/h (limit 10); RSS 1.0 MB/h; IMAP sockets steady at 28 to 32;
-IDLE 100 % of samples outside faults; 47 UID comparisons, 0 persistent difference; 8 of 8 faults recovered,
-longest 94 s after the fault ended; 0 errors in the log. Two HTTP 500 of about 16 800 calls, both during an
-injected fault: `getBody` on a hung account (fixed by #189, now 503 `unreachable`; open) and `deleteMessage`
-on a cut account (500 as the spec says). Ten "staleness probe" recycles (missed IDLE caught by the probe, no
-UID gap). This is a lab result, not G3.
+PASS on every criterion that a lab can measure. This is not G3: the night on real accounts is still to run.
 
-**Next.** The prerequisites above, then the night.
+- **Setup.** The image was built as above. The lab was private: Dovecot, Mailpit and Radicale (tmpfs). The old
+  backend (`e2e/legacy`) synced u1 to u7 and soak01 to soak10: 17 accounts, 4250 messages and one Radicale
+  calendar. Then `./start.sh` ran with `SOURCE_CONTAINER` and `KEYS_FROM_CONTAINER` on that old stack. Both
+  backends ran side by side for 2 h. Every minute, `doveadm` (never IMAP) delivered one message, every 2
+  minutes it set `\Seen \Flagged` on one message, and every 10 minutes it expunged one message from `Archive`:
+  121 deliveries, 60 flag changes and 12 expunges.
+- **Configuration.** `start.sh` passed all of its checks, and all seven boot lines were logged.
+  `--check-config` inside the running API printed `config ok`.
+- **Writes: none.** Dovecot ran with `mail_log` (save, copy, expunge, flag and mailbox events) and logged the
+  IMAP ID of each session (`log_debug = event=imap_id_received`). The shadow's 963 sessions (imapflow 2.x) were
+  told apart from the old backend's 4042 (imapflow 1.7.8). Neither backend made any write event; every
+  disconnect showed `deleted=0 expunged=0 trashed=0`. Radicale received only GET and PROPFIND. Mailpit got 0
+  messages and ManageSieve 0 connections. The API logged no refused write.
+- **IDLE.** 119 of 120 health samples showed `ok` with 17 of 17 accounts connected and idling. The one
+  exception was the first sample, 25 s after the start.
+- **UIDs and flags.** There were 9 loop runs, plus one `./compare.sh` in a quiet period. The final runs, the
+  quiet one included, reported "OK: no difference", and no folder differed in two runs in a row. The 5 runs with
+  a difference each showed one `Archive` folder with `missing_in_new=1` right after an expunge. In each case
+  Dovecot and the shadow agreed, and the old backend picked up the expunge late (it does not watch `Archive`).
+  So a diff can be the old side's lag. Before reporting one on #24, check the folder on the server
+  (`doveadm mailbox status` in a lab, a read-only IMAP `STATUS` on a real account).
+- **Memory.** Node's RSS was 126.8 MB at the start and stayed between 127.9 and 138.6 MB after the warm-up
+  (135.5 MB at the end, slope 0.12 MB/h). There were 0 restarts. The `rss_kb` of `compare.log` read 548 kB
+  all along (`tini`, see above).
+- **Errors.** No error or warning line in the API log after start-up, and no `degraded` after the first
+  minute.
+- **Runbook problems found.** Each one is fixed above, by #315 (merged) or by #351: the image recipe, the compose
+  file on `main` without five of the seven guards (fixed by #315), no `--check-config` step, `docker compose`
+  commands that fail from `deploy/shadow`, the health token that is never printed, `rss_kb` measuring `tini`,
+  and the meaning of "two runs in a row". Restarting a tmpfs lab container empties its mailboxes: recreate
+  the old backend too, or its database keeps the old messages.
+
+**Next.** Merge #351, the prerequisites above, then the night (who and when is a human decision).
 
 ## G4, cutover (runbook)
 
@@ -329,10 +395,12 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
       #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
       could reset a password. Send one reset by hand.
-- [ ] **Disk for search.** The GIN search index `idx_messages_search_trgm` (built in the background after the
-      start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
+- [ ] **Disk for search (only once #187/#204 are merged).** Main still searches with the old backend's indexes
+      (`idx_messages_search_vector`, `idx_messages_body`, the three `*_trgm`) and builds no new search index. When
+      laupernoe's search batch lands, the GIN search index `idx_messages_search_trgm` (built in the background
+      after the start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
       messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
-      Postgres needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
+      Postgres then needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
       the database owner is enough); a managed Postgres without CREATE rights needs them created beforehand (one
       already installed in another schema, such as `extensions`, is left there and used). After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
@@ -355,21 +423,39 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it; `cutover.sh` no
       longer greps the boot log for `database migrations failed` (the base schema check fails first since #165,
       and that grep missed `HEALTH_TOKEN`).
+- [ ] **Old backend schema level.** The production database must have every migration of
+      `apps/api/src/oldMigrations.ts` in `schema_migrations`: an older one is refused at start (exit 1, the
+      missing migrations named; upgrade the old backend and start it once first), unknown extra ones only warn.
+      Check it before the switch with `--check-config=schema` (opens the database, reads only, prints `schema ok`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
-- [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
-      `0007_search_functions` (laupernoe's search batch, wired by #187), all idempotent and run at start before
-      the server listens, so the time counts against `HEALTH_TIMEOUT`. `0007` creates `unaccent` and `pg_trgm`
-      `WITH SCHEMA public` and the `IMMUTABLE` functions `public.plimail_fold`, `public.plimail_search_text` and
-      `public.plimail_search_recipients`; it builds no index, so it is quick. The two search indexes
-      (`idx_messages_search_trgm`, GIN about 1.5 times the text, and `idx_messages_search_order`) are built
-      afterwards in the background, `CREATE INDEX CONCURRENTLY`, one process at a time (advisory lock), without
-      blocking writes: the server is healthy before they exist and search is correct but slow until then. The log
-      says `search indexes built` (with the time) or `search indexes not built` (the next start tries again; an
-      index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
-      production-sized copy of the dump and raise `HEALTH_TIMEOUT` if the migrations come close to 120 s. The old
-      search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
-      backend is possible. 0003 and 0004 (#110, decision on #49) are the ones that change data:
+- [ ] **Migrations.** On `main` (2026-12-02, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),
+      run in name order: `0001_sessions` (#64), `0002_default_system_settings` (#96, inserts missing defaults),
+      `0003_messages_is_deleted_not_null` and `0004_users_recovery_email_unique` (#208, the only two that change
+      data, see below), `0005_recovery_email_changes` (#153), `0005_user_session_epochs` (#227),
+      `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196) and
+      `0012_messages_read_indexes` (#289). There is no 0007, 0009, 0010 or 0011 on `main`. All are idempotent
+      (no migrations table) and run in one transaction at start, before the server listens, so their time
+      counts against `HEALTH_TIMEOUT`.
+      `0007_search_functions` is **not on `main`**: it comes with laupernoe's search batch (#187, #204, both
+      open on 2026-12-02). Once merged,
+      it creates `unaccent` and `pg_trgm` `WITH SCHEMA public` and the `IMMUTABLE` functions
+      `public.plimail_fold`, `public.plimail_search_text` and `public.plimail_search_recipients`; it builds no
+      index, so it is quick. The two search indexes (`idx_messages_search_trgm`, GIN about 1.5 times the text, and
+      `idx_messages_search_order`) are then built afterwards in the background, `CREATE INDEX CONCURRENTLY`, one
+      process at a time (advisory lock), without blocking writes: the server is healthy before they exist and
+      search is correct but slow until then. The log says `search indexes built` (with the time) or `search
+      indexes not built` (the next start tries again; an index left INVALID is dropped and rebuilt). Check this
+      paragraph against the merged code before the cutover. The old search indexes (`idx_messages_search_vector`,
+      the three `*_trgm`) stay as long as a return to the old backend is possible. 0003 and 0004 (#208, which
+      superseded #110; decision on #49) are the ones that change data, and 0012 the one that indexes `messages`:
+  - [ ] **0012 builds two indexes at boot.** `idx_messages_thread_page` and `idx_messages_account_message_id_lower`
+        are plain `CREATE INDEX` (CONCURRENTLY is not allowed in the transaction): a SHARE lock on `messages`
+        while they build (writes wait, reads go on). Measured on the lab: 0.35 s and 0.53 s for 251 594 rows
+        with the table in memory, 25 MB and 16 MB on disk; count a few seconds per million rows plus reading the
+        table from disk. Time them on a restored, production-sized copy of the dump; if 0003 and 0012 together
+        come close to `HEALTH_TIMEOUT` (120 s), raise it, or create both indexes by hand beforehand with
+        `CREATE INDEX CONCURRENTLY` and the same names and definitions (0012 is then a no-op).
   - [ ] Count, read-only, on the shadow copy and again on production the day before:
         `SELECT count(*) FILTER (WHERE is_deleted IS NULL), count(*) FROM messages;` and
         `SELECT lower(recovery_email), array_agg(username ORDER BY created_at NULLS LAST, id) FROM users
@@ -386,8 +472,11 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
         account(s)` with the usernames, repeated at each start until `recovery_email_displaced` is dropped.
 - [ ] **Cutover check, both ways, on the final image.**
       `pnpm --filter @plimail/e2e-cutover cutover-check` (forward: old writes, new reads; reverse: new writes,
-      old reads) and `bash deploy/cutover/test.sh`. Local result of 2026-12-02: forward 35 pass, 0 fail, 1 expected
-      (the old backend's Redis sessions); reverse 18 pass, 0 fail. Green means 0 `fail`; the report is
+      old reads; roll forward: the `TRUNCATE sessions;` step of the rollback below) and
+      `bash deploy/cutover/test.sh`. Local result of 2026-12-02 on `main` with #149, #260 (0009) and #275 (0010)
+      merged locally: forward 37 pass, 0 fail, 1 expected (the old backend's Redis sessions); reverse 18 pass,
+      0 fail; roll forward 4 pass, 0 fail, 1 expected (without the TRUNCATE, a session opened on the new backend
+      survives a password reset made by the old one). Green means 0 `fail`; the report is
       `e2e/cutover/out/report.md`.
 - [ ] G2 green (0 unexplained) and G3 green, logs read.
 - [ ] Re-login announced: everybody signs in again (second factor and trusted device still work); SSO-only accounts
@@ -404,9 +493,11 @@ production, it empties folders.
 the dump loses everything written since the cutover and is a decision, not a script. What stays after a rollback:
 
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
-- Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers) and the new
-  search functions and indexes stay and are harmless to the old backend (the old search indexes were kept). To
-  get the disk back after a rollback that is meant to last:
+- Added tables: `sessions` (0001), `recovery_email_displaced` (0004), `recovery_email_changes` and
+  `user_session_epochs` (0005), `pending_flag_pushes` (0006), `carddav_accounts`, `carddav_books` and
+  `carddav_cards` (0008), with their indexes; the `mail_invites` markers the new backend writes in the old
+  table; the read indexes of 0012 and, once #187/#204 are merged, the new search functions and indexes stay and are harmless to
+  the old backend (the old search indexes were kept). To get the disk back after a rollback that is meant to last:
   `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
   (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
   they cost nothing and a new start would need them again.
@@ -421,7 +512,8 @@ the dump loses everything written since the cutover and is a decision, not a scr
 - **Sessions after a rollback and a roll-forward.** The old backend keeps its sessions in Redis and never
   touches `sessions` or `user_session_epochs`: a password changed or reset under the old backend neither
   deletes the new backend's `sessions` rows nor moves the epoch. Before starting the new backend again,
-  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover). A session row signed in without
+  run `TRUNCATE sessions;` (everyone signs in again, as at the cutover; `cutover-check` step 5 proves both the
+  need and the step). A session row signed in without
   an epoch counts as epoch 0, so a user whose epoch is above 0 cannot keep such a row anyway.
 - A fresh install (an empty database) applies the base schema and records the old migrations (#179); that is not
   part of the rollback.
@@ -434,12 +526,13 @@ a login, a send and a receive by hand, logs quiet for an hour.
 
 ## Status at a glance
 
-| Gate | Command (short)                                    | Last known result                                          | Blocking                     |
-| ---- | -------------------------------------------------- | ---------------------------------------------------------- | ---------------------------- |
-| G0   | `pnpm test:contract`                               | 222 pass, 0 fail (#57)                                     | none, done                   |
-| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; load 0 lost, 0 errors (#128)                 | per PR; #112 after #110      |
-| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | run 8: HAR 0, contract 0, render 0 (with #149, #272, #274) | #149, #274, run 9 on main    |
-| G3   | `deploy/shadow` (laupernoe), `e2e/api-soak`        | preview 2026-12-02: 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap  | prerequisites above, a night |
-| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: forward 35/0/1, reverse 18/0                   | check-list above, G2, G3     |
+| Gate | Command (short)                                    | Last known result                                                                                      | Blocking                                          |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| G0   | `pnpm test:contract`, CI `contract`                | 2026-12-01: 222 pass, 0 fail on the old backend (#57); new backend in CI since 2026-12-02 (#113, #147) | none, done                                        |
+| G1   | `pnpm check`, CI `check` and `lab`, `perf`, `load` | green per PR; 2026-12-01: load 0 lost, 0 errors (#128); 2026-12-02: read indexes (#254, #289)          | per PR                                            |
+| G2   | `pnpm diff:g2`, `pnpm diff:render`, `smoke`        | 2026-12-02, run 9 (main 0aa471a3 + #149): HAR 0, contract 0, render 0 (#302)                           | a run on main after the API merges since 0aa471a3 |
+| G3   | `deploy/shadow`, `e2e/api-soak`                    | 2026-12-02: soak 8 h, 0.19 MB/h, IDLE 100 %, 0 UID gap; lab rehearsal 2 h PASS (#315)                  | #351, prerequisites above, a night                |
+| G4   | `cutover-check`, `deploy/cutover`                  | 2026-12-02: fwd 37/0/1, rev 18/0, roll fwd 4/0/1                                                       | check-list above (0012 timing), G2, G3            |
 
-Updated on 2026-12-02 (open and merged states checked on GitHub that day). Update the date and the results when a gate moves.
+Updated on 2026-12-02 at 23:00 (open and merged states of every PR cited checked on GitHub that day, against
+`main` at 14376309). Update the date and the results when a gate moves.

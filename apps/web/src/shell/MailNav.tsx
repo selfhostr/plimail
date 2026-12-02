@@ -17,6 +17,7 @@ import { useParams, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { SmartFolders } from '../search/SmartFolders.tsx';
 import { t } from '../strings.ts';
 import { useCollapsedFolders } from './collapsed.ts';
 import { ancestorsOf, type FolderRole, folderCount, folderLabel, folderRole, folderTree } from './folders.ts';
@@ -81,6 +82,7 @@ export function MailNav() {
             />
           ))
         )}
+        <SmartFolders />
       </nav>
     </>
   );

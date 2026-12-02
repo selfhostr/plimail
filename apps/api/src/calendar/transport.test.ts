@@ -86,6 +86,13 @@ describe('checkAddresses (names resolved to addresses)', () => {
     expect(checkAddresses(addrs, pol, plain)).toBe(expected);
   });
 
+  it('guardedLookup fails with ETIMEOUT when the resolver never answers (INV-18)', async () => {
+    const err = await new Promise<Error | null>((resolve) =>
+      guardedLookup(strict, false, () => {}, 20)('dav.example.test', { all: true }, (e) => resolve(e)),
+    );
+    expect(err).toMatchObject({ code: 'ETIMEOUT' });
+  });
+
   it('guardedLookup applies it to the resolver answer', async () => {
     const run = (addr: string, plain: boolean) =>
       new Promise<Error | null>((res) =>

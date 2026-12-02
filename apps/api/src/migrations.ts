@@ -236,6 +236,33 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS user_notifications_user_at_idx ON user_notifications (user_id, at DESC)',
     ],
   },
+  {
+    // Two read indexes on `messages`, measured on 250 000 rows (one account of 200 000 messages in 50 folders):
+    // - `idx_messages_thread_page`: the threaded list (the default view) groups every listed message of the
+    //   folder by thread before it pages. Its predicate is the list's WHERE (`is_deleted = false` and
+    //   NOT_PLACEHOLDER of mail/store.ts, word for word: the planner only uses a partial index whose predicate
+    //   the query implies, mail/indexes.test.ts checks it), and it carries every column that step reads, so
+    //   the step is an index-only scan instead of reading the whole table: 157 ms to 49 ms on a 65 000
+    //   message INBOX, 105 ms to 15 ms with the unread filter.
+    // - `idx_messages_account_message_id_lower`: the second pass of mail.messageByMessageId (a Message-ID
+    //   stored with another case in its domain, or not synced at all) compares `lower(message_id)` and read
+    //   every message of the user: 80 ms to 1 ms on a miss.
+    // A plain CREATE INDEX (the migrations run in one transaction, where CONCURRENTLY is not allowed): it
+    // takes a SHARE lock on `messages` while it builds, so writes to `messages` wait and reads go on. It runs
+    // at startup before the server listens; 0.35 s and 0.5 s for 250 000 rows
+    // on the lab, so a few seconds per million rows plus reading the table from disk. Once built, IF NOT
+    // EXISTS makes them a no-op. The old backend ignores them after a rollback (they only cost it a little
+    // on writes); `DROP INDEX CONCURRENTLY` removes them.
+    name: '0012_messages_read_indexes',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_messages_thread_page ON messages (account_id, folder, thread_key, date)
+        INCLUDE (is_starred, is_read)
+        WHERE is_deleted = false
+          AND NOT (message_id IS NULL AND (subject IS NULL OR subject = '(no subject)') AND coalesce(snippet, '') = '')`,
+      `CREATE INDEX IF NOT EXISTS idx_messages_account_message_id_lower ON messages (account_id, lower(message_id))
+        WHERE message_id IS NOT NULL`,
+    ],
+  },
 ];
 
 /**

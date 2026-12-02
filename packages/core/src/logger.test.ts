@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createLogger } from './logger.ts';
 
+function capture() {
+  const lines: string[] = [];
+  const log = createLogger({ logLevel: 'trace' }, { write: (s) => void lines.push(s) });
+  const last = () => JSON.parse(lines.at(-1) as string) as Record<string, unknown>;
+  return { log, last };
+}
+
 describe('createLogger', () => {
   it('writes JSON lines honouring the level', () => {
     const lines: string[] = [];
@@ -10,5 +17,109 @@ describe('createLogger', () => {
     expect(lines).toHaveLength(1);
     const o = JSON.parse(lines[0] as string);
     expect(o).toMatchObject({ level: 'error', msg: 'boom', accountId: 'a1' });
+  });
+
+  it('redacts secrets and addresses at the top level and one level down', () => {
+    const { log, last } = capture();
+    log.warn(
+      {
+        password: 'hunter2',
+        token: 't',
+        authorization: 'Bearer x',
+        cookie: 'sid=1',
+        access_token: 'a',
+        refresh_token: 'r',
+        email: 'me@example.org',
+        to: ['bob@example.org'],
+        cc: 'c@example.org',
+        bcc: 'd@example.org',
+        creds: { pass: 'p', user: 'me' },
+        smtp: { response: '550 <bob@example.org> unknown', rejected: ['bob@example.org'], code: 'EENVELOPE' },
+        req: {
+          headers: { authorization: 'Basic eA==', cookie: 'sid=2', 'set-cookie': 'sid=3', accept: '*/*' },
+        },
+      },
+      'sending',
+    );
+    const o = last();
+    const R = '[redacted]';
+    expect(o).toMatchObject({
+      password: R,
+      token: R,
+      authorization: R,
+      cookie: R,
+      access_token: R,
+      refresh_token: R,
+      email: R,
+      to: R,
+      cc: R,
+      bcc: R,
+      creds: { pass: R, user: 'me' },
+      smtp: { response: R, rejected: R, code: 'EENVELOPE' },
+      req: { headers: { authorization: R, cookie: R, 'set-cookie': R, accept: '*/*' } },
+    });
+    expect(JSON.stringify(o)).not.toMatch(/hunter2|example\.org|Bearer|sid=/);
+  });
+
+  it('keeps name, message, code and stack of an error, never what it carries', () => {
+    const { log, last } = capture();
+    const err = Object.assign(new Error('Invalid login: 535 Authentication failed'), {
+      code: 'EAUTH',
+      command: 'AUTH PLAIN AHVzZXIAaHVudGVyMg==',
+      response: '535 Authentication failed',
+      responseCode: 535,
+      rejected: ['bob@example.org'],
+    });
+    log.error({ err, accountId: 'a1' }, 'smtp failed');
+    const o = last();
+    expect(o.err).toEqual({
+      name: 'Error',
+      message: 'Invalid login: 535 Authentication failed',
+      code: 'EAUTH',
+      stack: err.stack,
+    });
+    expect(o.accountId).toBe('a1');
+    // An error given as the first argument goes through the same serializer.
+    log.error(err, 'smtp failed');
+    expect(Object.keys(last().err as object).sort()).toEqual(['code', 'message', 'name', 'stack']);
+  });
+
+  it('keeps the IMAP server reason, the cause and the errors of an AggregateError', () => {
+    const { log, last } = capture();
+    const imap = Object.assign(new Error('Command failed'), {
+      responseText: "Mailbox doesn't exist: Archive",
+      serverResponseCode: 'NONEXISTENT',
+      executedCommand: '2 SELECT "Archive"',
+    });
+    log.warn({ err: new Error('sync failed', { cause: imap }) }, 'sync');
+    expect(last().err).toMatchObject({
+      message: 'sync failed',
+      cause: {
+        message: 'Command failed',
+        responseText: "Mailbox doesn't exist: Archive",
+        serverResponseCode: 'NONEXISTENT',
+      },
+    });
+    expect(JSON.stringify(last())).not.toContain('SELECT');
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    log.warn({ err: new AggregateError([refused], '') }, 'connect');
+    expect(last().err).toMatchObject({ name: 'AggregateError', errors: [{ code: 'ECONNREFUSED' }] });
+  });
+
+  // The shapes the existing log calls use (packages/*, apps/*): every one of their fields survives.
+  it.each([
+    [{ err: 'OAuth token rejected', accountId: 'a1' }],
+    [{ accountId: 'a1', folder: 'INBOX', uid: 42, messageRowId: 'm1', ruleId: 'r1' }],
+    [{ accountId: 'a1', provider: 'google', err: 'invalid_grant' }],
+    [{ method: 'POST', path: '/api/auth/login' }],
+    [{ accountId: 'a1', reason: 'busy', waitMs: 2000, error: '421 try later' }],
+    [{ accountId: 'a1', folder: 'INBOX', result: { exists: 3, uidNext: 9 } }],
+    [{ userId: 'u1', passkeyId: 'p1', host: 'imap.example', port: 993, code: 'ETIMEDOUT' }],
+    [{ recorded: 2, failed: 0, id: 'x', type: 'invite', count: 1, kind: 'pool', target: 'Trash' }],
+    [{ instance: 'home', endpoint: 'ab12', device: 'cd34', platform: 'fcm', attempts: 3 }],
+  ])('keeps %j', (fields) => {
+    const { log, last } = capture();
+    log.info(fields, 'm');
+    expect(last()).toMatchObject(fields);
   });
 });

@@ -61,7 +61,7 @@ import {
   imageRefsOf,
   proxyWidth,
 } from '../mail/imageProxy.ts';
-import { listMessages, pageOf } from '../mail/lists.ts';
+import { cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import {
   getMessage,
@@ -300,17 +300,27 @@ function registerReads(api: Api, ctx: MailContext) {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
       if (/[\x00-\x1f\x7f]/.test(folder)) return fail(c, 400, 'Invalid folder name');
       const page = pageOf(query.limit, query.offset);
+      const order = {
+        threaded: query.threaded === 'true',
+        sort: query.sort ?? 'date',
+        dir: query.dir ?? 'desc',
+        starredFirst: query.starredFirst === 'true',
+      } as const;
+      // A cursor replaces `offset` (ignored with it); only a date-sorted list outside Snoozed takes one.
+      let cursor: ReturnType<typeof decodeCursor>;
+      if (query.cursor !== undefined) {
+        cursor = cursorPageable({ folder, sort: order.sort }) ? decodeCursor(query.cursor, order) : undefined;
+        if (!cursor) return fail(c, 400, 'Invalid cursor');
+      }
       return c.json(
         await listMessages(db, {
           userId: c.get('userId'),
           accountId: query.accountId,
           folder,
           ...page,
+          ...(cursor ? { offset: 0, cursor } : {}),
           unreadOnly: query.unreadOnly === 'true',
-          threaded: query.threaded === 'true',
-          sort: query.sort ?? 'date',
-          dir: query.dir ?? 'desc',
-          starredFirst: query.starredFirst === 'true',
+          ...order,
         }),
       );
     },
@@ -320,7 +330,9 @@ function registerReads(api: Api, ctx: MailContext) {
           ? 'Invalid sort'
           : field === 'dir'
             ? 'Invalid sort direction'
-            : 'Invalid folder name',
+            : field === 'cursor'
+              ? 'Invalid cursor'
+              : 'Invalid folder name',
       ),
     },
   );

@@ -27,11 +27,12 @@ import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
-import { applyMigrations } from './migrations.ts';
+import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
+import { scheduledPush } from './push/scheduledPush.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
@@ -75,14 +76,18 @@ try {
   log.fatal({ err }, 'database migrations failed');
   process.exit(1);
 }
+await logDisplacedRecoveryEmails(db, log).catch((err) =>
+  log.error({ err }, 'could not read recovery_email_displaced'),
+);
 const bus = new EventBus((err, userId, event) =>
   log.error({ err, userId, type: event.type }, 'bus listener failed'),
 );
 // Web Push for new INBOX mail, only when VAPID keys are configured; through the push relay when
 // PUSH_RELAY_* is set. PUSH_DISABLED (and IMAP_READ_ONLY) stop every push, read at each event.
+// The relay is read once and shared by the new-mail and scheduled-send pushes.
 const vapid = loadVapid(process.env);
+let relay: ReturnType<typeof loadPushRelay> | undefined;
 if (vapid) {
-  let relay: ReturnType<typeof loadPushRelay>;
   try {
     relay = loadPushRelay(process.env);
   } catch (err) {
@@ -127,8 +132,10 @@ const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
+const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
   sessions,
+  users,
   sessionSecret: api.sessionSecret,
   appUrl: api.appUrl,
   production: api.production,
@@ -137,6 +144,7 @@ const hub = createWsHub({
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
+// One SMTP connector for every session opened with a user's account: sends and calendar invitations.
 const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
 const send = createSendServices({
   store: sendStore,
@@ -154,18 +162,21 @@ send.scheduler = new ScheduledSender({
   key: config.encryptionKey,
   mailer: scheduledMailer(send, log),
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
-  // Web Push is not wired yet: the tab still gets scheduled_changed.
-  push: async () => {},
+  push: scheduledPush({
+    store: new PushStore(db),
+    send: vapid && relay ? webPushSender(vapid, relay) : null,
+    log,
+  }),
   log,
 });
 send.scheduler.start();
 const deps: AppDeps = {
   config: api,
-  calendar: createCalendarServices({ accounts: mailAccounts, engine, log, tokens }),
+  calendar: createCalendarServices({ accounts: mailAccounts, engine, log, smtp }),
   log,
   auth,
   sessions,
-  users: new PgUserDirectory(db, log),
+  users,
   bus,
   hub,
   engine,

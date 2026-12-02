@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { columnChanges } from './db.ts';
-import { NEW_BACKEND_HEALTH_TOKEN } from './stack.ts';
+import { judgeConfigCheck, NEW_BACKEND_HEALTH_TOKEN } from './stack.ts';
 
 describe('columnChanges', () => {
   const before = [
@@ -36,5 +36,34 @@ describe('columnChanges', () => {
 describe('new backend environment', () => {
   it('gives a HEALTH_TOKEN the new backend accepts (at least 32 characters)', () => {
     expect(NEW_BACKEND_HEALTH_TOKEN.length).toBeGreaterThanOrEqual(32);
+  });
+});
+
+describe('judgeConfigCheck', () => {
+  it('accepts exit 0 with config ok as the last line only', () => {
+    expect(judgeConfigCheck({ exitCode: 0, output: 'config ok\n' }).accepted).toBe(true);
+    expect(judgeConfigCheck({ exitCode: 0, output: 'config ok\nlistening\n' }).accepted).toBe(false);
+    expect(judgeConfigCheck({ exitCode: 1, output: 'config ok\n' }).accepted).toBe(false);
+  });
+
+  it('lists the problems and reports a leaked value', () => {
+    const run = {
+      exitCode: 1,
+      output:
+        'Invalid configuration:\n  - SESSION_SECRET: too short\n  - HEALTH_TOKEN is too short (5 characters)\n',
+    };
+    const judged = judgeConfigCheck(run, ['abcde']);
+    expect(judged).toEqual({
+      accepted: false,
+      leaked: false,
+      detail: 'exit 1: SESSION_SECRET: too short; HEALTH_TOKEN is too short (5 characters)',
+    });
+    expect(judgeConfigCheck(run, ['too short']).leaked).toBe(true);
+  });
+
+  it('says so when the backend has no --check-config (killed, no exit code)', () => {
+    expect(judgeConfigCheck({ exitCode: null, output: 'listening on 33100' }).detail).toMatch(
+      /no --check-config/,
+    );
   });
 });

@@ -47,7 +47,14 @@ export class MemoryUserDirectory implements UserDirectory {
   readonly users = new Map<string, UserRecord>();
   readonly seen: string[] = [];
   add(id: string, isAdmin = false): void {
-    this.users.set(id, { id, isAdmin });
+    this.users.set(id, { id, isAdmin, sessionEpoch: 0 });
+  }
+  /** Revokes every session of the user, as a password change does (auth/sessionEpoch.ts). */
+  bumpEpoch(id: string): number {
+    const u = this.users.get(id);
+    if (!u) return 0;
+    u.sessionEpoch++;
+    return u.sessionEpoch;
   }
   async find(userId: string): Promise<UserRecord | null> {
     return this.users.get(userId) ?? null;
@@ -101,8 +108,10 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     vapidPublicKey: null,
     ...config,
   };
+  const users = new MemoryUserDirectory();
   const hub = new WsHub({
     sessions,
+    users,
     sessionSecret: full.sessionSecret,
     appUrl: full.appUrl,
     production: full.production,
@@ -128,7 +137,7 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     log,
     auth: createTestAuthServices(),
     sessions,
-    users: new MemoryUserDirectory(),
+    users,
     bus: new EventBus(),
     hub,
     engine,
@@ -201,7 +210,7 @@ export async function loginCookie(
   data: SessionData,
   id = `s-${Math.random()}`,
 ): Promise<string> {
-  await deps.sessions.set(id, data, new Date(Date.now() + SESSION_IDLE_MS));
+  await deps.sessions.create(id, data, new Date(Date.now() + SESSION_IDLE_MS));
   return `connect.sid=${encodeURIComponent(signSessionId(id, deps.config.sessionSecret))}`;
 }
 

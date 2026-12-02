@@ -9,12 +9,17 @@
 // days late is due the day after its previous due date, as every instance has to be done.
 
 import ICAL from 'ical.js';
+import { guard, NEVER_TEXT, nextInstance, RecurrenceRuleError, RULE_BUDGET, withHorizon } from './rrule.ts';
 import { masterTodo, parseRoot, parseTask, type Task, TaskFormatError } from './vtodo.ts';
 
 type Time = InstanceType<typeof ICAL.Time>;
 
 // Instances walked past the anchor before giving up: EXDATEs can hide many in a row.
 const MAX_STEPS = 10_000;
+
+// The walk is bounded (src/rrule.ts): each RRULE must give an instance after the anchor within the budget
+// and the horizon, or the completion is refused with a RecurrenceRuleError and nothing is written. A rule
+// another client wrote is held to the same bounds as one Plimail writes.
 
 export type CompletionResult = {
   ical: string;
@@ -39,14 +44,34 @@ export function completeTask(ics: string, now: Date = new Date()): CompletionRes
 
   let next: Time | null = null;
   if (anchorProp && anchor instanceof ICAL.Time && (rruleProp || todo.hasProperty('rdate'))) {
-    const expansion = new ICAL.RecurExpansion({ component: todo, dtstart: anchor });
-    for (let i = 0; i < MAX_STEPS; i++) {
-      const occurrence = expansion.next();
-      if (!occurrence) break;
-      if (occurrence.compare(anchor) > 0) {
-        next = occurrence;
-        break;
+    const budget = { left: RULE_BUDGET };
+    // Each rule alone first: one that never comes round is refused before the expansion turns on it.
+    for (const p of todo.getAllProperties('rrule')) {
+      const rule = p.getFirstValue();
+      if (!(rule instanceof ICAL.Recur)) throw new RecurrenceRuleError('Invalid repeat rule');
+      nextInstance(rule, anchor, budget);
+    }
+    try {
+      const expansion = new ICAL.RecurExpansion({ component: todo, dtstart: anchor });
+      // The iterators the expansion made spend the same budget; the horizon also stops the walk.
+      // ruleIterators is public in ical.js but typed private.
+      const iterators = (expansion as unknown as { ruleIterators: InstanceType<typeof ICAL.RecurIterator>[] })
+        .ruleIterators;
+      for (const it of iterators ?? []) guard(it, budget);
+      const horizon = rruleProp
+        ? withHorizon(rruleProp.getFirstValue() as InstanceType<typeof ICAL.Recur>, anchor).until
+        : null;
+      for (let i = 0; i < MAX_STEPS; i++) {
+        const occurrence = expansion.next();
+        if (!occurrence || (horizon && occurrence.compare(horizon) > 0)) break;
+        if (occurrence.compare(anchor) > 0) {
+          next = occurrence;
+          break;
+        }
       }
+    } catch (err) {
+      if (err instanceof RecurrenceRuleError) throw err;
+      throw new RecurrenceRuleError(NEVER_TEXT, { cause: err });
     }
   }
 

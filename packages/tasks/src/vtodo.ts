@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import { vtimezoneBlock } from '@plimail/calendar';
 import ICAL from 'ical.js';
+import { rruleProblem } from './rrule.ts';
 
 type Component = InstanceType<typeof ICAL.Component>;
 type Property = InstanceType<typeof ICAL.Property>;
@@ -67,25 +68,6 @@ export const MESSAGE_ID_PROP = 'x-plimail-message-id';
 export const SORT_ORDER_PROP = 'x-apple-sort-order';
 /** The longest reminder Plimail writes: a year before the due date. */
 export const MAX_REMINDER_MINUTES = 525_600;
-/** The frequencies a rule Plimail writes may use: a task repeats by the day at most. */
-const WRITABLE_FREQS = new Set(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']);
-/** The parts of a recurrence rule (RFC 5545 3.3.10). */
-const RULE_PARTS = new Set([
-  'FREQ',
-  'UNTIL',
-  'COUNT',
-  'INTERVAL',
-  'BYSECOND',
-  'BYMINUTE',
-  'BYHOUR',
-  'BYDAY',
-  'BYMONTHDAY',
-  'BYYEARDAY',
-  'BYWEEKNO',
-  'BYMONTH',
-  'BYSETPOS',
-  'WKST',
-]);
 const LINK_PARAM = 'x-plimail-link';
 const PRODID = '-//Plimail//Tasks//EN';
 const STATUSES: TaskStatus[] = ['NEEDS-ACTION', 'IN-PROCESS', 'COMPLETED', 'CANCELLED'];
@@ -193,35 +175,6 @@ function readSortOrder(todo: Component): number | null {
   if (!/^[+-]?\d{1,16}$/.test(s)) return null;
   const n = Number(s);
   return Number.isSafeInteger(n) ? n : null;
-}
-
-/**
- * Why `rule` (an RRULE value, `FREQ=...;...`) cannot be written, or null when it can: the parts of
- * RFC 5545 3.3.10, each once, that ical.js reads; repeating daily to yearly; INTERVAL and COUNT from 1 to
- * 9999; COUNT or UNTIL, not both.
- */
-export function rruleProblem(rule: string): string | null {
-  const parts = rule.split(';');
-  if (parts.some((p) => !/^[A-Z]+=[A-Za-z0-9,+:-]+$/i.test(p))) return 'Invalid repeat rule';
-  const names = parts.map((p) => p.slice(0, p.indexOf('=')).toUpperCase());
-  if (names.some((n) => !RULE_PARTS.has(n)) || new Set(names).size !== names.length) {
-    return 'Invalid repeat rule';
-  }
-  let recur: InstanceType<typeof ICAL.Recur>;
-  try {
-    recur = ICAL.Recur.fromString(rule);
-  } catch {
-    return 'Invalid repeat rule';
-  }
-  if (!recur.freq) return 'A repeat rule needs a FREQ';
-  if (!WRITABLE_FREQS.has(recur.freq)) return 'A task repeats daily, weekly, monthly or yearly';
-  if (names.includes('COUNT') && names.includes('UNTIL'))
-    return 'A repeat rule takes COUNT or UNTIL, not both';
-  const interval = parts.find((p) => p.toUpperCase().startsWith('INTERVAL='));
-  if (interval && !/^INTERVAL=[1-9]\d{0,3}$/i.test(interval)) return 'Invalid repeat rule';
-  const count = parts.find((p) => p.toUpperCase().startsWith('COUNT='));
-  if (count && !/^COUNT=[1-9]\d{0,3}$/i.test(count)) return 'Invalid repeat rule';
-  return null;
 }
 
 function readTodo(todo: Component): Task {
@@ -388,10 +341,12 @@ function setCategories(todo: Component, categories: string[]): void {
   todo.addProperty(prop);
 }
 
+/** Sets the RRULE, checked from the task's start or due date as written just before (see rruleProblem). */
 function setRrule(todo: Component, rule: string | null): void {
   todo.removeAllProperties('rrule');
   if (!rule) return;
-  const problem = rruleProblem(rule);
+  const anchor = todo.getFirstPropertyValue('dtstart') ?? todo.getFirstPropertyValue('due');
+  const problem = rruleProblem(rule, anchor instanceof ICAL.Time ? anchor : null);
   if (problem) throw new TaskFormatError(problem);
   todo.addPropertyWithValue('rrule', ICAL.Recur.fromString(rule));
 }

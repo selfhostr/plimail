@@ -12,6 +12,7 @@ import {
 import { tasksRoutes } from '@plimail/contract';
 import { decrypt } from '@plimail/core';
 import {
+  RecurrenceRuleError,
   type RemoteTask,
   rruleProblem,
   type Task,
@@ -137,7 +138,7 @@ function merge(base: Task, f: Fields): { input: TaskInput } | { error: string } 
   const anchored = Boolean(next.start || next.due);
   if (f.rrule !== undefined) {
     const rule = f.rrule || null;
-    const problem = rule && rule !== base.rrule ? rruleProblem(rule) : null;
+    const problem = rule && rule !== base.rrule ? rruleProblem(rule, next.start ?? next.due) : null;
     if (problem) return { error: problem };
     if (rule && !anchored && (rule !== base.rrule || wasAnchored)) {
       return { error: 'A repeating task needs a start or due date' };
@@ -188,6 +189,8 @@ function failed(c: Ctx, err: unknown) {
       409,
     );
   }
+  // A repeat rule (another client's) with no next date within the bounds: nothing was written.
+  if (err instanceof RecurrenceRuleError) return c.json({ error: err.message }, 400);
   if (isCaldavReadOnly(err)) {
     return c.json({ error: CALDAV_READ_ONLY_TEXT, code: 'caldav_read_only' as const }, 503);
   }

@@ -335,6 +335,29 @@ describe('/api/tasks', () => {
     expect(dav.calls.filter((c) => c.method === 'PROPPATCH')).toHaveLength(1);
   });
 
+  it('a repeat rule no day satisfies is a 400, never a hang, and nothing is written', async () => {
+    const { list, listUrl } = await seeded();
+    const never = 'FREQ=DAILY;BYMONTHDAY=31;BYMONTH=2';
+    const created = await call('POST', `/api/tasks/lists/${list.id}/tasks`, {
+      summary: 'Never',
+      due: { value: '2026-12-25', dateOnly: true },
+      rrule: never,
+    });
+    expect(created.status).toBe(400);
+    expect(await jsonOf(created)).toEqual({ error: 'This repeat rule gives no date to repeat on' });
+    // Another client wrote it: completing answers 400 at once and leaves the task as it was.
+    const url = dav.addTask(listUrl, vtodo('t9', 'Foreign', `DTSTART;VALUE=DATE:20261201\r\nRRULE:${never}`));
+    const before = dav.lists.get(listUrl)?.tasks.get(url)?.ical;
+    const { tasks } = await jsonOf(await call('GET', `/api/tasks/lists/${list.id}/tasks`));
+    const foreign = tasks.find((t: { uid: string }) => t.uid === 't9');
+    const t0 = Date.now();
+    const done = await call('POST', `/api/tasks/items/${foreign.id}/complete`, { etag: foreign.etag });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(done.status).toBe(400);
+    expect(await jsonOf(done)).toEqual({ error: 'This repeat rule gives no date to repeat on' });
+    expect(dav.lists.get(listUrl)?.tasks.get(url)?.ical).toBe(before);
+  });
+
   it('a task needs a title', async () => {
     const { list } = await seeded();
     expect((await call('POST', `/api/tasks/lists/${list.id}/tasks`, {})).status).toBe(400);

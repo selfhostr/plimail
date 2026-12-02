@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseTask, rruleProblem, serializeTask, type Task, TaskFormatError } from './vtodo.ts';
+import { rruleProblem } from './rrule.ts';
+import { parseTask, serializeTask, type Task, TaskFormatError } from './vtodo.ts';
 
 const NOW = new Date('2026-12-01T10:00:00Z');
 

@@ -396,6 +396,21 @@ describe('writes', () => {
     expect(seen.map((r) => [r.method, r.headers['If-Match']])).toEqual([['DELETE', '"e1"']]);
   });
 
+  it('sends an empty body with a delete, so the request has a Content-Length', async () => {
+    const bodies: unknown[] = [];
+    const transport: CarddavTransport = {
+      async fetch(_url, init) {
+        bodies.push(init.body);
+        return new Response(null, { status: 204 });
+      },
+      async validateHost() {
+        return null;
+      },
+    };
+    await new CarddavClient(transport).deleteCard(`${BOOK}a.vcf`, '"e1"', creds());
+    expect(bodies).toEqual(['']);
+  });
+
   it('keeps the code of a transport refusal, so the caller can tell it from a network failure', async () => {
     class Refused extends Error {
       readonly code = 'carddav_read_only';

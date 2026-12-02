@@ -592,7 +592,11 @@ export class CarddavClient {
   async deleteCard(url: string, etag: string, creds: CarddavCredentials): Promise<void> {
     if (!etag)
       throw new CarddavError('The version of this card on the server is not known, so it was not deleted');
-    const res = await this.#request('DELETE', url, creds, { headers: { 'If-Match': quoteEtag(etag) } });
+    // The empty body sends Content-Length: 0, which MDaemon answers 411 without.
+    const res = await this.#request('DELETE', url, creds, {
+      body: '',
+      headers: { 'If-Match': quoteEtag(etag) },
+    });
     await discard(res);
     if (res.status === 412) throw new CarddavConflictError(url, etag);
     if (!res.ok) {

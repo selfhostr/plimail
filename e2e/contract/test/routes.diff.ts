@@ -7,7 +7,7 @@ import { dirname } from 'node:path';
 import * as contract from '@plimail/contract';
 import { explained } from '@plimail/e2e-diff/explained';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bootstrap } from '../src/bootstrap.ts';
+import { bootstrap, seedRun } from '../src/bootstrap.ts';
 import { DiffRecorder, LEGACY_OUTBOUND, type SideCall, toEntry, toFrames } from '../src/differential.ts';
 import { readDiffEnv } from '../src/env.ts';
 import { send } from '../src/execute.ts';
@@ -35,10 +35,18 @@ beforeAll(async () => {
   // One after the other: both may append to the same lab mailbox.
   // Each socket opens before its side's messages are appended: the old backend announces them (new_messages)
   // after it lists them, so a socket opened after the bootstrap caught them on one side only.
+  // Both accounts exist before either side appends: a side added after the other's seed connected to a
+  // fuller INBOX (more than the 20 newest), and its first sync then also announced a backfill (G2 run 7).
   legacy = await bootstrap(env.legacy, {
     beforeSeed: (http) => wsLegacy.open(env.legacy.baseUrl, http.jar.header()),
+    deferSeed: true,
   });
-  neu = await bootstrap(env.new, { beforeSeed: (http) => wsNew.open(env.new.baseUrl, http.jar.header()) });
+  neu = await bootstrap(env.new, {
+    beforeSeed: (http) => wsNew.open(env.new.baseUrl, http.jar.header()),
+    deferSeed: true,
+  });
+  await seedRun(legacy);
+  await seedRun(neu);
   // Both run ids on both sides: the two runs share the lab mailbox and Radicale, so each side also lists
   // what the other run planted (its calendar, its seeded messages).
   const runIds: [string, string][] = [

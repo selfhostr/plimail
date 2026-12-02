@@ -237,7 +237,7 @@ describe('buildIndexesInBackground', () => {
   });
 });
 
-describe('search functions (0006_search_functions)', () => {
+describe('search functions (core migration *_search_functions)', () => {
   let t: TestDb;
   afterEach(() => t.close());
 

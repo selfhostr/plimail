@@ -23,7 +23,13 @@ export const MailAddressList = z.array(MailAddress).nullable();
 /** V1.1 (categories): the new backend always sends `null`; the old one sent the stored category. */
 export const V11Category = z.string().nullable();
 
-const MessageIdParams = z.object({ id: z.uuid() });
+/**
+ * A message or account id as the old backend checks it: any 8-4-4-4-12 hex, whatever its version nibble
+ * (`z.uuid()` would refuse `11111111-1111-1111-1111-111111111111` with a 400 where the old routes looked it up).
+ */
+const LooseId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
+const MessageIdParams = z.object({ id: LooseId });
 
 // ── Message rows ────────────────────────────────────────────────────────────
 
@@ -349,7 +355,7 @@ export const mailReadRoutes = defineRoutes([
     method: 'GET',
     path: '/api/mail/category-counts',
     auth: 'session',
-    query: z.object({ accountId: z.uuid().optional() }),
+    query: z.object({ accountId: LooseId.optional() }),
     responses: { 200: CategoryCounts, 400: ErrorBody, 401: ErrorBody },
     spec: `${SPEC}#mailcategorycounts`,
   },
@@ -405,7 +411,7 @@ export const mailReadRoutes = defineRoutes([
     method: 'GET',
     path: '/api/mail/resolve-message',
     auth: 'session',
-    query: z.object({ ref: z.string().min(1), accountId: z.uuid().optional() }),
+    query: z.object({ ref: z.string().min(1), accountId: LooseId.optional() }),
     responses: { 200: ResolvedMessage, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#mailresolvemessage`,
   },
@@ -486,7 +492,7 @@ export const mailReadRoutes = defineRoutes([
     method: 'GET',
     path: '/api/mail/messages/:id/attachments/:part',
     auth: 'session',
-    params: z.object({ id: z.uuid(), part: z.string().min(1) }),
+    params: z.object({ id: LooseId, part: z.string().min(1) }),
     query: AttachmentQuery,
     responses: {
       ...binary,

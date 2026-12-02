@@ -15,7 +15,8 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
 - **Errors.** Every JSON error is `{ "error": string }`, sometimes with extra flags (listed per route).
   An exception a route does not catch answers `500 { "error": "Internal server error" }`.
 - **Ownership.** A message or account that exists but belongs to another user is answered exactly
-  like a missing one (404). Message ids are UUIDs; a malformed one is a 400 before any lookup.
+  like a missing one (404). Message and account ids are checked against a loose UUID pattern (8-4-4-4-12 hex, any version nibble,
+  case-insensitive) as in the old backend; a malformed one is a 400 before any lookup.
 - **Scope.** "The user's accounts" means the user's accounts with `enabled = true`. "The unified
   scope" is those of them whose `include_in_unified_inbox` is not `false`. An `accountId` that is not
   one of the user's enabled accounts is not an error on the list routes: it silently falls back to the

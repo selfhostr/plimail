@@ -36,6 +36,10 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
 - **Login failures.** After the server refuses the login, the same stored password is not tried again for
   10 minutes (the route answers `502 sieve_auth_failed` at once): a wrong password sent again and again gets an
   address banned by the server's fail2ban. A new password (account update) is tried at once.
+- **Order of the first checks**, on every route, as the old backend's router: `503 sieve_read_only` (write routes
+  only), then `404 Not found` for an `:accountId` that is not a UUID, then the name (`Invalid script name`), then
+  the body, then the account lookup and the rate limit. A body that is malformed in some other way answers its
+  400 only after those.
 - **Rate limit.** 20 sessions a minute per user, every route counted (each is a login on the mail server):
   `429 { "error": "Too many requests to the mail server; try again in a minute", "code": "rate_limited" }`.
   Checked after the account is found, before connecting.
@@ -74,7 +78,7 @@ stores it.
   contains, action: "move" | "markRead" | "delete" | "redirect", folder?, address? }`, converted to and from the
   package's richer rules (`fromFilterRules`, `toFilterRules`). At most 100. `contains` is one line of at most 200 characters; `move` needs
   `folder`, `redirect` a valid `address`. `delete` files into the account's Trash folder (never discards).
-- The reply: `{ enabled, subject, body, start, end, days, addresses }`. `subject` at most 200 characters, `body`
+- The reply: `{ enabled, subject, body, start, end, days, addresses }`. `subject` at most 200 characters (the route enforces it, the shared model allows more), `body`
   at most 4000 and required when `enabled`; `start`/`end` `YYYY-MM-DD` or null, `end` not before `start`; `days`
   1 to 30 (default 7); at most 20 `addresses`. A reply that is off keeps its text.
 - Extensions: `move` and `delete` need `fileinto`, `markRead` `imap4flags`, an enabled reply `vacation`, plus

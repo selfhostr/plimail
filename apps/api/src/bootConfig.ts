@@ -123,14 +123,25 @@ export function cutoverIssues(env: Record<string, string | undefined>): string[]
 }
 
 /**
- * `start`: the checks of a start, the cutover items as warnings. `cutover`: the cutover items fail too.
- * `invalid`: an unknown `--check-config=` value, refused rather than read as a normal start.
+ * What a shadow run (G3, `deploy/shadow`) must have on top of a valid configuration: every guard of
+ * `SHADOW_GUARD_VARIABLES` on. One line per guard that is off; values are never printed.
  */
-export type ConfigCheckMode = 'start' | 'cutover' | 'invalid';
+export function shadowIssues(env: Record<string, string | undefined>): string[] {
+  return SHADOW_GUARD_VARIABLES.filter((name) => !guardOn(env[name])).map(
+    (name) => `${name} is off: a shadow run needs every guard on (set it to 1)`,
+  );
+}
 
 /**
- * `--check-config` or `--check-config=cutover` on the command line, or `PLIMAIL_CHECK_CONFIG` set to `1`,
- * `true` or `cutover`. Null for a normal start.
+ * `start`: the checks of a start, the cutover items as warnings. `cutover`: the cutover items fail too.
+ * `shadow`: every shadow guard must be on. `invalid`: an unknown `--check-config=` value, refused rather
+ * than read as a normal start.
+ */
+export type ConfigCheckMode = 'start' | 'cutover' | 'shadow' | 'invalid';
+
+/**
+ * `--check-config`, `--check-config=cutover` or `--check-config=shadow` on the command line, or
+ * `PLIMAIL_CHECK_CONFIG` set to `1`, `true`, `cutover` or `shadow`. Null for a normal start.
  */
 export function configCheckRequested(
   argv: readonly string[],
@@ -139,18 +150,22 @@ export function configCheckRequested(
   for (const arg of argv.slice(2)) {
     if (arg === '--check-config') return 'start';
     if (arg === '--check-config=cutover') return 'cutover';
+    if (arg === '--check-config=shadow') return 'shadow';
     if (arg.startsWith('--check-config=')) return 'invalid';
   }
-  if (env.PLIMAIL_CHECK_CONFIG?.trim().toLowerCase() === 'cutover') return 'cutover';
+  const named = env.PLIMAIL_CHECK_CONFIG?.trim().toLowerCase();
+  if (named === 'cutover' || named === 'shadow') return named;
   return envFlag(env.PLIMAIL_CHECK_CONFIG) ? 'start' : null;
 }
 
-export const CHECK_CONFIG_USAGE = 'Unknown --check-config mode: use --check-config or --check-config=cutover';
+export const CHECK_CONFIG_USAGE =
+  'Unknown --check-config mode: use --check-config, --check-config=cutover or --check-config=shadow';
 
 /**
  * The config check. `config ok` as the last line on stdout and 0, or the problems on stderr and 1. In
  * `start` mode a shadow guard left on or a missing `HEALTH_TOKEN` is a `warning:` line on stderr; in
- * `cutover` mode it fails the check. Opens nothing.
+ * `cutover` mode it fails the check. In `shadow` mode a guard that is off fails the check (the guards being
+ * on is the point, so they are not warned about). Opens nothing.
  */
 export function runConfigCheck(
   env: Record<string, string | undefined>,
@@ -168,6 +183,16 @@ export function runConfigCheck(
     if (!(err instanceof BootConfigError)) throw err;
     out.stderr(err.message);
     failed = true;
+  }
+  if (mode === 'shadow') {
+    const shadow = shadowIssues(env);
+    if (shadow.length > 0) {
+      out.stderr(`Not ready for a shadow run:\n${shadow.map((l) => `  - ${l}`).join('\n')}`);
+      failed = true;
+    }
+    if (failed) return 1;
+    out.stdout('config ok');
+    return 0;
   }
   const cutover = cutoverIssues(env);
   if (mode === 'cutover' && cutover.length > 0) {

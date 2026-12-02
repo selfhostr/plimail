@@ -4,6 +4,7 @@ import { type FakeMessage, fakeClient } from '../actions/fakeClient.ts';
 import { MoveGuards } from '../actions/moveGuard.ts';
 import type { WithClient } from '../actions/types.ts';
 import { applyRulesToNewMessages, type RuleForwarder, type RulesDeps } from './apply.ts';
+import { createRulesStore, RULE_BODY_MAX } from './store.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -342,6 +343,16 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
       { accountId, ruleId },
       'inbox rules: rule skipped, its regex is unsafe',
     );
+  });
+
+  it('reads at most RULE_BODY_MAX characters of a body', async () => {
+    const id = await message();
+    await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [
+      id,
+      'b'.repeat(RULE_BODY_MAX + 5_000),
+    ]);
+    const [got] = await createRulesStore(db).candidates(accountId, 'INBOX', [id], true);
+    expect(got?.message.bodyText).toHaveLength(RULE_BODY_MAX);
   });
 
   it('only runs on INBOX', async () => {

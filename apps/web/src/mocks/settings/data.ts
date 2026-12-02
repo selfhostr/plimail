@@ -1,0 +1,150 @@
+import { HttpResponse, http, type RequestHandler } from 'msw';
+import { dRoute } from '../../settings/data/routes.ts';
+import { body, fail, mockRoute } from './route.ts';
+
+type Job = {
+  id: string;
+  status: 'queued' | 'running' | 'ready' | 'failed';
+  progress: number;
+  size: number | null;
+  error: string | null;
+};
+
+/** What the mock server holds and received, for tests to change and look at. */
+export const dataMock = {
+  /** Message-IDs already in the folder, per `accountId|folder`. */
+  folder: new Map<string, Set<string>>(),
+  imported: [] as string[],
+  batches: [] as number[],
+  /** Fail the next N batches with a 500. */
+  failBatches: 0,
+  /** Fail the message at these positions (counted over everything received). */
+  rejectAt: new Set<number>(),
+  received: 0,
+  downloads: [] as string[],
+  jobs: new Map<string, Job>(),
+  jobPolls: 0,
+  deletion: { scheduledFor: null as string | null },
+  deletions: [] as { password: string; confirmation: string }[],
+  password: 'secret-passw0rd',
+  davImports: [] as { kind: 'ics' | 'vcf'; id: string; text: string }[],
+  unavailable: new Set<string>(),
+};
+
+function idOf(raw: string): string | null {
+  const text = atob(raw);
+  const m = /^message-id:\s*<([^>]*)>/im.exec(text);
+  return m?.[1] ?? null;
+}
+
+const file = (name: string, type: string, text: string) =>
+  new HttpResponse(text, {
+    headers: { 'content-type': type, 'content-disposition': `attachment; filename="${name}"` },
+  });
+
+export const dataHandlers: RequestHandler[] = [
+  mockRoute(dRoute('mailTransfer.check'), async ({ request }) => {
+    const b = await body<{ accountId: string; folder: string; messageIds: string[] }>(request);
+    const have = dataMock.folder.get(`${b.accountId}|${b.folder}`) ?? new Set();
+    return { known: b.messageIds.filter((x) => have.has(x)) };
+  }),
+  mockRoute(dRoute('mailTransfer.importBatch'), async ({ request }) => {
+    const b = await body<{ accountId: string; folder: string; messages: { raw: string }[] }>(request);
+    dataMock.batches.push(b.messages.length);
+    if (dataMock.failBatches > 0) {
+      dataMock.failBatches--;
+      return fail(500, 'Internal error');
+    }
+    const key = `${b.accountId}|${b.folder}`;
+    const have = dataMock.folder.get(key) ?? new Set<string>();
+    dataMock.folder.set(key, have);
+    return {
+      results: b.messages.map((m, index) => {
+        dataMock.received++;
+        if (dataMock.rejectAt.has(dataMock.received))
+          return { index, status: 'failed', error: 'Message mal formé' };
+        const id = idOf(m.raw);
+        if (id && have.has(id)) return { index, status: 'skipped' };
+        if (id) have.add(id);
+        dataMock.imported.push(id ?? '(sans id)');
+        return { index, status: 'imported' };
+      }),
+    };
+  }),
+  http.get('*/api/mail-transfer/export', ({ request }) => {
+    dataMock.downloads.push(new URL(request.url).search);
+    if (dataMock.unavailable.has('mbox')) return fail(404, 'Not found');
+    return file(
+      'Perso-INBOX.mbox',
+      'application/mbox',
+      'From a@x.test Mon Dec  1 10:00:00 2026\nSubject: x\n\ny\n',
+    );
+  }),
+  http.get('*/api/calendar/calendars/:id/export', ({ params }) => {
+    dataMock.downloads.push(`ics:${params.id}`);
+    return file('agenda.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+  }),
+  http.get('*/api/address-books/:id/export', ({ params }) => {
+    dataMock.downloads.push(`vcf:${params.id}`);
+    return file('contacts.vcf', 'text/vcard', 'BEGIN:VCARD\r\nEND:VCARD\r\n');
+  }),
+  http.get('*/api/tasks/lists/:id/export', ({ params }) => {
+    dataMock.downloads.push(`tasks:${params.id}`);
+    return file('taches.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+  }),
+  mockRoute(dRoute('calendar.importIcs'), async ({ params, request }) => {
+    const b = await body<{ ics: string }>(request);
+    dataMock.davImports.push({ kind: 'ics', id: String(params.id), text: b.ics });
+    return { imported: 2, skipped: 1, failed: [{ uid: 'abc', error: 'DTSTART manquant' }] };
+  }),
+  mockRoute(dRoute('addressBooks.importVcf'), async ({ params, request }) => {
+    const b = await body<{ vcf: string }>(request);
+    dataMock.davImports.push({ kind: 'vcf', id: String(params.id), text: b.vcf });
+    return { imported: 3, skipped: 0, failed: [] };
+  }),
+  mockRoute(dRoute('exports.start'), () => {
+    const job: Job = { id: 'job-1', status: 'queued', progress: 0, size: null, error: null };
+    dataMock.jobs.set(job.id, job);
+    return job;
+  }),
+  mockRoute(dRoute('exports.get'), ({ params }) => {
+    const job = dataMock.jobs.get(String(params.id));
+    if (!job) return fail(404, 'Not found');
+    dataMock.jobPolls++;
+    if (job.status !== 'ready' && job.status !== 'failed') {
+      job.progress = Math.min(100, job.progress + 50);
+      job.status = job.progress >= 100 ? 'ready' : 'running';
+      if (job.status === 'ready') job.size = 5 * 1024 * 1024;
+    }
+    return job;
+  }),
+  http.get('*/api/exports/:id/download', () => file('plimail-export.zip', 'application/zip', 'PK')),
+  mockRoute(dRoute('auth.deletionStatus'), () => dataMock.deletion),
+  mockRoute(dRoute('auth.scheduleDeletion'), async ({ request }) => {
+    const b = await body<{ password: string; confirmation: string }>(request);
+    dataMock.deletions.push(b);
+    if (b.password !== dataMock.password) return fail(403, 'Wrong password');
+    dataMock.deletion = { scheduledFor: '2027-01-01T00:00:00.000Z' };
+    return dataMock.deletion;
+  }),
+  mockRoute(dRoute('auth.cancelDeletion'), () => {
+    dataMock.deletion = { scheduledFor: null };
+    return { ok: true };
+  }),
+];
+
+export function resetDataMocks() {
+  dataMock.folder.clear();
+  dataMock.imported.length = 0;
+  dataMock.batches.length = 0;
+  dataMock.failBatches = 0;
+  dataMock.rejectAt.clear();
+  dataMock.received = 0;
+  dataMock.downloads.length = 0;
+  dataMock.jobs.clear();
+  dataMock.jobPolls = 0;
+  dataMock.deletion = { scheduledFor: null };
+  dataMock.deletions.length = 0;
+  dataMock.davImports.length = 0;
+  dataMock.unavailable.clear();
+}

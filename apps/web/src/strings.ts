@@ -360,6 +360,7 @@ export const t = {
       security: 'Sécurité',
       ai: 'Assistant IA',
       advanced: 'Avancé',
+      data: 'Données',
     },
   },
   help: {
@@ -412,6 +413,7 @@ export const t = {
     security: 'Sécurité',
     ai: 'Assistant IA',
     advanced: 'Avancé',
+    data: 'Données',
   },
   groups: { display: 'Affichage', reading: 'Lecture', sending: 'Envoi' },
   general: {

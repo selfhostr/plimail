@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
-// Routes of V1.1 and removed features that the frontend still calls (rules and the block list are
-// implemented: `rules.ts`). Each answers the smallest thing the
-// frontend accepts: reads are empty, writes are refused with `V11NotAvailable`. See
+// Routes of V1.1 and removed features that the frontend still calls (implemented elsewhere: rules and
+// the block list in `rules.ts`, categories in `categories.ts` but their AI classification). Each answers
+// the smallest thing the frontend accepts: reads are empty, writes are refused with `V11NotAvailable`. See
 // `specs/api/v1-1-empty.md` for who calls what and what the screen does with the answer.
 
 /** The refusal of a write to a feature that is not in this version. */
@@ -19,11 +19,6 @@ export const V11EmptyObject = z.object({}).strict();
 /** A 302 or an empty 404: no body to validate. */
 export const V11Redirect = z.undefined();
 export const V11EmptyBody = z.undefined();
-
-export const CategorySources = z.object({
-  sources: V11EmptyList,
-  builtinSets: V11EmptyList,
-});
 
 /** Sieve status of an account with no filter support. `reason` falls back to "unreachable" text in the front. */
 export const SieveUnsupported = z.object({
@@ -98,54 +93,6 @@ export const AiStatusOff = z.object({
 });
 
 export const v11EmptyRoutes = defineRoutes([
-  {
-    id: 'categories.listSources',
-    method: 'GET',
-    path: '/api/categories/sources',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: CategorySources },
-    spec: 'specs/api/v1-1-empty.md#categorieslistsources',
-  },
-  {
-    id: 'categories.addSource',
-    method: 'POST',
-    path: '/api/categories/sources',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesaddsource',
-  },
-  {
-    id: 'categories.toggleSource',
-    method: 'PATCH',
-    path: '/api/categories/sources/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriestogglesource',
-  },
-  {
-    id: 'categories.deleteSource',
-    method: 'DELETE',
-    path: '/api/categories/sources/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesdeletesource',
-  },
-  {
-    id: 'categories.refreshSource',
-    method: 'POST',
-    path: '/api/categories/sources/:id/refresh',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesrefreshsource',
-  },
-  {
-    id: 'categories.recategorize',
-    method: 'POST',
-    path: '/api/categories/recategorize/:accountId',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesrecategorize',
-  },
   {
     id: 'categories.aiClassify',
     method: 'POST',

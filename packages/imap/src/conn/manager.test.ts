@@ -93,6 +93,29 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('connectRunning covers a connect from login to the end of its first tick', async () => {
+    let release = () => {};
+    let seen: boolean | null = null;
+    const { m } = setup({
+      tick: async () => {
+        seen = m.connectRunning('a1');
+        await new Promise<void>((r) => {
+          release = r;
+        });
+      },
+    });
+    expect(m.connectRunning('a1')).toBe(false);
+    const started = m.start('a1');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toBe(true);
+    expect(m.health('a1').connected).toBe(true);
+    expect(m.connectRunning('a1')).toBe(true);
+    release();
+    await expect(started).resolves.toBe(true);
+    expect(m.connectRunning('a1')).toBe(false);
+    await m.shutdown();
+  });
+
   it('start is idempotent on a live account', async () => {
     const { m, created } = setup();
     await m.start('a1');

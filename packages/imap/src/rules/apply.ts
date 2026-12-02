@@ -2,15 +2,19 @@ import type { MessageRef } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { setFlags } from '../actions/flags.ts';
 import { type MoveTarget, moveMessages } from '../actions/move.ts';
+import { holdDestinations, type MoveGuards } from '../actions/moveGuard.ts';
 import type { ActionLogger, WithClient } from '../actions/types.ts';
 import type { FolderRoles } from '../sync/exec/roles.ts';
+import { type Destination, type InboxRule, type MessagePlan, planMessage } from './evaluate.ts';
 import {
-  type Destination,
-  type InboxRule,
-  isUnsafePattern,
-  type MessagePlan,
-  planMessage,
-} from './evaluate.ts';
+  createRegexSet,
+  prepareRulePatterns,
+  type RegexSet,
+  regexSetReady,
+  releaseRegexSet,
+  type SkipReason,
+  type UnsafeReason,
+} from './regex.ts';
 import { type CandidateRow, createRulesStore, type RulesStore } from './store.ts';
 
 export type RuleForwardRequest = {
@@ -39,9 +43,16 @@ export type RulesDeps = {
   queueFlagPush?: (ref: MessageRef, flag: '\\Seen' | '\\Flagged') => Promise<void> | void;
   /** Folders a rule moved mail out of or into: refresh their counts; sync a destination left without a UID. */
   onFoldersChanged?: (accountId: string, folders: string[]) => void;
+  /** I6: held from before the MOVE until the row is updated. */
+  moveGuard?: Pick<MoveGuards, 'hold'>;
 };
 
 /** A row the sync just inserted; `headers` (lower-cased names) adds to what the row itself holds. */
+export type RulesOptions = {
+  /** Apply the rules only: a blocked sender's mail is not trashed (the "run now" path, as in the old backend). */
+  skipBlockList?: boolean;
+};
+
 export type NewMessage = { id: string; headers?: Readonly<Record<string, string>> };
 
 export type RulesOutcome = {
@@ -54,13 +65,33 @@ export type RulesOutcome = {
   plans: Map<string, MessagePlan>;
 };
 
-/** A regex condition whose pattern must not run (a blank one never matches, so it is harmless). */
-function hasUnsafePattern(rule: InboxRule): boolean {
-  return rule.conditions.some((c) => {
-    if (c === null || typeof c !== 'object') return false;
+/** The rule's regex patterns (a blank one never matches, so it is harmless and not counted). */
+function regexPatternsOf(rule: InboxRule): string[] {
+  const patterns: string[] = [];
+  for (const c of rule.conditions) {
+    if (c === null || typeof c !== 'object') continue;
     const { operator, value } = c as { operator?: unknown; value?: unknown };
-    return operator === 'regex' && typeof value === 'string' && value.trim() !== '' && isUnsafePattern(value);
-  });
+    if (operator === 'regex' && typeof value === 'string' && value.trim() !== '') patterns.push(value);
+  }
+  return patterns;
+}
+
+// (rule, pattern, reason) already reported: one warning per rule, not one per new message.
+const reported = new Set<string>();
+
+/** Warns once per rule, pattern and reason that a regex condition of a stored rule did not run. */
+function reportSkipped(
+  log: Logger,
+  accountId: string,
+  ruleId: string,
+  skipped: { pattern: string; reason: UnsafeReason | SkipReason | 'too_many' },
+  message: string,
+) {
+  const key = `${ruleId}\u0000${skipped.reason}\u0000${skipped.pattern}`;
+  if (reported.has(key)) return;
+  if (reported.size >= 10_000) reported.clear();
+  reported.add(key);
+  log.warn({ accountId, ruleId, pattern: skipped.pattern, reason: skipped.reason }, message);
 }
 
 // Rows being handled by a run in this process: a second run for the same rows leaves them alone.
@@ -77,13 +108,14 @@ export async function applyRulesToNewMessages(
   accountId: string,
   folder: string,
   rows: readonly NewMessage[],
+  options: RulesOptions = {},
 ): Promise<RulesOutcome> {
   const outcome: RulesOutcome = { remaining: rows.map((r) => r.id), muted: [], notify: [], plans: new Map() };
   if (folder !== 'INBOX' || rows.length === 0) return outcome;
   const mine = rows.filter((r) => !inFlight.has(r.id));
   for (const r of mine) inFlight.add(r.id);
   try {
-    await run(deps, accountId, folder, mine, outcome);
+    await run(deps, accountId, folder, mine, outcome, options);
   } catch (err) {
     deps.log.error({ err, accountId }, 'inbox rules: run failed, messages left in place');
   } finally {
@@ -98,17 +130,40 @@ async function run(
   folder: string,
   rows: readonly NewMessage[],
   outcome: RulesOutcome,
+  options: RulesOptions,
 ): Promise<void> {
   const store = createRulesStore(deps.db);
   const userId = await store.ownerOf(accountId);
   if (!userId) return;
-  const [loaded, blocked] = await Promise.all([store.rules(userId, accountId), store.blockList(userId)]);
-  // A pattern is checked when it is saved, but the stored one is what runs: check it again.
-  const rules = loaded.filter((rule) => {
-    if (!hasUnsafePattern(rule)) return true;
-    deps.log.warn({ accountId, ruleId: rule.id }, 'inbox rules: rule skipped, its regex is unsafe');
-    return false;
-  });
+  const [loaded, blocked] = await Promise.all([
+    store.rules(userId, accountId),
+    options.skipBlockList ? new Set<string>() : store.blockList(userId),
+  ]);
+  // A pattern is checked when it is saved, but the stored one is what runs: check it again. The run compiles
+  // each pattern once for all its messages, and at most MAX_RUN_PATTERNS of them, in rule order.
+  const prepared: RegexSet = createRegexSet();
+  const rules: InboxRule[] = [];
+  for (const rule of loaded) {
+    const refused = prepareRulePatterns(prepared, regexPatternsOf(rule));
+    if (!refused) {
+      rules.push(rule);
+      continue;
+    }
+    if (refused.reason === 'budget') {
+      // Out of compile time: this rule and every later one wait for a later run (the cache keeps what was
+      // compiled), so a lower rule never acts in place of one that did not run.
+      deps.log.warn(
+        { accountId, ruleId: rule.id, skipped: loaded.length - loaded.indexOf(rule) },
+        'inbox rules: no time left to compile regexes, later rules skipped this run',
+      );
+      break;
+    }
+    const why =
+      refused.reason === 'too_many'
+        ? 'inbox rules: rule skipped, too many regex patterns'
+        : 'inbox rules: rule skipped, its regex is unsafe';
+    reportSkipped(deps.log, accountId, rule.id, refused, why);
+  }
   if (rules.length === 0 && blocked.size === 0) return;
 
   const withBody = rules.some((r) =>
@@ -125,9 +180,29 @@ async function run(
   );
   // Rows already gone from the folder are not "remaining": whoever moved them reported them.
   outcome.remaining = candidates.map((c) => c.id);
-  for (const c of candidates) {
-    const headers = { ...c.message.headers, ...extra.get(c.id) };
-    outcome.plans.set(c.id, planMessage({ ...c.message, headers }, rules, blocked));
+  try {
+    for (const c of candidates) {
+      // One message's regexes can take most of a second: let the rest of the process run between messages,
+      // and let a fallback worker replacing one stopped at a deadline start before this message needs it.
+      await new Promise(setImmediate);
+      await regexSetReady(prepared);
+      const headers = { ...c.message.headers, ...extra.get(c.id) };
+      outcome.plans.set(c.id, planMessage({ ...c.message, headers }, rules, blocked, prepared));
+    }
+  } finally {
+    releaseRegexSet(prepared);
+  }
+  // A regex the message's budget, its deadline or an unavailable worker cut short did not match: say so.
+  for (const plan of outcome.plans.values()) {
+    for (const s of plan.regexSkips ?? []) {
+      reportSkipped(
+        deps.log,
+        accountId,
+        s.ruleId,
+        s,
+        'inbox rules: regex condition cut short, it did not match',
+      );
+    }
   }
 
   const acting = candidates.filter((c) => {
@@ -246,8 +321,11 @@ class Applier {
     const target = await this.target(dest);
     if (!target || target === c.folder) return null;
     const changed = (folders: string[]) => this.deps.onFoldersChanged?.(this.accountId, folders);
+    const ref = this.ref(c);
+    const hold = this.deps.moveGuard?.hold([ref]);
     try {
-      const out = await moveMessages(this.deps.withClient, [this.ref(c)], target, this.actionLog);
+      const out = await moveMessages(this.deps.withClient, [ref], target, this.actionLog);
+      if (hold) holdDestinations(hold, out.moved, target);
       const moved = out.moved[0];
       if (!moved) {
         this.deps.log.warn(
@@ -266,6 +344,8 @@ class Applier {
       this.deps.log.warn({ err, accountId: this.accountId, messageRowId: c.id }, 'inbox rules: move failed');
       changed([c.folder, target]);
       return null;
+    } finally {
+      hold?.release();
     }
   }
 

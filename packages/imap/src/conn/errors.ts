@@ -24,6 +24,73 @@ export class ProviderRefusingError extends Error {
   }
 }
 
+/**
+ * The IMAP server could not be reached: a connect, greeting, TLS or socket failure, as opposed to a refusal
+ * (ProviderRefusingError) or a server answer. Raised on the on-demand paths (pool lease, fresh login) so a caller
+ * tells "unreachable" from the other failures by this flag, not by parsing imapflow's text. `cause` is the original
+ * error, `code` its code when it had one, and `message` the same text extractImapError gave it.
+ */
+export class ServerUnreachableError extends Error {
+  readonly unreachable = true;
+  readonly code: string | undefined;
+  constructor(cause: unknown) {
+    super(extractImapError(cause), { cause });
+    this.name = 'ServerUnreachableError';
+    this.code = errorCodes(cause)[0];
+  }
+}
+
+const UNREACHABLE_CODES = new Set([
+  // network and DNS
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  // imapflow: socket, connect, greeting and TLS upgrade deadlines, a close right after connecting, before the greeting or during the TLS handshake
+  'ETIMEOUT',
+  'CONNECT_TIMEOUT',
+  'GREETING_TIMEOUT',
+  'UPGRADE_TIMEOUT',
+  'ClosedAfterConnectTLS',
+  'ClosedAfterConnectText',
+  // TLS
+  'EPROTO',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+const UNREACHABLE_CODE_PREFIX = /^(ERR_SSL_|ERR_TLS_)/;
+
+/** The `code` of an error and of the errors it wraps (`cause`, AggregateError members), outermost first. */
+function errorCodes(err: unknown, depth = 0): string[] {
+  if (!err || typeof err !== 'object' || depth > 4) return [];
+  const e = err as { code?: unknown; cause?: unknown; errors?: unknown };
+  const own = typeof e.code === 'string' ? [e.code] : [];
+  const inner = Array.isArray(e.errors) ? e.errors.flatMap((x) => errorCodes(x, depth + 1)) : [];
+  return [...own, ...errorCodes(e.cause, depth + 1), ...inner];
+}
+
+/** True for an error that says the server could not be reached (already typed, or by its code). */
+export function isServerUnreachable(err: unknown): boolean {
+  if (err instanceof ServerUnreachableError) return true;
+  return errorCodes(err).some((c) => UNREACHABLE_CODES.has(c) || UNREACHABLE_CODE_PREFIX.test(c));
+}
+
+/** The error as a ServerUnreachableError when it is one, else untouched. Never wraps twice. */
+export function normalizeUnreachable<E>(err: E): E | ServerUnreachableError {
+  if (err instanceof ServerUnreachableError || !isServerUnreachable(err)) return err;
+  return new ServerUnreachableError(err);
+}
+
 /** A leased connection received nothing for the stall timeout; it was force-closed. */
 export class StallError extends Error {
   constructor(ms: number) {

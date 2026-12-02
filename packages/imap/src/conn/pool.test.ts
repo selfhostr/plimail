@@ -1,6 +1,6 @@
 import type { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PoolExhaustedError, ProviderRefusingError, StallError } from './errors.ts';
+import { PoolExhaustedError, ProviderRefusingError, ServerUnreachableError, StallError } from './errors.ts';
 import { asFake, type ConnectBehaviour, type FakeImap, fakeFactory } from './fakeImap.ts';
 import { AccountPool, type PoolDeps } from './pool.ts';
 
@@ -229,6 +229,31 @@ describe('AccountPool', () => {
     expect(created).toHaveLength(1);
     a.release();
     await a.lease;
+  });
+
+  it('a connect that cannot reach the server throws ServerUnreachableError, and onGrowError sees the original', async () => {
+    const timeout = Object.assign(new Error('Socket timeout'), { code: 'ETIMEOUT' });
+    const { p, growErrors } = pool({}, [timeout]);
+    const err = await p.lease(async () => {}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ServerUnreachableError);
+    expect(err).toMatchObject({ unreachable: true, cause: timeout, message: 'Socket timeout' });
+    expect(growErrors).toEqual([timeout]);
+  });
+
+  it('a connection lost during a leased command is unreachable; a server refusal is passed through', async () => {
+    const { p } = pool();
+    const reset = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    await expect(
+      p.lease(async () => {
+        throw reset;
+      }),
+    ).rejects.toMatchObject({ unreachable: true, cause: reset });
+    const no = new Error('Command failed');
+    await expect(
+      p.lease(async () => {
+        throw no;
+      }),
+    ).rejects.toBe(no);
   });
 
   it('a failed grow is reported and frees its slot', async () => {

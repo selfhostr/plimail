@@ -7,7 +7,13 @@ import { AccountErrors } from './accountErrors.ts';
 import { Cooldowns, reconnectDelayMs } from './backoff.ts';
 import { Connector, forceClose, type Lookup } from './connect.ts';
 import { defaultTimings, type Timings } from './constants.ts';
-import { extractImapError, failureClass, isThrottled, ProviderRefusingError } from './errors.ts';
+import {
+  extractImapError,
+  failureClass,
+  isThrottled,
+  normalizeUnreachable,
+  ProviderRefusingError,
+} from './errors.ts';
 import { oauthTerminal, type TokenProvider } from './oauth.ts';
 import { AccountPool, type LeaseOptions, withTimeout } from './pool.ts';
 import { effectivePoolSize, type ProviderProfile, providerProfile } from './profiles.ts';
@@ -764,7 +770,7 @@ export class ConnectionManager {
       return client;
     } catch (err) {
       if (background) this.secondaryFailed(a, err);
-      throw err;
+      throw normalizeUnreachable(err);
     }
   }
 

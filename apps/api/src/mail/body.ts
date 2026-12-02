@@ -5,6 +5,7 @@ import type { MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
+  dropLocalImageRefs,
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
@@ -373,17 +374,23 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let trackers = 0;
   const stored = withoutCidMarker(row.body_html);
   if (stored) {
-    const parts = splitDarkScheme(stored);
-    darkCss = parts.darkCss;
-    lightOnly = parts.lightOnly;
+    // Local references go first (a body stored before the sanitizer dropped them), then remote images
+    // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment.
+    const local = dropLocalImageRefs(stored);
+    let shown: string;
     if (blocked) {
-      html = blockRemoteImages(parts.html);
-      hasBlocked = html !== parts.html;
+      shown = blockRemoteImages(local);
     } else {
       const stats: { trackers?: number } = {};
-      html = proxyRemoteImages(parts.html, (raw, width) => imageProxyPath(row.id, raw, width), stats);
+      shown = proxyRemoteImages(local, (raw, width) => imageProxyPath(row.id, raw, width), stats);
       trackers = stats.trackers ?? 0;
     }
+    const parts = splitDarkScheme(shown);
+    html = parts.html;
+    darkCss = parts.darkCss;
+    lightOnly = parts.lightOnly;
+    // What drives the "load images" button: a change to the HTML itself, as before.
+    hasBlocked = blocked && html !== splitDarkScheme(local).html;
   }
   const sender = row.sender_email && row.sender_email.toLowerCase() !== (row.from_email ?? '').toLowerCase();
   return {

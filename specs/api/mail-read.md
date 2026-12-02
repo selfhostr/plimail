@@ -326,7 +326,16 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   from the served HTML. When not blocked, every remote image reference is rewritten to the image proxy
   (`/api/mail/messages/<id>/image?u=<encoded reference>[&w=<width>]`, see `mail.getImage`), and known
   tracking pixels are dropped and counted. The stored HTML always keeps the original references; the
-  blocking and rewriting happen per response.
+  blocking and rewriting happen per response, on the whole stored body, its dark-scheme CSS
+  included (`darkCss` is blocked or proxied like the HTML).
+- **Local references.** In image attributes (`src`, `srcset`, `background`), inline styles and
+  `<style>` text (dark-scheme CSS included) only absolute http(s), `cid:` and `data:` URLs stay. A
+  relative one (`image?u=...`, `attachments/2`, `/\host`, `#x`) would load from Plimail itself (the
+  page showing the body is same-origin), e.g. this message's image proxy with images blocked: it is
+  removed when the body is stored, and again when a body stored before is served. A
+  protocol-relative one is stored as https. CSS that would still load a local URL once its escapes
+  are decoded is dropped whole. Exception: the composer's `/api/signature-images/<uuid>` path.
+  New backend only (the old one kept relative references).
 - **Inline (cid) images.** There is no cid route: when the body is fetched, `cid:` references are
   replaced in the HTML by `data:` URIs of the parts. Unless `original=1`, data images over 256 KiB are
   shrunk for reading (`inlineImagesFitted: true` when any was). New backend: no shrinking yet (no image
@@ -427,7 +436,7 @@ allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
   - `remoteImages=1`: show remote images for this view, as in `mail.getBody`.
 - **Body.** The same stored body and the same pipeline as `mail.getBody`: a missing body is fetched from
   IMAP (at most 40 s) and stored, a stored body due a repair gets the same 8 s repair; same sanitized
-  HTML, same remote-image rules (blocked by default, allowed by the user's preference, the sender
+  HTML, same local-reference and remote-image rules (blocked by default, allowed by the user's preference, the sender
   whitelist or `remoteImages=1`, and then rewritten to the image proxy, a same-origin URL). With no HTML,
   the text part, HTML-escaped, in `<div class="plimail-text">` (`white-space: pre-wrap`). With neither,
   an empty body.
@@ -686,8 +695,9 @@ front does not depend on any of them.
   `accountId` is a 400 (the old routes ignored them). A non-UUID account id on listFolders is 404 (old:
   500). An undecodable attachment `part` is 404 `Attachment not found` (Hono decodes once and never
   throws). The control-character check of `folder` runs after the `sort` and `dir` checks.
-- **Dark-scheme CSS** is split from the HTML before remote images are blocked or proxied; store-time
-  sanitizing already empties `url()` in it.
+- **Dark-scheme CSS** is blocked or proxied with the rest of the body, then split out (the old route
+  split it first and left it as stored). Relative image and CSS URLs are dropped (see getBody,
+  "Local references").
 - **Rendering (found by the render differential, G2).** An encoded-word whose base64 is invalid
   (`=?UTF-8?B?not base64!?=`) stays as written in the subject, where the old route showed the decoded
   noise. In a `multipart/mixed` message the inline parts are concatenated in order (RFC 2046) into

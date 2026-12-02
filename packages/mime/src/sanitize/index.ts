@@ -29,6 +29,12 @@
 //   every http(s) url() is emptied at store time. IE expression(), behavior, -moz-binding and
 //   javascript:/vbscript: in CSS are neutralized. <style> text is sealed: `</style` and `<style`
 //   inside it become `<\/style` and `<\style`.
+// - Local URLs (./localUrls.ts): in <img src>, srcset, background attributes, inline styles and
+//   <style> text only absolute http(s), cid: and data: stay. A relative or otherwise local
+//   reference (`image?u=…`, `/\host`, `#x`) goes, since the page showing the body is Plimail
+//   itself; a protocol-relative one is written as https. CSS that would still load a local URL
+//   once its escapes are decoded and comments skipped is dropped whole. The composer's
+//   `/api/signature-images/<uuid>` path stays (a draft shows its signature images by it).
 // - Dark mode: @media (prefers-color-scheme: dark) blocks move into one switched-off
 //   <style data-mf-dark-scheme media="not all"> at the end; [data-og*] Outlook rules,
 //   color-scheme declarations and filter: invert() are removed; a message asking to stay light
@@ -44,6 +50,9 @@
 // - proxyRemoteImages: every remote reference goes through the image proxy (the caller builds the
 //   URL from the reference as written), except open-tracking images (2x2 px or less, or a known
 //   tracking address), which become a transparent GIF and are counted.
+// - dropLocalImageRefs: the local-URL rule above applied to a body stored before it (a
+//   protocol-relative reference stays, for blocking or proxying). The body routes run it before
+//   either pass above, on the whole stored body, dark-scheme CSS included.
 // - splitDarkScheme: the stored body back as { html, darkCss, lightOnly }.
 //
 // Composed bodies and signatures (sanitizeComposeBody, sanitizeSignature): a smaller tag set, no
@@ -58,6 +67,7 @@ export {
   withoutDarkScheme,
 } from './darkScheme.ts';
 export { normalizeHref, type SanitizeEmailOptions, sanitizeEmail, stripEmailHead } from './email.ts';
+export { dropLocalImageRefs } from './localUrls.ts';
 export {
   blockedImagePlaceholder,
   blockRemoteImages,

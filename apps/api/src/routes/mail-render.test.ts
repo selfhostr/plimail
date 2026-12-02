@@ -169,6 +169,28 @@ describe('mail.renderBody', () => {
     );
   });
 
+  it('drops relative references of a body stored before, dark-scheme CSS included, in both routes', async () => {
+    const w = await world();
+    const proxy = 'image?u=https%3A%2F%2Fcdn.example%2Fa.png';
+    // As stored by an earlier sanitizer: the remote image makes `u` a known reference of the proxy.
+    const id = await w.message({
+      html: `<p><img src="https://cdn.example/a.png"><img src="${proxy}"><span style="background:url(${proxy})">x</span></p><style>p{background:url('${proxy}')}</style><style data-mf-dark-scheme media="not all">@media (min-width: 0px){p{background:url(${proxy})}}</style>`,
+    });
+    // What is left once the proxy's own absolute paths are taken out: no relative reference.
+    const relative = (s: string) => s.replaceAll(`/api/mail/messages/${id}/image?u=`, '');
+    for (const query of ['', '?remoteImages=1']) {
+      const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body${query}`));
+      expect(relative(body.html), query).not.toContain('image?u=');
+      expect(body.darkCss, query).toContain('url()');
+      expect(body.darkCss, query).not.toContain('image?u=');
+      const page = await (await w.get(`/api/mail/messages/${id}/render${query}`)).text();
+      expect(relative(page), query).not.toContain('image?u=');
+    }
+    const blocked = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+    expect(blocked.hasBlockedRemoteImages).toBe(true);
+    expect(w.deps.engine.calls).toEqual([]);
+  });
+
   it('shows a text-only message escaped, keeping its line breaks', async () => {
     const w = await world();
     const id = await w.message({ html: null, text: 'a <b>bold</b> & "quoted"\nnext line' });

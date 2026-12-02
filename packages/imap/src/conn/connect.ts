@@ -62,6 +62,20 @@ export function idleOptions(profile: ProviderProfile, t: Timings): Partial<ImapF
   };
 }
 
+const MiB = 1024 * 1024;
+
+/**
+ * Caps on what one server response may make the client buffer. imapflow's defaults are 1 GiB per
+ * literal and 2 GiB per response, so a hostile or broken server could exhaust the shared process with
+ * a few connections. A literal is at most one whole message (fetchRaw); the largest providers accept
+ * 150 MB. A line without its literals holds at most a SEARCH answer for a huge folder.
+ */
+export const IMAP_RESPONSE_LIMITS = {
+  maxLiteralSize: 256 * MiB,
+  maxLineLength: 64 * MiB,
+  maxResponseSize: 320 * MiB,
+} as const;
+
 export type OpenOptions = {
   timeoutMs?: number;
   /** Who the OAuth token is asked for; without it an OAuth login uses the stored token and never refreshes. */
@@ -173,6 +187,7 @@ export class Connector {
         ? { user: creds.user, accessToken: creds.accessToken as string }
         : { user: creds.user, pass: creds.pass ?? '' },
       logger: false,
+      ...IMAP_RESPONSE_LIMITS,
       socketTimeout: this.t.socketTimeoutMs,
       tls: {
         ...(servername ? { servername } : {}),

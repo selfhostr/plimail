@@ -8,8 +8,8 @@
 #      CARDDAV_READ_ONLY are 1, api and db sit
 #      on the project network alone and publish on [127.0.0.1] only, and the api's DATABASE_URL is the
 #      copy's;
-#   4. in the running process: the same switches in /proc/1/environ, and the boot line of each (of
-#      SIEVE_READ_ONLY and CARDDAV_READ_ONLY only when the image has their code, see lib.sh).
+#   4. in the running process: the same switches in /proc/1/environ, the boot line of each, and
+#      `node dist/server.mjs --check-config=shadow` in the api container passes.
 # Settings: env.example. Usage: USAGE.txt.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -85,17 +85,14 @@ done
 say "4/5 checking the guards in the running api"
 bad=$(missing_guards "$(docker exec "$api" cat /proc/1/environ | tr '\0' '\n')")
 logs=$(docker logs "$api" 2>&1)
-for line in "$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV" "$GUARD_LOG_PUSH" "$GUARD_LOG_OAUTH"; do
+for line in "$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV" "$GUARD_LOG_PUSH" "$GUARD_LOG_OAUTH" \
+  "$GUARD_LOG_SIEVE" "$GUARD_LOG_CARDDAV"; do
   grep -qF "$line" <<<"$logs" || bad+=$'\n'"the api did not log \"$line\""
 done
-late=''
-for g in "${LATE_GUARDS[@]}"; do
-  if docker exec "$api" sh -c 'grep -qsF "$0" dist/*.mjs' "$g"; then
-    grep -qF "$g: " <<<"$logs" || bad+=$'\n'"the image knows $g but the api did not log its boot line"
-  else
-    late+=" $g"
-  fi
-done
+# The api's own verdict on the same environment (apps/api bootConfig.ts, shadow mode): every guard on.
+if ! check=$(docker exec "$api" node dist/server.mjs --check-config=shadow 2>&1); then
+  bad+=$'\n'"node dist/server.mjs --check-config=shadow failed: $(tail -n 5 <<<"$check")"
+fi
 [ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, in the running api: $(oneline <<<"$bad")"
 
 say "5/5 starting the compare loop (every 15 min into ${SHADOW_LOG_DIR:-$HERE}/compare.log)"
@@ -104,6 +101,5 @@ out=$(compose up -d --no-recreate compare 2>&1) || die "compare loop not started
 
 ok=1
 say "shadow running: api http://127.0.0.1:$SHADOW_PORT, copy 127.0.0.1:$SHADOW_DB_PORT"
-say "checked in the running process: $(printf '%s=1 ' "${GUARDS[@]}")with their boot lines"
-[ -z "$late" ] || say "not in this image, so nothing of theirs can write:$late"
+say "checked in the running process: $(printf '%s=1 ' "${GUARDS[@]}")with their boot lines, --check-config=shadow ok"
 say "next: ./compare.sh (one comparison now), tail -f compare.log, ./stop.sh when done"

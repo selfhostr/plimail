@@ -1,12 +1,12 @@
 Shadow run (G3, #23): the new backend syncs the real accounts read-only on a copy of prod's database, next to prod.
-Image: docker build -t plimail-ts:shadow . from a tree with the real engine (#80) and #123; start.sh refuses an image without all five guard lines (and those of SIEVE_READ_ONLY / CARDDAV_READ_ONLY when the image has their code).
+Image: docker build -t plimail-ts:shadow . from current main; start.sh refuses an image without all seven guard boot lines, or whose `node dist/server.mjs --check-config=shadow` fails.
 Once, the compare role (the only write to prod, a role that can only read): docker exec mailflow-postgres-1 psql -U mailflow -d mailflow -c "CREATE ROLE shadow_ro LOGIN PASSWORD '<pw>'; GRANT pg_read_all_data TO shadow_ro" (DROP ROLE shadow_ro afterwards).
 Set: cp env.example .env; KEYS_FROM_CONTAINER=mailflow-plimail-1 (or ENCRYPTION_KEY), COMPARE_DB_PASSWORD=<pw>. Then ./start.sh: it refuses and removes everything unless the guards, ports, networks and roles check out.
 Each account gets a second set of IMAP connections (old + shadow): check provider connection limits; OAuth accounts stay off (tokens are not refreshed).
 How long: one night, 8 h or more, so new mail, flag changes made in prod or on a phone, and the 15-minute membership re-checks all happen.
 Watch: tail -f compare.log (comparison + api line every 15 min) or ./compare.sh for a report now (exit 0 same, 1 differences, 2 failure).
 "OK: no difference" = every compared account and folder has the same live UIDs, \Seen, \Flagged and counts in prod's database and in the copy.
-A folder in one loop run only is usually mail one side saw seconds earlier; PERSISTENT (two loop runs in a row) is a real finding for #23.
-Pass: last runs all OK, nothing PERSISTENT, health=ok and idle_not_running=0 in the api lines after the first minutes, rss_kb flat.
+A folder in one loop run only is usually mail one side saw seconds earlier; PERSISTENT (two loop runs in a row) is a real finding for #24, with one exception: missing_in_new can be the old backend lagging (it does not watch Archive), so check that folder on the mail server (read-only UID SEARCH ALL or STATUS) before reporting; if the server agrees with the shadow, it is legacy lag.
+Pass: last runs all OK, nothing PERSISTENT, health=ok and idle_not_running=0 in the api lines after the first minutes, rss_kb flat (the RSS of the node dist/server.mjs process, not of tini at PID 1).
 Memory: the api is capped (SHADOW_MEM_LIMIT); the compare loop shares its process namespace (pid: service:api), so an api killed at the cap restarts the loop too, which runs npm ci again: a restart count above 0 in the api line means it hit the cap.
 Stop: ./stop.sh (deletes the copy, which holds real mail headers; the logs stay). Prod is never restarted. ./test.sh re-checks every refusal.

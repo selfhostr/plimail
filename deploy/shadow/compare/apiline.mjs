@@ -1,12 +1,9 @@
 // One line about the shadow api for compare.log, next to each comparison (G3: IDLE running, memory
-// stable). The compare container shares the api's process namespace, so /proc/1 is the api's node.
-import { readFileSync } from 'node:fs';
+// stable). The compare container shares the api's process namespace: serverRss.mjs finds the api's node.
+import { serverRssKb } from './serverRss.mjs';
 
 const now = new Date().toISOString();
-let rss = 'unknown';
-try {
-  rss = readFileSync('/proc/1/status', 'utf8').match(/^VmRSS:\s+(\d+)/m)?.[1] ?? 'unknown';
-} catch {}
+const rss = serverRssKb();
 let health = 'unreachable';
 let notIdling = '?';
 let problems = '';

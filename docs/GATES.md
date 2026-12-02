@@ -315,7 +315,10 @@ docker logs plimail-shadow-api-1 2>&1 | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CA
 
 A folder that differs in one loop run is normal right after new mail (two backends sync seconds apart). A folder
 that differs in two loop runs in a row (15 minutes apart, `./compare.sh` prints it as PERSISTENT) is a real gap:
-report it on issue #24.
+report it on issue #24, after one check. A `missing_in_new` difference can be the old backend lagging, not the new
+one: the old backend does not watch `Archive` (and other folders it only polls), so it keeps an expunged message
+for a while. Before reporting, look at the folder on the mail server itself (a read-only `UID SEARCH ALL` or
+`STATUS`): if the server agrees with the shadow, it is legacy lag, not a finding.
 
 ### How to measure
 

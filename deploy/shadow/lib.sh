@@ -8,10 +8,10 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GUARDS=(IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED SIEVE_READ_ONLY CARDDAV_READ_ONLY)
 # What the image prints at boot when it honours each switch, so an image that ignores one is caught:
 # IMAP_READ_ONLY_BOOT_LINE (packages/imap; readOnlyEnv.test.ts keeps this copy equal), and
-# SMTP_DISABLED_BOOT_LINE, CALDAV_READ_ONLY_BOOT_LINE, PUSH_DISABLED_BOOT_LINE and
-# OAUTH_REFRESH_DISABLED_BOOT_LINE (apps/api bootGuards.test.ts keeps these copies equal). The CalDAV
-# line came with the fix that stops one-click unsubscribe POSTs under SMTP_DISABLED (#123): an image
-# without it is too old for a shadow run.
+# SMTP_DISABLED_BOOT_LINE, CALDAV_READ_ONLY_BOOT_LINE, PUSH_DISABLED_BOOT_LINE,
+# OAUTH_REFRESH_DISABLED_BOOT_LINE, SIEVE_READ_ONLY_BOOT_LINE and CARDDAV_READ_ONLY_BOOT_LINE (apps/api
+# bootGuards.test.ts keeps these copies equal). All seven are mandatory: an image that does not print one
+# is too old for a shadow run.
 # shellcheck disable=SC2034 # used by the scripts that source this file
 GUARD_LOG_IMAP='IMAP_READ_ONLY: the mail engine will not change any mailbox'
 # shellcheck disable=SC2034
@@ -22,13 +22,10 @@ GUARD_LOG_CALDAV='CALDAV_READ_ONLY: no calendar write is sent to any CalDAV serv
 GUARD_LOG_PUSH='PUSH_DISABLED: no Web Push notification is sent to any browser'
 # shellcheck disable=SC2034
 GUARD_LOG_OAUTH='OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted'
-# Guards whose code is not on main yet: SIEVE_READ_ONLY (#156, SIEVE_READ_ONLY_BOOT_LINE) and
-# CARDDAV_READ_ONLY (rox/api-carddav-tasks). An image whose bundle never names one has none of that code,
-# so nothing in it writes there (the ManageSieve routes are empty, no CardDAV server is written to): it
-# passes with a note. An image that names one must log a boot line starting with "<NAME>: ". Move each to
-# the strict lines above once it is on main.
 # shellcheck disable=SC2034
-LATE_GUARDS=(SIEVE_READ_ONLY CARDDAV_READ_ONLY)
+GUARD_LOG_SIEVE='SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server'
+# shellcheck disable=SC2034
+GUARD_LOG_CARDDAV='CARDDAV_READ_ONLY: no address book write is sent to any CardDAV server'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }

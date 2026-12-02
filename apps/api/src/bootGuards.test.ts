@@ -117,4 +117,6 @@ it('deploy/shadow/lib.sh checks the exact boot line of each guard', () => {
   expect(lib).toContain(`GUARD_LOG_CALDAV='${CALDAV_READ_ONLY_BOOT_LINE}'`);
   expect(lib).toContain(`GUARD_LOG_PUSH='${PUSH_DISABLED_BOOT_LINE}'`);
   expect(lib).toContain(`GUARD_LOG_OAUTH='${OAUTH_REFRESH_DISABLED_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_SIEVE='${SIEVE_READ_ONLY_BOOT_LINE}'`);
+  expect(lib).toContain(`GUARD_LOG_CARDDAV='${CARDDAV_READ_ONLY_BOOT_LINE}'`);
 });

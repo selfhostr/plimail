@@ -6,6 +6,7 @@ import type { RuleForwarder } from '../rules/index.ts';
 import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
+import { createPendingPushStore } from './pendingStore.ts';
 import { createEngineStore } from './store.ts';
 
 export {
@@ -23,6 +24,7 @@ export {
 } from './engine.ts';
 export { MessageMismatchError, NotFoundError } from './errors.ts';
 export { EngineEmitter, toEngineEvent } from './events.ts';
+export { createPendingPushStore } from './pendingStore.ts';
 export type { StalenessHealth } from './staleness.ts';
 export {
   type AccountRow,
@@ -78,6 +80,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     db: opts.db,
     log: opts.log,
     store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
+    pending: createPendingPushStore(opts.db),
     readOnly,
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),

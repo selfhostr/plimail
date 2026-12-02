@@ -31,6 +31,7 @@ import {
   emptyFolder,
   ensureFolder,
   FlagPushQueue,
+  type FlagPushTarget,
   guardedExpunge,
   holdDestinations,
   LOCAL_WINS_WINDOW_MS,
@@ -41,7 +42,11 @@ import {
   MoveGuards,
   type MoveHold,
   markAllRead,
+  markAllReadOpOf,
   moveMessages,
+  PendingJournal,
+  type PendingPushStore,
+  type PendingRow,
   removeMessages,
   renameFolder,
   type SetFlagsReport,
@@ -183,6 +188,11 @@ export type ImapMailEngineDeps = {
   inboxReader?: InboxReader;
   /** The staleness probe's period, rule 37 says 180 s. */
   stalenessCheckMs?: number;
+  /**
+   * Where flag changes and mark all read the server has not confirmed yet are kept, so a restart replays
+   * them (`pending_flag_pushes`). Without it they live in memory only.
+   */
+  pending?: PendingPushStore;
 };
 
 /**
@@ -214,6 +224,17 @@ type Mutation =
 
 const FLAG_MARKERS: Record<string, 'read' | 'star'> = { '\\Seen': 'read', '\\Flagged': 'star' };
 
+/** Whether the message a queued flag change was made on is still the one the cache names there. */
+function targetChanged(
+  at: FlagPushTarget,
+  now: { uidValidity?: number | null | undefined; messageId: string | null },
+): 'uidvalidity_changed' | 'mismatch' | null {
+  const uidValidity = now.uidValidity ?? null;
+  if (at.uidValidity !== null && uidValidity !== null && at.uidValidity !== uidValidity)
+    return 'uidvalidity_changed';
+  return compareMessageIds(at.messageId, now.messageId) === false ? 'mismatch' : null;
+}
+
 /** imapflow answers `false` for a message the server did not return. */
 const found = (m: FetchMessageObject | false): FetchMessageObject | undefined =>
   m === false ? undefined : m;
@@ -239,6 +260,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly scheduler: StatusScheduler;
   private readonly flagQueue: FlagPushQueue;
   private readonly markQueue: MarkAllReadQueue;
+  private readonly pendingStore: PendingPushStore | undefined;
+  private readonly journal: PendingJournal | undefined;
   /** I6: UIDs a move has in flight, which the folder sync neither deletes nor inserts. */
   private readonly moveGuards: MoveGuards;
   private readonly staleness: StalenessWatch;
@@ -342,12 +365,22 @@ export class ImapMailEngine implements MailEngine {
       profile: (accountId) => this.profiles.get(accountId),
       ...(deps.stalenessCheckMs ? { intervalMs: deps.stalenessCheckMs } : {}),
     });
+    this.pendingStore = deps.pending;
+    this.journal = deps.pending ? new PendingJournal(deps.pending, this.actionLog) : undefined;
     this.flagQueue = new FlagPushQueue(
       {
         isConnected: (accountId) => this.conn.health(accountId).connected,
         push: async (op) => {
           const ref = await this.store.refOf(op.messageId);
-          if (!ref) return false;
+          const changed =
+            !ref || ref.accountId !== op.accountId ? 'gone' : op.at && targetChanged(op.at, ref);
+          if (!ref || changed) {
+            this.log.warn(
+              { accountId: op.accountId, flag: op.flag, reason: changed },
+              'flag push dropped: the row no longer names the message the user changed',
+            );
+            return false;
+          }
           const flag = op.flag === 'read' ? '\\Seen' : '\\Flagged';
           // refused or gone: the row no longer names that message, the next sync settles it
           const report = await setFlags(this.withClient, [ref], [flag], op.value ? 'add' : 'remove');
@@ -357,6 +390,7 @@ export class ImapMailEngine implements MailEngine {
         clearMarker: (op) => this.store.setFlagMarker(op.messageId, op.flag, null),
       },
       this.actionLog,
+      this.journal,
     );
     this.markQueue = new MarkAllReadQueue(
       {
@@ -373,6 +407,7 @@ export class ImapMailEngine implements MailEngine {
         },
       },
       this.actionLog,
+      this.journal,
     );
   }
 
@@ -381,6 +416,8 @@ export class ImapMailEngine implements MailEngine {
   async start(accountId: string): Promise<void> {
     this.startBackground();
     this.started.add(accountId);
+    // before the first sync, which would otherwise take the server's flags over the unconfirmed changes
+    await this.restorePending(accountId);
     // false: the connect failed or is backing off; the error is already shown and the health check retries
     await this.conn.start(accountId);
     this.snippets.start(accountId);
@@ -405,6 +442,7 @@ export class ImapMailEngine implements MailEngine {
   async shutdown(): Promise<void> {
     this.flagQueue.stop();
     this.markQueue.stop();
+    await this.journal?.settled();
     await this.staleness.stop();
     await this.scheduler.stop();
     await this.snippets.stopAll();
@@ -1256,9 +1294,90 @@ export class ImapMailEngine implements MailEngine {
     for (const ref of refs) {
       const row = await this.store.messageAt(ref.accountId, ref.folder, ref.uid).catch(() => null);
       if (!row) continue;
+      const at: FlagPushTarget = {
+        folder: ref.folder,
+        uid: ref.uid,
+        uidValidity: row.uidValidity,
+        messageId: row.messageId,
+      };
       for (const flag of markers)
-        this.flagQueue.enqueue({ accountId: ref.accountId, messageId: row.id, flag, value });
+        this.flagQueue.enqueue({ accountId: ref.accountId, messageId: row.id, flag, value, at });
     }
+  }
+
+  /**
+   * Takes back the account's changes the server had not confirmed when the process stopped, and holds their
+   * rows at once. One whose message the cache no longer names (gone, renumbered folder, another Message-ID)
+   * is given up with a warning. Read-only mode replays nothing: the rows stay for a writing engine.
+   */
+  private async restorePending(accountId: string): Promise<void> {
+    if (!this.pendingStore || this.readOnly) return;
+    let rows: PendingRow[];
+    try {
+      rows = await this.pendingStore.load(accountId);
+    } catch (err) {
+      this.log.error(
+        { err, accountId },
+        'pending flag pushes not read: changes the server had not confirmed before the restart are not replayed',
+      );
+      return;
+    }
+    for (const row of rows) {
+      const abandon = await this.restoreOne(row).catch((err: unknown) => {
+        this.log.warn({ err, accountId, folder: row.folder }, 'pending flag push not restored');
+        return null;
+      });
+      if (!abandon) continue;
+      this.log.warn(
+        { accountId, folder: row.folder, uid: row.uid, uidCeiling: row.uidCeiling, reason: abandon },
+        'pending flag push abandoned after the restart, reverting to server truth',
+      );
+      await this.pendingStore.remove(row.id).catch((err: unknown) => {
+        this.log.warn({ err, accountId }, 'abandoned pending flag push not removed');
+      });
+    }
+  }
+
+  /** Null when restored (or already queued), else why it is given up. */
+  private async restoreOne(row: PendingRow): Promise<string | null> {
+    const { accountId, folder } = row;
+    if (row.uidCeiling !== null) {
+      const cached = await this.store.folderCeiling(accountId, folder);
+      if (row.uidValidity !== null && cached.uidValidity !== null && cached.uidValidity !== row.uidValidity)
+        return 'uidvalidity_changed';
+      const op = markAllReadOpOf({ ...row, uidCeiling: row.uidCeiling });
+      if (this.markQueue.restore(op, row.attempts, row.id))
+        await this.store.holdRead(accountId, folder, op.uidCeiling, op.since);
+      return null;
+    }
+    const changes = [
+      ...row.addFlags.map((f) => ({ flag: FLAG_MARKERS[f], value: true })),
+      ...row.removeFlags.map((f) => ({ flag: FLAG_MARKERS[f], value: false })),
+    ];
+    const [change] = changes;
+    if (row.uid === null || changes.length !== 1 || !change?.flag) return 'unreadable';
+    const at: FlagPushTarget = {
+      folder,
+      uid: row.uid,
+      uidValidity: row.uidValidity,
+      messageId: row.messageId,
+    };
+    const cached = await this.store.messageAt(accountId, folder, row.uid);
+    if (!cached) return 'gone';
+    const changed = targetChanged(at, { uidValidity: cached.uidValidity, messageId: cached.messageId });
+    if (changed) return changed;
+    const op = {
+      accountId,
+      messageId: cached.id,
+      flag: change.flag,
+      value: change.value,
+      attempts: row.attempts,
+      at,
+      createdAt: row.createdAt,
+    };
+    if (this.flagQueue.restore(op, row.id))
+      await this.store.setFlagMarker(cached.id, change.flag, new Date());
+    return null;
   }
 
   private refreshCounts(refs: MessageRef[]): void {

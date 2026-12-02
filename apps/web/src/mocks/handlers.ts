@@ -11,6 +11,7 @@ import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import * as perf from './perfFixtures.ts';
 import * as reactions from './reactions.ts';
+import { settingsHandlers } from './settings/index.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -231,4 +232,6 @@ export const handlers = [
   mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
   ...mailHandlers,
   ...aiHandlers,
+  // Last: the routes only the settings call. A settings test puts its own section's handlers first.
+  ...settingsHandlers,
 ];

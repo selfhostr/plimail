@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
+import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { isSectionId } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { Gate } from './Gate.tsx';
@@ -100,7 +101,10 @@ const calendar = createRoute({
     typeof search.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.week) ? { week: search.week } : {},
   loader: () => CalendarScreen.preload?.(),
   wrapInSuspense: true,
-  component: () => <CalendarScreen />,
+  component: function Calendar() {
+    const view = useCalendarView();
+    return <CalendarScreen zone={view.zone} firstDay={view.firstDay} />;
+  },
 });
 
 const contacts = createRoute({

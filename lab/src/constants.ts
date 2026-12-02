@@ -18,8 +18,8 @@ export const lab = {
   proxyPorts: { from: port('PLIMAIL_LAB_PROXY_FROM', 1150), to: port('PLIMAIL_LAB_PROXY_TO', 1199) },
   /** Where those proxies lead, as Toxiproxy's container sees it. */
   proxyUpstream: 'dovecot:143',
-  smtp: { port: 1025 },
-  mailpitApi: 'http://127.0.0.1:8025',
+  smtp: { port: port('PLIMAIL_LAB_SMTP_PORT', 1025) },
+  mailpitApi: `http://127.0.0.1:${port('PLIMAIL_LAB_MAILPIT_PORT', 8025)}`,
   postgresUrl: `postgres://plimail:plimail@127.0.0.1:${port('PLIMAIL_LAB_PG_PORT', 5433)}/plimail`,
   password: 'test',
   /** Folders every user has, with their SPECIAL-USE attribute. */

@@ -1,5 +1,5 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
-import { Outlet, useRouterState } from '@tanstack/react-router';
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { AdminNav } from '../admin/AdminNav.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
@@ -41,6 +41,7 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  const navigate = useNavigate();
   const calendarView = useCalendarView();
   const prefs = usePreferencesQuery().data;
   // Until the preferences load, the theme theme-init.js took from the cache stays.
@@ -62,6 +63,11 @@ export function Shell() {
               variant="primary"
               icon={<IconPlus />}
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+              onPress={() => {
+                // The agenda opens its form when it sees `new` in its search.
+                if (app === 'calendar')
+                  void navigate({ to: '/calendar', search: (prev) => ({ ...prev, new: '1' as const }) });
+              }}
             >
               {action}
             </Button>

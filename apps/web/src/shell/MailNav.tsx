@@ -17,6 +17,7 @@ import { useParams, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useId, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { SmartFolders } from '../search/SmartFolders.tsx';
 import { t } from '../strings.ts';
 import type { AccountHealth } from '../syncstatus/health.ts';
 import { HealthTooltip, SyncDot } from '../syncstatus/SyncDot.tsx';
@@ -85,6 +86,7 @@ export function MailNav() {
             />
           ))
         )}
+        <SmartFolders />
       </nav>
     </>
   );

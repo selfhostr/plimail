@@ -93,6 +93,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
                     calendar={byCalendar.get(e.calendarId)}
                     className={s.allDayEvent}
                     style={calendarVars(byCalendar.get(e.calendarId))}
+                    dayDrag={{ weekRows: false, isLast: sameDay(allDaySpan(e).last, d) }}
                   >
                     {e.summary || t.agenda.untitled}
                   </EventPopover>

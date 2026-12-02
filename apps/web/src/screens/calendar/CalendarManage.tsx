@@ -19,6 +19,7 @@ import { More, Plus } from './icons.tsx';
 import { useCreateCalendar, useDeleteCalendar, useEditCalendar, useSubscribeIcs } from './manageQueries.ts';
 import { tc } from './moreStrings.ts';
 import { ScopeDialog } from './ScopeDialog.tsx';
+import { ShareDialog } from './ShareDialog.tsx';
 
 export const SWATCHES = [
   '#4b6bff',
@@ -35,6 +36,7 @@ type Dialogue =
   | { kind: 'rename'; calendar: Calendar }
   | { kind: 'color'; calendar: Calendar }
   | { kind: 'delete'; calendar: Calendar }
+  | { kind: 'share'; calendar: Calendar }
   | { kind: 'create' }
   | { kind: 'subscribe' };
 
@@ -62,7 +64,7 @@ export function CalendarMenu({ calendar }: { calendar: Calendar }) {
             className={d.menu}
             onAction={(key) => {
               if (key === 'hide') edit.mutate({ id: calendar.id, ignored: true });
-              else setDialogue({ kind: key as 'rename' | 'color' | 'delete', calendar });
+              else setDialogue({ kind: key as 'rename' | 'color' | 'delete' | 'share', calendar });
             }}
           >
             <MenuItem id="rename" className={d.item}>
@@ -71,6 +73,11 @@ export function CalendarMenu({ calendar }: { calendar: Calendar }) {
             <MenuItem id="color" className={d.item}>
               {tc.manage.color}
             </MenuItem>
+            {!calendar.readOnly && (
+              <MenuItem id="share" className={d.item}>
+                {tc.share.menu}
+              </MenuItem>
+            )}
             <MenuItem id="hide" className={d.item}>
               {tc.manage.hide}
             </MenuItem>
@@ -145,6 +152,8 @@ function ManageDialogs({ dialogue, close }: { dialogue: Dialogue; close: () => v
       setError(errorText(err));
     }
   };
+
+  if (dialogue.kind === 'share') return <ShareDialog calendar={dialogue.calendar} close={close} />;
 
   if (dialogue.kind === 'delete') {
     const name = dialogue.calendar.displayName ?? dialogue.calendar.name;

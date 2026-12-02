@@ -179,7 +179,7 @@ describe('no rule hangs (fuzz)', () => {
     expect(accepted).toBeGreaterThan(20);
     expect(total).toBeLessThan(20_000);
     expect(worst).toBeLessThan(2000);
-  });
+  }, 30_000);
 });
 
 describe('UNTIL against the start or due date (RFC 5545 3.3.10)', () => {

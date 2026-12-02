@@ -1,0 +1,131 @@
+.month {
+  padding: 0 var(--space-2) var(--space-8);
+}
+
+.monthHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-2) var(--space-4);
+}
+
+.monthTitle {
+  font-size: var(--fs-base);
+  font-weight: var(--fw-semibold);
+}
+
+.monthNav {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+  outline: none;
+}
+
+.small[data-hovered],
+.small[data-pressed] {
+  color: var(--c-ink);
+}
+
+.small[data-focus-visible],
+.day[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  justify-items: center;
+  row-gap: var(--space-1);
+}
+
+.dow {
+  height: 22px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.day[data-disabled] {
+  color: var(--c-connector);
+  cursor: default;
+}
+
+.day[data-week] {
+  background: var(--c-line);
+}
+
+.day[data-today] {
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font-weight: var(--fw-semibold);
+}
+
+.heading {
+  margin: 0 var(--space-5) var(--space-3);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.calendars {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-item);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+
+.check {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--c-ink);
+}
+
+.name {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

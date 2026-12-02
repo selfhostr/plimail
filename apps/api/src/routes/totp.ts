@@ -1,7 +1,7 @@
 // Two-factor settings of a signed-in user (specs/api/auth.md#totpsetup to #totpdisable).
 import { authRoutes } from '@plimail/contract';
 import { tooMany } from '../auth/http.ts';
-import { TOTP_SETTINGS_LIMIT } from '../auth/limits.ts';
+import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
@@ -27,6 +27,9 @@ export function registerTotpRoutes(api: Api): void {
   };
 
   api.route(R['totp.setup'], async (c) => {
+    const { max, windowMs } = TOTP_SETUP_LIMIT;
+    const limit = deps.auth.limiter.consume(`totp-setup:${c.get('userId')}`, max, windowMs);
+    if (limit.limited) return tooMany(c, limit.resetMs, { error: 'Too many attempts. Try again later.' });
     const row = await deps.db
       .selectFrom('users')
       .select('username')

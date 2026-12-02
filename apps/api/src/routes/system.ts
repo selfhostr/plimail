@@ -5,6 +5,7 @@ import type { Context } from 'hono';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
+import { sessionUser } from '../guards.ts';
 import { aggregateHealth, type ReportedHealth } from '../health.ts';
 import type { Api } from '../route.ts';
 
@@ -42,7 +43,7 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
     }
     const session = c.get('session');
     if (!session.userId || session.data.locked) return false;
-    return (await users.find(session.userId))?.isAdmin === true;
+    return (await sessionUser(users, session))?.isAdmin === true;
   }
   const startedAt = now();
 

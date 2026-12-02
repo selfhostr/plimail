@@ -2,7 +2,7 @@
 // fake engine for IMAP. Runs only when PLIMAIL_TEST_DATABASE_URL is set, at the validation gates:
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
-import type { WsServerEvent } from '@plimail/contract';
+import type { MessageRef, WsServerEvent } from '@plimail/contract';
 import { PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -383,6 +383,45 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/messages/${archived.id}`)).status).toBe(404);
     });
 
+    it("finds a message by Message-ID: normalized, INBOX first then newest, only the user's (#49)", async () => {
+      const find = (id: string) =>
+        get(`/api/mail/messages/by-message-id?messageId=${encodeURIComponent(id)}`);
+      const old = await msg('Archive', {
+        message_id: '<Task.1@Mail.Example.ORG>',
+        date: new Date('2026-01-01'),
+      });
+      const newer = await msg('Projects', {
+        message_id: '<Task.1@Mail.Example.ORG>',
+        date: new Date('2026-02-01'),
+      });
+      const other = await account('Home');
+      await folder('INBOX', {}, other);
+      expect((await find('Task.1@Mail.Example.ORG')).data).toEqual({
+        id: newer.id,
+        accountId: acc,
+        folder: 'Projects',
+        subject: expect.any(String),
+      });
+      const inbox = await msg('INBOX', { message_id: 'task.1@mail.example.org', subject: null }, other);
+      expect((await find('task.1@mail.example.org')).data).toEqual({
+        id: inbox.id,
+        accountId: other,
+        folder: 'INBOX',
+        subject: null,
+      });
+      // The domain is case-insensitive, the left part is not.
+      expect((await find('<Task.1@mail.example.org>')).data).toMatchObject({ id: newer.id });
+      expect((await find('<TASK.1@Mail.Example.ORG>')).status).toBe(404);
+      await q('UPDATE messages SET is_deleted = true WHERE id = ANY($1)', [[newer.id, inbox.id]]);
+      expect((await find('<Task.1@Mail.Example.ORG>')).data).toMatchObject({ id: old.id, folder: 'Archive' });
+      // Another user's copy is not found (INV-24).
+      await q(
+        'UPDATE email_accounts SET user_id = (SELECT id FROM users WHERE id <> $1 LIMIT 1) WHERE id = $2',
+        [userId, acc],
+      );
+      expect((await find('<Task.1@Mail.Example.ORG>')).status).toBe(404);
+    });
+
     it('fetches a missing body from the engine once, stores it, and blocks remote images', async () => {
       const m = await msg('INBOX');
       fakeAt('INBOX', m.uid, acc).body = {
@@ -551,6 +590,31 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       }
     });
 
+    it("serves a sender's active attachment types as opaque, sandboxed bytes", async () => {
+      const m = await msg('INBOX', {
+        subject: 'Active',
+        attachments: [
+          { part: '2', filename: 'x.js', type: 'text/javascript', size: 9 },
+          { part: '3', filename: 'x.svg', type: 'image/svg+xml', size: 9 },
+          { part: '4', filename: 'x.html', type: 'text/html', size: 9 },
+        ],
+      });
+      const fake = fakeAt('INBOX', m.uid, acc);
+      for (const [part, contentType] of [
+        ['2', 'text/javascript'],
+        ['3', 'image/svg+xml'],
+        ['4', 'text/html'],
+      ] as const) {
+        fake.parts.set(part, { partId: part, data: enc('alert(1)'), contentType, filename: `x.${part}` });
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toBe('application/octet-stream');
+        expect(res.headers.get('content-disposition')).toMatch(/^attachment;/);
+        expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      }
+    });
+
     it('downloads an attachment, a ZIP of them, the raw source and the headers', async () => {
       const m = await msg('INBOX', {
         subject: 'Invoice',
@@ -579,6 +643,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(one.headers.get('content-disposition')).toBe(
         `attachment; filename="a.pdf"; filename*=UTF-8''a.pdf`,
       );
+      expect(one.headers.get('content-type')).toBe('application/pdf');
+      expect(one.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+      expect(one.headers.get('x-content-type-options')).toBe('nosniff');
       expect((await get(`/api/mail/messages/${m.id}/attachments/9`)).data).toEqual({
         error: 'Attachment not found',
       });
@@ -587,6 +654,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(zip.status).toBe(200);
       expect(zip.headers.get('content-type')).toBe('application/zip');
       expect(new TextDecoder('latin1').decode(zip.data as unknown as Uint8Array)).toContain('a (2).pdf');
+      expect(zip.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
       const raw = await get(`/api/mail/messages/${m.id}/raw.eml`);
       expect(raw.headers.get('content-type')).toBe('message/rfc822');
       expect(raw.headers.get('content-disposition')).toContain('Invoice.eml');
@@ -1326,6 +1394,73 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(await q('SELECT 1 FROM snoozed_messages WHERE user_id = $1', [userId])).toEqual([]);
     });
 
+    describe('I6: the move guard', () => {
+      const order = () =>
+        deps.engine.calls
+          .map((c) => c.method)
+          .filter((m) => m === 'guardMove' || m === 'move' || m === 'releaseGuard');
+
+      for (const [name, path, method, body, dest] of [
+        [
+          'bulk move',
+          '/api/mail/messages/bulk-move',
+          'POST',
+          (id: string) => ({ ids: [id], folder: 'Projects' }),
+          'Projects',
+        ],
+        ['archive', '/api/mail/messages/bulk-archive', 'POST', (id: string) => ({ ids: [id] }), 'Archive'],
+        ['single delete to Trash', '/api/mail/messages/:id', 'DELETE', () => undefined, 'Trash'],
+        [
+          'bulk delete to Trash',
+          '/api/mail/messages/bulk-delete',
+          'POST',
+          (id: string) => ({ ids: [id] }),
+          'Trash',
+        ],
+        ['spam', '/api/mail/messages/:id/spam', 'POST', () => undefined, 'Junk'],
+      ] as const) {
+        it(`${name} takes the guard before move and releases it after the row update`, async () => {
+          const a = await msg('INBOX');
+          const res = await call(method, path.replace(':id', a.id), body(a.id));
+          expect(res.status).toBe(200);
+          expect(order()).toEqual(['guardMove', 'move', 'releaseGuard']);
+          expect(deps.engine.heldGuards).toBe(0);
+          const [row] = await q('SELECT folder FROM messages WHERE account_id = $1 AND folder = $2', [
+            acc,
+            dest,
+          ]);
+          expect(row?.folder).toBe(dest);
+          const guarded = deps.engine.calls.find((c) => c.method === 'guardMove')?.args[0] as MessageRef[];
+          expect(guarded.map((r) => r.uid)).toEqual([a.uid]);
+        });
+      }
+
+      it('snooze and unsnooze guard each message they move', async () => {
+        const a = await msg('INBOX');
+        const until = new Date(Date.now() + 86_400_000).toISOString();
+        expect((await call('POST', `/api/mail/messages/${a.id}/snooze`, { until })).status).toBe(200);
+        expect(order()).toEqual(['guardMove', 'move', 'releaseGuard']);
+        expect((await call('POST', `/api/mail/messages/${a.id}/unsnooze`)).status).toBe(200);
+        expect(order()).toEqual(['guardMove', 'move', 'releaseGuard', 'guardMove', 'move', 'releaseGuard']);
+        expect(deps.engine.heldGuards).toBe(0);
+      });
+
+      it('releases the guard when move throws', async () => {
+        const a = await msg('INBOX');
+        deps.engine.failNext('move', new Error('connection lost'));
+        const res = await call('POST', '/api/mail/messages/bulk-move', { ids: [a.id], folder: 'Projects' });
+        expect(res.status).toBe(200);
+        expect(order()).toEqual(['guardMove', 'move', 'releaseGuard']);
+        expect(deps.engine.heldGuards).toBe(0);
+      });
+
+      it('does not guard a permanent delete', async () => {
+        const a = await msg('Trash');
+        expect((await call('DELETE', `/api/mail/messages/${a.id}`)).status).toBe(200);
+        expect(deps.engine.calls.some((c) => c.method === 'guardMove')).toBe(false);
+      });
+    });
+
     it('creates, renames (with the subtree and snoozes) and deletes folders', async () => {
       expect(
         (
@@ -1363,6 +1498,23 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         (await call('POST', '/api/mail/folders/rename', { accountId: acc, oldPath: 'INBOX', newName: 'X' }))
           .status,
       ).toBe(500);
+    });
+
+    it('create: hands the engine parentPath and name joined with "/", whatever delimiter the rows hold', async () => {
+      const dotted = await account('Dotted');
+      await q(
+        `INSERT INTO folders (account_id, name, path, delimiter) VALUES ($1, 'Work', 'INBOX.Work', '.')`,
+        [dotted],
+      );
+      const res = await call('POST', '/api/mail/folders', {
+        accountId: dotted,
+        name: 'Clients',
+        parentPath: 'INBOX.Work',
+      });
+      expect(res.status).toBe(200);
+      expect(deps.engine.calls.filter((c) => c.method === 'createFolder').map((c) => c.args)).toEqual([
+        [dotted, 'INBOX.Work/Clients'],
+      ]);
     });
 
     it('rename: a folder sync that files the new path at the same time does not turn it into a 500', async () => {
@@ -1598,6 +1750,39 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       net.dns.set('cdn.example', ['93.184.216.34']);
       net.replies.set('https://cdn.example/a(1).png', { status: 200, body: PNG });
       expect((await call('GET', src.replace(/&amp;/g, '&'))).status).toBe(200);
+    });
+
+    it("remoteImages 'never': the body stays blocked whatever the whitelist or ?remoteImages=1, the proxy loads nothing", async () => {
+      const m = await msg('INBOX', {
+        from_email: 'news@cdn.example',
+        body_html: '<p><img src="https://cdn.example/a.png"></p>',
+      });
+      net.dns.set('cdn.example', ['93.184.216.34']);
+      net.replies.set('https://cdn.example/a.png', { status: 200, body: PNG });
+      const prefs = (p: Record<string, unknown>) =>
+        q('UPDATE users SET preferences = $1::jsonb WHERE id = $2', [JSON.stringify(p), userId]);
+      await prefs({
+        remoteImages: 'never',
+        blockRemoteImages: true,
+        imageWhitelist: { addresses: ['news@cdn.example'], domains: ['cdn.example'] },
+      });
+      const body = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
+      expect(body.data).toMatchObject({ remoteImagesBlocked: true, remoteImagesProxied: false });
+      expect(body.data.html).not.toContain('cdn.example');
+      const image = await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'));
+      expect(image.status).toBe(404);
+      expect(net.requests).toHaveLength(0);
+      // 'ask' with the same whitelist: the sender is allowed, the proxy loads it.
+      await prefs({
+        remoteImages: 'ask',
+        blockRemoteImages: true,
+        imageWhitelist: { addresses: ['news@cdn.example'], domains: [] },
+      });
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.remoteImagesBlocked).toBe(false);
+      expect((await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'))).status).toBe(200);
+      // The old backend turned images on after a rollback: its key decides, 'never' no longer holds.
+      await prefs({ remoteImages: 'never', blockRemoteImages: false });
+      expect((await get(`/api/mail/messages/${m.id}/body`)).data.remoteImagesBlocked).toBe(false);
     });
 
     it('unsubscribes in one click (RFC 8058) and records it', async () => {

@@ -1,5 +1,5 @@
 import { type SeedKey, seedMessageId } from '../seed.ts';
-import { seeded } from './helpers.ts';
+import { NO_ID, seeded } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
@@ -31,9 +31,13 @@ export default defineFixtures({
     { name: 'inbox', query: (ctx) => ({ accountId: ctx.account.id, folder: 'INBOX', limit: 50 }) },
     { name: 'threaded', query: (ctx) => ({ accountId: ctx.account.id, folder: 'INBOX', threaded: 'true' }) },
     { name: 'unified', query: { folder: 'INBOX' } },
+    { name: 'bad sort', query: { folder: 'INBOX', sort: 'size' }, invalidInput: true, expectStatus: 400 },
   ],
   'mail.categoryCounts': { query: (ctx) => ({ accountId: ctx.account.id }) },
-  'mail.getThread': { query: async (ctx) => ({ id: await threadId(ctx) }) },
+  'mail.getThread': [
+    { name: 'ok', query: async (ctx) => ({ id: await threadId(ctx) }) },
+    { name: 'no id', query: {}, invalidInput: true, expectStatus: 400 },
+  ],
   'mail.getThreadByPath': { params: async (ctx) => ({ threadId: await threadId(ctx) }) },
   'mail.getMessage': [
     { name: 'plain', params: id('plain') },
@@ -46,6 +50,13 @@ export default defineFixtures({
         const [left, domain] = seedMessageId(ctx.runId, 'plain').slice(1, -1).split('@');
         return { messageId: `${left}@${domain?.toUpperCase()}` };
       },
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'empty',
+      query: { messageId: '' },
+      invalidInput: true,
+      expectStatus: 400,
       legacySkip: 'new route (#49): the old backend has none',
     },
     {
@@ -75,6 +86,14 @@ export default defineFixtures({
       query: { theme: 'light' },
       legacySkip: 'new route (FRONTEND-PLAN D3)',
     },
+    {
+      name: 'bad theme',
+      params: { id: NO_ID },
+      query: { theme: 'sepia' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (FRONTEND-PLAN D3)',
+    },
   ],
   'mail.getHeaders': { params: id('reply') },
   'mail.getBcc': { params: id('plain') },
@@ -98,14 +117,23 @@ export default defineFixtures({
     },
   ],
   'mail.getAttachmentsZip': { params: id('attachment') },
-  'mail.getImage': {
-    name: 'reference not in the message',
-    params: id('html'),
-    // Not in the message's HTML: the proxy refuses it without fetching anything.
-    query: { u: 'https://example.com/not-in-the-message.png' },
-    expectStatus: 404,
-  },
+  'mail.getImage': [
+    {
+      name: 'reference not in the message',
+      params: id('html'),
+      // Not in the message's HTML: the proxy refuses it without fetching anything.
+      query: { u: 'https://example.com/not-in-the-message.png' },
+      expectStatus: 404,
+    },
+    { name: 'no reference', params: { id: NO_ID }, query: {}, invalidInput: true, expectStatus: 400 },
+  ],
   'mail.getRawMessage': { params: id('plain') },
-  'search.messages': { query: (ctx) => ({ q: ctx.runId }) },
-  'search.contacts': { query: { q: 'contract' } },
+  'search.messages': [
+    { name: 'ok', query: (ctx) => ({ q: ctx.runId }) },
+    { name: 'query too long', query: { q: 'x'.repeat(501) }, expectStatus: 400 },
+  ],
+  'search.contacts': [
+    { name: 'ok', query: { q: 'contract' } },
+    { name: 'query too long', query: { q: 'x'.repeat(501) }, expectStatus: 400 },
+  ],
 });

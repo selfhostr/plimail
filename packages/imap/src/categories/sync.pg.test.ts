@@ -141,6 +141,8 @@ describe.skipIf(!url)('categories in the folder sync (postgres)', () => {
     };
   });
   afterAll(async () => {
+    // the account's rows go with its user (ON DELETE CASCADE): the next run on this database starts clean
+    await pool.query('DELETE FROM users WHERE id = $1', [userId]);
     await db.destroy();
   });
 
@@ -199,9 +201,10 @@ describe.skipIf(!url)('categories in the folder sync (postgres)', () => {
     const res = await syncFolder(deps, accountId, 'INBOX', opts);
     expect(await categories()).toEqual({ '<moved@t>': 'primary', '<fresh@t>': null });
     const moved = (
-      await pool.query('SELECT unsubscribed_at, bcc_addresses FROM messages WHERE message_id = $1', [
-        '<moved@t>',
-      ])
+      await pool.query(
+        'SELECT unsubscribed_at, bcc_addresses FROM messages WHERE account_id = $1 AND message_id = $2',
+        [accountId, '<moved@t>'],
+      )
     ).rows[0];
     expect(moved).toEqual({ unsubscribed_at: unsubscribedAt, bcc_addresses: [{ email: 'b@t.test' }] });
     expect(res.insertedIds).toHaveLength(1);

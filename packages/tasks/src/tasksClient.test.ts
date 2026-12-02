@@ -8,7 +8,7 @@ import {
 } from '@plimail/calendar/testing/fakeDav';
 import { describe, expect, it } from 'vitest';
 import { TaskConflictError } from './errors.ts';
-import { type TaskSyncState, TasksClient } from './tasksClient.ts';
+import { SCHEMES_MAX, type TaskSyncState, TasksClient } from './tasksClient.ts';
 import { parseTask } from './vtodo.ts';
 
 const BASE = 'https://dav.example.test';
@@ -516,5 +516,24 @@ describe('updateTaskList and deleteTaskList', () => {
       delete process.env.CALDAV_READ_ONLY;
     }
     expect(seen).toEqual([]);
+  });
+});
+
+describe('sign-in schemes held', () => {
+  it(`remembers at most ${SCHEMES_MAX} origins, the oldest first out`, async () => {
+    const { transport } = fakeTransport((req) =>
+      req.headers.Authorization
+        ? xml(multistatus())
+        : new Response('', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="x"' } }),
+    );
+    const client = new TasksClient(transport);
+    for (let i = 0; i <= SCHEMES_MAX; i++) {
+      const origin = `https://dav${i}.example.test`;
+      await client.listTaskLists(
+        `${origin}/cal/`,
+        bindCredentials(origin, { username: 'u', password: 'pw' }),
+      );
+    }
+    expect(client.schemesHeld).toBe(SCHEMES_MAX);
   });
 });

@@ -45,8 +45,9 @@ import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
+import { muteAwareMapper } from './ws/mapEvent.ts';
 
-// `--check-config[=cutover]` (or PLIMAIL_CHECK_CONFIG=1/cutover): the same checks as a boot, then exit before
+// `--check-config[=cutover|shadow]` (or PLIMAIL_CHECK_CONFIG=1/cutover/shadow): the same checks as a boot, then exit before
 // the database.
 const checkMode = configCheckRequested(process.argv, process.env);
 if (checkMode) {
@@ -144,6 +145,7 @@ const hub = createWsHub({
   production: api.production,
   log,
   mail: auth.mail,
+  mapEvent: muteAwareMapper(mailAccounts.store),
 });
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
@@ -248,6 +250,7 @@ const shutdown = createShutdown({
   stopTimers: () => {
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
+    calendar.sync.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();

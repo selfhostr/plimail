@@ -7,6 +7,7 @@ export * from './api/mail-actions.ts';
 export * from './api/mail-read.ts';
 export * from './api/mail-send.ts';
 export * from './api/rules.ts';
+export * from './api/sender-favicons.ts';
 export * from './api/signatures.ts';
 export * from './api/system.ts';
 export * from './api/v1-1-empty.ts';

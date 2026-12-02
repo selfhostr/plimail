@@ -1,4 +1,4 @@
-import { IconContacts, IconMail, IconSettings } from '@plimail/ui';
+import { IconMail, IconSettings } from '@plimail/ui';
 import {
   createRootRoute,
   createRoute,
@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
+import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
 import { Placeholder } from '../screens/Placeholder.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
 import { Shell } from '../shell/Shell.tsx';
@@ -74,7 +75,13 @@ const calendar = createRoute({
 const contacts = createRoute({
   getParentRoute: () => root,
   path: '/contacts',
-  component: () => <Placeholder title={t.contacts} icon={<IconContacts />} />,
+  validateSearch: (raw: Record<string, unknown>): { group?: string; c?: string } => ({
+    ...(typeof raw.group === 'string' && raw.group ? { group: raw.group } : {}),
+    ...(typeof raw.c === 'string' && raw.c ? { c: raw.c } : {}),
+  }),
+  component: function Contacts() {
+    return <ContactsPage search={contacts.useSearch()} />;
+  },
 });
 
 const tasks = createRoute({

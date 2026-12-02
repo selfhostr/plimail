@@ -5,7 +5,7 @@
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # The switches of a shadow run. Each must be exactly "1" in the running process.
-GUARDS=(IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED)
+GUARDS=(IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED SIEVE_READ_ONLY CARDDAV_READ_ONLY)
 # What the image prints at boot when it honours each switch, so an image that ignores one is caught:
 # IMAP_READ_ONLY_BOOT_LINE (packages/imap; readOnlyEnv.test.ts keeps this copy equal), and
 # SMTP_DISABLED_BOOT_LINE, CALDAV_READ_ONLY_BOOT_LINE, PUSH_DISABLED_BOOT_LINE and
@@ -22,6 +22,13 @@ GUARD_LOG_CALDAV='CALDAV_READ_ONLY: no calendar write is sent to any CalDAV serv
 GUARD_LOG_PUSH='PUSH_DISABLED: no Web Push notification is sent to any browser'
 # shellcheck disable=SC2034
 GUARD_LOG_OAUTH='OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted'
+# Guards whose code is not on main yet: SIEVE_READ_ONLY (#156, SIEVE_READ_ONLY_BOOT_LINE) and
+# CARDDAV_READ_ONLY (rox/api-carddav-tasks). An image whose bundle never names one has none of that code,
+# so nothing in it writes there (the ManageSieve routes are empty, no CardDAV server is written to): it
+# passes with a note. An image that names one must log a boot line starting with "<NAME>: ". Move each to
+# the strict lines above once it is on main.
+# shellcheck disable=SC2034
+LATE_GUARDS=(SIEVE_READ_ONLY CARDDAV_READ_ONLY)
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }

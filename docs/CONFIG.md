@@ -130,7 +130,10 @@ Notes:
   `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`, `PUSH_DISABLED_BOOT_LINE`; the last one also
   when only `IMAP_READ_ONLY` is on); `deploy/shadow/start.sh` refuses to run an image that does not print
   all five.
-- `deploy/shadow/compose.yml` sets all five to `1`; `start.sh` also clears `smtp_host` and
+- `SIEVE_READ_ONLY` (#156) and `CARDDAV_READ_ONLY` are not on `main` yet. `deploy/shadow/compose.yml` sets
+  them anyway; `start.sh` requires a boot line starting with `SIEVE_READ_ONLY: ` or `CARDDAV_READ_ONLY: `
+  only from an image whose bundle names the variable, and otherwise says that the image has none of that code.
+- `deploy/shadow/compose.yml` sets all seven to `1`; `start.sh` also clears `smtp_host` and
   `system_settings.system_email_config` in the copied database and leaves OAuth accounts off.
 - Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
   the two engine variables below only take effect once the real engine is wired.

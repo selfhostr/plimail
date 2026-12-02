@@ -18,7 +18,7 @@ export OLD_DATABASE_URL='' SOURCE_DB_USER='' SOURCE_DB_NAME='' KEYS_FROM_CONTAIN
 cleanup() {
   SHADOW_OVERRIDE='' "$here/stop.sh" >/dev/null 2>&1 || true
   docker rm -f "$src" >/dev/null 2>&1 || true
-  rm -f "$W"/*.yml "$W"/compare.log "$W"/compare-manual.log && rmdir "$W"
+  rm -f "$W"/*.yml "$W"/late.mjs "$W"/compare.log "$W"/compare-manual.log && rmdir "$W"
 }
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -75,7 +75,7 @@ COMPARE_DB_USER=shadow_schema COMPARE_DB_PASSWORD=p refused "compare role that c
 COMPARE_DB_USER=shadow_seq COMPARE_DB_PASSWORD=p refused "compare role that can change sequences" role ''
 COMPARE_DB_USER=shadow_files COMPARE_DB_PASSWORD=p refused "compare role in pg_write_server_files" role ''
 COMPARE_DB_USER=shadow_prog COMPARE_DB_PASSWORD=p refused "compare role in pg_execute_server_program" role ''
-for g in IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED; do
+for g in IMAP_READ_ONLY SMTP_DISABLED CALDAV_READ_ONLY PUSH_DISABLED OAUTH_REFRESH_DISABLED SIEVE_READ_ONLY CARDDAV_READ_ONLY; do
   refused "$g removed" config "services: {api: {environment: {$g: !reset null}}}"
   refused "$g=0" config "services: {api: {environment: {$g: \"0\"}}}"
 done
@@ -91,6 +91,10 @@ refused "api DATABASE_URL elsewhere" config \
   "services: {api: {environment: {DATABASE_URL: \"postgres://mailflow:pw@$src:5432/mailflow\"}}}"
 refused "process started without IMAP_READ_ONLY" running \
   'services: {api: {entrypoint: ["env", "-u", "IMAP_READ_ONLY", "node", "dist/server.mjs"]}}'
+# An image that has the Sieve guard's code but does not log its line (a bundle file naming it, nothing else).
+printf '// SIEVE_READ_ONLY\n' >"$W/late.mjs"
+refused "image naming SIEVE_READ_ONLY without its boot line" running \
+  "services: {api: {volumes: [\"$W/late.mjs:/app/dist/zz-late.mjs:ro\"]}}"
 if [ -n "${NOGUARD_TAG:-}" ]; then
   refused "image $NOGUARD_TAG without every guard line" running "services: {api: {image: \"plimail-ts:$NOGUARD_TAG\"}}"
 fi

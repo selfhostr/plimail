@@ -4,10 +4,12 @@
 # everything down, unless:
 #   0. OLD_DATABASE_URL's role cannot write (no superuser: a pg_read_all_data role);
 #   1. in the created containers, before anything runs or any dump is taken: IMAP_READ_ONLY,
-#      SMTP_DISABLED, CALDAV_READ_ONLY, PUSH_DISABLED and OAUTH_REFRESH_DISABLED are 1, api and db sit
+#      SMTP_DISABLED, CALDAV_READ_ONLY, PUSH_DISABLED, OAUTH_REFRESH_DISABLED, SIEVE_READ_ONLY and
+#      CARDDAV_READ_ONLY are 1, api and db sit
 #      on the project network alone and publish on [127.0.0.1] only, and the api's DATABASE_URL is the
 #      copy's;
-#   4. in the running process: the same switches in /proc/1/environ, and the boot line of each.
+#   4. in the running process: the same switches in /proc/1/environ, and the boot line of each (of
+#      SIEVE_READ_ONLY and CARDDAV_READ_ONLY only when the image has their code, see lib.sh).
 # Settings: env.example. Usage: USAGE.txt.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -86,6 +88,14 @@ logs=$(docker logs "$api" 2>&1)
 for line in "$GUARD_LOG_IMAP" "$GUARD_LOG_SMTP" "$GUARD_LOG_CALDAV" "$GUARD_LOG_PUSH" "$GUARD_LOG_OAUTH"; do
   grep -qF "$line" <<<"$logs" || bad+=$'\n'"the api did not log \"$line\""
 done
+late=''
+for g in "${LATE_GUARDS[@]}"; do
+  if docker exec "$api" sh -c 'grep -qsF "$0" dist/*.mjs' "$g"; then
+    grep -qF "$g: " <<<"$logs" || bad+=$'\n'"the image knows $g but the api did not log its boot line"
+  else
+    late+=" $g"
+  fi
+done
 [ -z "$(sed '/^$/d' <<<"$bad")" ] || die "REFUSED, in the running api: $(oneline <<<"$bad")"
 
 say "5/5 starting the compare loop (every 15 min into ${SHADOW_LOG_DIR:-$HERE}/compare.log)"
@@ -95,4 +105,5 @@ out=$(compose up -d --no-recreate compare 2>&1) || die "compare loop not started
 ok=1
 say "shadow running: api http://127.0.0.1:$SHADOW_PORT, copy 127.0.0.1:$SHADOW_DB_PORT"
 say "checked in the running process: $(printf '%s=1 ' "${GUARDS[@]}")with their boot lines"
+[ -z "$late" ] || say "not in this image, so nothing of theirs can write:$late"
 say "next: ./compare.sh (one comparison now), tail -f compare.log, ./stop.sh when done"

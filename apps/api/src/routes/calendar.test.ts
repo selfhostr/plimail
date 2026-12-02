@@ -577,6 +577,40 @@ describe('creating events', () => {
     expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT')).toHaveLength(0);
   });
 
+  it.each([[[{ email: 5 }]], [[{ name: 'No address' }]], [['bob@example.org']], [[null]]])(
+    'flags an attendee that is not an object with an email, %j, as the old route did',
+    async (attendees) => {
+      kit = await createKit();
+      const cal = await kit.seedCalendar();
+      const res = await kit.call('POST', '/api/calendar/events', create(cal, { attendees }));
+      expect(res.status).toBe(400);
+      expect(await json(res)).toEqual({ error: 'Invalid attendee address', code: 'bad_attendee' });
+      const name = await kit.call(
+        'POST',
+        '/api/calendar/events',
+        create(cal, { attendees: [{ email: 'bob@example.org', name: 5 }] }),
+      );
+      expect(await json(name)).toEqual({ error: 'Invalid attendees' });
+    },
+  );
+
+  it('answers 404 for a malformed id before it reads the body, on every route with an :id', async () => {
+    kit = await createKit();
+    const bad = 'not-a-uuid';
+    const cases: [string, string, unknown][] = [
+      ['PATCH', `/api/calendar/accounts/${bad}`, { name: 5 }],
+      ['PATCH', `/api/calendar/calendars/${bad}`, { visible: 'no' }],
+      ['PATCH', `/api/calendar/events/${bad}`, { summary: 5 }],
+      ['DELETE', `/api/calendar/events/${bad}`, { timezone: 5 }],
+      ['POST', `/api/calendar/events/${bad}/reply`, { status: 'NO' }],
+    ];
+    for (const [method, path, body] of cases) {
+      const res = await kit.call(method, path, body);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await json(res)).toEqual({ error: 'Not found' });
+    }
+  });
+
   it('flags a bad attendee address with its code, and drops duplicates', async () => {
     kit = await createKit();
     const cal = await kit.seedCalendar();

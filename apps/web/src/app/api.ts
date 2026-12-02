@@ -30,6 +30,7 @@ export function createQueryClient() {
 
 export type Account = CallResult<RouteById<'accounts.list'>>[number];
 export type Folder = CallResult<RouteById<'mail.listFolders'>>[number];
+export type Calendar = CallResult<RouteById<'calendar.listCalendars'>>[number];
 export type Occurrence = CallResult<RouteById<'calendar.listEvents'>>['events'][number];
 
 export function useMe() {

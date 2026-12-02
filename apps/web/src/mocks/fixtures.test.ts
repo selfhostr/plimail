@@ -16,6 +16,7 @@ const answers: [Parameters<typeof route>[0], unknown][] = [
   ]),
   ['calendar.listCalendars', fx.calendars],
   ['calendar.listEvents', { events: fx.upcomingEvents(now) }],
+  ['calendar.listEvents', { events: fx.mockupWeekEvents() }],
 ];
 
 describe('mock fixtures', () => {

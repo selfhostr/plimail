@@ -188,7 +188,7 @@ describe('bottom bar', () => {
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'À venir' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Agenda' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('heading', { level: 1, name: 'Agenda' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/); // the week shown
   });
 
   it('opens settings from the profile', async () => {

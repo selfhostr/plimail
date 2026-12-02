@@ -80,7 +80,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     db: opts.db,
     log: opts.log,
     store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
-    pending: createPendingPushStore(opts.db),
+    pending: createPendingPushStore(opts.db, { log: opts.log }),
     readOnly,
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),

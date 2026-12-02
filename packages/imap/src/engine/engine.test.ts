@@ -1059,10 +1059,10 @@ describe('ImapMailEngine hardening', () => {
     const t = setup({ client });
     await t.engine.start('a');
     expect(await t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true })).toEqual({
-      headers: 'Subject: x\r\nDisposition-Notification-To: a@x\r\n\r\n',
+      headers: new Uint8Array(Buffer.from('Subject: x\r\nDisposition-Notification-To: a@x\r\n\r\n')),
       flags: ['$MDNSent', '\\Seen'],
     });
-    expect(await t.engine.fetchHeaders(ref(1, '<a@x>', 7))).toContain('Subject: x');
+    expect(Buffer.from(await t.engine.fetchHeaders(ref(1, '<a@x>', 7))).toString()).toContain('Subject: x');
     expect(queries).toEqual([{ headers: true, flags: true }, { headers: true }]);
     await expect(t.engine.fetchHeaders(ref(1, '<b@x>', 7), { withFlags: true })).rejects.toMatchObject({
       name: 'MessageMismatchError',
@@ -1074,6 +1074,33 @@ describe('ImapMailEngine hardening', () => {
     // a FETCH answer without FLAGS is not "no flags": a receipt could go out twice
     Object.assign(client, { fetchOne: async () => ({ uid: 1, headers: Buffer.from('Subject: x\r\n\r\n') }) });
     await expect(t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true })).rejects.toThrow(/no FLAGS/);
+    await t.engine.shutdown();
+  });
+
+  it('fetchHeaders returns the header bytes untouched, raw 8-bit latin-1 included', async () => {
+    const raw = Buffer.concat([
+      Buffer.from('Subject: caf'),
+      Buffer.from([0xe9, 0xff, 0x80]),
+      Buffer.from('\r\nFrom: a@x\r\n\r\n'),
+    ]);
+    const { client } = fakeClient({
+      folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },
+      uidValidity: { INBOX: 7 },
+    });
+    Object.assign(client, {
+      fetchOne: async (_uid: string, query: { flags?: boolean }) => ({
+        uid: 1,
+        headers: raw,
+        ...(query.flags ? { flags: new Set(['\\Seen']) } : {}),
+      }),
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    const plain = await t.engine.fetchHeaders(ref(1, '<a@x>', 7));
+    expect(plain).toBeInstanceOf(Uint8Array);
+    expect(Buffer.from(plain).equals(raw)).toBe(true);
+    const withFlags = await t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true });
+    expect(Buffer.from(withFlags.headers).equals(raw)).toBe(true);
     await t.engine.shutdown();
   });
 

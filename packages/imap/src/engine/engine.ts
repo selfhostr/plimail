@@ -206,7 +206,7 @@ export type EngineMarkAllReadOptions = Partial<Pick<MarkAllReadOptions, 'uidCeil
 export type FetchBodyOptions = { background?: boolean };
 
 /** `fetchHeaders(ref, { withFlags: true })`: the header block and the server's flags, as one FETCH answers them. */
-export type HeadersWithFlags = { headers: string; flags: string[] };
+export type HeadersWithFlags = { headers: Uint8Array; flags: string[] };
 
 /** Contract methods that change a mailbox, refused in read-only mode. */
 type Mutation =
@@ -615,18 +615,19 @@ export class ImapMailEngine implements MailEngine {
    * same message from the same FETCH, under the same lock as the identity check (read receipts must not trust
    * the cached row: `$MDNSent` may have been set by another client since).
    */
-  async fetchHeaders(ref: MessageRef): Promise<string>;
+  async fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
   async fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
   async fetchHeaders(
     ref: MessageRef,
     opts: { withFlags?: boolean } = {},
-  ): Promise<string | HeadersWithFlags> {
+  ): Promise<Uint8Array | HeadersWithFlags> {
     const withFlags = opts.withFlags === true;
     return this.onServerMessage(ref, async (client) => {
       const query = withFlags ? { headers: true, flags: true } : { headers: true };
       const msg = found(await client.fetchOne(String(ref.uid), query, { uid: true }));
       if (!msg?.headers) throw new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`);
-      const headers = msg.headers.toString('utf8');
+      // the bytes as the server sent them: mail headers are not UTF-8
+      const headers = new Uint8Array(msg.headers);
       if (!withFlags) return headers;
       // no FLAGS in the answer is not "no flags": a receipt could then be sent twice
       if (!msg.flags) throw new Error(`the server returned no FLAGS for UID ${ref.uid} in ${ref.folder}`);

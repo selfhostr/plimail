@@ -664,6 +664,39 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect(lost).toBeGreaterThan(0);
   });
 
+  const autoContacts = async () =>
+    (
+      await pool.query(
+        `SELECT c.primary_email FROM contacts c JOIN email_accounts a ON a.user_id = c.user_id
+          WHERE a.id = $1 AND c.is_auto ORDER BY 1`,
+        [accountId],
+      )
+    ).rows.map((r) => r.primary_email);
+
+  it('remembers the writers of a first sync as soon as its newest rows are in, not after the fill', async () => {
+    await pool.query(
+      'DELETE FROM contacts WHERE user_id = (SELECT user_id FROM email_accounts WHERE id = $1)',
+      [accountId],
+    );
+    box.add('old', [], { from: 'Old <old@p.example>' });
+    for (let i = 0; i < 9; i++) box.add(`older ${i}`, ['\\Seen']);
+    box.add('recent', [], { from: 'Bob <bob@p.example>' });
+    for (let i = 0; i < 19; i++) box.add(`filler ${i}`, ['\\Seen']);
+    const between: string[][] = [];
+    deps.sleep = async () => {
+      between.push(await autoContacts());
+    };
+    await syncFolder(
+      deps,
+      accountId,
+      'INBOX',
+      opts({ backfill: { batchSize: 5, batchDelayMs: 1, errorDelayMs: 0, batchesPerConn: 15 } }),
+    );
+    // six batches of five, newest first: the newest 20 are in after the fourth, two batches before the end
+    expect(between).toEqual([[], [], [], ['bob@p.example'], ['bob@p.example']]);
+    expect(await autoContacts()).toEqual(['bob@p.example']);
+  });
+
   it('remembers who wrote the newest unread INBOX mail of the first sync, then of new mail', async () => {
     const contacts = async () =>
       (

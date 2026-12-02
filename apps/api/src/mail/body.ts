@@ -350,12 +350,17 @@ export async function fetchBodyInto(
   return { ...row, body_html: html, body_text: text, attachments };
 }
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
 /**
  * The proxy URL of a reference as written. Encoded beyond encodeURIComponent (which keeps ! ' ( ) *)
  * so it is safe in an attribute, an inline style or a <style> block.
  */
 export function imageProxyPath(messageId: string, raw: string, width: number | null): string {
-  const u = encodeURIComponent(raw).replace(
+  // A lone surrogate would make encodeURIComponent throw (and the body answer 500): it becomes
+  // U+FFFD, so that reference matches nothing and its image is simply not served.
+  const wellFormed = raw.replace(LONE_SURROGATE, '\uFFFD');
+  const u = encodeURIComponent(wellFormed).replace(
     /[!'()*]/g,
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
@@ -494,6 +499,29 @@ export function safeFilename(name: string): string {
   const stem = dot < 0 ? out : out.slice(0, dot);
   return WINDOWS_RESERVED.test(stem.trimEnd()) ? `${stem}_${out.slice(stem.length)}` : out;
 }
+
+// Types a browser would run or apply from a same-origin URL: markup that can hold script once
+// opened, and script and style that a `<script src>` or `<link>` would load (with nosniff, only the
+// declared type decides). A sender picks the type, so these are served as opaque bytes.
+const ACTIVE_TYPE =
+  /^(?:text\/(?:html|xml|xsl|css|javascript|ecmascript|jscript|livescript|x-javascript|x-ecmascript|vbscript)|application\/(?:[\w.+-]*\+xml|xml|xhtml\+xml|javascript|ecmascript|x-javascript|x-ecmascript|json\+javascript)|image\/svg\+xml|[\w.+-]+\/[\w.+-]*script)$/i;
+
+/** The type an attachment is served under: the sender's, unless it is active (see ACTIVE_TYPE). */
+export function servedAttachmentType(declared: string | null | undefined): string {
+  const type = (declared ?? '').split(';', 1)[0]?.trim() ?? '';
+  if (!/^[\w.+-]+\/[\w.+-]+$/.test(type) || ACTIVE_TYPE.test(type)) return 'application/octet-stream';
+  return declared?.trim() ?? type;
+}
+
+/**
+ * Headers for a file from a message served under Plimail's origin: never rendered inline, never
+ * sniffed, and sandboxed with nothing allowed if a browser shows it anyway.
+ */
+export const attachmentSafetyHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "sandbox; default-src 'none'",
+  'Cross-Origin-Resource-Policy': 'same-origin',
+} as const;
 
 /** `attachment; filename="<ascii>"; filename*=UTF-8''<RFC 5987 encoded>`, with a cleaned name. */
 export function contentDisposition(name: string): string {

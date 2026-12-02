@@ -18,6 +18,7 @@ import {
   setFlags,
 } from '../mail/actions.ts';
 import {
+  attachmentSafetyHeaders,
   attachmentsOf,
   BODY_FETCH_TIMEOUT_MS,
   BODY_REPAIR_TIMEOUT_MS,
@@ -39,6 +40,7 @@ import {
   safeFilename,
   sameMessageId,
   serveBody,
+  servedAttachmentType,
   subjectFromHeaders,
   truncateName,
   uniqueNames,
@@ -113,9 +115,10 @@ const download = (bytes: Uint8Array, type: string, name: string) =>
   new Response(bytes, {
     status: 200,
     headers: {
-      'Content-Type': type,
+      'Content-Type': servedAttachmentType(type),
       'Content-Disposition': contentDisposition(name),
       'Content-Length': String(bytes.byteLength),
+      ...attachmentSafetyHeaders,
     },
   });
 

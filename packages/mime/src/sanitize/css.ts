@@ -1,5 +1,6 @@
 // CSS text passes: style element text and style attribute values. None of them parses CSS; each
 // is a forward scan that edits only what it recognizes and copies the rest as it was.
+import { rewriteEscapedCssUrls } from './cssTokens.ts';
 import { indexOfCi, replaceElements } from './text.ts';
 
 // `</style` and `<style` inside CSS text turned into `<\/style` and `<\style`: the same text to
@@ -186,9 +187,16 @@ function forwardSearch(text: string): (needle: string, from: number) => number {
 }
 
 // Every remote URL loaded by CSS text, replaced by `rewrite`: url(…) tokens ('url'), quoted URLs
-// inside image-set() ('string') and @import rules through their `;` ('import'). One left-to-right
-// pass, linear in the length of the CSS.
-export function rewriteCssUrls(css: string, rewrite: CssUrlRewrite): string {
+// inside image-set() ('string') and @import rules through their `;` ('import'). Two passes, each
+// linear in the length of the CSS. The first matches the URLs as written, as the old backend did,
+// so ordinary mail comes out exactly as before. The second reads what is left the way the
+// browser's tokenizer does (./cssTokens.ts: escapes decoded, comments skipped, URLs parsed as
+// WHATWG URLs) and catches every remote URL the first could not see, including any that the
+// first pass's removals brought together.
+export const rewriteCssUrls = (css: string, rewrite: CssUrlRewrite): string =>
+  rewriteEscapedCssUrls(rewriteLiteralCssUrls(css, rewrite), rewrite);
+
+function rewriteLiteralCssUrls(css: string, rewrite: CssUrlRewrite): string {
   const n = css.length;
   const find = forwardSearch(css);
 

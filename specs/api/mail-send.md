@@ -712,7 +712,9 @@ Source: `backend/src/routes/scheduled.js` l. 395-405; `scheduledSend.js` l. 219-
 **Params**: `index` 1 to 3 digits.
 
 **200**: the raw bytes, `Content-Type` as stored, `Content-Disposition: attachment; filename=...`,
-`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`.
+`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`. As for `mail.getAttachment` (stricter
+than the old backend on purpose): `Content-Security-Policy: sandbox; default-src 'none'`,
+`Cross-Origin-Resource-Policy: same-origin`, and an active type served as `application/octet-stream`.
 **Errors**: `404 Attachment not found`; `500 { code: "decrypt_failed" }` (a chunk missing, out of
 order, or failing its size or hash check).
 

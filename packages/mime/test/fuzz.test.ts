@@ -305,11 +305,17 @@ describe('fuzz: never throws, stays fast', () => {
   });
 });
 
-// Shapes that turn a linear parser quadratic, at 10 MB each. A quadratic step there takes hours, so
-// the bound only needs to tell linear from not.
-describe('fuzz: 10 MB inputs stay bounded', () => {
-  const MB = 10 * 1024 * 1024;
-  const fill = (unit: string) => unit.repeat(Math.ceil(MB / unit.length));
+// Shapes that turn a linear parser quadratic. Each is parsed at 1 MB and at 10 MB, and the bound is
+// on the ratio of the two CPU times: linear grows about 10x, quadratic about 100x. An absolute limit
+// on the 10 MB run only measures the CI runner, which is what made this test flaky.
+describe('fuzz: 10 MB inputs stay linear', () => {
+  const MB = 1024 * 1024;
+  const MAX_RATIO = 35;
+  // Below this the 1 MB run is mostly noise (timer, GC), so the ratio is taken against the floor.
+  const BASELINE_FLOOR_MS = 50;
+  let size = MB;
+  const fill = (unit: string) => unit.repeat(Math.ceil(size / unit.length));
+  const cap = (s: string) => s.slice(0, Math.floor(size * 0.15));
   const shapes: Record<string, () => string> = {
     'one line': () => `Subject: a\r\n\r\n${fill('x')}`,
     'only LF': () => `Subject: a\r\n\r\n${fill('\n')}`,
@@ -323,12 +329,13 @@ describe('fuzz: 10 MB inputs stay bounded', () => {
     'unclosed divs': () => `Content-Type: text/html\r\n\r\n${fill('<div>')}`,
     'unclosed attributes': () => `Content-Type: text/html\r\n\r\n${fill('<a href="')}`,
     'comment openers': () => `Content-Type: text/html\r\n\r\n${fill('<!--<p>')}`,
-    'encoded words': () => `Subject: ${fill('=?utf-8?q?a?= ').slice(0, 1_500_000)}\r\n\r\nbody`,
-    'date parens': () => `Date: ${fill('(').slice(0, 1_500_000)}\r\n\r\nbody`,
-    'address commas': () => `To: ${fill('a@b,').slice(0, 1_500_000)}\r\n\r\nbody`,
+    'encoded words': () => `Subject: ${cap(fill('=?utf-8?q?a?= '))}\r\n\r\nbody`,
+    'date parens': () => `Date: ${cap(fill('('))}\r\n\r\nbody`,
+    'address commas': () => `To: ${cap(fill('a@b,'))}\r\n\r\nbody`,
     'folded header': () => `Subject: a\r\n${fill(' b\r\n')}\r\nbody`,
   };
-  it.each(Object.keys(shapes))('%s', async (name) => {
+  const run = async (name: string, mb: number) => {
+    size = mb * MB;
     const raw = latin1(shapes[name]?.() ?? '');
     const before = process.memoryUsage().rss;
     const { ms } = await cpuTimed(async () => {
@@ -336,7 +343,13 @@ describe('fuzz: 10 MB inputs stay bounded', () => {
       const parsed = await parseMessage(raw);
       if (parsed.html) sanitizeEmail(parsed.html, { onWarning: () => {} });
     });
-    expect(ms).toBeLessThan(20_000);
-    expect(process.memoryUsage().rss - before).toBeLessThan(1024 * 1024 * 1024);
+    return { ms, rss: process.memoryUsage().rss - before };
+  };
+  it.each(Object.keys(shapes))('%s', async (name) => {
+    // The lowest of two small runs: the first pays for compiling.
+    const small = Math.min((await run(name, 1)).ms, (await run(name, 1)).ms);
+    const big = await run(name, 10);
+    expect(big.ms).toBeLessThan(Math.max(small, BASELINE_FLOOR_MS) * MAX_RATIO);
+    expect(big.rss).toBeLessThan(1024 * 1024 * 1024);
   });
 });

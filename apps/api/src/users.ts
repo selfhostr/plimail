@@ -1,4 +1,5 @@
 import type { Database, Logger } from '@plimail/core';
+import { sessionEpochSql } from './auth/sessionEpoch.ts';
 import type { UserDirectory, UserRecord } from './env.ts';
 
 const LAST_SEEN_EVERY_MS = 5 * 60 * 1000;
@@ -34,9 +35,9 @@ export class PgUserDirectory implements UserDirectory {
   async find(userId: string): Promise<UserRecord | null> {
     const row = await this.db
       .selectFrom('users')
-      .select(['id', 'is_admin'])
+      .select(['id', 'is_admin', sessionEpochSql.as('session_epoch')])
       .where('id', '=', userId)
       .executeTakeFirst();
-    return row ? { id: row.id, isAdmin: row.is_admin } : null;
+    return row ? { id: row.id, isAdmin: row.is_admin, sessionEpoch: row.session_epoch } : null;
   }
 }

@@ -117,6 +117,8 @@ export const SECOND_FACTOR_LIMIT = { max: 5, windowMs: 15 * 60 * 1000 };
 export const EMAIL_CODE_SEND_LIMIT = { max: 3, windowMs: 5 * 60 * 1000 };
 export const PASSKEY_OPTIONS_LIMIT = { max: 60, windowMs: 15 * 60 * 1000 };
 export const TOTP_SETTINGS_LIMIT = { max: 5, windowMs: 15 * 60 * 1000 };
+/** New TOTP secrets (`/api/totp/setup`), per user: each one rewrites the session. */
+export const TOTP_SETUP_LIMIT = { max: 10, windowMs: 15 * 60 * 1000 };
 /** Confirmation links for a new recovery address, per user. */
 export const RECOVERY_EMAIL_LINK_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 };
 export const LOGIN_LIMITS = {

@@ -329,11 +329,12 @@ export const authRoutes = defineRoutes([
     method: 'PATCH',
     path: '/api/auth/profile/recovery-email',
     auth: 'session',
-    body: z.object({ email: z.string().nullable() }),
+    body: z.object({ email: z.string().nullable(), currentPassword: z.string().optional() }),
     responses: {
       200: OkBody,
       400: ErrorBody,
       401: ErrorBody,
+      403: ErrorBody,
       409: ErrorBody,
       429: ErrorBody,
       500: ErrorBody,
@@ -430,7 +431,7 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/totp/setup',
     auth: 'session',
-    responses: { 200: TotpSetupBody, 401: ErrorBody },
+    responses: { 200: TotpSetupBody, 401: ErrorBody, 429: ErrorBody },
     spec: `${SPEC}#totpsetup`,
   },
   {

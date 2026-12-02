@@ -247,6 +247,18 @@ describe('totp settings', () => {
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: 'Too many attempts. Try again later.' });
   });
+
+  it('allows 10 new secrets per 15 minutes (each rewrites the session)', async () => {
+    const { app, deps } = build();
+    const Cookie = await loginCookie(deps, { userId: USER });
+    for (let i = 0; i < 10; i++) {
+      expect((await app.request('/api/totp/setup', { headers: { Cookie } })).status).toBe(200);
+    }
+    const res = await app.request('/api/totp/setup', { headers: { Cookie } });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toMatch(/^\d+$/);
+    expect(await res.json()).toEqual({ error: 'Too many attempts. Try again later.' });
+  });
 });
 
 describe('passkeys', () => {

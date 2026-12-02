@@ -13,12 +13,13 @@ import {
   messageIdFromHeaders,
   safeFilename,
   sameMessageId,
+  servedAttachmentType,
   uniqueNames,
 } from './body.ts';
 import { MailOps } from './engine.ts';
 import { parseListUnsubscribe } from './folders.ts';
 import { pageOf } from './lists.ts';
-import { staleAllowanceMs } from './reads.ts';
+import { messageIdForms, messageIdKey, staleAllowanceMs } from './reads.ts';
 import { folderScope, parseSearchQuery, SearchLimiter } from './search.ts';
 import { parseSnoozeUntil } from './snooze.ts';
 import { refOf, resolveScope } from './store.ts';
@@ -104,6 +105,41 @@ describe('engine refs and errors', () => {
   });
 });
 
+describe('MailOps.guarded (I6)', () => {
+  const one: MessageRef = { accountId: A, folder: 'INBOX', uid: 1, messageId: 'a@x' };
+
+  it('holds the refs while the work runs and releases after it', async () => {
+    const engine = new FakeMailEngine();
+    const result = await new MailOps(engine).guarded([one], async () => {
+      expect(engine.heldGuards).toBe(1);
+      return 'done';
+    });
+    expect([result, engine.heldGuards]).toEqual(['done', 0]);
+    expect(engine.calls.map((c) => c.method)).toEqual(['guardMove', 'releaseGuard']);
+  });
+
+  it('releases when the work throws, a failed relocate included', async () => {
+    const engine = new FakeMailEngine();
+    const ops = new MailOps(engine);
+    await expect(
+      ops.guarded([one], async () => {
+        await ops.move([one], 'Archive');
+        throw new Error('relocate failed');
+      }),
+    ).rejects.toThrow('relocate failed');
+    expect(engine.heldGuards).toBe(0);
+    expect(engine.calls.map((c) => c.method)).toEqual(['guardMove', 'move', 'releaseGuard']);
+  });
+
+  it('takes the guard before move even when move fails', async () => {
+    const engine = new FakeMailEngine();
+    engine.failNext('move');
+    const ops = new MailOps(engine);
+    await ops.guarded([one], () => ops.move([one], 'Archive'));
+    expect(engine.calls.map((c) => c.method)).toEqual(['guardMove', 'move', 'releaseGuard']);
+  });
+});
+
 describe('search parsing', () => {
   it('splits operators, quoted values, negations and words', () => {
     expect(parseSearchQuery('from:"John Smith" -is:read invoice -draft in:Archive')).toEqual({
@@ -185,6 +221,13 @@ describe('small rules', () => {
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
   });
 
+  it("remoteImages 'never' blocks whatever the whitelist or ?remoteImages=1 say", () => {
+    const never = { block: true, never: true, addresses: ['a@x.org'], domains: ['example.com'] };
+    expect(imagesBlocked(never, 'a@x.org', false)).toBe(true);
+    expect(imagesBlocked(never, 'n@mail.example.com', false)).toBe(true);
+    expect(imagesBlocked(never, 'b@x.org', true)).toBe(true);
+  });
+
   it('reads Bcc and Message-ID from a header block', () => {
     const headers = 'From: a@x\r\nBcc: "Doe, J" <j@x>,\r\n k@x\r\nMessage-ID: <ID@x>\r\n';
     expect(bccFromHeaders(headers)).toEqual([
@@ -213,6 +256,40 @@ describe('small rules', () => {
       `attachment; filename="r_sum_ _1_.pdf"; filename*=UTF-8''r%C3%A9sum%C3%A9%20%221%22.pdf`,
     );
     expect(contentDisposition('')).toMatch(/^attachment; filename="attachment"/);
+  });
+
+  it('serves active attachment types as opaque bytes and keeps the others', () => {
+    for (const type of [
+      'text/html',
+      'TEXT/HTML; charset=utf-8',
+      'image/svg+xml',
+      'application/xhtml+xml',
+      'text/xml',
+      'application/xml',
+      'application/rss+xml',
+      'text/javascript',
+      'application/javascript',
+      'application/x-javascript',
+      'text/ecmascript',
+      'text/vbscript',
+      'text/css',
+      'text/xsl',
+      'not a type',
+      'text/plain\r\nX: y',
+      '',
+      null,
+    ]) {
+      expect([type, servedAttachmentType(type)]).toEqual([type, 'application/octet-stream']);
+    }
+    for (const type of [
+      'application/pdf',
+      'image/png',
+      'text/plain; charset=utf-8',
+      'application/zip',
+      'text/calendar',
+    ]) {
+      expect(servedAttachmentType(type)).toBe(type);
+    }
   });
 
   it('makes names safe on Windows too', () => {
@@ -289,5 +366,43 @@ describe('MailOps with the per-ref answers of #54', () => {
     expect(report.moved).toEqual([{ ref: ref(1), newUid: 7 }]);
     expect(report.refused).toEqual([ref(2)]);
     expect(report.failed).toEqual([ref(3)]);
+  });
+});
+
+describe('messageIdForms', () => {
+  it('tries both bracket spellings, and the domain as given and lowercased (RFC 5322)', () => {
+    expect(messageIdForms('<CAF=Abc@Mail.Example.COM>')).toEqual([
+      '<CAF=Abc@Mail.Example.COM>',
+      'CAF=Abc@Mail.Example.COM',
+      '<CAF=Abc@mail.example.com>',
+      'CAF=Abc@mail.example.com',
+    ]);
+    expect(messageIdForms(' abc@x.org ')).toEqual(['<abc@x.org>', 'abc@x.org']);
+  });
+
+  it('keeps the left part case-sensitive and the last @ as the separator', () => {
+    expect(messageIdForms('<A@b@X.ORG>')).toContain('<A@b@x.org>');
+    expect(messageIdForms('<A@b@X.ORG>')?.some((f) => f.includes('a@'))).toBe(false);
+  });
+
+  it('removes folding whitespace, accepts an id without @, refuses empty or nested brackets', () => {
+    expect(messageIdForms('<abc@\r\n x.org>')).toEqual(['<abc@x.org>', 'abc@x.org']);
+    expect(messageIdForms('no-at-sign')).toEqual(['<no-at-sign>', 'no-at-sign']);
+    expect(messageIdForms('<>')).toBeNull();
+    expect(messageIdForms('<a@b> <c@d>')).toBeNull();
+  });
+
+  it('keys a spelling as RFC 5322 compares it', () => {
+    expect(messageIdKey('<CAF=Abc@Mail.Example.COM>')).toBe('CAF=Abc@mail.example.com');
+    expect(messageIdKey('CAF=Abc@mail.example.com')).toBe('CAF=Abc@mail.example.com');
+    expect(messageIdKey('<A@b@X.ORG>')).toBe('A@b@x.org');
+    expect(messageIdKey('<@X.ORG>')).toBe('@X.ORG');
+  });
+
+  it('adds the 500-character cut the old column stored', () => {
+    const long = `${'x'.repeat(600)}@example.org`;
+    const forms = messageIdForms(`<${long}>`) ?? [];
+    expect(forms).toContain(`<${long}`.slice(0, 500));
+    expect(forms).toContain(long.slice(0, 500));
   });
 });

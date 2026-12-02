@@ -458,8 +458,13 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   image, an assignment, a rule and a block list entry, contacts through the API and through CardDAV, a
   CalDAV account (encrypted password) and an event, messages read, starred and snoozed, a draft, a send
   scheduled three days ahead (sealed payload), then TOTP for the admin and a trusted device (`mf_td`).
-- **Step 2.** Stops the old backend, snapshots the schema and `system_settings`, starts the new backend,
-  snapshots again: its startup may only add (tables, columns, indexes, default settings) and must not
+- **Preflight**, before the old backend stops, as `deploy/cutover` does: the new backend's `--check-config`
+  must accept the environment it is about to start with (exit 0, `config ok`), and refuse the same one with a
+  short `HEALTH_TOKEN` and `SESSION_SECRET` without printing their values. `DATABASE_URL` points at a closed
+  port there, so a backend without the flag fails instead of migrating the shared database.
+- **Step 2.** Stops the old backend, snapshots the schema (columns, indexes, extensions, the public schema's
+  own functions, constraints) and `system_settings`, starts the new backend, snapshots again: its startup
+  may only add (tables, columns, indexes, extensions, functions, constraints, default settings) and must not
   change a setting. The one column change allowed is `messages.is_deleted` becoming `NOT NULL DEFAULT false`
   (#110). The report gives the new backend's startup time (migrations included) and the old backend's
   restart time on the migrated database.

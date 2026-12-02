@@ -234,6 +234,19 @@ export default defineFixtures({
   ],
   'calendar.replyEvent': [
     { name: 'not found', params: { eventId: NO_ID }, body: { status: 'ACCEPTED' }, expectStatus: 404 },
+    // The old router rejected a malformed :eventId with its generic 404 before it read the body.
+    {
+      name: 'malformed id',
+      params: { eventId: 'not-an-id' },
+      body: { status: 'ACCEPTED' },
+      expectStatus: 404,
+    },
+    {
+      name: 'invalid answer',
+      params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
+      body: { status: 'MAYBE' },
+      expectStatus: 400,
+    },
     {
       name: 'planted invitation',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),

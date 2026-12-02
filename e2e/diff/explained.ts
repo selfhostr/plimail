@@ -626,6 +626,15 @@ export const renderExplained: readonly Rule[] = [
       'INV-13: raw 8-bit header bytes are decoded (Latin-1 fallback) instead of becoming U+FFFD as in the old backend',
   },
   {
+    route: ['unknown-charset *', '8bit-no-content-type-latin1 *', 'html-meta-charset *'],
+    path: ['response.snippet', 'response.text', 'response.html.text'],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('�'),
+    new: (v) => typeof v === 'string' && !v.includes('�'),
+    reason:
+      'INV-13: a body part with no charset, us-ascii or an unknown label is read as UTF-8 when its bytes are UTF-8, else as windows-1252 (Café, “Quoted” – €5); the old backend, like imapflow alone, read it as UTF-8 and showed U+FFFD',
+  },
+  {
     route: 'html-trap body:*',
     path: ['response.html.cssUrls[]', 'response.html.unsafe'],
     reason:

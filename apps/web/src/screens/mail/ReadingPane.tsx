@@ -16,6 +16,7 @@ import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
+import { InvitationCard } from '../calendar/InvitationCard.tsx';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
 import type { Detail } from './cache.ts';
@@ -223,6 +224,7 @@ function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detai
         </ul>
       ) : null}
       {ai}
+      <InvitationCard messageId={detail.id} />
       {content}
       <ReactionList state={reactions} own={ownAddresses} />
     </article>

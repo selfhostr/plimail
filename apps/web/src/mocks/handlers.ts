@@ -8,6 +8,7 @@ import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { adminHandlers } from './admin.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import { authHandlers } from './authHandlers.ts';
+import { calendarMoreHandlers } from './calendarMore.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
@@ -206,11 +207,13 @@ export function resetPreferences() {
 
 export const handlers = [
   ...calendarWriteHandlers(),
+  ...calendarMoreHandlers,
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
     else client.send(JSON.stringify({ type: 'connected' }));
   }),
+  mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   ...authHandlers(),
   mock('auth.getPreferences', () => preferences),
   http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {

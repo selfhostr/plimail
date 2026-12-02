@@ -19,7 +19,7 @@ export type ReplyDefault = 'reply' | 'replyAll';
 
 export type Prefs = z.infer<typeof Preferences>;
 
-const PREFS_KEY = ['auth.getPreferences'] as const;
+export const PREFS_KEY = ['auth.getPreferences'] as const;
 
 /** The seconds « Après 2 secondes » writes into `markReadDelay`. */
 export const MARK_READ_DELAY_SECONDS = 2;

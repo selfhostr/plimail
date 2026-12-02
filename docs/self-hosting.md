@@ -1,4 +1,4 @@
-# Self-hosting Plimail
+# Self-hosting plimail
 
 One container image, one PostgreSQL database. No Redis, no built-in HTTPS: put a reverse proxy in front.
 This page covers the common case; every variable is documented in full in [`CONFIG.md`](CONFIG.md).
@@ -26,7 +26,9 @@ docker compose -f docker-compose.example.yml up -d
 
 It prints `config ok`, or lists each problem by variable name (never by value) and exits 1; see
 [`CONFIG.md`](CONFIG.md#checking-a-configuration-without-starting). A test keeps `.env.example` in step with
-the variables the code reads. The compose snippet below is the same thing written out.
+the variables the code reads. The compose snippet below is the same thing written out. Two values of `.env`
+are also read by Compose itself in `docker-compose.example.yml`: `PLIMAIL_TAG` (image tag, default `latest`)
+and `PORT` (published on `127.0.0.1`, default `3000`).
 
 ## Minimal compose
 
@@ -110,7 +112,8 @@ process at start with a message on stderr; values are never printed.
 | `PORT`                                             | HTTP listen port.                                                                                                                 | `3000`                                                              |
 | `TRUST_PROXY_HOPS`                                 | Number of reverse proxies in front of the API. See below.                                                                         | `1`                                                                 |
 | `FRONTEND_URL`                                     | CORS origin when the frontend is served elsewhere (development).                                                                  | `APP_URL`, else `http://localhost:5173`                             |
-| `PLIMAIL_STATIC_DIR`                               | Directory with the built frontend.                                                                                                | `public`                                                            |
+| `NODE_ENV`                                         | Only `production` matters: it makes `APP_URL` mandatory. The image sets it.                                                       | `production` in the image                                           |
+| `PLIMAIL_STATIC_DIR`                               | Directory with the built frontend; empty means the default.                                                                       | `public`                                                            |
 | `LOG_LEVEL`                                        | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start.                         | `info`                                                              |
 | `ALLOW_PRIVATE_IMAP_HOSTS`                         | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                                         | off                                                                 |
 | `IMAP_MAX_PERSISTENT_PER_HOST`                     | Accounts per server that keep a permanent (IDLE) connection; the others poll.                                                     | unlimited                                                           |
@@ -131,7 +134,8 @@ Safeguard switches for trial runs on a copy of real data (`SMTP_DISABLED`, `IMAP
 needed in normal use. They all fail closed (any value but empty, `0` or `false` turns them on; `IMAP_READ_ONLY`
 also turns Web Push and Sieve writes off). Write `1`. See [`CONFIG.md`](CONFIG.md#boolean-switches).
 
-`PLIMAIL_CHECK_CONFIG` (`1` or `true`) is the same as `--check-config`. The check prints a `warning:` line on
+`PLIMAIL_CHECK_CONFIG` (`1` or `true`) is the same as `--check-config`; `cutover` and `shadow` select
+`--check-config=cutover` and `--check-config=shadow`. The check prints a `warning:` line on
 stderr for a variable that looks like a typo of a known one (`SMTP_DISABELD`) or an unknown `PLIMAIL_*` name; it
 never changes the exit code.
 
@@ -189,7 +193,7 @@ Take a dump first (migrations run at start and are not reversible in practice). 
 `curl -fsS http://127.0.0.1:3000/api/health` afterwards. Going back means pinning the previous image tag
 again; do not `pg_restore` over data newer than the dump.
 
-Coming from the old Plimail/MailFlow backend: see [`migrating.md`](migrating.md).
+Coming from the old plimail/MailFlow backend: see [`migrating.md`](migrating.md).
 
 ## `stop_grace_period`
 
@@ -197,3 +201,6 @@ Set `stop_grace_period: 30s` on `plimail`. On SIGTERM the backend delivers held 
 once, lets scheduled sends finish, closes the HTTP server and the database pool, and exits after 28 seconds
 at the latest. Docker's default of 10 seconds would kill the process in the middle of that and could lose a
 send that was still being held.
+
+A crash (an uncaught exception or an unhandled promise rejection) is logged at `fatal` and runs the same
+stop, then the process exits with code 1, so the restart policy brings it back.

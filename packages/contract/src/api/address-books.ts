@@ -2,7 +2,7 @@
 // @plimail/carddav: accounts on a CardDAV server, their address books synced into Postgres, cards read
 // and written back under an etag precondition, and recipient suggestions over the synced cards.
 import { z } from 'zod';
-import { ErrorBody, lineText, multilineText, OkBody } from '../common.ts';
+import { BinaryBody, ErrorBody, lineText, multilineText, OkBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/address-books.md';
@@ -307,8 +307,8 @@ export const addressBooksRoutes = defineRoutes([
     path: '/api/address-books/:id/export',
     auth: 'session',
     params: IdParams,
-    /** The cards of the book as one `text/vcard` document (vCard 3.0), served as an attachment. */
-    responses: { 200: z.string(), 401: ErrorBody, 404: NotFound },
+    /** The cards of the book as one `text/vcard` document (vCard 3.0), served as an attachment: raw bytes. */
+    responses: { 200: BinaryBody, 401: ErrorBody, 404: NotFound },
     spec: anchor('addressBooks.exportContacts'),
   },
   {

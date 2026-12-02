@@ -9,6 +9,7 @@
 import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
 import { sql } from 'kysely';
 import type { StructNode } from '../../body/structure.ts';
+import { applyCarried } from '../../categories/store.ts';
 import { type NewMessagePayload, ws } from '../../events/index.ts';
 import { collectAutoContacts } from '../../readmodel/contacts.ts';
 import { readSnippet, storeSnippets } from '../../readmodel/snippets.ts';
@@ -228,6 +229,8 @@ type FetchState = {
   previews: number;
   /** UIDs a move held (I6): not written, so the plan is not fully applied either. */
   held: number;
+  /** Rows a move dropped that this sync filed again: written, not new mail. */
+  refiled: number;
 };
 
 /** Splits `uids` into those a move holds and the others, and tells the guard which ones were left. */
@@ -330,6 +333,7 @@ async function fetchRound(
       const free = new Set(spared.free);
       const rows = fetched.rows.filter((r) => free.has(r.uid));
       state.held += spared.held.length;
+      await categorize(deps, accountId, path, rows);
       const written = await upsertMessages(deps.db, accountId, path, rows);
       const byUid = new Map(rows.map((r) => [r.uid, r]));
       const invites: NewMessagesEvent['messages'] = [];
@@ -337,6 +341,10 @@ async function fetchRound(
       for (const w of written) {
         const row = byUid.get(w.uid);
         if (!w.isNew || !row) continue;
+        if (await refile(deps, accountId, path, w.id, row)) {
+          state.refiled++;
+          continue;
+        }
         state.inserted.push({ id: w.id, row });
         fresh.push(row.uid);
         const calendarParts = calendar.get(w.uid);
@@ -439,6 +447,30 @@ async function releaseInvites(
   } catch (err) {
     deps.log.warn({ err, accountId }, 'sync: invitations not handed to the hook');
   }
+}
+
+/** The category of each row about to be written, where categorization is on. It never fails the sync. */
+async function categorize(deps: SyncDeps, accountId: string, path: string, rows: MessageRow[]) {
+  if (!deps.categories || rows.length === 0) return;
+  try {
+    const classify = await deps.categories.classifier(accountId);
+    if (!classify) return;
+    for (const row of rows) row.category = classify(row);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: categories not assigned to this batch');
+  }
+}
+
+/** A message a move dropped the row of: it gets back what only Plimail knew, and is not new mail. */
+async function refile(deps: SyncDeps, accountId: string, path: string, id: string, row: MessageRow) {
+  const carried = deps.categories?.take(accountId, path, row.messageId, row.date);
+  if (!carried) return false;
+  try {
+    await applyCarried(deps.db, id, carried);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: state of a moved message not restored');
+  }
+  return true;
 }
 
 /** Hands new invitations to the hook without waiting for it: the sync never depends on it. */
@@ -572,6 +604,7 @@ async function runFolderSync(
           contactsDue: firstNews,
           previews: options.previews === true ? NEW_ROW_PREVIEWS : 0,
           held: kept.held.length,
+          refiled: 0,
         };
         state.reportsProgress =
           state.totalBatches > 1 || (options.reportBackfill === true && queue.length > 0);
@@ -808,9 +841,10 @@ async function announce(
     );
   }
   const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
+  const written = inserted + st.refiled;
   // A first sync that filled rows reloads the lists, its news or not: new_messages only reloads the one shown.
   const filled = p.plan.mode === 'initial' && inserted > 0;
-  if (filed || filled || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
+  if (filed || filled || (messages.length === 0 && alerts.length === 0 && (written > 0 || deleted > 0))) {
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));

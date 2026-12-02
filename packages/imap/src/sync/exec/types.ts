@@ -1,4 +1,6 @@
 import type { Database, Logger } from '@plimail/core';
+import type { CarriedState } from '../../categories/carry.ts';
+import type { Classifier } from '../../categories/store.ts';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
 import type { NewMessagesHook } from './calendarParts.ts';
@@ -35,6 +37,8 @@ export type SyncDeps = {
   sleep?: (ms: number) => Promise<void>;
   /** I6: UIDs a move has in flight. Without it nothing is held. */
   moveGuard?: MoveGuardView;
+  /** The categorizer and the state of moved rows the destination files again. Without it, neither. */
+  categories?: SyncCategories;
 };
 
 /** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */
@@ -42,6 +46,13 @@ export type MoveGuardView = {
   isHeld(accountId: string, folder: string, uid: number): boolean;
   /** The sync left these UIDs alone: sync the folder again once nothing holds them. */
   spared(accountId: string, folder: string, uids: readonly number[]): void;
+};
+
+export type SyncCategories = {
+  /** Null when categorization is off for the account. */
+  classifier(accountId: string): Promise<Classifier | null>;
+  /** The state a move left for this message (taken once), or null when it is new mail. */
+  take(accountId: string, folder: string, messageId: string | null, date: Date | null): CarriedState | null;
 };
 
 export type FolderSyncOptions = {

@@ -151,17 +151,10 @@ export const t = {
   reconnecting: 'Reconnexion…',
   lastSyncAt: (time: string) => `Dernière synchro à ${time}`,
   lastSyncOn: (day: string, time: string) => `Dernière synchro le ${day} à ${time}`,
-  soon: 'Bientôt',
   settingsPage: {
     nav: 'Sections des réglages',
     saveError: "Impossible d'enregistrer ce réglage.",
     prefsError: 'Impossible de charger les réglages.',
-    generalHint: "S'applique à tous tes comptes, sur cet appareil et les autres.",
-    accountsHint: 'Les comptes de messagerie reliés à Plimail.',
-    accountsEmpty: 'Aucun compte.',
-    accountsError: 'Impossible de charger les comptes.',
-    accountOff: 'Désactivé',
-    accountSyncError: 'Erreur de synchronisation',
   },
   sections: {
     general: 'Général',

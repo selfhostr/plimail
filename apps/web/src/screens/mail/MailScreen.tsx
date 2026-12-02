@@ -311,7 +311,9 @@ export function MailScreen({
               status={list.status}
               onRetry={() => void list.refetch()}
               errorText={searching && list.isError ? searchErrorText(list.error) : undefined}
-              emptyText={searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined}
+              emptyText={
+                searching ? { title: t.search.noResults, hint: t.search.noResultsHint(q) } : undefined
+              }
               hasNextPage={list.hasNextPage}
               isFetchingNextPage={list.isFetchingNextPage}
               nextPageError={list.isFetchNextPageError}

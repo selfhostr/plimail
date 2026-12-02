@@ -78,7 +78,10 @@ export function PlimailRules() {
   useEffect(() => {
     const seed = takeRuleSeed();
     if (seed) {
-      setDialog({ kind: 'new', draft: { ...emptyDraft(), accountId: seed.accountId, conditions: seed.conditions } });
+      setDialog({
+        kind: 'new',
+        draft: { ...emptyDraft(), accountId: seed.accountId, conditions: seed.conditions },
+      });
     }
   }, []);
 

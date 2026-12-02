@@ -4,7 +4,14 @@
 // them reads as "not pinned, not muted". Delete this file when the contract has them.
 
 import { route } from '@plimail/client';
-import { MessageDetail, MessageListItem, ThreadListItem, ThreadMessage } from '@plimail/contract';
+import {
+  FlatMessageList,
+  MessageDetail,
+  MessageListItem,
+  ThreadedMessageList,
+  ThreadListItem,
+  ThreadMessage,
+} from '@plimail/contract';
 import { z } from 'zod';
 
 const flags = { is_pinned: z.boolean().optional(), is_muted: z.boolean().optional() };
@@ -18,16 +25,8 @@ export const listMessagesRoute = {
   responses: {
     ...listBase.responses,
     200: z.union([
-      z.object({
-        messages: z.array(ThreadListItem.extend(flags)),
-        total: z.int().min(0),
-        threaded: z.literal(true),
-      }),
-      z.object({
-        messages: z.array(MessageListItem.extend(flags)),
-        total: z.int().min(0),
-        threaded: z.undefined().optional(),
-      }),
+      ThreadedMessageList.extend({ messages: z.array(ThreadListItem.extend(flags)) }),
+      FlatMessageList.extend({ messages: z.array(MessageListItem.extend(flags)) }),
     ]),
   },
 } as typeof listBase;

@@ -142,7 +142,8 @@ describe('Règles de Plimail', () => {
     await renderApp('/settings/rules');
     const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
     const value = (n: number) =>
-      (within(dialog).getByRole('textbox', { name: `Valeur de la condition ${n}` }) as HTMLInputElement).value;
+      (within(dialog).getByRole('textbox', { name: `Valeur de la condition ${n}` }) as HTMLInputElement)
+        .value;
     expect([value(1), value(2)]).toEqual(['info@raiffeisen.ch', "Calendrier de l'Avent"]);
     expect(
       (within(dialog).getByRole('combobox', { name: 'Champ de la condition 2' }) as HTMLSelectElement).value,

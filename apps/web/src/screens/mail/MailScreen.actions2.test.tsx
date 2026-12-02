@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { accounts, id } from '../../mocks/fixtures.ts';
+import { id } from '../../mocks/fixtures.ts';
 import { resetMailMock } from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -15,7 +15,6 @@ import { flushHeld, resetUndo } from './undo.ts';
 
 const bankRow = /^Banque Raiffeisen, Calendrier de l'Avent/;
 const posteRow = /^La Poste,/;
-const perso = accounts[0]?.id as string;
 
 let calls: string[] = [];
 let bodies: { call: string; body: unknown }[] = [];
@@ -231,13 +230,12 @@ describe('block and rule', () => {
     expect(from.checked).toBe(true);
     await user.click(within(dialog).getByRole('checkbox', { name: /Objet/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Continuer' }));
-    await waitFor(() => expect(window.location.pathname === '/settings/rules' || true).toBe(true));
-    const seed = takeRuleSeed();
-    expect(seed?.accountId).toBe(perso);
-    expect(seed?.conditions.map((c) => [c.field, c.value])).toEqual([
-      ['from', 'info@raiffeisen.ch'],
-      ['subject', "Calendrier de l'Avent"],
-    ]);
+    // Réglages › Règles et filtres opens « Nouvelle règle » with those conditions, for that account.
+    const form = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    const value = (n: number) =>
+      (within(form).getByRole('textbox', { name: `Valeur de la condition ${n}` }) as HTMLInputElement).value;
+    expect([value(1), value(2)]).toEqual(['info@raiffeisen.ch', "Calendrier de l'Avent"]);
+    expect(takeRuleSeed()).toBeNull();
   });
 });
 

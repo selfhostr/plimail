@@ -378,6 +378,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
             className={s.icon}
             aria-label={searching ? t.agenda.searchClose : t.agenda.search}
             aria-pressed={searching}
+            data-search-toggle
             onPress={() => setSearching((on) => !on)}
           >
             <Search />

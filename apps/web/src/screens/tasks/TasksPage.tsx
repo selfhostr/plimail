@@ -176,6 +176,7 @@ function Row(props: {
       <button
         type="button"
         className={`${s.check} ${done ? s.checked : ''}`}
+        data-kb-item
         aria-label={done ? t.tasksScreen.reopen(task.summary) : t.tasksScreen.complete(task.summary)}
         onClick={() => (done ? writes.reopen(task) : writes.complete(task))}
       />

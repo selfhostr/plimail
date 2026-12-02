@@ -73,6 +73,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
                     to="/contacts"
                     search={{ ...(search.group ? { group: search.group } : {}), c: p.id }}
                     className={s.row}
+                    data-kb-item
                     data-selected={p.id === selected?.id ? '' : undefined}
                   >
                     <span className={s.av} aria-hidden="true">

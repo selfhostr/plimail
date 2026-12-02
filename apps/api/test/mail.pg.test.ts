@@ -787,6 +787,35 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
     });
 
+    it('marks the server read with one markAllRead, bounded by the rows the user saw', async () => {
+      const a = await msg('INBOX');
+      await msg('INBOX', { is_read: true });
+      // On the server, not synced yet: the user never saw it, so it stays unread.
+      const late = deps.engine.seed(acc, 'INBOX', { messageId: 'late@example.org' });
+      const { uidValidity } = deps.engine.ref(acc, 'INBOX', a.uid);
+      await q('UPDATE folders SET uid_validity = $1 WHERE account_id = $2 AND path = $3', [
+        uidValidity,
+        acc,
+        'INBOX',
+      ]);
+      const [top] = await q(
+        'SELECT max(uid) AS max FROM messages WHERE account_id = $1 AND folder = $2 AND NOT is_deleted',
+        [acc, 'INBOX'],
+      );
+      expect((await call('POST', '/api/mail/mark-all-read', { accountId: acc })).status).toBe(200);
+      expect(deps.engine.calls.filter((c) => c.method === 'markAllRead').map((c) => c.args)).toEqual([
+        [acc, 'INBOX', { uidCeiling: Number(top?.max), uidValidity }],
+      ]);
+      expect(deps.engine.calls.some((c) => c.method === 'setFlags')).toBe(false);
+      const seen = (uid: number) =>
+        deps.engine
+          .messages(acc, 'INBOX')
+          .find((m) => m.uid === uid)
+          ?.flags.has('\\Seen');
+      expect(seen(a.uid)).toBe(true);
+      expect(seen(late)).toBe(false);
+    });
+
     it('INV-03: a delete moves to Trash under a new id, so a replay cannot expunge the copy', async () => {
       const a = await msg('INBOX');
       expect((await call('DELETE', `/api/mail/messages/${a.id}`)).data).toEqual({ ok: true });
@@ -1678,6 +1707,20 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const ok = await get(`/api/mail/messages/${m.id}/body?prefetch=1`);
       expect(ok.status).toBe(200);
       expect(ok.data.html).toContain('<p>');
+    });
+
+    it('fetches a prefetch in the background and a read in the foreground', async () => {
+      const pre = await msg('INBOX');
+      const read = await msg('INBOX');
+      expect((await get(`/api/mail/messages/${pre.id}/body?prefetch=1`)).status).toBe(200);
+      expect((await get(`/api/mail/messages/${read.id}/body`)).status).toBe(200);
+      const opts = deps.engine.calls
+        .filter((c) => c.method === 'fetchBody')
+        .map((c) => [(c.args[0] as { uid: number }).uid, c.args[1]]);
+      expect(opts).toEqual([
+        [pre.uid, { background: true }],
+        [read.uid, { background: false }],
+      ]);
     });
   });
 });

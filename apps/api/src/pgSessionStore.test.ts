@@ -26,11 +26,35 @@ describe('PgSessionStore.update', () => {
     await store.update('s', { username: 'u' }, later);
     expect((await store.get('s'))?.data).toEqual({ username: 'u', locked: true });
     await store.update('s', { username: 'u', locked: false }, later, { unlock: true });
-    expect((await store.get('s'))?.data).toEqual({ username: 'u', locked: false });
-    await store.update('s', { username: 'u', locked: true, sessionEpoch: 2 }, later);
-    await store.update('s', { username: 'u', locked: false, sessionEpoch: 1 }, later);
-    expect((await store.get('s'))?.data).toEqual({ username: 'u', locked: true, sessionEpoch: 2 });
+    expect((await store.get('s'))?.data).toEqual({ username: 'u', locked: false, lockGen: 1 });
+    await store.update('s', { username: 'u', locked: true, sessionEpoch: 2, lockGen: 1 }, later);
+    await store.update('s', { username: 'u', locked: false, sessionEpoch: 1, lockGen: 1 }, later);
+    expect((await store.get('s'))?.data).toEqual({
+      username: 'u',
+      locked: true,
+      sessionEpoch: 2,
+      lockGen: 1,
+    });
     await store.update('s', { username: 'u', sessionEpoch: 1 }, later, { unlock: true });
-    expect((await store.get('s'))?.data).toEqual({ username: 'u', sessionEpoch: 2 });
+    expect((await store.get('s'))?.data).toEqual({
+      username: 'u',
+      sessionEpoch: 2,
+      locked: false,
+      lockGen: 2,
+    });
+  });
+
+  it('an unlock wins over a save from a request that loaded the session while locked', async () => {
+    const later = new Date(Date.now() + 60_000);
+    await store.create('r', { username: 'u', locked: true }, later);
+    const loaded = (await store.get('r'))?.data ?? {};
+    await store.update('r', { ...loaded, locked: false }, later, { unlock: true });
+    // auth.me loaded the locked session before the unlock and saves after it.
+    await store.update('r', { ...loaded, seen: 1 }, later);
+    expect((await store.get('r'))?.data).toMatchObject({ locked: false, lockGen: 1, seen: 1 });
+    // A later lock still holds against a save from before it, and against one from before the unlock.
+    await store.update('r', { username: 'u', locked: true, lockGen: 1 }, later);
+    await store.update('r', { ...loaded, locked: false }, later);
+    expect((await store.get('r'))?.data.locked).toBe(true);
   });
 });

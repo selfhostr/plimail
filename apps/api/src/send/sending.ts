@@ -4,7 +4,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, isBlockedAddress, type Logger } from '@plimail/core';
 import { sanitizeSignature } from '@plimail/mime';
 import {
   accountTransportOptions,
@@ -39,7 +39,6 @@ import {
   smtpDisabled,
   uploadedBytes,
 } from '@plimail/smtp';
-import { isPrivateAddress } from '../accounts/hosts.ts';
 import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
@@ -307,7 +306,7 @@ export function smtpConnector(
     } catch {
       throw new SendError(502, 'Could not connect to the mail server. Check your SMTP settings.');
     }
-    if (!policy.allowPrivateHosts && addresses.some(isPrivateAddress)) {
+    if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
       throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
     }
     const failover: FailoverOptions = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, parseConfig } from './config.ts';
+import { ConfigError, encryptionKeyring, parseConfig } from './config.ts';
 
 const base = {
   DB_PASSWORD: 'pw',
@@ -59,6 +59,28 @@ describe('parseConfig', () => {
       expect(m).toMatch(/SESSION_SECRET/);
       expect(m).toMatch(/ENCRYPTION_KEY/);
       expect(m).not.toContain('topsecret');
+    }
+  });
+});
+
+describe('ENCRYPTION_KEY_PREVIOUS', () => {
+  it('is optional, and the keyring then holds the current key alone', () => {
+    const c = parseConfig(base);
+    expect(c.encryptionKeyPrevious).toBeUndefined();
+    expect(encryptionKeyring(c)).toEqual({ current: 'ab'.repeat(32), previous: [] });
+  });
+  it('joins the keyring as a decrypt-only key, lowercased', () => {
+    const c = parseConfig({ ...base, ENCRYPTION_KEY_PREVIOUS: 'CD'.repeat(32) });
+    expect(encryptionKeyring(c)).toEqual({ current: 'ab'.repeat(32), previous: ['cd'.repeat(32)] });
+  });
+  it('is refused when malformed, without echoing it', () => {
+    expect(() => parseConfig({ ...base, ENCRYPTION_KEY_PREVIOUS: 'secretish' })).toThrow(
+      /ENCRYPTION_KEY_PREVIOUS: must be exactly 64 hexadecimal characters/,
+    );
+    try {
+      parseConfig({ ...base, ENCRYPTION_KEY_PREVIOUS: 'secretish' });
+    } catch (err) {
+      expect((err as Error).message).not.toContain('secretish');
     }
   });
 });

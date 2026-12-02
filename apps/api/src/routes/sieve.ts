@@ -40,6 +40,8 @@ const [status, getScript, check, saveRules, saveVacation, saveScript, setActive]
 
 const MAX_SCRIPT_BYTES = 256 * 1024;
 const MAX_NAME = 128;
+/** Longest out-of-office subject. */
+const MAX_SUBJECT = 200;
 /** Each request is a login on the user's mail server: a few a minute is plenty for the editor. */
 export const SIEVE_SESSIONS_PER_MINUTE = 20;
 
@@ -72,11 +74,6 @@ function screenRules(read: ScriptRead, trashFolder: string | null): FilterRule[]
   return read.filters ? toFilterRules(read.filters.rules, { trashFolder }) : [];
 }
 
-const invalidContent = (c: Context<AppEnv>, part: InputPart, e: z.ZodError) =>
-  part === 'body' && e.issues.some((i) => i.path[0] === 'content')
-    ? c.json({ error: 'Script content is required' }, 400)
-    : c.json({ error: `Invalid ${part}` }, 400);
-
 export function registerSieveRoutes(api: Api): void {
   const { deps } = api;
   const sieve = createAccountSieve({
@@ -106,6 +103,29 @@ export function registerSieveRoutes(api: Api): void {
   /** `503 sieve_read_only` while script writes are off; null otherwise. Write routes call it first. */
   const writesOff = (c: Context<AppEnv>) =>
     sieveReadOnly() ? c.json({ error: SIEVE_READ_ONLY_TEXT, code: SIEVE_READ_ONLY_CODE }, 503) : null;
+
+  /**
+   * What the old backend answered before it looked at the body: `503` while writes are off (write routes
+   * only), then `404 Not found` for an `:accountId` that is not a UUID (its router param). Null otherwise.
+   */
+  function early(c: Context<AppEnv>, write: boolean): Response | null {
+    return (
+      (write ? writesOff(c) : null) ??
+      (UUID_RE.test(c.req.param('accountId') ?? '') ? null : c.json(NOT_FOUND, 404))
+    );
+  }
+
+  /** A body that failed its schema: `Script content is required` (a script write also checks its name first). */
+  const invalidContent =
+    (write: boolean, named: boolean) => (c: Context<AppEnv>, part: InputPart, e: z.ZodError) => {
+      const answer = early(c, write);
+      if (answer) return answer;
+      if (named && !validName(c.req.param('name') ?? ''))
+        return c.json({ error: 'Invalid script name' }, 400);
+      return part === 'body' && e.issues.some((i) => i.path[0] === 'content')
+        ? c.json({ error: 'Script content is required' }, 400)
+        : c.json({ error: `Invalid ${part}` }, 400);
+    };
 
   /** The answer for a failure; anything unexpected is rethrown (500). */
   function failure(c: Context<AppEnv>, err: unknown, accountId: string): Response {
@@ -269,6 +289,8 @@ export function registerSieveRoutes(api: Api): void {
   });
 
   api.route(getScript, async (c, { params }) => {
+    const first = early(c, false);
+    if (first) return first;
     if (!validName(params.name)) return c.json({ error: 'Invalid script name' }, 400);
     const row = await account(c, params.accountId);
     if (row instanceof Response) return row;
@@ -283,6 +305,8 @@ export function registerSieveRoutes(api: Api): void {
   api.route(
     check,
     async (c, { params, body }) => {
+      const first = early(c, false);
+      if (first) return first;
       if (Buffer.byteLength(body.content, 'utf8') > MAX_SCRIPT_BYTES) {
         return c.json({ error: 'Script is too large' }, 400);
       }
@@ -294,14 +318,14 @@ export function registerSieveRoutes(api: Api): void {
         return failure(c, err, row.id);
       }
     },
-    { onInvalid: invalidContent },
+    { onInvalid: invalidContent(false, false) },
   );
 
   api.route(
     saveRules,
     async (c, { params, body }) => {
-      const off = writesOff(c);
-      if (off) return off;
+      const first = early(c, true);
+      if (first) return first;
       const rules = validateFilterRules(body.rules);
       if (!rules.ok) {
         return c.json(
@@ -350,19 +374,24 @@ export function registerSieveRoutes(api: Api): void {
     },
     {
       onInvalid: (c, part) =>
-        part === 'body'
+        early(c, true) ??
+        (part === 'body'
           ? c.json({ error: 'Rules must be a list', code: 'invalid_rule' }, 400)
-          : c.json({ error: `Invalid ${part}` }, 400),
+          : c.json({ error: `Invalid ${part}` }, 400)),
     },
   );
 
   api.route(
     saveVacation,
     async (c, { params, body }) => {
-      const off = writesOff(c);
-      if (off) return off;
+      const first = early(c, true);
+      if (first) return first;
       const vacation = validateVacation(body.vacation);
       if (!vacation.ok) return c.json({ error: vacation.error, code: 'invalid_vacation' }, 400);
+      // The shared model allows a longer subject; the screen and the old backend stop at 200 characters.
+      if (vacation.value.subject.length > MAX_SUBJECT) {
+        return c.json({ error: 'Invalid subject', code: 'invalid_vacation' }, 400);
+      }
       const row = await account(c, params.accountId);
       if (row instanceof Response) return row;
       // The rules already stored are kept; `delete` among them needs the Trash folder.
@@ -384,17 +413,18 @@ export function registerSieveRoutes(api: Api): void {
     },
     {
       onInvalid: (c, part) =>
-        part === 'body'
+        early(c, true) ??
+        (part === 'body'
           ? c.json({ error: 'Invalid out-of-office reply', code: 'invalid_vacation' }, 400)
-          : c.json({ error: `Invalid ${part}` }, 400),
+          : c.json({ error: `Invalid ${part}` }, 400)),
     },
   );
 
   api.route(
     saveScript,
     async (c, { params, body }) => {
-      const off = writesOff(c);
-      if (off) return off;
+      const first = early(c, true);
+      if (first) return first;
       if (!validName(params.name)) return c.json({ error: 'Invalid script name' }, 400);
       if (Buffer.byteLength(body.content, 'utf8') > MAX_SCRIPT_BYTES) {
         return c.json({ error: 'Script is too large' }, 400);
@@ -416,14 +446,14 @@ export function registerSieveRoutes(api: Api): void {
         return failure(c, err, row.id);
       }
     },
-    { onInvalid: invalidContent },
+    { onInvalid: invalidContent(true, true) },
   );
 
   api.route(
     setActive,
     async (c, { params, body }) => {
-      const off = writesOff(c);
-      if (off) return off;
+      const first = early(c, true);
+      if (first) return first;
       const name = body.name ?? null;
       if (name !== null && !validName(name)) return c.json({ error: 'Invalid script name' }, 400);
       const row = await account(c, params.accountId);
@@ -451,7 +481,7 @@ export function registerSieveRoutes(api: Api): void {
     },
     {
       onInvalid: (c, part) =>
-        c.json({ error: part === 'body' ? 'Invalid script name' : `Invalid ${part}` }, 400),
+        early(c, true) ?? c.json({ error: part === 'body' ? 'Invalid script name' : `Invalid ${part}` }, 400),
     },
   );
 }

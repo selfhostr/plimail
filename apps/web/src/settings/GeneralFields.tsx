@@ -1,33 +1,20 @@
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
 import { type ImagesMode, type Language, setLocalPref, type Theme, useGeneral } from './prefs.ts';
 
-export type Variant = 'page' | 'panel';
-
-type Setting = {
-  id: string;
-  group: 'display' | 'reading' | 'sending';
-  /** Shown in the panel without a search; the others appear when a search finds them. */
-  inPanel: boolean;
-  /** What the search looks at, per layout: the label and the hint. */
-  text: (v: Variant) => string;
-  render: (v: Variant, g: ReturnType<typeof useGeneral>) => ReactNode;
-};
+type Group = 'display' | 'reading' | 'sending';
 
 const g = t.general;
 
 const undoValues = [10, 5, 30, 0] as const;
 
-export const generalSettings: Setting[] = [
-  {
-    id: 'theme',
-    group: 'display',
-    inPanel: true,
-    text: () => `${g.theme} ${g.themeDark} ${g.themeLight} ${g.themeSystem}`,
-    render: (v, h) => (
-      <Row label={g.theme} hint={v === 'page' ? g.themeHint : undefined}>
+/** The Général settings of docs/design/Reglages.dc.html, group by group. */
+const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
+  display: (h) => (
+    <>
+      <Row label={g.theme} hint={g.themeHint}>
         {() => (
           <Segmented<Theme>
             legend={g.theme}
@@ -41,14 +28,6 @@ export const generalSettings: Setting[] = [
           />
         )}
       </Row>
-    ),
-  },
-  {
-    id: 'language',
-    group: 'display',
-    inPanel: false,
-    text: () => `${g.language} ${Object.values(g.languages).join(' ')}`,
-    render: (_v, h) => (
       <Row label={g.language}>
         {(aria) => (
           <Select<Language>
@@ -63,15 +42,7 @@ export const generalSettings: Setting[] = [
           />
         )}
       </Row>
-    ),
-  },
-  {
-    id: 'threads',
-    group: 'display',
-    inPanel: true,
-    text: () => `${g.threads} ${g.threadsHint}`,
-    render: (v, h) => (
-      <Row label={v === 'page' ? g.threads : g.threadsPanel} hint={v === 'page' ? g.threadsHint : undefined}>
+      <Row label={g.threads} hint={g.threadsHint}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -80,14 +51,10 @@ export const generalSettings: Setting[] = [
           />
         )}
       </Row>
-    ),
-  },
-  {
-    id: 'markRead',
-    group: 'reading',
-    inPanel: false,
-    text: () => `${g.markRead} ${Object.values(g.markReadOptions).join(' ')}`,
-    render: (_v, h) => (
+    </>
+  ),
+  reading: (h) => (
+    <>
       <Row label={g.markRead}>
         {(aria) => (
           <Select
@@ -102,15 +69,7 @@ export const generalSettings: Setting[] = [
           />
         )}
       </Row>
-    ),
-  },
-  {
-    id: 'images',
-    group: 'reading',
-    inPanel: true,
-    text: (v) => `${g.images} ${v === 'page' ? g.imagesHint : g.imagesPanelHint}`,
-    render: (v, h) => (
-      <Row label={g.images} hint={v === 'page' ? g.imagesHint : g.imagesPanelHint}>
+      <Row label={g.images} hint={g.imagesHint}>
         {(aria) => (
           <Select<ImagesMode>
             {...aria}
@@ -118,41 +77,26 @@ export const generalSettings: Setting[] = [
             onChange={h.setImages}
             options={[
               { value: 'ask', label: g.imagesAsk },
-              { value: 'always', label: v === 'page' ? g.imagesPageAlways : g.imagesAlways },
-              { value: 'never', label: v === 'page' ? g.imagesPageNever : g.imagesNever },
+              { value: 'always', label: g.imagesAlways },
+              { value: 'never', label: g.imagesNever },
             ]}
           />
         )}
       </Row>
-    ),
-  },
-  {
-    id: 'undo',
-    group: 'sending',
-    inPanel: true,
-    text: () => `${g.undo} ${g.undoHint}`,
-    render: (v, h) => (
-      <Row label={g.undo} hint={v === 'page' ? g.undoHint : undefined}>
+    </>
+  ),
+  sending: (h) => (
+    <>
+      <Row label={g.undo} hint={g.undoHint}>
         {(aria) => (
           <Select
             {...aria}
             value={h.local.undoDelay}
             onChange={(value) => setLocalPref('undoDelay', value)}
-            options={undoValues.map((value) => ({
-              value,
-              label: (v === 'page' ? g.undoPage : g.undoPanel)[value],
-            }))}
+            options={undoValues.map((value) => ({ value, label: g.undoDelays[value] }))}
           />
         )}
       </Row>
-    ),
-  },
-  {
-    id: 'reply',
-    group: 'sending',
-    inPanel: false,
-    text: () => `${g.reply} ${g.replyOne} ${g.replyAll}`,
-    render: (_v, h) => (
       <Row label={g.reply}>
         {() => (
           <Segmented
@@ -166,53 +110,28 @@ export const generalSettings: Setting[] = [
           />
         )}
       </Row>
-    ),
-  },
-  {
-    id: 'shortcuts',
-    group: 'sending',
-    inPanel: false,
-    text: () => `${g.shortcuts} ${g.shortcutsHint}`,
-    render: (_v, h) => (
       <Row label={g.shortcuts} hint={g.shortcutsHint}>
         {(aria) => (
           <Toggle {...aria} checked={h.local.shortcuts} onChange={(on) => setLocalPref('shortcuts', on)} />
         )}
       </Row>
-    ),
-  },
-];
+    </>
+  ),
+};
 
-/** Lowercase without accents, so « ete » finds « été ». */
-export function fold(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
-
-export function matchingSettings(variant: Variant, query: string): Setting[] {
-  const q = fold(query.trim());
-  if (!q) return variant === 'page' ? generalSettings : generalSettings.filter((x) => x.inPanel);
-  return generalSettings.filter((x) => fold(x.text(variant)).includes(q));
-}
-
-/** The Général settings. On the page they come in three groups; in the panel as one list. */
-export function GeneralFields({ variant, query = '' }: { variant: Variant; query?: string }) {
+/** The Général settings: the three groups side by side, as many on a line as the width allows. */
+export function GeneralFields() {
   const h = useGeneral();
-  const list = matchingSettings(variant, query);
-  const groups = (['display', 'reading', 'sending'] as const).filter((k) => list.some((x) => x.group === k));
   return (
-    <div className={variant === 'page' ? s.page : s.panel}>
-      {variant === 'page'
-        ? groups.map((k) => (
-            <Fragment key={k}>
-              <h2 className={s.group}>{t.groups[k]}</h2>
-              {list
-                .filter((x) => x.group === k)
-                .map((x) => (
-                  <Fragment key={x.id}>{x.render(variant, h)}</Fragment>
-                ))}
-            </Fragment>
-          ))
-        : list.map((x) => <Fragment key={x.id}>{x.render(variant, h)}</Fragment>)}
+    <div className={s.page}>
+      <div className={s.grid}>
+        {(['display', 'reading', 'sending'] as const).map((k) => (
+          <section key={k} className={s.section}>
+            <h2 className={s.group}>{t.groups[k]}</h2>
+            {groups[k](h)}
+          </section>
+        ))}
+      </div>
       {h.query.isError && (
         <p role="alert" className={s.error}>
           {t.settingsPage.prefsError}

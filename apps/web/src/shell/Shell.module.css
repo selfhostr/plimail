@@ -123,6 +123,7 @@
   color: var(--c-ink);
 }
 
-.dimmed {
-  opacity: 0.35;
+/* The Agenda mockup leaves 16 px under the button, the Main one 10. */
+.primaryAgenda {
+  margin-bottom: var(--space-8);
 }

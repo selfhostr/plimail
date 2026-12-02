@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { type Account, api, useAccounts } from '../../app/api.ts';
+import { type AccountSync, useSyncState } from '../../app/sync.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -20,7 +21,6 @@ import { AccountDialog } from './AccountDialog.tsx';
 import s from './Accounts.module.css';
 import { codeText } from './errors.ts';
 import { a } from './strings.ts';
-import { type AccountSync, useAccountSync } from './useAccountSync.ts';
 
 function StateOf({ account, sync }: { account: Account; sync: AccountSync | undefined }) {
   if (account.enabled === false) return <Status tone="muted">{a.mail.disabled}</Status>;
@@ -38,7 +38,7 @@ function StateOf({ account, sync }: { account: Account; sync: AccountSync | unde
 export function MailAccounts() {
   const qc = useQueryClient();
   const accounts = useAccounts();
-  const sync = useAccountSync();
+  const sync = useSyncState().accounts;
   const [dialog, setDialog] = useState<Account | 'new' | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);

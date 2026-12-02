@@ -1,10 +1,9 @@
-// The settings against their two mockups at 1440×900: the panel (ReglagesPanneau.dc.html, compared on the
-// panel itself, since the page behind it is not built yet) and the full page (Reglages.dc.html, whole
-// screen). Each run writes mockup / app / diff and their side by side to test-results/visual/.
+// The settings page against Reglages.dc.html at 1440×900, whole screen. Each run writes mockup / app / diff
+// and their side by side to test-results/visual/.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
 import { renderMockup } from './dc-render.ts';
@@ -73,7 +72,7 @@ function compare(name: string, expected: PNG, actual: PNG): number {
   return ratio;
 }
 
-async function shot(target: Locator | Page) {
+async function shot(target: Page) {
   return PNG.sync.read(await target.screenshot());
 }
 
@@ -85,23 +84,6 @@ async function axe(page: Page) {
     return (await run(document)).violations;
   });
 }
-
-test('the settings panel matches ReglagesPanneau', async ({ page }) => {
-  await openMockup(page, mockup('ReglagesPanneau.dc.html'));
-  const expected = await shot(page.locator('section[aria-label="Réglages"]'));
-  await page.screenshot({ path: join(outDir, 'panel-mockup-full.png') });
-
-  await page.goto('/mail');
-  await page.evaluate(() => document.fonts.ready);
-  await page.getByRole('button', { name: 'Noé Profil et réglages' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Réglages' });
-  await expect(dialog.getByRole('radio', { name: 'Sombre' })).toBeChecked();
-  const actual = await shot(dialog.locator('xpath=..'));
-  await page.screenshot({ path: join(outDir, 'panel-app-full.png') });
-
-  expect(compare('panel', expected, actual)).toBeLessThanOrEqual(MAX_DIFF_RATIO);
-  expect(await axe(page)).toEqual([]);
-});
 
 test('the settings page matches Reglages', async ({ page }) => {
   await openMockup(page, mockup('Reglages.dc.html'));

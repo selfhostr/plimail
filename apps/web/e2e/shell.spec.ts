@@ -46,7 +46,7 @@ async function openApp(page: Page, path = '/mail') {
 async function shellReady(page: Page) {
   await expect(page.getByRole('link', { name: 'Réception 3 non lus' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'À venir' }).getByRole('listitem')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Noé Profil et réglages' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Noé Profil et réglages' })).toBeVisible();
 }
 
 function sideBySide(images: PNG[], gap = 24): PNG {

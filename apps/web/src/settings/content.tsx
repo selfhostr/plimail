@@ -13,7 +13,7 @@ import { SignaturesSection } from './signatures/SignaturesSection.tsx';
 
 /** Assistant IA stays empty here: another change fills it. */
 export const sectionContent: Record<SectionId, ComponentType | null> = {
-  general: () => <GeneralFields variant="page" />,
+  general: GeneralFields,
   accounts: AccountsSection,
   signatures: SignaturesSection,
   rules: RulesSection,

@@ -1,0 +1,176 @@
+/* The rows of a settings list, from docs/design/Reglages.dc.html. */
+.page {
+  --row-gap: 24px;
+  --row-min: 56px;
+  --row-pad: 10px;
+  --lbl-fs: var(--fs-base);
+  --lbl-gap: 3px;
+  --hint-lh: 1.45;
+  --ctl-bg: var(--c-surface-2);
+  --seg-h: 30px;
+  --seg-pad: 12px;
+  --seg-fs: var(--fs-md);
+  --sel-h: 34px;
+  --sel-pad: 10px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--row-gap);
+  min-height: var(--row-min);
+  padding: var(--row-pad) 0;
+}
+
+.page .row {
+  border-bottom: 1px solid var(--c-line);
+}
+
+.page .section:last-child .row:last-child {
+  border-bottom: 0;
+}
+
+/* The groups side by side, as many on a line as 380 px each allows. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 12px 48px;
+  align-items: start;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+}
+
+.lbl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lbl-gap);
+  color: var(--c-ink);
+  font-size: var(--lbl-fs);
+}
+
+.hint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: var(--hint-lh);
+}
+
+.group {
+  margin: var(--space-4) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.seg {
+  display: inline-flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--ctl-bg);
+}
+
+.seg legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.seg label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--seg-h);
+  padding: 0 var(--seg-pad);
+  border-radius: var(--radius-chip);
+  color: var(--c-ink-2);
+  font-size: var(--seg-fs);
+  cursor: pointer;
+}
+
+.seg label:has(input:checked) {
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+}
+
+.seg label:has(input:focus-visible) {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.seg input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.sel {
+  height: var(--sel-h);
+  padding: 0 var(--sel-pad);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--ctl-bg);
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+}
+
+.tog {
+  position: relative;
+  width: 38px;
+  height: 22px;
+}
+
+.tog input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tog span {
+  position: absolute;
+  inset: 0;
+  border-radius: 11px;
+  background: var(--c-line-strong);
+  pointer-events: none;
+}
+
+.tog span::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--c-ink-2);
+}
+
+.tog:has(input:checked) span {
+  background: var(--c-ink);
+}
+
+.tog:has(input:checked) span::after {
+  left: 19px;
+  background: var(--c-canvas);
+}
+
+.tog:has(input:focus-visible) {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+  border-radius: 11px;
+}
+
+.error {
+  margin: var(--space-4) 0 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}

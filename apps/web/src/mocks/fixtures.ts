@@ -226,3 +226,11 @@ export function mockupWeekEvents(): In<typeof Occurrence>[] {
     ev(8, 2, 'Repas de famille', '12-06', '12:00', '14:00', 'Chez Maman, Fribourg'),
   ];
 }
+
+/** The stored preferences of the mockups: dark theme, French, threads on, remote images blocked. */
+export const preferences = {
+  theme: 'dark',
+  language: 'fr',
+  threadedView: true,
+  blockRemoteImages: true,
+};

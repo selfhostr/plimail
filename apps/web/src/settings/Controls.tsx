@@ -1,0 +1,111 @@
+import { type ReactNode, useId } from 'react';
+import s from './Fields.module.css';
+
+/** A label (with an optional hint) on the left, its control on the right. */
+export function Row({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: (props: { 'aria-label': string; 'aria-describedby': string | undefined }) => ReactNode;
+}) {
+  const hintId = useId();
+  return (
+    <div className={s.row}>
+      <span className={s.lbl}>
+        {label}
+        {hint && (
+          <span id={hintId} className={s.hint}>
+            {hint}
+          </span>
+        )}
+      </span>
+      {children({ 'aria-label': label, 'aria-describedby': hint ? hintId : undefined })}
+    </div>
+  );
+}
+
+/** Two or three exclusive choices as a radio group, drawn as a segmented control. */
+export function Segmented<V extends string>({
+  legend,
+  value,
+  options,
+  onChange,
+}: {
+  legend: string;
+  value: V;
+  options: readonly { value: V; label: string }[];
+  onChange: (value: V) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className={s.seg}>
+      <legend>{legend}</legend>
+      {options.map((o) => (
+        <label key={o.value}>
+          <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} />
+          {o.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** A native select: the browser's own list, keyboard and screen reader behaviour. */
+export function Select<V extends string | number>({
+  value,
+  options,
+  onChange,
+  ...aria
+}: {
+  value: V;
+  options: readonly { value: V; label: string }[];
+  onChange: (value: V) => void;
+  'aria-label': string;
+  'aria-describedby'?: string | undefined;
+}) {
+  return (
+    <select
+      {...aria}
+      className={s.sel}
+      value={String(value)}
+      onChange={(e) => {
+        const picked = options.find((o) => String(o.value) === e.target.value);
+        if (picked) onChange(picked.value);
+      }}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={String(o.value)}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function Toggle({
+  checked,
+  onChange,
+  ...aria
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  'aria-label': string;
+  'aria-describedby'?: string | undefined;
+}) {
+  return (
+    <span className={s.tog}>
+      <input
+        {...aria}
+        type="checkbox"
+        role="switch"
+        aria-checked={checked}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span />
+    </span>
+  );
+}

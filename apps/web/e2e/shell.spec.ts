@@ -92,7 +92,7 @@ test('left column matches the Main mockup', async ({ page }) => {
   expect(ratio).toBeLessThanOrEqual(MAX_DIFF_RATIO);
 });
 
-for (const path of ['/mail', '/calendar', '/contacts', '/tasks', '/settings']) {
+for (const path of ['/mail', '/calendar', '/contacts', '/tasks', '/settings/general']) {
   test(`axe finds no violation on ${path}`, async ({ page }) => {
     await openApp(page, path);
     if (path === '/mail') await shellReady(page);

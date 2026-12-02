@@ -45,21 +45,20 @@ fi
 compose ps --status running --services 2>/dev/null | grep -qx postgres \
   || [ "$DRY" = 1 ] || die "postgres is not running; refusing to cut over without a dump"
 
-# The new image must accept this configuration before the old one stops: run it once with the service's
-# environment and no network. Past its configuration checks it stops on the database
-# ("database migrations failed", apps/api/src/main.ts); any other end is a refusal, shown here.
+# The new image must accept this configuration before the old one stops: --check-config validates the
+# whole startup configuration without opening the database or the network, and the run has none anyway.
 if [ "$DRY" = 1 ]; then
-  printf '+ preflight: %s once with the service environment and no network\n' "$IMAGE"
+  printf '+ preflight: %s --check-config with the service environment and no network\n' "$IMAGE"
 else
   say "preflight: $IMAGE against this configuration"
   pre=$(mktemp "$DIR/.preflight.XXXXXX")
   printf 'services:\n  plimail:\n    image: %s\n    network_mode: none\n    restart: "no"\n' "$IMAGE" > "$pre"
   out=$(cd "$DIR" && timeout 120 docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$pre" \
-    run --rm --no-deps -T plimail 2>&1) || true
+    run --rm --no-deps -T plimail node dist/server.mjs --check-config 2>&1) && ok=1 || ok=0
   rm -f "$pre"
-  printf '%s\n' "$out" | grep -q 'database migrations failed' \
-    || die "$IMAGE refuses this configuration (nothing changed); its last lines:
-$(printf '%s\n' "$out" | tail -n 5)"
+  [ "$ok" = 1 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = 'config ok' ] \
+    || die "$IMAGE refuses this configuration (nothing changed):
+$out"
 fi
 
 STAMP=$(date +%Y%m%d-%H%M%S)

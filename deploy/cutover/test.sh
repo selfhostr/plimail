@@ -9,13 +9,15 @@ trap 'docker compose -f "$PLIMAIL_DIR/docker-compose.yml" down -v >/dev/null 2>&
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 
-# The fakes behave like the real image at the preflight (no network): past their configuration they stop
-# on the database, with the real image's message. badenv refuses its configuration, as on a bad .env.
+# The fakes follow the real image's --check-config contract: the last line is `config ok` with exit 0, or
+# the messages with exit 1. badenv refuses its configuration, as on a bad .env.
 mkdir -p "$W/fake"
 cat > "$W/fake/entry.sh" <<'E'
 #!/bin/sh
-[ "$FAKE" = badenv ] && { echo '{"level":"fatal","msg":"APP_URL must be set in production"}'; exit 1; }
-getent hosts postgres >/dev/null || { echo '{"level":"fatal","msg":"database migrations failed"}'; exit 1; }
+case " $* " in *' --check-config '*)
+  [ "$FAKE" = badenv ] && { echo 'APP_URL must be set in production'; exit 1; }
+  echo 'config ok'; exit 0 ;;
+esac
 exec nginx -g 'daemon off;'
 E
 for v in good bad badenv; do

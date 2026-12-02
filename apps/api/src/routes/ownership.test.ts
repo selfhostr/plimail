@@ -36,6 +36,7 @@ import {
   type TestDeps,
   testAccountsDeps,
 } from '../testing.ts';
+import { sessionHandle } from './authSessions.ts';
 import { routeModules } from './index.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
@@ -86,6 +87,8 @@ type Owned = {
   scheduledId: string;
   signatureId: string;
   signatureImageId: string;
+  /** Public handle of the user's session (auth.sessions). */
+  sessionHandle: string;
 };
 
 type World = {
@@ -143,7 +146,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   const tag = `${name}-${++n}-${randomUUID().slice(0, 8)}`;
   const userId = await insert('users', { username: tag, password_hash: 'x' });
   deps.users.add(userId);
-  const cookie = await loginCookie(deps, { userId });
+  const sessionId = `sess-${tag}`;
+  const cookie = await loginCookie(deps, { userId }, sessionId);
   const as = (method: string, path: string, body?: unknown) => call(app, cookie, method, path, body);
   const email = `${tag}@example.org`;
   const accountId = await insert('email_accounts', {
@@ -292,6 +296,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     scheduledId: pick(scheduled, 'id'),
     signatureId: pick(signature, 'id') || pick((signature as Row).signature, 'id'),
     signatureImageId: pick(image, 'id'),
+    sessionHandle: sessionHandle(sessionId),
   } satisfies Owned;
 }
 
@@ -362,6 +367,11 @@ const sendBody = (v: Owned, extra: Row = {}) => ({
 });
 
 const CASES: Record<string, Case> = {
+  // Auth
+  'auth.revokeSession': {
+    error: 'Session not found',
+    req: (v) => del(`/api/auth/sessions/${v.sessionHandle}`),
+  },
   // Accounts
   'accounts.reorder': {
     status: 409,

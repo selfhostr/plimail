@@ -20,6 +20,9 @@ export type SessionData = {
 
 export type StoredSession = { data: SessionData; expiresAt: Date };
 
+/** A live session of a user as `listUser` returns it (auth.sessions). */
+export type UserSession = { id: string; data: SessionData; createdAt: Date; expiresAt: Date };
+
 /** `unlock`: this write may clear `locked` (only `auth.unlock`, through `Session.unlock()`). */
 export type UpdateOptions = { unlock?: boolean };
 
@@ -41,10 +44,13 @@ export interface SessionStore {
   destroy(id: string): Promise<void>;
   /** Ends every session of a user except `exceptId`; returns the ids it removed, to close their sockets. */
   destroyUser(userId: string, exceptId?: string): Promise<string[]>;
+  /** The unexpired sessions whose `data.userId` is this user. */
+  listUser(userId: string): Promise<UserSession[]>;
 }
 
 export class MemorySessionStore implements SessionStore {
   readonly sessions = new Map<string, StoredSession>();
+  private readonly created = new Map<string, Date>();
   private readonly now: () => number;
 
   constructor(now: () => number = Date.now) {
@@ -63,6 +69,7 @@ export class MemorySessionStore implements SessionStore {
 
   async create(id: string, data: SessionData, expiresAt: Date): Promise<void> {
     this.sessions.set(id, { data: structuredClone(data), expiresAt });
+    this.created.set(id, new Date(this.now()));
   }
 
   async update(id: string, data: SessionData, expiresAt: Date, opts: UpdateOptions = {}): Promise<boolean> {
@@ -101,6 +108,16 @@ export class MemorySessionStore implements SessionStore {
       }
     }
     return removed;
+  }
+
+  async listUser(userId: string): Promise<UserSession[]> {
+    const out: UserSession[] = [];
+    for (const [id, s] of this.sessions) {
+      if (s.data.userId !== userId || s.expiresAt.getTime() <= this.now()) continue;
+      const createdAt = this.created.get(id) ?? new Date(s.expiresAt.getTime() - SESSION_IDLE_MS);
+      out.push({ id, data: structuredClone(s.data), createdAt, expiresAt: s.expiresAt });
+    }
+    return out;
   }
 }
 

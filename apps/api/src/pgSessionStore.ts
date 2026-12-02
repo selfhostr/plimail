@@ -4,7 +4,7 @@
 import type { Database } from '@plimail/core';
 import type { Generated, Kysely } from 'kysely';
 import { sql } from 'kysely';
-import type { SessionData, SessionStore, StoredSession, UpdateOptions } from './session.ts';
+import type { SessionData, SessionStore, StoredSession, UpdateOptions, UserSession } from './session.ts';
 
 export type SessionsTable = {
   id: string;
@@ -100,6 +100,19 @@ export class PgSessionStore implements SessionStore {
     if (exceptId) q = q.where('id', '<>', exceptId);
     const rows = await q.returning('id').execute();
     return rows.map((r) => r.id);
+  }
+
+  async listUser(userId: string): Promise<UserSession[]> {
+    const rows = await this.db
+      .selectFrom('sessions')
+      .select(['id', 'data', 'created_at', 'expires_at'])
+      .where('user_id', '=', userId)
+      .where('expires_at', '>', sql<Date>`NOW()`)
+      .execute();
+    // `user_id` mirrors `data.userId`; the filter on data is the second lock of INV-24.
+    return rows
+      .filter((r) => r.data?.userId === userId)
+      .map((r) => ({ id: r.id, data: r.data, createdAt: r.created_at, expiresAt: r.expires_at }));
   }
 
   /** Deletes expired rows; main.ts runs it periodically. Returns how many. */

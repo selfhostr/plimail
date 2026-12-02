@@ -38,6 +38,7 @@ import { PgSendStore } from './send/pgStore.ts';
 import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
 import { scheduledMailer } from './send/scheduled.ts';
 import { createSendServices, smtpConnector } from './send/sending.ts';
+import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { createShutdown } from './shutdown.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
@@ -212,6 +213,7 @@ bindHooks({
   onNewMessages: calendar.newMessagesHook(),
 });
 calendar.sync.start();
+const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
 const housekeeping = [
   setInterval(() => auth.prune(), 5 * 60 * 1000),
@@ -242,6 +244,7 @@ const shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
   stopTimers: () => {
     for (const t of housekeeping) clearInterval(t);
+    signatureImageCleanup.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();

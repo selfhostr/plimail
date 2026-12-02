@@ -229,7 +229,7 @@ hub.attach(server as Server);
 // meanwhile are flushed once more (their Sent copy still goes through the engine), the mail engine
 // closes every IMAP connection, and the process exits at 28 s at the latest. Installed before the
 // first top-level await below: a signal during the boot start must still flush the held sends.
-let boot: BootRun | undefined;
+let accountsBoot: BootRun | undefined;
 let cancelInviteCatchUp: (() => void) | undefined;
 const shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
@@ -237,7 +237,7 @@ const shutdown = createShutdown({
     for (const t of housekeeping) clearInterval(t);
   },
   cancelBoot: () => {
-    boot?.cancel();
+    accountsBoot?.cancel();
     cancelInviteCatchUp?.();
   },
   closeSockets: () => hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown),
@@ -253,7 +253,7 @@ process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);
 
 try {
-  boot = startAccounts(engine, await enabledAccounts(db), log);
+  accountsBoot = startAccounts(engine, await enabledAccounts(db), log);
 } catch (err) {
   log.error({ err }, 'mail accounts not started at boot: they start when their user signs in');
 }

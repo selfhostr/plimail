@@ -35,6 +35,7 @@ import {
 import { normalizePreferencesPatch } from '../auth/preferences.ts';
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import { background } from '../background.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
@@ -778,7 +779,7 @@ export function registerAuthRoutes(api: Api): void {
     const address = email.trim().toLowerCase();
     if (!looksLikeEmail(address)) return c.json({ error: 'Invalid email address' }, 400);
     // Looked up and mailed after the answer: its timing says nothing about the address either.
-    void sendResetLink(c, address);
+    void background(sendResetLink(c, address));
     return c.json({ ok: true as const });
   });
 

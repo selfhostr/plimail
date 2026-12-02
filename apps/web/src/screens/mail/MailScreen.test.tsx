@@ -241,6 +241,35 @@ describe('actions', () => {
     ).toBe('false');
   });
 
+  it('sends two quick stars of one message one after the other, in the order clicked', async () => {
+    const seen: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch('*/api/mail/messages/:id/star', async ({ request }) => {
+        const { starred } = (await request.json()) as { starred: boolean };
+        seen.push(`start ${starred}`);
+        if (starred) await held;
+        seen.push(`end ${starred}`);
+        return HttpResponse.json({ ok: true, is_starred: starred });
+      }),
+    );
+    await renderApp('/mail');
+    const star = async () =>
+      within(rowOf(await link(/^Recraft,/))).getByRole('button', { name: 'Suivre ce mail' });
+    await userEvent.click(await star());
+    await waitFor(() => expect(seen).toEqual(['start true']));
+    await userEvent.click(await star());
+    expect((await star()).getAttribute('aria-pressed')).toBe('false');
+    // The unstar waits for the star: sent alongside, it could reach the server first and be undone by it.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(seen).toEqual(['start true']);
+    release();
+    await waitFor(() => expect(seen).toEqual(['start true', 'end true', 'start false', 'end false']));
+  });
+
   it('archives the open message and closes it', async () => {
     const { router } = await renderApp(`/mail?m=${bank}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));

@@ -184,6 +184,21 @@ async function cancelFor(qc: QueryClient, ids: string[]) {
   ]);
 }
 
+/** The last flag write of each message: the next one for it waits, so two quick toggles land in order. */
+const flagWrites = new Map<string, Promise<unknown>>();
+
+/** Runs `work` once every earlier flag write of these messages has settled. */
+function afterFlagWrites(ids: string[], work: () => Promise<void>): Promise<void> {
+  const before = ids.map((id) => flagWrites.get(id)).filter((p) => p !== undefined);
+  const next = Promise.allSettled(before).then(work);
+  const settled = next.catch(() => {});
+  for (const id of ids) flagWrites.set(id, settled);
+  void settled.then(() => {
+    for (const id of ids) if (flagWrites.get(id) === settled) flagWrites.delete(id);
+  });
+  return next;
+}
+
 async function sendFlags(ids: string[], flags: Flags): Promise<void> {
   const [one] = ids;
   if (flags.is_read !== undefined) {
@@ -262,7 +277,7 @@ export function useMailActions() {
     void (async () => {
       await cancelFor(qc, ids);
       const undos = ids.map((id) => patchFlags(qc, id, flags));
-      await track(qc, ids, sendFlags(ids, flags)).catch((err) => {
+      await track(qc, ids, afterFlagWrites(ids, () => sendFlags(ids, flags))).catch((err) => {
         for (const undo of undos) undo();
         notify(actionError(kind, err, ids.length));
       });

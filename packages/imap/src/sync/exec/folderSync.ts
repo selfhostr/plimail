@@ -13,6 +13,7 @@ import { applyCarried } from '../../categories/store.ts';
 import { type NewMessagePayload, ws } from '../../events/index.ts';
 import { collectAutoContacts } from '../../readmodel/contacts.ts';
 import { readSnippet, storeSnippets } from '../../readmodel/snippets.ts';
+import { isBlocked } from '../../rules/evaluate.ts';
 import {
   type CachedFolder,
   DEFAULT_SYNC_OPTIONS,
@@ -590,6 +591,8 @@ async function runFolderSync(
         // a resumed or reset first sync adds nothing: its newest rows were cached before
         const firstNews =
           path === 'INBOX' && plan.mode === 'initial' && !plan.resetCache && made.cached.messages.size === 0;
+        const previews =
+          options.previews === true && (plan.mode !== 'initial' || (await opensFirst(deps, accountId, path)));
         state = {
           queue,
           ladder: new FetchLadder(backfill.batchSize, backfill.errorDelayMs),
@@ -605,7 +608,7 @@ async function runFolderSync(
           skipped: 0,
           firstNews,
           contactsDue: firstNews,
-          previews: options.previews === true ? NEW_ROW_PREVIEWS : 0,
+          previews: previews ? NEW_ROW_PREVIEWS : 0,
           held: kept.held.length,
           refiled: 0,
         };
@@ -780,6 +783,40 @@ async function repairReadStateIfNeeded(
 }
 
 /**
+ * INBOX and Sent are the lists opened first after an account is added: a first sync reads the previews of
+ * their newest rows. Other folders wait for the snippet indexer, which spares the walk 20 body reads each.
+ */
+async function opensFirst(deps: SyncDeps, accountId: string, path: string): Promise<boolean> {
+  return path === 'INBOX' || (await loadFolderRoles(deps.db, accountId)).sent === path;
+}
+
+/**
+ * INV-23: the block list, without the rules, on a first sync's news. A blocked sender's mail is not
+ * announced and stays where it is: none of it is new mail. When the list cannot be read, all are announced.
+ */
+async function unblocked(
+  deps: SyncDeps,
+  accountId: string,
+  news: FetchState['inserted'],
+): Promise<FetchState['inserted']> {
+  if (news.length === 0) return news;
+  try {
+    const rows = await deps.db
+      .selectFrom('block_list')
+      .innerJoin('email_accounts', 'email_accounts.user_id', 'block_list.user_id')
+      .select('block_list.email_address')
+      .where('email_accounts.id', '=', accountId)
+      .execute();
+    if (rows.length === 0) return news;
+    const blocked = new Set(rows.map((r) => r.email_address.trim().toLowerCase()));
+    return news.filter((m) => !isBlocked(m.row.fromEmail, blocked));
+  } catch (err) {
+    deps.log.warn({ accountId, err }, 'sync: block list not read, first-sync news announced unfiltered');
+    return news;
+  }
+}
+
+/**
  * A first sync fills the cache, so most of it is not news; but the unread among the newest messages
  * of a new account's INBOX are, as they were when the old engine's connect synced the newest 20.
  * A resumed or reset first sync adds nothing: its newest rows were cached before.
@@ -831,8 +868,10 @@ async function announce(
     ...fresh.map((m) =>
       summary(accountId, path, m.id, screen?.muted.has(m.id) ? { ...m.row, isRead: true } : m.row),
     ),
-    // A first sync is not screened: its rows are not new mail, no rule files them.
-    ...firstInboxNews(st).map((m) => summary(accountId, path, m.id, m.row)),
+    // A first sync's rows are not new mail: no rule files them, only the block list keeps them quiet.
+    ...(await unblocked(deps, accountId, firstInboxNews(st))).map((m) =>
+      summary(accountId, path, m.id, m.row),
+    ),
   ];
   const alerts =
     path === 'INBOX'

@@ -1,4 +1,4 @@
-import type { EngineEvent } from '@plimail/contract';
+import type { EngineEventOf } from '@plimail/contract';
 import { createDb, encrypt } from '@plimail/core';
 import { connect, lab, OtherClient, toxiproxy } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -60,7 +60,7 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
   const row = (id: string) =>
     db
       .selectFrom('messages')
-      .select('uid')
+      .select(['id', 'uid'])
       .where('account_id', '=', accountId)
       .where('folder', '=', 'INBOX')
       .where('message_id', '=', `<${id}>`)
@@ -92,7 +92,7 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
   });
 
   it('a persistent session that missed an EXISTS is reported stale, recycled, and the message synced', async () => {
-    const events: EngineEvent[] = [];
+    const events: EngineEventOf<'new_messages'>[] = [];
     engine = createMailEngine({
       db,
       config: { encryptionKey: KEY },
@@ -143,14 +143,24 @@ describe.skipIf(!url)('INBOX staleness probe in the engine, on Dovecot through T
       await toxiproxy.heal();
     }
 
-    // the new connection's tick syncs it, and the session idles again
-    await until(() => row(id), 20_000, 'the missed message in the cache');
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        accountId,
-        folder: 'INBOX',
-        messages: expect.arrayContaining([expect.objectContaining({ subject: `stale ${id}` })]),
-      }),
+    // The new connection's tick syncs it, and the session idles again. A sync commits its rows batch by batch
+    // and announces them once it settles (checkpoint, rules), so the row can be read a moment before its
+    // new_messages: wait for the announcement, then check that the row it names is already in the cache.
+    const announced = await until(
+      () =>
+        events.find(
+          (e) =>
+            e.accountId === accountId &&
+            e.folder === 'INBOX' &&
+            e.messages.some((m) => m.subject === `stale ${id}`),
+        ),
+      20_000,
+      'the announcement of the missed message',
+    );
+    const cached = await row(id);
+    expect(cached).toBeDefined();
+    expect(announced.messages).toContainEqual(
+      expect.objectContaining({ id: cached?.id, subject: `stale ${id}` }),
     );
     await until(() => live.health(accountId).idling, 10_000, 'IDLE on the new connection');
   }, 120_000);

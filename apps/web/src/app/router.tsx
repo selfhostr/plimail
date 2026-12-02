@@ -227,6 +227,9 @@ const adminSection = createRoute({
   },
 });
 
+/** Any other path: the 404 page, in the Shell like every page of the app (the sign-in pages sit outside it). */
+const notFound = createRoute({ getParentRoute: () => root, path: '$', component: NotFound });
+
 export const routeTree = top.addChildren([
   root.addChildren([
     index,
@@ -241,6 +244,7 @@ export const routeTree = top.addChildren([
     about,
     admin,
     adminSection,
+    notFound,
   ]),
   login,
   register,

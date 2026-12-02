@@ -103,4 +103,16 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(rows[0].c).toBe(`plimail: PostgreSQL ${rows[0].major}`);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
   });
+
+  it('runs as the owner of the database, without superuser rights', async () => {
+    // unaccent and pg_trgm are trusted extensions: owning the database is enough (docs/self-hosting.md)
+    const user = { name: `plimail_owner_${suffix}`, password: 'owner' };
+    await admin.query(`CREATE ROLE ${user.name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${user.password}'`);
+    roles.push(user.name);
+    const { db, pool } = await database('owner', { user });
+    expect((await pool.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user')).rows[0].rolsuper).toBe(false);
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm', 'idx_messages_search_order']);
+  });
 });

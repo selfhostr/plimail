@@ -187,15 +187,13 @@ async function divergences(): Promise<Divergence[]> {
     if (!checker.usable) checkers[i] = await directClient(soak.user(i));
     const server = await serverState(checkers[i] as ImapFlow);
     const cache = await cacheState(db, accountIds[i] as string);
-    // an account over the per-host budget runs poll-only, which syncs INBOX and nothing else (as the old backend)
-    const pollOnly = i >= maxPersistent;
+    // every folder, poll-only accounts included: their STATUS cycle rides the poll tick and syncs what changed
     for (const [folder, s] of server) {
-      if (pollOnly && folder !== 'INBOX') continue;
       const diff = diffFolder(s, cache.get(folder) ?? { uids: [], seen: [], flagged: [] });
       if (!isConverged(diff)) out.push({ account: soak.user(i), folder, diff });
     }
     for (const folder of cache.keys())
-      if (!server.has(folder) && !pollOnly)
+      if (!server.has(folder))
         out.push({
           account: soak.user(i),
           folder,

@@ -78,7 +78,7 @@ export async function storeFolderList(
   db: Database,
   accountId: string,
   listed: readonly FolderEntry[],
-): Promise<{ pruned: string[]; changed: boolean }> {
+): Promise<{ pruned: string[]; changed: boolean; first: boolean }> {
   const folders = withInbox(listed);
   return db.transaction().execute(async (tx) => {
     const before = new Map(
@@ -125,7 +125,8 @@ export async function storeFolderList(
         }),
       )
       .execute();
-    if (listed.length === 0) return { pruned: [], changed: differs };
+    const first = before.size === 0;
+    if (listed.length === 0) return { pruned: [], changed: differs, first };
 
     const keep = folders.map((f) => f.path);
     const gone = await tx
@@ -148,7 +149,7 @@ export async function storeFolderList(
         .where('folder', '=', sql<string>`ANY(${pruned}::text[])`)
         .execute();
     }
-    return { pruned, changed: differs || pruned.length > 0 };
+    return { pruned, changed: differs || pruned.length > 0, first };
   });
 }
 
@@ -157,12 +158,14 @@ export async function syncFolderList(deps: SyncDeps, accountId: string): Promise
   try {
     const list = await deps.withClient(accountId, (client) => client.list());
     const listed = list.map(folderEntry);
-    const { pruned, changed } = await storeFolderList(deps.db, accountId, listed);
+    const { pruned, changed, first } = await storeFolderList(deps.db, accountId, listed);
     if (pruned.length > 0)
       deps.log.warn({ accountId, pruned }, 'folder list: folders gone from the server, cache dropped');
     const roles = await loadFolderRoles(deps.db, accountId);
-    // The frontend refetches the folders on it: a LIST that changed nothing is not news.
-    if (changed) deps.emit(accountId, ws.foldersSynced(accountId));
+    // The frontend refetches the folders on it: a LIST that changed nothing is not news. Neither is a
+    // new account's first LIST, which the old engine did not announce either: the frontend loads that
+    // account's folders when it shows them, and `folder_counts` refreshes a list it already loaded.
+    if (changed && !first) deps.emit(accountId, ws.foldersSynced(accountId));
     return { folders: withInbox(listed), pruned, changed, roles };
   } catch (err) {
     deps.log.warn({ err, accountId }, 'folder list sync failed');

@@ -50,6 +50,11 @@ export interface EngineStore {
   ): Promise<{ uidCeiling: number; uidValidity: number | null }>;
   /** UIDs of the folder's live rows the cache holds as unread, up to `upTo`. */
   unreadUids(accountId: string, folder: string, upTo: number): Promise<number[]>;
+  /**
+   * Restarts the local-wins window of the folder's live rows the cache holds as read up to `upTo`, among
+   * those whose read marker dates from `since` or later: a mark all read the server has not confirmed yet.
+   */
+  holdRead(accountId: string, folder: string, upTo: number, since: Date): Promise<number>;
 }
 
 const OAUTH_PROVIDERS = new Set(['google', 'microsoft']);
@@ -221,6 +226,20 @@ export function createEngineStore(db: Database, encryptionKey: string, log: Logg
         .where('uid', '<=', String(upTo))
         .execute();
       return rows.map((r) => Number(r.uid));
+    },
+
+    async holdRead(accountId, folder, upTo, since) {
+      const res = await db
+        .updateTable('messages')
+        .set({ read_changed_at: sql`now()` })
+        .where('account_id', '=', accountId)
+        .where('folder', '=', folder)
+        .where('is_read', '=', true)
+        .where('is_deleted', '=', false)
+        .where('uid', '<=', String(upTo))
+        .where('read_changed_at', '>=', since)
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows);
     },
   };
 }

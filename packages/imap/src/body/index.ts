@@ -1,6 +1,14 @@
 export { renderCalendarInvite } from './calendarInvite.ts';
 export { INLINE_IMAGE_REPEAT_BUDGET, MAX_INLINE_IMAGE_BYTES } from './download.ts';
 export {
+  classifyWarning,
+  createParseWarningReporter,
+  hashMessageId,
+  type ParseWarningCounts,
+  type ParseWarningKind,
+  type ParseWarningReporter,
+} from './parseWarnings.ts';
+export {
   isProviderRefusal,
   PREFETCH_MAX_CONSECUTIVE_ERRORS,
   type PrefetchDeps,

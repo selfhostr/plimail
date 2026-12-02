@@ -136,9 +136,70 @@ describe('ConnectionManager health invariants', () => {
     expect(m.health('polled')).toMatchObject({ mode: 'poll-only', state: 'polling' });
     await vi.advanceTimersByTimeAsync(6 * MIN);
     expect(m.health('polled')).toMatchObject({ state: 'failed', lastSyncAt: null, lastSyncAgeMs: 6 * MIN });
-    expect(m.health('polled').problem).toMatch(/no successful sync for 6 min/);
+    // five failed polls in a row come before the 5 min of staleness, and say more
+    expect(m.health('polled').problem).toMatch(/keeps failing: 5 polls in a row/);
     await m.shutdown();
     await t.m.shutdown();
+  });
+
+  it('a poll-only account whose polls keep failing is reported failed with an account error, then clears', async () => {
+    const control = { fail: true };
+    const errors: string[] = [];
+    const events: ConnEvent[] = [];
+    const log = {
+      error: (_o: unknown, msg: string) => errors.push(msg),
+      warn: () => {},
+      info: () => {},
+      debug: () => {},
+      child: () => log,
+    } as unknown as Logger;
+    const m = new ConnectionManager({
+      credentials: async () => creds,
+      createClient: (o) => new FakeImap(o, 'ok') as unknown as ImapFlow,
+      lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+      // neither an auth failure nor a refusal: the class that used to fail every minute in silence
+      tick: async ({ mode }) => {
+        if (mode === 'poll-only' && control.fail) throw new Error('Poll-only sync timed out');
+      },
+      maxPersistentPerHost: 1,
+      logger: log,
+    });
+    m.on((e) => events.push(e));
+    await m.start('first');
+    await m.start('polled');
+    const errorsOf = () => events.filter((e) => e.type === 'account_error' && e.accountId === 'polled');
+    const failing = () =>
+      events.filter(
+        (e) => e.type === 'warning' && e.kind === 'reconnect_failing' && e.accountId === 'polled',
+      );
+
+    // one failed poll is not a failure to show
+    await vi.advanceTimersByTimeAsync(0);
+    expect(errorsOf()).toHaveLength(0);
+    expect(m.health('polled').lastError).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(errorsOf()).toHaveLength(1);
+    expect(failing()).toHaveLength(1);
+    expect(errors.filter((e) => /keeps failing/.test(e))).toHaveLength(1);
+    expect(m.health('polled')).toMatchObject({ state: 'failed' });
+    expect(m.health('polled').lastError).toMatch(/keeps failing.*Poll-only sync timed out/);
+
+    // said once, not on every further poll
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(errorsOf()).toHaveLength(1);
+    expect(failing()).toHaveLength(1);
+
+    control.fail = false;
+    await vi.advanceTimersByTimeAsync(MIN);
+    expect(m.health('polled')).toMatchObject({ state: 'polling', lastError: null, problem: null });
+    // the shown error is cleared for the client
+    const shownAt = events.findIndex((e) => e.type === 'account_error' && e.accountId === 'polled');
+    const cleared = events
+      .slice(shownAt)
+      .filter((e) => e.type === 'account_connected' && e.accountId === 'polled');
+    expect(cleared).toHaveLength(1);
+    await m.shutdown();
   });
 
   it('an IDLE-capable connection that stops idling is reported polling once the check has seen it', async () => {

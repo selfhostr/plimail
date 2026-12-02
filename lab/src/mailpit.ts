@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { lab } from './constants.ts';
 
 export interface MailpitMessage {
@@ -49,4 +50,28 @@ export async function resetChaos(): Promise<void> {
       Recipient: { ErrorCode: 0, Probability: 0 },
     }),
   });
+}
+
+/** Arbitrary key of the Postgres advisory lock that serialises the tests which use Mailpit's chaos mode. */
+const CHAOS_LOCK = 7_024_001;
+
+/**
+ * Run `fn` while no other run of the lab tests is using Mailpit. Chaos is a setting of the whole server,
+ * so a run that switches it on refuses the mail of another that is sending; they queue on a Postgres
+ * advisory lock of the lab instead. Chaos is always reset before the lock is released.
+ */
+export async function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const holder = new pg.Client({ connectionString: lab.postgresUrl });
+  await holder.connect();
+  try {
+    await holder.query('SELECT pg_advisory_lock($1)', [CHAOS_LOCK]);
+    try {
+      return await fn();
+    } finally {
+      await resetChaos().catch(() => {});
+    }
+  } finally {
+    // closing the session releases the lock, even when the unlock itself could not be sent
+    await holder.end().catch(() => {});
+  }
 }

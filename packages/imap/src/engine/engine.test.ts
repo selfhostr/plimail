@@ -3,6 +3,7 @@ import { type Database, EventBus, type Logger } from '@plimail/core';
 import type { ImapFlow } from 'imapflow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeClient } from '../actions/fakeClient.ts';
+import { LOCAL_WINS_WINDOW_MS } from '../actions/index.ts';
 import type { BodyRef, BodyService } from '../body/index.ts';
 import { BodyUidValidityError } from '../body/index.ts';
 import type { InboxReader } from '../conn/staleness.ts';
@@ -81,6 +82,7 @@ function setup(
     statusStore?: StatusStore;
     prefetchBodies?: boolean;
     logger?: Logger;
+    lease?: <T>(run: () => Promise<T>) => Promise<T>;
   } = {},
 ) {
   const log: string[] = [];
@@ -117,6 +119,10 @@ function setup(
       log.push(`unread ${accountId}/${folder} <= ${upTo}`);
       return (unread.get(`${accountId}/${folder}`) ?? []).filter((uid) => uid <= upTo);
     },
+    holdRead: async (accountId, folder, upTo) => {
+      log.push(`hold read ${accountId}/${folder} <= ${upTo}`);
+      return 0;
+    },
   };
   const listeners = new Set<(e: ConnEvent) => void>();
   const healthOf = new Map<string, ConnHealth>();
@@ -125,7 +131,8 @@ function setup(
   let tick: TickHandler = async () => {};
   const client = opts.client ?? fakeClient({ folders: {} }).client;
   const running = new Set<string>();
-  const connecting = new Set<string>();
+  /** Accounts whose connect is under way, with how it will end. */
+  const connecting = new Map<string, Promise<boolean>>();
   const conn: ConnLike & { emit(e: ConnEvent): void; calls: string[] } = {
     calls: [],
     emit: (e) => {
@@ -145,7 +152,7 @@ function setup(
     // as the real manager: an account it does not run has no pool
     withClient: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
       if (!running.has(id)) throw new Error(`IMAP account ${id} is not started`);
-      return fn(client);
+      return opts.lease ? opts.lease(() => fn(client)) : fn(client);
     }) as ConnLike['withClient'],
     withFreshLogin: (async (id: string, fn: (c: ImapFlow) => Promise<unknown>) => {
       if (!running.has(id)) throw new Error(`IMAP account ${id} is not started`);
@@ -166,7 +173,7 @@ function setup(
       this.calls.push(`forget ${id}`);
       this.emit({ type: 'account_connected', accountId: id });
     },
-    connectRunning: (id) => connecting.has(id),
+    joinableConnect: (id) => connecting.get(id) ?? null,
   };
   const syncs: string[] = [];
   const sync: SyncOps = {
@@ -421,13 +428,53 @@ describe('ImapMailEngine wiring', () => {
   it('a reconnect joins a connect under way instead of restarting it', async () => {
     const t = setup();
     await t.engine.start('a');
-    t.connecting.add('a');
+    t.connecting.set('a', Promise.resolve(true));
     t.conn.calls.length = 0;
     await t.engine.reconnect('a');
     expect(t.conn.calls).toEqual(['forget a']);
     t.connecting.delete('a');
     await t.engine.reconnect('a');
     expect(t.conn.calls).toEqual(['forget a', 'stop a', 'forget a', 'start a']);
+    await t.engine.shutdown();
+  });
+
+  it('a reconnect that joined a connect which then failed connects again', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    let fail = (_connected: boolean) => {};
+    t.connecting.set(
+      'a',
+      new Promise<boolean>((r) => {
+        fail = r;
+      }),
+    );
+    t.conn.calls.length = 0;
+    const retry = t.engine.reconnect('a');
+    await flush();
+    expect(t.conn.calls).toEqual(['forget a']);
+    t.connecting.delete('a');
+    fail(false);
+    await retry;
+    expect(t.conn.calls).toEqual(['forget a', 'stop a', 'forget a', 'start a']);
+    await t.engine.shutdown();
+  });
+
+  it('a reconnect joined to a connect does not restart an account stopped meanwhile', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    let end = (_connected: boolean) => {};
+    t.connecting.set(
+      'a',
+      new Promise<boolean>((r) => {
+        end = r;
+      }),
+    );
+    t.conn.calls.length = 0;
+    const retry = t.engine.reconnect('a');
+    await t.engine.stop('a');
+    end(false);
+    await retry;
+    expect(t.conn.calls).toEqual(['forget a', 'stop a']);
     await t.engine.shutdown();
   });
 
@@ -501,6 +548,19 @@ describe('ImapMailEngine wiring', () => {
     expect(t.engine.health('n')).toMatchObject({ connected: true, mode: 'poll', state: 'polling' });
   });
 
+  it('shows the parse-warning counters of the account in its health', () => {
+    const bodies = {
+      parseWarningCounts: (id: string) => (id === 'a' ? { 'unknown-charset': 2 } : {}),
+      parseWarningsSuppressed: () => 5,
+    } as unknown as BodyService;
+    const t = setup({ bodies });
+    expect(t.engine.health('a')).toMatchObject({
+      parseWarnings: { 'unknown-charset': 2 },
+      parseWarningLogsSuppressed: 5,
+    });
+    expect(t.engine.health('b')).toMatchObject({ parseWarnings: {} });
+  });
+
   it('reindexes every selectable folder once, INBOX first, between start and complete', async () => {
     const t = setup({
       folders: [{ path: 'Sent' }, { path: 'INBOX' }, { path: '[Root]', noSelect: true }, { path: 'Archive' }],
@@ -528,6 +588,22 @@ const ref = (uid: number, messageId: string | null, uidValidity?: number): Messa
   uid,
   messageId,
   ...(uidValidity === undefined ? {} : { uidValidity }),
+});
+
+describe('ImapMailEngine on-demand sync', () => {
+  it('marks MailEngine.syncFolder as on demand, never the ticks', async () => {
+    const onDemand: string[] = [];
+    const t = setup({
+      onSync: (_deps, _accountId, folder, options) => {
+        onDemand.push(`${folder}:${options?.onDemand === true}`);
+      },
+    });
+    await t.engine.start('a');
+    await t.tick('a', 'initial');
+    await t.engine.syncFolder('a', 'Sent');
+    expect(onDemand).toEqual(['INBOX:false', 'Sent:true']);
+    await t.engine.shutdown();
+  });
 });
 
 describe('ImapMailEngine inbox rules', () => {
@@ -622,6 +698,44 @@ describe('ImapMailEngine guarantees', () => {
     hold.release();
     expect(guard.isHeld('a', 'INBOX', 1)).toBe(false);
     expect(guard.isHeld('a', 'Archive', 101)).toBe(false);
+    await t.engine.shutdown();
+  });
+
+  it('a burst of moves on a poll-only account holds one connection, and resyncs on the next tick', async () => {
+    const { client } = fakeClient({
+      // no UIDPLUS: every move leaves its new UID to a sync of Archive
+      capabilities: ['MOVE'],
+      folders: { INBOX: [1, 2, 3, 4, 5].map((uid) => ({ uid, messageId: `<${uid}@x>` })) },
+      uidValidity: { INBOX: 7 },
+    });
+    // a sync that takes a while, as a real one does, so anything run beside the next move overlaps it
+    let open = 0;
+    let peak = 0;
+    const t = setup({
+      client,
+      onSync: (deps, id) => deps.withClient(id, () => new Promise((r) => setTimeout(r, 5))),
+      lease: async (run) => {
+        peak = Math.max(peak, ++open);
+        try {
+          return await run();
+        } finally {
+          open--;
+        }
+      },
+    });
+    await t.engine.start('a');
+    t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
+    for (const uid of [1, 2, 3, 4, 5]) await t.engine.move([ref(uid, `<${uid}@x>`, 7)], 'Archive');
+    Object.assign(client, {
+      list: async () => [{ path: 'INBOX', delimiter: '/' }],
+      mailboxCreate: async (path: string) => ({ path, created: true }),
+    });
+    await t.engine.createFolder('a', 'Later');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(peak).toBe(1);
+    expect(t.syncs).toEqual([]);
+    await t.tick('a', 'poll', 'poll-only');
+    expect(t.syncs).toEqual(['a:LIST', 'a:INBOX', 'a:Archive']);
     await t.engine.shutdown();
   });
 
@@ -978,10 +1092,10 @@ describe('ImapMailEngine hardening', () => {
     const t = setup({ client });
     await t.engine.start('a');
     expect(await t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true })).toEqual({
-      headers: 'Subject: x\r\nDisposition-Notification-To: a@x\r\n\r\n',
+      headers: new Uint8Array(Buffer.from('Subject: x\r\nDisposition-Notification-To: a@x\r\n\r\n')),
       flags: ['$MDNSent', '\\Seen'],
     });
-    expect(await t.engine.fetchHeaders(ref(1, '<a@x>', 7))).toContain('Subject: x');
+    expect(Buffer.from(await t.engine.fetchHeaders(ref(1, '<a@x>', 7))).toString()).toContain('Subject: x');
     expect(queries).toEqual([{ headers: true, flags: true }, { headers: true }]);
     await expect(t.engine.fetchHeaders(ref(1, '<b@x>', 7), { withFlags: true })).rejects.toMatchObject({
       name: 'MessageMismatchError',
@@ -993,6 +1107,33 @@ describe('ImapMailEngine hardening', () => {
     // a FETCH answer without FLAGS is not "no flags": a receipt could go out twice
     Object.assign(client, { fetchOne: async () => ({ uid: 1, headers: Buffer.from('Subject: x\r\n\r\n') }) });
     await expect(t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true })).rejects.toThrow(/no FLAGS/);
+    await t.engine.shutdown();
+  });
+
+  it('fetchHeaders returns the header bytes untouched, raw 8-bit latin-1 included', async () => {
+    const raw = Buffer.concat([
+      Buffer.from('Subject: caf'),
+      Buffer.from([0xe9, 0xff, 0x80]),
+      Buffer.from('\r\nFrom: a@x\r\n\r\n'),
+    ]);
+    const { client } = fakeClient({
+      folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },
+      uidValidity: { INBOX: 7 },
+    });
+    Object.assign(client, {
+      fetchOne: async (_uid: string, query: { flags?: boolean }) => ({
+        uid: 1,
+        headers: raw,
+        ...(query.flags ? { flags: new Set(['\\Seen']) } : {}),
+      }),
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    const plain = await t.engine.fetchHeaders(ref(1, '<a@x>', 7));
+    expect(plain).toBeInstanceOf(Uint8Array);
+    expect(Buffer.from(plain).equals(raw)).toBe(true);
+    const withFlags = await t.engine.fetchHeaders(ref(1, '<a@x>', 7), { withFlags: true });
+    expect(Buffer.from(withFlags.headers).equals(raw)).toBe(true);
     await t.engine.shutdown();
   });
 
@@ -1076,6 +1217,73 @@ describe('ImapMailEngine hardening', () => {
       expect(order).toEqual(['lock']);
       expect(stored).toEqual([]);
       await t.engine.shutdown();
+    });
+
+    /** Makes the UNSEEN search throw while `down()` says so. */
+    function failingSearch(client: ImapFlow, down: () => boolean) {
+      const raw = client as unknown as { search: (q: { uid?: string }) => Promise<number[]> };
+      const search = raw.search;
+      raw.search = async (q) => {
+        if (down()) throw new Error('connection not available');
+        return search(q);
+      };
+    }
+
+    it('when every retry fails, the operation is queued and goes out once the account is back', async () => {
+      const { client, stored } = inbox([], [3, 5]);
+      let down = true;
+      failingSearch(client, () => down);
+      const t = setup({ client });
+      await t.engine.start('a');
+      t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
+      const marker = { begun: 0, ended: 0, begin() {}, end() {} };
+      marker.begin = () => void marker.begun++;
+      marker.end = () => void marker.ended++;
+      await expect(t.engine.markAllRead('a', 'INBOX', { retryDelaysMs: [0, 0], marker })).rejects.toThrow(
+        'connection not available',
+      );
+      expect(stored).toEqual([]);
+      // still open: the change has not reached the server
+      expect(marker).toMatchObject({ begun: 1, ended: 0 });
+      down = false;
+      t.healthOf.set('a', health({ connected: true }));
+      t.conn.emit({ type: 'account_connected', accountId: 'a' });
+      await until(() => marker.ended > 0);
+      expect(stored).toEqual([[3, 5]]);
+      expect(marker).toMatchObject({ begun: 1, ended: 1 });
+      await t.engine.shutdown();
+    });
+
+    it('keeps the rows read in the cache while the retries wait past the local-wins window', async () => {
+      vi.useFakeTimers();
+      try {
+        const { client, stored } = inbox([], [3, 5]);
+        let failures = 2;
+        failingSearch(client, () => failures-- > 0);
+        const t = setup({ client });
+        await t.engine.start('a');
+        t.ceilings.set('a/INBOX', { uidCeiling: 10, uidValidity: 7 });
+        // the cache as a sync leaves it: the caller's read stamp (now) lapses after 30 s unless held,
+        // and the sync then reverts the rows to the server's unread
+        let stampedAt = Date.now();
+        t.store.holdRead = async () => {
+          stampedAt = Date.now();
+          return 2;
+        };
+        t.store.unreadUids = async () => (Date.now() - stampedAt >= LOCAL_WINS_WINDOW_MS ? [3, 5] : []);
+        // the default waits: 5 s, then 30 s, so the last attempt runs past the window
+        const done = t.engine.markAllRead('a', 'INBOX');
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(await done).toEqual({ marked: 2, skipped: 0, uidCeiling: 10 });
+        expect(stored).toEqual([[3, 5]]);
+        // released once the server took it: the server's state wins again
+        const held = stampedAt;
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(stampedAt).toBe(held);
+        await t.engine.shutdown();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

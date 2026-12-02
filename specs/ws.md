@@ -220,8 +220,9 @@ alert (a "Notify me" rule filed mail elsewhere).
 - **First sync of a new account's INBOX** (#122): with an empty cache, the unread among the 20 newest
   messages are announced, as the old connect sync of the newest 20 did, before `backfill_all_start` (the
   walk of the other folders that follows). A resumed or reset first sync, and the first sync of any
-  other folder, announce nothing. Whether the block list and the inbox rules run on these rows before
-  the announcement, as on incremental syncs, is **to be confirmed by laupernoe** (INV-23).
+  other folder, announce nothing. The block list runs on these rows, the inbox rules do not: a blocked
+  sender's mail is not announced and is not moved (INV-23). The previews (`snippet`) of a first sync are
+  read in INBOX and Sent only; new mail of a later sync carries its preview in any folder.
 
 Frontend:
 

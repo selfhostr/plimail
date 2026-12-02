@@ -1,7 +1,13 @@
 // Turns what a header FETCH returned into a `messages` row, the way the old engine filled it.
 
 import { type Addr, parseHeadersOnly } from '@plimail/mime';
-import type { FetchMessageObject, MessageAddressObject, MessageStructureObject } from 'imapflow';
+import type {
+  FetchMessageObject,
+  FetchQueryObject,
+  MessageAddressObject,
+  MessageStructureObject,
+} from 'imapflow';
+import { type HeaderCategory, headerCategory, headerFields } from '../../categories/classify.ts';
 import { deliveryAddresses, distinctSender } from '../../readmodel/derive.ts';
 
 /** Columns are varchar(500): a runaway header must not make PostgreSQL reject the whole row. */
@@ -36,12 +42,40 @@ export type MessageRow = {
   isBulk: boolean;
   listUnsubscribe: string | null;
   listUnsubscribePost: string | null;
+  /** What the header block says about the category (applied only where categorization is on). */
+  headerCategory?: HeaderCategory | null;
+  /** Written on insert; an existing row keeps its own. */
+  category?: string | null;
   providerMsgid: string | null;
+  /** Gmail's X-GM-THRID, kept like the provider id: only for label stores. */
+  providerThreadId?: string | null;
   /** The envelope Sender, only when it differs from From. */
   senderName: string | null;
   senderEmail: string | null;
   deliveryAddresses: string[];
 };
+
+/**
+ * The header FETCH, and the envelope-only one asked again for a UID the first left out (rule 52).
+ * A label store also asks for its thread id: imapflow sends X-GM-THRID to Gmail. Elsewhere it
+ * would send THREADID to any OBJECTID server, whose answer the threading does not rely on.
+ */
+export function fetchQueries(labelStore: boolean): { headers: FetchQueryObject; envelope: FetchQueryObject } {
+  const thread = labelStore ? { threadId: true } : {};
+  return {
+    headers: {
+      uid: true,
+      flags: true,
+      envelope: true,
+      bodyStructure: true,
+      internalDate: true,
+      size: true,
+      headers: true,
+      ...thread,
+    },
+    envelope: { uid: true, flags: true, envelope: true, internalDate: true, ...thread },
+  };
+}
 
 /** Same reading as the old paperclip: an explicit attachment, or a named text part next to the body. */
 export function detectAttachments(structure: MessageStructureObject | undefined): boolean {
@@ -114,9 +148,11 @@ export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): Me
     isStarred: flags.includes('\\Flagged'),
     hasAttachments: detectAttachments(msg.bodyStructure),
     isBulk: detectBulk(msg.headers),
+    headerCategory: headerCategory(headerFields(msg.headers)),
     listUnsubscribe: text(h.listUnsubscribe),
     listUnsubscribePost: text(h.listUnsubscribePost),
     providerMsgid: labelStore ? (msg.emailId ?? null) : null,
+    providerThreadId: labelStore ? (msg.threadId ?? null) : null,
     ...sender(msg, fromEmail),
     deliveryAddresses: deliveryAddresses(msg.headers),
   };
@@ -162,6 +198,7 @@ export function rowFromEnvelope(msg: FetchMessageObject, labelStore: boolean): M
     listUnsubscribe: null,
     listUnsubscribePost: null,
     providerMsgid: labelStore ? (msg.emailId ?? null) : null,
+    providerThreadId: labelStore ? (msg.threadId ?? null) : null,
     ...sender(msg, fromEmail),
     deliveryAddresses: [],
   };

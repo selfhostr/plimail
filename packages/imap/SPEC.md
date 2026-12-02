@@ -20,7 +20,7 @@ Notation: `ms` values are milliseconds. "Tick" = one INBOX sync run.
 5. **Connect timeouts:** persistent/reconnect/fresh-login/poll-only/backfill 30000; staleness probe 25000 (token refresh and host resolve each raced at 15000); folder-status 25000 (token/resolve 15000 each); reconnect "setup" step (SELECT account, token, resolve) 20000.
 6. **Per-host connect admission:** at most 3 concurrent connection _handshakes_ per host (`CONNECT_CONCURRENCY_PER_HOST`), FIFO; slot released as soon as connect resolves (it bounds the open rate, not open connections).
 7. **IPv4 fallback:** TLS options use `autoSelectFamily` with 1000 attempt timeout. If a connect attempt fails with a message matching `/timeout/i`, the host resolved to both IPv6 and IPv4 addresses, and no provider refusal was seen during the attempt, retry once IPv4-only. Never retry on refusal, auth or cert errors.
-8. **TLS:** plain-text IMAP (`imap_tls` false) is refused unless the admin policy `allowInsecureTls` is set; certificate verification may be skipped only if both that policy and the account's `imap_skip_tls_verify` are set. Hosts resolving to private addresses are refused unless policy `allowPrivateHosts`.
+8. **TLS:** without the admin policy `allowInsecureTls`, an account without implicit TLS (`imap_tls` false) must upgrade with STARTTLS (`doSTARTTLS: true`; a server that does not offer it fails the connect) and certificates are always verified; with it, STARTTLS is opportunistic (plain text when not offered) and the account's `imap_skip_tls_verify` skips verification. Hosts resolving to private addresses are refused unless policy `allowPrivateHosts`. The policy is read before every connect (the API injects the admin settings, cached 30 s, plus `ALLOW_PRIVATE_IMAP_HOSTS=true` for private hosts).
 9. **Auth config:** password accounts use `auth_user`/decrypted `auth_pass`; OAuth accounts (`oauth_provider` google|microsoft with an access token) use XOAUTH2 with `auth_user` falling back to `email_address`.
 10. **IDLE config (persistent connection only; `enableIdle`):**
     - `maxIdleTime` = provider `idleKeepaliveMs` or 25 min. Controls how long an IDLE lasts.
@@ -128,7 +128,8 @@ Runs under the folder's mailbox lock. Returns `{insertedCount, broadcastedNewMes
     - Trash: `\Trash`, or (name in `trash|deleted|deleted items|deleted messages`, case-insensitive, AND top level: `path = name` or `path = INBOX<delim>name`). Deleting from Trash/Drafts is a permanent expunge, so nested "Clients/Drafts" or "Blog drafts" must not match.
     - Drafts: `\Drafts`, or name `drafts|draft` at top level (same rule).
     - Spam: `\Junk`, or lowercased name matches `spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata` (no top-level rule); `\Junk` is preferred.
-    - Sent: `\Sent` only (mapping first). Archive: `\Archive` first, then name containing "archive", `\All` (Gmail All Mail) last.
+    - Name fallbacks (Trash, Drafts, Sent) compare the whole name folded for case and accents (`Envoyés`, `Gesendet`, `Sent Items`, `Corbeille`, `Papierkorb`, `Entwürfe`, ...), at the top level, under INBOX or under `[Gmail]` / `[Google Mail]`. Two folders that both qualify: none is picked (the user maps it), never a guess.
+    - Sent: `\Sent`, or a name above (mapping first). Archive: `\Archive` first, then name containing "archive", `\All` (Gmail All Mail) last.
     - Snoozed: folder named `Snoozed` at top level, or a folder a snooze record names.
 50. **Spam folder sync** runs after each periodic folder sync (rule 32.5) for the resolved spam path.
 

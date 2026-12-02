@@ -1,10 +1,11 @@
 import { createDb } from '@plimail/core';
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createInboxReader, probeInboxStaleness, type WithClient } from '../src/index.ts';
 
-// u2 is shared with body.lab.test.ts and readonly.lab.test.ts, which run one after another.
-const USER = 'u2';
+// A mailbox of this file's own.
+const lease = labUser('staleness');
+const USER = lease.user;
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
   debug() {},
@@ -16,7 +17,7 @@ const silent = {
   child: () => silent,
 } as never;
 const mail = (id: string) =>
-  `Message-ID: <${id}@lab.test>\r\nFrom: a@lab.test\r\nTo: u2@lab.test\r\nSubject: probe\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
+  `Message-ID: <${id}@lab.test>\r\nFrom: a@lab.test\r\nTo: ${USER}@lab.test\r\nSubject: probe\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nbody\r\n`;
 
 describe.skipIf(!url)('INBOX staleness probe on Dovecot', () => {
   const { db, pool } = createDb({ databaseUrl: url ?? 'postgres://x' }, silent);
@@ -50,6 +51,7 @@ describe.skipIf(!url)('INBOX staleness probe on Dovecot', () => {
   });
   afterAll(async () => {
     await other.close();
+    await lease.dispose();
     await db.destroy();
   });
 

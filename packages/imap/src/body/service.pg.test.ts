@@ -102,6 +102,34 @@ describe.skipIf(!url)('body service (postgres)', () => {
     expect(second.html).toBe(first.html);
   });
 
+  it('logs what the sanitizer gave up on once, with the mail ids and no content, and counts it', async () => {
+    const hostile = `<p>secret-text</p>${'<div>'.repeat(700)}`;
+    const ref = await insert();
+    const warn = vi.fn();
+    const fake = fakeBodyClient(htmlStructure, { '1': Buffer.from(hostile) });
+    const svc = createBodyService({ db, withClient: async (_a, fn) => fn(fake.client), log: { warn } });
+    await svc.fetchBody(ref);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toMatchObject({
+      accountId,
+      folder: 'INBOX',
+      uid: ref.uid,
+      kinds: { 'html-sanitized-degraded': 1 },
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-text');
+    expect(svc.parseWarningCounts(accountId)).toEqual({ 'html-sanitized-degraded': 1 });
+  });
+
+  it('logs nothing for a clean mail', async () => {
+    const ref = await insert();
+    const warn = vi.fn();
+    const fake = fakeBodyClient(htmlStructure, { '1': Buffer.from(HTML) });
+    const svc = createBodyService({ db, withClient: async (_a, fn) => fn(fake.client), log: { warn } });
+    await svc.fetchBody(ref);
+    expect(warn).not.toHaveBeenCalled();
+    expect(svc.parseWarningCounts(accountId)).toEqual({});
+  });
+
   it('fetches again a stored body whose cid: references were never settled', async () => {
     const ref = await insert({ body_html: '<img src="cid:x">' });
     const fake = fakeBodyClient(htmlStructure, { '1': Buffer.from('<p>fresh</p>') });

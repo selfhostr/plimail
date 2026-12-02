@@ -8,7 +8,10 @@ import type { AccountErrorCode } from './errors.ts';
 export type ImapCredentials = {
   host: string;
   port: number;
-  /** Implicit TLS. `false` is plain text and is refused unless the policy allows it. */
+  /**
+   * Implicit TLS. `false` is STARTTLS, required unless the policy allows insecure TLS (then
+   * opportunistic: plain text when the server does not offer it).
+   */
   secure: boolean;
   user: string;
   pass?: string;
@@ -38,6 +41,9 @@ export type HostPolicy = {
   /** Allow hosts that resolve to loopback, private or link-local addresses (the lab needs it). */
   allowPrivateHosts?: boolean;
 };
+
+/** A fixed policy, or a function read before every connect (the admin settings can change). */
+export type HostPolicySource = HostPolicy | (() => Promise<HostPolicy>);
 
 export type TickReason = 'initial' | 'interval' | 'new_mail' | 'manual' | 'poll';
 

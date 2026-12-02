@@ -19,6 +19,10 @@ export interface ServerBody {
   cidsComplete: boolean;
   /** OpenPGP mail, for the browser to decrypt or verify from the raw message (the old body route's `pgp`). */
   pgp: 'encrypted' | 'signed' | null;
+  /** What the MIME parser guessed or gave up on (`ParsedMessage.warnings`). */
+  warnings: string[];
+  /** The Message-ID header from the envelope, for log correlation only. */
+  messageId: string | null;
 }
 
 export const EMPTY_BODY: ServerBody = {
@@ -27,6 +31,8 @@ export const EMPTY_BODY: ServerBody = {
   attachments: [],
   cidsComplete: true,
   pgp: null,
+  warnings: [],
+  messageId: null,
 };
 
 export async function readStream(stream: AsyncIterable<Buffer | string> | undefined): Promise<Buffer> {
@@ -103,7 +109,11 @@ function embedImages(html: string, byCid: Map<string, string>, byName: Map<strin
 
 /** Fetches what a reader needs of one message: its text and HTML, referenced inline images, attachment list. */
 export async function downloadBody(client: ImapFlow, uid: number | string): Promise<ServerBody | null> {
-  const msg = await client.fetchOne(String(uid), { uid: true, bodyStructure: true }, { uid: true });
+  const msg = await client.fetchOne(
+    String(uid),
+    { uid: true, bodyStructure: true, envelope: true },
+    { uid: true },
+  );
   const structure = msg ? msg.bodyStructure : undefined;
   if (!structure) return null;
   const analysis = analyzeStructure(structure as unknown as StructNode);
@@ -190,7 +200,8 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
       html,
       attachments: attachments.map((a) => ({ contentType: a.type })),
     });
-  return { html, text, attachments, cidsComplete, pgp };
+  const messageId = msg ? (msg.envelope?.messageId ?? null) : null;
+  return { html, text, attachments, cidsComplete, pgp, warnings: parsed?.warnings ?? [], messageId };
 }
 
 function partOrder(a: string, b: string): number {

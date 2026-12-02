@@ -1,5 +1,5 @@
 import { createDb } from '@plimail/core';
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createStatusStore,
@@ -16,7 +16,9 @@ import {
 // Equal counts hid missing mail in the old backend: a UID leaves the cache while another one takes its
 // place, so total, unread, UIDNEXT and HIGHESTMODSEQ all still agree with STATUS. Only the periodic
 // membership re-check can see it. u3, in a folder of its own.
-const USER = 'u3';
+const lease = labUser('membership');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const FOLDER = 'MembershipDrift';
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {

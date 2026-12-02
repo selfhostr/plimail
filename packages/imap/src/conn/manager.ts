@@ -18,7 +18,7 @@ import type {
   ConnHealth,
   ConnState,
   CredentialsProvider,
-  HostPolicy,
+  HostPolicySource,
   ImapCredentials,
   TickHandler,
   TickReason,
@@ -29,7 +29,7 @@ export type ConnectionManagerOptions = {
   /** The sync layer. Without it the manager still connects, idles and checks health. */
   tick?: TickHandler;
   createClient?: ClientFactory;
-  policy?: HostPolicy;
+  policy?: HostPolicySource;
   /** IMAP_MAX_PERSISTENT_PER_HOST, see parseMaxPersistentPerHost. Unlimited by default. */
   maxPersistentPerHost?: number;
   timings?: Partial<Timings>;
@@ -52,8 +52,8 @@ type Account = {
   generation: number;
   client: ImapFlow | null;
   connecting: boolean;
-  /** Persistent connects under way, from login to the end of their first tick. */
-  connectsRunning: number;
+  /** The persistent connect under way, from login to the end of its first tick. */
+  connectRun: Promise<boolean> | null;
   syncing: boolean;
   /** When the running persistent tick started; null when none runs. */
   syncStartedAt: number | null;
@@ -70,6 +70,8 @@ type Account = {
   retryAt: number;
   /** reconnectFailAfter attempts without a stable session: reported failed until one holds. */
   reconnectFailing: boolean;
+  /** Poll-only ticks failed in a row; reconnectFailAfter of them are reported like a failing reconnect. */
+  pollFailures: number;
   idleMissStreak: number;
   tickTimer: Timer | null;
   flagsTimer: Timer | null;
@@ -267,9 +269,17 @@ export class ConnectionManager {
     else await this.runTick(a, 'manual');
   }
 
-  /** A persistent connect of the account is under way: logging in, or running its first tick. */
-  connectRunning(accountId: string): boolean {
-    return (this.accounts.get(accountId)?.connectsRunning ?? 0) > 0;
+  /**
+   * The persistent connect under way, when it is worth waiting for: logging in, or running its first tick on
+   * a connection that still works. Resolves to whether the account is connected once it ends. Null when none
+   * runs, or when its first tick goes on over a dropped connection, which would hold a retry until it times out.
+   */
+  joinableConnect(accountId: string): Promise<boolean> | null {
+    const a = this.accounts.get(accountId);
+    const run = a?.connectRun;
+    if (!a || !run) return null;
+    if (!a.connecting && !a.client?.usable) return null;
+    return run.then(() => this.accounts.get(accountId) === a && this.live(a));
   }
 
   /** The user edited credentials or signed in again: clear ladders and the shown error. */
@@ -387,7 +397,7 @@ export class ConnectionManager {
       generation: 0,
       client: null,
       connecting: false,
-      connectsRunning: 0,
+      connectRun: null,
       syncing: false,
       syncStartedAt: null,
       pendingNewMail: false,
@@ -399,6 +409,7 @@ export class ConnectionManager {
       reconnectAttempts: 0,
       retryAt: 0,
       reconnectFailing: false,
+      pollFailures: 0,
       idleMissStreak: 0,
       tickTimer: null,
       flagsTimer: null,
@@ -457,6 +468,7 @@ export class ConnectionManager {
     for (const t of [a.tickTimer, a.flagsTimer, a.expungeTimer]) if (t) clearTimeout(t);
     a.tickTimer = a.flagsTimer = a.expungeTimer = null;
     a.throttleSkips = 0;
+    a.pollFailures = 0;
     a.pendingNewMail = false;
     a.idleMissStreak = 0;
     this.sessionEnded(a);
@@ -470,10 +482,17 @@ export class ConnectionManager {
     a.pool.evict();
   }
 
-  private async connectPersistent(a: Account): Promise<boolean> {
-    if (this.cooldowns.liveUntil(a.id) || a.connecting) return false;
+  private connectPersistent(a: Account): Promise<boolean> {
+    if (this.cooldowns.liveUntil(a.id) || a.connecting) return Promise.resolve(false);
+    const run = this.runConnect(a).finally(() => {
+      if (a.connectRun === run) a.connectRun = null;
+    });
+    a.connectRun = run;
+    return run;
+  }
+
+  private async runConnect(a: Account): Promise<boolean> {
     const gen = a.generation;
-    a.connectsRunning++;
     try {
       const client = await this.openPersistent(a);
       if (!client || gen !== a.generation) return false;
@@ -496,8 +515,6 @@ export class ConnectionManager {
     } catch (err) {
       this.connectFailed(a, err);
       return false;
-    } finally {
-      a.connectsRunning--;
     }
   }
 
@@ -702,6 +719,7 @@ export class ConnectionManager {
       if (gen !== a.generation) return;
       a.lastSyncOkAt = Date.now();
       a.staleWarned = false;
+      a.pollFailures = 0;
       this.cooldowns.clearLive(a.id);
       this.clearError(a);
     } catch (err) {
@@ -712,6 +730,15 @@ export class ConnectionManager {
       if (cls === 'auth') this.cooldowns.auth(a.id);
       if (cls === 'refusal') this.cooldowns.refusal(a.id);
       if (cls !== 'other') this.recordError(a, text, err);
+      // One slow poll must not paint the account red, but polls that never succeed again are an
+      // account that stopped syncing, whatever the class of the failure.
+      a.pollFailures++;
+      if (a.pollFailures === this.t.reconnectFailAfter && !this.errors.shown(a.id)) {
+        const failing = `IMAP sync keeps failing: ${a.pollFailures} polls in a row failed (last: ${text})`;
+        this.log?.error({ accountId: a.id, failures: a.pollFailures }, failing);
+        this.emit({ type: 'warning', accountId: a.id, kind: 'reconnect_failing', message: failing });
+        this.recordError(a, failing);
+      }
     } finally {
       a.syncing = false;
     }

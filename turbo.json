@@ -6,6 +6,10 @@
       "dependsOn": ["^typecheck"],
       "inputs": ["src/**", "test/**", "tsconfig*.json", "package.json"]
     },
-    "test": { "dependsOn": ["^typecheck"], "inputs": ["src/**", "test/**", "package.json"] }
+    "test": {
+      "dependsOn": ["^typecheck"],
+      "inputs": ["src/**", "test/**", "package.json"],
+      "env": ["PLIMAIL_TEST_*", "PLIMAIL_LAB_*", "LAB_*", "FUZZ_RUNS", "PLIMAIL_OLD_BACKEND"]
+    }
   }
 }

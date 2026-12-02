@@ -4,8 +4,9 @@ Tests that need more than the unit tests next to the code in `src/`: the ones th
 
 ## One way to get a schema
 
-Every test database, in `src/` and here, comes from `createTestDb()` in `src/testing/db.ts`. It loads the
-production schema dump (`packages/core/test/schema.sql`), then `applyMigrations` (our additive migrations,
+Every test database, in `src/` and here, comes from `createTestDb()` in `src/testing/db.ts`. It takes the
+same path as a fresh install at startup: `ensureBaseSchema` (`src/baseline.ts`) loads the production schema
+dump (`packages/core/test/schema.sql`) in one transaction, then `applyMigrations` (our additive migrations,
 including `sessions`), and returns `{ db, pool, close }`.
 
 - Without `PLIMAIL_TEST_DATABASE_URL`, it is an in-process PGlite (with `pg_trgm`). This is what `pnpm test` and CI use.
@@ -26,3 +27,19 @@ With the variable set in your shell, the unit tests in `src/` also run on the se
 
 `mail-send.pg.test.ts` also needs the lab's Mailpit (SMTP 1025, API 8025): it sends through it, finds its
 messages by a unique subject and never clears Mailpit.
+
+## Coverage
+
+```bash
+pnpm --filter @plimail/api coverage
+```
+
+Runs the unit tests of `apps/api`, then of `packages/smtp` and `packages/calendar`, with V8 coverage
+(`@vitest/coverage-v8`). Each package prints a summary and writes `coverage/index.html` (git-ignored)
+and `coverage/coverage-summary.json`. There is no threshold and CI does not run it: it is a map of
+what the tests do not reach, not a gate.
+
+The unit run leaves out what needs the lab. To see those tests count too, run them with the same flag, for
+example `pnpm --filter @plimail/api test:db --coverage` or `pnpm --filter @plimail/smtp test:lab --coverage`
+(V8 is the default provider; it prints a table and writes `coverage/` the same way). Read the two reports together: a file that is red in
+the unit report is often green in the lab one (`send/pgStore.ts`, the scheduled sender).

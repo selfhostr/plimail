@@ -145,6 +145,10 @@ export const DraftRow = z.object({
 export const DraftBodyContent = z.object({
   html: z.string().nullable().optional(),
   text: z.string().nullable().optional(),
+  /** The draft's attachments, as the message body route lists them: compose sends them from these parts. */
+  attachments: z
+    .array(z.object({ part: z.string(), filename: z.string(), type: z.string(), size: z.number() }))
+    .optional(),
 });
 
 export const DraftAttachment = z.object({

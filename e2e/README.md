@@ -3,14 +3,16 @@
 Tests that need a running backend and the mail lab. They are not part of `pnpm test`: they
 run at the validation gates (`docs/PLAN.md`).
 
-| Path        | What                                                                                                             |
-| ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                            |
-| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                      |
-| `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`) |
-| `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`      |
-| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                               |
-| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)   |
+| Path        | What                                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                                                         |
+| `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                                                   |
+| `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`)                              |
+| `har/`      | The screen tour: every screen of the frontend opened once, with a verdict per screen (`pnpm --filter @plimail/e2e-har smoke`)                 |
+| `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`                                   |
+| `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                                                            |
+| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)                                |
+| `api-soak/` | Long run of the new API with the real engine on the soak lab (G3 preview: memory, IDLE, UIDs), `pnpm --filter @plimail/e2e-api-soak api-soak` |
 
 ## The old backend (`legacy/`)
 
@@ -22,6 +24,8 @@ docker compose -f e2e/legacy/docker-compose.yml up -d --wait
 docker compose -f e2e/legacy/docker-compose.yml down -v
 ```
 
+- Every compose file under `e2e/` publishes its ports on `127.0.0.1` only (a test checks it): these stacks have
+  throwaway credentials and must not be reachable from the network.
 - Image `ghcr.io/laupernoe/plimail:latest` (`PLIMAIL_TAG` picks another tag). Nothing is built here.
 - HTTP on host port 13000 (`LEGACY_HTTP_PORT`); the HTTPS port is not published. `APP_URL` follows the
   port, so the WebSocket accepts the origin `http://localhost:13000`.
@@ -229,6 +233,67 @@ recorded up to that point.
   `LAB_BACKEND_SMTP_PORT` (backend side), `LAB_MAILPIT_URL`, `LAB_CALDAV_URL`, `LAB_CALDAV_HOST_URL`
   (see `har/src/config.ts`).
 
+## Screen tour (`har/tests/screens.smoke.ts`, #25)
+
+The HAR journey covers the main path only. The screen tour opens every screen and panel of the frontend
+once, on any backend, and judges each one on its own: a screen **fails** on an `/api` answer of 500 or
+more, an uncaught exception in the page, a visible error screen ("Plimail hit an error and stopped") or
+error toast, or a step that could not be done (a button or a text that never showed up); it **warns** on
+a 4xx or a `console.error`. Error answers the frontend gets on purpose (V1.1-empty writes, removed
+features, no VAPID key, no contact photo) are listed in `EXPECTED` with the spec that says so, and
+reported apart. A screen that fails does not stop the tour. Not run by CI: it needs the lab.
+
+What it opens: sign in (or registers the first user on a fresh database); Settings, every tab and
+sub-tab (accounts, signatures, rules and block list, server filters, out of office, categories,
+protected messages, PGP, calendar accounts and calendars, appearance, behavior, notifications,
+shortcuts, security with 2FA setup, a screen-lock PIN and a passkey added through a virtual authenticator, privacy, AI,
+users and invitations, system e-mail, single sign-on, e-mail providers, backup, about); the profile; the
+unified inbox (two lab mailboxes), an account's INBOX, a message with an attachment, the conversation
+pane, download .eml, print, full headers; snooze, the Snoozed view and unsnooze; search with operators;
+a draft saved, reopened and scheduled with Send later, the Scheduled view; a folder created, renamed and
+deleted; the special folders; contacts (list, create, edit, groups); the calendar (connect CalDAV, day,
+week, month and agenda views, create, edit and delete an event); the command palette; sign in with the
+passkey; the lock screen, unlocked with the PIN.
+
+```bash
+pnpm lab:up                                   # only Mailpit is used (sending, the invitation)
+COMPOSE_PROJECT_NAME=smoke docker compose -f e2e/har/smoke.compose.yml up -d --wait
+# its own Dovecot on :21243 (this checkout's lab users), Radicale on :25332, PostgreSQL on :15535
+docker compose -p smoke -f e2e/har/smoke.compose.yml exec -T postgres createdb -U plimail smoke
+docker compose -p smoke -f e2e/har/smoke.compose.yml exec -T postgres psql -q -U plimail -d smoke \
+  < packages/core/test/schema.sql
+# the new backend on the host, serving the frontend of the old image:
+cid=$(docker create ghcr.io/laupernoe/plimail:latest) && docker cp $cid:/app/public /tmp/plimail-public && docker rm $cid
+DATABASE_URL=postgres://plimail:plimail@localhost:15535/smoke SESSION_SECRET=... ENCRYPTION_KEY=... \
+  PORT=13300 APP_URL=http://localhost:13300 TRUST_PROXY_HOPS=0 ALLOW_PRIVATE_IMAP_HOSTS=true \
+  PLIMAIL_STATIC_DIR=/tmp/plimail-public pnpm --filter @plimail/api start
+BASE_URL=http://localhost:13300 LAB_USER=u7 LAB_IMAP_PORT=21243 \
+  LAB_BACKEND_IMAP_HOST=127.0.0.1 LAB_BACKEND_IMAP_PORT=21243 LAB_BACKEND_SMTP_HOST=127.0.0.1 \
+  LAB_CALDAV_URL=http://localhost:25332/u7/lab/ LAB_CALDAV_HOST_URL=http://localhost:25332/u7/lab/ \
+  SMOKE_OUT=/tmp/smoke pnpm --filter @plimail/e2e-har smoke
+COMPOSE_PROJECT_NAME=smoke docker compose -f e2e/har/smoke.compose.yml down -v
+```
+
+- **Output** in `SMOKE_OUT` (default `e2e/har/test-results/smoke`): one screenshot per screen, the print
+  window, and `report.md` (a table screen / status / cause) with `report.json`. The test fails when a
+  screen fails.
+- **Mailboxes.** `LAB_USER` holds the tour's messages: a thread of two, a message with an attachment, and
+  a few plain ones; its folders are emptied first (`LAB_RESET=0` keeps them). A second mailbox
+  (`SMOKE_SECOND_LAB_USER`, `u6`) is added only so that the unified inbox shows; it is only listed. Both
+  are the tour's own on its private Dovecot; on the shared lab, pick mailboxes nothing else uses.
+- **One mailbox per backend.** Dovecot caps connections per user and IP (`mail_max_userip_connections=10`)
+  and the engine keeps about 8 connections per account, so two backends on the same mailbox make Dovecot
+  refuse connections. Give each backend its own mailbox (`LAB_USER`, `SMOKE_SECOND_LAB_USER`) for the tour
+  and for the old/new differential, and do not run them at the same time on one mailbox.
+- **Sending** goes to the lab Mailpit: the invitation mail (to `smoke-invitee@lab.test`). The scheduled
+  message is due the next morning and is never sent while the tour runs.
+- **Re-runs.** On a backend that already has the tour's user, the tour signs in instead, and skips adding
+  the accounts and the CalDAV calendar when they are there. A fresh database is still the reference run.
+- `SMOKE_ONLY=<regex>` runs only the screens whose name matches (signing in and adding the accounts
+  always run); `SMOKE_STEP_TIMEOUT_MS` (default 20000) bounds each wait.
+- The legacy backend can be toured the same way (`BASE_URL=http://localhost:13000`, with the lab
+  addresses as it sees them), to tell a frontend quirk from a regression.
+
 ## Old/new differential (`diff/`, G2)
 
 G2 (`docs/PLAN.md`) asks for an old/new differential with no unexplained difference and a green
@@ -264,7 +329,8 @@ How two answers are compared (`diff/src`):
   the request body and the query values, structurally: `missing-key`, `extra-key`, `null-vs-absent`,
   `type`, `length` (array elements are compared by index, under `path[]`) and `value`. An array of
   objects that all carry a Message-ID (`message_id`, `messageId`) is paired by it instead: fields are
-  compared message by message, `missing-item` / `extra-item` are the messages one side lacks, and
+  compared message by message, `missing-item` / `extra-item` are the messages one side lacks (copies
+  of one Message-ID, as the two contract runs append the same seed to u5, pair in order of appearance), and
   `order` means two common messages come in another order and their dates differ (a permutation of
   messages with equal dates is not a difference). Volatile
   values are already placeholders (the normalizer); `<uuid:3>` and `<uuid:7>` compare equal, as the two
@@ -377,9 +443,12 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   this checkout's `lab/dovecot/users`, host port 31143) and Radicale. Project `rox-cutover` by default
   (`COMPOSE_PROJECT_NAME`). The old backend is stopped and started with `docker compose stop|start plimail`:
   PostgreSQL keeps its data meanwhile. The new backend runs on the host (`node src/main.ts` in
-  `CUTOVER_NEW_API_DIR`, port 33100, `ALLOW_PRIVATE_IMAP_HOSTS=true`), its log in `cutover/out/new-api.log`.
-  Both store the same server addresses: the Docker bridge gateway (`172.17.0.1`), which the old backend's
-  container and the host both reach. A fresh `ENCRYPTION_KEY` and `SESSION_SECRET` per run, given to both.
+  `CUTOVER_NEW_API_DIR`, port 33100, `ALLOW_PRIVATE_IMAP_HOSTS=true`, a `HEALTH_TOKEN` of 32 characters or
+  more, as it requires), its log in `cutover/out/new-api.log`. Both store the same server addresses: the
+  private Dovecot and Radicale at their container's address on the stack's network (internal ports 143 and
+  5232), which the old backend's container and the host both reach, while the published ports stay on
+  127.0.0.1; SMTP is the lab's Mailpit at the Docker bridge gateway (`172.17.0.1`). A fresh `ENCRYPTION_KEY`
+  and `SESSION_SECRET` per run, given to both.
   `down -v` at the end (`CUTOVER_KEEP=1` leaves the stack up); `e2e/legacy/.env` is created from the
   example when missing and removed again.
 - **Step 1, the old backend writes** (`src/write.ts`): admin registration, admin settings (lab access, rate
@@ -390,7 +459,10 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   CalDAV account (encrypted password) and an event, messages read, starred and snoozed, a draft, a send
   scheduled three days ahead (sealed payload), then TOTP for the admin and a trusted device (`mf_td`).
 - **Step 2.** Stops the old backend, snapshots the schema and `system_settings`, starts the new backend,
-  snapshots again: its startup may only add (the `sessions` table) and must not change a setting.
+  snapshots again: its startup may only add (tables, columns, indexes, default settings) and must not
+  change a setting. The one column change allowed is `messages.is_deleted` becoming `NOT NULL DEFAULT false`
+  (#110). The report gives the new backend's startup time (migrations included) and the old backend's
+  restart time on the migrated database.
 - **Step 3, the new backend reads** (`src/read.ts`): sign-in with the same password and an otplib TOTP code,
   the trusted device skips the second factor, the second user, preferences, settings, system email (SMTP
   test, and a password reset mail that reaches Mailpit through it), the old invite link validates and
@@ -400,7 +472,7 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   and snooze states, and the scheduled send: listed, opened, then "send now" and its content checked in
   Mailpit. The old backend's sessions lived in Redis: they are not reused, which is expected.
 - **Step 4, rollback** (`src/reverse.ts`, `CUTOVER_REVERSE=0` skips it): the new backend changes the second
-  user's password, recovery email, adds TOTP and a trusted device, changes preferences, settings and the
+  user's password, recovery email (confirmed through the link it mails, when it asks for one), adds TOTP and a trusted device, changes preferences, settings and the
   system email, makes an invite, a signature, a contact, a CardDAV card, a rule, a block list entry, saves
   the account and CalDAV passwords again and schedules a send; it leaves its `sessions` rows and the
   invitation markers of #105 (`mail_invites` with `ical = ''`; one is written as the recorder does when
@@ -416,7 +488,7 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
 | `LEGACY_HTTP_PORT` / `CUTOVER_NEW_PORT`     | `33000` / `33100`           | old and new backend                            |
 | `CUTOVER_PG_PORT` / `CUTOVER_IMAP_PORT`     | `35433` / `31143`           | PostgreSQL and Dovecot on the host             |
 | `LEGACY_CALDAV_PORT`                        | `35232`                     | Radicale                                       |
-| `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | mail and CalDAV host both backends store       |
+| `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | SMTP host both backends store                  |
 | `CUTOVER_SMTP_PORT` / `CUTOVER_MAILPIT_API` | `1025` / `127.0.0.1:8025`   | the lab's Mailpit                              |
 | `CUTOVER_MAIL_USER`                         | `u7`                        | lab mailbox (password `CUTOVER_MAIL_PASSWORD`) |
 | `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run step 4 / leave the stack up                |

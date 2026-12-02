@@ -106,8 +106,8 @@ export type EngineEventType = (typeof ENGINE_EVENT_TYPES)[number];
  * Semantics the engine guarantees:
  * - `new_messages`: `count` is the new unread rows kept after block list and rules, not an EXISTS delta;
  *   `messages` are the last 5 previews; `alertMessages`/`alertCount` before muting, which the API applies.
- * - `sync_complete`: the folder content changed (rows inserted or removed, reconcile included), never
- *   "a sync finished".
+ * - `sync_complete`: on a tick, the folder content changed (rows inserted or removed, reconcile
+ *   included), never "a tick finished"; on `syncFolder`, once at the end of each run that ends normally.
  * - `folder_counts`: one STATUS cycle of the account is done (the API refetches the counts).
  * - `account_error`: after the error and its code are stored; deduplicated on (code, error) by the engine.
  * - `account_connected`: on connect, on entering poll mode, and when an error clears.
@@ -140,7 +140,11 @@ export interface MailEngine {
   reindex(accountId: string): Promise<void>;
   /** Refreshes the folder list (LIST); emits `folders_synced` when it changed. */
   syncFolders(accountId: string): Promise<void>;
-  /** Pulls one folder now; emits `sync_complete` only when its content changed. */
+  /**
+   * Pulls one folder now (on demand). A run that ends normally emits exactly one `sync_complete`, even when
+   * nothing changed, as the old `syncFolderOnDemand` (specs/ws.md#sync_complete). A run that throws only
+   * emits what a tick would (rows it wrote); the ticks keep emitting it only when the content changed.
+   */
   syncFolder(accountId: string, folder: string): Promise<void>;
   fetchBody(ref: MessageRef): Promise<StoredBody>;
   /**

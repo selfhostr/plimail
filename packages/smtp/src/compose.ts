@@ -53,6 +53,8 @@ export type BuiltMessage = {
   date: Date;
   /** SMTP envelope: the From address, and To, Cc and Bcc addresses. */
   envelope: { from: string; to: string[] };
+  /** To, Cc and Bcc as the user wrote them (`Name <addr>` kept), for learning contacts with their names. */
+  recipients?: string[];
 };
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
@@ -183,7 +185,8 @@ export function buildMessage(
     // A draft keeps an empty marked block when the signature is off, so reopening it adds none.
     const sigBlock =
       signature || options.draft ? `<div${sigAttr} style="${SIGNATURE_STYLE}">${signature ?? ''}</div>` : '';
-    const quoted = input.quotedBodyHtml ?? (input.quotedBody ? textToHtml(input.quotedBody) : '');
+    // An empty quotedBodyHtml falls back to the plain quote, as the old `||` did.
+    const quoted = input.quotedBodyHtml || (input.quotedBody ? textToHtml(input.quotedBody) : '');
     const embedded = inlineDataImages(wrapFont(body + sigBlock, input.composeFont) + quoted, domain);
     mail.html = embedded.html;
     inline = embedded.parts;
@@ -211,7 +214,7 @@ export function buildMessage(
   }
 
   const envelope = { from: identity.fromEmail, to: [...input.to, ...input.cc, ...input.bcc].map(addressOf) };
-  return { mail, messageId, date, envelope };
+  return { mail, messageId, date, envelope, recipients: [...input.to, ...input.cc, ...input.bcc] };
 }
 
 /** The raw message with CRLF line ends, Bcc kept: the copy APPENDed to Sent or Drafts. */

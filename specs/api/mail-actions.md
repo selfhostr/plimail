@@ -86,6 +86,15 @@ library's, or the library's unchecked fallback runs.
   MailFlow-only state (category, unsubscribe, and the other carried columns) is kept in memory for the
   destination's next sync to give back (`backend/src/services/movedRowCarry.js` l. 15-60, `rememberDroppedRows` l. 42), and a sync
   of the destination folder starts at once.
+- New in Plimail: the dropped row's **thread** comes back too. The sync threads the re-filed copy again
+  from its headers, which loses a thread formed on the subject alone once the mail is older than the
+  subject window (90 days) and any merge the headers do not show. When the destination sync started by
+  the move ends, the copy it filed (same account, destination, Message-ID, and Date within one second)
+  takes the dropped row's `thread_id`, but only while another live row of the account is still in that
+  thread; otherwise (the thread was merged away meanwhile, or the message was alone in it) the sync's
+  thread stays. A row without Message-ID or thread has nothing to give back. If that sync does not file
+  the copy (it failed, or the server shows it later), the thread is not restored. The old backend did
+  not carry the thread (its `CARRIED_COLUMNS` are category, unsubscribe and Bcc only).
 
 ### I5. A bulk move reports only what the server really moved
 
@@ -110,8 +119,10 @@ between the IMAP move and the row update deletes the message from both folders.
 
 Bulk move, archive and trash relocate rows with one CTE: delete the source rows, re-insert at the
 destination those with a known new uid (new row id, every data column carried), and if a sync already
-inserted that uid keep the synced row and fill in only what MailFlow alone knew (category, unsubscribe)
-(`mail.js` l. 58-120, `relocateRows`). Rows with no new uid are dropped and remembered for the sync (I4).
+inserted that uid keep the synced row and fill in only what MailFlow alone knew (category, unsubscribe,
+Bcc, and in Plimail the thread: the moved row's value wins when it has one) (`mail.js` l. 58-120, `relocateRows`,
+`movedRowCarry.js` l. 15-17). `synced_at`, `is_deleted` and `snippet_attempted_at` are not carried: they take
+their defaults, so the moved row is stamped fresh and a destination sync already running keeps it. Rows with no new uid are dropped and remembered for the sync (I4).
 A new `messages` column must be added to the carried list, or every move resets it (guarded by a test
 in the old backend that reads the migrations).
 
@@ -314,8 +325,13 @@ goes into a user folder.
   own folder); `System folder is not a label target` (special-use inbox, sent, drafts, trash, junk,
   spam, archive, all, flagged; names Inbox, Sent, Drafts, Trash, Spam, Junk, Archive, All Mail, Starred,
   Important; or any folder in `folder_mappings`). 404 `Message not found` (also a deleted row or a
-  disabled account). 502 `Could not copy message`.
-- Effects: IMAP COPY (no guard needed). `false` from the server is a failure. Uid known: a sibling row is
+  disabled account, or nothing at the row's UID on the server any more). 502 `Could not copy message`.
+- Effects: IMAP COPY, after the engine checked that the UID still names the row's message (UIDVALIDITY of
+  the folder when the row's folder has one, then Message-ID, #125): copying another message would put
+  the wrong mail under the label. The engine's errors are told apart by `name` and `code`: `NotFoundError`
+  with `code: "gone"` answers 404 `Message not found`; `MessageMismatchError` with `code` `mismatch`,
+  `unprovable` or `uidvalidity_changed` keeps the 502 for the front but is logged apart (a stale row, not a
+  server failure). Both resync the source folder. `false` from the server is a failure. Uid known: a sibling row is
   inserted at once; if that insert fails, it is **not** reported as a failure (a retry would make a
   second copy), the destination is synced instead. `folder_updated { folder, accountId }`.
 - Sharp edges: for a conversation the front calls it once per message of the thread, one after another
@@ -444,7 +460,10 @@ goes into a user folder.
   ones deleted), folders and messages repathed, `snoozed_messages.snoozed_folder` and `original_folder`
   repathed (else a wake-up strands the message), folder name updated. No event.
 - Sharp edges: the database work is not in a transaction; a failure halfway after a good IMAP RENAME
-  answers 500 with the server already renamed (the next folder sync converges).
+  answers 500 with the server already renamed (the next folder sync converges). The engine's folder sync
+  sees the RENAME too and files the new path in its own transaction, so the repath can deadlock with it or
+  meet its new row (seen on the lab, #25): on a deadlock, serialization failure or unique violation the
+  whole repath runs again (3 tries in all), each pass starting from what the sync committed.
 - Source: `mail.js` l. 1275-1355; `imapManager.js` l. 7448-7461.
 
 ## mail.emptyFolder
@@ -490,6 +509,8 @@ goes into a user folder.
   `unsubscribed_at` and answers `one-click`. Otherwise falls through. Fallback: sets `unsubscribed_at`
   anyway and returns the `https` link (`url`) or the `mailto`, for the front to open
   (`MessagePane.jsx` l. 1236-1245).
+- With `SMTP_DISABLED` the server makes no POST at all (the `List-Unsubscribe-Post` header is ignored) and
+  answers the fallback `{ url, mailto }`. The `mailto` is never sent by the server in any mode.
 - Sharp edges: `type` is `mailto` even when neither a link nor a mailto was found (both null). The
   outbound POST is the only network call to a third party in this file; the lab must stub it.
 - Source: `mail.js` l. 2601-2664.
@@ -528,3 +549,30 @@ goes into a user folder.
   `reaction_emoji`) and carried by relocation (I7).
 - `POST /api/mail/messages/:id/receipt` (read receipts, `backend/src/routes/readReceipt.js`): send spec.
 - `GET /api/mail/category-counts`: read spec.
+
+## Known differences
+
+Found by the route-by-route audit (#25). The front does not depend on any of them unless said.
+
+- **I6 move guard: missing (open).** The reconciler of the new engine has no hold on uids being moved.
+  `MailEngine` needs a guard/release pair (or `relocate` must notice a source row deleted under it and sync
+  the destination). Engine side, to agree with the engine owner.
+- **markAllRead IMAP pass: different (open).** The route pushes `\Seen` to the rows unread in the
+  database, through `setFlag`; the old pass (`UNSEEN` up to a uid ceiling, even on a folder empty in the
+  database, with retries) exists in the engine (`markAllRead`) but not in `MailEngine`.
+- **I1/I9 without Message-ID: refused.** A message with no Message-ID on either side is never deleted,
+  moved, archived or marked spam (`apps/api/src/mail/engine.ts`): the engine checks identity by Message-ID
+  only. The old date + sender + subject fallback is not carried; the front restores the message and shows
+  its failure toast.
+- **Which 400 wins.** Bodies are checked against the contract first, so an empty string or a value of the
+  wrong type can get the "invalid" message where the old route said "required" (or the reverse), and the
+  key order decides between two bad fields. A numeric snooze `until` is refused. `createFolder` refuses an
+  empty `parentPath` (old: ignored). A falsy `accountId` on the sync routes is a 400 (old: all accounts;
+  the front sends `{}`).
+- **Errors.** spam/ham 502 send fixed details, not the raw IMAP message; the bulk routes answer
+  `500 Internal server error` instead of their own `Failed to ...` sentence.
+- **Unsnooze** of a message the destination sync already filed keeps the Snoozed row's id (the synced row
+  goes); a record whose message is gone is not counted in `restored`. **bulkArchive** skips a message
+  already in the archive folder (old: "moved" onto itself and reported archived).
+- **Manual sync routes** answer 200 for a disabled account of the user without syncing it, and send their
+  completion events (`sync_complete`, `folders_synced`) whatever the engine found, as the old manager did.

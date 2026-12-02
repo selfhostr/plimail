@@ -40,11 +40,13 @@ answers `400` with its message:
 
 1. `conditions` or `actions` is not an array: `conditions and actions must be arrays` (the route's schema
    answers this case).
-2. Per condition, in order: not an object or no string `field`: `Each condition must have a valid field`;
+2. More than 20 conditions: `A rule may have at most 20 conditions` (also from the route's schema). Per
+   condition, in order: not an object or no string `field`: `Each condition must have a valid field`;
    `from`, `to`, `subject`, `body` or `header` with a blank value: `Condition value cannot be empty`;
    `header` with a blank `headerName`: `Header name is required for header conditions`; `read_status` with
    a value other than `read` / `unread`: `Read status condition must be "read" or "unread"`; operator
-   `regex` with a pattern that is invalid, longer than 200 characters or can backtrack exponentially:
+   `regex` with a pattern longer than 200 characters: `A regex pattern may have at most 200 characters`;
+   `regex` with a pattern that is invalid or can backtrack exponentially:
    `Regex pattern is invalid or too complex (possible catastrophic backtracking)`.
 3. Actions are normalized first: entries that are not objects or have no string `type` are dropped; only
    the first destination (`move`, `archive`, `delete`), the first `forward`, the first `set_category` and
@@ -55,6 +57,16 @@ answers `400` with its message:
    address`.
 5. A rule for every account (`accountId` empty) loses its `move` actions silently: a folder path only means
    something on one account. The UI already hides `move` there.
+
+6. On create and update of an enabled rule (`enabled` not `false`), the distinct regex patterns (operator
+   `regex`, non-blank value, compared as written) of the user's enabled rules, this rule's included and the
+   rule being updated counted once with its new conditions, may not exceed 100:
+   `A user may have at most 100 regex conditions across enabled rules`. Identical patterns count once.
+   Disabling a rule, deleting one and saving a disabled rule are always allowed. The check is not
+   atomic, so two simultaneous saves can overshoot; the engine ignores patterns beyond 100 per run anyway.
+   Not applied to the unsaved rule of `rules.test`. There is no import or duplicate route.
+   Difference with the old backend, on purpose: it had no cap (the engine of this server stops at 100
+   distinct patterns per run and logs `too_many`). No conformance fixture comes near 100.
 
 An empty `conditions` array is accepted (the rule then never matches); the form refuses it before sending.
 
@@ -166,7 +178,9 @@ Runs the rules now on mail already in INBOX ("Run rules now").
 - Otherwise `202 { "ok": true, "started": true }` at once; the run goes on in the background (a large
   mailbox takes minutes, past any proxy timeout). For each account in turn: skipped when the user has no
   enabled rule for it; otherwise its INBOX rows (not deleted) in batches of 500, by id, go through the
-  engine as new mail does (`RulesRunner.applyToInbox`). One account failing is logged and the others go on.
+  engine's rules as new mail does, **without the block list**, as the old "run now"
+  (`RulesRunner.applyToInbox` with `skipBlockList: true`, the engine's `applyInboxRules` of #141). One
+  account failing is logged and the others go on.
 - At the end, to the user's sockets: `rules_run_complete` with `ok: true, processed, matched` (`processed`
   = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself failed.
 
@@ -174,8 +188,6 @@ Differences with the old backend, on purpose:
 
 - The engine re-reads each row and acts at most once per message (forward ledger, identity checks before a
   move), so running twice is safe.
-- The engine entry point also applies the block list, which the old "run now" did not: an INBOX message of
-  a blocked sender goes to Trash. Open question for #87 (an option to skip it, or keep it).
 
 Front: Settings > Rules "Run now" (l. 5677) shows a spinner until `rules_run_complete`; an error answer
 shows its text (`runError`).

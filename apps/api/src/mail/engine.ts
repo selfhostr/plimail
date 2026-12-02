@@ -10,6 +10,7 @@
 // - Capabilities MailEngine does not have (headers, copy, folder management) are called when the engine
 //   object provides them, and throw EngineUnsupportedError otherwise.
 import type { AttachmentMeta, MailEngine, MessageRef } from '@plimail/contract';
+import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 
 type Flag = Parameters<MailEngine['setFlags']>[1][number];
@@ -49,9 +50,12 @@ const hasIdentity = (ref: MessageRef) => typeof ref.messageId === 'string' && re
 
 export class MailOps {
   private readonly engine: MailEngine & EngineExtras;
+  private readonly log: Logger | undefined;
 
-  constructor(engine: MailEngine) {
+  /** `log` records the calls that threw (connection lost): the report only says "failed". */
+  constructor(engine: MailEngine, log?: Logger) {
     this.engine = engine as MailEngine & EngineExtras;
+    this.log = log;
   }
 
   start(accountId: string): Promise<void> {
@@ -122,7 +126,8 @@ export class MailOps {
     try {
       await this.engine.setFlags(refs, [IMAP_FLAG[flag]], on ? 'add' : 'remove');
       return { done: refs, failed: [] };
-    } catch {
+    } catch (err) {
+      this.logFailure('setFlags', refs, err);
       const report: FlagReport = { done: [], failed: [] };
       if (refs.length === 1) return { done: [], failed: refs };
       for (const ref of refs) {
@@ -150,7 +155,8 @@ export class MailOps {
           if (newUids.has(ref.uid)) report.moved.push({ ref, newUid: newUids.get(ref.uid) ?? null });
           else (REFUSALS.has(reasons.get(ref.uid) ?? '') ? report.refused : report.failed).push(ref);
         }
-      } catch {
+      } catch (err) {
+        this.logFailure('move', group, err);
         report.failed.push(...group);
       }
     }
@@ -170,7 +176,8 @@ export class MailOps {
           else if (REFUSALS.has(outcome)) report.refused.push(ref);
           else report.failed.push(ref);
         }
-      } catch {
+      } catch (err) {
+        this.logFailure('remove', group, err);
         report.failed.push(...group);
       }
     }
@@ -202,6 +209,15 @@ export class MailOps {
 
   async emptyFolder(accountId: string, path: string): Promise<void> {
     await this.engine.emptyFolder(accountId, path);
+  }
+
+  /** One line per failed engine call: the error and where, never the message content or a credential. */
+  private logFailure(call: string, refs: MessageRef[], err: unknown) {
+    const first = refs[0];
+    this.log?.warn(
+      { err, call, accountId: first?.accountId, folder: first?.folder, count: refs.length },
+      `engine ${call} threw; the refs count as failed`,
+    );
   }
 
   /** The refs that carry a Message-ID; the others go to `failed`. */

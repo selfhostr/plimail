@@ -122,7 +122,8 @@ export async function searchMessages(
     const c = filterCondition(f);
     if (c) conds.push(c);
   }
-  for (const t of terms.filter((w) => w.value.length > 1).slice(0, 10)) conds.push(termCondition(t));
+  // The first 10 words, then the 1-character ones skipped (not 10 words of 2 characters or more).
+  for (const t of terms.slice(0, 10).filter((w) => w.value.length > 1)) conds.push(termCondition(t));
   if (conds.length === 0) return [];
 
   const where: RawBuilder<unknown>[] = [

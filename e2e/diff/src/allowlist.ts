@@ -16,6 +16,11 @@ export type Rule = {
   kind?: Kind | readonly Kind[];
   legacy?: ValueMatch;
   new?: ValueMatch;
+  /**
+   * At most this many differences of a comparison are explained by the rule (a call known to come once
+   * too often); the next ones stay unexplained.
+   */
+  times?: number;
   /** Why the difference is fine. Shown in the report. */
   reason: string;
 };
@@ -64,15 +69,17 @@ export type Explained = { differences: Difference[]; unexplained: number; unused
 
 /** Marks each difference with the reason of the first rule that matches it. */
 export function explain(differences: readonly Difference[], rules: readonly Rule[]): Explained {
-  const used = new Set<Rule>();
+  const used = new Map<Rule, number>();
   let unexplained = 0;
   const out = differences.map((d) => {
-    const rule = rules.find((r) => ruleMatches(r, d));
+    const rule = rules.find(
+      (r) => (r.times === undefined || (used.get(r) ?? 0) < r.times) && ruleMatches(r, d),
+    );
     if (!rule) {
       unexplained++;
       return d;
     }
-    used.add(rule);
+    used.set(rule, (used.get(rule) ?? 0) + 1);
     return { ...d, explainedBy: rule.reason };
   });
   return { differences: out, unexplained, unusedRules: rules.filter((r) => !used.has(r)) };

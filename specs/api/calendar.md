@@ -13,9 +13,16 @@ Source root of the old backend: `backend/src/` of the reference clone. Line numb
 - Errors are `{ "error": string }`, sometimes with a machine `code` the front switches on:
   `conflict`, `read_only`, `no_sender`, `not_organizer`, `not_organizer_time`, `no_caldav`,
   `mail_password_host`, `gone`, `busy`, `bad_attendee` (front: `components/calendar/*`, `invitations.js`).
+  `bad_attendee` is new: the old routes dropped the code `eventInput` computed and sent only the message; the
+  front reads no such code, so the extra field is harmless.
 - `:id` and `:eventId` must be UUIDs, else `404 { "error": "Not found" }` before the handler runs (l. 39-41).
   A well-formed id that is not the user's gives `404` too (never 403).
 - Ids in bodies (`calendarId`, `accountId`, `mailAccountId`) are checked with the same UUID regex.
+- **Decision (V1):** bodies are checked against the contract types before the handler runs, so a field of the
+  wrong JSON type is a 400 even where the old code ignored or coerced it (`updateAccount { name: 5 }`,
+  `updateCalendar { visible: null }`, a numeric `lang`), and a body error wins over the 404 of an unknown
+  calendar or event and over the 503 of `CALDAV_READ_ONLY`. The front always sends the documented types.
+  Exceptions kept lenient on purpose: `scope` (any string) and the search `q` (length checked after the trim).
 - Calendar data lives on a remote CalDAV server. Plimail keeps a local copy (the raw iCalendar text plus
   `etag`, `uid`, `range_start`, `range_end`) refreshed by a background sync. Reads come from the local copy;
   writes go to the server first (guarded by the stored etag) and are stored locally only once it accepted them.
@@ -86,6 +93,11 @@ Two paths deliver invitations, chosen per CalDAV account by probing the server o
   detectInviteParts, max 256 KiB per part, max 2 parts, `text/calendar` first); the object is fetched from IMAP
   on demand by `calendar.listInvitations`. The message detail route of the mail package also exposes the
   `invite` field produced by the parser (mail-read spec); this spec only covers the calendar side.
+- **Catch-up of old mail** (`catchUpInvites`, background): messages of the last 30 days with no recorded
+  invitation are probed by fetching the raw source, at most 100 per run. A message whose size known to the
+  database (stored attachment sizes plus the stored text and HTML bodies; there is no `messages.size`
+  column) is over 2 MB is never fetched: it is marked as "not an invitation" at once. A fetched source over
+  2 MB gets the same mark.
 - **Answering from a mail** is `calendar.replyInvitation` (same route whether the invite came from mail or
   from the calendar). The mail bar in the reader (`MailInviteBar.jsx`) finds its invitation in the list
   `GET /invitations` by `messageIds`, so opening a mail triggers no extra request.
@@ -251,7 +263,8 @@ Response 200: array of the user's enabled IMAP mail accounts that have a stored 
 by `sort_order`, then address:
 `[{ "id": "uuid", "email": "ann@example.org", "host": "imap.example.org", "username": "ann", "connected": false }]`.
 `connected` is true when a CalDAV account with the same username on `https://<imap_host>/` or
-`https://<smtp_host>/` exists.
+`https://<smtp_host>/` exists. A null `imap_host` or `auth_user` is answered `""` (the old code sent `null`;
+the front only tests truthiness).
 
 Source: `routes/calendar.js` 164-178.
 

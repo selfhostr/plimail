@@ -89,6 +89,7 @@ describe('shadow guards are wired everywhere', () => {
         'CARDDAV_READ_ONLY',
         'OAUTH_REFRESH_DISABLED',
         'PUSH_DISABLED',
+        'SIEVE_READ_ONLY',
       ]),
     );
   });
@@ -96,9 +97,9 @@ describe('shadow guards are wired everywhere', () => {
   it('docs/GATES.md lists each one, greps its boot line and checks it is off in production', () => {
     const gates = read('docs/GATES.md');
     const grep = gates.match(/grep -E '([^']+)'/)?.[1]?.split('|') ?? [];
-    const production = gates.slice(gates.indexOf('none of the shadow guards'));
+    const production = gates.slice(gates.indexOf('**Shadow guards removed.**'));
     for (const g of guards) {
-      expect(gates, g).toContain(`- \`${g}=1\``);
+      expect(gates, g).toMatch(new RegExp(`^\\| \`${g}\` +\\| \`${g}: `, 'm'));
       expect(grep, g).toContain(g);
       expect(production.slice(0, 400), g).toContain(`\`${g}\``);
     }

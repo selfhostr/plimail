@@ -2,6 +2,7 @@
 // and `--check-config` runs it alone, so the two cannot drift. Nothing here opens the database, the
 // network or the mail engine.
 import { type Config, ConfigError, parseConfig } from '@plimail/core';
+import { loadPushRelay, loadVapid, type PushRelay } from '@plimail/push';
 import { shadowGuardLines } from './bootGuards.ts';
 import { apiConfigFromEnv, envFlag } from './config.ts';
 import type { ApiConfig } from './env.ts';
@@ -14,6 +15,11 @@ export type BootConfig = {
   system: SystemInfo;
   /** OAuth clients from the environment (the Settings page values in the database come later). */
   oauth: OAuthClients;
+  /**
+   * The push relay, validated: null when push is off (no VAPID pair) or no relay is set. The engine wiring
+   * takes it from here instead of calling `loadPushRelay` again.
+   */
+  pushRelay: PushRelay | null;
   /** One boot line per shadow-run safeguard that is on. */
   shadowGuards: string[];
 };
@@ -61,10 +67,20 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   } catch (err) {
     issues.push(message(err));
   }
+  // The relay is read only when push is on, like the boot: a relay without VAPID keys is never used.
+  let pushRelay: PushRelay | null = null;
+  if (loadVapid(env)) {
+    try {
+      pushRelay = loadPushRelay(env);
+    } catch (err) {
+      // `new URL` would put the value in its message: name the variable instead.
+      issues.push(err instanceof TypeError ? 'PUSH_RELAY_URL must be a valid https URL' : message(err));
+    }
+  }
   const oauth = oauthClientsFromEnv(env);
   const shadowGuards = shadowGuardLines(env);
   if (issues.length > 0 || !config || !api || !system) throw new BootConfigError(issues);
-  return { config, api, system, oauth, shadowGuards };
+  return { config, api, system, oauth, pushRelay, shadowGuards };
 }
 
 /** The shadow-run safeguards, in the order of `docs/GATES.md`. Every one fails closed. */

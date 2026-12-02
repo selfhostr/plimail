@@ -1,4 +1,5 @@
 export * from './api/accounts.ts';
+export * from './api/address-books.ts';
 export * from './api/admin.ts';
 export * from './api/auth.ts';
 export * from './api/calendar.ts';
@@ -10,6 +11,7 @@ export * from './api/rules.ts';
 export * from './api/sender-favicons.ts';
 export * from './api/signatures.ts';
 export * from './api/system.ts';
+export * from './api/tasks.ts';
 export * from './api/v1-1-empty.ts';
 export * from './common.ts';
 export * from './dav.ts';

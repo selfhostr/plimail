@@ -24,6 +24,44 @@ describe('normalizePreferencesPatch', () => {
     expect(normalizePreferencesPatch({ senderFavicons: false })).toEqual({ set: { senderFavicons: false } });
   });
 
+  it('answers the first refusal of the old backend when several keys are bad', () => {
+    const bad = {
+      listSort: 'x',
+      senderFavicons: 1,
+      defaultSender: 5,
+      darkEmailBodies: 'x',
+      composeFontSize: '999px',
+      composeFontFamily: '<>',
+      readReceiptReply: 'sometimes',
+      readReceiptRequestAlways: 'x',
+      pgpAutoKeys: 'x',
+      pgpAutoEncrypt: 'x',
+      showSentToast: 'x',
+      undoSend: 'x',
+      autoOpenReplyDrafts: 'x',
+    } as Record<string, unknown>;
+    const order = [
+      'autoOpenReplyDrafts',
+      'undoSend',
+      'showSentToast',
+      'pgpAutoEncrypt',
+      'pgpAutoKeys',
+      'readReceiptRequestAlways',
+      'readReceiptReply',
+      'composeFontFamily',
+      'composeFontSize',
+      'darkEmailBodies',
+      'defaultSender',
+      'senderFavicons',
+      'listSort',
+    ];
+    for (const key of order) {
+      const r = normalizePreferencesPatch(bad) as { error: string };
+      expect(r.error, key).toMatch(new RegExp(`^${key} must`));
+      delete bad[key];
+    }
+  });
+
   it('normalizes enumerations and ranges, dropping what is invalid', () => {
     const r = normalizePreferencesPatch({
       theme: 'nord',
@@ -215,5 +253,70 @@ describe('frontend preference keys (#49)', () => {
         markReadDelay: '1',
       },
     );
+  });
+});
+
+describe('calendar preferences', () => {
+  it('stores an IANA time zone and a week start', () => {
+    expect(normalizePreferencesPatch({ calendarTimezone: 'Europe/Zurich', weekStart: 'sunday' })).toEqual({
+      set: { calendarTimezone: 'Europe/Zurich', weekStart: 'sunday' },
+    });
+    expect(normalizePreferencesPatch({ calendarTimezone: 'UTC', weekStart: null })).toEqual({
+      set: { calendarTimezone: 'UTC' },
+    });
+  });
+
+  it('refuses an unknown zone, an offset or another week start', () => {
+    for (const calendarTimezone of ['Mars/Olympus', '+01:00', '', 'Europe/../etc', 42]) {
+      expect(normalizePreferencesPatch({ calendarTimezone }), String(calendarTimezone)).toEqual({
+        error: 'calendarTimezone must be an IANA time zone name',
+      });
+    }
+    expect(normalizePreferencesPatch({ weekStart: 'friday' })).toEqual({
+      error: 'weekStart must be monday, sunday or saturday',
+    });
+  });
+});
+
+describe('saved searches', () => {
+  const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
+  const ERROR = { error: 'savedSearches must be an array of { id, name, q }' };
+
+  it('stores the trimmed entries, lower-case ids, and drops other fields', () => {
+    expect(
+      normalizePreferencesPatch({ savedSearches: [{ id, name: ' Invoices ', q: ' from:billing ', x: 1 }] }),
+    ).toEqual({ set: { savedSearches: [{ id: id.toLowerCase(), name: 'Invoices', q: 'from:billing' }] } });
+    expect(normalizePreferencesPatch({ savedSearches: [] })).toEqual({ set: { savedSearches: [] } });
+    expect(normalizePreferencesPatch({ savedSearches: null })).toEqual({ set: {} });
+  });
+
+  it('refuses a malformed list', () => {
+    const ok = { id, name: 'n', q: 'q' };
+    const bad: unknown[] = [
+      'x',
+      { id, name: 'n', q: 'q' },
+      [{ ...ok, id: 'nope' }],
+      [ok, { ...ok, id: id.toLowerCase() }],
+      [{ ...ok, name: ' ' }],
+      [{ ...ok, name: 'n'.repeat(81) }],
+      [{ ...ok, q: 'q'.repeat(501) }],
+      [{ ...ok, q: 'a\nb' }],
+      [{ ...ok, name: 3 }],
+      Array.from({ length: 101 }, (_, i) => ({
+        ...ok,
+        id: `${id.slice(0, -3)}${String(i).padStart(3, '0')}`,
+      })),
+    ];
+    for (const savedSearches of bad) {
+      expect(
+        normalizePreferencesPatch({ savedSearches }),
+        JSON.stringify(savedSearches).slice(0, 60),
+      ).toEqual(ERROR);
+    }
+  });
+
+  it('is returned as stored', () => {
+    const savedSearches = [{ id: id.toLowerCase(), name: 'Invoices', q: 'from:billing' }];
+    expect(effectivePreferences({ savedSearches })).toMatchObject({ savedSearches });
   });
 });

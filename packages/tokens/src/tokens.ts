@@ -41,6 +41,38 @@ export const color = {
   info: '#7da9ff',
 } as const;
 
+/**
+ * The light palette: the same names as `color`, so a screen never knows which theme it is in. The spirit of
+ * the dark mockups carried over: a near-white neutral ground (not cream), near-black text, greys without a
+ * tint, and the accent in the text colour (black here as white there). No brand colour. The state colours
+ * are darkened so they hold 3:1 on the light ground (their dark values would not).
+ */
+export const colorLight: Record<keyof typeof color, string> = {
+  canvas: '#fcfcfc',
+  canvasDeep: '#f7f7f7',
+  surface: '#f6f6f6',
+  surfaceRaised: '#ffffff',
+  surface2: '#efefef',
+  line: '#e6e6e6',
+  lineStrong: '#d2d2d2',
+  selected: '#e8e8e8',
+  selectedLine: '#c8c8c8',
+  connector: '#a3a3a3',
+  ink: '#0a0a0a',
+  inkBright: '#000000',
+  inkBody: '#262626',
+  inkSoft: '#333333',
+  ink2: '#525252',
+  ink3: '#666666',
+  primary: '#0a0a0a',
+  onPrimary: '#fcfcfc',
+  signal: '#0c7a41',
+  advisory: '#8f5a00',
+  warning: '#d12a2a',
+  warningInk: '#b01f1f',
+  info: '#1f5fc4',
+};
+
 export const font = {
   // `Inter Variable` is the self-hosted face (@fontsource-variable/inter), `Inter` an installed one.
   ui: '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif',
@@ -107,7 +139,17 @@ export const shadow = {
   lift: '0 1px 0 rgb(255 255 255 / 0.02) inset, 0 1px 2px rgb(0 0 0 / 0.5)',
   float: '0 2px 8px rgb(0 0 0 / 0.5), 0 24px 48px -16px rgb(0 0 0 / 0.8)',
   panel: '-24px 0 48px rgb(0 0 0 / 0.45)',
+  /** The veil behind a modal dialog (a colour, kept in this group because it changes with the theme like the shadows). */
+  scrim: 'rgb(0 0 0 / 0.55)',
 } as const;
+
+/** Shadows of the light theme: the dark ones are black at 0.5 to 0.8, far too heavy on a white ground. */
+export const shadowLight: Record<keyof typeof shadow, string> = {
+  lift: '0 1px 0 rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(0 0 0 / 0.12)',
+  float: '0 2px 8px rgb(0 0 0 / 0.1), 0 24px 48px -16px rgb(0 0 0 / 0.2)',
+  panel: '-24px 0 48px rgb(0 0 0 / 0.1)',
+  scrim: 'rgb(0 0 0 / 0.3)',
+};
 
 export const motion = {
   ease: 'cubic-bezier(0.16, 1, 0.3, 1)',
@@ -169,14 +211,40 @@ export function cssEntries(): [string, string][] {
   return out;
 }
 
-/** The content of `tokens.css`. */
+/** The variables that change with the theme, as `[variable, value]`. */
+export function lightEntries(): [string, string][] {
+  return [
+    ...Object.entries(colorLight).map(([n, val]): [string, string] => [
+      cssVar('color', n as ColorToken),
+      val,
+    ]),
+    ...Object.entries(shadowLight).map(([n, val]): [string, string] => [cssVar('shadow', n as never), val]),
+  ];
+}
+
+/**
+ * The content of `tokens.css`. Dark is the default (no attribute). `data-theme` on `<html>` is `dark`,
+ * `light` or `system`; `system` follows `prefers-color-scheme` here in CSS, so it needs no script.
+ */
 export function renderCss(): string {
-  const lines = cssEntries().map(([name, value]) => `  ${name}: ${value};`);
+  const dark = cssEntries().map(([name, value]) => `  ${name}: ${value};`);
+  const light = lightEntries().map(([name, value]) => `    ${name}: ${value};`);
+  const lightBlock = (selector: string, indent: string) =>
+    [
+      `${indent}${selector} {`,
+      `${indent}  color-scheme: light;`,
+      ...light.map((l) => `${indent}${l.slice(2)}`),
+      `${indent}}`,
+    ].join('\n');
   return [
     '/* Generated from tokens.ts by `pnpm --filter @plimail/tokens gen`. Do not edit. */',
     ':root {',
     '  color-scheme: dark;',
-    ...lines,
+    ...dark,
+    '}',
+    lightBlock(':root[data-theme="light"]', ''),
+    '@media (prefers-color-scheme: light) {',
+    lightBlock(':root[data-theme="system"]', '  '),
     '}',
     '',
   ].join('\n');

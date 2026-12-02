@@ -16,12 +16,15 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@plimail/calendar": "workspace:*",
+    "@plimail/carddav": "workspace:*",
     "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
     "@plimail/imap": "workspace:*",
     "@plimail/mime": "workspace:*",
     "@plimail/push": "workspace:*",
+    "@plimail/sieve": "workspace:*",
     "@plimail/smtp": "workspace:*",
+    "@plimail/tasks": "workspace:*",
     "@simplewebauthn/server": "^14.1.0",
     "bcryptjs": "^3.0.3",
     "fast-xml-parser": "^5.12.1",
@@ -35,6 +38,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@plimail/lab": "workspace:*",
     "@types/node": "^22.20.7",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",

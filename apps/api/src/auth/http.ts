@@ -16,6 +16,9 @@ type Ctx = Context<AppEnv>;
 /** The client address (clientAddress.ts): `X-Forwarded-For` read from the right past `TRUST_PROXY_HOPS`. */
 export const clientIp = (c: Ctx): string => clientAddress(c);
 
+/** The longest User-Agent kept on a session (auth.sessions). */
+export const SIGN_IN_UA_MAX = 512;
+
 export type UserRow = {
   id: string;
   username: string;
@@ -59,6 +62,9 @@ export async function completeSignIn(
   session.data.username = user.username;
   session.data.isAdmin = user.is_admin;
   session.data.sessionEpoch = epoch;
+  // What auth.sessions shows of this sign-in, to tell one's sessions apart.
+  session.data.signInIp = clientIp(c).slice(0, 45) || null;
+  session.data.signInUserAgent = c.req.header('user-agent')?.slice(0, SIGN_IN_UA_MAX) || null;
   markReauthenticated(session.data, auth.now());
   auth.mail.connectUser(user.id);
   if (event) {

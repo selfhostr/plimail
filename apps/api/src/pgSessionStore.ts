@@ -4,7 +4,7 @@
 import type { Database } from '@plimail/core';
 import type { Generated, Kysely } from 'kysely';
 import { sql } from 'kysely';
-import type { SessionData, SessionStore, StoredSession } from './session.ts';
+import type { SessionData, SessionStore, StoredSession, UpdateOptions, UserSession } from './session.ts';
 
 export type SessionsTable = {
   id: string;
@@ -38,6 +38,26 @@ function keepEpoch(json: ReturnType<typeof jsonOf>) {
     THEN ${json} || jsonb_build_object('sessionEpoch', ${stored}) ELSE ${json} END`;
 }
 
+/**
+ * The lock state of a save. A stored `locked: true` is kept: a request that loaded the session before
+ * `auth.lock` must not write `locked: false` back. The unlock (`opts.unlock`) clears it and bumps `lockGen`.
+ * A save whose `lockGen` is not the stored one loaded the session before an unlock: the stored `locked`
+ * wins, so a request loaded while locked cannot re-lock the session after a successful unlock.
+ */
+function keepLock(json: ReturnType<typeof keepEpoch>, unlock: boolean) {
+  const gen = sql<number>`COALESCE((sessions.data->>'lockGen')::int, 0)`;
+  if (unlock) {
+    return sql<SessionData>`${json} || jsonb_build_object('locked', false, 'lockGen', ${gen} + 1)`;
+  }
+  return sql<SessionData>`CASE
+    WHEN COALESCE((${json}->>'lockGen')::int, 0) <> ${gen}
+      THEN (${json} - 'locked' - 'lockGen')
+        || CASE WHEN sessions.data ? 'locked' THEN jsonb_build_object('locked', sessions.data->'locked') ELSE '{}'::jsonb END
+        || CASE WHEN sessions.data ? 'lockGen' THEN jsonb_build_object('lockGen', sessions.data->'lockGen') ELSE '{}'::jsonb END
+    WHEN sessions.data->'locked' = 'true'::jsonb THEN ${json} || '{"locked":true}'::jsonb
+    ELSE ${json} END`;
+}
+
 export class PgSessionStore implements SessionStore {
   private readonly db: SessionDb;
 
@@ -62,11 +82,12 @@ export class PgSessionStore implements SessionStore {
       .execute();
   }
 
-  async update(id: string, data: SessionData, expiresAt: Date): Promise<boolean> {
+  async update(id: string, data: SessionData, expiresAt: Date, opts: UpdateOptions = {}): Promise<boolean> {
     // No upsert: a row deleted meanwhile (logout, password change, reset) must not come back.
+    const merged = keepEpoch(jsonOf(data));
     const r = await this.db
       .updateTable('sessions')
-      .set({ user_id: userIdOf(data), data: keepEpoch(jsonOf(data)), expires_at: expiresAt })
+      .set({ user_id: userIdOf(data), data: keepLock(merged, opts.unlock === true), expires_at: expiresAt })
       .where('id', '=', id)
       .executeTakeFirst();
     return Number(r.numUpdatedRows) > 0;
@@ -90,6 +111,19 @@ export class PgSessionStore implements SessionStore {
     if (exceptId) q = q.where('id', '<>', exceptId);
     const rows = await q.returning('id').execute();
     return rows.map((r) => r.id);
+  }
+
+  async listUser(userId: string): Promise<UserSession[]> {
+    const rows = await this.db
+      .selectFrom('sessions')
+      .select(['id', 'data', 'created_at', 'expires_at'])
+      .where('user_id', '=', userId)
+      .where('expires_at', '>', sql<Date>`NOW()`)
+      .execute();
+    // `user_id` mirrors `data.userId`; the filter on data is the second lock of INV-24.
+    return rows
+      .filter((r) => r.data?.userId === userId)
+      .map((r) => ({ id: r.id, data: r.data, createdAt: r.created_at, expiresAt: r.expires_at }));
   }
 
   /** Deletes expired rows; main.ts runs it periodically. Returns how many. */

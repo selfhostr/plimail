@@ -164,7 +164,7 @@ const legacyOrder = (o: ListOptions): RawBuilder<unknown> => {
 
 async function legacyThreaded(o: ListOptions, accountId: string | null) {
   const ids = accountId ? [accountId] : [A1, A2];
-  const conds: RawBuilder<unknown>[] = [sql`coalesce(m.is_deleted, false) = false`];
+  const conds: RawBuilder<unknown>[] = [sql`m.is_deleted = false`];
   if (accountId) conds.push(sql`m.account_id = ${accountId}`, sql`m.folder = ${o.folder}`);
   else conds.push(sql`m.account_id = ANY(${ids}::uuid[])`, sql`m.folder = 'INBOX'`);
   if (o.unreadOnly) conds.push(sql`coalesce(m.is_read, false) = false`);
@@ -191,7 +191,7 @@ async function legacyThreaded(o: ListOptions, accountId: string | null) {
     totals AS (
       SELECT m.thread_key AS tk, count(DISTINCT (m.account_id, m.message_id))::int AS n
       FROM messages m
-      WHERE m.account_id = ANY(${ids}::uuid[]) AND coalesce(m.is_deleted, false) = false
+      WHERE m.account_id = ANY(${ids}::uuid[]) AND m.is_deleted = false
         AND m.message_id IS NOT NULL AND NOT ${IS_DRAFT} AND m.thread_key IN (SELECT tk FROM page)
       GROUP BY m.thread_key
     ),
@@ -248,8 +248,9 @@ describe('threaded lists', () => {
             threaded: true,
             ...(accountId ? { accountId } : {}),
           };
-          const [now, before] = [await listMessages(t.db, o), await legacyThreaded(o, accountId)];
-          expect(now).toEqual(before);
+          // `nextCursor` is the one field the earlier query did not have: compare the rest.
+          const { nextCursor: _next, ...now } = await listMessages(t.db, o);
+          expect(now).toEqual(await legacyThreaded(o, accountId));
         }
       });
     }
@@ -272,7 +273,7 @@ describe('snoozed view', () => {
   it('lists the Snoozed folder and snoozed mail left elsewhere, as the earlier condition did', async () => {
     const { rows } = await sql<{ id: string }>`
       SELECT m.id FROM messages m
-      WHERE coalesce(m.is_deleted, false) = false AND m.account_id = ANY(${[A1, A2]}::uuid[])
+      WHERE m.is_deleted = false AND m.account_id = ANY(${[A1, A2]}::uuid[])
         AND (m.folder = ${SNOOZED_FOLDER} OR ${legacyElsewhere([A1, A2])}) AND ${NOT_PLACEHOLDER}`.execute(
       t.db,
     );
@@ -299,7 +300,7 @@ describe('search', () => {
     it(`finds the same messages for "${word}" as the earlier condition`, async () => {
       const { rows } = await sql<{ id: string }>`
         SELECT m.id FROM messages m
-        WHERE m.account_id = ANY(${[A1, A2]}::uuid[]) AND coalesce(m.is_deleted, false) = false AND ${legacy(word)}
+        WHERE m.account_id = ANY(${[A1, A2]}::uuid[]) AND m.is_deleted = false AND ${legacy(word)}
         ORDER BY m.date DESC NULLS LAST, m.id`.execute(t.db);
       const got = await searchMessages(t.db, { userId: USER, q: word, limit: 500, offset: 0 });
       expect(got?.map((m) => m.id)).toEqual(rows.map((x) => x.id));

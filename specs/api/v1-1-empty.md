@@ -2,10 +2,10 @@
 
 The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
 V1.1 features (categories, pgp, contact-groups, api-tokens, integrations, oauth,
-sender-favicons, mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
+mail-transfer, backup) and removed features (ai, secure-messages, diagnostics). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`. Server filters and the out-of-office reply (Sieve) are implemented: see `specs/api/sieve.md`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -48,8 +48,7 @@ its entry. This depends on the default preference `pgpAutoKeys: true` and on `kd
 ## Gating already done by the frontend
 
 Several features are off until the user turns them on, so their routes are called rarely: categories
-(`categorizationEnabled` preference or the account flag `categorization_enabled`), sender favicons
-(`senderFavicons` preference), PGP encryption (needs own keys), the AI controls (need `ai.status.enabled`). Settings tabs for categories, API tokens, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
+(`categorizationEnabled` preference or the account flag `categorization_enabled`), PGP encryption (needs own keys), the AI controls (need `ai.status.enabled`). Settings tabs for categories, API tokens, PGP, email providers, AI, secure messages and backup are still listed by the frontend, since the
 server cannot hide them; they open on their empty or error state as described below.
 
 ## Category routes owned elsewhere
@@ -526,16 +525,6 @@ Source: `backend/src/routes/oauth.js` l. 343.
 Front: Raw `fetch` in `api.pollMsDeviceFlow`, returns the JSON as is. Never reached because the start call fails first.
 
 Source: `backend/src/routes/oauth.js` l. 394.
-
-## senderFavicons.get
-
-`GET /api/sender-favicons/:domain`. Session.
-
-**V1.1-empty.** `404` with an empty body.
-
-Front: An `<img src>` candidate in the avatar (`utils/senderAvatar.js` l. 30), only when the user preference `senderFavicons` is on. A 404 with an empty body is what the old backend answered for a domain with no usable icon, and the avatar falls through to the next candidate (Gravatar, then initials). Not JSON: `res.status(404).end()`.
-
-Source: `backend/src/routes/senderFavicons.js` l. 47; services/senderFavicon.js l. 131-134.
 
 ## mailTransfer.export
 

@@ -1,0 +1,236 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fx from '../mocks/fixtures.ts';
+import { server } from '../mocks/server.ts';
+import { renderApp } from '../test/renderApp.tsx';
+import { appOf } from './Shell.tsx';
+
+const perso = fx.accounts[0]?.id as string;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 10, 30, 9, 0)); // Monday 30 November 2026, 09:00
+});
+afterEach(() => vi.useRealTimers());
+
+/** The accessible name of a row with an unread count, as jsdom computes it (browsers add a space). */
+function unread(label: string, count: string): RegExp {
+  return new RegExp(`^${label} ?${count}$`);
+}
+
+function nav() {
+  return screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
+}
+
+describe('mail sidebar', () => {
+  it('shows compose, the unified inbox with its count, and every account with its unread count', async () => {
+    await renderApp('/mail');
+    expect(screen.getByRole('button', { name: 'Écrire' })).toBeTruthy();
+    expect(
+      await within(nav()).findByRole('link', { name: unread('Toutes les boîtes', '12 non lus') }),
+    ).toBeTruthy();
+    const accounts = await within(nav()).findAllByRole('button', { expanded: false });
+    expect(accounts.map((b) => b.getAttribute('aria-expanded'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
+    expect(accounts.map((b) => b.textContent?.slice(1).replace(/\d.*$/, ''))).toEqual([
+      'selfhostr',
+      'Gmail',
+      'Proton',
+      'Association',
+      'Factures',
+    ]);
+    expect(within(nav()).getByRole('button', { name: unread('Proton', '1 non lu') })).toBeTruthy();
+    expect(within(nav()).getByRole('button', { name: 'Factures' })).toBeTruthy();
+    expect(
+      within(nav())
+        .getByRole('link', { name: unread('Toutes les boîtes', '12 non lus') })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+  });
+
+  it('opens the first account with its folders in display order', async () => {
+    await renderApp('/mail');
+    const first = await within(nav()).findByRole('button', {
+      name: unread('Perso', '3 non lus'),
+      expanded: true,
+    });
+    expect(first).toBeTruthy();
+    const panel = document.getElementById(first.getAttribute('aria-controls') ?? '') as HTMLElement;
+    await within(panel).findByRole('link', { name: unread('Réception', '3 non lus') });
+    expect(
+      within(panel)
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['Réception33 non lus', 'Envoyés', 'Brouillons', 'Archives', 'Corbeille']);
+    expect(
+      within(panel)
+        .getByRole('link', { name: unread('Réception', '3 non lus') })
+        .getAttribute('href'),
+    ).toBe(`/mail/${perso}/INBOX`);
+  });
+
+  it('expands and collapses an account, loading its folders on first open', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    server.use(
+      http.get('*/api/accounts/:id/folders', ({ params }) => {
+        calls += 1;
+        return HttpResponse.json(fx.folders[String(params.id)] ?? []);
+      }),
+    );
+    await renderApp('/mail');
+    const gmail = await within(nav()).findByRole('button', { name: unread('Gmail', '5 non lus') });
+    await waitFor(() => expect(calls).toBe(1)); // Perso only
+    await user.click(gmail);
+    expect(gmail.getAttribute('aria-expanded')).toBe('true');
+    await waitFor(() => expect(calls).toBe(2));
+    expect(within(nav()).getAllByRole('link', { name: /^Réception/ })).toHaveLength(2);
+    await user.click(gmail);
+    expect(gmail.getAttribute('aria-expanded')).toBe('false');
+    expect(within(nav()).getAllByRole('link', { name: /^Réception/ })).toHaveLength(1);
+  });
+
+  it('navigates to a folder and marks it current', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await user.click(await within(nav()).findByRole('link', { name: unread('Réception', '3 non lus') }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/mail/${perso}/INBOX`));
+    expect(
+      within(nav())
+        .getByRole('link', { name: unread('Réception', '3 non lus') })
+        .getAttribute('aria-current'),
+    ).toBe('page');
+    expect(
+      within(nav())
+        .getByRole('link', { name: unread('Toutes les boîtes', '12 non lus') })
+        .getAttribute('aria-current'),
+    ).toBeNull();
+    expect(screen.getByRole('region', { name: 'Liste des mails' })).toBeTruthy();
+  });
+
+  it('keeps the account of the current folder open', async () => {
+    const gmail = fx.accounts[2]?.id as string;
+    await renderApp(`/mail/${gmail}/INBOX`);
+    expect(
+      await within(nav()).findByRole('button', { name: unread('Gmail', '5 non lus'), expanded: true }),
+    ).toBeTruthy();
+  });
+
+  it('says when there is no account', async () => {
+    server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
+    await renderApp('/mail');
+    expect(await screen.findByRole('heading', { name: 'Aucun compte' })).toBeTruthy();
+  });
+
+  it('says when accounts cannot be loaded', async () => {
+    server.use(http.get('*/api/accounts', () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
+    await renderApp('/mail');
+    expect((await screen.findByRole('alert')).textContent).toBe('Impossible de charger les comptes.');
+  });
+});
+
+describe('upcoming', () => {
+  it('lists the next events with their day and time', async () => {
+    await renderApp('/mail');
+    const region = screen.getByRole('region', { name: 'À venir' });
+    const items = await within(region).findAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual([
+      'Point shadow runDemain, 10:00',
+      'DentisteJeudi, 14:30',
+    ]);
+  });
+
+  it('collapses', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const region = screen.getByRole('region', { name: 'À venir' });
+    await within(region).findAllByRole('listitem');
+    await user.click(within(region).getByRole('button', { name: 'À venir' }));
+    expect(within(region).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('says when the week is empty', async () => {
+    server.use(http.get('*/api/calendar/events', () => HttpResponse.json({ events: [] })));
+    await renderApp('/mail');
+    const region = screen.getByRole('region', { name: 'À venir' });
+    expect(await within(region).findByText('Rien cette semaine.')).toBeTruthy();
+  });
+});
+
+describe('bottom bar', () => {
+  it('shows the profile, linking to settings, and the four apps with the current one marked', async () => {
+    await renderApp('/mail');
+    const profile = await screen.findByRole('link', { name: /^Noé ?Profil et réglages$/ });
+    expect(profile.textContent).toBe('NNoéProfil et réglages');
+    expect(profile.getAttribute('href')).toBe('/settings');
+    const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
+    expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
+      ['Courrier', 'page'],
+      ['Agenda', null],
+      ['Contacts', null],
+      ['Tâches', null],
+    ]);
+  });
+
+  it('switches app: the left column follows', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await user.click(screen.getByRole('link', { name: 'Agenda' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
+    expect(screen.getByRole('button', { name: 'Nouvel événement' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'À venir' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Agenda' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/); // the week shown
+  });
+
+  it('opens the settings page from the profile', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await user.click(await screen.findByRole('link', { name: /^Noé ?Profil et réglages$/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/general'));
+    expect(screen.getByRole('link', { name: /^Noé ?Profil et réglages$/ }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Général' })).toBeTruthy();
+  });
+});
+
+describe('session', () => {
+  it('shows the sign-in page on 401', async () => {
+    server.use(
+      http.get('*/api/auth/me', () => HttpResponse.json({ error: 'Not authenticated' }, { status: 401 })),
+    );
+    await renderApp('/mail');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connexion requise' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
+  });
+
+  it('shows the locked page on 423', async () => {
+    server.use(
+      http.get('*/api/auth/me', () => HttpResponse.json({ error: 'Locked', locked: true }, { status: 423 })),
+    );
+    await renderApp('/mail');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Session verrouillée' })).toBeTruthy();
+  });
+});
+
+describe('routing', () => {
+  it('redirects / to /mail', async () => {
+    const { router } = await renderApp('/');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+  });
+
+  it('maps a path to its app', () => {
+    expect(
+      ['/mail', '/mail/a/b', '/calendar', '/contacts/x', '/tasks', '/settings', '/nope'].map(appOf),
+    ).toEqual(['mail', 'mail', 'calendar', 'contacts', 'tasks', 'settings', 'mail']);
+  });
+});

@@ -11,6 +11,23 @@ This page covers the common case; every variable is documented in full in [`CONF
 - Outbound access to your mail providers' IMAP and SMTP servers.
 - PostgreSQL 16 (the version CI and the lab use).
 
+## Ready-made files
+
+The repository root has [`docker-compose.example.yml`](../docker-compose.example.yml) (the image plus
+PostgreSQL with a volume and health checks) and [`.env.example`](../.env.example) (every variable an
+operator sets, required ones first). Copy the second to `.env`, fill in the four required values, then check
+the configuration before the first start. The check opens no database connection and makes no request:
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.example.yml run --rm --no-deps -T plimail node dist/server.mjs --check-config
+docker compose -f docker-compose.example.yml up -d
+```
+
+It prints `config ok`, or lists each problem by variable name (never by value) and exits 1; see
+[`CONFIG.md`](CONFIG.md#checking-a-configuration-without-starting). A test keeps `.env.example` in step with
+the variables the code reads. The compose snippet below is the same thing written out.
+
 ## Minimal compose
 
 The image is built by `.github/workflows/image.yml` and published as `ghcr.io/selfhostr/plimail`
@@ -60,7 +77,8 @@ ENCRYPTION_KEY=<openssl rand -hex 32>
 DB_PASSWORD=<a password>
 ```
 
-Run `docker compose up -d`. Migrations are applied at every start; an empty database gets the base schema.
+Check the values first with `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config`
+(prints `config ok`, needs no database). Then run `docker compose up -d`. Migrations are applied at every start; an empty database gets the base schema.
 The image's health check is `GET /api/health` on port 3000.
 
 Keep `ENCRYPTION_KEY` safe and never change it: it encrypts the stored mail passwords and tokens. Lose it
@@ -93,6 +111,8 @@ process at start with a message on stderr; values are never printed.
 | `VAPID_SUBJECT`                                    | Contact claim in the push token.                                                                          | `APP_URL`, else `mailto:admin@mailflow.local`                       |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`         | OAuth client used to refresh tokens of linked Gmail accounts.                                             | none                                                                |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID` | Same for Microsoft accounts.                                                                              | none, none, `common`                                                |
+| `INVITE_CATCHUP`                                   | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.        | on                                                                  |
+| `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`               | Push relay of the native apps (both or neither; not wired on `main` yet).                                 | none                                                                |
 | `HEALTH_TOKEN`                                     | Bearer token (32 characters or more) that unlocks per-account detail on `/api/health`.                    | off                                                                 |
 | `UPDATE_CHECK_DISABLED`                            | `1`, `true`, `yes` or `on` turns off the release check (no outbound request).                             | off                                                                 |
 | `UPDATE_CHECK_REPO`                                | `owner/name` queried for the latest release.                                                              | the project's repository                                            |

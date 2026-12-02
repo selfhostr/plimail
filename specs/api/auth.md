@@ -38,6 +38,9 @@ API tokens (`Authorization: Bearer`) are V1.1 and are not described here.
 - `auth: session` routes answer `401 { "error": "Not authenticated" }` when the session has no
   `userId`. Routes behind `requireAuth` also check that the user row still exists; when it does not,
   they destroy the session and answer the same 401. (Source: `backend/src/middleware/auth.js:5-23`)
+- New: `requireAuth` and the admin guard also destroy the session and answer that 401 when its
+  `sessionEpoch` is behind the user's epoch (see [Session epoch](#session-epoch)).
+  The admin guard keeps the old order otherwise: no admin user row is `403 "Admin access required"`.
 - Every signed-in request records activity: `users.last_seen_at = NOW()`, written at most once every
   5 minutes per user, fire and forget. (Source: `backend/src/services/lastSeen.js`)
 - The frontend treats `401` on any path **outside** `/auth/` as "session expired" and signs out, and
@@ -74,12 +77,13 @@ The old backend kept them in Redis; the new one keeps them in memory or in Postg
 | Name               | Key                              | Limit                                                                   | Used by                                                                                                                                      |
 | ------------------ | -------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | sign-in budget     | client address (IPv6 on its /64) | `auth_max_attempts` (default 10) per `auth_window_minutes` (default 15) | register, login, 2FA challenge and email code routes, forgot and reset password, passkey sign-in verify, password confirmations for passkeys |
-| login per account  | username + address               | 10 per 15 min                                                           | login, change password, passkey sign-in                                                                                                      |
+| login per account  | username + address               | 10 per 15 min                                                           | login, change password, recovery email change with a password, passkey sign-in                                                               |
 | login per account  | username                         | 30 per hour                                                             | same                                                                                                                                         |
 | second factor      | pending user id                  | 5 per 15 min                                                            | 2FA challenge, verify email code, enrollment enable                                                                                          |
 | email code sending | pending user id                  | 3 per 5 min                                                             | send email code                                                                                                                              |
 | passkey options    | client address                   | 60 per 15 min                                                           | passkey sign-in options                                                                                                                      |
 | TOTP settings      | user id                          | 5 per 15 min, in memory                                                 | `/api/totp/enable`, `/api/totp/disable`                                                                                                      |
+| TOTP setup         | user id                          | 10 per 15 min, in memory                                                | `/api/totp/setup` (new)                                                                                                                      |
 | unlock failures    | user id                          | 5 failures per 15 min                                                   | unlock                                                                                                                                       |
 
 The **client address** is Express's `req.ip` with `trust proxy` set to `TRUST_PROXY_HOPS` (default 1,
@@ -155,6 +159,9 @@ the switch (trusted devices survive, they are in Postgres).
 | `pendingMethod`                               | login with a second factor due                | `'totp'` or `'email'`: the factor the login answer asked for. The email code routes refuse any other (new, not in the old backend)    |
 | `pendingTOTPSecret`, `pendingTOTPSetupExpiry` | TOTP setup (both flows)                       | base32 secret shown, not yet confirmed; 10 min                                                                                        |
 | `passkeyChallenge`                            | passkey options routes                        | `{ purpose: 'login' or 'register', challenge, userId, until }`, 5 min                                                                 |
+| `sessionEpoch`                                | any completed sign-in                         | new: the user's epoch when this session signed in, see [Session epoch](#session-epoch)                                                |
+| `pendingSessionEpoch`                         | login with a second factor due                | new: the epoch when the password was checked; the completed sign-in keeps it                                                          |
+| `reauthAt`                                    | completed sign-in, password checked           | new: epoch ms of the last authentication, for [auth.updateRecoveryEmail](#authupdaterecoveryemail)                                    |
 
 Every completed sign-in **regenerates** the session id before storing `userId` (no session fixation),
 which drops the pending fields.
@@ -183,6 +190,32 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
   (except the kept session's). The old backend scanned all Redis keys for this.
   (Source: `backend/src/services/userSessions.js`)
 - Deleting a user deletes their sessions (cascade), so a deleted user is signed out at once.
+- A session is written back after a request only with `UPDATE ... WHERE id = $1`, never an upsert:
+  a request that loaded the session before a logout or a revocation and saves after it finds no row,
+  writes nothing and sends no cookie. Only a new session id (sign-in, first write) is inserted.
+  The update never lowers `sessionEpoch` either: a request of the same session that loaded it before
+  its own password change cannot write the old epoch back and sign that session out.
+
+### Session epoch
+
+New (security audit, finding 1: a request in flight during a password change could write the deleted
+session back). Each user has an epoch, `user_session_epochs (user_id UUID PK -> users ON DELETE
+CASCADE, epoch INTEGER NOT NULL DEFAULT 0, updated_at)`; no row is epoch 0 (migration
+`0005_user_session_epochs`, `apps/api/src/migrations.ts`, additive: a table beside `users`, which stays
+untouched, and the old backend ignores it after a rollback):
+
+- Every completed sign-in copies it into the session (`sessionEpoch`), as read in the same SELECT as
+  the credential it checks (the password hash, the passkey's user), never re-read afterwards: a
+  password change that commits while bcrypt runs leaves that sign-in revoked. A second factor completes the
+  sign-in under the epoch read when the password was checked (`pendingSessionEpoch`), so a password
+  changed in between leaves that sign-in revoked. Only the second-factor routes use it; a passkey
+  sign-in in the same browser uses its own.
+- Password change, password reset and admin password set add 1 (upsert) in their transaction. The session
+  that changed its own password (or the admin's own, targeting themselves) moves to the new value.
+- `requireAuth`, the admin guard, the admin check of the health route and the WebSocket (upgrade and
+  re-check) refuse a session whose `sessionEpoch` (absent = 0) differs from the user's.
+
+There is no "log out everywhere" route in V1; it would bump the epoch the same way.
 
 ### WebSocket binding
 
@@ -193,7 +226,12 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
 - Session store error: close `1011 "Session unavailable"` (the client retries).
 - No `userId` in the session (signed out, or only pending): close `1008 "Unauthorized"`.
 - `locked` session: close `1008 "Locked"`.
+- New: session revoked by its [epoch](#session-epoch), or user row gone: close `1008 "Unauthorized"`.
 - Otherwise the socket is tagged with `userId` and `sessionId`.
+
+New: every 60 seconds the hub re-reads the session of each open socket and closes it with the same
+codes when the session expired (7 days idle), was deleted, revoked or locked. The old backend checked
+only on upgrade, so a socket outlived its session.
 
 Closing sockets (Source: `backend/src/services/imapManager.js:8254-8265`), always on the next tick:
 
@@ -220,8 +258,8 @@ browser so the next password sign-in skips the second factor.
   matches a row of that user with `expires_at` in the future **and** `created_at` newer than now
   minus the current duration, the second factor is skipped and `last_used_at` is updated. Lowering
   the duration therefore shortens trust of existing devices; `never` disables them all.
-- Logout deletes the row matching the cookie and clears `mf_td`. A password reset or an admin
-  password set deletes all of the user's rows.
+- Logout deletes the row matching the cookie and clears `mf_td`. A password change (new: the old
+  backend kept them), a password reset or an admin password set deletes all of the user's rows.
 - `login` and both second-factor answers report `deviceTrustAvailable: true` when the setting is not
   `never`; the login page shows the "remember this device" checkbox only then.
 - Passkey sign-in never needs trust (it is two factors already).
@@ -614,7 +652,32 @@ Sharp edge: several values are stored as **strings** although the client sends n
 `pageSize`, `syncInterval`, `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`,
 `folderSyncInterval`. Return them as stored; the frontend parses them.
 
-Source: `backend/src/routes/auth.js:773-783`
+Effective values (new backend, additive). Besides what is stored, the answer always carries these keys,
+filled with the old frontend's defaults when absent, so the new frontend never has to guess:
+
+| Key                 | Values                                   | Default                                                | Old backend key       |
+| ------------------- | ---------------------------------------- | ------------------------------------------------------ | --------------------- |
+| `markReadBehavior`  | `immediate`, `delay`, `manual`           | `immediate`                                            | same key, same values |
+| `markReadDelay`     | `"1"`-`"10"` (seconds, a string)         | `"1"`                                                  | same key, same string |
+| `replyDefault`      | `reply`, `replyAll`                      | `reply`                                                | same key, same values |
+| `shortcutsEnabled`  | boolean                                  | `true`                                                 | none (new)            |
+| `undoSendDelay`     | `0`, `5`, `10`, `30` (seconds, a number) | `10`, or `0` when `undoSend` is `false`                | `undoSend` (boolean)  |
+| `undoSend`          | boolean                                  | `true`                                                 | same key              |
+| `remoteImages`      | `ask`, `always`, `never`                 | `ask`, or `always` when `blockRemoteImages` is `false` | `blockRemoteImages`   |
+| `blockRemoteImages` | boolean                                  | `true`                                                 | same key              |
+
+Pairs kept in step: `blockRemoteImages` is `false` exactly when `remoteImages` is `always`, and
+`undoSend` is `false` exactly when `undoSendDelay` is `0`. The new backend writes both keys of a pair
+(see `auth.patchPreferences`); the old backend only the old one. So when the stored pair disagrees, the
+old key was written later (after a rollback) and decides: `remoteImages` becomes `always` (unblocked) or
+`ask` (blocked), `undoSendDelay` becomes `0` (off) or `10` (on, the old fixed window). `never` blocks like
+`ask` and more: `mail.getBody` ignores the sender whitelist and `remoteImages=1`, and the image proxy
+(`mail.getImage`) answers `404`; the frontend does not offer to load the images.
+`shortcuts` (the old map of key overrides) is returned as stored and never changed by `shortcutsEnabled`.
+
+Source: `backend/src/routes/auth.js:773-783`; defaults from `frontend/src/store/index.js:931-970`
+(`replyDefault`, `markReadBehavior`, `markReadDelay`), `frontend/src/store/index.js:1052,1345-1347`
+(`blockRemoteImages`), `frontend/src/utils/heldSend.js:6-10` (`undoSend`: 10 s when on).
 
 ## auth.patchPreferences
 
@@ -637,6 +700,17 @@ Other refusals:
   `{ sort: date|from|subject, dir: asc|desc, starredFirst: boolean }`:
   `400 "listSort must map \"<accountId|all>:<folder>\" to { sort, dir, starredFirst }"`. Entries at the
   default (`date`, `desc`, `false`) are dropped.
+
+New keys (new backend only; the old backend ignores them and keeps them in the JSON):
+
+- `remoteImages`: `ask`, `always` or `never`, else `400 "remoteImages must be ask, always or never"`.
+  Also writes `blockRemoteImages` (`false` for `always`, else `true`), overriding a `blockRemoteImages`
+  sent in the same body.
+- `undoSendDelay`: the number `0`, `5`, `10` or `30`, else `400 "undoSendDelay must be 0, 5, 10 or 30"`.
+  Also writes `undoSend` (`false` for `0`, else `true`), overriding an `undoSend` sent in the same body.
+  The frontend passes it as `undoSeconds` on send (`mail-send.md`).
+- `shortcutsEnabled`: boolean, else `400 "shortcutsEnabled must be a boolean"`. `shortcuts` untouched.
+- `null` counts as absent for these three keys.
 
 Normalized, silently dropped when invalid:
 
@@ -702,8 +776,25 @@ Source: `backend/src/routes/auth.js:1062-1066`; frontend `components/AdminPanel.
 
 `PATCH /api/auth/profile/recovery-email`. Auth: session.
 
-Body: `{ email: string | null }`. Absent: `400 "email required"`. Trimmed, lower-cased; empty or null
-clears it. Not like `a@b.c`: `400 "Invalid email address"`.
+Body: `{ email: string | null, currentPassword?: string }`. Absent: `400 "email required"`. Trimmed,
+lower-cased; empty or null clears it. Not like `a@b.c`: `400 "Invalid email address"`.
+
+New, re-authentication (security audit, finding 4; the old backend took no proof). Any value other
+than the active address (a new one, or removal) needs one of:
+
+- a completed sign-in, or a current password checked by this route or `auth.changePassword`, less
+  than 10 minutes ago in this session (`reauthAt`): this is what lets the unchanged frontend, which
+  sends only `{ email }`, still save right after signing in;
+- `currentPassword`, checked as [auth.changePassword](#authchangepassword) checks it, with the same
+  answers: over 1024 characters or not a string `400 "currentPassword is required"`, account without
+  password `400 { error, code: "no_password" }`, login per account limit
+  `429 { error, code: "rate_limited" }`, wrong `403 { "error": "The current password is wrong",
+  "code": "wrong_password" }`. A right one counts as a fresh re-authentication.
+
+Neither: `403 { "error": "Enter your current password to change the recovery email.", "code":
+"reauth_required" }` (for an account without password: `"Sign out and sign in again, then change the
+recovery email within 10 minutes."`). 403, not 401: the frontend would sign out. The frontend shows
+the text as is. Setting the active address again needs nothing. Success answers are unchanged.
 
 New (the old backend set any address at once, so a stolen session could point reset links at the
 attacker's mailbox and take the account over for good): a **new** address only becomes active from a
@@ -713,7 +804,7 @@ link mailed to it.
   before (the advisory-lock check of `applyRecoveryEmail` still applies, `409 "This recovery email is
   already used by another account."` only for pre-existing duplicates); a pending change is dropped. When
   the value changes, the user's reset tokens and email codes are deleted. Removing hands the account to
-  nobody, so it needs no proof.
+  nobody, but it leaves the user without reset links: it is re-authenticated as above.
 - **Another address**:
   1. `503 { error, code: "smtp_disabled" }` while `SMTP_DISABLED` is set (nothing written; the link could
      not be sent).
@@ -787,9 +878,12 @@ Body: `{ currentPassword: string, newPassword: string, pgpKeys?: array }`.
   `409 { "error": "The password changed meanwhile", "code": "password_changed" }`. Store `pgpKeys`
   when given (PGP is V1.1: the field is accepted and ignored until then, see open questions), set the
   new hash, delete the user's reset tokens and email codes.
+  New in the same transaction: delete the user's trusted devices (the old backend kept them, so a
+  device an intruder had marked kept skipping the second factor) and bump the
+  [session epoch](#session-epoch); this session takes the new epoch.
 - After commit: end every **other** session of the user and their sockets; `password_changed` event.
 
-`200 { "ok": true }`. Trusted devices are kept (unlike a reset).
+`200 { "ok": true }`.
 
 Source: `backend/src/routes/auth.js:1091-1153`
 
@@ -863,6 +957,9 @@ Missing parts: `400 "Invalid push subscription object."`. `endpoint` must parse 
 its host must pass the public host check (no private or reserved address, SSRF guard;
 `400 "Push endpoint host is not allowed."`). Upsert on `(user_id, endpoint)`.
 `200 { "ok": true }`; database failure `500 "Failed to save push subscription."`.
+The check at subscribe time is not the one that counts, since the name can be re-pointed afterwards:
+each push (`webPushSender` in `packages/push`) resolves the endpoint again, refuses it when any address is
+private or reserved or its port is not 443, and connects to the addresses it checked.
 
 Source: `backend/src/routes/auth.js:1347-1382`
 
@@ -881,6 +978,9 @@ Source: `backend/src/routes/auth.js:1384-1401`
 
 Generates a secret as [auth.enrollmentSetup](#authenrollmentsetup), keeps it in the session for
 10 minutes, `200 { "secret": string, "qrCode": string }`.
+
+New: at most 10 per 15 minutes per user (in memory; each call rewrites the session, the old backend
+had no limit): `429 "Too many attempts. Try again later."` with `Retry-After`.
 
 Source: `backend/src/routes/totp.js:38-52`
 
@@ -1096,13 +1196,15 @@ Source: `backend/src/routes/oidc.js:291-310`
 5. **System email** (`system_email_config`) is needed by forgot password, email codes and invites,
    so its admin routes are V1 (see [admin.md](admin.md)).
 6. **Security audit, left for a decision** (each would change what the unchanged frontend does):
-   - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` (the frontend sends only
-     `{ email }`), `totp.enable` (only `{ code }` of the new secret) and creating or editing a rule with
-     a `forward` action (the rule form sends no password and drops the error text) take no password or
-     code. Requiring one would break these screens. Done instead for the recovery address: a new one
-     is confirmed by a link mailed to it, and the old one is told once it changes. Still open: the
-     admin user editor sets a user's recovery address at once (an admin is trusted), and
-     re-authentication when the frontend gains a prompt.
+   - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` now takes the current
+     password or a sign-in of the last 10 minutes (see the route). The unchanged frontend sends only
+     `{ email }`, so after those 10 minutes it shows the `reauth_required` text and the user signs in
+     again. A new address is also confirmed by a link mailed to it, and the old one is told once it
+     changes. `totp.enable` (only `{ code }` of the new secret) and creating or editing a rule with a
+     `forward` action (the rule form sends no password and drops the error text) still take no
+     password or code: requiring one would break these screens. Still open: the admin user editor
+     sets a user's recovery address at once (an admin is trusted), and a password prompt in the
+     frontend.
    - _Unique recovery email in the schema._ Without an index, the write-time check above plus the
      reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
      (after fixing existing duplicates) is proposed to laupernoe (issue #49).

@@ -1,18 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { cpuMs } from '../../test/cpuTime.ts';
 import { normalizeHref, sanitizeEmail, stripEmailHead } from './email.ts';
 
 const quiet = { onWarning: () => {} };
 const clean = (html: string) => sanitizeEmail(html, quiet);
-
-function fastestMs(fn: () => void, runs = 2): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < runs; i += 1) {
-    const start = performance.now();
-    fn();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
-}
 
 describe('script never survives', () => {
   it('drops script elements with their text, and every on* handler', () => {
@@ -159,7 +150,7 @@ describe('CSS', () => {
       'a{filter:invert('.repeat(n),
       '@import "'.repeat(n),
     ]) {
-      expect(fastestMs(() => clean(`<style>${css}</style>`))).toBeLessThan(6000);
+      expect(cpuMs(() => clean(`<style>${css}</style>`), 2)).toBeLessThan(6000);
     }
   });
 });
@@ -197,13 +188,13 @@ describe('the HTML5 rebuild', () => {
   it('gives up within budget on markup that re-creates formatting elements without end', () => {
     const onWarning = vi.fn();
     const html = Array.from({ length: 1000 }, (_, i) => `<b c=${i}>`).join('') + '<p>x'.repeat(5000);
-    expect(fastestMs(() => sanitizeEmail(html, { onWarning }), 1)).toBeLessThan(12000);
+    expect(cpuMs(() => sanitizeEmail(html, { onWarning }))).toBeLessThan(12000);
     expect(onWarning).toHaveBeenCalled();
   });
 
   it('stays fast on a tag with tens of thousands of attributes', () => {
     const html = `<p ${Array.from({ length: 20000 }, (_, i) => `a${i}`).join(' ')}>x</p>`;
-    expect(fastestMs(() => clean(html))).toBeLessThan(6000);
+    expect(cpuMs(() => clean(html), 2)).toBeLessThan(6000);
   });
 });
 

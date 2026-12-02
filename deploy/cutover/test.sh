@@ -26,7 +26,7 @@ for a in "$@"; do
   case $a in
     --check-config) mode=start ;;
     --check-config=cutover) mode=cutover ;;
-    --check-config=*) echo 'Unknown --check-config mode: use --check-config, --check-config=cutover or --check-config=shadow' >&2; exit 1 ;;
+    --check-config=*) echo 'Unknown --check-config mode: use --check-config, --check-config=cutover, --check-config=shadow or --check-config=schema' >&2; exit 1 ;;
   esac
 done
 if [ -n "$mode" ]; then

@@ -212,3 +212,225 @@
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
 }
+
+.wide {
+  width: 520px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.hint {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.muted {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 36px;
+}
+
+.personName {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md);
+}
+
+.smallSelect {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-regular) var(--fs-md) var(--font-ui);
+}
+
+.addRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.addRow .field:first-child {
+  flex: 1;
+}
+
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  margin: calc(var(--space-2) * -1) 0 0;
+  padding: var(--space-2);
+  list-style: none;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-item);
+}
+
+.suggestion {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-regular) var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.suggestion[data-hovered],
+.suggestion[data-focus-visible] {
+  background: var(--c-line);
+}
+
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.linkRow .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.danger {
+  height: 34px;
+  padding: 0 var(--space-8);
+  border: 1px solid var(--c-warning);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-warning-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.danger[data-hovered] {
+  background: var(--c-line);
+}
+
+.danger[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.sharedList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shared {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  min-height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  font-size: var(--fs-base);
+}
+
+.sharedName {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sharedName > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tag {
+  flex-shrink: 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+}
+
+.answers {
+  display: flex;
+  flex-basis: 100%;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-3) 18px;
+}
+
+.mini {
+  height: 24px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.mini[data-hovered] {
+  background: var(--c-line);
+}
+
+.mini[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.sharedHead {
+  padding-right: var(--space-5);
+}
+
+.sharedHeading {
+  margin: var(--space-6) var(--space-5) var(--space-3);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.swatchDot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-round);
+}

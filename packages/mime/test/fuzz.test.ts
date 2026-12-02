@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { type ParsedMessage, parseHeadersOnly, parseMessage } from '../src/parse/index.ts';
 import { sanitizeEmail } from '../src/sanitize/index.ts';
 import { corpusFiles, readCorpus } from './compare.ts';
+import { cpuTimed } from './cpuTime.ts';
 
 const numRuns = Number(process.env.FUZZ_RUNS ?? 150);
 const latin1 = (s: string) => new Uint8Array(Buffer.from(s, 'latin1'));
@@ -15,16 +16,18 @@ const bytesAsText = (b: Uint8Array) => Buffer.from(b).toString('latin1');
 const SMALL_INPUT_MS = 2000;
 
 async function check(raw: Uint8Array): Promise<ParsedMessage> {
-  const start = performance.now();
-  const headers = parseHeadersOnly(raw);
-  expect(typeof headers.subject).toBe('string');
-  const parsed = await parseMessage(raw);
+  const { value: parsed, ms } = await cpuTimed(async () => {
+    const headers = parseHeadersOnly(raw);
+    expect(typeof headers.subject).toBe('string');
+    const parsed = await parseMessage(raw);
+    if (parsed.html) sanitizeEmail(parsed.html, { onWarning: () => {} });
+    return parsed;
+  });
   expect(Array.isArray(parsed.warnings)).toBe(true);
   for (const w of parsed.warnings) expect(typeof w).toBe('string');
   expect(parsed.text === null || typeof parsed.text === 'string').toBe(true);
   expect(parsed.html === null || typeof parsed.html === 'string').toBe(true);
-  if (parsed.html) sanitizeEmail(parsed.html, { onWarning: () => {} });
-  expect(performance.now() - start).toBeLessThan(SMALL_INPUT_MS);
+  expect(ms).toBeLessThan(SMALL_INPUT_MS);
   return parsed;
 }
 
@@ -137,6 +140,14 @@ const disposition = fc.constantFrom(
   "attachment; filename*=utf-8''%E2%80%AEgpj.exe",
 );
 
+// ASCII bytes labelled UTF-16 decode, as the label says, to other characters (VISIBLE_0_x comes out
+// as CJK): that is reading the label, not losing text. A part labelled UTF-16 writes its marker in
+// UTF-16 instead, and the check below leaves it out, as the plain text property does: whether it
+// comes back depends on byte alignment, which a junk header line that postal-mime reads as the
+// first body line shifts by one.
+const utf16 = (s: string) => Buffer.from(s, 'utf16le').toString('latin1');
+const MARKER = /VISIBLE_\d+_x/g;
+
 const leaf = fc
   .record({ type: leafType, charset, cte, disposition, extra: extraHeaders, body })
   .map(
@@ -144,7 +155,7 @@ const leaf = fc
       `Content-Type: ${p.type}${p.charset ? `; charset=${p.charset}` : ''}\n` +
       (p.cte ? `Content-Transfer-Encoding: ${p.cte}\n` : '') +
       (p.disposition ? `Content-Disposition: ${p.disposition}\n` : '') +
-      `${p.extra}\n${p.body}`,
+      `${p.extra}\n${p.charset === 'utf-16' ? p.body.replace(MARKER, utf16) : p.body}`,
   );
 
 const boundary = fc.oneof(
@@ -317,18 +328,15 @@ describe('fuzz: 10 MB inputs stay bounded', () => {
     'address commas': () => `To: ${fill('a@b,').slice(0, 1_500_000)}\r\n\r\nbody`,
     'folded header': () => `Subject: a\r\n${fill(' b\r\n')}\r\nbody`,
   };
-  it.each(Object.keys(shapes))(
-    '%s',
-    async (name) => {
-      const raw = latin1(shapes[name]?.() ?? '');
-      const before = process.memoryUsage().rss;
-      const start = performance.now();
+  it.each(Object.keys(shapes))('%s', async (name) => {
+    const raw = latin1(shapes[name]?.() ?? '');
+    const before = process.memoryUsage().rss;
+    const { ms } = await cpuTimed(async () => {
       parseHeadersOnly(raw);
       const parsed = await parseMessage(raw);
       if (parsed.html) sanitizeEmail(parsed.html, { onWarning: () => {} });
-      expect(performance.now() - start).toBeLessThan(20_000);
-      expect(process.memoryUsage().rss - before).toBeLessThan(1024 * 1024 * 1024);
-    },
-    60_000,
-  );
+    });
+    expect(ms).toBeLessThan(20_000);
+    expect(process.memoryUsage().rss - before).toBeLessThan(1024 * 1024 * 1024);
+  });
 });

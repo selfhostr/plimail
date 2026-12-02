@@ -1,0 +1,222 @@
+.head {
+  display: grid;
+  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
+  border-bottom: 1px solid var(--c-line);
+}
+
+.dayHead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) 0;
+}
+
+.dayName {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.dayNumber {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-round);
+  color: var(--c-ink);
+  font-size: 16px;
+  font-weight: var(--fw-semibold);
+}
+
+.dayNumber[data-today] {
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.allDay {
+  display: grid;
+  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
+  border-bottom: 1px solid var(--c-line);
+}
+
+.allDayLabel {
+  padding: var(--space-3) var(--space-4) 0 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  text-align: right;
+}
+
+.allDayCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+  border-left: 1px solid var(--c-line);
+}
+
+.allDayEvent,
+.event {
+  box-sizing: border-box;
+  border: 1px solid var(--c-selected-line);
+  border-radius: var(--radius-item);
+  background: var(--c-line);
+  color: var(--c-ink);
+  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.allDayEvent {
+  padding: var(--space-2) var(--space-4);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--fw-semibold);
+}
+
+.allDayEvent[data-focus-visible],
+.event[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.body {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
+}
+
+.hours {
+  display: flex;
+  flex-direction: column;
+}
+
+.hour {
+  height: 60px;
+  box-sizing: border-box;
+  padding: 0 var(--space-4) 0 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  text-align: right;
+  transform: translateY(-7px);
+}
+
+.column {
+  position: relative;
+  height: 1440px;
+  border-left: 1px solid var(--c-line);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--c-line) 0,
+    var(--c-line) 1px,
+    transparent 1px,
+    transparent 60px
+  );
+}
+
+.column[data-weekend] {
+  background-color: var(--c-surface);
+}
+
+.event {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+}
+
+.eventTitle {
+  font-weight: var(--fw-semibold);
+}
+
+.eventTime {
+  color: var(--c-ink-2);
+}
+
+.eventLocation {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--c-ink-soft);
+}
+
+.eventLocationText {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.now {
+  position: absolute;
+  right: 0;
+  left: 56px;
+  height: 0;
+  pointer-events: none;
+}
+
+.nowLine {
+  position: relative;
+  width: calc(100% / var(--cols, 7));
+  border-top: 2px solid var(--c-warning);
+}
+
+.nowDot {
+  position: absolute;
+  top: -6px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-round);
+  background: var(--c-warning);
+}
+
+.column[data-creating] {
+  cursor: ns-resize;
+}
+
+.ghost {
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  border: 1px dashed var(--c-ink-2);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fw-semibold) var(--fs-sm) var(--font-ui);
+  pointer-events: none;
+}
+
+.event {
+  touch-action: none;
+}
+
+.event[data-dragging] {
+  z-index: 3;
+  border-color: var(--c-ink-2);
+  box-shadow: var(--shadow-float);
+  cursor: grabbing;
+}
+
+.resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 8px;
+  cursor: ns-resize;
+}

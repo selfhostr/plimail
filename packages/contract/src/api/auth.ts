@@ -87,6 +87,12 @@ export const Preferences = z.object({
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   customCss: z.string().optional(),
+  /** New key: the calendar's time zone, an IANA name (`Europe/Zurich`). Absent: the browser's zone. */
+  calendarTimezone: z.string().optional(),
+  /** New key: the first day of the calendar week. Absent: `monday`. */
+  weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
+  /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
+  savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */
@@ -112,8 +118,33 @@ export const ReauthErrorBody = ErrorBody.extend({ reauth: z.string() });
 const PasskeyUnavailable = CodedErrorBody.extend({ reason: z.string() });
 const PasswordConfirm = z.object({ password: z.string() });
 /** A WebAuthn JSON object from `@simplewebauthn/browser`; checked by the WebAuthn library, not here. */
-const WebAuthnJson = z.object({ id: z.string() });
-const WebAuthnOptions = z.object({ options: z.object({ challenge: z.string() }) });
+/**
+ * Loose objects: a client that parses with these schemas must keep every key (`rawId`, `response`, `rp`,
+ * `user`, `pubKeyCredParams`...), which the browser and the server need; a plain `z.object` would strip them.
+ */
+const WebAuthnJson = z.looseObject({ id: z.string() });
+const WebAuthnOptions = z.object({ options: z.looseObject({ challenge: z.string() }) });
+
+/** One signed-in session of the user (`auth.sessions`). */
+export const AuthSession = z.object({
+  /** An opaque handle (a hash of the session id), never the session id itself. */
+  id: z.string(),
+  current: z.boolean(),
+  createdAt: z.string(),
+  lastSeenAt: z.string(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+});
+
+/** One row of the user's own security log (`auth.events`). */
+export const UserAuthEvent = z.object({
+  id: z.string(),
+  type: z.string(),
+  at: z.string(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  success: z.boolean(),
+});
 
 export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
 
@@ -215,6 +246,40 @@ export const authRoutes = defineRoutes([
     auth: 'session',
     responses: { 200: z.object({ user: MeUser }), 401: ErrorBody },
     spec: `${SPEC}#authme`,
+  },
+  {
+    id: 'auth.sessions',
+    method: 'GET',
+    path: '/api/auth/sessions',
+    auth: 'session',
+    responses: { 200: z.object({ sessions: z.array(AuthSession) }), 401: ErrorBody },
+    spec: `${SPEC}#authsessions`,
+  },
+  {
+    id: 'auth.revokeOtherSessions',
+    method: 'POST',
+    path: '/api/auth/sessions/revoke-others',
+    auth: 'session',
+    responses: { 200: z.object({ ok: z.literal(true), revoked: z.number() }), 401: ErrorBody },
+    spec: `${SPEC}#authrevokeothersessions`,
+  },
+  {
+    id: 'auth.revokeSession',
+    method: 'DELETE',
+    path: '/api/auth/sessions/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#authrevokesession`,
+  },
+  {
+    id: 'auth.events',
+    method: 'GET',
+    path: '/api/auth/events',
+    auth: 'session',
+    query: z.object({ limit: z.string().optional(), before: z.string().optional() }),
+    responses: { 200: z.object({ events: z.array(UserAuthEvent) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#authevents`,
   },
   {
     id: 'auth.lock',

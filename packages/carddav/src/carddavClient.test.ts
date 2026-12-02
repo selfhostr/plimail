@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bindCredentials, CarddavClient, type CarddavTransport, type SyncState } from './carddavClient.ts';
+import {
+  BASIC_ORIGINS_MAX,
+  bindCredentials,
+  CarddavClient,
+  type CarddavTransport,
+  type SyncState,
+} from './carddavClient.ts';
 import { CarddavConflictError, CarddavError } from './errors.ts';
 
 type Seen = { method: string; url: string; headers: Record<string, string>; body: string };
@@ -396,11 +402,79 @@ describe('writes', () => {
     expect(seen.map((r) => [r.method, r.headers['If-Match']])).toEqual([['DELETE', '"e1"']]);
   });
 
+  it('sends an empty body with a delete, so the request has a Content-Length', async () => {
+    const bodies: unknown[] = [];
+    const transport: CarddavTransport = {
+      async fetch(_url, init) {
+        bodies.push(init.body);
+        return new Response(null, { status: 204 });
+      },
+      async validateHost() {
+        return null;
+      },
+    };
+    await new CarddavClient(transport).deleteCard(`${BOOK}a.vcf`, '"e1"', creds());
+    expect(bodies).toEqual(['']);
+  });
+
+  it('keeps the code of a transport refusal, so the caller can tell it from a network failure', async () => {
+    class Refused extends Error {
+      readonly code = 'carddav_read_only';
+      readonly status = 503;
+    }
+    const transport: CarddavTransport = {
+      async fetch() {
+        throw new Refused('Address book writes are turned off');
+      },
+      async validateHost() {
+        return null;
+      },
+    };
+    const err = await new CarddavClient(transport)
+      .deleteCard(`${BOOK}a.vcf`, '"e1"', creds())
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CarddavError);
+    expect(err).toMatchObject({ code: 'carddav_read_only', message: 'Address book writes are turned off' });
+    expect((err as Error).cause).toBeInstanceOf(Refused);
+    // A plain network failure keeps the usual words and carries no code.
+    const down: CarddavTransport = {
+      async fetch() {
+        throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') });
+      },
+      async validateHost() {
+        return null;
+      },
+    };
+    const failed = await new CarddavClient(down)
+      .deleteCard(`${BOOK}a.vcf`, '"e1"', creds())
+      .catch((e: unknown) => e);
+    expect(failed).toMatchObject({ message: 'Could not reach the CardDAV server: connect ECONNREFUSED' });
+    expect((failed as { code?: string }).code).toBeUndefined();
+  });
+
   it('refuses an update or delete with no known etag, without a request', async () => {
     const { transport, seen } = fakeTransport(() => new Response('', { status: 204 }));
     const client = new CarddavClient(transport);
     await expect(client.updateCard(`${BOOK}a.vcf`, 'x', '', creds())).rejects.toThrow(/not known/);
     await expect(client.deleteCard(`${BOOK}a.vcf`, '', creds())).rejects.toThrow(/not known/);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('origins held as Basic', () => {
+  it(`remembers at most ${BASIC_ORIGINS_MAX}, the oldest first out`, async () => {
+    const { transport } = fakeTransport((req) =>
+      req.headers.Authorization
+        ? xml(ms())
+        : new Response('', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="x"' } }),
+    );
+    const client = new CarddavClient(transport);
+    for (let i = 0; i <= BASIC_ORIGINS_MAX; i++) {
+      const origin = `https://dav${i}.test`;
+      await client
+        .listAddressBooks(`${origin}/books/`, bindCredentials(origin, { username: 'u', password: 'pw' }))
+        .catch(() => {});
+    }
+    expect(client.basicOriginsHeld).toBe(BASIC_ORIGINS_MAX);
   });
 });

@@ -73,6 +73,8 @@ export function BodyFrame({
         metaKey: e.metaKey,
         altKey: e.altKey,
         shiftKey: e.shiftKey,
+        repeat: e.repeat,
+        isComposing: e.isComposing,
         bubbles: true,
         cancelable: true,
       });

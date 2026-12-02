@@ -5,7 +5,9 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { type DragEvent, useEffect, useState } from 'react';
 import { useAccounts, useFolders } from '../../app/api.ts';
+import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
+import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
@@ -47,12 +49,15 @@ export function MailScreen({
   scope,
   openId,
   q = '',
+  acc = '',
   cat,
 }: {
   scope: Scope;
   openId: string | undefined;
   /** `?q=`: the search shown in the list instead of the folder. */
   q?: string;
+  /** `?acc=`: the account the search is limited to, from the filter panel. */
+  acc?: string;
   /** `?cat=`: only the mail of this category. */
   cat?: string;
 }) {
@@ -81,7 +86,7 @@ export function MailScreen({
 
   const searching = q.length > 0;
   const folderList = useMessageList(cat ? { ...scope, category: cat } : scope, !searching);
-  const found = useSearchResults(q, scope);
+  const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
   const pages: ListPage[] = list.data?.pages ?? [];
   // A message whose archive, move or delete is held for the undo bar stays out, whatever a refetch says.
@@ -133,18 +138,21 @@ export function MailScreen({
   })();
 
   // The open message and the search both live in the URL: opening or closing one keeps the other.
-  const withQ = { ...(q ? { q } : {}), ...(cat ? { cat } : {}) };
+  const withQ = { ...(q ? { q, ...(acc ? { acc } : {}) } : {}), ...(cat ? { cat } : {}) };
   const hrefFor = (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`;
   const openMessage = (id: string) => void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
   const closeMessage = () => void navigate({ to: pathname, search: withQ } as never);
-  const search = (next: string) =>
+  const search = (next: string, account: string) =>
     void navigate({
       to: pathname,
-      search: { ...(next ? { q: next } : {}), ...(cat ? { cat } : {}) },
+      search: { ...(next ? { q: next, ...(account ? { acc: account } : {}) } : {}), ...(cat ? { cat } : {}) },
       replace: true,
     } as never);
   const filterCategory = (next: string | undefined) =>
-    void navigate({ to: pathname, search: { ...(q ? { q } : {}), ...(next ? { cat: next } : {}) } } as never);
+    void navigate({
+      to: pathname,
+      search: { ...(q ? { q, ...(acc ? { acc } : {}) } : {}), ...(next ? { cat: next } : {}) },
+    } as never);
 
   const moveCursor = (entry: Entry | undefined) => {
     if (!entry) return;
@@ -275,7 +283,8 @@ export function MailScreen({
   const permanent = pendingDelete ?? [];
 
   return (
-    <ExtraProvider onLeave={leave}>
+    <HighlightTerms terms={searching ? highlightTerms(q) : []}>
+      <ExtraProvider onLeave={leave}>
       <div className={s.screen}>
         <h1 className="sr-only">{title}</h1>
         <section aria-label={t.messages.list} className={s.listPane}>
@@ -292,7 +301,7 @@ export function MailScreen({
               />
             ) : (
               <div className={s.searchRow}>
-                <SearchBox q={q} onSearch={search} />
+                <SearchBox q={q} acc={acc} onSearch={search} />
                 {searching ? null : <CategoryFilter value={cat} onChange={filterCategory} />}
               </div>
             )}
@@ -361,7 +370,8 @@ export function MailScreen({
           }}
         />
       </div>
-    </ExtraProvider>
+      </ExtraProvider>
+    </HighlightTerms>
   );
 }
 

@@ -1,4 +1,6 @@
 import type { Database, Logger } from '@plimail/core';
+import type { CarriedState } from '../../categories/carry.ts';
+import type { Classifier } from '../../categories/store.ts';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
 import type { NewMessagesHook } from './calendarParts.ts';
@@ -35,6 +37,8 @@ export type SyncDeps = {
   sleep?: (ms: number) => Promise<void>;
   /** I6: UIDs a move has in flight. Without it nothing is held. */
   moveGuard?: MoveGuardView;
+  /** The categorizer and the state of moved rows the destination files again. Without it, neither. */
+  categories?: SyncCategories;
 };
 
 /** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */
@@ -42,6 +46,13 @@ export type MoveGuardView = {
   isHeld(accountId: string, folder: string, uid: number): boolean;
   /** The sync left these UIDs alone: sync the folder again once nothing holds them. */
   spared(accountId: string, folder: string, uids: readonly number[]): void;
+};
+
+export type SyncCategories = {
+  /** Null when categorization is off for the account. */
+  classifier(accountId: string): Promise<Classifier | null>;
+  /** The state a move left for this message (taken once), or null when it is new mail. */
+  take(accountId: string, folder: string, messageId: string | null, date: Date | null): CarriedState | null;
 };
 
 export type FolderSyncOptions = {
@@ -67,8 +78,8 @@ export type FolderSyncOptions = {
   /** Checked between batches; the sync then ends incomplete, without its checkpoint. */
   signal?: AbortSignal;
   /**
-   * Profile `snippetIndex`: a first sync reads the previews of its newest new rows on the same client,
-   * so they show before the snippet indexer gets to them.
+   * Profile `snippetIndex`: a sync reads the previews of its newest new rows on the same client, first
+   * sync or new mail, so they show in the list it reloads rather than after the snippet indexer.
    */
   previews?: boolean;
   /**
@@ -77,6 +88,12 @@ export type FolderSyncOptions = {
    * a notify rule filed elsewhere. When it throws, the new mail is announced as without rules.
    */
   screenNewMail?: (insertedIds: string[]) => Promise<NewMailScreen>;
+  /**
+   * Someone asked for this folder (`MailEngine.syncFolder`: the open folder, the Sent copy after a send, a
+   * deleted draft): a run that ends normally sends `sync_complete` even when nothing changed, as the old
+   * `syncFolderOnDemand` did (specs/ws.md#sync_complete), so the view that asked refetches once.
+   */
+  onDemand?: boolean;
 };
 
 /** What the inbox rules did with new INBOX rows. */

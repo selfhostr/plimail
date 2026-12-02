@@ -1,5 +1,5 @@
 import { createDb } from '@plimail/core';
-import { connect, OtherClient } from '@plimail/lab';
+import { connect, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -10,8 +10,9 @@ import {
   type WithClient,
 } from '../src/index.ts';
 
-// u2 (shared with body.lab.test.ts; lab files run one at a time). Needs a disposable PostgreSQL with the schema.
-const USER = 'u2';
+// A mailbox of this file's own. The run's disposable PostgreSQL comes from labSetup.ts.
+const lease = labUser('rules');
+const USER = lease.user;
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
   debug() {},
@@ -71,6 +72,7 @@ describe.skipIf(!url)('inbox rules on Dovecot', () => {
   afterAll(async () => {
     await other.close();
     reader.close();
+    await lease.dispose();
     await db.destroy();
   });
 
@@ -84,12 +86,12 @@ describe.skipIf(!url)('inbox rules on Dovecot', () => {
     const messageId = `<${token}@lab.test>`;
     await other.add(
       'INBOX',
-      `Message-ID: ${messageId}\r\nFrom: Shop <shop@lab.test>\r\nTo: u2@lab.test\r\nSubject: Receipt ${token}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nthanks\r\n`,
+      `Message-ID: ${messageId}\r\nFrom: Shop <shop@lab.test>\r\nTo: ${USER}@lab.test\r\nSubject: Receipt ${token}\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nthanks\r\n`,
     );
     const untouchedId = `<keep-${token}@lab.test>`;
     await other.add(
       'INBOX',
-      `Message-ID: ${untouchedId}\r\nFrom: Friend <friend@lab.test>\r\nTo: u2@lab.test\r\nSubject: Hello\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nhi\r\n`,
+      `Message-ID: ${untouchedId}\r\nFrom: Friend <friend@lab.test>\r\nTo: ${USER}@lab.test\r\nSubject: Hello\r\nDate: Tue, 01 Dec 2026 10:00:00 +0000\r\n\r\nhi\r\n`,
     );
 
     const sync = await syncFolder(deps, accountId, 'INBOX', fast);

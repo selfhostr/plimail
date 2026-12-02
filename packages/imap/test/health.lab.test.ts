@@ -1,12 +1,14 @@
 // The connection health invariants on Dovecot, through Toxiproxy: IDLE really runs, an endless reconnect
 // is bounded and ends in a visible failure, and the health state keeps the age of the last good sync.
-import { lab, toxiproxy } from '@plimail/lab';
+import { lab, labUser, toxiproxy } from '@plimail/lab';
 import { ImapFlow, type ImapFlowOptions } from 'imapflow';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type ConnEvent, ConnectionManager, type ImapCredentials, type Timings } from '../src/index.ts';
 
 // u1, read only: nothing here writes to the mailbox.
-const USER = 'u1';
+const lease = labUser('health');
+const USER = lease.user;
+afterAll(() => lease.dispose());
 const direct: ImapCredentials = {
   host: lab.host,
   port: lab.imap.port,
@@ -14,7 +16,13 @@ const direct: ImapCredentials = {
   user: USER,
   pass: lab.password,
 };
-const proxied: ImapCredentials = { ...direct, port: lab.imapProxied.port };
+let proxy: toxiproxy.LabProxy;
+let proxied: ImapCredentials = direct;
+beforeAll(async () => {
+  proxy = await toxiproxy.createProxy('health');
+  proxied = { ...direct, port: proxy.port };
+});
+afterAll(() => proxy?.remove());
 
 function manager(
   creds: ImapCredentials,
@@ -61,7 +69,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Toxiproxy resets every connection `afterMs` after it opens: logins succeed, then the session dies. */
 async function resetPeer(afterMs: number): Promise<void> {
-  const res = await fetch(`${lab.toxiproxyApi}/proxies/imap/toxics`, {
+  const res = await fetch(`${lab.toxiproxyApi}/proxies/${proxy.name}/toxics`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -78,7 +86,7 @@ let current: ConnectionManager | null = null;
 afterEach(async () => {
   await current?.shutdown();
   current = null;
-  await toxiproxy.heal();
+  await proxy.heal();
 });
 
 describe('connection health on Dovecot', () => {
@@ -133,7 +141,7 @@ describe('connection health on Dovecot', () => {
     await until(() => m.health(USER).idling, 5_000, 'IDLE');
     const synced = m.health(USER).lastSyncAt;
 
-    await toxiproxy.cut();
+    await proxy.cut();
     const before = persistent().length;
     await sleep(4_000);
     // a health check every 100 ms: 40 connects in 4 s without the ladder; with it 0, 400, 800, 1600 ms apart
@@ -147,7 +155,7 @@ describe('connection health on Dovecot', () => {
     expect(errors.filter((e) => /keeps failing/.test(e))).toHaveLength(1);
     expect(events.some((e) => e.type === 'account_error')).toBe(true);
 
-    await toxiproxy.heal();
+    await proxy.heal();
     await until(() => m.health(USER).connected, 8_000, 'the reconnect');
     // failed until the session has held stableConnectionMs with a good sync
     expect(m.health(USER).state).toBe('failed');
@@ -187,7 +195,7 @@ describe('connection health on Dovecot', () => {
     current = m;
     expect(await m.start(USER)).toBe(true);
     await until(() => m.health(USER).state === 'idle', 5_000, 'IDLE');
-    await toxiproxy.hang();
+    await proxy.hang();
     const t0 = Date.now();
     await m.syncNow(USER).catch(() => {});
     await until(() => !m.health(USER).connected, 4_000, 'the force-close');

@@ -508,8 +508,11 @@ alerts for a muted account (mute read fresh from the database, so it applies wit
 
 The one exception is the **first sync of a new account's INBOX** (#122): the unread among its 20
 newest messages are announced, as the old connect sync of the newest 20 did; the backfill that follows
-announces nothing. Whether those rows pass through the block list and the inbox rules first, as new mail
-does, is **to be confirmed by laupernoe** (same in `specs/ws.md`, `new_messages`).
+announces nothing. Those rows go through the **block list only**: a blocked sender's mail is left out of
+the announcement and stays where it is. No inbox rule runs on them: they are old mail, and a rule moving
+or deleting them the moment an account is added was a side effect of the old engine, not a feature.
+With `snippetIndex`, a first sync reads the previews of its 20 newest rows in **INBOX and Sent only**;
+new mail of a later sync has its preview in any folder (same in `specs/ws.md`, `new_messages`).
 
 **Why.** Alerts for old mail on backfill or on another device's moves were noise; #762 (mute not
 applied until reconnect). Tests: `backend/src/services/inboxRules.test.js:970-1017`. Code:

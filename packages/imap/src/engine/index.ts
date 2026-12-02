@@ -2,10 +2,12 @@ import type { Config, Database, EventBus, Logger } from '@plimail/core';
 import type { Timings } from '../conn/constants.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
+import type { HostPolicySource } from '../conn/types.ts';
 import type { RuleForwarder } from '../rules/index.ts';
 import type { NewMessagesHook } from '../sync/exec/calendarParts.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import { ImapMailEngine } from './engine.ts';
+import { createPendingPushStore } from './pendingStore.ts';
 import { createEngineStore } from './store.ts';
 
 export {
@@ -23,6 +25,7 @@ export {
 } from './engine.ts';
 export { MessageMismatchError, NotFoundError } from './errors.ts';
 export { EngineEmitter, toEngineEvent } from './events.ts';
+export { createPendingPushStore } from './pendingStore.ts';
 export type { StalenessHealth } from './staleness.ts';
 export {
   type AccountRow,
@@ -40,9 +43,13 @@ export type CreateMailEngineOptions = {
   /** When given, the engine publishes every event for the account's owner (then do not bridge it again). */
   bus?: EventBus;
   /**
-   * Read for `ALLOW_PRIVATE_IMAP_HOSTS`, `IMAP_MAX_PERSISTENT_PER_HOST` and `IMAP_READ_ONLY`.
-   * Defaults to `process.env`.
+   * The admin policy (SPEC rule 8): plain text and skipping certificate checks, private hosts. Applied
+   * to every IMAP connection the engine opens (pool, IDLE, sync sessions, previews). A function is read
+   * before every connect, so the caller owns caching and the env overrides. Required: `{}` is the safe
+   * default (STARTTLS required, certificates checked, private hosts refused).
    */
+  policy: HostPolicySource;
+  /** Read for `IMAP_MAX_PERSISTENT_PER_HOST` and `IMAP_READ_ONLY`. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /** Connection timings; tests shrink them. */
   timings?: Partial<Timings>;
@@ -62,7 +69,6 @@ export type CreateMailEngineOptions = {
   tokens?: TokenProvider;
 };
 
-const truthy = (v: string | undefined) => v === '1' || v === 'true';
 /** Fail-closed: a value set by mistake ("yes", "on", a typo) keeps the engine read-only. */
 const readOnlyFlag = (v: string | undefined) => {
   const s = (v ?? '').trim().toLowerCase();
@@ -78,6 +84,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     db: opts.db,
     log: opts.log,
     store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
+    pending: createPendingPushStore(opts.db, { log: opts.log }),
     readOnly,
     ...(opts.bus ? { bus: opts.bus } : {}),
     ...(opts.backfill ? { backfill: opts.backfill } : {}),
@@ -87,8 +94,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
       new ConnectionManager({
         credentials,
         tick,
-        // As the old backend: the account's own TLS settings decide; private hosts only when allowed.
-        policy: { allowInsecureTls: true, allowPrivateHosts: truthy(env.ALLOW_PRIVATE_IMAP_HOSTS) },
+        policy: opts.policy,
         maxPersistentPerHost: parseMaxPersistentPerHost(env.IMAP_MAX_PERSISTENT_PER_HOST),
         ...(opts.timings ? { timings: opts.timings } : {}),
         ...(opts.tokens ? { tokens: opts.tokens } : {}),

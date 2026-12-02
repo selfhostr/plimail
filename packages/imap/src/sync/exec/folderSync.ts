@@ -6,12 +6,14 @@
 // kept failing, an abort, the epoch changing underneath) leaves the rows written so far, which
 // the next sync picks up, and no checkpoint.
 
-import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
+import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import { sql } from 'kysely';
 import type { StructNode } from '../../body/structure.ts';
+import { applyCarried } from '../../categories/store.ts';
 import { type NewMessagePayload, ws } from '../../events/index.ts';
 import { collectAutoContacts } from '../../readmodel/contacts.ts';
 import { readSnippet, storeSnippets } from '../../readmodel/snippets.ts';
+import { isBlocked } from '../../rules/evaluate.ts';
 import {
   type CachedFolder,
   DEFAULT_SYNC_OPTIONS,
@@ -30,13 +32,14 @@ import { formatUidSet, type Uid } from '../uidSet.ts';
 import { calendarPartsOf, type NewCalendarPart, type NewMessagesEvent } from './calendarParts.ts';
 import { FetchLadder, imapErrorText } from './fetchLadder.ts';
 import { loadFolderRoles } from './folderList.ts';
-import { flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
+import { fetchQueries, flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
 import {
   dbNow,
   loadFolder,
   prepareFolder,
   recordCheckpoint,
   recordUnfetchable,
+  refreshCachedCounts,
   repairReadState,
   stampFirstSync,
   upsertMessages,
@@ -50,28 +53,16 @@ import {
   type SyncDeps,
 } from './types.ts';
 
-const HEADER_QUERY: FetchQueryObject = {
-  uid: true,
-  flags: true,
-  envelope: true,
-  bodyStructure: true,
-  internalDate: true,
-  size: true,
-  headers: true,
-};
-/** Rule 52: what is asked again for a UID the full query left out. */
-const ENVELOPE_QUERY: FetchQueryObject = { uid: true, flags: true, envelope: true, internalDate: true };
-
 /** A full UID set read while the mailbox moved is retried this many times before giving up. */
 const MEMBERSHIP_ATTEMPTS = 2;
 /** `backfill_progress` every this many batches (rule 52). */
 const PROGRESS_EVERY = 10;
 /** A first INBOX sync treats the unread among this many newest messages as new, as a connect did before. */
 const FIRST_SYNC_ANNOUNCED = 20;
-/** A first sync reads the preview of this many of its newest messages, so lists show text at once. */
-const FIRST_SYNC_PREVIEWS = 20;
+/** A sync reads the preview of this many of its newest new messages, so lists show text at once. */
+const NEW_ROW_PREVIEWS = 20;
 /** The start of a text part read for such a preview. */
-const FIRST_SYNC_PREVIEW_BYTES = 64 * 1024;
+const PREVIEW_BYTES = 64 * 1024;
 
 class Incomplete extends Error {}
 
@@ -213,16 +204,24 @@ type FetchState = {
   progressTotal: number;
   /** `backfill_progress` was sent at the start: `backfill_complete` closes it. */
   reportsProgress: boolean;
+  /** The sync threw: the rows it wrote are settled, but it filled nothing. */
+  failed: boolean;
   inserted: Array<{ id: string; row: MessageRow }>;
   /** INBOX only: invitations held back until the inbox rules ran, so their refs name where the mail ended up. */
   invites: NewMessagesEvent['messages'];
   omitted: number;
   /** Set when a UID was skipped: the plan is then not fully applied. */
   skipped: number;
-  /** Previews still to read from the next written batch (a first sync's newest messages). */
+  /** A new account's first INBOX sync: the unread among its newest rows are news (see firstInboxNews). */
+  firstNews: boolean;
+  /** Their senders are still to be remembered: as soon as those rows are in, not after the whole fill. */
+  contactsDue: boolean;
+  /** Previews still to read from the next written batch (the sync's newest new messages). */
   previews: number;
   /** UIDs a move held (I6): not written, so the plan is not fully applied either. */
   held: number;
+  /** Rows a move dropped that this sync filed again: written, not new mail. */
+  refiled: number;
 };
 
 /** Splits `uids` into those a move holds and the others, and tells the guard which ones were left. */
@@ -241,7 +240,8 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
   const rows = new Map<Uid, MessageRow>();
   const calendar = new Map<Uid, NewCalendarPart[]>();
   const structures = new Map<Uid, StructNode>();
-  const full = await client.fetchAll(formatUidSet(uids), HEADER_QUERY, { uid: true });
+  const queries = fetchQueries(labelStore);
+  const full = await client.fetchAll(formatUidSet(uids), queries.headers, { uid: true });
   for (const m of full) {
     if (!wanted.has(m.uid)) continue;
     rows.set(m.uid, m.headers ? rowFromHeaders(m, labelStore) : rowFromEnvelope(m, labelStore));
@@ -251,7 +251,7 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
   }
   const left = uids.filter((u) => !rows.has(u));
   if (left.length > 0) {
-    const thin = await client.fetchAll(formatUidSet(left), ENVELOPE_QUERY, { uid: true });
+    const thin = await client.fetchAll(formatUidSet(left), queries.envelope, { uid: true });
     for (const m of thin)
       if (wanted.has(m.uid) && !rows.has(m.uid)) rows.set(m.uid, rowFromEnvelope(m, labelStore));
   }
@@ -259,10 +259,10 @@ async function fetchRows(client: ImapFlow, uids: readonly Uid[], labelStore: boo
 }
 
 /**
- * The previews of a first sync's newest new rows, read on the client that fetched them. A preview is a
+ * The previews of a sync's newest new rows, read on the client that fetched them. A preview is a
  * convenience: a failure leaves the rows to the snippet indexer and never fails the sync.
  */
-async function readFirstPreviews(
+async function readNewPreviews(
   deps: SyncDeps,
   client: ImapFlow,
   accountId: string,
@@ -276,7 +276,7 @@ async function readFirstPreviews(
     for (const uid of uids) {
       const structure = structures.get(uid);
       if (!structure) continue;
-      const snippet = await readSnippet(client, uid, structure, FIRST_SYNC_PREVIEW_BYTES);
+      const snippet = await readSnippet(client, uid, structure, PREVIEW_BYTES);
       tried.push(uid);
       if (snippet) snippets.set(uid, snippet.replaceAll('\u0000', ''));
     }
@@ -325,6 +325,7 @@ async function fetchRound(
       const free = new Set(spared.free);
       const rows = fetched.rows.filter((r) => free.has(r.uid));
       state.held += spared.held.length;
+      await categorize(deps, accountId, path, rows);
       const written = await upsertMessages(deps.db, accountId, path, rows);
       const byUid = new Map(rows.map((r) => [r.uid, r]));
       const invites: NewMessagesEvent['messages'] = [];
@@ -332,6 +333,10 @@ async function fetchRound(
       for (const w of written) {
         const row = byUid.get(w.uid);
         if (!w.isNew || !row) continue;
+        if (await refile(deps, accountId, path, w.id, row)) {
+          state.refiled++;
+          continue;
+        }
         state.inserted.push({ id: w.id, row });
         fresh.push(row.uid);
         const calendarParts = calendar.get(w.uid);
@@ -343,7 +348,7 @@ async function fetchRound(
       if (state.previews > 0 && fresh.length > 0) {
         const newest = fresh.sort((a, b) => b - a).slice(0, state.previews);
         state.previews = 0;
-        await readFirstPreviews(deps, client, accountId, path, newest, structures);
+        await readNewPreviews(deps, client, accountId, path, newest, structures);
       }
       if (path === 'INBOX') state.invites.push(...invites);
       else if (invites.length > 0) notifyNewMessages(deps, { accountId, folder: path, messages: invites });
@@ -357,6 +362,12 @@ async function fetchRound(
       state.queue.splice(0, batch.length);
       state.batchesDone++;
       if (state.batchesDone === 1) await stampFirstSync(deps.db, accountId);
+      if (written.length > 0) await countsAfter(deps, accountId, path);
+      // batches go newest first: once this many rows are in, the newest are among them
+      if (state.contactsDue && (state.inserted.length >= FIRST_SYNC_ANNOUNCED || state.queue.length === 0)) {
+        state.contactsDue = false;
+        await rememberWriters(deps, accountId, newestUnread(state));
+      }
       if (state.totalBatches > 1 && state.batchesDone % PROGRESS_EVERY === 0) {
         const synced = state.progressBase + state.inserted.length;
         deps.emit(accountId, ws.backfillProgress(accountId, synced, state.progressTotal));
@@ -380,6 +391,15 @@ async function fetchRound(
       }
       await sleep(verdict.delayMs);
     }
+  }
+}
+
+/** The cached counts are a convenience: failing to refresh them never fails the sync. */
+async function countsAfter(deps: SyncDeps, accountId: string, path: string): Promise<void> {
+  try {
+    await refreshCachedCounts(deps.db, accountId, path);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: cached folder counts not refreshed');
   }
 }
 
@@ -419,6 +439,30 @@ async function releaseInvites(
   } catch (err) {
     deps.log.warn({ err, accountId }, 'sync: invitations not handed to the hook');
   }
+}
+
+/** The category of each row about to be written, where categorization is on. It never fails the sync. */
+async function categorize(deps: SyncDeps, accountId: string, path: string, rows: MessageRow[]) {
+  if (!deps.categories || rows.length === 0) return;
+  try {
+    const classify = await deps.categories.classifier(accountId);
+    if (!classify) return;
+    for (const row of rows) row.category = classify(row);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: categories not assigned to this batch');
+  }
+}
+
+/** A message a move dropped the row of: it gets back what only Plimail knew, and is not new mail. */
+async function refile(deps: SyncDeps, accountId: string, path: string, id: string, row: MessageRow) {
+  const carried = deps.categories?.take(accountId, path, row.messageId, row.date);
+  if (!carried) return false;
+  try {
+    await applyCarried(deps.db, id, carried);
+  } catch (err) {
+    deps.log.warn({ accountId, folder: path, err }, 'sync: state of a moved message not restored');
+  }
+  return true;
 }
 
 /** Hands new invitations to the hook without waiting for it: the sync never depends on it. */
@@ -533,6 +577,11 @@ async function runFolderSync(
 
         const writtenOff = new Set(await writtenOffUids(deps.db, accountId, path, server.uidValidity));
         const queue = plan.fetchBatches.flatMap((b) => b.uids).filter((u) => !writtenOff.has(u));
+        // a resumed or reset first sync adds nothing: its newest rows were cached before
+        const firstNews =
+          path === 'INBOX' && plan.mode === 'initial' && !plan.resetCache && made.cached.messages.size === 0;
+        const previews =
+          options.previews === true && (plan.mode !== 'initial' || (await opensFirst(deps, accountId, path)));
         state = {
           queue,
           ladder: new FetchLadder(backfill.batchSize, backfill.errorDelayMs),
@@ -541,12 +590,16 @@ async function runFolderSync(
           progressBase: plan.resetCache ? 0 : made.cached.messages.size - plan.deleteUids.length,
           progressTotal: server.exists,
           reportsProgress: false,
+          failed: false,
           inserted: [],
           invites: [],
           omitted: 0,
           skipped: 0,
-          previews: plan.mode === 'initial' && options.previews === true ? FIRST_SYNC_PREVIEWS : 0,
+          firstNews,
+          contactsDue: firstNews,
+          previews: previews ? NEW_ROW_PREVIEWS : 0,
           held: kept.held.length,
+          refiled: 0,
         };
         state.reportsProgress =
           state.totalBatches > 1 || (options.reportBackfill === true && queue.length > 0);
@@ -591,8 +644,12 @@ async function runFolderSync(
       if (p && st && st.inserted.length > 0) {
         // It did not fill the folder: no backfill_complete, which would read as the end of the backfill.
         st.reportsProgress = false;
+        st.failed = true;
         try {
-          await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, options);
+          await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, {
+            ...options,
+            onDemand: false,
+          });
         } catch (settleErr) {
           log.error({ err: settleErr, accountId, folder: path }, 'sync: rows of a failed sync not announced');
         }
@@ -633,6 +690,8 @@ async function runFolderSync(
       { accountId, folder: path, reason: incompleteReason },
       'sync: incomplete, no checkpoint recorded',
     );
+    // what this run deleted, flagged or wrote shows in the counts all the same
+    await countsAfter(deps, accountId, path);
   }
 
   const insertedIds = await settleWritten(deps, accountId, path, p, st, deleted, flagsChanged, options);
@@ -671,7 +730,7 @@ async function settleWritten(
     p.plan.mode === 'incremental'
       ? [...st.inserted].sort((a, b) => a.row.uid - b.row.uid).map((m) => m.id)
       : [];
-  await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options.screenNewMail);
+  await announce(deps, accountId, path, p, st, insertedIds, deleted, flagsChanged, options);
   if (st.invites.length > 0) await releaseInvites(deps, accountId, st.invites);
   return insertedIds;
 }
@@ -713,13 +772,49 @@ async function repairReadStateIfNeeded(
 }
 
 /**
+ * INBOX and Sent are the lists opened first after an account is added: a first sync reads the previews of
+ * their newest rows. Other folders wait for the snippet indexer, which spares the walk 20 body reads each.
+ */
+async function opensFirst(deps: SyncDeps, accountId: string, path: string): Promise<boolean> {
+  return path === 'INBOX' || (await loadFolderRoles(deps.db, accountId)).sent === path;
+}
+
+/**
+ * INV-23: the block list, without the rules, on a first sync's news. A blocked sender's mail is not
+ * announced and stays where it is: none of it is new mail. When the list cannot be read, all are announced.
+ */
+async function unblocked(
+  deps: SyncDeps,
+  accountId: string,
+  news: FetchState['inserted'],
+): Promise<FetchState['inserted']> {
+  if (news.length === 0) return news;
+  try {
+    const rows = await deps.db
+      .selectFrom('block_list')
+      .innerJoin('email_accounts', 'email_accounts.user_id', 'block_list.user_id')
+      .select('block_list.email_address')
+      .where('email_accounts.id', '=', accountId)
+      .execute();
+    if (rows.length === 0) return news;
+    const blocked = new Set(rows.map((r) => r.email_address.trim().toLowerCase()));
+    return news.filter((m) => !isBlocked(m.row.fromEmail, blocked));
+  } catch (err) {
+    deps.log.warn({ accountId, err }, 'sync: block list not read, first-sync news announced unfiltered');
+    return news;
+  }
+}
+
+/**
  * A first sync fills the cache, so most of it is not news; but the unread among the newest messages
  * of a new account's INBOX are, as they were when the old engine's connect synced the newest 20.
  * A resumed or reset first sync adds nothing: its newest rows were cached before.
  */
-function firstInboxNews(path: string, p: Planned, st: FetchState): FetchState['inserted'] {
-  if (path !== 'INBOX' || p.plan.mode !== 'initial' || p.plan.resetCache || p.cached.messages.size > 0)
-    return [];
+function firstInboxNews(st: FetchState): FetchState['inserted'] {
+  return st.firstNews ? newestUnread(st) : [];
+}
+
+function newestUnread(st: FetchState): FetchState['inserted'] {
   return [...st.inserted]
     .sort((a, b) => b.row.uid - a.row.uid)
     .slice(0, FIRST_SYNC_ANNOUNCED)
@@ -736,11 +831,15 @@ async function announce(
   insertedIds: readonly string[],
   deleted: number,
   flagsChanged: number,
-  screenNewMail: FolderSyncOptions['screenNewMail'],
+  { screenNewMail, onDemand }: FolderSyncOptions,
 ): Promise<void> {
   const emit = (e: Parameters<SyncDeps['emit']>[1]) => deps.emit(accountId, e);
   const inserted = st.inserted.length;
-  if (st.reportsProgress) emit(ws.backfillComplete(accountId));
+  // A first sync is the folder's backfill: its backfill_complete comes after its new_messages, as the old
+  // engine's connect sent them, and stands for the sync_complete, as in the old walk of the folders; a
+  // sync_complete as well would reload the lists and the counts once more.
+  const filled = p.plan.mode === 'initial' && inserted > 0 && !st.failed;
+  if (st.reportsProgress && !filled) emit(ws.backfillComplete(accountId));
 
   const byId = new Map(st.inserted.map((m) => [m.id, m]));
   const unread = insertedIds.flatMap((id) => {
@@ -758,8 +857,10 @@ async function announce(
     ...fresh.map((m) =>
       summary(accountId, path, m.id, screen?.muted.has(m.id) ? { ...m.row, isRead: true } : m.row),
     ),
-    // A first sync is not screened: its rows are not new mail, no rule files them.
-    ...firstInboxNews(path, p, st).map((m) => summary(accountId, path, m.id, m.row)),
+    // A first sync's rows are not new mail: no rule files them, only the block list keeps them quiet.
+    ...(await unblocked(deps, accountId, firstInboxNews(st))).map((m) =>
+      summary(accountId, path, m.id, m.row),
+    ),
   ];
   const alerts =
     path === 'INBOX'
@@ -768,7 +869,8 @@ async function announce(
           ...(screen ? await filedAlerts(deps, accountId, unread, screen.notify) : []),
         ]
       : [];
-  if (messages.length > 0 || alerts.length > 0) {
+  const news = messages.length > 0 || alerts.length > 0;
+  if (news) {
     emit(
       ws.newMessages({
         accountId,
@@ -780,27 +882,37 @@ async function announce(
       }),
     );
   }
+  const closesFill = filled && (news || st.reportsProgress);
+  if (closesFill) emit(ws.backfillComplete(accountId));
   const filed = screen !== null && insertedIds.some((id) => !screen.remaining.has(id));
-  if (filed || (messages.length === 0 && alerts.length === 0 && (inserted > 0 || deleted > 0))) {
+  const written = inserted + st.refiled;
+  if (onDemand === true || filed || (!news && !closesFill && (written > 0 || deleted > 0))) {
     emit(ws.syncComplete(accountId));
   }
   if (flagsChanged > 0) emit(ws.flagsSynced(accountId));
-  const writers = fresh.length > 0 ? fresh : firstInboxNews(path, p, st);
-  if (path === 'INBOX' && writers.length > 0) {
-    // Remembering who wrote is a convenience: it must never fail the sync.
-    try {
-      await collectAutoContacts(
-        deps.db,
-        accountId,
-        writers.map((m) => m.row),
-      );
-    } catch (err) {
-      deps.log.warn({ accountId, err }, 'sync: auto-contacts not collected');
-    }
-  }
+  // a first sync remembered its writers during the fetch, unless it stopped before its newest rows were in
+  if (path === 'INBOX') await rememberWriters(deps, accountId, st.contactsDue ? firstInboxNews(st) : fresh);
   if (inserted > 0 && path !== 'INBOX') {
     const roles = await loadFolderRoles(deps.db, accountId);
     if (roles.drafts === path) emit(ws.draftsChanged(accountId));
+  }
+}
+
+/** Remembering who wrote is a convenience: it must never fail the sync. */
+async function rememberWriters(
+  deps: SyncDeps,
+  accountId: string,
+  writers: ReadonlyArray<{ row: MessageRow }>,
+): Promise<void> {
+  if (writers.length === 0) return;
+  try {
+    await collectAutoContacts(
+      deps.db,
+      accountId,
+      writers.map((m) => m.row),
+    );
+  } catch (err) {
+    deps.log.warn({ accountId, err }, 'sync: auto-contacts not collected');
   }
 }
 

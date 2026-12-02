@@ -1,4 +1,11 @@
-import type { Database, EventBus, KeyInput, Logger } from '@plimail/core';
+import {
+  type Config,
+  type Database,
+  type EventBus,
+  encryptionKeyring,
+  type KeyInput,
+  type Logger,
+} from '@plimail/core';
 import type { Timings } from '../conn/constants.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
 import type { TokenProvider } from '../conn/oauth.ts';
@@ -37,8 +44,11 @@ export {
 
 export type CreateMailEngineOptions = {
   db: Database;
-  /** A bare key, or a keyring (current + previous) so rows sealed before a rotation still decrypt. */
-  config: { encryptionKey: KeyInput };
+  /**
+   * Core's `Config` as is (`ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS`), or an explicit keyring in
+   * `encryptionKey`: either way rows sealed before a rotation still decrypt.
+   */
+  config: EngineKeyConfig;
   log: Logger;
   /** When given, the engine publishes every event for the account's owner (then do not bridge it again). */
   bus?: EventBus;
@@ -65,6 +75,25 @@ export type CreateMailEngineOptions = {
   tokens?: TokenProvider;
 };
 
+/** `Pick<Config, 'encryptionKey' | 'encryptionKeyPrevious'>`, or `{ encryptionKey: Keyring }`. */
+export type EngineKeyConfig =
+  | Pick<Config, 'encryptionKey' | 'encryptionKeyPrevious'>
+  | { encryptionKey: KeyInput; encryptionKeyPrevious?: undefined };
+
+/**
+ * The keys the engine decrypts with. A bare key goes through core's `encryptionKeyring`, so passing the
+ * whole `Config` keeps `ENCRYPTION_KEY_PREVIOUS` instead of silently dropping it; a keyring is kept as is.
+ * Encryption (none in the engine today) would use the current key only.
+ */
+export function engineKeyring(config: EngineKeyConfig): KeyInput {
+  const key = config.encryptionKey;
+  if (typeof key !== 'string') return key;
+  return encryptionKeyring({
+    encryptionKey: key,
+    ...(config.encryptionKeyPrevious ? { encryptionKeyPrevious: config.encryptionKeyPrevious } : {}),
+  });
+}
+
 const truthy = (v: string | undefined) => v === '1' || v === 'true';
 /** Fail-closed: a value set by mistake ("yes", "on", a typo) keeps the engine read-only. */
 const readOnlyFlag = (v: string | undefined) => {
@@ -80,7 +109,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
   return new ImapMailEngine({
     db: opts.db,
     log: opts.log,
-    store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
+    store: createEngineStore(opts.db, engineKeyring(opts.config), opts.log),
     pending: createPendingPushStore(opts.db),
     readOnly,
     ...(opts.bus ? { bus: opts.bus } : {}),

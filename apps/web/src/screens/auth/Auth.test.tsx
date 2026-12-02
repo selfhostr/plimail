@@ -171,7 +171,8 @@ describe('a session that expires or locks while the app is open', () => {
     await u.click(screen.getByRole('button', { name: 'Déverrouiller' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Session verrouillée' })).toBeNull());
     // The app comes back as it was: the account opened behind the lock is still open.
-    expect(await screen.findByRole('heading', { level: 1, name: 'Courrier' })).toBeTruthy();
+    const nav = await screen.findByRole('navigation', { name: 'Boîtes aux lettres' });
+    expect(nav.closest('[hidden]')).toBeNull();
     expect(screen.getByRole('button', { name: /^Gmail/ }).getAttribute('aria-expanded')).toBe('true');
   });
 

@@ -13,9 +13,10 @@ type Theme = 'dark' | 'light';
 async function prepare(page: Page, theme: Theme, session?: 'signedOut' | 'locked') {
   await page.addInitScript(
     ([t, s]) => {
-      localStorage.setItem('plimail.theme', t as string);
-      document.documentElement.dataset.theme = t as string;
       if (s) localStorage.setItem('plimail.mock.session', s);
+      // The cached theme preference, applied before the first paint like the app's own start script.
+      localStorage.setItem('plimail.theme', t as string);
+      if (document.documentElement) document.documentElement.dataset.theme = t as string;
     },
     [theme, session ?? ''],
   );

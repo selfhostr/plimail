@@ -2,9 +2,9 @@ import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useStat
 import type { Calendar, Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
+import { calendarVars } from './color.ts';
 import { DRAG_THRESHOLD, slotFromGesture } from './drag.ts';
 import { EventPopover } from './EventPopover.tsx';
-import { calendarVars } from './color.ts';
 import { Pin } from './icons.tsx';
 import { allDaySpan, daySegments } from './layout.ts';
 import s from './TimeGrid.module.css';

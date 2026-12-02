@@ -1,0 +1,138 @@
+/* The administration, in the language of the settings (docs/design/Reglages.dc.html, settings/kit). Only
+   what the kit does not have: the search bar, the user avatar and tags, the invite link. */
+
+.toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.search {
+  width: 360px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* An announcement line: empty until an action says what it did. */
+.notice {
+  min-height: 20px;
+  margin: var(--space-4) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.notice:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+/* The profile avatar of the bottom bar, at the same size. */
+.avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.tag {
+  margin-left: var(--space-4);
+  padding: 1px 6px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  vertical-align: 1px;
+}
+
+.who {
+  margin-left: var(--space-4);
+  color: var(--c-ink-2);
+}
+
+.cause {
+  display: block;
+  color: var(--c-warning-ink);
+}
+
+.mono {
+  color: var(--c-ink);
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+}
+
+.value {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.sub {
+  margin: var(--space-6) 0 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6) 0;
+}
+
+.linkBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.linkLabel {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.link {
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-item);
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  word-break: break-all;
+  user-select: all;
+}
+
+.denied {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 48px;
+}
+
+.deniedLink {
+  margin-top: var(--space-6);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.deniedLink[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* Under the settings sections, set apart by a line: it leaves Réglages for another page. */
+.adminLink {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--c-line);
+}

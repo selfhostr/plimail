@@ -1,7 +1,18 @@
 // Admin settings, invites and system email on a database with no rows (emptyDb): guards, refusals and
 // answers that need nothing stored. The stored flows are in test/auth.db.test.ts (lab Postgres).
 import { adminRoutes } from '@plimail/contract';
+import type { DB } from '@plimail/core';
 import { SmtpDisabledError } from '@plimail/smtp';
+import {
+  type CompiledQuery,
+  type DatabaseConnection,
+  type Driver,
+  Kysely,
+  PostgresAdapter,
+  PostgresIntrospector,
+  PostgresQueryCompiler,
+  type QueryResult,
+} from 'kysely';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { inviteEmailError, registerAdminSettingsRoutes } from './adminSettings.ts';
@@ -246,5 +257,44 @@ describe('SMTP_DISABLED', () => {
     const body = await jsonOf(await call('POST', '/api/admin/invites', { email: 'a@b.co' }));
     expect(body).toMatchObject({ ok: true, emailSent: false, emailError: OFF });
     expect(body.inviteUrl).toMatch(/register\?invite=/);
+  });
+});
+
+/** A database with no rows whose `count(*)` answers 0: the paged lists run to their end. */
+function countingDb(): Kysely<DB> {
+  return new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: (): Driver => ({
+        init: async () => {},
+        acquireConnection: async (): Promise<DatabaseConnection> => ({
+          executeQuery: async <R>(q: CompiledQuery): Promise<QueryResult<R>> => ({
+            rows: (/count\(\*\)/i.test(q.sql) ? [{ n: '0' }] : []) as R[],
+          }),
+          streamQuery: async function* () {},
+        }),
+        beginTransaction: async () => {},
+        commitTransaction: async () => {},
+        rollbackTransaction: async () => {},
+        releaseConnection: async () => {},
+        destroy: async () => {},
+      }),
+      createIntrospector: (db) => new PostgresIntrospector(db),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
+}
+
+describe('paging of the admin lists', () => {
+  it('reads a repeated limit or offset as the old backend did (parseInt of its text), not as a 400', async () => {
+    const deps = createTestDeps({}, countingDb());
+    deps.users.add(ADMIN, true);
+    const { app } = createTestApp(deps);
+    const cookie = await loginCookie(deps, { userId: ADMIN, username: 'root', isAdmin: true });
+    for (const path of ['/api/admin/users', '/api/admin/invites', '/api/admin/auth-events']) {
+      const res = await app.request(`${path}?limit=1&limit=2&offset=0&offset=5`, { headers: { cookie } });
+      expect(res.status, path).toBe(200);
+      expect(await jsonOf(res), path).toMatchObject({ total: 0 });
+    }
   });
 });

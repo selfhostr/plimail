@@ -1,6 +1,6 @@
 import dns from 'node:dns';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchTextSafe } from './safeFetch.ts';
+import { fetchTextSafe, guardedLookup } from './safeFetch.ts';
 
 describe('fetchTextSafe', () => {
   it('refuses plain HTTP and private literals without connecting anywhere', async () => {
@@ -36,5 +36,14 @@ describe('fetchTextSafe name resolution (SSRF)', () => {
   it('refuses an IPv4-mapped IPv6 answer that points inside', async () => {
     answers('::ffff:127.0.0.1');
     expect(await fetchTextSafe('https://autoconfig.evil.example/x', { allowPrivate: false })).toBeNull();
+  });
+});
+
+describe('guardedLookup (INV-18)', () => {
+  it('fails with ETIMEOUT when the resolver never answers', async () => {
+    const err = await new Promise<Error | null>((resolve) =>
+      guardedLookup(false, (() => {}) as never, 20)('slow.example.test', { all: true }, (e) => resolve(e)),
+    );
+    expect(err).toMatchObject({ code: 'ETIMEOUT' });
   });
 });

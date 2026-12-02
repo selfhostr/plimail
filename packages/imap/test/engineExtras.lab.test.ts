@@ -132,7 +132,9 @@ describe.skipIf(!url)('engine extras on Dovecot and Postgres', () => {
     // another client sends the receipt after our sync: the row does not know
     await other.flag(folder, uid, ['$MDNSent', '\\Seen']);
     const got = await engine.fetchHeaders(ref, { withFlags: true });
-    expect(got.headers).toContain('Disposition-Notification-To: other@lab.test');
+    expect(Buffer.from(got.headers).toString('latin1')).toContain(
+      'Disposition-Notification-To: other@lab.test',
+    );
     expect(got.flags).toEqual(expect.arrayContaining(['$MDNSent', '\\Seen']));
     await expect(
       engine.fetchHeaders({ ...ref, messageId: `<${unique()}>` }, { withFlags: true }),

@@ -13,7 +13,7 @@ Do not run both on the same soak mailboxes at the same time.
    and drops it at the end (`--keep-db` keeps it).
 2. Appends a corpus to `soak01`..`soak10` (`--seed-messages` per account, 1 in 5 in `Archive`).
 3. Starts the API (`node --inspect=127.0.0.1:<port> apps/api/src/main.ts`) with
-   `ALLOW_PRIVATE_IMAP_HOSTS=true` and the shadow safeguards `SMTP_DISABLED`, `CALDAV_READ_ONLY`,
+   `ALLOW_PRIVATE_IMAP_HOSTS=true` and the shadow safeguards `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`,
    `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`, but **without** `IMAP_READ_ONLY`: the soak writes to the lab
    mailboxes on purpose. A random `HEALTH_TOKEN` unlocks the per-account health.
 4. Registers two users (`--users`), spreads the accounts between them, each account behind its own

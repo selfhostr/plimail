@@ -16,7 +16,7 @@ type Lookup = (
   cb: (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void,
 ) => void;
 
-type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean; maxBytes?: number };
+export type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean; maxBytes?: number };
 
 /** The most a remote answer may hold when the caller names no cap (the CalDAV listing cap). */
 export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
@@ -74,6 +74,28 @@ export function pinnedFetch(url: string, init: RequestInit, policy: Policy): Pro
   } catch (err) {
     return Promise.reject(err);
   }
+  return pinnedRequest(url, init, policy);
+}
+
+/**
+ * pinnedFetch with another write switch: `assertAllowed` runs on the verb before any lookup or socket. The
+ * CardDAV transport passes CARDDAV_READ_ONLY's check here (addressBooks/transport.ts).
+ */
+export function guardedPinnedFetch(
+  assertAllowed: (method: string) => void,
+): (url: string, init: RequestInit, policy: Policy) => Promise<Response> {
+  return (url, init, policy) => {
+    // The network end of the point of control, whoever calls: before any lookup or socket.
+    try {
+      assertAllowed(init.method ?? 'GET');
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return pinnedRequest(url, init, policy);
+  };
+}
+
+function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<Response> {
   const target = new URL(url);
   const host = target.hostname.replace(/^\[|\]$/g, '');
   if (isIP(host) && !policy.allowPrivate && validateHostLiteral(host)) {

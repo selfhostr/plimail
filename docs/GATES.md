@@ -216,9 +216,14 @@ backend on the fake engine: 436 passed, 4 skipped, 0 failed (#113, open).
 
 **Criterion.** One night on real accounts, read only: same UIDs, IDLE active, memory stable.
 
-The shadow stack is laupernoe's (`deploy/shadow`: `compose.yml`, `env.example`; the guarded launcher is #107).
-Read it there, it is not repeated here. The database comparison is `scripts/shadow-compare.ts` (exit 0 same,
-1 diff, 2 failure).
+The shadow stack is laupernoe's (`deploy/shadow`, #107: `start.sh`, `compare.sh`, `stop.sh`, `test.sh`,
+`compose.yml`, `env.example`). The steps are in `deploy/shadow/USAGE.txt` and are not repeated here: `./start.sh`
+takes a fresh read-only `pg_dump` of the old database into the shadow's own Postgres, starts the API and the
+15 minute compare loop, and refuses (tearing everything down) unless the guards, ports, networks and roles check
+out; `./compare.sh` runs one comparison now; `./stop.sh` stops everything and deletes the copy. The database
+comparison is `scripts/shadow-compare.ts` (exit 0 same, 1 diff, 2 failure).
+
+The shadow image is built from noe/batch-2 + #149 + #171 + #107 (`plimail-ts:shadow`, see `USAGE.txt`).
 
 ### Prerequisites (tick all before the night)
 
@@ -227,38 +232,41 @@ Read it there, it is not repeated here. The database comparison is `scripts/shad
 - [ ] #171 (engine applies the admin TLS and private-host policy). Without it STARTTLS stays opportunistic and
       `imap_skip_tls_verify` skips certificate checks whatever the admin decided: not acceptable on real accounts.
 - [ ] #172 (bounded regex rules), #173 and #187 (migrations and search indexes, see G4).
-- [ ] #107 (guarded launcher) merged, or the manual commands of `deploy/shadow/env.example` followed to the letter.
-- [ ] `ENCRYPTION_KEY` and `SESSION_SECRET` are the production values, on a **copy** of the database
-      (`pg_dump | pg_restore`) with `smtp_host` set to NULL.
-- [ ] `HEALTH_TOKEN` of 32 characters or more in the shadow `.env` (a shorter one stops the process at start).
+- [ ] #107 (guarded launcher) merged. There is no manual path: start the run with `./start.sh` only.
+- [ ] `.env` from `env.example`: `ENCRYPTION_KEY` is the production one (or `KEYS_FROM_CONTAINER` names the old
+      backend's container), `COMPARE_DB_PASSWORD` is the one of the read-only `shadow_ro` role created as
+      `USAGE.txt` shows. **No production `SESSION_SECRET`**: `start.sh` generates a fresh one per run, with
+      `HEALTH_TOKEN` and the copy's database password. It also sets `smtp_host` to NULL in the copy and leaves
+      OAuth accounts off.
 - [ ] Someone is named to read `compare.log` and the API log the next morning.
 
 ### Guards: all on, and their boot lines
 
-Every guard fails closed (any value but empty, `0` or `false` turns it on) except `IMAP_READ_ONLY`, which the
-engine parses as `1`/`true` (#107 makes it fail closed). After the start, each line must be in the log of the
-running container:
+Seven guards, all set to `1` by `deploy/shadow/compose.yml`. Every one fails closed (any value but empty, `0`
+or `false` turns it on; the engine reads `IMAP_READ_ONLY` that way since batch-2). `start.sh` checks them twice:
+in the created containers before any dump is taken, then in `/proc/1/environ` of the running API together with
+the boot line of each (for `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only when the image has their code; an image
+that names one must log its line). A missing switch or line makes it refuse. To read them yourself:
 
 ```bash
-docker compose logs api | grep -E 'SMTP_DISABLED|CALDAV_READ_ONLY|IMAP_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY'
+docker compose logs api | grep -E 'IMAP_READ_ONLY|SMTP_DISABLED|CALDAV_READ_ONLY|PUSH_DISABLED|OAUTH_REFRESH_DISABLED|SIEVE_READ_ONLY|CARDDAV_READ_ONLY'
 ```
 
-| Variable                 | Boot line starts with                                         | Where                                   | On `main` |
-| ------------------------ | ------------------------------------------------------------- | --------------------------------------- | --------- |
-| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                        | `logShadowGuards`, `packages/smtp`      | yes       |
-| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`                 | `logShadowGuards`, `packages/calendar`  | yes       |
-| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox` | engine (`createMailEngine`)             | with #149 |
-| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`             | `logShadowGuards`, `apps/api/src/push`  | yes       |
-| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`         | `logShadowGuards`, `apps/api/src/oauth` | yes       |
-| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`                 | `logShadowGuards` (#156, draft)         | no        |
+| Variable                 | Boot line starts with                                         | Where                                    | On `main` |
+| ------------------------ | ------------------------------------------------------------- | ---------------------------------------- | --------- |
+| `IMAP_READ_ONLY`         | `IMAP_READ_ONLY: the mail engine will not change any mailbox` | engine (`createMailEngine`)              | with #149 |
+| `SMTP_DISABLED`          | `SMTP_DISABLED: every send is refused`                        | `shadowGuardLines`, `packages/smtp`      | yes       |
+| `CALDAV_READ_ONLY`       | `CALDAV_READ_ONLY: no calendar write is sent`                 | `shadowGuardLines`, `packages/calendar`  | yes       |
+| `PUSH_DISABLED`          | `PUSH_DISABLED: no Web Push notification is sent`             | `shadowGuardLines`, `apps/api/src/push`  | yes       |
+| `OAUTH_REFRESH_DISABLED` | `OAUTH_REFRESH_DISABLED: no OAuth token is refreshed`         | `shadowGuardLines`, `apps/api/src/oauth` | yes       |
+| `SIEVE_READ_ONLY`        | `SIEVE_READ_ONLY: no Sieve script is written`                 | `shadowGuardLines` (#156)                | no        |
+| `CARDDAV_READ_ONLY`      | `CARDDAV_READ_ONLY: no address book write is sent`            | `shadowGuardLines` (#196)                | no        |
 
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST. `PUSH_DISABLED` is also on when `IMAP_READ_ONLY`
   is on. `OAUTH_REFRESH_DISABLED` means an OAuth account stops syncing after its token's hour: expected for one night.
-- There is no `CARDDAV_READ_ONLY` anywhere in the code today, so no such line exists. CardDAV has no shadow
-  guard: decide with laupernoe whether the shadow accounts may write contacts, or add one before the night.
-- `deploy/shadow/compose.yml` on `main` sets only `IMAP_READ_ONLY` and `SMTP_DISABLED`. Add the others
-  to the service environment (or use #107) before the start. A guard whose line is missing means the night does not start.
-- `SIEVE_READ_ONLY` only matters once #156 merges (the ManageSieve routes are V1.1-empty on `main`).
+- `SIEVE_READ_ONLY` and `CARDDAV_READ_ONLY` only matter once #156 and #196 merge (before that the image has
+  no ManageSieve or CardDAV write); `start.sh` then requires their lines like the five others.
+- A guard whose line is missing means the night does not start.
 
 ### Pass criteria
 
@@ -315,11 +323,14 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       `SMTP_DISABLED` absent. In the admin settings, "Email système" is filled and its test button succeeds. Since
       #151 reset mails go through it only and without it nothing is sent (the route still answers 200): nobody
       could reset a password. Send one reset by hand.
-- [ ] **Disk for search.** The GIN search index (built in the background after the start by #187) takes about 1.5
-      times the text of the mails: about 300 MB per 100 000 messages of 2 KB, up to about 1.5 GB with 10 KB
-      bodies. Check free space on the PostgreSQL volume first. Postgres needs the `unaccent` and `pg_trgm`
-      extensions (trusted: the database owner is enough); a managed Postgres without CREATE rights needs them
-      created beforehand. After a major PostgreSQL upgrade, `REINDEX` the trigram index.
+- [ ] **Disk for search.** The GIN search index `idx_messages_search_trgm` (built in the background after the
+      start, see Migrations below) takes about 1.5 times the text of the mails: about 300 MB per 100 000
+      messages of 2 KB, up to about 1.5 GB with 10 KB bodies. Check free space on the PostgreSQL volume first.
+      Postgres needs the `unaccent` and `pg_trgm` extensions, created `WITH SCHEMA public` by `0007` (trusted:
+      the database owner is enough); a managed Postgres without CREATE rights needs them created beforehand (one
+      already installed in another schema, such as `extensions`, is left there and used). After a major
+      PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
+      version it was built on).
 - [ ] **Shadow guards removed.** None of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
       `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY` is left from the shadow `.env`, and none of their boot lines is in
       the log. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts stop
@@ -337,11 +348,19 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and
-      the search functions (`0007`, #187), all idempotent and run at start before the server listens, so the time
-      counts against `HEALTH_TIMEOUT`. Time them on a restored, production-sized copy of the dump and raise
-      `HEALTH_TIMEOUT` if close to 120 s. The old search indexes (`idx_messages_search_vector`, the three
-      `*_trgm`) stay as long as a return to the old backend is possible. #110 (`is_deleted` NOT NULL, unique recovery
-      email, open) is the one migration that is not additive: count the duplicate recovery emails beforehand.
+      `0007_search_functions` (laupernoe's search batch, wired by #187), all idempotent and run at start before
+      the server listens, so the time counts against `HEALTH_TIMEOUT`. `0007` creates `unaccent` and `pg_trgm`
+      `WITH SCHEMA public` and the `IMMUTABLE` functions `public.plimail_fold`, `public.plimail_search_text` and
+      `public.plimail_search_recipients`; it builds no index, so it is quick. The two search indexes
+      (`idx_messages_search_trgm`, GIN about 1.5 times the text, and `idx_messages_search_order`) are built
+      afterwards in the background, `CREATE INDEX CONCURRENTLY`, one process at a time (advisory lock), without
+      blocking writes: the server is healthy before they exist and search is correct but slow until then. The log
+      says `search indexes built` (with the time) or `search indexes not built` (the next start tries again; an
+      index left INVALID is dropped and rebuilt). Time the migrations and the build on a restored,
+      production-sized copy of the dump and raise `HEALTH_TIMEOUT` if the migrations come close to 120 s. The old
+      search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
+      backend is possible. #110 (`is_deleted` NOT NULL, unique recovery email, open) is the one migration that is
+      not additive: count the duplicate recovery emails beforehand.
 - [ ] **Cutover check, both ways, on the final image.**
       `pnpm --filter @plimail/e2e-cutover cutover-check` (forward: old writes, new reads; reverse: new writes,
       old reads) and `bash deploy/cutover/test.sh`. Local result of 2026-12-02: forward 35 pass, 0 fail, 1 expected
@@ -363,7 +382,11 @@ the dump loses everything written since the cutover and is a decision, not a scr
 
 - Data written by the new backend stays, and is read by the old one (`cutover-check` reverse proves it).
 - Added tables (`sessions`, `recovery_email_changes`, `pending_flag_pushes`, `mail_invites` markers) and the new
-  search functions and indexes stay and are harmless to the old backend (the old search indexes were kept).
+  search functions and indexes stay and are harmless to the old backend (the old search indexes were kept). To
+  get the disk back after a rollback that is meant to last:
+  `DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;` then the same for `idx_messages_search_order`
+  (CONCURRENTLY takes one index per statement and runs outside a transaction). Leave the `plimail_*` functions and the extensions:
+  they cost nothing and a new start would need them again.
 - **Lost:** flag changes queued in `pending_flag_pushes` that were not yet sent are never replayed by the old
   backend. Mail sent between the cutover and the rollback is not undone; scheduled sends the new backend created
   are sent by the old one. Users are signed out again.

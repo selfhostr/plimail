@@ -83,6 +83,17 @@ waits for health. `--dry-run` prints the commands.
   directions. Users sign in again (USAGE.txt: "sign in again").
 - The dump is for a manual `pg_restore` in a real disaster. Never restore it over newer data.
 - Keep `backups/` for at least a week after the switch.
+- The old backend ignores the search functions and the two search indexes the new one adds; they only
+  cost on writes. Once you stay on the old backend for good, drop the indexes (the functions and the
+  `unaccent` extension are harmless):
+
+  ```sql
+  DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_trgm;
+  DROP INDEX CONCURRENTLY IF EXISTS idx_messages_search_order;
+  ```
+
+  The other way round, keep the old backend's search indexes (`idx_messages_search_vector` and the
+  `*_trgm` indexes on sender and subject) for as long as a return to it is possible.
 
 ## Rehearsal
 

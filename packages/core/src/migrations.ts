@@ -55,22 +55,34 @@ export const CORE_MIGRATIONS: Migration[] = [
     // Calls are schema-qualified because index builds and autovacuum run with a restricted search_path.
     name: '0007_search_functions',
     statements: [
-      'CREATE EXTENSION IF NOT EXISTS unaccent',
-      'CREATE EXTENSION IF NOT EXISTS pg_trgm',
-      // Lower case, accents off: "Élève" and "eleve" fold to the same text.
-      `CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
-        LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-        AS $$ SELECT lower(public.unaccent('public.unaccent'::regdictionary, t)) $$`,
+      // In public, not in the first schema of the search_path, which may be another one.
+      'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public',
+      'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public',
+      // Lower case, accents off: "Élève" and "eleve" fold to the same text. An extension already installed
+      // in another schema (`extensions` on some managed Postgres) stays there: IF NOT EXISTS leaves it,
+      // and unaccent is called in the schema it is in.
+      `DO $do$
+      DECLARE s text := (SELECT quote_ident(n.nspname) FROM pg_extension e
+        JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'unaccent');
+      BEGIN
+        EXECUTE format($f$CREATE OR REPLACE FUNCTION public.plimail_fold(t text) RETURNS text
+          LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+          AS $b$ SELECT lower(%1$s.unaccent(%2$L::regdictionary, t)) $b$ $f$, s, s || '.unaccent');
+      END $do$`,
       // What a free-text word is looked for in, folded, one field per line. The body is cut at 50 000
       // characters: every update of a row (a flag change too, `is_read` being indexed) re-extracts its
       // trigrams, which cost about 0.8 ms more per 2 KB body in the lab; uncapped, one huge body would make
-      // each of its flag changes slow. A high COST tells the planner that rechecking a row is expensive,
-      // so for a common word it walks the newest rows instead of rechecking every match.
+      // each of its flag changes slow. A high COST tells the planner that computing it for a row is
+      // expensive: a common word walks the newest rows and stops at the page, a rarer one goes through the
+      // trigram index rather than computing it for half the mailbox. plpgsql, not sql: the planner inlines
+      // a sql function and ignores its COST, and then an address in 0.1 % of the mail, estimated at 1 % by
+      // an unlucky ANALYZE, walked 50 000 rows (1.4 s instead of 45 ms on 100 000 messages).
       `CREATE OR REPLACE FUNCTION public.plimail_search_text(subject text, from_name text, from_email text,
           snippet text, body text) RETURNS text
-        LANGUAGE sql IMMUTABLE PARALLEL SAFE COST 5000
-        AS $$ SELECT public.plimail_fold(coalesce(subject, '') || E'\\n' || coalesce(from_name, '') || E'\\n'
-          || coalesce(from_email, '') || E'\\n' || coalesce(snippet, '') || E'\\n' || left(coalesce(body, ''), 50000)) $$`,
+        LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE COST 5000
+        AS $$ BEGIN RETURN public.plimail_fold(coalesce(subject, '') || E'\\n' || coalesce(from_name, '')
+          || E'\\n' || coalesce(from_email, '') || E'\\n' || coalesce(snippet, '') || E'\\n'
+          || left(coalesce(body, ''), 50000)); END $$`,
       // To and Cc, folded, one name or address per line. Rows hold arrays of {name, email}; anything else
       // counts as no recipient rather than failing the query.
       `CREATE OR REPLACE FUNCTION public.plimail_search_recipients(to_addresses jsonb, cc_addresses jsonb)
@@ -98,8 +110,9 @@ export const SEARCH_INDEXES: ConcurrentIndex[] = [
     // free text, from:, subject: (LIKE '%word%' on the folded text)
     name: 'idx_messages_search_trgm',
     table: 'messages',
+    // gin_trgm_ops unqualified: buildConcurrentIndexes finds it in the schema pg_trgm is installed in
     definition: `USING gin (public.plimail_search_text(subject, from_name, from_email, snippet, body_text)
-      public.gin_trgm_ops)`,
+      gin_trgm_ops)`,
   },
   {
     // the search order, so a common word reads the newest rows first and stops at the page size
@@ -115,8 +128,11 @@ const INDEX_LOCK_KEY = 7_361_204_920;
 
 /**
  * Builds the missing indexes, one at a time, CONCURRENTLY. A build that died halfway leaves an INVALID
- * index that IF NOT EXISTS would keep forever: it is dropped and built again. Idempotent; returns the
- * names it built, or null when another process holds the lock (it is building them).
+ * index that IF NOT EXISTS would keep forever: it is dropped and built again. So is one built under
+ * another major version of PostgreSQL, whose unaccent rules and lower() may differ: the folded text it
+ * holds would no longer match what a search folds, and words would go missing without an error. Each
+ * index carries the major version it was built on as its comment. Idempotent; returns the names it
+ * built, or null when another process holds the lock (it is building them).
  */
 export async function buildConcurrentIndexes(
   db: Database,
@@ -129,18 +145,33 @@ export async function buildConcurrentIndexes(
     if (!rows[0]?.ok) return null;
     const built: string[] = [];
     try {
+      // An extension's opclass (gin_trgm_ops) is named unqualified and found in the schema the extension
+      // is installed in, which is not always public.
+      await sql`SELECT set_config('search_path', concat_ws(', ', 'public', (
+          SELECT string_agg(DISTINCT quote_ident(n.nspname), ', ') FROM pg_extension e
+          JOIN pg_namespace n ON n.oid = e.extnamespace WHERE n.nspname NOT IN ('public', 'pg_catalog'))), false)`.execute(
+        conn,
+      );
+      const { rows: version } = await sql<{ stamp: string }>`
+        SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS stamp`.execute(
+        conn,
+      );
+      const stamp = version[0]?.stamp ?? '';
       for (const ix of indexes) {
-        const { rows: found } = await sql<{ valid: boolean }>`
-          SELECT i.indisvalid AS valid FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+        const { rows: found } = await sql<{ valid: boolean; stamp: string | null }>`
+          SELECT i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp
+          FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
           WHERE c.relname = ${ix.name} AND c.relnamespace = 'public'::regnamespace`.execute(conn);
-        if (found[0]?.valid) continue;
+        if (found[0]?.valid && found[0].stamp === stamp) continue;
         if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
         await sql
           .raw(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${ix.table} ${ix.definition}`)
           .execute(conn);
+        await sql`COMMENT ON INDEX ${sql.id('public', ix.name)} IS ${sql.lit(stamp)}`.execute(conn);
         built.push(ix.name);
       }
     } finally {
+      await sql`RESET search_path`.execute(conn);
       await sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`.execute(conn);
     }
     return built;

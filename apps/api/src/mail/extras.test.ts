@@ -64,6 +64,9 @@ describe('image proxy', () => {
     expect(imageProxyPath('id', "https://x.example/a(1)'.png", 300)).toBe(
       '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa%281%29%27.png&w=300',
     );
+    expect(imageProxyPath('id', 'https://x.example/\uD800a.png', null)).toBe(
+      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2F%EF%BF%BDa.png',
+    );
     expect(imageProxyPath('id', 'https://x.example/a.png', null)).toBe(
       '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa.png',
     );

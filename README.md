@@ -27,7 +27,7 @@ pnpm lab:up   # local Dovecot, Mailpit, Toxiproxy and PostgreSQL, never a real m
 pnpm check    # lint, type check and tests of the packages you changed
 ```
 
-The backend needs four values (`SESSION_SECRET`, `ENCRYPTION_KEY`, `DB_PASSWORD` or `DATABASE_URL`, `APP_URL`): see [configuration](docs/CONFIG.md). Everything lives in PostgreSQL: back up the database and keep `ENCRYPTION_KEY` with it, because without the key the stored mail passwords cannot be decrypted.
+The backend needs four values (`SESSION_SECRET`, `ENCRYPTION_KEY`, `DB_PASSWORD` or `DATABASE_URL`, `APP_URL`): see [configuration](docs/CONFIG.md). Starting points for operators: [`.env.example`](.env.example) and [`docker-compose.example.yml`](docker-compose.example.yml), described in [self-hosting](docs/self-hosting.md). Everything lives in PostgreSQL: back up the database and keep `ENCRYPTION_KEY` with it, because without the key the stored mail passwords cannot be decrypted.
 
 ## Features
 

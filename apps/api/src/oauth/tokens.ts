@@ -20,6 +20,7 @@
 
 import type { Database, Logger } from '@plimail/core';
 import { decrypt, encrypt } from '@plimail/core';
+import { envFlag } from '../config.ts';
 
 /** Same shape as packages/imap's TokenProvider (#130) and packages/smtp's OAuthTokenSource. */
 export type TokenProvider = {
@@ -57,8 +58,7 @@ export const OAUTH_REFRESH_DISABLED_BOOT_LINE =
  * SMTP_DISABLED: any value but empty, `0` or `false` turns it on.
  */
 export function oauthRefreshDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const v = env.OAUTH_REFRESH_DISABLED?.trim().toLowerCase();
-  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+  return envFlag(env.OAUTH_REFRESH_DISABLED, 'failClosed');
 }
 
 // ── OAuth clients (environment, then the old Settings page) ───────────────────────────────────────

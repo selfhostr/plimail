@@ -257,7 +257,8 @@ describe('ConnectionManager on Dovecot', () => {
       await m.start(USER);
       await m.withClient(USER, async (c) => c.noop());
       await until(() => socketTimeouts().length > 0, 4_000, 'the socket timeout warning');
-      expect(m.health(USER).pool.size).toBe(0);
+      // the warning comes with the client's 'error'; the pool lets the session go on its 'close', just after
+      await until(() => m.health(USER).pool.size === 0, 2_000, 'the timed-out session to leave the pool');
     });
   });
 });

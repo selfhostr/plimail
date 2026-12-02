@@ -75,9 +75,14 @@ describe('operators', () => {
     const body = 'a'.repeat(1_000_000);
     for (const pattern of ['.*x', 'a+x', '.{0,30}.{0,30}x']) {
       expect(isUnsafePattern(pattern)).toBe(false);
-      const started = performance.now();
-      expect(conditionMatches(cond('body', 'regex', pattern), msg({ bodyText: body }))).toBe(false);
-      expect(performance.now() - started).toBeLessThan(250);
+      // the fastest of three runs: a loaded CI runner slows one run, polynomial backtracking slows all three
+      let fastest = Number.POSITIVE_INFINITY;
+      for (let run = 0; run < 3; run++) {
+        const started = performance.now();
+        expect(conditionMatches(cond('body', 'regex', pattern), msg({ bodyText: body }))).toBe(false);
+        fastest = Math.min(fastest, performance.now() - started);
+      }
+      expect(fastest).toBeLessThan(250);
     }
   });
 

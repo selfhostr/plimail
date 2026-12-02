@@ -155,7 +155,8 @@ describe.skipIf(!url)('poll-only accounts keep the per-host budget through user 
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true', IMAP_MAX_PERSISTENT_PER_HOST: '1' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
+      env: { IMAP_MAX_PERSISTENT_PER_HOST: '1' },
       timings: { maxTickJitterMs: 1_000 },
     });
     // the pool of each poll-only account: the actions run one at a time, so one session is all they need

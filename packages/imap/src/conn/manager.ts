@@ -24,7 +24,7 @@ import type {
   ConnHealth,
   ConnState,
   CredentialsProvider,
-  HostPolicy,
+  HostPolicySource,
   ImapCredentials,
   TickHandler,
   TickReason,
@@ -35,7 +35,7 @@ export type ConnectionManagerOptions = {
   /** The sync layer. Without it the manager still connects, idles and checks health. */
   tick?: TickHandler;
   createClient?: ClientFactory;
-  policy?: HostPolicy;
+  policy?: HostPolicySource;
   /** IMAP_MAX_PERSISTENT_PER_HOST, see parseMaxPersistentPerHost. Unlimited by default. */
   maxPersistentPerHost?: number;
   timings?: Partial<Timings>;

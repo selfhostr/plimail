@@ -79,7 +79,7 @@ describe.skipIf(!url)('mark all read through an outage longer than its retries',
       db,
       config: { encryptionKey: KEY },
       log: silent,
-      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      policy: { allowInsecureTls: true, allowPrivateHosts: true },
       backfill: { batchSize: 200, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
     });
     await engine.start(accountId);

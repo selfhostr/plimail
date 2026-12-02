@@ -372,6 +372,7 @@ const CASES: Record<string, Case> = {
   'accounts.delete': { error: ACCOUNT, req: (v) => del(`/api/accounts/${v.accountId}`) },
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },
+  'accounts.test': { error: ACCOUNT, req: (v) => post('/api/accounts/test', { accountId: v.accountId }) },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
     error: ACCOUNT,

@@ -186,6 +186,7 @@ export function testAccountsDeps(): AccountsDeps & { store: MemoryAccountStore }
     },
     fetchText: refuse,
     reconnect: { waitMs: 500, pollMs: 5 },
+    prober: { imap: refuse, smtp: refuse },
   };
 }
 

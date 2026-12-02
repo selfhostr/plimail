@@ -500,6 +500,12 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
   invitation markers of #105 (`mail_invites` with `ical = ''`; one is written as the recorder does when
   the engine did not make one). The old backend then reads all of it, sends the scheduled message now and
   lists invitations.
+- **Step 5, roll forward again** (`src/rollforward.ts`, with step 4): the G4 runbook's `TRUNCATE sessions;`
+  before the new backend starts again after a rollback. The new backend starts once without it: the session
+  user2 had on it before the rollback is still accepted although the old backend reset the password (the old
+  backend keeps its sessions in Redis and never ends these; `expected`, it is why the step exists). Then the
+  new backend stops, `TRUNCATE sessions` runs, and it starts again: the sessions of user2 and the admin from
+  before the rollback answer 401, user2 signs in with the reset password and TOTP, the admin signs in again.
 - **Report.** Every check is `pass`, `fail` or `expected`, written to `cutover/out/report.md` (`CUTOVER_REPORT`);
   exit 1 on any failure. `cutover/out/world.json` holds what step 1 wrote (throwaway secrets).
 
@@ -513,5 +519,5 @@ CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutove
 | `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | SMTP host both backends store                  |
 | `CUTOVER_SMTP_PORT` / `CUTOVER_MAILPIT_API` | `1025` / `127.0.0.1:8025`   | the lab's Mailpit                              |
 | `CUTOVER_MAIL_USER`                         | `u7`                        | lab mailbox (password `CUTOVER_MAIL_PASSWORD`) |
-| `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run step 4 / leave the stack up                |
+| `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run steps 4 and 5 / leave the stack up         |
 | `CUTOVER_REPORT`                            | `e2e/cutover/out/report.md` |                                                |

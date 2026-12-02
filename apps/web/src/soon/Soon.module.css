@@ -1,5 +1,5 @@
 .tag {
-  margin-left: var(--space-6);
+  margin-left: var(--space-4);
   padding: 0 var(--space-3);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-chip);

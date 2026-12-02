@@ -17,6 +17,7 @@ import { calendarRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
+import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
 import {
@@ -85,6 +86,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   const writes = new EventWrites(deps);
   const invitations = new InvitationService(deps, writes);
   const limit = searchLimiter();
+  // The routes that ask the CalDAV server run at most DAV_PER_USER at once per user (the others wait).
+  const dav = davRoute(api);
 
   // Plaintext HTTP only for a genuinely private address the admin allowed; the client enforces it again on
   // every connection, redirects included.
@@ -167,7 +170,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     return c.json((await listAccounts(db, c.get('userId'))).map(publicAccount), 200);
   });
 
-  api.route(
+  dav(
     R['calendar.addAccount'],
     async (c, { body }) => {
       const userId = c.get('userId');
@@ -236,7 +239,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     );
   });
 
-  api.route(
+  dav(
     R['calendar.addAccountFromMail'],
     async (c, { body }) => {
       const userId = c.get('userId');
@@ -312,7 +315,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     return c.json(publicAccount((await loadAccount(db, userId, params.id)) as never), 200);
   });
 
-  api.route(R['calendar.syncAccount'], async (c, { params }) => {
+  dav(R['calendar.syncAccount'], async (c, { params }) => {
     const userId = c.get('userId');
     const account = UUID_RE.test(params.id) ? await loadAccount(db, userId, params.id) : null;
     if (!account) return notFound(c);
@@ -507,7 +510,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     'Invalid request',
   );
 
-  api.route(
+  dav(
     R['calendar.createEvent'],
     async (c, { body }) => {
       const off = calendarWritesOff(c);
@@ -554,7 +557,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     { onInvalid: invalidEvent },
   );
 
-  api.route(
+  dav(
     R['calendar.updateEvent'],
     async (c, { params, body }) => {
       // A malformed id is the generic 404 the old router.param gave, before anything else.
@@ -653,7 +656,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     { onInvalid: invalidEvent },
   );
 
-  api.route(
+  dav(
     R['calendar.deleteEvent'],
     async (c, { params, query, body }) => {
       // A malformed id is the generic 404 the old router.param gave, before anything else.
@@ -709,7 +712,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     { onInvalid: invalidEvent },
   );
 
-  api.route(
+  dav(
     R['calendar.replyEvent'],
     async (c, { params, body }) => {
       // A malformed id is the generic 404 the old router.param gave, before anything else.
@@ -742,7 +745,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(
+  dav(
     R['calendar.replyInvitation'],
     async (c, { body }) => {
       const userId = c.get('userId');

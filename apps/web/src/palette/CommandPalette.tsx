@@ -33,6 +33,7 @@ import { senderLabel } from '../screens/mail/format.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { searchErrorText } from '../search/queries.ts';
 import { folderHref } from '../shell/MailNav.tsx';
+import { SoonTag } from '../soon/Soon.tsx';
 import { t } from '../strings.ts';
 import { emitCommand } from './bus.ts';
 import { buildCommands, type Command, type Group, matches } from './commands.ts';
@@ -138,7 +139,12 @@ function Body() {
       </SearchField>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box must be focusable for a keyboard to reach all of it (axe: scrollable-region-focusable) */}
       <div className={s.scroll} tabIndex={0}>
-        <Menu aria-label={t.palette.list} className={s.menu} onAction={run}>
+        <Menu
+          aria-label={t.palette.list}
+          className={s.menu}
+          onAction={run}
+          disabledKeys={shown.filter((c) => c.soon).map((c) => c.id)}
+        >
           {order.map((g) => {
             const items = shown.filter((c) => c.group === g);
             if (items.length === 0) return null;
@@ -152,6 +158,7 @@ function Body() {
                       <span className={s.label}>{c.label}</span>
                       {c.hint && <span className={s.hint}>{c.hint}</span>}
                     </span>
+                    {c.soon && <SoonTag />}
                   </MenuItem>
                 ))}
               </MenuSection>

@@ -13,6 +13,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
+import { SoonTag } from '../../soon/Soon.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
@@ -100,16 +101,19 @@ function Toolbar({ detail, ai, actions, onArchive, onDelete }: Props & { detail:
       <MenuTrigger>
         <IconButton aria-label={t.messages.replyMenu} icon={<IconReply />} />
         <Popover placement="bottom end" className={s.popover}>
-          {/* Compose is its own screen, not there yet: the choices are shown, not offered. */}
+          {/* Compose is its own screen, not there yet (#224): the choices are shown as coming, not offered. */}
           <Menu className={s.menu} disabledKeys={['reply', 'replyAll', 'forward']}>
-            <MenuItem id="reply" className={s.menuItem}>
+            <MenuItem id="reply" className={s.menuItem} textValue={t.messages.reply}>
               {t.messages.reply}
+              <SoonTag />
             </MenuItem>
-            <MenuItem id="replyAll" className={s.menuItem}>
+            <MenuItem id="replyAll" className={s.menuItem} textValue={t.messages.replyAll}>
               {t.messages.replyAll}
+              <SoonTag />
             </MenuItem>
-            <MenuItem id="forward" className={s.menuItem}>
+            <MenuItem id="forward" className={s.menuItem} textValue={t.messages.forward}>
               {t.messages.forward}
+              <SoonTag />
             </MenuItem>
           </Menu>
         </Popover>

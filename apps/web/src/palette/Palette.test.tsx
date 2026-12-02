@@ -27,7 +27,7 @@ const input = async () => within(await palette()).getByRole('searchbox', { name:
 
 /** A screen that does what the palette asks: here it only records it. */
 function Listener({ seen }: { seen: string[] }) {
-  useCommand('compose', () => seen.push('compose'));
+  useCommand('newEvent', () => seen.push('newEvent'));
   return null;
 }
 
@@ -81,13 +81,25 @@ describe('the command palette', () => {
   it('starts an action: goes to its screen and tells the screen', async () => {
     const user = userEvent.setup();
     const seen: string[] = [];
-    const { router } = await renderApp('/calendar');
+    const { router } = await renderApp('/mail');
     render(<Listener seen={seen} />);
     await user.keyboard('{Control>}k{/Control}');
-    await user.type(await input(), 'ecrire');
+    await user.type(await input(), 'nouvel evenement');
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
-    await waitFor(() => expect(seen).toEqual(['compose']));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
+    await waitFor(() => expect(seen).toEqual(['newEvent']));
+  });
+
+  it('shows Écrire as coming, not offered, until the compose screen listens', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/calendar');
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await input(), 'ecrire');
+    const item = within(await palette()).getByRole('menuitem', { name: /Écrire/ });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(item.textContent).toContain('Bientôt');
+    await user.click(item);
+    expect(router.state.location.pathname).toBe('/calendar');
   });
 
   it('searches the mail: a choice to search for it, then the best results', async () => {

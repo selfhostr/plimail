@@ -77,7 +77,7 @@ export function CalendarNav({ zone = browserZone() }: { zone?: string }) {
                 aria-current={isToday ? 'date' : undefined}
                 data-today={isToday || undefined}
                 data-week={(inMonth && inWeek && !isToday) || undefined}
-                isDisabled={!inMonth}
+                data-outside={!inMonth || undefined}
                 onPress={() => void navigate({ to: '/calendar', search: { week: isoDay(d) } })}
               >
                 {dayNumber(d)}

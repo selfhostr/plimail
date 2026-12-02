@@ -74,9 +74,9 @@
   outline: none;
 }
 
-.day[data-disabled] {
+/* A day of the next or previous month: dimmed, and still opens its week. */
+.day[data-outside] {
   color: var(--c-connector);
-  cursor: default;
 }
 
 .day[data-week] {

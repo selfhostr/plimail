@@ -219,6 +219,16 @@ export function findMail(messageId: string): Mail | undefined {
   return live().find((m) => m.id === messageId);
 }
 
+/** The newest message whose subject starts with `subject`, as `mail.messageByMessageId` finds it. */
+export function findBySubject(
+  subject: string,
+): { id: string; accountId: string; folder: string } | undefined {
+  const m = live()
+    .filter((x) => x.subject.startsWith(subject))
+    .sort((a, b) => a.rank - b.rank)[0];
+  return m ? { id: m.id, accountId: m.account.id, folder: m.folder } : undefined;
+}
+
 function isRead(m: Mail) {
   return state.read.get(m.id) ?? m.read;
 }

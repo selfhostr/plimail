@@ -29,6 +29,9 @@ type Props = {
 };
 
 /** The week as seven day columns over a one-hour grid (1 px a minute), scrolled to the morning. */
+/** The current-time line, which « Aujourd'hui » brings into view when the week is already this one. */
+export const NOW_LINE = 'agenda-now';
+
 export function WeekGrid({ monday, now, zone, events, calendars }: Props) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const today = wall(now, zone);
@@ -133,6 +136,7 @@ export function WeekGrid({ monday, now, zone, events, calendars }: Props) {
           ))}
           {todayIndex >= 0 && (
             <div
+              id={NOW_LINE}
               role="img"
               aria-label={t.agenda.now(timeLabel(now, zone))}
               className={s.now}

@@ -6,9 +6,9 @@ import s from './Calendar.module.css';
 import { Next, Prev, Search } from './icons.tsx';
 import { useNow } from './now.ts';
 import { useWeekEvents } from './queries.ts';
-import { WeekGrid } from './WeekGrid.tsx';
+import { NOW_LINE, WeekGrid } from './WeekGrid.tsx';
 import { shiftWeek, useWeek } from './week.ts';
-import { browserZone, isoDay, weekTitle } from './zone.ts';
+import { browserZone, isoDay, mondayOf, sameDay, wall, weekTitle } from './zone.ts';
 
 /** The agenda, week view: `/calendar?week=YYYY-MM-DD`. */
 export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
@@ -20,6 +20,11 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
 
   const go = (week: Date | null) =>
     void navigate({ to: '/calendar', search: week ? { week: isoDay(week) } : {} });
+  // On this week already, going to it would change nothing: the current time is brought into view instead.
+  const today = () =>
+    sameDay(monday, mondayOf(wall(now, zone).day))
+      ? document.getElementById(NOW_LINE)?.scrollIntoView({ block: 'center' })
+      : go(null);
 
   // A calendar the user hid shows no events; before the list loads, everything shows.
   const hidden = new Set((calendars.data ?? []).filter((c) => !c.visible || c.ignored).map((c) => c.id));
@@ -43,7 +48,7 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
         >
           <Next />
         </AriaButton>
-        <AriaButton className={s.today} onPress={() => go(null)}>
+        <AriaButton className={s.today} onPress={today}>
           {t.agenda.today}
         </AriaButton>
         <div className={s.spacer} />

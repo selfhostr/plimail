@@ -67,6 +67,23 @@ describe('agenda, week view', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('30 nov. – 6 déc. 2026');
   });
 
+  it("brings the current time into view when « Aujourd'hui » is pressed on this week", async () => {
+    const user = userEvent.setup();
+    const scrolled: (string | null)[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute('aria-label'));
+    };
+    try {
+      const { router } = await renderApp(week);
+      await user.click(screen.getByRole('button', { name: "Aujourd'hui" }));
+      expect(router.state.location.search).toEqual({ week: '2026-11-30' });
+      expect(scrolled).toEqual(['Maintenant, 14:20']);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('asks the API for the week in the browser zone', async () => {
     const seen: URLSearchParams[] = [];
     server.use(
@@ -132,12 +149,20 @@ describe('agenda, left column', () => {
     expect(
       within(month).getByRole('button', { name: 'mardi 1 décembre 2026' }).getAttribute('aria-current'),
     ).toBe('date');
-    expect(
-      (within(month).getByRole('button', { name: 'lundi 30 novembre 2026' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
     await user.click(within(month).getByRole('button', { name: 'jeudi 17 décembre 2026' }));
     expect(router.state.location.search).toEqual({ week: '2026-12-17' });
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('14 déc. – 20 déc. 2026');
+  });
+
+  it('opens the week of a day of the next month, dimmed in the month shown', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp(week);
+    const month = screen.getByRole('region', { name: 'Décembre 2026' });
+    const day = within(month).getByRole('button', { name: 'samedi 2 janvier 2027' });
+    expect(day.hasAttribute('data-outside')).toBe(true);
+    await user.click(day);
+    expect(router.state.location.search).toEqual({ week: '2027-01-02' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('28 déc. 2026 – 3 janv. 2027');
   });
 
   it('pages through months without leaving the week', async () => {

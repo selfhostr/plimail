@@ -1,6 +1,7 @@
 import type { Occurrence } from '../../app/api.ts';
 import { allDaySpan } from './layout.ts';
-import { dayLong, timeLabel, timeRange, wall } from './zone.ts';
+import { tc } from './moreStrings.ts';
+import { addDays, dayLong, timeLabel, timeRange, wall } from './zone.ts';
 
 /** "mardi 1 décembre 2026, 10:00 – 11:00", or the days an all-day event covers. */
 export function whenText(o: Occurrence, zone: string): string {
@@ -14,4 +15,33 @@ export function whenText(o: Occurrence, zone: string): string {
   const to = wall(end, zone).day;
   if (from.getTime() === to.getTime()) return `${dayLong(from)}, ${timeRange(start, end, zone)}`;
   return `${dayLong(from)}, ${timeLabel(start, zone)} – ${dayLong(to)}, ${timeLabel(end, zone)}`;
+}
+
+/** An all-day `YYYY-MM-DD` range with an exclusive end, in words. */
+export function allDayText(start: string, end: string): string {
+  const day = (v: string) => {
+    const [y, m, d] = v.split('-').map(Number);
+    return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
+  };
+  const first = day(start);
+  const last = addDays(day(end), -1);
+  return last.getTime() <= first.getTime() ? dayLong(first) : `${dayLong(first)} – ${dayLong(last)}`;
+}
+
+/** The time as written in the event's own zone when that is not the zone shown, for a tooltip; else null. */
+export function originText(o: Occurrence, zone: string): string | null {
+  if (o.allDay || !o.timezone || o.timezone === zone) return null;
+  try {
+    const start = new Date(o.start);
+    const end = new Date(o.end);
+    const a = wall(start, o.timezone);
+    const b = wall(end, o.timezone);
+    const same = a.day.getTime() === b.day.getTime();
+    const when = same
+      ? `${dayLong(a.day)}, ${timeRange(start, end, o.timezone)}`
+      : `${dayLong(a.day)}, ${timeLabel(start, o.timezone)} – ${dayLong(b.day)}, ${timeLabel(end, o.timezone)}`;
+    return tc.originalTime(when, o.timezone);
+  } catch {
+    return null;
+  }
 }

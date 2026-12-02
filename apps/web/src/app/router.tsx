@@ -10,6 +10,8 @@ import type { ReactNode } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { CalendarScreen } from '../screens/calendar/Calendar.tsx';
 import { ContactsPage } from '../screens/contacts/ContactsPage.tsx';
+import { AttachmentsScreen } from '../screens/mail/actions/AttachmentsScreen.tsx';
+import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
 import { TasksPage } from '../screens/tasks/TasksPage.tsx';
@@ -50,11 +52,15 @@ const index = createRoute({
 });
 
 /** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
-function mailSearch(search: Record<string, unknown>): { m?: string; q?: string } {
+function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; cat?: string } {
   const q = typeof search.q === 'string' ? search.q.trim() : '';
   return {
     ...(typeof search.m === 'string' && search.m ? { m: search.m } : {}),
     ...(q ? { q } : {}),
+    // `?cat=`: one of the five categories, whatever the server stored.
+    ...(typeof search.cat === 'string' && CATEGORY_IDS.includes(search.cat as never)
+      ? { cat: search.cat }
+      : {}),
   };
 }
 
@@ -64,8 +70,8 @@ const mail = createRoute({
   path: '/mail',
   validateSearch: mailSearch,
   component: function UnifiedMail() {
-    const { m, q } = mail.useSearch();
-    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} />;
+    const { m, q, cat } = mail.useSearch();
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} cat={cat} />;
   },
 });
 
@@ -86,16 +92,28 @@ const mailScheduled = createRoute({
   component: ScheduledScreen,
 });
 
+const mailAttachments = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/attachments',
+  component: AttachmentsScreen,
+});
+
 const mailFolder = createRoute({
   getParentRoute: () => root,
   path: '/mail/$account/$folder',
   validateSearch: mailSearch,
   component: function MailFolder() {
     const { account, folder } = mailFolder.useParams();
-    const { m, q } = mailFolder.useSearch();
+    const { m, q, cat } = mailFolder.useSearch();
     // A new folder starts afresh: no open thread, no cursor from the previous one.
     return (
-      <MailScreen key={`${account}/${folder}`} scope={{ accountId: account, folder }} openId={m} q={q} />
+      <MailScreen
+        key={`${account}/${folder}`}
+        scope={{ accountId: account, folder }}
+        openId={m}
+        q={q}
+        cat={cat}
+      />
     );
   },
 });
@@ -157,6 +175,7 @@ export const routeTree = root.addChildren([
   mail,
   mailSnoozed,
   mailScheduled,
+  mailAttachments,
   mailFolder,
   calendar,
   contacts,

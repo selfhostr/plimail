@@ -8,6 +8,7 @@ import { messageByMessageId, taskRoutes } from '../screens/tasks/contract.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import * as cx from './contactsFixtures.ts';
 import * as fx from './fixtures.ts';
+import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import * as reactions from './reactions.ts';
@@ -38,6 +39,7 @@ export const mailHandlers = [
       mail.threadedList(new Date(), {
         accountId: q.get('accountId'),
         folder: q.get('folder'),
+        category: q.get('category'),
         offset: Number(q.get('offset') ?? 0),
         limit: Number(q.get('limit') ?? 50),
       }),
@@ -123,6 +125,7 @@ export const mailHandlers = [
     return HttpResponse.json({ ok: true });
   }),
   ...mailExtraHandlers,
+  ...mailActionHandlers,
 ];
 
 /**

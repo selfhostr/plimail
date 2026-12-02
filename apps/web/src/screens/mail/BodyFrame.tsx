@@ -28,10 +28,13 @@ export function BodyFrame({
   id,
   theme,
   remoteImages = false,
+  onReady,
 }: {
   id: string;
   theme: BodyTheme;
   remoteImages?: boolean;
+  /** The body has loaded and been measured (the print sheet waits for it). */
+  onReady?: () => void;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
@@ -49,6 +52,7 @@ export function BodyFrame({
       setHeight(Math.ceil(h));
     };
     measure();
+    onReady?.();
     const view = doc.defaultView;
     const observer = view && 'ResizeObserver' in view ? new view.ResizeObserver(measure) : null;
     observer?.observe(doc.documentElement);

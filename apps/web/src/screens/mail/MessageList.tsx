@@ -2,6 +2,12 @@ import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type DragEvent, type MouseEvent, useEffect, useRef } from 'react';
 import { t } from '../../strings.ts';
+import { categoryColor, categoryOf } from './actions/categories.ts';
+import x from './actions/Extra.module.css';
+import { useExtra } from './actions/ExtraHost.tsx';
+import { IconMuted, IconPin } from './actions/icons.tsx';
+import { xt } from './actions/strings.ts';
+import { type Target, targetOf } from './actions/target.ts';
 import type { Row, ThreadMsg } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
 import { fullDate, rowTime, senderLabel, threadTime } from './format.ts';
@@ -176,6 +182,7 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
         <MessageRow
           {...props}
           entry={item.entry}
+          target={targetOf(item.row, item.entry, rowThreadId(item.row))}
           from={rowSender(item.row, props.ownAddresses)}
           countSuffix={item.count > 1 ? ` (${item.count})` : ''}
           subject={rowSubject(item.row)}
@@ -197,6 +204,7 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
           <MessageRow
             {...props}
             entry={item.entry}
+            target={targetOf(item.msg, item.entry, item.msg.thread_id)}
             from={senderLabel({ name: item.msg.from_name, email: item.msg.from_email }, props.ownAddresses)}
             countSuffix=""
             subject={msgSubject(item.msg)}
@@ -219,6 +227,10 @@ function rowSender(row: Row, own: ReadonlySet<string>): string {
   return senderLabel({ name: row.from_name, email: row.from_email }, own);
 }
 
+function rowThreadId(row: Row): string | null {
+  return 'thread_id' in row && typeof row.thread_id === 'string' ? row.thread_id : null;
+}
+
 function rowEmail(row: Row): string | null {
   return ('reply_from_email' in row ? row.reply_from_email : null) ?? row.from_email;
 }
@@ -239,6 +251,7 @@ function isPlainClick(e: MouseEvent) {
 function MessageRow(
   props: ViewProps & {
     entry: Entry;
+    target: Target;
     from: string;
     countSuffix: string;
     subject: string;
@@ -249,7 +262,9 @@ function MessageRow(
     thread: { id: string; open: boolean } | null;
   },
 ) {
-  const { entry, from, countSuffix, subject, time, unread, thread } = props;
+  const { entry, target, from, countSuffix, subject, time, unread, thread } = props;
+  const category = categoryOf(target.category);
+  const { openContext } = useExtra();
   const selected = props.selectedId === entry.id;
   const checked = props.checked.has(entry.id);
   const label = [
@@ -259,6 +274,9 @@ function MessageRow(
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
     checked ? t.bulk.checkedSuffix : null,
+    target.pinned ? xt.pinned : null,
+    target.muted ? xt.muted : null,
+    category === 'primary' ? null : xt.categories[category],
   ]
     .filter(Boolean)
     .join(', ');
@@ -272,6 +290,19 @@ function MessageRow(
       data-unread={unread || undefined}
       data-starred={entry.isStarred || undefined}
       draggable
+      onContextMenu={(e) => {
+        e.preventDefault();
+        props.onCursor(entry.id);
+        openContext(target, { x: e.clientX, y: e.clientY });
+      }}
+      onKeyDown={(e) => {
+        // The menu key and Shift+F10 open the same menu, beside the row.
+        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+        e.preventDefault();
+        const box = e.currentTarget.getBoundingClientRect();
+        props.onCursor(entry.id);
+        openContext(target, { x: box.left + 48, y: box.top + box.height / 2 });
+      }}
       onDragStart={(e) => props.onDragStart(e, entry)}
       onDragEnd={props.onDragEnd}
     >
@@ -339,6 +370,29 @@ function MessageRow(
           >
             <IconStar size="sm" />
           </button>
+          {target.pinned || target.muted || category !== 'primary' ? (
+            <span className={s.marks}>
+              {category !== 'primary' ? (
+                <span
+                  className={x.dot}
+                  style={{ color: categoryColor[category] }}
+                  role="img"
+                  aria-label={xt.categories[category]}
+                  title={xt.categories[category]}
+                />
+              ) : null}
+              {target.muted ? (
+                <span role="img" aria-label={xt.muted} title={xt.muted}>
+                  <IconMuted size={12} />
+                </span>
+              ) : null}
+              {target.pinned ? (
+                <span role="img" aria-label={xt.pinned} title={xt.pinned}>
+                  <IconPin size={12} />
+                </span>
+              ) : null}
+            </span>
+          ) : null}
           <span className={s.time}>{time}</span>
         </span>
         <span className={s.subject}>{subject}</span>

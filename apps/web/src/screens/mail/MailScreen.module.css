@@ -19,6 +19,17 @@
   padding: var(--space-8) var(--space-8) var(--space-4);
 }
 
+.searchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.searchRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .search {
   display: flex;
   align-items: center;

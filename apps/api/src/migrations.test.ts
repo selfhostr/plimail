@@ -148,11 +148,13 @@ describe('user_session_epochs', () => {
 });
 
 describe('MIGRATIONS', () => {
-  it('has unique names, in order, with the core ones last', () => {
+  it('has unique names, run in the order of their names (numbers may repeat), the core ones included', () => {
     const names = MIGRATIONS.map((m) => m.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([...names].sort());
-    expect(names.slice(-CORE_MIGRATIONS.length)).toEqual(CORE_MIGRATIONS.map((m) => m.name));
+    // One sequence for apps/api and @plimail/core, ordered by name. A number may be shared (several
+    // 0005_*): names already applied somewhere cannot be renamed, the full name keeps them apart.
+    for (const core of CORE_MIGRATIONS) expect(names).toContain(core.name);
   });
 
   it('only creates objects or inserts, never alters or drops an existing table', () => {
@@ -193,6 +195,9 @@ describe('applying to a database in each state', () => {
     await client.query("INSERT INTO users (username, password_hash) VALUES ('alice', 'x')");
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
+      'carddav_accounts',
+      'carddav_books',
+      'carddav_cards',
       'folder_sync_exclusions',
       'pending_flag_pushes',
       'recovery_email_changes',

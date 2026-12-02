@@ -62,7 +62,7 @@ export const CORE_MIGRATIONS: Migration[] = [
     ],
   },
   {
-    // 0007 and 0008 are taken by open PRs (#187 search functions, #196 address books).
+    // 0007 and 0008 are taken (#187 search functions, #196 address books).
     name: '0009_folder_sync_exclusions',
     statements: [
       `CREATE TABLE IF NOT EXISTS folder_sync_exclusions (

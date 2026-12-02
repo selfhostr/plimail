@@ -59,6 +59,7 @@ import {
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
 import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import { background } from '../background.ts';
+import { retimeUserAccounts, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
@@ -641,7 +642,8 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'Incorrect PIN' }, 401);
     }
     deps.auth.limiter.reset(failKey);
-    c.get('session').data.locked = false;
+    // The dedicated path: a plain `locked = false` is not saved over a stored lock.
+    c.get('session').unlock();
     return c.json({ ok: true as const });
   });
 
@@ -743,15 +745,27 @@ export function registerAuthRoutes(api: Api): void {
   api.route(loose(R['auth.patchPreferences']), async (c, { body }) => {
     const result = normalizePreferencesPatch(body);
     if ('error' in result) return c.json({ error: result.error }, 400);
+    const userId = c.get('userId');
+    let retime = false;
     if (Object.keys(result.set).length > 0) {
+      if ('syncInterval' in result.set) {
+        const before = await deps.db
+          .selectFrom('users')
+          .select(sql<unknown>`preferences->'syncInterval'`.as('v'))
+          .where('id', '=', userId)
+          .executeTakeFirst();
+        retime = syncIntervalChanged(before?.v, result.set.syncInterval);
+      }
       await deps.db
         .updateTable('users')
         .set({ preferences: sql`preferences || ${JSON.stringify(result.set)}::jsonb` })
-        .where('id', '=', c.get('userId'))
+        .where('id', '=', userId)
         .execute();
     }
-    // syncInterval and folderSyncInterval also retimed the user's IMAP polling in the old backend;
-    // MailEngine has no per-user interval yet, so the stored value is all that changes for now.
+    // The engine reads syncInterval when it connects an account: connect the user's accounts again so
+    // the new interval applies now, as the old backend retimed its pollers. folderSyncInterval is read
+    // the same way and only applies on the next connect.
+    if (retime) void retimeUserAccounts(deps.db, deps.engine, deps.log, userId);
     return c.json({ ok: true as const });
   });
 

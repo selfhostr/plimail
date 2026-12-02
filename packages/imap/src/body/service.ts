@@ -17,6 +17,7 @@ import type { ImapFlow } from 'imapflow';
 import type { WithClient } from '../status/index.ts';
 import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
 import { type BodyPgp, pgpOfStored } from './pgp.ts';
+import { createParseWarningReporter, type ParseWarningReporter } from './parseWarnings.ts';
 import { snippetFromBody } from './snippet.ts';
 
 /** The route's deadline for one body fetch. */
@@ -60,6 +61,8 @@ export interface BodyServiceDeps {
   withBackgroundClient?: WithClient;
   withBackgroundFreshClient?: WithClient;
   log: Pick<Logger, 'warn'>;
+  /** Tests hand in their own; the default logs through `log` with its own once-per-mail and per-minute limits. */
+  parseWarnings?: ParseWarningReporter;
 }
 
 const TRANSIENT = /^(command failed|command canceled)$|ECONNRESET|socket hang up|ETIMEDOUT|timed out|EPIPE/i;
@@ -85,6 +88,7 @@ export type ServedBody = StoredBody & { pgp: BodyPgp };
 
 export function createBodyService(deps: BodyServiceDeps) {
   const { db, withClient, log } = deps;
+  const parseWarnings = deps.parseWarnings ?? createParseWarningReporter({ log });
   const withFresh = deps.withFreshClient ?? withClient;
   const paths = {
     user: { pooled: withClient, fresh: withFresh },
@@ -201,7 +205,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null, pgp: null };
     }
 
-    const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => log.warn(m) }) : null;
+    const warnings = [...fetched.warnings];
+    const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => warnings.push(m) }) : null;
+    parseWarnings.report({ ...ref, messageId: fetched.messageId }, warnings);
     // An encrypted message lists as the marker, not as ciphertext; the marker is also how the row remembers it.
     const snippet =
       fetched.pgp === 'encrypted' ? PGP_ENCRYPTED_SNIPPET : snippetFromBody(fetched.text, fetched.html);
@@ -278,6 +284,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       lastUserActivity = Date.now();
     },
     lastUserActivity: () => lastUserActivity,
+    /** Warnings of parsed mail since start, per kind, for one account (shown in the engine's health). */
+    parseWarningCounts: (accountId: string) => parseWarnings.counts(accountId),
+    parseWarningsSuppressed: () => parseWarnings.suppressedTotal(),
   };
 }
 

@@ -49,6 +49,7 @@ import {
   type BodyService,
   BodyUidValidityError,
   createBodyService,
+  type ParseWarningCounts,
   prefetchRecentBodies,
   WARM_MAX_NEW_MESSAGES,
   warmNewBodies,
@@ -93,6 +94,10 @@ export type EngineHealth = AccountHealth & {
   state: ConnState;
   problem: string | null;
   lastSyncAgeMs: number;
+  /** Mail of this account parsed with warnings since start, per kind: a rise means a degradation nobody sees. */
+  parseWarnings: ParseWarningCounts;
+  /** Parse-warning logs dropped by the per-minute cap since start, all accounts. */
+  parseWarningLogsSuppressed: number;
 };
 
 /** A setFlags with refused refs: their UID may name another message, so they were never touched. */
@@ -420,6 +425,8 @@ export class ImapMailEngine implements MailEngine {
       state: h.state,
       problem: h.problem,
       lastSyncAgeMs: h.lastSyncAgeMs,
+      parseWarnings: this.bodies.parseWarningCounts?.(accountId) ?? {},
+      parseWarningLogsSuppressed: this.bodies.parseWarningsSuppressed?.() ?? 0,
       connected: h.connected,
       idling: h.idling,
       // `idle` promises IDLE: a persistent connection to a server without it is polled at the interval

@@ -242,3 +242,14 @@ describe('signatures.delete', () => {
     }
   });
 });
+
+describe('ids the old backend accepted', () => {
+  it('assigns to an account whose id is a UUID shape without a version nibble', async () => {
+    const odd = '11111111-1111-1111-1111-111111111111';
+    deps.signatures.addAccount('u1', odd);
+    const made = await jsonOf(await call('POST', '/api/signatures', { name: 'Work', html: '<b>x</b>' }));
+    const res = await call('PUT', '/api/signatures/assignment', { accountId: odd, signatureId: made.id });
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toMatchObject({ accountId: odd, signatureId: made.id });
+  });
+});

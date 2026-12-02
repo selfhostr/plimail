@@ -1,0 +1,207 @@
+// The administration's reads and writes. Query keys start with the route id, like the rest of the app.
+import { ApiError, route } from '@plimail/client';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../app/api.ts';
+import { k } from '../settings/kit/strings.ts';
+import {
+  type AdminUserX,
+  createInviteRoute,
+  createUserRoute,
+  listUsersRoute,
+  type RegistrationMode,
+  revokeUserSessionsRoute,
+  statusRoute,
+  updateSettingsRoute,
+  updateUserRoute,
+} from './proposedRoutes.ts';
+
+const PAGE = 100;
+
+export const isForbidden = (err: unknown) => err instanceof ApiError && err.status === 403;
+export const isMissing = (err: unknown) => err instanceof ApiError && err.status === 404;
+
+/**
+ * The server's own words when it has some (`Username already taken`), else a generic sentence. `newRoute`:
+ * the route is one of `proposedRoutes.ts`, so a 404 means this server does not have it yet.
+ */
+export function errorText(err: unknown, newRoute = false): string {
+  if (newRoute && isMissing(err)) return k.unavailable;
+  if (err instanceof ApiError && !err.message.startsWith('HTTP')) return err.message;
+  return k.saveError;
+}
+
+/** `username` or `recoveryEmail` contains every word of `q`, ignoring case. */
+export function matchesUser(u: Pick<AdminUserX, 'username' | 'recoveryEmail'>, q: string): boolean {
+  const hay = `${u.username} ${u.recoveryEmail ?? ''}`.toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
+}
+
+export function useAdminUsers(q: string) {
+  return useInfiniteQuery({
+    queryKey: ['admin.listUsers', { q }],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api.call(
+        listUsersRoute,
+        { query: { limit: String(PAGE), offset: String(pageParam), ...(q ? { q } : {}) } },
+        { signal },
+      ),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.users.length, 0);
+      return loaded < last.total && last.users.length > 0 ? loaded : undefined;
+    },
+  });
+}
+
+export function useInvites() {
+  return useQuery({
+    queryKey: ['admin.listInvites'],
+    queryFn: ({ signal }) => api.call(route('admin.listInvites'), { query: { limit: '200' } }, { signal }),
+  });
+}
+
+export function useAdminSettings() {
+  return useQuery({
+    queryKey: ['admin.getSettings'],
+    queryFn: ({ signal }) => api.call(route('admin.getSettings'), {}, { signal }),
+  });
+}
+
+/** The mode as stored, else derived from `registration_open` by a server that does not know modes yet. */
+export function registrationMode(settings: Record<string, string>): {
+  mode: RegistrationMode;
+  closedSupported: boolean;
+} {
+  const stored = settings.registration_mode;
+  if (stored === 'open' || stored === 'invite' || stored === 'closed') {
+    return { mode: stored, closedSupported: true };
+  }
+  return { mode: settings.registration_open === 'true' ? 'open' : 'invite', closedSupported: false };
+}
+
+export function useSetRegistrationMode() {
+  const qc = useQueryClient();
+  return useMutation({
+    // `registration_open` too, so a server that does not know modes yet still opens and closes.
+    mutationFn: (mode: RegistrationMode) =>
+      api.call(updateSettingsRoute, {
+        body: { registration_mode: mode, registration_open: mode === 'open' },
+      }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSettings'] }),
+  });
+}
+
+export function useAdminStatus() {
+  return useQuery({
+    queryKey: ['admin.status'],
+    queryFn: ({ signal }) => api.call(statusRoute, {}, { signal }),
+    retry: false,
+    refetchInterval: 30_000,
+  });
+}
+
+/** The public health route: for an admin it lists every account with its problem (INV-12). */
+export function useHealth() {
+  return useQuery({
+    queryKey: ['system.health'],
+    queryFn: ({ signal }) => api.call(route('system.health'), {}, { signal }),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useVersion() {
+  return useQuery({
+    queryKey: ['system.version'],
+    queryFn: ({ signal }) => api.call(route('system.version'), {}, { signal }),
+  });
+}
+
+export function useAuthEvents() {
+  return useInfiniteQuery({
+    queryKey: ['admin.getAuthEvents'],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api.call(
+        route('admin.getAuthEvents'),
+        { query: { limit: String(PAGE), offset: String(pageParam) } },
+        { signal },
+      ),
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.events.length, 0);
+      return loaded < last.total && last.events.length > 0 ? loaded : undefined;
+    },
+  });
+}
+
+/** Every write on a user refreshes the list and the audit log, which records it. */
+function useUserMutation<V, R>(fn: (v: V) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['admin.listUsers'] });
+      void qc.invalidateQueries({ queryKey: ['admin.getAuthEvents'] });
+    },
+  });
+}
+
+export type UserAction =
+  | { kind: 'adminOn' | 'adminOff' | 'disable' | 'enable' | 'totp' | 'logout' | 'remove'; user: AdminUserX }
+  | { kind: 'password'; user: AdminUserX; password: string };
+
+/** Runs one action on a user. `logout` answers how many sessions it closed. */
+export function useUserAction() {
+  return useUserMutation(async (a: UserAction): Promise<number | undefined> => {
+    const params = { id: a.user.id };
+    switch (a.kind) {
+      case 'adminOn':
+      case 'adminOff':
+        await api.call(updateUserRoute, { params, body: { isAdmin: a.kind === 'adminOn' } });
+        return;
+      case 'disable':
+      case 'enable':
+        await api.call(updateUserRoute, { params, body: { disabled: a.kind === 'disable' } });
+        return;
+      case 'totp':
+        await api.call(route('admin.disableUserTotp'), { params });
+        return;
+      case 'logout':
+        return (await api.call(revokeUserSessionsRoute, { params })).revoked;
+      case 'remove':
+        await api.call(route('admin.deleteUser'), { params });
+        return;
+      case 'password':
+        await api.call(route('admin.setUserPassword'), { params, body: { password: a.password } });
+        return;
+    }
+  });
+}
+
+export function useCreateUser() {
+  return useUserMutation((body: { username: string; password: string; isAdmin: boolean }) =>
+    api.call(createUserRoute, { body }),
+  );
+}
+
+export function useCreateInvite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { email: string; expiresInDays: number }) => api.call(createInviteRoute, { body }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['admin.listInvites'] });
+      void qc.invalidateQueries({ queryKey: ['admin.getAuthEvents'] });
+    },
+  });
+}
+
+export function useDeleteInvite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.call(route('admin.deleteInvite'), { params: { id } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.listInvites'] }),
+  });
+}

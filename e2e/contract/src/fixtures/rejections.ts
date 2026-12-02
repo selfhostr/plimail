@@ -11,7 +11,7 @@ import type { Ctx, FixtureCase } from './types.ts';
 type Rejection = {
   name: string;
   status: number;
-  params?: Record<string, string>;
+  params?: Record<string, string> | ((ctx: Ctx) => Record<string, string>);
   query?: Record<string, string> | ((ctx: Ctx) => Record<string, string>);
   body?: object | ((ctx: Ctx) => object);
   /** Call as this invited user, for a route with a per-user attempt limit. */
@@ -136,7 +136,23 @@ const more: Record<string, readonly Rejection[]> = {
     { name: 'unknown message', status: 404, body: { messageId: NO, emoji: '\u{1F44D}' } },
   ],
   'mailSend.answerReadReceipt': [unknown({ id: NO }, { action: 'ignore' })],
-  'sieve.check': [unknown({ accountId: NO }, { content: 'keep;' })],
+  'sieve.check': [
+    unknown({ accountId: NO }, { content: 'keep;' }),
+    {
+      name: 'not a script',
+      status: 422,
+      params: (ctx) => ({ accountId: ctx.account.id }),
+      body: { content: 'this is not sieve' },
+    },
+  ],
+  'sieve.saveScript': [
+    {
+      name: 'not a script',
+      status: 422,
+      params: (ctx) => ({ accountId: ctx.account.id, name: 'contract-refused' }),
+      body: { content: 'this is not sieve' },
+    },
+  ],
   'sieve.saveRules': [unknown({ accountId: NO }, { rules: [] })],
   'calendar.addAccount': [{ name: 'unknown mail account', status: 404, body: { mailAccountId: NO } }],
   'mail.categoryCounts': [{ name: 'malformed account', status: 400, query: { accountId: 'not-an-id' } }],

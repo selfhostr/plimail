@@ -111,6 +111,34 @@ describe('parseTask', () => {
 });
 
 describe('serializeTask', () => {
+  it('writes no lone CR or LF, so a value cannot add a property', () => {
+    const task: Task = {
+      uid: 'u1',
+      summary: 'Hi\rATTACH:https://evil.test/x',
+      description: 'a\rb\r\nc',
+      start: null,
+      due: null,
+      status: 'NEEDS-ACTION',
+      completed: null,
+      priority: null,
+      categories: ['x\rURL:https://evil.test'],
+      parentUid: 'p\r\nX-EVIL:1',
+      rrule: null,
+      messageId: 'm@x\rX-EVIL:2',
+      messageUrl: null,
+    };
+    for (const out of [
+      serializeTask(task, null, NOW),
+      serializeTask(task, serializeTask({ ...task, summary: 'x' }, null, NOW), NOW),
+    ]) {
+      expect(unfolded(out).replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+      expect(out).not.toMatch(/^(ATTACH:https:\/\/evil|URL:https:\/\/evil|X-EVIL)/m);
+      const back = parseTask(out) as Task;
+      expect(back.summary).toBe('Hi\nATTACH:https://evil.test/x');
+      expect(back.description).toBe('a\nb\nc');
+    }
+  });
+
   it('keeps what it does not know when editing, byte for byte', () => {
     const task = parseTask(OTHER_CLIENT) as Task;
     const out = unfolded(serializeTask({ ...task, summary: 'Paid' }, OTHER_CLIENT, NOW));

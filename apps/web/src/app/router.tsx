@@ -100,9 +100,11 @@ const contacts = createRoute({
 const tasks = createRoute({
   getParentRoute: () => root,
   path: '/tasks',
-  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list.
-  validateSearch: (search: Record<string, unknown>): { list?: string } =>
-    typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {},
+  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list; `?task=` the open task.
+  validateSearch: (search: Record<string, unknown>): { list?: string; task?: string } => ({
+    ...(typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {}),
+    ...(typeof search.task === 'string' && search.task !== '' ? { task: search.task } : {}),
+  }),
   component: () => <TasksPage />,
 });
 

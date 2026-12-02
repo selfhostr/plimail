@@ -44,11 +44,7 @@ describe('Tasks screen', () => {
     ] as const) {
       expect(within(nav).getByRole('link', { name: open(label, n) })).toBeTruthy();
     }
-    expect(
-      within(nav)
-        .getByRole('button', { name: /Nouvelle liste/ })
-        .hasAttribute('disabled'),
-    ).toBe(true);
+    expect(within(nav).getByRole('button', { name: 'Nouvelle liste' }).hasAttribute('disabled')).toBe(false);
   });
 
   it('shows the sections of the day and the date', async () => {

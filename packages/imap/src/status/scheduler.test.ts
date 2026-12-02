@@ -240,6 +240,94 @@ describe('StatusScheduler forced refresh', () => {
   });
 });
 
+describe('StatusScheduler prompt refresh (#49)', () => {
+  const P = { prompt: true };
+
+  it('asks INBOX and the touched folders within 150 ms, without the rotation, and keeps the 60 s cadence', async () => {
+    const folders = ['INBOX', 'A', 'B', 'C', 'Touched'].map((p) => mkFolder(p));
+    const t = setup(folders);
+    await t.sched.tick(); // a rotation cycle: next check in 60 s
+    t.asked.length = 0;
+    t.events.length = 0;
+    await vi.advanceTimersByTimeAsync(2_000);
+    t.sched.scheduleCountRefresh('acc', ['Touched'], P);
+    await vi.advanceTimersByTimeAsync(149);
+    expect(t.asked).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.asked).toEqual(['INBOX', 'Touched']);
+    expect(t.events).toEqual([{ type: 'folder_counts', accountId: 'acc' }]);
+    // the rotation is not pushed back by the prompt cycle: due 60 s after the first tick
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(58_000 - 150);
+    await t.sched.tick();
+    expect(t.asked.length).toBeGreaterThan(2);
+  });
+
+  it('runs at most once a second under a burst, and the last change is still observed', async () => {
+    const t = setup([mkFolder('INBOX')]);
+    for (let i = 0; i < 20; i++) {
+      t.sched.scheduleCountRefresh('acc', ['INBOX'], P);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    const during = t.withClientCalls.mock.calls.length;
+    expect(during).toBeGreaterThanOrEqual(2);
+    expect(during).toBeLessThanOrEqual(3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.withClientCalls.mock.calls.length).toBe(during + 1);
+  });
+
+  it('brings an armed 5 s refresh forward, and a plain request does not push a prompt one back', async () => {
+    const t = setup([mkFolder('INBOX'), mkFolder('Arch')]);
+    t.sched.scheduleCountRefresh('acc', ['Arch']);
+    await vi.advanceTimersByTimeAsync(1_000);
+    t.sched.scheduleCountRefresh('acc', ['INBOX'], P);
+    t.sched.scheduleCountRefresh('acc', ['Arch']);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(t.asked).toEqual(['INBOX', 'Arch']);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+  });
+
+  it('a prompt request during a cycle runs promptly after it', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let first = true;
+    const t = setup([mkFolder('INBOX')], () => {
+      if (!first) return goodAnswer;
+      first = false;
+      return gate.then(() => goodAnswer);
+    });
+    const running = t.sched.tick();
+    await vi.advanceTimersByTimeAsync(0);
+    t.sched.scheduleCountRefresh('acc', ['INBOX'], P);
+    release();
+    await running;
+    await vi.advanceTimersByTimeAsync(1_000); // 1 s after the first cycle started
+    expect(t.withClientCalls).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks a tick-driven account for its next tick at once, so the tick that found new mail runs it', async () => {
+    const t = setup([mkFolder('INBOX'), mkFolder('A')], undefined, { tickDriven: true });
+    await t.sched.runOn('acc', t.client);
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(5_000);
+    t.sched.scheduleCountRefresh('acc', ['INBOX'], P);
+    await t.sched.runOn('acc', t.client);
+    expect(t.asked[0]).toBe('INBOX');
+    expect(t.withClientCalls).not.toHaveBeenCalled();
+  });
+
+  it('does not override the backoff of a failing account', async () => {
+    const t = setup([mkFolder('INBOX')], () => new Error('nope'));
+    await t.sched.tick();
+    t.sched.scheduleCountRefresh('acc', ['INBOX'], P);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.withClientCalls).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('StatusScheduler rotation', () => {
   it('observes every folder of a 34-folder account within the allowance while 6 folders stay busy', async () => {
     const paths = ['INBOX', ...Array.from({ length: 33 }, (_, i) => `F${String(i).padStart(2, '0')}`)];

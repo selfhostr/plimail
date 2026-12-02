@@ -6,8 +6,11 @@ import {
   type Invitation,
   type InviteReplyRow,
   invitations,
+  inviteKey,
+  itipObjects,
   type MailKind,
   mergeInvite,
+  nextOccurrence,
   publicInvitation,
   replyMessage,
   roleOf,
@@ -131,6 +134,193 @@ export class InvitationService {
       .sort((a, b) => new Date(b.answeredAt as string).getTime() - new Date(a.answeredAt as string).getTime())
       .map(publicInvitation);
     return { invitations: listed, answered };
+  }
+
+  /**
+   * The invitation one of the user's mails carries, for its card (specs/api/calendar.md
+   * #calendargetmessageinvitation). `undefined`: no such mail of the user. `null`: the mail holds no
+   * iMIP REQUEST, CANCEL or REPLY that can be read.
+   */
+  async forMessage(userId: string, messageId: string, nowMs = Date.now()) {
+    const { db } = this.#deps;
+    const rt = calendarRuntime(this.#deps);
+    const message = await db
+      .selectFrom('messages as m')
+      .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
+      .select(['m.id', 'm.account_id', 'a.email_address', 'a.name'])
+      .where('m.id', '=', messageId)
+      .where('a.user_id', '=', userId)
+      .where('m.is_deleted', '=', false)
+      .executeTakeFirst();
+    if (!message) return undefined;
+    await rt.mailInvites.readPendingObjects(userId, { timeoutMs: 4000 });
+    const row = await db
+      .selectFrom('mail_invites')
+      .select(['ical', 'method', 'uid'])
+      .where('message_id', '=', messageId)
+      .executeTakeFirst();
+    if (!row?.ical || !row.uid) return null;
+    const myEmails = await rt.invites.knownAddresses(userId);
+    let obj: ReturnType<typeof itipObjects>;
+    try {
+      obj = itipObjects(row.ical, myEmails);
+    } catch {
+      return null;
+    }
+    const method = (obj.method || String(row.method || '')).toUpperCase();
+    if (method !== 'REQUEST' && method !== 'CANCEL' && method !== 'REPLY') return null;
+    const ev = obj.events.find((e) => e.uid && !e.recurrenceId) ?? obj.events.find((e) => e.uid);
+    if (!ev?.uid) return null;
+    const uid = ev.uid;
+    const mine = new Set(myEmails.map((e) => e.toLowerCase()));
+
+    // A REQUEST still open is the one the invitations list shows, with its answer and its calendar copy.
+    let base: Record<string, unknown> | null = null;
+    let conflicts: { summary: string; start: string; end: string }[] = [];
+    if (method === 'REQUEST') {
+      const all = await this.load(userId);
+      const inv =
+        all.find((i) => i.messageIds.includes(messageId)) ??
+        all.find((i) => i.uid === uid && (i.recurrenceId || null) === (ev.recurrenceId || null));
+      if (inv) {
+        base = publicInvitation(inv);
+        conflicts = await this.conflictsOf(userId, inv, mine);
+      }
+    }
+    if (!base) {
+      // Read from the mail itself: a cancellation, a reply, or a request whose meeting is over.
+      const occ = readOccurrence(row.ical, ev.recurrenceId, nowMs);
+      if (!occ) return null;
+      const copy = await db
+        .selectFrom('calendar_events as e')
+        .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+        .select(['e.id', 'e.calendar_id', 'c.read_only'])
+        .where('e.user_id', '=', userId)
+        .where('e.uid', '=', uid)
+        .where('c.ignored', '=', false)
+        .orderBy('c.read_only')
+        .executeTakeFirst();
+      const answer = await db
+        .selectFrom('calendar_invite_replies')
+        .select(['partstat', 'answered_at', 'sequence'])
+        .where('user_id', '=', userId)
+        .where('uid', '=', uid)
+        .where('recurrence_id', '=', ev.recurrenceId || '')
+        .executeTakeFirst();
+      const current = answer && answer.sequence >= ev.sequence ? answer : null;
+      base = {
+        key: inviteKey(uid, ev.recurrenceId),
+        uid,
+        recurrenceId: ev.recurrenceId,
+        sequence: ev.sequence,
+        source: 'mail',
+        status: current?.partstat ?? ev.me?.status ?? 'NEEDS-ACTION',
+        answeredAt: current ? new Date(current.answered_at).toISOString() : null,
+        summary: occ.summary,
+        location: occ.location,
+        description: occ.description,
+        allDay: occ.allDay,
+        start: occ.start,
+        end: occ.end,
+        timezone: occ.timezone,
+        isRecurring: Boolean(occ.isRecurring),
+        organizer: ev.organizer ?? { email: null, name: null },
+        invitedAs: ev.me?.email ?? message.email_address.toLowerCase(),
+        messageId,
+        messageIds: [messageId],
+        accountId: message.account_id,
+        accountEmail: message.email_address,
+        accountName: message.name,
+        eventId: copy?.id ?? null,
+        calendarId: copy?.calendar_id ?? null,
+        readOnly: Boolean(copy?.read_only),
+      };
+      if (method === 'REPLY') {
+        const replier =
+          occ.attendees.find((a) => a.email && !mine.has(a.email.toLowerCase())) ?? occ.attendees[0];
+        return {
+          ...base,
+          conflicts,
+          method,
+          updated: false,
+          previousStart: null,
+          replier: replier?.email
+            ? { name: replier.name, email: replier.email, status: replier.status ?? 'NEEDS-ACTION' }
+            : null,
+        };
+      }
+    }
+    // An earlier revision of the same meeting: another mail of the user, or the calendar's copy.
+    let previousStart: string | null = null;
+    if (method === 'REQUEST') {
+      const older = await db
+        .selectFrom('mail_invites as i')
+        .innerJoin('messages as m', 'm.id', 'i.message_id')
+        .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
+        .select(['i.ical'])
+        .where('a.user_id', '=', userId)
+        .where('i.uid', '=', uid)
+        .where('i.sequence', '<', ev.sequence)
+        .where('i.ical', '<>', '')
+        .orderBy('i.sequence', 'desc')
+        .limit(1)
+        .executeTakeFirst();
+      const copy = older
+        ? null
+        : await db
+            .selectFrom('calendar_events')
+            .select('ical')
+            .where('user_id', '=', userId)
+            .where('uid', '=', uid)
+            .executeTakeFirst();
+      const earlier = older?.ical ?? copy?.ical ?? null;
+      if (earlier && sequenceOf(earlier, uid, ev.recurrenceId) < ev.sequence) {
+        previousStart = readOccurrence(earlier, ev.recurrenceId, nowMs)?.start ?? null;
+      }
+    }
+    return {
+      ...base,
+      conflicts,
+      method,
+      updated: previousStart !== null,
+      previousStart,
+      replier: null,
+    };
+  }
+
+  /**
+   * Puts a mailed invitation into a calendar without answering it (specs/api/calendar.md
+   * #calendaraddinvitation): the object as mailed, PARTSTAT untouched, nothing sent to the organizer.
+   * One already in a calendar is not written twice.
+   */
+  async addToCalendar(
+    userId: string,
+    inv: Invitation,
+    calendarId: string | undefined,
+  ): Promise<
+    { eventId: string; calendarId: string } | { noCalendar: true } | { error: unknown; accountId: string }
+  > {
+    if (inv.eventId && inv.calendarId) return { eventId: inv.eventId, calendarId: inv.calendarId };
+    const calendar = await this.targetCalendar(userId, inv.invitedAs, calendarId);
+    if (!calendar) return { noCalendar: true };
+    const { client } = calendarRuntime(this.#deps);
+    try {
+      const ical = mergeInvite(null, inv.ical, inv.recurrenceId);
+      const creds = await this.#writes.credentialsFor(calendar);
+      const href = this.#writes.hrefFor(calendar.url, inv.uid);
+      const put = await client.putEvent(href, ical, creds, { create: true, scheduleReply: false });
+      const eventId = await this.#writes.storeFromServer(
+        calendar.id,
+        calendar.user_id,
+        put.url,
+        ical,
+        creds,
+        put.etag,
+      );
+      return { eventId, calendarId: calendar.id };
+    } catch (error) {
+      return { error, accountId: calendar.account_id };
+    }
   }
 
   /** The calendar a mailed invitation goes into: the one asked for, else the best writable one. */
@@ -304,4 +494,31 @@ export class InvitationService {
 /** No mail account of the user sends from the address an invitation names. */
 export class NoSenderError extends Error {
   override name = 'NoSenderError';
+}
+
+/** The occurrence a mailed object describes: the next one to come, else its first. Null when unreadable. */
+function readOccurrence(ical: string, recurrenceId: string | null, nowMs: number) {
+  for (const at of [nowMs, 0]) {
+    try {
+      const occ =
+        nextOccurrence(ical, recurrenceId, at) ?? nextOccurrence(uncancelled(ical), recurrenceId, at);
+      if (occ) return occ;
+    } catch {
+      // unreadable: try the next way, then give up
+    }
+  }
+  return null;
+}
+
+/** A cancelled object read as if it were not, so a CANCEL still shows what it cancels. */
+const uncancelled = (ical: string): string => ical.replace(/^STATUS:CANCELLED\r?$/gim, 'STATUS:CONFIRMED');
+
+function sequenceOf(ical: string, uid: string, recurrenceId: string | null): number {
+  try {
+    const events = itipObjects(ical).events.filter((e) => e.uid === uid);
+    const ev = events.find((e) => (e.recurrenceId || null) === (recurrenceId || null)) ?? events[0];
+    return ev ? ev.sequence : Number.POSITIVE_INFINITY;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
 }

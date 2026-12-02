@@ -11,6 +11,8 @@ export interface Leaf {
   cte: string | null;
   /** The charset parameter, lowercase, null when absent. */
   charset: string | null;
+  /** The part's header block as received (for a single-part message, the message's headers). */
+  head: Uint8Array;
   /** The part's body as received, still transfer-encoded. */
   body: Uint8Array;
 }
@@ -143,6 +145,7 @@ export function walkStructure(raw: Uint8Array): Structure {
       disposition,
       cte,
       charset: paramCharset(ct),
+      head: part.subarray(0, headerEnd(part).head),
       body: bodyOf(part),
     });
     if (type === 'message/rfc822' && cte !== 'base64' && cte !== 'quoted-printable' && depth < MAX_DEPTH) {

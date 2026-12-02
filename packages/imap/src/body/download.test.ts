@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { downloadBody, INLINE_IMAGE_REPEAT_BUDGET } from './download.ts';
+import { downloadBody, downloadText, INLINE_IMAGE_REPEAT_BUDGET } from './download.ts';
 import { fakeBodyClient } from './fakeBodyClient.testkit.ts';
 import type { StructNode } from './structure.ts';
 
@@ -345,5 +345,41 @@ describe('downloadBody on OpenPGP mail', () => {
 
     const plain = fakeBodyClient({ ...inline, size: 5 }, { '1': Buffer.from('hello') });
     expect(await downloadBody(plain.client, 1)).toMatchObject({ text: 'hello', pgp: null });
+  });
+});
+
+describe('downloadText (INV-13)', () => {
+  const plain: StructNode = { part: '1', type: 'text/plain', size: 10 };
+  const latin1 = Buffer.from('Caf\xe9 \xe0 la carte', 'latin1');
+  const utf8 = Buffer.from('Ünïcödé ✓', 'utf8');
+  const text = async (bytes: Buffer, charset?: string) => {
+    const { client } = fakeBodyClient(plain, { '1': bytes }, charset ? { charsets: { '1': charset } } : {});
+    return (await downloadText(client, 1, '1', 1000)).toString('utf8');
+  };
+
+  it.each([
+    ['an unknown label, Latin-1 bytes', latin1, 'x-made-up', 'Café à la carte'],
+    ['an unknown label, UTF-8 bytes', utf8, 'x-made-up', 'Ünïcödé ✓'],
+    ['no label, Latin-1 bytes', latin1, undefined, 'Café à la carte'],
+    ['no label, UTF-8 bytes', utf8, undefined, 'Ünïcödé ✓'],
+    ['us-ascii carrying UTF-8', utf8, 'us-ascii', 'Ünïcödé ✓'],
+    ['us-ascii carrying Latin-1', latin1, 'us-ascii', 'Café à la carte'],
+    // Declared UTF-8, or converted by imapflow (which then says utf-8): never second-guessed.
+    ['declared or converted UTF-8', Buffer.from('caf\xe9', 'latin1'), 'utf-8', 'caf\ufffd'],
+  ])('%s', async (_name, bytes, charset, expected) => {
+    expect(await text(bytes, charset)).toBe(expected);
+  });
+
+  it('keeps a part cut inside a UTF-8 character (size limit) as UTF-8', async () => {
+    expect(await text(utf8.subarray(0, utf8.length - 1), 'x-made-up')).toBe('Ünïcödé ');
+  });
+
+  it('reads an unknown-charset body as windows-1252 in the reader', async () => {
+    const { client } = fakeBodyClient(
+      { part: '1', type: 'text/plain', parameters: { charset: 'x-made-up' }, size: latin1.length },
+      { '1': latin1 },
+      { charsets: { '1': 'x-made-up' } },
+    );
+    expect((await downloadBody(client, 1))?.text?.trim()).toBe('Café à la carte');
   });
 });

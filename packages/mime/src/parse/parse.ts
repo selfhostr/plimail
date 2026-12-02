@@ -18,6 +18,7 @@
 import PostalMime from 'postal-mime';
 import { detectInlinePgp, detectPgpMime, type PgpInfo } from '../pgp/detect.ts';
 import { keepChosenAlternatives } from './alternatives.ts';
+import { type Fallback, mayNeedFallback, resolveUnknownCharsets } from './charset.ts';
 import {
   type Addr,
   decodeHeaderText,
@@ -180,9 +181,14 @@ export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {
   const { warnings, warn } = warningList();
   const raw = crOnlyAsCrlf(input, warn);
   const headers = buildHeaders(readHeaders(raw), warn);
+  // A first walk only to pick the fallback charsets, and only when a label calls for one: dropped before
+  // postal-mime runs, so its leaves do not add to postal-mime's peak memory on a message with very many parts.
+  const resolved = mayNeedFallback(raw)
+    ? resolveUnknownCharsets(raw, walkStructure(raw).leaves)
+    : { raw, chosen: new Map<string, Fallback>() };
   let email: Awaited<ReturnType<typeof PostalMime.parse>>;
   try {
-    email = await PostalMime.parse(keepChosenAlternatives(raw), {
+    email = await PostalMime.parse(keepChosenAlternatives(resolved.raw), {
       attachmentEncoding: 'arraybuffer',
       rfc822Attachments: true,
     });
@@ -257,8 +263,12 @@ export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {
   let html = email.html ?? null;
 
   for (const leaf of leaves) {
-    if (leaf.charset && !isKnownCharset(leaf.charset))
-      warn(`part ${leaf.partId}: charset "${leaf.charset.slice(0, 64)}" is unknown; read as windows-1252`);
+    if (leaf.charset && !isKnownCharset(leaf.charset)) {
+      const fallback = resolved.chosen.get(leaf.partId);
+      const as =
+        fallback === 'utf-8' ? '; read as UTF-8' : fallback ? '; read as windows-1252 (not valid UTF-8)' : '';
+      warn(`part ${leaf.partId}: charset "${leaf.charset.slice(0, 64)}" is unknown${as}`);
+    }
     if (!isBodyText(leaf) || leaf.cte !== 'base64') continue;
     const encoded = latin1.decode(leaf.body).replace(/[ \t]+(?=\r?\n|$)/g, '');
     const invalid = encoded.length - encoded.replace(NOT_BASE64, '').length;

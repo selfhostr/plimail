@@ -1,4 +1,4 @@
-import { parseMessage, pgpBodyKind, pgpKindOfStructure } from '@plimail/mime';
+import { decodeUndeclared, parseMessage, pgpBodyKind, pgpKindOfStructure } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { assembleBodyMessage, type DownloadedText } from './assemble.ts';
 import { renderCalendarInvite } from './calendarInvite.ts';
@@ -39,6 +39,18 @@ export async function readStream(stream: AsyncIterable<Buffer | string> | undefi
   const chunks: Buffer[] = [];
   if (stream) for await (const c of stream) chunks.push(typeof c === 'string' ? Buffer.from(c) : c);
   return Buffer.concat(chunks);
+}
+
+/**
+ * The text of one body part, as UTF-8 bytes. imapflow converts every charset it knows to UTF-8 and then
+ * calls the part utf-8; a part without a charset, labelled us-ascii, or labelled with one it does not
+ * know comes as received, and is read as UTF-8 when valid, else as windows-1252 (INV-13).
+ */
+export async function downloadText(client: ImapFlow, uid: number | string, part: string, maxBytes: number) {
+  const { meta, content } = await client.download(String(uid), part, { uid: true, maxBytes });
+  const bytes = await readStream(content);
+  if (/^utf-?8$/i.test(meta?.charset?.trim() ?? '')) return bytes;
+  return Buffer.from(decodeUndeclared(bytes), 'utf8');
 }
 
 /** The decoded bytes of one part. The mailbox must already be selected. */
@@ -139,7 +151,7 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
 
   const texts = new Map<string, DownloadedText>();
   for (const p of analysis.bodyParts) {
-    const bytes = await downloadPart(client, uid, p.part, MAX_TEXT_PART_BYTES);
+    const bytes = await downloadText(client, uid, p.part, MAX_TEXT_PART_BYTES);
     if (bytes.length > 0) texts.set(p.part, { type: p.type, bytes });
   }
   const assembled = analysis.bodyTree ? assembleBodyMessage(analysis.bodyTree, texts) : null;

@@ -1,7 +1,8 @@
 // 0003 (messages.is_deleted NOT NULL) and 0004 (unique lower(users.recovery_email)) on a database shaped
 // like production before them: nullable column, no index, NULLs and shared addresses already there.
-import { afterEach, describe, expect, it } from 'vitest';
-import { applyMigrations } from './migrations.ts';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyMigrations, logDisplacedRecoveryEmails } from './migrations.ts';
 import { createTestDb, type TestDb } from './testing/db.ts';
 
 const U = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
@@ -116,5 +117,85 @@ describe('migrations 0003 and 0004', () => {
     await applyMigrations(t.db);
     const r = await t.pool.query("SELECT to_regclass('recovery_email_displaced') AS t");
     expect(r.rows[0].t).toBeNull();
+  });
+
+  it('warns at each start with the usernames of the displaced accounts, until the table is dropped', async () => {
+    t = await createTestDb();
+    const log = { warn: vi.fn() };
+    expect(await logDisplacedRecoveryEmails(t.db, log)).toBe(0); // fresh install: no table
+    await asProduction(t);
+    await addUser(t, 1, 'shared@example.com', '2024-03-01');
+    await addUser(t, 2, 'Shared@example.com', '2024-01-01');
+    await addUser(t, 3, 'shared@example.com', '2024-02-01');
+    await applyMigrations(t.db);
+    expect(await logDisplacedRecoveryEmails(t.db, log)).toBe(2);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    const [fields, msg] = log.warn.mock.calls[0] as [Record<string, unknown>, string];
+    expect(fields).toEqual({ count: 2, users: ['u1', 'u3'], keptBy: ['u2', 'u2'], mfaRequired: false });
+    expect(msg).not.toMatch(/@/); // no address in the logs
+    expect(msg).not.toMatch(/enroll/);
+
+    await t.pool.query("UPDATE system_settings SET value = 'required' WHERE key = 'mfa_enforcement'");
+    await logDisplacedRecoveryEmails(t.db, log);
+    const [again, msg2] = log.warn.mock.calls[1] as [Record<string, unknown>, string];
+    expect(again.mfaRequired).toBe(true);
+    expect(msg2).toMatch(/enroll TOTP after the password alone/);
+
+    await t.pool.query('DROP TABLE recovery_email_displaced');
+    expect(await logDisplacedRecoveryEmails(t.db, log)).toBe(0);
+    expect(log.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovery_email_displaced follows its accounts: cascade on the displaced one, SET NULL on the keeper', async () => {
+    t = await createTestDb();
+    await asProduction(t);
+    await addUser(t, 1, 'a@x.org', '2024-01-01'); // keeps it
+    await addUser(t, 2, 'A@x.org', '2024-02-01');
+    await addUser(t, 3, 'a@x.org', '2024-03-01');
+    await applyMigrations(t.db);
+    await t.pool.query('DELETE FROM users WHERE id = $1', [U(2)]);
+    await t.pool.query('DELETE FROM users WHERE id = $1', [U(1)]);
+    const { rows } = await t.pool.query('SELECT user_id, kept_user_id FROM recovery_email_displaced');
+    expect(rows).toEqual([{ user_id: U(3), kept_user_id: null }]);
+    await expect(
+      t.pool.query("INSERT INTO recovery_email_displaced (user_id, email) VALUES ($1, 'x@x.org')", [U(3)]),
+    ).rejects.toThrow(/duplicate key|unique/i); // one row per account
+  });
+
+  it('the documented restore query gives the addresses back once the index is dropped', async () => {
+    t = await createTestDb();
+    await asProduction(t);
+    await addUser(t, 1, 'a@x.org', '2024-01-01');
+    await addUser(t, 2, 'A@x.org', '2024-02-01');
+    await applyMigrations(t.db);
+    await t.pool.query('DROP INDEX users_recovery_email_lower_key');
+    await t.pool.query(
+      `UPDATE users u SET recovery_email = d.email FROM recovery_email_displaced d
+       WHERE u.id = d.user_id AND u.recovery_email IS NULL`,
+    );
+    const users = await t.pool.query('SELECT recovery_email FROM users ORDER BY id');
+    expect(users.rows.map((r) => r.recovery_email)).toEqual(['a@x.org', 'A@x.org']);
+  });
+
+  it('scripts/backfill-is-deleted.sql leaves no NULL, so 0003 has nothing left to rewrite', async () => {
+    t = await createTestDb();
+    await asProduction(t);
+    await addUser(t, 1, null, null);
+    await addMessages(t, [null, true, null, false]);
+    const script = readFileSync(new URL('../scripts/backfill-is-deleted.sql', import.meta.url), 'utf8');
+    // psql sends each statement on its own (autocommit), which the COMMIT in the DO block needs.
+    const statements = script
+      .replace(/^--.*$/gm, '')
+      .split(/;\n\s*\n/) // a blank line after each statement; none inside the DO block
+      .map((x) => x.trim())
+      .filter(Boolean);
+    expect(statements).toHaveLength(3);
+    for (const statement of statements) await t.pool.query(statement);
+    const { rows } = await t.pool.query('SELECT is_deleted FROM messages ORDER BY uid');
+    expect(rows.map((r) => r.is_deleted)).toEqual([false, true, false, false]);
+    const col = await t.pool.query(
+      "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'messages' AND column_name = 'is_deleted'",
+    );
+    expect(col.rows[0].is_nullable).toBe('YES'); // the script does not alter the table, 0003 does
   });
 });

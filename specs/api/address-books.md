@@ -83,16 +83,23 @@ replace those parts), `emails` (max 50, each `{ value (1-320), types? (max 5, `[
 `phones` (same, value max 100), `organization` (null or empty clears it), `categories` (max 50, each 1-100).
 `addresses` (max 20, each `{ street? (multi-line, 500), city?, region? (200), postalCode? (50), country? (200),
 types? }`), `birthday` (`YYYY-MM-DD` or `--MM-DD`; null or empty clears it), `note` (multi-line, max 10 000;
-null or empty clears it), `photo` (see below; null removes it).
+null or empty clears it), `photo` (see below; null removes only a photo the detail shows, and the data URI
+the detail showed, sent back, keeps the photo unchanged without checking it again).
 A field left out keeps the card's value. Everything else on the card (other clients' properties, the group of
 a value that is kept) is written back unchanged. With no `formattedName`, it is built from the name, then the
 organization, then the first email address.
 
-- `addresses` replaces every `ADR` of the card. An address equal to one the card had (street, city, region,
+- A value equal to what the detail showed keeps the card's line as it is, so a client that sends back the whole
+  detail loses nothing the detail could not show.
+- `addresses` replaces every `ADR` the detail shows. An address equal to one the card had (street, city, region,
   postal code and country, case-insensitive) keeps that line's group (`item1.`) and its PO box and extended
-  parts, which the model does not show; the label lines (`X-ABLabel`, `X-ABADR`) of an address that goes are
-  removed with it. The new lines take the place of the first old one. Addresses with every part empty are
-  dropped.
+  parts, which the model does not show; an address that matches none takes those of the shown address at the
+  same position, if that one is not matched otherwise (an edited postal code keeps the rest). The label lines
+  (`X-ABLabel`, `X-ABADR`) of an address that goes are removed with it. An `ADR` the detail does not show (only
+  a PO box or an extended part) is kept verbatim. The new lines take the place of the first old one. Addresses
+  with every part empty are dropped.
+- `birthday: null` removes only a `BDAY` the detail could read; a text or reduced one (`BDAY;VALUE=text:...`,
+  `BDAY:1985`) shows as null and is kept.
 - `birthday` and `note` equal to what the card has leave its line as written (an Apple birthday without a year,
   `BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-03`, stays so). Otherwise the line is replaced: `BDAY:1980-02-03` /
   `BDAY:--02-03` in a 3.0 card, `BDAY:19800203` / `BDAY:--0203` in a 4.0 one.
@@ -247,7 +254,8 @@ is 6 MB, `413 { "error": "The file may be at most 5 MB" }` past it, read only fo
 - Each card, in file order, one request at a time: skipped when it does not parse, is larger than 1 MiB, has no
   name, organization, email address or number, or has a UID the book already holds (synced cards) or an
   earlier card of the file had, or the server answers 412 to `If-None-Match: *` (a card at that address).
-  A card without UID gets a random one. It is written again by the vCard model at its own version (unknown
+  A card without UID gets one derived from the SHA-256 of the book id and the card text (UUID layout,
+  version 5), so importing the same file again skips those cards instead of creating them twice. It is written again by the vCard model at its own version (unknown
   properties verbatim), as `<uid>.vcf`, then stored like a `createContact`.
 - A server failure counts the card as failed and goes on; after 3 failures in a row the import stops and the
   remaining cards count as failed. Nothing imported and at least one failure: `502 { "error" }` with the last

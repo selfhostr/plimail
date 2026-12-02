@@ -85,8 +85,15 @@ export function applyInput(contact: Contact, input: ContactInput): Contact {
   }
   if (input.categories) next.categories = [...new Set(input.categories)];
   if (input.formattedName !== undefined) next.formattedName = input.formattedName;
-  if (input.photo === null) next.photo = null;
-  else if (input.photo !== undefined) next.photo = { kind: 'inline', ...photoInput(input.photo) };
+  // The detail shows only some photos (inline, raster, small enough). A write that sends back what the detail
+  // showed keeps the card's photo as it is: null removes only a photo the detail could show, and the shown
+  // data URI is neither checked again nor rewritten.
+  const shown = shownPhoto(contact);
+  if (input.photo === null) {
+    if (shown !== null) next.photo = null;
+  } else if (input.photo !== undefined && input.photo.trim() !== shown) {
+    next.photo = { kind: 'inline', ...photoInput(input.photo) };
+  }
   next.extra = applyExtras(contact, input);
   // FN is required: with none given, it is built from the name, the organization or the first address.
   if (!next.formattedName) {
@@ -119,6 +126,11 @@ export function photoDataUri(vcard: string): string | null {
   } catch {
     return null;
   }
+  return shownPhoto(contact);
+}
+
+/** The photo the detail shows for this card, as photoDataUri, or null. */
+function shownPhoto(contact: Contact): string | null {
   const photo = contact.photo;
   if (photo?.kind !== 'inline') return null;
   const type = photo.mediaType === 'image/jpg' ? 'image/jpeg' : photo.mediaType;
@@ -276,7 +288,7 @@ export function readDetails(vcard: string): {
     if (!line) continue;
     if (line.name === 'ADR') {
       const { group: _g, poBox: _p, extended: _e, ...a } = readAddress(line);
-      if (a.street || a.city || a.region || a.postalCode || a.country) addresses.push(a);
+      if (isShown(a)) addresses.push(a);
     } else if (line.name === 'BDAY' && !sawBirthday) {
       sawBirthday = true;
       birthday = readBirthday(line);
@@ -286,6 +298,9 @@ export function readDetails(vcard: string): {
   }
   return { addresses, birthday, note };
 }
+
+const isShown = (a: ContactAddress): boolean =>
+  !!(a.street || a.city || a.region || a.postalCode || a.country);
 
 const addressKey = (a: {
   street?: string;
@@ -318,13 +333,30 @@ function applyExtras(contact: Contact, input: ContactInput): string[] {
   const v4 = contact.version === '4.0';
 
   if (input.addresses) {
-    const old = lines.filter((l) => l.line?.name === 'ADR').map((l) => readAddress(l.line as ExtraLine));
+    const adr = lines.filter((l) => l.line?.name === 'ADR');
+    const old = adr.map((l) => ({ ...readAddress(l.line as ExtraLine), text: l.text }));
+    // An address the detail does not show (only a PO box or an extended part) stays as it is.
+    const hidden = old.filter((o) => !isShown(o));
+    const shownOld = old.filter(isShown);
     const used = new Set<ReadAddress>();
+    // Matched first by value, then, for an address that was edited, by its position in the detail.
+    const heldOf = input.addresses.map((a) => {
+      const held = shownOld.find((o) => !used.has(o) && addressKey(o) === addressKey(a));
+      if (held) used.add(held);
+      return held;
+    });
+    input.addresses.forEach((_, i) => {
+      const atPos = shownOld[i];
+      if (!heldOf[i] && atPos && !used.has(atPos)) {
+        heldOf[i] = atPos;
+        used.add(atPos);
+      }
+    });
+    for (const h of hidden) used.add(h);
     const next = input.addresses
-      .filter((a) => [a.street, a.city, a.region, a.postalCode, a.country].some((p) => p?.trim()))
-      .map((a) => {
-        const held = old.find((o) => !used.has(o) && addressKey(o) === addressKey(a));
-        if (held) used.add(held);
+      .map((a, i) => ({ a, held: heldOf[i] }))
+      .filter(({ a }) => [a.street, a.city, a.region, a.postalCode, a.country].some((p) => p?.trim()))
+      .map(({ a, held }) => {
         const types = [...new Set((a.types ?? held?.types ?? []).map((t) => t.toLowerCase()))];
         const parts = [
           held?.poBox ?? '',
@@ -346,14 +378,15 @@ function applyExtras(contact: Contact, input: ContactInput): string[] {
       (l) => l.line?.group && dropped.has(l.line.group.toLowerCase()) && ADDRESS_COMPANIONS.has(l.line.name),
     );
     for (const c of companions) lines.splice(lines.indexOf(c), 1);
-    replace('ADR', next);
+    replace('ADR', [...next, ...hidden.map((h) => h.text)]);
   }
 
   if (input.birthday !== undefined) {
     const current = lines.find((l) => l.line?.name === 'BDAY');
     const now = current?.line ? readBirthday(current.line) : null;
     const wanted = input.birthday || null;
-    if (wanted !== now || (wanted === null && current)) {
+    // A birthday the detail could not read (a text one, a reduced date) shows as null: null keeps it.
+    if (wanted !== now) {
       if (!wanted) replace('BDAY', []);
       else {
         // vCard 4.0 writes the basic form (`19800203`, `--0203`); 3.0 the extended one.

@@ -1,7 +1,7 @@
 import { emptyContact, parseVCard, serializeVCard } from '@plimail/carddav';
 import { describe, expect, it } from 'vitest';
 import { applyInput, ContactInputError, PHOTO_MAX_BASE64, photoInput, readDetails } from './contact.ts';
-import { exportFilename, splitCards } from './vcf.ts';
+import { exportFilename, splitCards, stableUid } from './vcf.ts';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).toString('base64');
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]).toString('base64');
@@ -62,7 +62,7 @@ describe('applyInput, the fields kept in extra', () => {
     ]),
   );
 
-  it('replaces the addresses, keeping the group and PO box of one that stays, dropping the labels of one that goes', () => {
+  it('replaces the addresses: one that stays keeps its group and PO box, an edited one its place', () => {
     const next = applyInput(base, {
       addresses: [
         { street: 'Rue du Lac 1', city: 'Lausanne', postalCode: '1007', country: 'CH' },
@@ -71,7 +71,21 @@ describe('applyInput, the fields kept in extra', () => {
     });
     expect(next.extra).toEqual([
       'item1.ADR;TYPE=home:PO 7;;Rue du Lac 1;Lausanne;;1007;CH',
-      'ADR;TYPE=work:;;Main St 2;Geneva;;;',
+      'item2.ADR;TYPE=work:;;Main St 2;Geneva;;;',
+      'item1.X-ABLabel:Home',
+      'item2.X-ABLabel:Old',
+      'X-OTHER-CLIENT:keep me',
+      'BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-03',
+      'NOTE:old',
+    ]);
+  });
+
+  it('drops the labels of an address that goes', () => {
+    const next = applyInput(base, {
+      addresses: [{ street: 'Rue du Lac 1', city: 'Lausanne', postalCode: '1007', country: 'CH' }],
+    });
+    expect(next.extra).toEqual([
+      'item1.ADR;TYPE=home:PO 7;;Rue du Lac 1;Lausanne;;1007;CH',
       'item1.X-ABLabel:Home',
       'X-OTHER-CLIENT:keep me',
       'BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-03',
@@ -129,5 +143,60 @@ describe('vcf helpers', () => {
     expect(exportFilename('Amis / Été')).toEqual({ ascii: 'Amis Ete.vcf', utf8: 'Amis Été.vcf' });
     expect(exportFilename('Köln 日本').ascii).toBe('Koln _.vcf');
     expect(exportFilename('"\r\n..')).toEqual({ ascii: 'contacts.vcf', utf8: 'contacts.vcf' });
+  });
+});
+
+describe('a write that sends back what the detail showed keeps the card', () => {
+  const base = (extra: string[], photo?: string) =>
+    parseVCard(vcard(extra).replace('END:VCARD', `${photo ? `${photo}\r\n` : ''}END:VCARD`));
+
+  it('photo: null keeps a photo the detail could not show; the shown photo is not checked again', () => {
+    const remote = base([], 'PHOTO;VALUE=uri:https://lh3.googleusercontent.com/a.jpg');
+    expect(applyInput(remote, { photo: null }).photo).toEqual(remote.photo);
+    // Declared JPEG, PNG bytes: shown as is, sent back as is, kept.
+    const odd = base([], `PHOTO;ENCODING=b;TYPE=JPEG:${PNG}`);
+    expect(applyInput(odd, { photo: `data:image/jpeg;base64,${PNG}` }).photo).toEqual(odd.photo);
+    const shown = base([], `PHOTO;ENCODING=b;TYPE=PNG:${PNG}`);
+    expect(applyInput(shown, { photo: null }).photo).toBeNull();
+  });
+
+  it('birthday: null keeps a birthday the detail could not read, removes a readable one', () => {
+    for (const line of ['BDAY;VALUE=text:vers 1960', 'BDAY:1985']) {
+      expect(applyInput(base([line]), { birthday: null }).extra).toContain(line);
+    }
+    expect(applyInput(base(['BDAY:19800203']), { birthday: null }).extra).not.toContain('BDAY:19800203');
+  });
+
+  it('addresses: a PO box only is kept; an edited address keeps its PO box, extended part, group and label', () => {
+    const card = base([
+      'ADR:Case postale 12;;;;;;',
+      'item1.ADR;TYPE=home:;App. 4B;Rue du Lac 1;Lausanne;VD;1007;Switzerland',
+      'item1.X-ABLabel:Home',
+    ]);
+    const extra = applyInput(card, {
+      addresses: [
+        {
+          street: 'Rue du Lac 1',
+          city: 'Lausanne',
+          region: 'VD',
+          postalCode: '1006',
+          country: 'Switzerland',
+        },
+      ],
+    }).extra;
+    expect(extra).toContain('ADR:Case postale 12;;;;;;');
+    expect(extra).toContain('item1.ADR;TYPE=home:;App. 4B;Rue du Lac 1;Lausanne;VD;1006;Switzerland');
+    expect(extra).toContain('item1.X-ABLabel:Home');
+  });
+});
+
+describe('stableUid', () => {
+  it('is the same for the same card and book, whatever the line endings, and differs by book', () => {
+    const a = 'BEGIN:VCARD\r\nFN:A\r\nEND:VCARD\r\n';
+    expect(stableUid('b1', a)).toBe(stableUid('b1', a.replaceAll('\r\n', '\n')));
+    expect(stableUid('b1', a)).not.toBe(stableUid('b2', a));
+    expect(stableUid('b1', a)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
   });
 });

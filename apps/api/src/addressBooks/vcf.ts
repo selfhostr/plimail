@@ -1,7 +1,7 @@
 // Export and import of a whole address book as one .vcf file (specs/api/address-books.md#addressbooksexportcontacts,
 // #addressbooksimportcontacts). Export reads the synced cards; import writes each card to the CardDAV server
 // with `If-None-Match: *`, one at a time, then stores it as a route write does.
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   CarddavConflictError,
   type CarddavCredentials,
@@ -71,6 +71,22 @@ export async function exportBook(
   return { text: cards.join(''), filename: exportFilename(book.name) };
 }
 
+/**
+ * A UUID (version 5 layout) from the SHA-256 of the book id and the card's text, line endings and trailing
+ * blanks normalized: the same card in the same book always gets the same UID.
+ */
+export function stableUid(bookId: string, block: string): string {
+  const text = block
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .trim();
+  const h = createHash('sha256').update(`${bookId}\n${text}`).digest('hex');
+  const variant = ((Number.parseInt(h[16] as string, 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 /** The `BEGIN:VCARD` ... `END:VCARD` blocks of a file, each as its own text. */
 export function splitCards(vcf: string): string[] {
   const out: string[] = [];
@@ -94,7 +110,8 @@ type ImportDeps = {
 /**
  * Writes the cards of `vcf` into the book. Skipped: a card that does not parse, has nothing to show, is
  * larger than IMPORT_CARD_MAX, or has a UID the book (or an earlier card of the file) already holds, or that
- * the server already has (412). A card without a UID gets one. Each card is written again by the vCard
+ * the server already has (412). A card without a UID gets one derived from the book and the card's text, so
+ * importing the same file again (after a proxy timeout, say) skips it instead of creating it twice. Each card is written again by the vCard
  * model (unknown properties kept verbatim), at its own version.
  */
 export async function importCards(deps: ImportDeps, vcf: string): Promise<ImportResult> {
@@ -131,7 +148,7 @@ export async function importCards(deps: ImportDeps, vcf: string): Promise<Import
       skipped++;
       continue;
     }
-    const uid = contact.uid ?? randomUUID();
+    const uid = contact.uid ?? stableUid(deps.book.id, block);
     if (uids.has(uid)) {
       skipped++;
       continue;

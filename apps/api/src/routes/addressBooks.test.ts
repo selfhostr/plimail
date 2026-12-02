@@ -632,6 +632,20 @@ describe('/api/address-books', () => {
     expect(await jsonOf(notCard)).toEqual({ error: 'This file has no vCard' });
   });
 
+  it('importing the same file of cards without UID twice creates them once', async () => {
+    const { book } = await seeded();
+    const vcf = [
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No UID A\r\nTEL:+41 79 000 00 01\r\nEND:VCARD\r\n',
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No UID B\r\nTEL:+41 79 000 00 02\r\nEND:VCARD\r\n',
+    ].join('');
+    const first = await call('POST', `/api/address-books/${book.id}/import`, { vcf });
+    expect(await jsonOf(first)).toEqual({ imported: 2, skipped: 0, failed: 0 });
+    const again = await call('POST', `/api/address-books/${book.id}/import`, {
+      vcf: vcf.replaceAll('\r\n', '\n'),
+    });
+    expect(await jsonOf(again)).toEqual({ imported: 0, skipped: 2, failed: 0 });
+  });
+
   it('an import the server refuses entirely answers 502; one it half takes says what failed', async () => {
     const { book } = await seeded();
     dav.state.failWith = 'CardDAV server did not respond (timed out)';

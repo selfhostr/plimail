@@ -2,7 +2,7 @@
 // handler and the dialogs need no shared parent state.
 import { useSyncExternalStore } from 'react';
 
-type Layer = 'palette' | 'help';
+type Layer = 'palette' | 'help' | 'whatsnew';
 
 let open: Layer | null = null;
 const listeners = new Set<() => void>();

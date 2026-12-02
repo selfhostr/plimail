@@ -1,6 +1,6 @@
 import { cx, IconCalendar, IconContacts, IconMail, IconTasks, NavItem } from '@plimail/ui';
-import { Link } from 'react-aria-components';
 import { useMe } from '../app/api.ts';
+import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { t } from '../strings.ts';
 import s from './BottomBar.module.css';
 
@@ -19,17 +19,13 @@ export function BottomBar({ app }: { app: AppId }) {
   const name = user ? (user.displayName ?? user.username) : '';
   return (
     <div className={s.bar}>
-      <Link
-        href="/settings"
-        aria-current={app === 'settings' ? 'page' : undefined}
+      <ProfileMenu
+        name={name}
+        label={t.profile}
         className={cx(s.profile, (app === 'settings' || app === 'admin') && s.active)}
-      >
-        <span aria-hidden="true" className={s.avatar}>
-          {name.charAt(0).toUpperCase()}
-        </span>
-        <span className={s.name}>{name}</span>
-        <span className="sr-only">{t.profile}</span>
-      </Link>
+        avatarClass={s.avatar}
+        nameClass={s.name}
+      />
       <nav aria-label={t.apps} className={s.apps}>
         {apps.map((a) => (
           <NavItem

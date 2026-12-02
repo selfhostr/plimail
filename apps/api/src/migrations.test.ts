@@ -46,3 +46,29 @@ describe('default system_settings', () => {
     });
   });
 });
+
+describe('pending_flag_pushes', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('exists after the migrations, and they run again on it', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'pending_flag_pushes' ORDER BY column_name",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      'account_id',
+      'add_flags',
+      'attempts',
+      'created_at',
+      'folder',
+      'id',
+      'message_id',
+      'remove_flags',
+      'uid',
+      'uid_ceiling',
+      'uid_validity',
+    ]);
+  });
+});

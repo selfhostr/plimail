@@ -223,6 +223,7 @@ export const t = {
       generic: "La réaction n'a pas pu être envoyée.",
     },
     loadError: 'Réactions indisponibles.',
+  },
   soon: 'Bientôt',
   settingsPage: {
     nav: 'Sections des réglages',

@@ -1,0 +1,69 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { calendarMock, resetCalendarMocks } from '../../mocks/settings/calendar.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { resetCalendarPrefs } from './calendarPrefs.ts';
+
+beforeEach(() => {
+  resetCalendarMocks();
+  resetCalendarPrefs();
+});
+
+describe('settings calendar', () => {
+  it('lists the calendars grouped by account, with the read only mark', async () => {
+    await renderApp('/settings/calendar');
+    const radicale = await screen.findByRole('list', { name: 'Agendas de Radicale' });
+    expect(within(radicale).getByText('Travail')).toBeTruthy();
+    const nextcloud = screen.getByRole('list', { name: 'Agendas de Nextcloud' });
+    expect(within(nextcloud).getByText('Lecture seule')).toBeTruthy();
+  });
+
+  it('hides a calendar with its switch', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const sw = await screen.findByRole('switch', { name: 'Afficher Travail' });
+    expect(sw).toHaveProperty('checked', true);
+    await user.click(sw);
+    await waitFor(() =>
+      expect(calendarMock.patches).toEqual([{ id: expect.any(String), patch: { visible: false } }]),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Afficher Travail' })).toHaveProperty('checked', false),
+    );
+  });
+
+  it('renames a calendar', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Travail" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Modifier' }));
+    const dialog = await screen.findByRole('dialog', { name: "Modifier l'agenda" });
+    const input = within(dialog).getByRole('textbox', { name: 'Nom affiché' });
+    await user.type(input, 'Boulot');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Boulot')).toBeTruthy();
+    expect(calendarMock.patches[0]?.patch).toMatchObject({ displayName: 'Boulot' });
+  });
+
+  it('ignores a calendar and shows it as ignored', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Perso" }));
+    await user.click(await screen.findByRole('menuitem', { name: /Ignorer cet agenda/ }));
+    expect(await screen.findByText('Ignoré')).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Afficher Perso' })).toBeNull();
+  });
+
+  it('keeps the time zone and the first day of the week in this browser', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const tz = await screen.findByRole('combobox', { name: 'Fuseau horaire' });
+    await user.selectOptions(tz, 'Europe/Zurich');
+    await user.click(screen.getByRole('radio', { name: 'Dimanche' }));
+    expect(JSON.parse(localStorage.getItem('plimail.settings.calendar') ?? '{}')).toEqual({
+      timezone: 'Europe/Zurich',
+      weekStart: 'sunday',
+    });
+  });
+});

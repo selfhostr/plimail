@@ -58,6 +58,22 @@ const JSON_KEYS = [
 export const THEMES = ['system', 'selfhostr', 'selfhostr-light'];
 export const HOVER_ACTIONS = ['markRead', 'star', 'archive', 'snooze', 'delete', 'move'];
 const RECEIPT_REPLY_MODES = ['ask', 'always', 'never'];
+export const WEEK_STARTS = ['monday', 'sunday', 'saturday'] as const;
+
+/** An IANA time zone name the runtime knows (`Europe/Zurich`, `UTC`); false for offsets and junk. */
+export function isTimeZoneName(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+export const REMOTE_IMAGE_MODES = ['ask', 'always', 'never'] as const;
+export const UNDO_SEND_DELAYS = [0, 5, 10, 30] as const;
+/** The old frontend's fixed undo window when `undoSend` is on (its default). */
+const LEGACY_UNDO_SECONDS = 10;
 
 const FONT_FAMILY_RE = /^[A-Za-z0-9 ,'"-]{1,200}$/;
 const FONT_SIZE_RE = /^([0-9]{1,2})px$/;
@@ -136,6 +152,21 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (has('readReceiptReply') && !oneOf(body.readReceiptReply, RECEIPT_REPLY_MODES)) {
     return { error: 'readReceiptReply must be ask, always or never' };
   }
+  if (body.remoteImages != null && !oneOf(body.remoteImages, REMOTE_IMAGE_MODES)) {
+    return { error: 'remoteImages must be ask, always or never' };
+  }
+  if (body.undoSendDelay != null && !(UNDO_SEND_DELAYS as readonly unknown[]).includes(body.undoSendDelay)) {
+    return { error: 'undoSendDelay must be 0, 5, 10 or 30' };
+  }
+  if (body.shortcutsEnabled != null && typeof body.shortcutsEnabled !== 'boolean') {
+    return { error: 'shortcutsEnabled must be a boolean' };
+  }
+  if (body.calendarTimezone != null && !isTimeZoneName(body.calendarTimezone)) {
+    return { error: 'calendarTimezone must be an IANA time zone name' };
+  }
+  if (body.weekStart != null && !oneOf(body.weekStart, WEEK_STARTS)) {
+    return { error: 'weekStart must be monday, sunday or saturday' };
+  }
   const fontFamily = has('composeFontFamily') ? normalizeFontFamily(body.composeFontFamily) : null;
   if (fontFamily === undefined) return { error: 'composeFontFamily must be "" or a CSS font stack' };
   const fontSize = has('composeFontSize') ? normalizeFontSize(body.composeFontSize) : null;
@@ -167,6 +198,8 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   for (const k of JSON_KEYS) if (body[k] != null) put(k, body[k] as Json);
   if (Object.hasOwn(body, 'senderFavicons')) put('senderFavicons', body.senderFavicons as boolean);
 
+  if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
+  if (body.weekStart != null) put('weekStart', body.weekStart as string);
   if (body.theme != null) put('theme', oneOf(body.theme, THEMES) ?? 'system');
   if (body.fontSize != null) put('fontSize', asText(body.fontSize));
   put('replyDefault', oneOf(body.replyDefault, ['reply', 'replyAll']));
@@ -210,5 +243,43 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   put('listSort', listSort);
   put('composeFontFamily', fontFamily);
   put('composeFontSize', fontSize);
+  // New keys. Each one also writes the key the old backend reads, so a rollback keeps the user's
+  // choice as closely as the old frontend can express it; the new key wins when both are sent.
+  if (body.remoteImages != null) {
+    set.remoteImages = body.remoteImages as string;
+    set.blockRemoteImages = body.remoteImages !== 'always';
+  }
+  if (body.undoSendDelay != null) {
+    set.undoSendDelay = body.undoSendDelay as number;
+    set.undoSend = (body.undoSendDelay as number) > 0;
+  }
+  if (body.shortcutsEnabled != null) set.shortcutsEnabled = body.shortcutsEnabled as boolean;
   return { set };
+}
+
+/**
+ * `GET /api/auth/preferences`: the stored object plus the effective value of the keys the new
+ * frontend reads, filled with the old frontend's defaults (specs/api/auth.md#authgetpreferences).
+ * The old backend writes only `blockRemoteImages` and `undoSend`: when the new key disagrees with
+ * the old one, the old one was written later (the new code always writes both), so it decides.
+ */
+export function effectivePreferences(stored: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...stored };
+  const block = stored.blockRemoteImages !== false;
+  const mode = oneOf(stored.remoteImages, REMOTE_IMAGE_MODES);
+  out.blockRemoteImages = block;
+  out.remoteImages = mode !== undefined && (mode !== 'always') === block ? mode : block ? 'ask' : 'always';
+
+  const undo = stored.undoSend !== false;
+  const delay = (UNDO_SEND_DELAYS as readonly unknown[]).includes(stored.undoSendDelay)
+    ? (stored.undoSendDelay as number)
+    : undefined;
+  out.undoSend = undo;
+  out.undoSendDelay = delay !== undefined && delay > 0 === undo ? delay : undo ? LEGACY_UNDO_SECONDS : 0;
+
+  out.shortcutsEnabled = stored.shortcutsEnabled !== false;
+  out.replyDefault = oneOf(stored.replyDefault, ['reply', 'replyAll']) ?? 'reply';
+  out.markReadBehavior = oneOf(stored.markReadBehavior, ['immediate', 'delay', 'manual']) ?? 'immediate';
+  out.markReadDelay = intIn(stored.markReadDelay, 1, 10) ?? '1';
+  return out;
 }

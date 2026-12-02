@@ -168,9 +168,10 @@ describe('ScheduledSender', () => {
   it('sends a due message once, records it sent and deletes its content', async () => {
     const subject = uniqueSubject('scheduled');
     const id = await schedule(subject);
-    const { sender, changes, appended } = harness();
+    const { sender, changes, appended, pushes } = harness();
     await sender.tick();
     await sender.idle();
+    expect(pushes).toEqual([]);
     expect(await bySubject(subject)).toHaveLength(1);
     const row = await rowOf(id);
     expect(row).toMatchObject({
@@ -293,15 +294,13 @@ describe('ScheduledSender', () => {
 
   it('retries a temporary SMTP refusal with backoff', async () => {
     const id = await schedule(uniqueSubject('backoff'));
-    const { sender } = harness();
+    const { sender, pushes } = harness();
     const { mailpit } = await import('@plimail/lab');
-    await mailpit.chaos(451, 'Recipient');
-    try {
+    await mailpit.exclusive(async () => {
+      await mailpit.chaos(451, 'Recipient');
       await sender.tick();
       await sender.idle();
-    } finally {
-      await mailpit.resetChaos();
-    }
+    });
     const row = await rowOf(id);
     expect(row).toMatchObject({
       status: 'scheduled',
@@ -310,6 +309,8 @@ describe('ScheduledSender', () => {
       smtp_started_at: null,
     });
     expect(new Date(row.due_at).getTime() - Date.now()).toBeGreaterThan(50_000);
+    // A retriable failure stays silent until the last attempt.
+    expect(pushes).toEqual([]);
   });
 
   it('fails a payload that does not decrypt with this key', async () => {
@@ -319,10 +320,12 @@ describe('ScheduledSender', () => {
       .set({ payload_enc: seal({ v: 1 }, 'ff'.repeat(32), 'x') })
       .where('id', '=', id)
       .execute();
-    const { sender } = harness();
+    const { sender, pushes } = harness();
     await sender.tick();
     await sender.idle();
     expect(await rowOf(id)).toMatchObject({ status: 'failed', failure_code: 'decrypt_failed' });
+    // A permanent failure alerts exactly once.
+    expect(pushes).toHaveLength(1);
   });
 
   it('stores once per client key and counts the create rate in Postgres', async () => {

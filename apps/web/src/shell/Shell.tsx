@@ -1,0 +1,73 @@
+import { Button, cx, IconPlus } from '@plimail/ui';
+import { Outlet, useRouterState } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { Overlays } from '../palette/Overlays.tsx';
+import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
+import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
+import { TasksNav } from '../screens/tasks/TasksNav.tsx';
+import { usePreferencesQuery } from '../settings/prefs.ts';
+import { SettingsNav } from '../settings/SettingsNav.tsx';
+import { t } from '../strings.ts';
+import { applyTheme, toTheme } from '../theme.ts';
+import { type AppId, BottomBar } from './BottomBar.tsx';
+import { ConnectionBanner } from './ConnectionBanner.tsx';
+import { MailNav } from './MailNav.tsx';
+import s from './Shell.module.css';
+import { Upcoming } from './Upcoming.tsx';
+
+export function appOf(pathname: string): AppId {
+  const first = pathname.split('/')[1];
+  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
+    ? first
+    : 'mail';
+}
+
+const primaryAction: Partial<Record<AppId, string>> = {
+  calendar: t.newEvent,
+  contacts: t.newContact,
+};
+
+/** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
+export function Shell() {
+  const pathname = useRouterState({ select: (st) => st.location.pathname });
+  const app = appOf(pathname);
+  const action = primaryAction[app];
+  const prefs = usePreferencesQuery().data;
+  // Until the preferences load, the theme theme-init.js took from the cache stays.
+  const theme = prefs ? toTheme(prefs.theme) : undefined;
+  useEffect(() => {
+    if (theme) applyTheme(theme);
+  }, [theme]);
+  return (
+    <div className={s.app}>
+      <a className="skip" href="#main">
+        {t.skipToContent}
+      </a>
+      <aside className={s.sidebar}>
+        <div className={s.top}>
+          {app === 'mail' && <MailNav />}
+          {app === 'tasks' && <TasksNav />}
+          {action && (
+            <Button
+              variant="primary"
+              icon={<IconPlus />}
+              className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+            >
+              {action}
+            </Button>
+          )}
+          {app === 'calendar' && <CalendarNav />}
+          {app === 'contacts' && <ContactsNav />}
+          {app === 'settings' && <SettingsNav />}
+        </div>
+        {app === 'mail' && <Upcoming />}
+        <BottomBar app={app} />
+      </aside>
+      <main id="main" className={s.main} tabIndex={-1}>
+        <ConnectionBanner />
+        <Outlet />
+      </main>
+      <Overlays />
+    </div>
+  );
+}

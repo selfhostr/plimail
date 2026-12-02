@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizePreferencesPatch } from './preferences.ts';
+import { effectivePreferences, normalizePreferencesPatch } from './preferences.ts';
 
 const UUID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
@@ -83,5 +83,159 @@ describe('normalizePreferencesPatch', () => {
       ],
     });
     expect(r).toEqual({ set: { aiActions: [{ id: 'a', label: 'b', prompt: 'c' }] } });
+  });
+});
+
+/** What `preferences || patch::jsonb` leaves in the row. */
+function patched(stored: Record<string, unknown>, body: Record<string, unknown>) {
+  const result = normalizePreferencesPatch(body);
+  if ('error' in result) throw new Error(result.error);
+  return { ...stored, ...result.set };
+}
+
+/** How the old backend and frontend read the keys they know (auth.js, mail.js shouldBlockImages, store). */
+function legacyView(p: Record<string, unknown>) {
+  return {
+    blocksImages: p.blockRemoteImages !== false,
+    undoWindow: p.undoSend === false ? 0 : 10,
+    replyDefault: p.replyDefault ?? 'reply',
+    markReadBehavior: p.markReadBehavior ?? 'immediate',
+    markReadDelay: Math.max(1, Math.min(10, Number.parseInt(String(p.markReadDelay ?? '1'), 10) || 1)),
+    shortcuts: p.shortcuts,
+  };
+}
+
+describe('frontend preference keys (#49)', () => {
+  const legacy = {
+    theme: 'selfhostr',
+    blockRemoteImages: false,
+    undoSend: false,
+    replyDefault: 'replyAll',
+    markReadBehavior: 'delay',
+    markReadDelay: '3',
+    shortcuts: { archive: 'a', reply: 'r' },
+  };
+
+  it('fills the old defaults when nothing is stored', () => {
+    expect(effectivePreferences({})).toEqual({
+      blockRemoteImages: true,
+      remoteImages: 'ask',
+      undoSend: true,
+      undoSendDelay: 10,
+      shortcutsEnabled: true,
+      replyDefault: 'reply',
+      markReadBehavior: 'immediate',
+      markReadDelay: '1',
+    });
+  });
+
+  it('reads legacy-shaped JSON: new keys derived from the old ones, old keys as stored', () => {
+    expect(effectivePreferences(legacy)).toEqual({
+      ...legacy,
+      remoteImages: 'always',
+      undoSendDelay: 0,
+      shortcutsEnabled: true,
+    });
+  });
+
+  it('writes the old key of each pair, so the old backend reads the same choice after a rollback', () => {
+    const p = patched(legacy, { remoteImages: 'never', undoSendDelay: 30, shortcutsEnabled: false });
+    expect(p).toMatchObject({
+      remoteImages: 'never',
+      blockRemoteImages: true,
+      undoSendDelay: 30,
+      undoSend: true,
+    });
+    expect(legacyView(p)).toEqual({ ...legacyView(legacy), blocksImages: true, undoWindow: 10 });
+    expect(p.shortcuts).toEqual(legacy.shortcuts);
+    expect(effectivePreferences(p)).toMatchObject({
+      remoteImages: 'never',
+      undoSendDelay: 30,
+      shortcutsEnabled: false,
+      replyDefault: 'replyAll',
+      markReadBehavior: 'delay',
+      markReadDelay: '3',
+    });
+    const off = patched(p, { remoteImages: 'always', undoSendDelay: 0 });
+    expect(legacyView(off)).toMatchObject({ blocksImages: false, undoWindow: 0 });
+  });
+
+  it('round-trips the old encodings of markReadBehavior, markReadDelay and replyDefault', () => {
+    const p = patched({}, { markReadBehavior: 'manual', markReadDelay: 7, replyDefault: 'replyAll' });
+    expect(p).toEqual({ markReadBehavior: 'manual', markReadDelay: '7', replyDefault: 'replyAll' });
+    expect(effectivePreferences(p)).toMatchObject(p);
+  });
+
+  it('lets the old key decide when the old backend changed it after the new one wrote the pair', () => {
+    const fromNew = patched({}, { remoteImages: 'never', undoSendDelay: 5 });
+    const thenOld = { ...fromNew, blockRemoteImages: false, undoSend: false };
+    expect(effectivePreferences(thenOld)).toMatchObject({ remoteImages: 'always', undoSendDelay: 0 });
+    const blockedAgain = {
+      ...patched({}, { remoteImages: 'always', undoSendDelay: 0 }),
+      blockRemoteImages: true,
+      undoSend: true,
+    };
+    expect(effectivePreferences(blockedAgain)).toMatchObject({ remoteImages: 'ask', undoSendDelay: 10 });
+  });
+
+  it('the new key wins over the old one sent in the same body', () => {
+    expect(normalizePreferencesPatch({ blockRemoteImages: true, remoteImages: 'always' })).toEqual({
+      set: { blockRemoteImages: false, remoteImages: 'always' },
+    });
+    expect(normalizePreferencesPatch({ undoSend: true, undoSendDelay: 0 })).toEqual({
+      set: { undoSend: false, undoSendDelay: 0 },
+    });
+  });
+
+  it('refuses invalid new keys, ignores null', () => {
+    expect(normalizePreferencesPatch({ remoteImages: 'sometimes' })).toEqual({
+      error: 'remoteImages must be ask, always or never',
+    });
+    expect(normalizePreferencesPatch({ undoSendDelay: 15 })).toEqual({
+      error: 'undoSendDelay must be 0, 5, 10 or 30',
+    });
+    expect(normalizePreferencesPatch({ undoSendDelay: '10' })).toEqual({
+      error: 'undoSendDelay must be 0, 5, 10 or 30',
+    });
+    expect(normalizePreferencesPatch({ shortcutsEnabled: 'yes' })).toEqual({
+      error: 'shortcutsEnabled must be a boolean',
+    });
+    expect(
+      normalizePreferencesPatch({ remoteImages: null, undoSendDelay: null, shortcutsEnabled: null }),
+    ).toEqual({
+      set: {},
+    });
+  });
+
+  it('ignores a stored value outside the allowed set', () => {
+    expect(effectivePreferences({ remoteImages: 'x', undoSendDelay: 7, markReadDelay: 'abc' })).toMatchObject(
+      {
+        remoteImages: 'ask',
+        undoSendDelay: 10,
+        markReadDelay: '1',
+      },
+    );
+  });
+});
+
+describe('calendar preferences', () => {
+  it('stores an IANA time zone and a week start', () => {
+    expect(normalizePreferencesPatch({ calendarTimezone: 'Europe/Zurich', weekStart: 'sunday' })).toEqual({
+      set: { calendarTimezone: 'Europe/Zurich', weekStart: 'sunday' },
+    });
+    expect(normalizePreferencesPatch({ calendarTimezone: 'UTC', weekStart: null })).toEqual({
+      set: { calendarTimezone: 'UTC' },
+    });
+  });
+
+  it('refuses an unknown zone, an offset or another week start', () => {
+    for (const calendarTimezone of ['Mars/Olympus', '+01:00', '', 'Europe/../etc', 42]) {
+      expect(normalizePreferencesPatch({ calendarTimezone }), String(calendarTimezone)).toEqual({
+        error: 'calendarTimezone must be an IANA time zone name',
+      });
+    }
+    expect(normalizePreferencesPatch({ weekStart: 'friday' })).toEqual({
+      error: 'weekStart must be monday, sunday or saturday',
+    });
   });
 });

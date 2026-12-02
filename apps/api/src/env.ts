@@ -2,6 +2,7 @@
 import type { MailEngine } from '@plimail/contract';
 import type { Database, EventBus, Logger } from '@plimail/core';
 import type { AccountsDeps } from './accounts/deps.ts';
+import type { RemoteDavClients } from './addressBooks/clients.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
@@ -34,7 +35,8 @@ export type ApiConfig = {
 };
 
 /** One row of `users` as the guards need it. */
-export type UserRecord = { id: string; isAdmin: boolean };
+/** `sessionEpoch`: user_session_epochs.epoch (0 without a row), see auth/sessionEpoch.ts. */
+export type UserRecord = { id: string; isAdmin: boolean; sessionEpoch: number };
 
 /** User lookups the guards need. The Postgres implementation sits in main.ts; tests use a Map. */
 export interface UserDirectory {
@@ -78,6 +80,11 @@ export type AppDeps = {
   rules?: RulesRunner;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */
   sieve?: SieveConnectOptions;
+  /**
+   * The CardDAV and CalDAV-task clients of routes/addressBooks.ts and routes/tasks.ts. Absent in production:
+   * built from `calendar.transport` and `mailAccounts.resolveHost` (addressBooks/clients.ts). Tests set doubles.
+   */
+  remoteDav?: RemoteDavClients;
 };
 
 export type AppEnv = {

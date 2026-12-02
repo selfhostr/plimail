@@ -54,7 +54,9 @@ describe.skipIf(!url)('syncFolderList events (postgres)', () => {
   const synced = () => events.filter((e) => e.type === 'folders_synced').length;
 
   it('emits folders_synced when the list changed, not on a LIST that changed nothing', async () => {
-    await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'INBOX', 'INBOX')`, [accountId]);
+    await pool.query(`INSERT INTO folders (account_id, path, name) VALUES ($1, 'INBOX', 'INBOX')`, [
+      accountId,
+    ]);
     expect(await syncFolderList(deps, accountId)).toMatchObject({ changed: true });
     expect(synced()).toBe(1);
 

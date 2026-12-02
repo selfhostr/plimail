@@ -109,6 +109,13 @@ export type MarkAllReadOptions = {
   /** The UIDVALIDITY the ceiling belongs to (default: the cache's). A folder renumbered since is refused. */
   uidValidity?: number;
   onProgress?: (done: number, total: number) => void;
+  /**
+   * The caller's bracket around the operation, not an identifier: `begin` when the engine takes it, `end`
+   * once the server confirmed it or the engine gave it up. When the retries fail the call throws but the
+   * engine queues the operation and replays it on reconnect (one per folder, a later call replaces an earlier
+   * one), so `end` may come long after the call returned or threw.
+   */
+  marker?: { begin(): void; end(): void };
 };
 
 export type MarkAllReadResult = {
@@ -238,7 +245,9 @@ export interface MailEngine {
   /**
    * `\Seen` on the folder's unseen messages up to a UID ceiling, so mail that arrives meanwhile stays
    * unread. Rows the cache holds as unread when the server search runs are skipped: the caller marks its
-   * rows read first. Refused (read-only mode, folder renumbered since the ceiling) by throwing.
+   * rows read first. Refused (read-only mode, folder renumbered since the ceiling) by throwing. Durable: when
+   * the retries fail it throws, keeps the caller's rows read in the cache and replays the operation once the
+   * account is connected again (see `MarkAllReadOptions.marker`).
    */
   markAllRead(accountId: string, folder: string, options?: MarkAllReadOptions): Promise<MarkAllReadResult>;
   /** A reindex of the account is running, the API's or the one the engine starts for a new account. */

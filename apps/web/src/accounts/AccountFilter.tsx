@@ -3,7 +3,7 @@ import type { Account } from '../app/api.ts';
 import { AccountDot } from './AccountDot.tsx';
 import s from './Accounts.module.css';
 import { m } from './strings.ts';
-import { accountUnread, type UnreadCounts, unreadText } from './unread.ts';
+import { accountUnread, type UnreadCounts, unreadSpoken, unreadText } from './unread.ts';
 
 /**
  * The quick filter of the unified inbox: one account at a time, or all of them. Each chip carries the unread
@@ -43,7 +43,7 @@ export function AccountFilter({
                 </span>
                 <span className="sr-only">
                   {', '}
-                  {u.state === 'stale' ? m.unreadStale(u.count) : m.unread(u.count)}
+                  {unreadSpoken(u)}
                 </span>
               </>
             ) : null}

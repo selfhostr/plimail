@@ -3,6 +3,7 @@
 // shown as a fact. Counts MailFlow derived from its own rows are a cache, and reading them as reassurance
 // has already hidden missing mail (CLAUDE.md, Sharp edges).
 import type { CallResult, RouteById } from '@plimail/client';
+import { m } from './strings.ts';
 
 export type UnreadCounts = CallResult<RouteById<'mail.unreadCounts'>>;
 
@@ -33,4 +34,10 @@ export function totalUnread(counts: UnreadCounts | undefined, accountIds: readon
 export function unreadText(u: AccountUnread): string | null {
   if (u.state === 'unknown' || u.count <= 0) return null;
   return u.state === 'stale' ? `~${u.count}` : String(u.count);
+}
+
+/** What a screen reader says for the badge: the count, and that it may be out of date when it is. */
+export function unreadSpoken(u: AccountUnread): string {
+  if (u.state === 'unknown' || u.count <= 0) return '';
+  return u.state === 'stale' ? m.unreadStale(u.count) : m.unread(u.count);
 }

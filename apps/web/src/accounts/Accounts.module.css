@@ -96,6 +96,12 @@
   outline-offset: 2px;
 }
 
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .dragging {
   opacity: 0.5;
 }

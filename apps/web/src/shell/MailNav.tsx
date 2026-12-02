@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  cx,
   EmptyState,
   IconArchive,
   IconCompose,
@@ -21,7 +22,13 @@ import acc from '../accounts/Accounts.module.css';
 import { setAccountOpen, useAccountOpen } from '../accounts/collapsed.ts';
 import { moveId, sortAccounts } from '../accounts/order.ts';
 import { m } from '../accounts/strings.ts';
-import { type AccountUnread, accountUnread, totalUnread, unreadText } from '../accounts/unread.ts';
+import {
+  type AccountUnread,
+  accountUnread,
+  totalUnread,
+  unreadSpoken,
+  unreadText,
+} from '../accounts/unread.ts';
 import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { t } from '../strings.ts';
@@ -39,11 +46,6 @@ const roleIcon: Record<FolderRole, ReactNode> = {
 };
 
 const DRAG_TYPE = 'application/x-plimail-account';
-
-function unreadSpeech(u: AccountUnread): string {
-  if (u.state === 'unknown' || u.count <= 0) return '';
-  return u.state === 'stale' ? m.unreadStale(u.count) : m.unread(u.count);
-}
 
 export function folderHref(accountId: string, path: string): string {
   return `/mail/${encodeURIComponent(accountId)}/${encodeURIComponent(path)}`;
@@ -158,15 +160,12 @@ function AccountFolders(props: {
     <div
       draggable
       data-account-row={account.id}
-      className={
-        drag === 'dragging'
-          ? acc.dragging
-          : drag === 'over-before'
-            ? acc.dropBefore
-            : drag === 'over-after'
-              ? acc.dropAfter
-              : undefined
-      }
+      className={cx(
+        acc.group,
+        drag === 'dragging' && acc.dragging,
+        drag === 'over-before' && acc.dropBefore,
+        drag === 'over-after' && acc.dropAfter,
+      )}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, account.id);
         e.dataTransfer.effectAllowed = 'move';
@@ -197,7 +196,7 @@ function AccountFolders(props: {
         <AccountDot color={account.color} />
         <span className={s.accountName}>{account.name}</span>
         {badge ? (
-          <Badge className={s.accountCount} label={unreadSpeech(unread)}>
+          <Badge className={s.accountCount} label={unreadSpoken(unread)}>
             {badge}
           </Badge>
         ) : null}

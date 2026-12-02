@@ -54,6 +54,22 @@ describe('reduceSync', () => {
     expect(reduceSync(state, ev(event)).backfill).toEqual(after);
   });
 
+  it('forgets backfill progress after a cut: the end of a backfill may have been missed', () => {
+    const store = createSyncStore();
+    store.setStatus('connecting', 0);
+    store.setStatus('open', 10);
+    store.dispatch(ev({ type: 'connected' }));
+    store.dispatch(ev({ type: 'backfill_all_start', accountId: A }));
+    store.dispatch(ev({ type: 'backfill_progress', accountId: A, synced: 400, total: 1000 }));
+    store.dispatch(ev({ type: 'connected' })); // a duplicate while live changes nothing
+    expect(store.getSnapshot().backfill).toEqual({ [A]: { synced: 400, total: 1000 } });
+
+    store.setStatus('reconnecting', 20); // backfill_all_complete is sent now, and lost
+    store.setStatus('open', 30);
+    store.dispatch(ev({ type: 'connected' }));
+    expect(store.getSnapshot().backfill).toEqual({});
+  });
+
   it('follows a first sync in the order the backend sends it', () => {
     const order = [
       { type: 'backfill_complete', accountId: A }, // INBOX beyond the newest 20, right after new_messages

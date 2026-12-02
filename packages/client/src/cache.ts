@@ -55,6 +55,11 @@ const mailOf = (accountId: string | null | undefined) => [
   foldersOf(accountId),
 ];
 
+/** The queries `message_flags` patches in place: flat lists, threads, messages, search. */
+const patchedByFlags = (q: Query) =>
+  (q.queryKey[0] === 'mail.listMessages' && inputOf(q).threaded !== 'true') ||
+  MESSAGE_ROUTES.has(String(q.queryKey[0]));
+
 type Effect = {
   invalidate?: InvalidateQueryFilters[];
   /**
@@ -110,23 +115,18 @@ const effects: { [T in WsServerEventType]: (event: Event<T>) => Effect } = {
   flags_synced: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
   message_flags: (e) => ({
     // Flat rows are patched in place; a threaded row also carries the thread's unread count, which only
-    // the server can recompute.
+    // the server can recompute. A patched query whose fetch is already running is restarted: that fetch may
+    // have read the rows before the change, and its answer would put the old flags back with no sign.
     invalidate: [
       counts,
       foldersOf(e.accountId),
       { predicate: (q) => q.queryKey[0] === 'mail.listMessages' && inputOf(q).threaded === 'true' },
+      { predicate: (q) => patchedByFlags(q) && q.state.fetchStatus === 'fetching' },
     ],
     write: (cache) => {
       const byId = new Map(e.changes.map((c) => [c.id, c]));
       if (!byId.size) return;
-      cache.setQueriesData(
-        {
-          predicate: (q) =>
-            (q.queryKey[0] === 'mail.listMessages' && inputOf(q).threaded !== 'true') ||
-            MESSAGE_ROUTES.has(String(q.queryKey[0])),
-        },
-        (old: unknown) => patchFlags(old, byId),
-      );
+      cache.setQueriesData({ predicate: patchedByFlags }, (old: unknown) => patchFlags(old, byId));
     },
   }),
   folder_updated: (e) => ({ invalidate: mailOf(e.accountId) }),

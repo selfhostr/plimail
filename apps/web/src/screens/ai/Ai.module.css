@@ -1,0 +1,325 @@
+/* The assistant's menu (docs/design/Main.dc.html, `aiOpen`) and its result panel. */
+
+.trigger[aria-expanded="true"] {
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.popover {
+  width: 300px;
+  padding: var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  outline: none;
+}
+
+.ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 38px;
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--c-canvas);
+  font-size: var(--fs-base);
+}
+
+.ask:focus-within {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.askInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  outline: none;
+}
+
+.askInput::placeholder {
+  color: var(--c-ink-3);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  outline: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+  cursor: pointer;
+  outline: none;
+}
+
+.item[data-focused] {
+  background: var(--c-line);
+}
+
+.glyph {
+  display: flex;
+  padding-top: 1px;
+  color: var(--c-ink-2);
+}
+
+.itemText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.itemHint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+/* Who gets the text, under the actions: the user sees it before choosing one. */
+.notice {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-4) var(--space-6) var(--space-2);
+  border-top: 1px solid var(--c-line-strong);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.off {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.off p {
+  margin: 0;
+}
+
+.link {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+/* The result panel: the same quiet box as "À venir" in the left column. */
+.panel {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-block);
+  background: var(--c-surface);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 36px;
+  padding: 0 var(--space-3) 0 var(--space-6);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.panelIcon {
+  display: flex;
+  color: var(--c-ink-2);
+}
+
+.panelTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+/* AI text is text: kept as typed, never parsed as markup. */
+.text {
+  margin: 0;
+  color: var(--c-ink-body);
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.writing {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.panelFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.disclaimer {
+  flex: 1;
+  min-width: 160px;
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.error {
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}
+
+.ok {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.smallSelect {
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-sm) var(--font-ui);
+}
+
+.tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-5);
+  padding: var(--space-3) 0;
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+
+.task input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--c-ink);
+}
+
+.taskText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--c-ink);
+}
+
+.taskHint {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-5) var(--space-6);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.fieldWide {
+  grid-column: 1 / -1;
+}
+
+.input {
+  height: 32px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  color-scheme: inherit;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--c-ink);
+}
+
+/* Réglages › Assistant IA: a text field drawn like the settings' selects. */
+.settingInput {
+  width: 240px;
+  height: 34px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+}
+
+.settingInput::placeholder {
+  color: var(--c-ink-3);
+}
+
+.keyForm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}

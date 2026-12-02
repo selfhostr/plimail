@@ -111,7 +111,64 @@ Token refresh failures are classified from the token endpoint's JSON: Microsoft 
 `50011 50194 70002 500011 700016 7000112 7000215 7000222 7000218` and OAuth errors `invalid_client`,
 `unauthorized_client` mean `oauth_app_config`; anything else (5xx, throttling, network) is transient and
 yields no code, the stored access token is tried as before. The code and text are cleared when a connection
-succeeds. V1 ships password accounts only; OAuth codes stay in the contract because the front handles them.
+succeeds. V1 does not link new OAuth accounts (the consent flow is V1.1), but the OAuth accounts the old
+backend linked keep receiving and sending: see the next section.
+
+## OAuth access tokens
+
+Accounts with `oauth_provider` `google` or `microsoft` log in to IMAP and SMTP with SASL XOAUTH2. Their access
+token lives about one hour; without a refresh they stop syncing and sending after that. The refresh is
+`apps/api/src/oauth/tokens.ts` (`createTokenProvider`), the `TokenProvider` the IMAP engine is given (#130)
+and the send side asks before each login: `getAccessToken(accountId, { forceRefresh })`.
+
+- **When**: the stored token (`oauth_access_token`, decrypted) is used while `oauth_token_expiry` is more
+  than 5 minutes away. Closer than that, past it, or with `forceRefresh` (the server just rejected the
+  token), it is refreshed. A row without `oauth_token_expiry` keeps its stored token until a server
+  rejects it, as before.
+- **Google**: `POST https://oauth2.googleapis.com/token`, form `client_id`, `client_secret`
+  (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), `refresh_token`, `grant_type=refresh_token`. Google
+  usually returns no new refresh token: the stored one is kept.
+- **Microsoft**: `POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`, form `client_id`,
+  `refresh_token`, `grant_type=refresh_token`, `scope` = `https://outlook.office.com/IMAP.AccessAsUser.All
+  https://outlook.office.com/SMTP.Send offline_access`. A refresh token only works with the client that
+  obtained it: the client is the account's `oauth_client_id`, else `MS_CLIENT_ID`; the tenant is
+  `oauth_tenant_id`, else `MS_TENANT_ID`, else `common`. `client_secret` (`MS_CLIENT_SECRET`) is sent only
+  when that client is the configured one and the account is not a public (device-code) client
+  (`oauth_public_client`). An answer `AADSTS90023` (a public client may not send a secret) is retried once
+  without the secret and the account is marked public. Microsoft rotates the refresh token: the new one
+  is stored. An account without a recorded client or tenant gets the ones the refresh used.
+- **Clients**: the variables above, from the environment, with the old names; a value saved on the old
+  Settings page (`integration_config`, secret encrypted) wins field by field, as it did. Read once at start.
+- **Storage**: access token, refresh token (when a new one came) and `oauth_token_expiry` (now +
+  `expires_in`, 3600 s when absent) are written encrypted (`enc:v1`), only if the row still holds the
+  refresh token the refresh used: a sign-in that finished meanwhile wins, and the token just obtained is
+  still returned to the caller.
+- **Concurrency**: one call at a time per account. Callers that waited behind a refresh read the new token;
+  a forced call that waited behind a refresh which ended after it asked takes that token instead of
+  refreshing again (Microsoft rotation: two racing refreshes could strand the account).
+- **Terminal failure** (classified as in "Error codes" above, or no readable refresh token: `oauth_reauth`;
+  no client configured for the provider, or a tenant that is not a plain name: `oauth_app_config`, without
+  any request): the account gets `sync_error` = the provider's text and `sync_error_code` = the code, the
+  caller gets an error whose message starts with the OAuth error (`invalid_grant: ...`), and the failure is
+  remembered for that refresh token: the endpoint is not called again for it, whatever the caller does,
+  until the row holds another refresh token. No retry loop.
+- **Transient failure** (network, timeout after 10 s, 5xx, throttling, an answer that is not JSON): the
+  stored token is returned while it has not expired, else the error goes up without a code. The endpoint is
+  not called again for that account within 30 seconds.
+- **Shadow run** (`IMAP_READ_ONLY`, `SMTP_DISABLED`): a refresh is not a change to the mailbox and is not
+  blocked. It writes the new tokens to the database, which in the shadow run is the copy. Google keeps the
+  refresh token; Microsoft issues a new one, but the one production holds stays valid until it expires, so a
+  shadow refresh does not log production out. With `SMTP_DISABLED` the send side asks for no token at all.
+  `OAUTH_REFRESH_DISABLED` (any value but empty, `0` or `false`, read at every call, boot line
+  `OAUTH_REFRESH_DISABLED_BOOT_LINE`) turns refreshes off: the provider never contacts Google or Microsoft,
+  returns the stored token while it has not expired (not on a forced call: the server just rejected it),
+  and otherwise throws a transient error; it writes neither tokens nor `sync_error`.
+
+Source: `backend/src/routes/oauth.js` l. 463-566 (Microsoft refresh), 771-827 (Google refresh);
+`backend/src/services/microsoftOAuthClient.js` l. 30-37, 85-92 (client of a stored account);
+`backend/src/services/oauthEnv.js` (blank and placeholder values); `backend/src/routes/integrations.js`
+l. 41-85, 226-240 (Settings values over `.env`); `backend/src/services/imapManager.js` l. 1958-1985
+(5-minute margin, stored token kept on a failed refresh); `backend/src/services/accountErrorCode.js` l. 36-82.
 
 ## Password and hosts
 
@@ -135,7 +192,8 @@ admin changes them; admin API is out of this spec).
   `Host resolves to a private or reserved IP address`, `Host is not a valid hostname`.
 - Port: a number or a decimal string (the frontend sends strings), integer 1 to 65535, else `Port <p> is not a valid port number`. Unless `allow_nonstandard_ports`
   (or the env switch `ALLOW_PRIVATE_IMAP_HOSTS=true`) the port must be 143 or 993 for IMAP and 465 or 587
-  for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`.
+  for SMTP, else `Port <p> is not allowed. Allowed: 143, 993`. **Decision:** the 1 to 65535 range holds even
+  with `allow_nonstandard_ports` (the old code skipped every port check then and saved `70000`).
 - Reserved ranges (one list, `apps/api/src/accounts/hosts.ts`, shared by accounts, CalDAV, SMTP, the image
   proxy and the unsubscribe call): IPv4 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24,
   192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 (multicast), 240/4
@@ -319,7 +377,8 @@ Any other key is ignored silently.
 
 Per-field rules: `auth_pass` and `smtp_auth_pass` are encrypted when non-empty (an empty string for
 `auth_pass` is stored as is, and for `smtp_auth_pass` becomes null); `smtp_auth_user` and `smtp_auth_pass`
-store null for an empty value; `include_in_unified_inbox` and `notifications_muted` are coerced to boolean;
+store null for an empty value; `include_in_unified_inbox` and `notifications_muted` must be booleans (the old code coerced any value with
+`!!`; the contract refuses a non-boolean with `400 Invalid body: ...`, and the front always sends booleans);
 `signature_enabled` must be a boolean; `icon` as above; `auto_cc_addresses`, `auto_bcc_addresses` as above;
 `imap_tls` is overwritten from `imap_port` when `imap_port` is present. `sort_order` is accepted as sent
 (the sidebar uses `accounts.reorder` instead).
@@ -390,11 +449,19 @@ answer `ok` while the engine silently skipped the attempt.
   `200 { "ok": true, "connection": ... }`:
   - `{ "connection": "connected" }`: the login succeeded (checked every 250 ms; the route does not wait for
     the first folder and INBOX sync, which can take longer than the wait).
-  - `{ "connection": "connecting" }`: the wait ran out, or the attempt ended with no recorded error (a
-    deferred transient refusal, or another connect already running). The engine keeps retrying.
+  - `{ "connection": "connecting" }`: the wait ran out with the account neither connected nor in error.
+    The engine joins a connect already under way and returns at once (#132), so the route keeps looking
+    at the engine's health and the account's `sync_error` until the wait is over, instead of answering
+    as soon as the engine call returns. The engine keeps retrying.
   - `{ "connection": "failed", "code": <error code>, "error": <raw text> }`: the error recorded on the
     account; `code` falls back to `connection`.
 - `404 Account not found`.
+
+One reconnect attempt per account runs at a time, and lasts until its connect logs in or fails (at most
+the wait). A reconnect asked meanwhile (with or without `wait`) is queued and runs once that attempt is
+over; a further one joins the queued attempt. So a click during a long connect is not swallowed by the
+engine's join, and many clicks make one extra attempt. With `wait`, the previous error is forgotten when
+the queued attempt begins, and the health is read only from then on.
 
 The front uses `wait=1` as "Try again" after an OAuth sign-in whose mailbox refused the connection, and
 treats any result other than `failed` as success.
@@ -454,7 +521,9 @@ Source: `backend/src/routes/accounts.js` l. 552-560.
 button).
 
 - `200 { "ok": true, "alreadyRunning": boolean }`. When one is already running for the account nothing new
-  starts and `alreadyRunning` is true.
+  starts and `alreadyRunning` is true: one this route started, or the walk the engine starts by itself
+  after the first INBOX fill of a new account (#122, read from the engine's `reindexRunning` when it has
+  one).
 - `404 Account not found`: unknown account, or account not enabled, or not IMAP.
 - `500 Failed to start reindex`.
 

@@ -59,3 +59,63 @@ export function createKeyedSerializer() {
     return run;
   };
 }
+
+/** One reconnect of an account, as `ReconnectQueue` hands it out. */
+export type ReconnectAttempt = {
+  /** Set by the attempt when its engine call starts (a queued attempt waits for the one before it). */
+  began: boolean;
+  /** Forget the account's recorded error when the attempt begins (a `wait` caller asked for it). */
+  forgetError: boolean;
+  /** What the attempt threw, if anything. */
+  failure: unknown;
+  /** Settles when the attempt is over (connected, failed, or out of time). Never rejects. */
+  settled: Promise<void>;
+};
+
+/**
+ * At most one reconnect attempt per account runs, and one more waits behind it. A request while one runs
+ * is queued; a request while one is already queued joins it. The engine joins a connect under way and
+ * returns at once (#132), so the queued attempt is what makes a click during a long connect count, and
+ * many clicks still make a single extra attempt.
+ */
+export class ReconnectQueue {
+  private readonly running = new Map<string, ReconnectAttempt>();
+  private readonly queued = new Map<string, ReconnectAttempt>();
+
+  request(
+    key: string,
+    opts: { forgetError: boolean },
+    run: (attempt: ReconnectAttempt) => Promise<void>,
+  ): ReconnectAttempt {
+    const waiting = this.queued.get(key);
+    if (waiting) {
+      waiting.forgetError ||= opts.forgetError;
+      return waiting;
+    }
+    const attempt: ReconnectAttempt = {
+      began: false,
+      forgetError: opts.forgetError,
+      failure: null,
+      settled: Promise.resolve(),
+    };
+    const start = async () => {
+      if (this.queued.get(key) === attempt) this.queued.delete(key);
+      this.running.set(key, attempt);
+      try {
+        await run(attempt);
+      } catch (err) {
+        attempt.failure ??= err;
+      } finally {
+        if (this.running.get(key) === attempt) this.running.delete(key);
+      }
+    };
+    const before = this.running.get(key);
+    if (before) {
+      this.queued.set(key, attempt);
+      attempt.settled = before.settled.then(start);
+    } else {
+      attempt.settled = start();
+    }
+    return attempt;
+  }
+}

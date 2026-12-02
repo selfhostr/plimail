@@ -82,6 +82,12 @@ describe('request chain', () => {
       (await app.request('/api/auth/unlock', { method: 'POST', headers: { ...XRW, cookie } })).status,
     ).toBe(200);
     expect((await app.request('/api/health', { headers: { cookie } })).status).toBe(200);
+    // The recipient side of a secure message never reads the session: the lock does not hold it.
+    expect((await app.request('/api/s/tok/meta', { headers: { cookie } })).status).not.toBe(423);
+    expect(
+      (await app.request('/api/s/tok/reply?x=1', { method: 'POST', headers: { ...XRW, cookie } })).status,
+    ).not.toBe(423);
+    expect((await app.request('/api/s/tok/other', { headers: { cookie } })).status).toBe(423);
   });
 
   it('limits bodies to 1 MB', async () => {

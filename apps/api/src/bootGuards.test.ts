@@ -2,6 +2,8 @@ import { CALDAV_READ_ONLY_BOOT_LINE } from '@plimail/calendar';
 import { SMTP_DISABLED_BOOT_LINE } from '@plimail/smtp';
 import { describe, expect, it } from 'vitest';
 import { logShadowGuards } from './bootGuards.ts';
+import { OAUTH_REFRESH_DISABLED_BOOT_LINE } from './oauth/tokens.ts';
+import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
 
 const lines = (env: NodeJS.ProcessEnv) => {
   const out: string[] = [];
@@ -17,6 +19,7 @@ describe('shadow run boot lines', () => {
     expect(CALDAV_READ_ONLY_BOOT_LINE).toBe(
       'CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server',
     );
+    expect(PUSH_DISABLED_BOOT_LINE).toBe('PUSH_DISABLED: no Web Push notification is sent to any browser');
   });
 
   it('logs one line per safeguard that is on, none when both are off', () => {
@@ -28,5 +31,21 @@ describe('shadow run boot lines', () => {
       SMTP_DISABLED_BOOT_LINE,
       CALDAV_READ_ONLY_BOOT_LINE,
     ]);
+  });
+
+  it('logs OAUTH_REFRESH_DISABLED with the same on/off rule', () => {
+    expect(OAUTH_REFRESH_DISABLED_BOOT_LINE).toBe(
+      'OAUTH_REFRESH_DISABLED: no OAuth token is refreshed and Google or Microsoft is never contacted',
+    );
+    expect(lines({ OAUTH_REFRESH_DISABLED: '0' })).toEqual([]);
+    expect(lines({ OAUTH_REFRESH_DISABLED: ' FALSE ' })).toEqual([]);
+    expect(lines({ OAUTH_REFRESH_DISABLED: 'yes' })).toEqual([OAUTH_REFRESH_DISABLED_BOOT_LINE]);
+  });
+
+  it('logs the push line for PUSH_DISABLED and for IMAP_READ_ONLY', () => {
+    expect(lines({ PUSH_DISABLED: '1' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
+    expect(lines({ IMAP_READ_ONLY: '1' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
+    expect(lines({ IMAP_READ_ONLY: 'yes' })).toEqual([PUSH_DISABLED_BOOT_LINE]);
+    expect(lines({ IMAP_READ_ONLY: '0' })).toEqual([]);
   });
 });

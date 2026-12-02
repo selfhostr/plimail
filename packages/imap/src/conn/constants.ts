@@ -12,6 +12,10 @@ export const defaultTimings = {
   poolSize: 4,
   poolRefreshTimeoutMs: 10_000,
   poolStallTimeoutMs: 45_000,
+  /** imapflow's own socket idle timeout, set explicitly so the TTL below is provably under it. */
+  socketTimeoutMs: 5 * 60_000,
+  /** An unused pooled session is closed cleanly this long after its last use (below socketTimeoutMs). */
+  poolIdleTtlMs: 4 * 60_000,
   /** Kept below the body route's 40 s deadline. */
   acquireTimeoutMs: 35_000,
   /** Arms IDLE after this much quiet. MUST stay below minSyncIntervalMs, see idleOptions(). */

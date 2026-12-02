@@ -137,7 +137,7 @@ export async function deliverAndRecord(
         .deleteSentDraft(d.userId, d.draft)
         .catch((err) => log.warn({ err }, 'sent draft not deleted'));
     await deps.bookkeeping
-      .learnRecipients(d.userId, d.built.envelope.to, d.built.date)
+      .learnRecipients(d.userId, d.built.recipients ?? d.built.envelope.to, d.built.date)
       .catch((err) => log.warn({ err }, 'recipient learning failed'));
     return { ...base, ...(await saveSentCopy(d, deps, later, log)) };
   } catch (err) {

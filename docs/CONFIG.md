@@ -20,12 +20,13 @@ Conventions used below:
 5. [Shadow run safeguards](#shadow-run-safeguards)
 6. [Outbound network](#outbound-network)
 7. [IMAP engine](#imap-engine)
-8. [Web Push](#web-push)
-9. [Logs](#logs)
-10. [System information and update check](#system-information-and-update-check)
-11. [Tests, lab and tooling](#tests-lab-and-tooling)
-12. [Boolean switches](#boolean-switches)
-13. [Differences from the old backend](#differences-from-the-old-backend)
+8. [OAuth accounts](#oauth-accounts)
+9. [Web Push](#web-push)
+10. [Logs](#logs)
+11. [System information and update check](#system-information-and-update-check)
+12. [Tests, lab and tooling](#tests-lab-and-tooling)
+13. [Boolean switches](#boolean-switches)
+14. [Differences from the old backend](#differences-from-the-old-backend)
 
 ## Quick start
 
@@ -106,21 +107,29 @@ There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `N
 ## Shadow run safeguards
 
 The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
-without allowing it to change anything. Each safeguard is independent; set all three.
+without allowing it to change anything. Each safeguard is independent; set all of them (`PUSH_DISABLED` is implied by `IMAP_READ_ONLY`, set it anyway).
 
 | Variable           | Role                                                                                                                                                                   | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
 | `SMTP_DISABLED`    | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                         | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
 | `CALDAV_READ_ONLY` | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
 | `IMAP_READ_ONLY`   | Refuses every mutating IMAP command and opens mailboxes with EXAMINE. Fails closed.                                                                                    | off     | same rule as `SMTP_DISABLED`. Read once when the engine is created                                                          | `packages/imap` (`imapReadOnly`, `createMailEngine`)                  | no        |
+| `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
+| `PUSH_DISABLED`          | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                                                                  | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
 
 Notes:
 
-- All three fail closed; `deploy/shadow/start.sh` still requires exactly `1` for each.
+- All of them fail closed; `deploy/shadow/start.sh` still requires exactly `1` for each switch it sets.
 - `SMTP_DISABLED` also blocks the one-click unsubscribe POST (RFC 8058) to the list's server: the route
   answers the `url`/`mailto` fallback instead. The server never sends a `mailto` itself.
+- The password reset link and the email sign-in code leave **only** through the system email (admin
+  settings). Without it, or when it fails, nothing is sent (the answer to the user stays the same and the
+  log says `system email not configured`): configure it, or password reset by email does not work. Only
+  admin invites still fall back to the admin's own account with SMTP.
 - Each switch that is on logs one warn line at boot (`IMAP_READ_ONLY_BOOT_LINE`, `SMTP_DISABLED_BOOT_LINE`,
-  `CALDAV_READ_ONLY_BOOT_LINE`); `deploy/shadow/start.sh` refuses to run an image that does not print all three.
+  `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`, `PUSH_DISABLED_BOOT_LINE`; the last one also
+  when only `IMAP_READ_ONLY` is on); `deploy/shadow/start.sh` refuses to run an image that does not print
+  the lines of the switches it sets.
 - `deploy/shadow/compose.yml` sets all three to `1`; `start.sh` also clears `smtp_host` and
   `system_settings.system_email_config` in the copied database and leaves OAuth accounts off.
 - Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
@@ -155,6 +164,42 @@ Notes:
 The per-user `syncInterval` preference (15 to 120 seconds, default 60) is a user setting, not an environment
 variable. Provider profiles may add their own tighter cap; the engine uses the lower of the two.
 
+## OAuth accounts
+
+Gmail and Microsoft 365 accounts linked by the old backend log in with OAuth access tokens that last about
+an hour. The backend refreshes them with the stored refresh token and the instance's OAuth client
+(`apps/api/src/oauth/tokens.ts`, behaviour in `specs/api/accounts.md`, "OAuth access tokens"). Keep the
+values the old backend had, under the same names, or these accounts stop syncing and sending after an hour
+with `oauth_app_config`. Linking a new OAuth account is not available yet (V1.1).
+
+| Variable               | Role                                                                                                | Default  | Accepted values and handling of invalid values                                       | Reader                         | Sensitive |
+| ---------------------- | --------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------ | ------------------------------ | --------- |
+| `GOOGLE_CLIENT_ID`     | OAuth client of the Google Cloud project the Gmail accounts were linked with.                       | none     | string, trimmed. Empty, blank or a URL on the host `your-domain` is treated as unset | `apps/api` (`oauth/tokens.ts`) | no        |
+| `GOOGLE_CLIENT_SECRET` | Its secret. Both are needed to refresh a Google token.                                              | none     | same                                                                                 | `apps/api` (`oauth/tokens.ts`) | yes       |
+| `MS_CLIENT_ID`         | The instance's Microsoft Entra app, for Microsoft accounts that did not record their own client.    | none     | same                                                                                 | `apps/api` (`oauth/tokens.ts`) | no        |
+| `MS_CLIENT_SECRET`     | Its secret, sent only for that app and only for accounts that are not public (device-code) clients. | none     | same                                                                                 | `apps/api` (`oauth/tokens.ts`) | yes       |
+| `MS_TENANT_ID`         | Tenant for Microsoft accounts that did not record their own.                                        | `common` | same; a value that is not a plain name refuses the refresh (`oauth_app_config`)      | `apps/api` (`oauth/tokens.ts`) | no        |
+
+Notes:
+
+- Read once at start. Values an administrator saved on the old Settings page (table `integration_config`,
+  secret encrypted with `ENCRYPTION_KEY`) win field by field over the environment, as in the old backend.
+- Microsoft accounts linked through the old built-in app for personal accounts, or through another app,
+  refresh through the client recorded on the account (`oauth_client_id`, `oauth_tenant_id`), with no
+  secret; `MS_BUILTIN_APP` is not needed for that.
+- `GOOGLE_REDIRECT_URI`, `MS_REDIRECT_URI` and `MS_BUILTIN_APP` only matter for linking a new account and are
+  not read yet.
+- The token endpoints are `oauth2.googleapis.com` and `login.microsoftonline.com` over HTTPS: allow them in
+  an egress filter. A request times out after 10 s.
+- Shadow run: a refresh is not blocked by `IMAP_READ_ONLY` (it changes no mailbox); it writes the new tokens
+  to the copied database. Production's tokens stay valid. With `SMTP_DISABLED` the send side asks for no
+  token. Set `OAUTH_REFRESH_DISABLED=1` (see [Shadow run safeguards](#shadow-run-safeguards)) to keep the
+  shadow from contacting Google or Microsoft at all: OAuth accounts then work until their stored token
+  expires (about an hour), then show a connection error. Note that the copied `integration_config` table
+  can hold the clients even when the variables are empty.
+- Wiring status: `main.ts` passes the provider to the engine and the send side once the real engine is
+  wired (#80); until then the factory `createOAuthTokens` is exported but unused.
+
 ## Web Push
 
 | Variable            | Role                                             | Default                                       | Accepted values and handling of invalid values        | Reader                                                                 | Sensitive |
@@ -162,6 +207,11 @@ variable. Provider profiles may add their own tighter cap; the engine uses the l
 | `VAPID_PUBLIC_KEY`  | Public application server key given to browsers. | none                                          | string, trimmed. Push is off unless both keys are set | `apps/api` (`/api/auth/push/vapid-key`), `packages/push` (`loadVapid`) | no        |
 | `VAPID_PRIVATE_KEY` | Signs push requests.                             | none                                          | string, trimmed                                       | `packages/push` (`loadVapid`), presence checked by `apps/api`          | yes       |
 | `VAPID_SUBJECT`     | Contact claim in the VAPID token.                | `APP_URL`, else `mailto:admin@mailflow.local` | URL or `mailto:` string                               | `packages/push` (`loadVapid`)                                          | no        |
+
+Pushes are sent for new INBOX mail only, skip muted and disabled accounts, and are limited to 10 per user per
+minute (extra ones are dropped and logged). The old backend has no quiet hours, so there is no "do not disturb"
+mode. `PUSH_DISABLED` and `IMAP_READ_ONLY` turn sending off, see
+[Shadow run safeguards](#shadow-run-safeguards).
 
 The names are the old backend's: keep the same key pair, because subscriptions already stored in browsers are
 bound to the public key they were created with. Changing the pair silently drops every subscription.
@@ -180,12 +230,13 @@ passwords are not logged. Start-up failures (`ConfigError`, migrations, missing 
 
 Read by `systemInfoFromEnv` (`apps/api/src/systemInfo.ts`) for the admin "about" data.
 
-| Variable                | Role                                                                             | Default                      | Accepted values                                                 | Sensitive |
-| ----------------------- | -------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------- | --------- |
-| `APP_VERSION`           | Version shown and compared with the latest release.                              | `0.1.0`                      | any string; empty means default                                 | no        |
-| `BUILD_SHA`             | Build identifier shown next to the version.                                      | none                         | any string                                                      | no        |
-| `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours. | the project's own repository | `owner/name`                                                    | no        |
-| `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                               | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off | no        |
+| Variable                | Role                                                                                                                                                  | Default                      | Accepted values                                                                                                                         | Sensitive |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `APP_VERSION`           | Version shown and compared with the latest release.                                                                                                   | `0.1.0`                      | any string; empty means default                                                                                                         | no        |
+| `BUILD_SHA`             | Build identifier shown next to the version.                                                                                                           | none                         | any string                                                                                                                              | no        |
+| `UPDATE_CHECK_REPO`     | GitHub repository (`owner/name`) queried for the latest release, cached 6 hours.                                                                      | the project's own repository | `owner/name`                                                                                                                            | no        |
+| `UPDATE_CHECK_DISABLED` | Turns the release check off (no outbound request).                                                                                                    | off                          | `1`, `true`, `yes`, `on` (any case) is on; anything else is off                                                                         | no        |
+| `HEALTH_TOKEN`          | Bearer token that unlocks the per-account detail of `GET /api/health` for a monitor. Failed attempts are limited to 10 per minute per client address. | off                          | at least 32 characters (`openssl rand -hex 32`); a shorter one stops the process at start with an explicit error; unset or blank is off | yes       |
 
 ## Tests, lab and tooling
 
@@ -289,9 +340,10 @@ Removed:
 - `REDIS_URL`: no Redis. Sessions live in PostgreSQL; rate limits and the event bus are in memory;
   drop the `redis` service from compose.
 - `TLS_PORT`, `TLS_CERT_DIR` and the compose variables `HTTP_PORT`, `HTTPS_PORT`: no built-in HTTPS server.
-- `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID`, `MS_REDIRECT_URI`, `MS_BUILTIN_APP`, `GOOGLE_CLIENT_ID`,
-  `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`: OAuth is V1.1 and not read yet (the OAuth routes answer
-  empty).
+- `MS_REDIRECT_URI`, `MS_BUILTIN_APP`, `GOOGLE_REDIRECT_URI`: linking a new OAuth account is V1.1 and they
+  are not read yet (the OAuth routes answer empty). `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `MS_CLIENT_ID`, `MS_CLIENT_SECRET` and `MS_TENANT_ID` are read again, same names and meaning, to refresh
+  the tokens of existing OAuth accounts (see [OAuth accounts](#oauth-accounts)).
 - `MAIL_IMPORT_MAX_MB`, `IMAGE_CACHE_DIR`, `IMAGE_CACHE_MAX_MB`: mail import/export and the image cache are not
   part of V1.
 - `MAILFLOW_TEST_DATABASE_URL`: replaced by `PLIMAIL_TEST_DATABASE_URL`.

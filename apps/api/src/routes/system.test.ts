@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { registerSystemRoutes } from './system.ts';
 
-const TOKEN = 'monitor-token-0123456789';
+const TOKEN = 'monitor-token-0123456789-abcdefghij';
 
 function build(healthToken?: string) {
   const deps = createTestDeps();
@@ -70,6 +70,35 @@ describe('system routes', () => {
     expect(await jsonOf(await get('Bearer wrong'))).toEqual({ status: 'degraded' });
     expect(await jsonOf(await get(TOKEN))).toEqual({ status: 'degraded' });
     expect(await jsonOf(await get())).toEqual({ status: 'degraded' });
+  });
+
+  it('stops trying a token after 10 failures from one address, even the right one', async () => {
+    const { app, deps } = build(TOKEN);
+    await twoAccounts(deps);
+    const get = (token: string) =>
+      app.request('/api/health', { headers: { authorization: `Bearer ${token}` } });
+    for (let i = 0; i < 10; i++) expect(await jsonOf(await get('wrong'))).toEqual({ status: 'degraded' });
+    expect(await jsonOf(await get(TOKEN))).toEqual({ status: 'degraded' });
+  });
+
+  it('counts the addresses of one IPv6 /64 as one client', async () => {
+    const { app, deps } = build(TOKEN);
+    deps.config.trustProxyHops = 1;
+    await twoAccounts(deps);
+    const get = (token: string, from: string) =>
+      app.request('/api/health', { headers: { authorization: `Bearer ${token}`, 'x-forwarded-for': from } });
+    for (let i = 0; i < 10; i++) await get('wrong', `2001:db8:1:2::${i + 1}`);
+    expect(await jsonOf(await get(TOKEN, '2001:db8:1:2:aaaa::1'))).toEqual({ status: 'degraded' });
+    expect((await jsonOf(await get(TOKEN, '2001:db8:1:3::1'))).accounts).toHaveLength(2);
+  });
+
+  it('does not count right tokens against the limit', async () => {
+    const { app, deps } = build(TOKEN);
+    await twoAccounts(deps);
+    for (let i = 0; i < 25; i++) {
+      const res = await app.request('/api/health', { headers: { authorization: `Bearer ${TOKEN}` } });
+      expect((await jsonOf(res)).accounts).toHaveLength(2);
+    }
   });
 
   it('ignores a bearer token when none is configured', async () => {

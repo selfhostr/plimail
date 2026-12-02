@@ -24,6 +24,44 @@ describe('normalizePreferencesPatch', () => {
     expect(normalizePreferencesPatch({ senderFavicons: false })).toEqual({ set: { senderFavicons: false } });
   });
 
+  it('answers the first refusal of the old backend when several keys are bad', () => {
+    const bad = {
+      listSort: 'x',
+      senderFavicons: 1,
+      defaultSender: 5,
+      darkEmailBodies: 'x',
+      composeFontSize: '999px',
+      composeFontFamily: '<>',
+      readReceiptReply: 'sometimes',
+      readReceiptRequestAlways: 'x',
+      pgpAutoKeys: 'x',
+      pgpAutoEncrypt: 'x',
+      showSentToast: 'x',
+      undoSend: 'x',
+      autoOpenReplyDrafts: 'x',
+    } as Record<string, unknown>;
+    const order = [
+      'autoOpenReplyDrafts',
+      'undoSend',
+      'showSentToast',
+      'pgpAutoEncrypt',
+      'pgpAutoKeys',
+      'readReceiptRequestAlways',
+      'readReceiptReply',
+      'composeFontFamily',
+      'composeFontSize',
+      'darkEmailBodies',
+      'defaultSender',
+      'senderFavicons',
+      'listSort',
+    ];
+    for (const key of order) {
+      const r = normalizePreferencesPatch(bad) as { error: string };
+      expect(r.error, key).toMatch(new RegExp(`^${key} must`));
+      delete bad[key];
+    }
+  });
+
   it('normalizes enumerations and ranges, dropping what is invalid', () => {
     const r = normalizePreferencesPatch({
       theme: 'nord',

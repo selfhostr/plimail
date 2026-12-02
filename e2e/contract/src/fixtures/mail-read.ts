@@ -14,9 +14,13 @@ async function threadId(ctx: Ctx): Promise<string> {
   return thread;
 }
 
-/** The IMAP part of an attachment of the seeded `attachment` message, read from its body. */
-async function attachmentPart(ctx: Ctx, filename: string): Promise<{ id: string; part: string }> {
-  const { id: messageId } = await seeded(ctx, 'attachment');
+/** The IMAP part of an attachment of a seeded message (`attachment` by default), read from its body. */
+async function attachmentPart(
+  ctx: Ctx,
+  filename: string,
+  key: SeedKey = 'attachment',
+): Promise<{ id: string; part: string }> {
+  const { id: messageId } = await seeded(ctx, key);
   const body = await ctx.http.get(`/api/mail/messages/${messageId}/body`);
   const attachments = (body.body as { attachments?: { part: string; filename: string }[] }).attachments ?? [];
   const found = attachments.find((a) => a.filename === filename);
@@ -77,9 +81,24 @@ export default defineFixtures({
     { name: 'plain', params: id('plain') },
     { name: 'html', params: id('html') },
     { name: 'attachment', params: id('attachment') },
+    { name: 'rich', params: id('rich') },
+    { name: 'rich, remote images', params: id('rich'), query: { remoteImages: '1' } },
   ],
   'mail.renderBody': [
     { name: 'html, dark', params: id('html'), legacySkip: 'new route (FRONTEND-PLAN D3)' },
+    {
+      name: 'rich, dark',
+      params: id('rich'),
+      query: { theme: 'dark' },
+      legacySkip: 'new route (FRONTEND-PLAN D3)',
+    },
+    {
+      name: 'rich, remote images',
+      params: id('rich'),
+      query: { theme: 'light', remoteImages: '1' },
+      legacySkip: 'new route (FRONTEND-PLAN D3)',
+    },
+    { name: 'attachments only', params: id('media'), legacySkip: 'new route (FRONTEND-PLAN D3)' },
     {
       name: 'plain, light',
       params: id('plain'),
@@ -106,6 +125,32 @@ export default defineFixtures({
       params: (ctx) => attachmentPart(ctx, 'pixel.png'),
       query: { inline: '1' },
       expectStatus: 200,
+      legacySkip: 'new query: the old backend always answers `attachment`',
+    },
+    {
+      name: 'pdf',
+      params: (ctx) => attachmentPart(ctx, 'report.pdf', 'media'),
+    },
+    {
+      name: 'pdf inline',
+      params: (ctx) => attachmentPart(ctx, 'report.pdf', 'media'),
+      query: { inline: '1' },
+      expectStatus: 200,
+      legacySkip: 'new query: the old backend always answers `attachment`',
+    },
+    {
+      name: 'png inline, from a message with three attachments',
+      params: (ctx) => attachmentPart(ctx, 'pixel.png', 'media'),
+      query: { inline: '1' },
+      expectStatus: 200,
+      legacySkip: 'new query: the old backend always answers `attachment`',
+    },
+    { name: 'svg', params: (ctx) => attachmentPart(ctx, 'icon.svg', 'media') },
+    {
+      name: 'svg inline refused',
+      params: (ctx) => attachmentPart(ctx, 'icon.svg', 'media'),
+      query: { inline: '1' },
+      expectStatus: 415,
       legacySkip: 'new query: the old backend always answers `attachment`',
     },
     {

@@ -152,9 +152,9 @@ holds that port, so `1143=21143` is needed; check the recording's `imap_port` an
 **Prerequisites.**
 
 - The lab, the old backend and Radicale, Chromium (`playwright install-deps chromium` on a bare VM).
-- Each new backend on a **fresh database** at the current schema (`createTestDb()`, or a fresh Postgres loaded
-  with `packages/core/test/schema.sql`; `apps/api` applies its migrations and seeds `system_settings` at
-  start). The journey registers its own first user and the contract run registers `contract-admin`, so they
+- Each new backend on a **fresh database** (`createTestDb()`, or an empty Postgres: `apps/api` applies the
+  base schema `packages/core/test/schema.sql` to an empty database, then its migrations, and seeds
+  `system_settings` at start). The journey registers its own first user and the contract run registers `contract-admin`, so they
   need two separate databases.
 - `ALLOW_PRIVATE_IMAP_HOSTS=true` on the new backend (the lab is private, plain, on port 1143).
 - The real engine (#80, open, changes requested); on the fake engine the HAR and render runs are meaningless (nothing syncs).

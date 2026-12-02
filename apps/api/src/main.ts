@@ -10,6 +10,7 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { ensureBaseSchema } from './baseline.ts';
 import { logShadowGuards } from './bootGuards.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
@@ -44,6 +45,12 @@ if (api.production && !api.appUrl) {
   process.exit(1);
 }
 const { db, pool } = createDb(config, log);
+try {
+  await ensureBaseSchema(db, log);
+} catch (err) {
+  log.fatal({ err }, `base schema not applied: ${(err as Error).message}`);
+  process.exit(1);
+}
 try {
   await applyMigrations(db);
 } catch (err) {

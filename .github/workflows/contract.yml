@@ -1,7 +1,8 @@
 name: Contract
-# Every route of @plimail/contract against the NEW backend (apps/api), on every PR. Own workflow so that it runs
-# in parallel with `lab` (it needs neither Dovecot nor Docker Compose: PostgreSQL and Radicale are service
-# containers) and so that the lab workflow stays as it is.
+# Every route of @plimail/contract against the NEW backend (apps/api, real mail engine), on every PR. Own
+# workflow so that it runs in parallel with `lab` and so that the lab workflow stays as it is. PostgreSQL,
+# Radicale and Mailpit are service containers; Dovecot needs the lab's config files, so it starts from
+# e2e/contract/ci/compose.yml (the rest of lab/compose.yml, Toxiproxy and its PostgreSQL, is not needed).
 on:
   push:
     branches: [main]
@@ -13,7 +14,7 @@ permissions:
 jobs:
   contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     services:
       postgres:
         image: postgres:16
@@ -41,12 +42,14 @@ jobs:
     env:
       DATABASE_URL: postgres://plimail:plimail@localhost:5433/plimail_contract
       PORT: "13100"
-      # Domains that need no real mail engine. To widen the run once the real engine is on main, add the mail
-      # domains here (mail-read, mail-actions, mail-send), drop CONTRACT_SKIP, and start Dovecot (pnpm lab:up)
-      # with CONTRACT_SEED=1.
-      CONTRACT_DOMAINS: auth,admin,accounts,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar,address-books,tasks,sender-favicons
-      # Cases that need messages the fake engine cannot hold (seeded mail, an invitation mail).
-      CONTRACT_SKIP: "calendar.replyInvitation [mail invitation],rules.setSenderCategory,rules.delete [sender rule]"
+      # Every domain, mail included: apps/api runs the real engine against the Dovecot below.
+      CONTRACT_DOMAINS: auth,admin,accounts,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar,address-books,tasks,sender-favicons,mail-read,mail-actions,mail-send
+      # Nothing skipped: the engine holds the seeded messages and the invitation mail.
+      CONTRACT_SKIP: ""
+      # Lab Dovecot has no TLS and sits on a loopback address: the bootstrap of the contract run sets
+      # allow_insecure_tls and allow_private_hosts in the admin settings (the lab's TLS policy); the env switch
+      # is the engine's own private-host allowance.
+      ALLOW_PRIVATE_IMAP_HOSTS: "true"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -57,6 +60,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # A fresh database at the production schema; the API then seeds `system_settings` itself (migrations).
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f packages/core/test/schema.sql
+      - name: Start Dovecot (the lab's mail server)
+        run: docker compose -f e2e/contract/ci/compose.yml up -d --wait
       - name: Start apps/api
         run: |
           mkdir -p contract-logs
@@ -75,11 +80,13 @@ jobs:
         env:
           CONTRACT_TARGET: new
           CONTRACT_BASE_URL: http://localhost:13100
-          CONTRACT_SEED: "0" # the fake engine never syncs the lab
+          CONTRACT_SEED: "1" # appends the run's messages to u5 on Dovecot, the engine syncs them
           CONTRACT_MAIL_HOST: 127.0.0.1
           CONTRACT_CALDAV_URL: http://localhost:15232/
           CONTRACT_CALDAV_HOST_URL: http://localhost:15232/
           CONTRACT_REPORT: ${{ github.workspace }}/contract-logs/report.json
+      - if: always()
+        run: docker compose -f e2e/contract/ci/compose.yml logs --no-color > contract-logs/dovecot.log 2>&1 || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

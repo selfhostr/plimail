@@ -4,17 +4,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseHeadersOnly, parseMessage } from '../src/parse/index.ts';
 import { sanitizeEmail } from '../src/sanitize/index.ts';
+import { cpuTimed as timed } from './cpuTime.ts';
 
 const fixturesDir = new URL('./fixtures/', import.meta.url);
 const fixtures = readdirSync(fixturesDir).filter((f) => f.endsWith('.eml'));
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(name, fixturesDir)));
 const bytes = (s: string) => new Uint8Array(Buffer.from(s, 'latin1'));
-
-async function timed<T>(f: () => Promise<T> | T): Promise<{ value: T; ms: number }> {
-  const t = performance.now();
-  const value = await f();
-  return { value, ms: performance.now() - t };
-}
 
 describe('regression corpus', () => {
   it.each(fixtures)('%s parses, keeps its visible text and sanitizes', async (file) => {
@@ -87,6 +82,34 @@ describe('visible text is never dropped without a warning', () => {
     const parsed = await parseMessage(fixture('multipart-unclosed.eml'));
     expect(parsed.text).toContain('hello visible');
     expect(parsed.warnings).toContainEqual(expect.stringMatching(/missing its closing boundary/));
+  });
+
+  // Fuzz seeds 1514919131, -1386348457, 1026354151, 526734407: a nested multipart reused its parent's
+  // boundary, so its closing line closed the parent and the parts after it fell in the epilogue, unseen.
+  it('says when text follows the closing boundary', async () => {
+    const parsed = await parseMessage(fixture('parts-after-closing-boundary.eml'));
+    expect(parsed.text).toContain('hello visible');
+    expect(parsed.text).not.toContain('after the close');
+    expect(parsed.warnings).toContainEqual(
+      expect.stringMatching(/^part 1: multipart\/mixed has text after its closing boundary/),
+    );
+  });
+
+  // Fuzz seeds -1664232389, 400314402: lines ending in CR CR LF. postal-mime reads a line of CRs as
+  // the blank one that ends the headers; the structure walk did not, saw no body, and the check that
+  // shows a body which is not the base64 it claims to be never ran.
+  it('reads a CR CR LF blank line as the end of the headers, as postal-mime does', async () => {
+    const parsed = await parseMessage(fixture('crcrlf-base64-not-base64.eml'));
+    expect(parsed.text).toContain('hello visible');
+    expect(parsed.warnings).toContainEqual(expect.stringMatching(/is not base64/));
+  });
+
+  it('numbers the parts of a multipart whose lines end in CR CR LF', async () => {
+    const parsed = await parseMessage(fixture('crcrlf-attachment.eml'));
+    expect(parsed.headers.subject).toBe('doubled CR');
+    expect(parsed.text).toContain('hello visible');
+    expect(parsed.attachments.map((a) => [a.partId, a.filename])).toEqual([['2', 'a.pdf']]);
+    expect(parsed.warnings).toEqual([]);
   });
 });
 

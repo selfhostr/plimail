@@ -1,0 +1,16 @@
+From: Alice <alice@example.test>
+To: bob@example.test
+Subject: doubled CR
+Content-Type: multipart/mixed; boundary=b
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+hello visible
+--b
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="a.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQK
+--b--

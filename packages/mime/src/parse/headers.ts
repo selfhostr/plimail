@@ -19,14 +19,27 @@ export function decodeLine(bytes: Uint8Array): string {
   }
 }
 
+/**
+ * Where the top-level header block ends (`head`) and the body starts (`body`). The blank line between
+ * them is one with nothing but CRs before its LF: postal-mime drops every CR before a line feed, so
+ * "\r\r\n" ends its headers too, and the structure walk must cut the message at the same place.
+ */
+export function headerEnd(raw: Uint8Array): { head: number; body: number } {
+  let lineStart = 0;
+  while (lineStart < raw.length) {
+    let i = lineStart;
+    while (raw[i] === 0x0d) i++;
+    if (raw[i] === 0x0a) return { head: Math.max(0, lineStart - 1), body: i + 1 };
+    const nl = raw.indexOf(0x0a, i);
+    if (nl === -1) break;
+    lineStart = nl + 1;
+  }
+  return { head: raw.length, body: raw.length };
+}
+
 /** Raw bytes of the top-level header block (up to the first blank line). */
 export function headerBlock(raw: Uint8Array): Uint8Array {
-  for (let i = 0; i < raw.length; i++) {
-    if (raw[i] !== 0x0a) continue;
-    if (raw[i + 1] === 0x0a) return raw.subarray(0, i);
-    if (raw[i + 1] === 0x0d && raw[i + 2] === 0x0a) return raw.subarray(0, i);
-  }
-  return raw;
+  return raw.subarray(0, headerEnd(raw).head);
 }
 
 /** Unfolded, line-decoded header values by lowercase name; repeated headers join with "\n". */

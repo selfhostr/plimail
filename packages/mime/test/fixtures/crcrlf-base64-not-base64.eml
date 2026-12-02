@@ -1,0 +1,7 @@
+From: Alice <alice@example.test>
+To: bob@example.test
+Subject: doubled CR
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+hello visible, and this body was never base64!

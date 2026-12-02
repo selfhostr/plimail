@@ -11,11 +11,13 @@ import {
 } from '@plimail/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { useReactions } from '../../reactions/queries.ts';
+import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { t } from '../../strings.ts';
 import { BodyFrame, type BodyTheme } from './BodyFrame.tsx';
 import type { Detail } from './cache.ts';
 import { extLabel, fileSize, fullDate, initial, readingDate, recipients, senderLabel } from './format.ts';
-import { IconContrast, IconMore, IconReact, IconReply, IconSparkle } from './icons.tsx';
+import { IconContrast, IconMore, IconReply, IconSparkle } from './icons.tsx';
 import type { Entry } from './items.ts';
 import type { MailActions } from './queries.ts';
 import { useBody, useMessage } from './queries.ts';
@@ -137,6 +139,7 @@ function attachmentUrl(id: string, part: string): string {
 
 function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: Detail }) {
   const body = useBody(detail.id);
+  const reactions = useReactions(detail.id);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const loaded = body.data ?? null;
   const theme: BodyTheme = chosenTheme ?? (loaded?.lightOnly ? 'light' : 'dark');
@@ -191,8 +194,7 @@ function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: D
           icon={<IconContrast />}
           onPress={() => setTheme(theme === 'light' ? 'dark' : 'light')}
         />
-        {/* Reactions need the send side: the button is here, nothing behind it. */}
-        <IconButton className={s.small} aria-label={t.messages.react} icon={<IconReact />} />
+        <ReactionPicker send={reactions.send} />
       </div>
       {attachments.length > 0 ? (
         <ul className={s.attachments} aria-label={t.messages.attachments}>
@@ -220,6 +222,7 @@ function Message({ detail, threadCount, ownAddresses, now }: Props & { detail: D
         </ul>
       ) : null}
       {content}
+      <ReactionList state={reactions} own={ownAddresses} />
     </article>
   );
 }

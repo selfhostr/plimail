@@ -188,6 +188,11 @@ describe('openManageSieve', () => {
     expect(await codeOf(openManageSieve(base(f.port, { host: '127.0.0.1', policy: {} })))).toBe(
       'host_refused',
     );
+    // The ranges come from core: documentation and 6to4 forms are refused like the private ones.
+    for (const address of ['192.0.2.1', '2002:a9fe:a9fe::1']) {
+      const lookup = async () => [{ address, family: address.includes(':') ? 6 : 4 }];
+      expect(await codeOf(openManageSieve(base(f.port, { policy: {}, lookup })))).toBe('host_refused');
+    }
     expect(f.commands).toEqual([]);
   });
 

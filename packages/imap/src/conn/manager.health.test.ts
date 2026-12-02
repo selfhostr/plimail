@@ -26,11 +26,11 @@ function setup() {
   const m = new ConnectionManager({
     credentials: async () => creds,
     createClient: (o: ImapFlowOptions) => {
-      const c = new FakeImap(o, control.refuse ? new Error('connect ECONNREFUSED 203.0.113.10:993') : 'ok');
+      const c = new FakeImap(o, control.refuse ? new Error('connect ECONNREFUSED 93.184.216.10:993') : 'ok');
       created.push(c);
       return c as unknown as ImapFlow;
     },
-    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    lookup: async () => [{ address: '93.184.216.10', family: 4 }],
     tick: async () => {},
     logger: log,
   });
@@ -124,7 +124,7 @@ describe('ConnectionManager health invariants', () => {
     const m = new ConnectionManager({
       credentials: async () => creds,
       createClient: (o) => new FakeImap(o, 'ok') as unknown as ImapFlow,
-      lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+      lookup: async () => [{ address: '93.184.216.10', family: 4 }],
       tick: async () => {
         throw new Error('Socket timeout');
       },

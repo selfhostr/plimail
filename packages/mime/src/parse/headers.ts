@@ -130,7 +130,7 @@ export function isKnownCharset(label: string): boolean {
 const WORD = /=\?([^?\s]+)\?([bBqQ])\?([^?]*)\?=/g;
 // Encoded-words postal-mime would get wrong without a word: a B payload that is not base64
 // decodes to nothing (the word vanished from the subject), so it is kept as written; an unknown
-// charset is read as windows-1252, which is kept, but said.
+// charset is said here, and read as UTF-8 else windows-1252 (INV-13) by unknownCharsetsAsUtf8.
 // A kept word has its "=?" replaced by a shield, a private-use character postal-mime leaves alone.
 // The shield is chosen per header among the characters the sender did not use, so a sender's own
 // U+E000 can neither be turned into "=?" nor switch the guard off.
@@ -157,7 +157,7 @@ function guardWords(value: string, warn: Warn | undefined): Guarded {
       return shield ? shield + word.slice(2) : word;
     }
     if (!isKnownCharset(charset))
-      warn?.(`encoded-word charset "${charset.slice(0, 64)}" is unknown; read as windows-1252`);
+      warn?.(`encoded-word charset "${charset.slice(0, 64)}" is unknown; read as UTF-8, else windows-1252`);
     return word;
   });
   return { text, shield: shield ?? '' };
@@ -224,10 +224,32 @@ function joinAdjacentWords(value: string): string {
   return out + value.slice(last);
 }
 
-// Shielded words keep their "=?" hidden, so no join reaches them.
+// INV-13: an encoded-word whose charset is unknown or bogus (x-unknown, unknown-8bit, a typo) is read
+// as UTF-8 when its bytes are valid UTF-8, else as windows-1252, and handed to postal-mime as the UTF-8
+// word it stands for (postal-mime alone reads every unknown label as windows-1252). It runs after the
+// join, so a UTF-8 character split between two such words is decoded whole.
+function unknownCharsetsAsUtf8(value: string): string {
+  if (!value.includes('=?')) return value;
+  return value.replace(LABELLED_WORD, (word, label: string, mode: string, payload: string) => {
+    const charset = (label.split('*')[0] ?? '').toLowerCase();
+    if (isKnownCharset(charset) && !ASCII_LABEL.test(charset)) return word;
+    const bytes = wordBytes(mode, payload);
+    if (!bytes) return word;
+    return `=?utf-8?B?${Buffer.from(decodeLine(bytes), 'utf8').toString('base64')}?=`;
+  });
+}
+
+// us-ascii is read as UTF-8 (INV-13): mailers label 8-bit text so, and ASCII is a subset of UTF-8.
+// The WHATWG table that postal-mime follows folds it into windows-1252 instead.
+export const ASCII_LABEL =
+  /^(?:us-?ascii|ascii|ansi_x3\.4-19(?:68|86)|iso646-us|iso-ir-6|cp367|ibm367|csascii)$/;
+
+const LABELLED_WORD = /=\?([^?\s]+)\?([bq])\?([^?\s]*)\?=/gi;
+
+// Shielded words keep their "=?" hidden, so neither the join nor the charset fallback reaches them.
 function prepareWords(value: string, warn: Warn | undefined): Guarded {
   const { text, shield } = guardWords(value, warn);
-  return { text: joinAdjacentWords(text), shield };
+  return { text: unknownCharsetsAsUtf8(joinAdjacentWords(text)), shield };
 }
 
 export function decodeHeaderText(value: string | undefined, warn?: Warn): string {

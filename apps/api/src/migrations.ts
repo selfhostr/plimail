@@ -89,6 +89,7 @@ const APP_MIGRATIONS: Migration[] = [
         description  TEXT,
         read_only    BOOLEAN NOT NULL DEFAULT FALSE,
         sync_state   JSONB,
+        last_error   TEXT,
         UNIQUE (account_id, url)
       )`,
       `CREATE TABLE IF NOT EXISTS carddav_cards (

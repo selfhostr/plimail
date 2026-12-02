@@ -26,6 +26,7 @@ type BooksTable = {
   description: string | null;
   read_only: Generated<boolean>;
   sync_state: SyncState | null;
+  last_error: Generated<string | null>;
 };
 
 /** What lists and suggestions read of a card, kept beside its vCard text. */
@@ -38,7 +39,12 @@ export type CardSummary = {
   organization: string | null;
   categories: string[];
   hasPhoto: boolean;
-  /** The card could not be read: kept so the sync state stays true, left out of lists. */
+  /**
+   * Name, given and family name, organization, addresses and numbers, case and accents folded, one per line:
+   * what `listContacts` and `suggest` filter on in SQL. Not returned.
+   */
+  search?: string;
+  /** The card could not be read, or was larger than the cap: kept so the sync state stays true, left out of lists. */
   invalid?: true;
 };
 
@@ -61,8 +67,21 @@ export type AccountRow = Selectable<AccountsTable> & { book_count: number; conta
 export type BookRow = Selectable<BooksTable> & { account_name: string };
 export type CardRow = Selectable<CardsTable>;
 
+/** Lower case without accents: "José" and "jose" are the same. */
+export const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
 export function summarize(contact: Contact): CardSummary {
   const value = (v: Contact['emails'][number]) => ({ value: v.value, types: v.types, pref: v.pref });
+  const search = [
+    contact.formattedName,
+    contact.name?.given ?? '',
+    contact.name?.family ?? '',
+    contact.organization?.name ?? '',
+    ...contact.emails.map((e) => e.value),
+    ...contact.phones.map((p) => p.value),
+  ]
+    .map((h) => fold(h).replace(/[\r\n]+/g, ' '))
+    .join('\n');
   return {
     uid: contact.uid,
     formattedName: contact.formattedName,
@@ -72,24 +91,28 @@ export function summarize(contact: Contact): CardSummary {
     organization: contact.organization?.name || null,
     categories: contact.categories,
     hasPhoto: contact.photo !== null,
+    search,
   };
 }
+
+/** The summary of a card that is kept but not shown (unreadable, or larger than the cap). */
+export const INVALID_SUMMARY: CardSummary = {
+  uid: null,
+  formattedName: '',
+  name: null,
+  emails: [],
+  phones: [],
+  organization: null,
+  categories: [],
+  hasPhoto: false,
+  invalid: true,
+};
 
 export function summaryOf(vcard: string): CardSummary {
   try {
     return summarize(parseVCard(vcard));
   } catch {
-    return {
-      uid: null,
-      formattedName: '',
-      name: null,
-      emails: [],
-      phones: [],
-      organization: null,
-      categories: [],
-      hasPhoto: false,
-      invalid: true,
-    };
+    return INVALID_SUMMARY;
   }
 }
 
@@ -101,7 +124,7 @@ function accountsQuery(db: Database) {
     .selectAll('a')
     .select([
       sql<number>`(SELECT COUNT(*)::int FROM carddav_books b WHERE b.account_id = a.id)`.as('book_count'),
-      sql<number>`(SELECT COUNT(*)::int FROM carddav_cards c JOIN carddav_books b ON b.id = c.book_id WHERE b.account_id = a.id)`.as(
+      sql<number>`(SELECT COUNT(*)::int FROM carddav_cards c JOIN carddav_books b ON b.id = c.book_id WHERE b.account_id = a.id AND NOT (c.summary ? 'invalid'))`.as(
         'contact_count',
       ),
     ]);
@@ -205,22 +228,40 @@ export async function loadCard(
   return book ? { ...card, book } : null;
 }
 
-export async function upsertCard(
-  db: Database,
-  v: { bookId: string; userId: string; href: string; etag: string | null; vcard: string },
-): Promise<CardRow> {
-  const summary = summaryOf(v.vcard);
+/** The key of a card's address (hrefKey), without NUL: a `%00` in an href must not stop the sync. */
+export const cardKey = (href: string): string => hrefKey(href).replaceAll('\0', '');
+
+export type CardWrite = {
+  bookId: string;
+  userId: string;
+  href: string;
+  etag: string | null;
+  vcard: string;
+  /** Set for a card kept as a placeholder (larger than the cap): its summary is invalid. */
+  summary?: CardSummary;
+};
+
+export async function upsertCard(db: Database, v: CardWrite): Promise<CardRow> {
+  const [row] = await upsertCards(db, [v]);
+  return row as CardRow;
+}
+
+/** Inserts or replaces several cards in one statement. */
+export async function upsertCards(db: Database, cards: CardWrite[]): Promise<CardRow[]> {
+  if (!cards.length) return [];
   return tables(db)
     .insertInto('carddav_cards')
-    .values({
-      book_id: v.bookId,
-      user_id: v.userId,
-      href: v.href,
-      href_key: hrefKey(v.href),
-      etag: v.etag,
-      vcard: v.vcard,
-      summary: JSON.stringify(summary) as never,
-    })
+    .values(
+      cards.map((v) => ({
+        book_id: v.bookId,
+        user_id: v.userId,
+        href: v.href,
+        href_key: cardKey(v.href),
+        etag: v.etag,
+        vcard: v.vcard,
+        summary: JSON.stringify(v.summary ?? summaryOf(v.vcard)) as never,
+      })),
+    )
     .onConflict((oc) =>
       oc.columns(['book_id', 'href_key']).doUpdateSet((eb) => ({
         href: eb.ref('excluded.href'),
@@ -230,7 +271,7 @@ export async function upsertCard(
       })),
     )
     .returningAll()
-    .executeTakeFirstOrThrow();
+    .execute();
 }
 
 export function publicCard(card: CardRow) {

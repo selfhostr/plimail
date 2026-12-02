@@ -2,7 +2,7 @@
 // @plimail/carddav: accounts on a CardDAV server, their address books synced into Postgres, cards read
 // and written back under an etag precondition, and recipient suggestions over the synced cards.
 import { z } from 'zod';
-import { ErrorBody, OkBody } from '../common.ts';
+import { ErrorBody, lineText, OkBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/address-books.md';
@@ -34,6 +34,8 @@ export const AddressBook = z.object({
   description: z.string().nullable(),
   readOnly: z.boolean(),
   contactCount: z.number().int(),
+  /** Why the last sync of this book failed or left cards out; null when it went through. */
+  lastError: z.string().nullable(),
 });
 
 /** An email address or phone number of a card; `types` lowercased (`work`, `home`, `cell`, ...). */
@@ -69,7 +71,7 @@ export const RemoteContact = z.object({
 export const RemoteContactDetail = RemoteContact.extend({ photo: z.string().nullable() });
 
 const ValueInput = z.object({
-  value: z.string().trim().min(1).max(320),
+  value: lineText(320).pipe(z.string().min(1)),
   types: z
     .array(
       z
@@ -88,24 +90,27 @@ const ValueInput = z.object({
  * not read (birthday, addresses, photo, other clients' properties) is written back unchanged.
  */
 export const RemoteContactInput = z.object({
-  formattedName: z.string().trim().max(500).optional(),
+  formattedName: lineText(500).optional(),
   name: z
     .object({
-      family: z.string().trim().max(200).optional(),
-      given: z.string().trim().max(200).optional(),
-      additional: z.string().trim().max(200).optional(),
-      prefixes: z.string().trim().max(100).optional(),
-      suffixes: z.string().trim().max(100).optional(),
+      family: lineText(200).optional(),
+      given: lineText(200).optional(),
+      additional: lineText(200).optional(),
+      prefixes: lineText(100).optional(),
+      suffixes: lineText(100).optional(),
     })
     .nullable()
     .optional(),
   emails: z.array(ValueInput).max(50).optional(),
   phones: z
-    .array(ValueInput.extend({ value: z.string().trim().min(1).max(100) }))
+    .array(ValueInput.extend({ value: lineText(100).pipe(z.string().min(1)) }))
     .max(50)
     .optional(),
-  organization: z.string().trim().max(500).nullable().optional(),
-  categories: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  organization: lineText(500).nullable().optional(),
+  categories: z
+    .array(lineText(100).pipe(z.string().min(1)))
+    .max(50)
+    .optional(),
 });
 
 export const RecipientSuggestion = z.object({
@@ -139,10 +144,10 @@ export const addressBooksRoutes = defineRoutes([
     path: '/api/address-books/accounts',
     auth: 'session',
     body: z.object({
-      serverUrl: z.string().optional(),
-      username: z.string().optional(),
-      password: z.string().optional(),
-      name: z.string().optional(),
+      serverUrl: lineText(2000).optional(),
+      username: lineText(500).optional(),
+      password: z.string().max(1000).optional(),
+      name: lineText(1000).optional(),
     }),
     responses: { 200: CarddavAccount, 400: ErrorBody, 401: ErrorBody },
     spec: anchor('addressBooks.addAccount'),
@@ -153,7 +158,7 @@ export const addressBooksRoutes = defineRoutes([
     path: '/api/address-books/accounts/:id',
     auth: 'session',
     params: IdParams,
-    body: z.object({ name: z.string().optional(), password: z.string().optional() }),
+    body: z.object({ name: lineText(1000).optional(), password: z.string().max(1000).optional() }),
     responses: { 200: CarddavAccount, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
     spec: anchor('addressBooks.updateAccount'),
   },
@@ -168,6 +173,7 @@ export const addressBooksRoutes = defineRoutes([
       401: ErrorBody,
       404: NotFound,
       409: ErrorBody,
+      429: ErrorBody,
     },
     spec: anchor('addressBooks.syncAccount'),
   },
@@ -195,7 +201,11 @@ export const addressBooksRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     query: z.object({ q: z.string().optional() }),
-    responses: { 200: z.object({ contacts: z.array(RemoteContact) }), 401: ErrorBody, 404: NotFound },
+    responses: {
+      200: z.object({ contacts: z.array(RemoteContact), truncated: z.boolean() }),
+      401: ErrorBody,
+      404: NotFound,
+    },
     spec: anchor('addressBooks.listContacts'),
   },
   {

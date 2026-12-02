@@ -16,9 +16,17 @@ follow the `Task` model of `packages/tasks`.
   tasks of a list). Fine for the size of a task list; a cache with the incremental sync of `packages/tasks`
   is a later step.
 - Ids are opaque: `<CalDAV account id>.<base64url of the address on the server>`, for a list and for a task.
-  Ownership (INV-24): an id is resolved through the CalDAV account of the session's user, and the address
-  must be on that account's server origin. Otherwise, or malformed: `404 { "error": "Not found" }`, and no
-  request leaves. The client also sends the password to that origin only.
+  Ownership (INV-24): an id is resolved through the CalDAV account of the session's user. The address is
+  http(s), on that account's server origin, without credentials, query, fragment or control character. A list
+  id must be a task list the account's discovery lists; a task id must not end with `/` and must sit directly
+  in such a list. The lists found are kept 5 minutes per account in the API process (`tasks.listLists`
+  refreshes them); an address not among them asks the discovery once more before answering. Otherwise, or
+  malformed: `404 { "error": "Not found" }`, and no request leaves for that address. The client also sends the
+  password to that origin only.
+- Reads (`tasks.listLists`, `tasks.listTasks`) are limited to 60 per user and minute:
+  `429 { "error": "Too many requests, try again in a minute" }` with `Retry-After` (seconds).
+- Text inputs refuse control characters (`\x00`-`\x1f`, `\x7f`) with a 400, except `description`, which
+  keeps line breaks: CRLF becomes LF, and LF is the only control character let through.
 - Host policy: the calendar's (same transport, same `allow_private_hosts` rule, pinned IP).
 - Writes carry the `etag` the client read. The task is read again first; a different etag is a
   `409 { "error": "This task changed on the server: reload the list and try again", "code": "conflict" }`,
@@ -76,7 +84,8 @@ status is `COMPLETED`, removed otherwise. A field left out keeps its value.
 
 `GET /api/tasks/lists`. 200 `{ lists: [TaskList], errors: [{ accountId, accountName, error }] }`: the
 calendars of every CalDAV account that accept VTODO (a server that does not say accepts everything). An
-account that fails (no answer, 401, another origin) is listed in `errors` and the others still answer.
+account that fails (no answer, 401, another origin) is listed in `errors` and the others still answer. The
+error is the CalDAV client's message; anything unexpected is logged and shown as `Could not read the task lists`.
 
 ## tasks.listTasks
 

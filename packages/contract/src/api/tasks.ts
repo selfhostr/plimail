@@ -2,7 +2,7 @@
 // user's CalDAV accounts (the calendar routes' accounts): lists and tasks are read live from the server,
 // writes go back under an etag precondition. Nothing is cached locally.
 import { z } from 'zod';
-import { CaldavReadOnlyBody, ErrorBody, OkBody } from '../common.ts';
+import { CaldavReadOnlyBody, ErrorBody, lineText, multilineText, OkBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/tasks.md';
@@ -54,20 +54,23 @@ export const TaskItem = z.object({
 const DateInput = z.object({
   value: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z?)?$/),
   dateOnly: z.boolean(),
-  tzid: z.string().max(100).nullable().optional(),
+  tzid: lineText(100).nullable().optional(),
 });
 
 /** The fields a write sets. On an update a field left out keeps the task's value. */
 export const TaskInputBody = z.object({
-  summary: z.string().trim().min(1).max(1000).optional(),
-  description: z.string().max(20_000).nullable().optional(),
+  summary: lineText(1000).pipe(z.string().min(1)).optional(),
+  description: multilineText(20_000).nullable().optional(),
   start: DateInput.nullable().optional(),
   due: DateInput.nullable().optional(),
   status: TaskStatus.optional(),
   priority: z.number().int().min(1).max(9).nullable().optional(),
-  categories: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
-  parentUid: z.string().max(500).nullable().optional(),
-  messageId: z.string().max(998).nullable().optional(),
+  categories: z
+    .array(lineText(100).pipe(z.string().min(1)))
+    .max(50)
+    .optional(),
+  parentUid: lineText(500).nullable().optional(),
+  messageId: lineText(998).nullable().optional(),
 });
 
 const NotFound = ErrorBody;
@@ -92,6 +95,7 @@ export const tasksRoutes = defineRoutes([
         errors: z.array(z.object({ accountId: z.string(), accountName: z.string(), error: z.string() })),
       }),
       401: ErrorBody,
+      429: ErrorBody,
     },
     spec: anchor('tasks.listLists'),
   },
@@ -105,6 +109,7 @@ export const tasksRoutes = defineRoutes([
       200: z.object({ tasks: z.array(TaskItem), invalid: z.number().int() }),
       401: ErrorBody,
       404: NotFound,
+      429: ErrorBody,
       502: ErrorBody,
     },
     spec: anchor('tasks.listTasks'),
@@ -125,7 +130,7 @@ export const tasksRoutes = defineRoutes([
     path: '/api/tasks/items/:id',
     auth: 'session',
     params: IdParams,
-    body: TaskInputBody.extend({ etag: z.string() }),
+    body: TaskInputBody.extend({ etag: lineText(1000) }),
     responses: { 200: TaskItem, ...writeErrors },
     spec: anchor('tasks.updateTask'),
   },

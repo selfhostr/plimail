@@ -22,6 +22,7 @@ import { CARDDAV_READ_ONLY_CODE, CARDDAV_READ_ONLY_TEXT, carddavReadOnly } from 
 import { serverUrlError } from '../addressBooks/serverUrl.ts';
 import {
   type CardSummary,
+  fold,
   listAccounts,
   listBooks,
   loadAccount,
@@ -42,6 +43,12 @@ const R = byId(addressBooksRoutes);
 
 const NAME_MAX = 100;
 const SUGGEST_MAX = 50;
+/** Cards a list answers at most, by name (the front shows `truncated`). */
+export const CONTACTS_MAX = 5000;
+/** Cards with an address `suggest` ranks at most, after the SQL filter. */
+const SUGGEST_CANDIDATES = 500;
+/** Syncs a user may start per minute (each one asks the CardDAV server for every book). */
+const SYNCS_PER_MINUTE = 10;
 
 const notFound = (c: Ctx) => c.json({ error: 'Not found' }, 404);
 const bad = (c: Ctx, error: string, code?: string) => c.json({ error, ...(code ? { code } : {}) }, 400);
@@ -55,6 +62,17 @@ function writesOff(c: Ctx) {
   );
 }
 
+/**
+ * Whether `err` is the transport's CARDDAV_READ_ONLY refusal, as thrown or wrapped by the CardDAV client
+ * (which keeps it as the cause): a write the guard stopped, not a server failure.
+ */
+export function isCarddavReadOnly(err: unknown): boolean {
+  for (let e = err, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === CARDDAV_READ_ONLY_CODE) return true;
+  }
+  return false;
+}
+
 /** The answer to a failed CardDAV write. */
 function writeFailed(c: Ctx, err: unknown) {
   if (err instanceof CarddavConflictError) {
@@ -63,7 +81,7 @@ function writeFailed(c: Ctx, err: unknown) {
       409,
     );
   }
-  if ((err as { code?: unknown })?.code === CARDDAV_READ_ONLY_CODE) {
+  if (isCarddavReadOnly(err)) {
     return c.json(
       { error: CARDDAV_READ_ONLY_TEXT, code: CARDDAV_READ_ONLY_CODE as typeof CARDDAV_READ_ONLY_CODE },
       503,
@@ -107,17 +125,19 @@ export function addressBookRuntime(deps: AppDeps): AddressBookRuntime {
   return rt;
 }
 
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** The search text typed, folded like `CardSummary.search`, without control characters. */
+const searchText = (q: string | undefined): string =>
+  fold(
+    (q ?? '')
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+      .replace(/[\x00-\x1f\x7f]+/g, ' ')
+      .trim()
+      .slice(0, 200),
+  );
 
-function matches(s: CardSummary, q: string): boolean {
-  const hay = [
-    s.formattedName,
-    s.organization ?? '',
-    ...s.emails.map((e) => e.value),
-    ...s.phones.map((p) => p.value),
-  ];
-  return hay.some((h) => fold(h).includes(q));
-}
+/** `summary.search` holds `needle` (no LIKE pattern: `%` and `_` are plain characters here). */
+const searchHas = (needle: string) =>
+  sql<boolean>`position(${needle} in coalesce(summary->>'search', '')) > 0`;
 
 // A Contact with what suggestRecipients reads, from a stored summary.
 function contactOf(s: CardSummary): Contact {
@@ -163,7 +183,9 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
       const { home } = await client().discover(serverUrl, creds);
       await client().listAddressBooks(home, creds);
     } catch (err) {
-      return bad(c, (err as Error).message);
+      if (err instanceof CarddavError) return bad(c, err.message);
+      deps.log.warn({ err }, 'address books: account check failed');
+      return bad(c, 'Could not check the CardDAV server');
     }
     const id = await saveAccount(db, userId, {
       name: body.name?.trim().slice(0, NAME_MAX) || new URL(serverUrl).hostname,
@@ -201,6 +223,11 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
     const account = UUID_RE.test(params.id) ? await loadAccount(db, userId, params.id) : null;
     if (!account) return notFound(c);
     if (rt.sync.isSyncing(account.id)) return c.json({ error: 'A sync is already in progress' }, 409);
+    const rate = deps.mailAccounts.rateLimiter.consume(`carddav-sync:${userId}`, SYNCS_PER_MINUTE, 60_000);
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+      return c.json({ error: 'Too many syncs, try again in a minute' }, 429);
+    }
     const result = await rt.sync.syncAccount(account);
     return c.json(
       {
@@ -236,6 +263,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
         description: b.description,
         readOnly: b.read_only,
         contactCount: Number(b.contact_count ?? 0),
+        lastError: b.last_error,
       })),
       200,
     );
@@ -244,15 +272,22 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
   api.route(R['addressBooks.listContacts'], async (c, { params, query }) => {
     const userId = c.get('userId');
     if (!UUID_RE.test(params.id) || !(await loadBook(db, userId, params.id))) return notFound(c);
-    const rows = await tables(db)
+    const q = searchText(query.q);
+    let select = tables(db)
       .selectFrom('carddav_cards')
       .select(['id', 'book_id', 'user_id', 'href', 'href_key', 'etag', 'summary'])
       .where('book_id', '=', params.id)
       .where('user_id', '=', userId)
+      .where(sql<boolean>`NOT (summary ? 'invalid')`);
+    if (q) select = select.where(searchHas(q));
+    const rows = await select
+      .orderBy(sql`lower(summary->>'formattedName')`)
+      .orderBy('id')
+      .limit(CONTACTS_MAX + 1)
       .execute();
-    const q = fold(query.q?.trim().slice(0, 200) ?? '');
+    const truncated = rows.length > CONTACTS_MAX;
     const contacts = rows
-      .filter((r) => !r.summary.invalid && (!q || matches(r.summary, q)))
+      .slice(0, CONTACTS_MAX)
       .map((r) => publicCard({ ...r, vcard: '' }))
       .sort(
         (a, b) =>
@@ -260,7 +295,7 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
             b.formattedName || b.emails[0]?.value || '',
           ) || a.id.localeCompare(b.id),
       );
-    return c.json({ contacts }, 200);
+    return c.json({ contacts, truncated }, 200);
   });
 
   api.route(R['addressBooks.getContact'], async (c, { params }) => {
@@ -369,20 +404,32 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
   });
 
   api.route(R['addressBooks.suggest'], async (c, { query }) => {
-    const q = query.q?.trim().slice(0, 200) ?? '';
-    if (!q) return c.json({ suggestions: [] }, 200);
+    const q =
+      query.q
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+        ?.replace(/[\x00-\x1f\x7f]+/g, ' ')
+        .trim()
+        .slice(0, 200) ?? '';
+    // The words suggestRecipients matches each appear in the folded text of a card it keeps.
+    const words = searchText(q)
+      .split(/[\s.,;:_+@()"'-]+/)
+      .filter(Boolean)
+      .slice(0, 10);
+    if (!words.length) return c.json({ suggestions: [] }, 200);
     const n = Number.parseInt(query.limit ?? '', 10);
     const limit = Number.isFinite(n) && n > 0 ? Math.min(n, SUGGEST_MAX) : 10;
     const exclude = (
       Array.isArray(query.exclude) ? query.exclude : query.exclude ? [query.exclude] : []
     ).slice(0, 500);
-    const rows = await tables(db)
+    let select = tables(db)
       .selectFrom('carddav_cards')
       .select('summary')
       .where('user_id', '=', c.get('userId'))
-      .where(sql<boolean>`jsonb_array_length(summary->'emails') > 0`)
-      .execute();
-    const contacts = rows.filter((r) => !r.summary.invalid).map((r) => contactOf(r.summary));
+      .where(sql<boolean>`NOT (summary ? 'invalid')`)
+      .where(sql<boolean>`jsonb_array_length(summary->'emails') > 0`);
+    for (const w of words) select = select.where(searchHas(w));
+    const rows = await select.orderBy('id').limit(SUGGEST_CANDIDATES).execute();
+    const contacts = rows.map((r) => contactOf(r.summary));
     return c.json({ suggestions: suggestRecipients(contacts, q, { limit, exclude }) }, 200);
   });
 };

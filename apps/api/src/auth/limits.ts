@@ -86,18 +86,30 @@ export class MemoryOnceGuard implements OnceGuard {
 export function rateLimitAddress(ip: string | null | undefined): string {
   if (!ip) return 'unknown';
   const bare = ip.split('%')[0] as string;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(bare);
-  if (mapped?.[1] && isIPv4(mapped[1])) return mapped[1];
   if (!isIPv6(bare)) return ip;
+  // An embedded dotted quad becomes two groups, so every spelling of an address reads the same.
   const expand = (part: string | undefined) =>
-    part ? part.split(':').flatMap((g) => (isIPv4(g) ? ['0', '0'] : [g])) : [];
+    part
+      ? part.split(':').flatMap((g) => {
+          if (!isIPv4(g)) return [g];
+          const [a = 0, b = 0, c = 0, d = 0] = g.split('.').map(Number);
+          return [((a << 8) | b).toString(16), ((c << 8) | d).toString(16)];
+        })
+      : [];
   const [head, tail] = bare.split('::');
   const hi = expand(head);
   const lo = tail === undefined ? [] : expand(tail);
-  const groups = tail === undefined ? hi : [...hi, ...Array(8 - hi.length - lo.length).fill('0'), ...lo];
+  const groups = (
+    tail === undefined ? hi : [...hi, ...Array(8 - hi.length - lo.length).fill('0'), ...lo]
+  ).map((g) => Number.parseInt(g, 16));
+  // IPv4-mapped (::ffff:a.b.c.d, in dotted or hex form) is the IPv4 address itself.
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    const [hiWord = 0, loWord = 0] = groups.slice(6);
+    return `${hiWord >> 8}.${hiWord & 255}.${loWord >> 8}.${loWord & 255}`;
+  }
   return `${groups
     .slice(0, 4)
-    .map((g) => Number.parseInt(g, 16).toString(16))
+    .map((g) => g.toString(16))
     .join(':')}::/64`;
 }
 

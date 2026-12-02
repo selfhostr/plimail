@@ -81,6 +81,17 @@ describe('system routes', () => {
     expect(await jsonOf(await get(TOKEN))).toEqual({ status: 'degraded' });
   });
 
+  it('counts the addresses of one IPv6 /64 as one client', async () => {
+    const { app, deps } = build(TOKEN);
+    deps.config.trustProxyHops = 1;
+    await twoAccounts(deps);
+    const get = (token: string, from: string) =>
+      app.request('/api/health', { headers: { authorization: `Bearer ${token}`, 'x-forwarded-for': from } });
+    for (let i = 0; i < 10; i++) await get('wrong', `2001:db8:1:2::${i + 1}`);
+    expect(await jsonOf(await get(TOKEN, '2001:db8:1:2:aaaa::1'))).toEqual({ status: 'degraded' });
+    expect((await jsonOf(await get(TOKEN, '2001:db8:1:3::1'))).accounts).toHaveLength(2);
+  });
+
   it('does not count right tokens against the limit', async () => {
     const { app, deps } = build(TOKEN);
     await twoAccounts(deps);

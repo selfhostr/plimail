@@ -10,6 +10,13 @@ describe('rateLimitAddress', () => {
     expect(rateLimitAddress('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
     expect(rateLimitAddress('')).toBe('unknown');
   });
+
+  it('reads every spelling of an address the same way', () => {
+    expect(rateLimitAddress('::ffff:cb00:7107')).toBe('203.0.113.7');
+    expect(rateLimitAddress('0:0:0:0:0:FFFF:203.0.113.7')).toBe('203.0.113.7');
+    expect(rateLimitAddress('2001:DB8:1:2::9')).toBe(rateLimitAddress('2001:db8:1:2:0:0:0:1'));
+    expect(rateLimitAddress('64:ff9b::203.0.113.7')).toBe('64:ff9b:0:0::/64');
+  });
 });
 
 describe('MemoryRateLimiter', () => {

@@ -8,7 +8,7 @@ services:
   dovecot:
     image: dovecot/dovecot:latest
     ports:
-      - "1143:143"
+      - "127.0.0.1:1143:143"
     volumes:
       - ../../../lab/dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
       - ../../../lab/dovecot/users:/etc/dovecot/users:ro

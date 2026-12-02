@@ -257,8 +257,11 @@ describe('allowlist', () => {
   });
 
   it('the shipped allowlist explains V1 nulls and V1.1-empty routes, not a lost key', () => {
-    const result = diffRecordings(legacy, neu, { rules: explained, matcher });
-    expect(result.unexplained).toBe(0);
+    const pgpOnly = [get('/api/accounts', [{ id: '<uuid:1>', category: 'news', pgp: { ok: true } }])];
+    const pgpNull = [get('/api/accounts', [{ id: '<uuid:1>', category: 'news' }])];
+    expect(diffRecordings(pgpOnly, pgpNull, { rules: explained, matcher }).unexplained).toBe(0);
+    // Categories are implemented: a category the new backend lost is reported.
+    expect(diffRecordings(legacy, neu, { rules: explained, matcher }).unexplained).toBe(1);
     const lost = diffRecordings([get('/api/accounts', [{ name: 'a' }])], [get('/api/accounts', [{}])], {
       rules: explained,
       matcher,

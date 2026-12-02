@@ -8,6 +8,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bridgeEngineToBus } from '../src/engineBridge.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
+import { SEARCH_TIMEOUT_MS } from '../src/mail/search.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
@@ -617,6 +618,95 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(headers.data).toEqual({ headers: `Message-ID: <${m.messageId}>`, subject: 'Invoice' });
     });
 
+    it('previews a PDF or a raster image inline, under the allowlisted type and a sandboxing CSP', async () => {
+      const bytes = (...b: number[]) => new Uint8Array([...b, 0, 0, 0, 0, 0, 0, 0, 0]);
+      const avif = new Uint8Array([
+        ...[0, 0, 0, 0x1c],
+        ...enc('ftypmif1'),
+        ...[0, 0, 0, 0],
+        ...enc('mif1avifmiaf'),
+        ...[0, 0, 0, 0],
+      ]);
+      const cases: Array<[string, string, Uint8Array, string]> = [
+        ['application/pdf; name="r.pdf"', 'r.pdf', enc('%PDF-1.7\n'), 'application/pdf'],
+        ['image/png', 'p.png', bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), 'image/png'],
+        ['IMAGE/JPG', 'j.jpg', bytes(0xff, 0xd8, 0xff, 0xe0), 'image/jpeg'],
+        ['image/gif', 'g.gif', enc('GIF89a.......'), 'image/gif'],
+        ['image/webp', 'w.webp', enc('RIFF\0\0\0\0WEBPVP8 '), 'image/webp'],
+        ['image/avif', 'a.avif', avif, 'image/avif'],
+      ];
+      const m = await msg('INBOX', {
+        attachments: cases.map(([type, filename, data], i) => ({
+          part: String(i + 2),
+          filename,
+          type,
+          size: data.byteLength,
+        })),
+      });
+      const fake = fakeAt('INBOX', m.uid, acc);
+      for (const [i, [type, filename, data, served]] of cases.entries()) {
+        const part = String(i + 2);
+        fake.parts.set(part, { partId: part, data, contentType: type, filename });
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}?inline=1`);
+        expect([filename, res.status]).toEqual([filename, 200]);
+        expect(res.data).toEqual(data);
+        expect(res.headers.get('content-type')).toBe(served);
+        expect(res.headers.get('content-disposition')).toBe(
+          `inline; filename="${filename}"; filename*=UTF-8''${filename}`,
+        );
+        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+        expect(res.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+        expect(res.headers.get('content-security-policy')).toBe(
+          "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'",
+        );
+      }
+      // Without the flag, the same file is still a download.
+      const plain = await get(`/api/mail/messages/${m.id}/attachments/2`);
+      expect(plain.headers.get('content-disposition')).toMatch(/^attachment;/);
+      expect(plain.headers.get('cache-control')).toBeNull();
+    });
+
+    it('refuses to preview a type off the allowlist, or bytes that are not the declared type', async () => {
+      const m = await msg('INBOX', {
+        attachments: [
+          { part: '2', filename: 'x.svg', type: 'image/svg+xml', size: 9 },
+          { part: '3', filename: 'x.html', type: 'text/html', size: 9 },
+          { part: '4', filename: 'x.txt', type: 'text/plain', size: 9 },
+          { part: '5', filename: 'x.xml', type: 'application/atom+xml', size: 9 },
+          { part: '6', filename: 'x.bmp', type: 'image/bmp', size: 9 },
+          { part: '7', filename: 'x.pdf', type: 'application/pdf', size: 9 },
+          { part: '8', filename: 'x.png', type: 'image/png', size: 9 },
+          { part: '9', filename: 'x.bin', type: '', size: 9 },
+        ],
+      });
+      const fake = fakeAt('INBOX', m.uid, acc);
+      // An HTML page declared as a PDF, and a PDF declared as a PNG.
+      fake.parts.set('7', {
+        partId: '7',
+        data: enc('<script>alert(1)</script>'),
+        contentType: 'application/pdf',
+        filename: null,
+      });
+      fake.parts.set('8', { partId: '8', data: enc('%PDF-1.7'), contentType: 'image/png', filename: null });
+      const fetchesBefore = deps.engine.calls.filter((c) => c.method === 'fetchParts').length;
+      for (const part of ['2', '3', '4', '5', '6', '9']) {
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}?inline=1`);
+        expect([part, res.status, res.data]).toEqual([part, 415, { error: 'Not previewable' }]);
+      }
+      // Refused on the declared type alone: nothing was fetched from the server.
+      expect(deps.engine.calls.filter((c) => c.method === 'fetchParts')).toHaveLength(fetchesBefore);
+      for (const part of ['7', '8']) {
+        const res = await get(`/api/mail/messages/${m.id}/attachments/${part}?inline=1`);
+        expect([part, res.status, res.data]).toEqual([part, 415, { error: 'Not previewable' }]);
+      }
+      expect((await get(`/api/mail/messages/${m.id}/attachments/7?inline=true`)).data).toEqual({
+        error: 'Invalid inline flag',
+      });
+      // Ownership and the size limit come first, as for the download.
+      expect((await get(`/api/mail/messages/${m.id}/attachments/99?inline=1`)).status).toBe(404);
+    });
+
     it("reads a draft's Bcc from the row, else from the server, and refuses a changed draft", async () => {
       const saved = await msg('Drafts', { bcc_addresses: [{ name: 'B', email: 'b@x' }] });
       expect((await get(`/api/mail/messages/${saved.id}/bcc`)).data).toEqual({
@@ -789,6 +879,29 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await s('in:inbox')).data).toEqual({ messages: [], query: 'in:inbox' });
       // Ten words at most, counted before the 1-character ones are skipped: the 11th is never searched.
       expect((await s('a b c d e f g h i j acme')).data.messages).toEqual([]);
+    });
+
+    it('answers 503 when Postgres cancels a search past its timeout', async () => {
+      await msg('INBOX', { subject: 'Slow search' });
+      runtime.searchTimeoutMs = 300;
+      // A real server here (the file is skipped on PGlite): the pool is node-postgres's.
+      type Client = { query(text: string): Promise<unknown>; release(): void };
+      const blocker = await (pool as unknown as { connect(): Promise<Client> }).connect();
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query('LOCK TABLE messages IN ACCESS EXCLUSIVE MODE');
+        const res = await get('/api/search?q=slow');
+        expect([res.status, res.data]).toEqual([
+          503,
+          { error: 'Search took too long. Try a more specific query.' },
+        ]);
+      } finally {
+        await blocker.query('ROLLBACK');
+        blocker.release();
+        runtime.searchTimeoutMs = SEARCH_TIMEOUT_MS;
+      }
+      // The timeout was local to the search's transaction: the next search on the pool runs normally.
+      expect((await get('/api/search?q=slow')).data.messages).toHaveLength(1);
     });
 
     it('suggests contacts first, then senders, skipping machines', async () => {

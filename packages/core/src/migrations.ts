@@ -1,6 +1,6 @@
 // Additive tables of the mail engine. Same rules as the migrations of apps/api: every statement is
-// idempotent and runs on its own at each start, outside a transaction, so a crash halfway is redone by
-// the next start, and the old backend still runs on the database (it ignores the extra table).
+// idempotent and runs at each start (apps/api wraps them in one transaction under a lock), so a crash
+// halfway is redone by the next start, and the old backend still runs on the database (it ignores the extra table).
 import { type ColumnType, type Generated, sql } from 'kysely';
 import type { Database } from './db.ts';
 

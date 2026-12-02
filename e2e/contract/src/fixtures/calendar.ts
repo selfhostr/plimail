@@ -203,6 +203,12 @@ export default defineFixtures({
       expectStatus: 404,
     },
     {
+      name: 'invalid answer',
+      params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
+      body: { status: 'MAYBE' },
+      expectStatus: 400,
+    },
+    {
       name: 'planted invitation',
       params: async (ctx) => ({ eventId: await plantedEvent(ctx) }),
       body: { status: 'TENTATIVE', timezone: TZ },

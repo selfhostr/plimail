@@ -119,9 +119,231 @@ describe('downloadBody', () => {
     expect(body?.html?.trim()).toBe('<p>html é</p>');
   });
 
+  it('shows the last version of an alternative nested in another and never downloads the others', async () => {
+    const structure: StructNode = {
+      type: 'multipart/alternative',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 11 },
+        {
+          part: '2',
+          type: 'multipart/alternative',
+          childNodes: [
+            { part: '2.1', type: 'text/plain', size: 11 },
+            { part: '2.2', type: 'text/html', size: 17 },
+          ],
+        },
+      ],
+    };
+    const { client, calls } = fakeBodyClient(structure, {
+      '1': Buffer.from('outer plain'),
+      '2.1': Buffer.from('inner plain'),
+      '2.2': Buffer.from('<p>inner html</p>'),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.text?.trim()).toBe('inner plain');
+    expect(body?.html?.trim()).toBe('<p>inner html</p>');
+    expect(body?.attachments).toEqual([]);
+    expect(calls.filter((c) => c.startsWith('download'))).toEqual(['download 2.1', 'download 2.2']);
+  });
+
+  it('takes the text and the HTML from different levels without joining them', async () => {
+    const structure: StructNode = {
+      type: 'multipart/alternative',
+      childNodes: [
+        { part: '1', type: 'text/html', size: 14 },
+        { part: '2', type: 'text/plain', size: 5 },
+        {
+          part: '3',
+          type: 'multipart/related',
+          childNodes: [
+            {
+              part: '3.1',
+              type: 'multipart/alternative',
+              childNodes: [{ part: '3.1.1', type: 'text/html', size: 11 }],
+            },
+            img('3.2', 'logo@x'),
+          ],
+        },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, {
+      '1': Buffer.from('<p>rough</p>'),
+      '2': Buffer.from('plain'),
+      '3.1.1': Buffer.from('<p>html</p>'),
+      '3.2': PNG,
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.text?.trim()).toBe('plain');
+    expect(body?.html?.trim()).toBe('<p>html</p>');
+  });
+
+  it('still shows the body parts of a multipart/mixed one after the other', async () => {
+    const structure: StructNode = {
+      type: 'multipart/mixed',
+      childNodes: [
+        {
+          part: '1',
+          type: 'multipart/alternative',
+          childNodes: [
+            { part: '1.1', type: 'text/plain', size: 4 },
+            { part: '1.2', type: 'text/html', size: 11 },
+          ],
+        },
+        { part: '2', type: 'text/plain', size: 6 },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, {
+      '1.1': Buffer.from('main'),
+      '1.2': Buffer.from('<p>main</p>'),
+      '2': Buffer.from('footer'),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body?.text).toContain('main');
+    expect(body?.text).toContain('footer');
+    expect(body?.html).toContain('<p>main</p>');
+    expect(body?.html).toContain('footer');
+  });
+
+  it('matches cid: references to Content-IDs case-insensitively, percent-decoded, with or without brackets', async () => {
+    const html = '<img src="cid:Logo@X"><img src="cid:img%201@x"><img src=\'cid:<Br@X>\'>';
+    const { client } = fakeBodyClient(
+      related(html, [img('1.2', 'logo@x'), img('1.3', 'IMG 1@x'), img('1.4', 'br@x')]),
+      {
+        '1.1': Buffer.from(html),
+        '1.2': PNG,
+        '1.3': PNG,
+        '1.4': PNG,
+      },
+    );
+    const body = await downloadBody(client, 1);
+    expect(body?.html).not.toContain('cid:');
+    expect(body?.html?.split('data:image/png').length).toBe(4);
+    expect(body?.attachments.map((a) => a.part)).toEqual(['2']);
+  });
+
+  it('resolves an image of a multipart/related by its Content-Location or file name', async () => {
+    const html =
+      '<img src="banner.png"><img src=photo.jpg><td style="background:url(\'https://x.test/bg.png\')"><img src="https://x.test/remote.png">';
+    const loc = (part: string, location: string): StructNode => ({
+      part,
+      type: 'image/png',
+      location,
+      size: PNG.length,
+    });
+    const named: StructNode = { ...loc('1.3', ''), parameters: { name: 'photo.jpg' } };
+    const { client, calls } = fakeBodyClient(
+      related(html, [
+        loc('1.2', 'banner.png'),
+        named,
+        loc('1.4', 'https://x.test/bg.png'),
+        loc('1.5', 'unused.png'),
+      ]),
+      { '1.1': Buffer.from(html), '1.2': PNG, '1.3': PNG, '1.4': PNG },
+    );
+    const body = await downloadBody(client, 1);
+    const uri = `data:image/png;base64,${PNG.toString('base64')}`;
+    expect(body?.html).toBe(
+      `<img src="${uri}"><img src="${uri}"><td style="background:url(${uri})"><img src="https://x.test/remote.png">`,
+    );
+    expect(calls).not.toContain('download 1.5');
+    expect(body?.attachments.map((a) => [a.part, a.filename])).toEqual([
+      ['1.5', 'attachment'],
+      ['2', 'atxt.pdf'],
+    ]);
+  });
+
+  it('does not resolve a Content-Location outside a multipart/related', async () => {
+    const html = '<img src="banner.png">';
+    const structure: StructNode = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/html', size: html.length },
+        { part: '2', type: 'image/png', location: 'banner.png', size: PNG.length },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, { '1': Buffer.from(html), '2': PNG });
+    const body = await downloadBody(client, 1);
+    expect(body?.html?.trim()).toBe(html);
+    expect(body?.attachments.map((a) => a.part)).toEqual(['2']);
+  });
+
+  it('names an attachment that has no file name "attachment"', async () => {
+    const structure: StructNode = {
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 2 },
+        { part: '2', type: 'application/vnd.ms-excel', disposition: 'ATTACHMENT', size: 10 },
+        { part: '3', type: 'application/pdf', dispositionParameters: { filename: ' \u202e ' }, size: 10 },
+      ],
+    };
+    const { client } = fakeBodyClient(structure, { '1': Buffer.from('hi') });
+    const body = await downloadBody(client, 1);
+    expect(body?.attachments.map((a) => a.filename)).toEqual(['attachment', 'attachment']);
+  });
+
   it('returns null for a message that is gone', async () => {
     const { client } = fakeBodyClient({ type: 'text/plain' }, {});
     (client as unknown as { fetchOne: () => Promise<false> }).fetchOne = async () => false;
     expect(await downloadBody(client, 9)).toBeNull();
+  });
+});
+
+describe('downloadBody on OpenPGP mail', () => {
+  const ARMOR = '-----BEGIN PGP MESSAGE-----\n\nhF4DpxmJK1STyiUSAQdA\n-----END PGP MESSAGE-----\n';
+  const encrypted = (second: StructNode): StructNode => ({
+    type: 'multipart/encrypted',
+    parameters: { protocol: 'application/pgp-encrypted', boundary: 'b' },
+    childNodes: [{ part: '1', type: 'application/pgp-encrypted', size: 12 }, second],
+  });
+
+  it('reads PGP/MIME from the root, lists only the ciphertext and downloads no body', async () => {
+    const ciphertext: StructNode = {
+      part: '2',
+      type: 'application/octet-stream',
+      size: 600,
+      parameters: { name: 'encrypted.asc' },
+    };
+    const { client, calls } = fakeBodyClient(encrypted(ciphertext), { '2': Buffer.from(ARMOR) });
+    const body = await downloadBody(client, 1);
+    expect(body).toMatchObject({ html: null, text: null, pgp: 'encrypted' });
+    expect(body?.attachments.map((a) => [a.part, a.type, a.filename])).toEqual([
+      ['2', 'application/octet-stream', 'encrypted.asc'],
+    ]);
+    expect(calls.filter((c) => c.startsWith('download'))).toEqual([]);
+  });
+
+  it('never shows a ciphertext part labelled text/html as the body', async () => {
+    const { client, calls } = fakeBodyClient(encrypted({ part: '2', type: 'text/html', size: 600 }), {
+      '2': Buffer.from(`<img src=x onerror=alert(1)>${ARMOR}`),
+    });
+    const body = await downloadBody(client, 1);
+    expect(body).toMatchObject({ html: null, text: null, pgp: 'encrypted' });
+    expect(body?.attachments.map((a) => [a.part, a.type])).toEqual([['2', 'text/html']]);
+    expect(calls.filter((c) => c.startsWith('download'))).toEqual([]);
+  });
+
+  it('says signed for multipart/signed, and encrypted for an inline armored text', async () => {
+    const signed: StructNode = {
+      type: 'multipart/signed',
+      parameters: { protocol: 'application/pgp-signature', micalg: 'pgp-sha256', boundary: 's' },
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 10, parameters: { charset: 'us-ascii' } },
+        { part: '2', type: 'application/pgp-signature', size: 200, parameters: { name: 'signature.asc' } },
+      ],
+    };
+    const s = fakeBodyClient(signed, { '1': Buffer.from('Signed hi') });
+    expect(await downloadBody(s.client, 1)).toMatchObject({ text: 'Signed hi', pgp: 'signed' });
+
+    const inline: StructNode = {
+      part: '1',
+      type: 'text/plain',
+      size: ARMOR.length,
+      parameters: { charset: 'us-ascii' },
+    };
+    const i = fakeBodyClient(inline, { '1': Buffer.from(ARMOR) });
+    expect(await downloadBody(i.client, 1)).toMatchObject({ pgp: 'encrypted' });
+
+    const plain = fakeBodyClient({ ...inline, size: 5 }, { '1': Buffer.from('hello') });
+    expect(await downloadBody(plain.client, 1)).toMatchObject({ text: 'hello', pgp: null });
   });
 });

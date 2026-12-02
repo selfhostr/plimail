@@ -5,9 +5,9 @@ import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMailEngine, type NewMessagesEvent } from '../src/index.ts';
 
-// u3 (shared with sync.lab.test.ts and actions.lab.test.ts; lab files run one at a time). Needs a disposable
+// u2 (shared with other lab files; lab files run one at a time). Needs a disposable
 // PostgreSQL with the schema. The engine runs the inbox rules on new INBOX mail before announcing it.
-const USER = 'u3';
+const USER = 'u2';
 const KEY = '0123456789abcdef'.repeat(4);
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -67,7 +67,7 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
     userId = u.rows[0].id;
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass)
-       VALUES ($1, 'u3', 'u3@lab.test', $2, $3, false, $4, $5) RETURNING id`,
+       VALUES ($1, 'u2', 'u2@lab.test', $2, $3, false, $4, $5) RETURNING id`,
       [userId, lab.host, lab.imap.port, USER, encrypt(lab.password, KEY)],
     );
     accountId = a.rows[0].id;
@@ -112,6 +112,13 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       await engine.start(accountId);
       await until(async () => (await folderOf(old)) === 'INBOX', 30_000, 'the first INBOX sync');
       await until(() => engine.health(accountId).idling, 10_000, 'IDLE');
+      // The first sync announces the newest unread as a connect did (#122), unscreened: the rules never see it.
+      const first = events.flatMap((e) =>
+        e.type === 'new_messages' ? e.messages.map((m) => m.subject) : [],
+      );
+      expect(first).toContain(`Old receipt ${token}`);
+      expect(await folderOf(old)).toBe('INBOX');
+      events.length = 0;
 
       await other.add('INBOX', mail(filed, 'Shop <shop@lab.test>', `Receipt ${token}`));
       await other.add('INBOX', mail(kept, 'Friend <friend@lab.test>', `Hello ${token}`));
@@ -140,7 +147,6 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       );
       expect(named).not.toContain(`Receipt ${token}`);
       expect(named).not.toContain(`Buy now ${token}`);
-      expect(named).not.toContain(`Old receipt ${token}`);
       expect(events.some((e) => e.type === 'sync_complete')).toBe(true);
     } finally {
       await engine.stop(accountId);
@@ -222,6 +228,74 @@ describe.skipIf(!url)('inbox rules hooked into the engine, on Dovecot', () => {
       ]);
       const row = await pool.query('SELECT uid::int AS uid FROM messages WHERE id = $1', [hit.rowId]);
       expect(row.rows[0]?.uid).toBe(hit.ref.uid);
+    } finally {
+      await engine.stop(accountId);
+      await engine.shutdown();
+    }
+  }, 90_000);
+
+  it('an invitation a rule files away reaches the hook with its destination ref, and fetchParts reads it there', async () => {
+    const token = `inv-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    await pool.query(`INSERT INTO inbox_rules (user_id, conditions, actions) VALUES ($1, $2, $3)`, [
+      userId,
+      JSON.stringify([{ field: 'subject', operator: 'contains', value: `filed invite ${token}` }]),
+      JSON.stringify([{ type: 'move', value: 'Archive' }]),
+    ]);
+    const seen: NewMessagesEvent[] = [];
+    const engine = createMailEngine({
+      db,
+      config: { encryptionKey: KEY },
+      log: silent,
+      env: { ALLOW_PRIVATE_IMAP_HOSTS: 'true' },
+      timings: { poolSize: 2 },
+      backfill: { batchSize: 500, batchDelayMs: 0, errorDelayMs: 0, batchesPerConn: 50 },
+      onNewMessages: async (e) => {
+        seen.push(e);
+      },
+    });
+    const messageId = `<${token}@lab.test>`;
+    try {
+      await engine.start(accountId);
+      await until(() => engine.health(accountId).idling, 30_000, 'IDLE');
+      const sender = await OtherClient.open({ user: USER });
+      try {
+        await sender.add(
+          'INBOX',
+          [
+            `Message-ID: ${messageId}`,
+            'From: Organizer <org@lab.test>',
+            `To: ${USER}@lab.test`,
+            `Subject: Filed invite ${token}`,
+            'Date: Tue, 01 Dec 2026 10:00:00 +0000',
+            'MIME-Version: 1.0',
+            'Content-Type: multipart/alternative; boundary="b"',
+            '',
+            '--b',
+            'Content-Type: text/plain; charset=utf-8',
+            '',
+            'You are invited.',
+            '--b',
+            'Content-Type: text/calendar; charset=utf-8; method=REQUEST',
+            '',
+            'BEGIN:VCALENDAR',
+            'METHOD:REQUEST',
+            'END:VCALENDAR',
+            '--b--',
+            '',
+          ].join('\r\n'),
+        );
+      } finally {
+        await sender.close();
+      }
+      const hit = await until(
+        () => seen.flatMap((e) => e.messages).find((m) => m.ref.messageId === messageId),
+        15_000,
+        'the invitation hook',
+      );
+      expect(hit.ref).toMatchObject({ accountId, folder: 'Archive' });
+      expect(seen.find((e) => e.messages.includes(hit))?.folder).toBe('Archive');
+      const parts = await engine.fetchParts(hit.ref, ['2']);
+      expect(Buffer.from(parts[0]?.data ?? []).toString()).toContain('BEGIN:VCALENDAR');
     } finally {
       await engine.stop(accountId);
       await engine.shutdown();

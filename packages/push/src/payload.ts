@@ -16,6 +16,35 @@ export type PushPayload = {
   unreadCount?: number;
 };
 
+/** aes128gcm record: 86-byte header (salt, record size, key id length, 65-byte key id), 16-byte tag, 1 padding delimiter. */
+const AES128GCM_OVERHEAD = 86 + 16 + 1;
+/** The native relay (apps/push-relay) refuses a ciphertext above this; Web Push allows 4096 per record. */
+export const MAX_CIPHERTEXT_BYTES = 3000;
+/** Largest JSON body that still encrypts to at most MAX_CIPHERTEXT_BYTES. */
+export const MAX_PAYLOAD_JSON_BYTES = MAX_CIPHERTEXT_BYTES - AES128GCM_OVERHEAD;
+/** The title is the short field; the subject gets whatever remains. */
+const MAX_TITLE_JSON_BYTES = 400;
+const ELLIPSIS = '\u2026';
+
+const encoder = new TextEncoder();
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** Bytes `text` takes inside a JSON string, escapes included. */
+const jsonBytes = (text: string) => encoder.encode(JSON.stringify(text)).length - 2;
+
+/** Cuts `text` to at most `max` JSON bytes on a grapheme boundary, ending in an ellipsis when it was cut. */
+export function truncateGraphemes(text: string, max: number): string {
+  if (jsonBytes(text) <= max) return text;
+  const room = max - jsonBytes(ELLIPSIS);
+  let used = 0;
+  let out = '';
+  for (const { segment } of segmenter.segment(text)) {
+    used += jsonBytes(segment);
+    if (used > room) break;
+    out += segment;
+  }
+  return out + ELLIPSIS;
+}
+
 /** `alertMessages` oldest first, as the engine lists them; the card is about the latest. */
 export function newMailPayload(alertMessages: AlertMessage[], alertCount: number): PushPayload {
   const latest = alertMessages[alertMessages.length - 1];
@@ -29,5 +58,12 @@ export function newMailPayload(alertMessages: AlertMessage[], alertCount: number
   };
   // Only a push about one message gets the Mark as read / Archive buttons.
   if (alertCount === 1 && latest.id) payload.messageId = latest.id;
+
+  // The sender and subject are free text of any length; keep the encrypted body inside the relay's cap.
+  // The unread count is added later, so room is reserved for its widest value.
+  const frame = JSON.stringify({ ...payload, title: '', body: '', unreadCount: Number.MAX_SAFE_INTEGER });
+  const room = MAX_PAYLOAD_JSON_BYTES - encoder.encode(frame).length;
+  payload.title = truncateGraphemes(payload.title, Math.min(MAX_TITLE_JSON_BYTES, room));
+  payload.body = truncateGraphemes(payload.body, room - jsonBytes(payload.title));
   return payload;
 }

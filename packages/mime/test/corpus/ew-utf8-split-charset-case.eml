@@ -1,0 +1,10 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-utf8-split-charset-case@corpus.example.test>
+Subject: =?UTF-8?B?UHJpeCAxMCDi?=
+ =?utf-8?Q?=82=AC_net?=
+Content-Type: text/plain; charset=utf-8
+
+A euro sign split between a B and a Q word whose charsets differ in case.

@@ -1,6 +1,7 @@
 import { ActionError, type WithClient } from './types.ts';
 
-export type AppendResult = { uid: number | null; folder: string };
+/** `uidValidity`: the epoch the UID belongs to, when the server said (APPENDUID, or the SELECT). */
+export type AppendResult = { uid: number | null; folder: string; uidValidity: number | null };
 
 function rawMessageId(raw: Uint8Array): string | null {
   const head = Buffer.from(raw.subarray(0, Math.min(raw.length, 16_384))).toString('latin1');
@@ -23,15 +24,17 @@ export async function appendMessage(
   return withClient(accountId, async (client) => {
     const res = await client.append(folder, Buffer.from(raw), [...flags]);
     if (!res) throw new ActionError('append_failed', `APPEND to ${folder} failed`);
-    if (res.uid) return { uid: res.uid, folder: res.destination };
+    const told = res.uidValidity == null ? null : Number(res.uidValidity);
+    if (res.uid) return { uid: res.uid, folder: res.destination, uidValidity: told };
     const id = rawMessageId(raw);
-    if (!id) return { uid: null, folder: res.destination };
+    if (!id) return { uid: null, folder: res.destination, uidValidity: told };
     const lock = await client.getMailboxLock(res.destination);
     try {
       const hits = await client.search({ header: { 'message-id': id } }, { uid: true });
       return {
         uid: Array.isArray(hits) && hits.length === 1 ? (hits[0] ?? null) : null,
         folder: res.destination,
+        uidValidity: client.mailbox ? Number(client.mailbox.uidValidity) : told,
       };
     } finally {
       lock.release();

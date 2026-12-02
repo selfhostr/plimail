@@ -8,6 +8,7 @@
     "soak": "node --expose-gc src/run.ts"
   },
   "dependencies": {
+    "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
     "@plimail/imap": "workspace:*",
     "imapflow": "^2.12.2",

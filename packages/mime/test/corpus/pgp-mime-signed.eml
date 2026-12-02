@@ -1,0 +1,28 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <pgp-mime-signed@corpus.example.test>
+Subject: Signed (PGP/MIME)
+Content-Type: multipart/signed; micalg=pgp-sha512; protocol="application/pgp-signature"; boundary="sig-b"
+
+This is an OpenPGP/MIME signed message (RFC 4880 and 3156)
+--sig-b
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Hello Bob, this message is signed.
+--sig-b
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Description: OpenPGP digital signature
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iIkEABYIADEWIQSUzrrbGunm+r5beLVo4N9j8QCTsQUCaw8khRMcYWxpY2VAZXhh
+bXBsZS50ZXN0AAoJEGjg32PxAJOxJs8A/0s8zMYJtRx1lvFE4piXXcsp5yfALCOA
+ntLIAr7aZ4gmAP9t/YCj3fCQC4OZfzrGxKutK+TnB3fLbnp8NhBiMBoSDw==
+=bcC9
+-----END PGP SIGNATURE-----
+
+--sig-b--

@@ -198,3 +198,25 @@ describe('loadVapid', () => {
     ).toBe('mailto:a@b.c');
   });
 });
+
+describe('send failure logs', () => {
+  it('name the push service host, never the endpoint path, which is the capability to push', async () => {
+    const fields: Record<string, unknown>[] = [];
+    const endpoint = 'https://push.example.org/push/SECRETrelaytoken0123456789abcdef';
+    const notifier = createNewMailNotifier({
+      store: {
+        list: async () => [{ id: 1, endpoint, p256dh: 'k', auth: 'a' }],
+        removeIds: async () => {},
+        accountState: async () => ({ userId: 'u1', muted: false, enabled: true }),
+        unreadCount: async () => 0,
+      },
+      send: async () => {
+        throw Object.assign(new Error('boom'), { statusCode: 502 });
+      },
+      log: { warn: (o: unknown) => void fields.push(o as Record<string, unknown>), error: () => {} },
+    });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(fields[0]?.endpoint).toBe('https://push.example.org');
+    expect(JSON.stringify(fields)).not.toContain('SECRET');
+  });
+});

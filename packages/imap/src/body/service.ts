@@ -6,14 +6,17 @@ import {
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
+  PGP_ENCRYPTED_SNIPPET,
   type StoredAttachment,
   type StoredBody,
   sanitizeEmail,
   storeBody,
   withoutCidMarker,
 } from '@plimail/mime';
+import type { ImapFlow } from 'imapflow';
 import type { WithClient } from '../status/index.ts';
 import { downloadBody, EMPTY_BODY, type ServerBody } from './download.ts';
+import { type BodyPgp, pgpOfStored } from './pgp.ts';
 import { snippetFromBody } from './snippet.ts';
 
 /** The route's deadline for one body fetch. */
@@ -50,6 +53,12 @@ export interface BodyServiceDeps {
   withClient: WithClient;
   /** A client from a brand-new login, for the one retry. Defaults to `withClient`. */
   withFreshClient?: WithClient;
+  /**
+   * The low-priority path for background fetches (prefetch, warm, hover): a pooled lease that leaves the last
+   * idle session to the user, and a fresh login under the host's background slot. Default to the above.
+   */
+  withBackgroundClient?: WithClient;
+  withBackgroundFreshClient?: WithClient;
   log: Pick<Logger, 'warn'>;
 }
 
@@ -71,28 +80,62 @@ export interface AttachmentStream {
   size: number;
 }
 
+/** A served body: what is stored, and the OpenPGP kind the browser decrypts or verifies from the raw message. */
+export type ServedBody = StoredBody & { pgp: BodyPgp };
+
 export function createBodyService(deps: BodyServiceDeps) {
   const { db, withClient, log } = deps;
   const withFresh = deps.withFreshClient ?? withClient;
+  const paths = {
+    user: { pooled: withClient, fresh: withFresh },
+    background: {
+      pooled: deps.withBackgroundClient ?? withClient,
+      fresh: deps.withBackgroundFreshClient ?? withFresh,
+    },
+  };
   let lastUserActivity = 0;
 
-  const download = (ref: BodyRef, using: WithClient): Promise<ServerBody | null> =>
-    using(ref.accountId, async (client) => {
+  /**
+   * The epoch the row's UID belongs to: the ref's, else the folder row's. Read before the SELECT, so a
+   * renumbering the sync recorded since then has already deleted the row (the reset is one transaction).
+   * Prefetch and warm hand in rows without one.
+   */
+  async function expectedUidValidity(ref: BodyRef): Promise<number | undefined> {
+    if (ref.uidValidity !== undefined) return ref.uidValidity;
+    const folder = await db
+      .selectFrom('folders')
+      .select('uid_validity')
+      .where('account_id', '=', ref.accountId)
+      .where('path', '=', ref.folder)
+      .executeTakeFirst();
+    const known = folder?.uid_validity == null ? undefined : Number(folder.uid_validity);
+    return Number.isSafeInteger(known) ? known : undefined;
+  }
+
+  function checkEpoch(client: ImapFlow, ref: BodyRef, expected: number | undefined): void {
+    const actual = client.mailbox ? client.mailbox.uidValidity : undefined;
+    if (expected !== undefined && actual != null && Number(actual) !== expected)
+      throw new BodyUidValidityError(ref.folder, expected, Number(actual));
+  }
+
+  const download = async (ref: BodyRef, using: WithClient): Promise<ServerBody | null> => {
+    const expected = await expectedUidValidity(ref);
+    return using(ref.accountId, async (client) => {
       const lock = await client.getMailboxLock(ref.folder);
       try {
-        const actual = client.mailbox ? client.mailbox.uidValidity : undefined;
-        if (ref.uidValidity !== undefined && actual != null && Number(actual) !== ref.uidValidity)
-          throw new BodyUidValidityError(ref.folder, ref.uidValidity, Number(actual));
+        checkEpoch(client, ref, expected);
         return await downloadBody(client, ref.uid);
       } finally {
         lock.release();
       }
     });
+  };
 
   /** One attempt, then at most one more over a fresh login when the failure looks like a dropped connection. */
-  async function downloadWithRetry(ref: BodyRef): Promise<ServerBody | null> {
+  async function downloadWithRetry(ref: BodyRef, background: boolean): Promise<ServerBody | null> {
+    const path = background ? paths.background : paths.user;
     try {
-      return await download(ref, withClient);
+      return await download(ref, path.pooled);
     } catch (err) {
       if (!isTransientImapError(err)) throw err;
       log.warn(
@@ -100,7 +143,7 @@ export function createBodyService(deps: BodyServiceDeps) {
         'body fetch failed, retrying on a fresh login',
       );
       try {
-        return await download(ref, withFresh);
+        return await download(ref, path.fresh);
       } catch (retryErr) {
         // The message may simply be gone: nothing to show, and nothing to store over a good body.
         if (isCommandFailed(retryErr)) return EMPTY_BODY;
@@ -109,15 +152,16 @@ export function createBodyService(deps: BodyServiceDeps) {
     }
   }
 
-  function present(stored: StoredBody): StoredBody {
-    return { ...stored, html: withoutCidMarker(stored.html) };
+  function present(stored: StoredBody): ServedBody {
+    return { ...stored, html: withoutCidMarker(stored.html), pgp: pgpOfStored(stored) };
   }
 
   /**
    * The body of one message: the stored one when it is there and settled, else downloaded, sanitized once,
-   * stored and returned. `background` fetches (prefetch) do not count as user activity.
+   * stored and returned. `background` fetches (prefetch, hover) do not count as user activity and take the
+   * low-priority connection path.
    */
-  async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<StoredBody> {
+  async function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<ServedBody> {
     if (!opts.background) lastUserActivity = Date.now();
     const stored = await getStoredBody(db, ref.id);
     const hasBody =
@@ -131,7 +175,7 @@ export function createBodyService(deps: BodyServiceDeps) {
       return present(stored);
     }
 
-    const fetched = await downloadWithRetry(ref);
+    const fetched = await downloadWithRetry(ref, opts.background === true);
     const guard: BodyGuard | undefined = stored
       ? { html: stored.html, text: stored.text, uid: ref.uid, folder: ref.folder }
       : undefined;
@@ -142,11 +186,13 @@ export function createBodyService(deps: BodyServiceDeps) {
         const kept = await keepBodySettled(db, ref.id, guard);
         if (kept !== null) return present({ ...stored, html: kept });
       }
-      return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null };
+      return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null, pgp: null };
     }
 
     const html = fetched.html ? sanitizeEmail(fetched.html, { onWarning: (m) => log.warn(m) }) : null;
-    const snippet = snippetFromBody(fetched.text, fetched.html);
+    // An encrypted message lists as the marker, not as ciphertext; the marker is also how the row remembers it.
+    const snippet =
+      fetched.pgp === 'encrypted' ? PGP_ENCRYPTED_SNIPPET : snippetFromBody(fetched.text, fetched.html);
     const attachments: StoredAttachment[] = fetched.attachments.map((a) => ({ ...a }));
     const written = await storeBody(
       db,
@@ -155,7 +201,13 @@ export function createBodyService(deps: BodyServiceDeps) {
       guard ? { over: guard } : {},
     );
     if (!written) log.warn({ id: ref.id }, 'body not stored: the row changed during the fetch');
-    return { html, text: fetched.text, attachments, snippet: snippet || stored?.snippet || null };
+    return {
+      html,
+      text: fetched.text,
+      attachments,
+      snippet: snippet || stored?.snippet || null,
+      pgp: fetched.pgp,
+    };
   }
 
   /**
@@ -168,11 +220,13 @@ export function createBodyService(deps: BodyServiceDeps) {
     known?: StoredAttachment,
   ): Promise<AttachmentStream> {
     const out = new PassThrough();
+    const expected = await expectedUidValidity(ref);
     return new Promise<AttachmentStream>((resolve, reject) => {
       let started = false;
       withClient(ref.accountId, async (client) => {
         const lock = await client.getMailboxLock(ref.folder);
         try {
+          checkEpoch(client, ref, expected);
           const { meta, content } = await client.download(String(ref.uid), part, { uid: true });
           if (!content) throw new Error('Attachment not found');
           started = true;

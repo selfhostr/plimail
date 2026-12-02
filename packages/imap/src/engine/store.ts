@@ -43,6 +43,13 @@ export interface EngineStore {
   refOf(messageRowId: string): Promise<MessageRef | null>;
   /** Sets (`at`) or removes (null) the local-wins marker of a read or star change. */
   setFlagMarker(messageRowId: string, flag: FlagMarker, at: Date | null): Promise<void>;
+  /** The highest UID the cache holds in a folder (0 when none), and the folder's UIDVALIDITY. */
+  folderCeiling(
+    accountId: string,
+    folder: string,
+  ): Promise<{ uidCeiling: number; uidValidity: number | null }>;
+  /** UIDs of the folder's live rows the cache holds as unread, up to `upTo`. */
+  unreadUids(accountId: string, folder: string, upTo: number): Promise<number[]>;
 }
 
 const OAUTH_PROVIDERS = new Set(['google', 'microsoft']);
@@ -180,6 +187,40 @@ export function createEngineStore(db: Database, encryptionKey: string, log: Logg
         .set({ [column]: at })
         .where('id', '=', messageRowId)
         .execute();
+    },
+
+    async folderCeiling(accountId, folder) {
+      const [top, f] = await Promise.all([
+        db
+          .selectFrom('messages')
+          .select(sql<string | null>`max(uid)`.as('max'))
+          .where('account_id', '=', accountId)
+          .where('folder', '=', folder)
+          .executeTakeFirst(),
+        db
+          .selectFrom('folders')
+          .select('uid_validity')
+          .where('account_id', '=', accountId)
+          .where('path', '=', folder)
+          .executeTakeFirst(),
+      ]);
+      return {
+        uidCeiling: top?.max == null ? 0 : Number(top.max),
+        uidValidity: f?.uid_validity == null ? null : Number(f.uid_validity),
+      };
+    },
+
+    async unreadUids(accountId, folder, upTo) {
+      const rows = await db
+        .selectFrom('messages')
+        .select('uid')
+        .where('account_id', '=', accountId)
+        .where('folder', '=', folder)
+        .where('is_read', '=', false)
+        .where('is_deleted', '=', false)
+        .where('uid', '<=', String(upTo))
+        .execute();
+      return rows.map((r) => Number(r.uid));
     },
   };
 }

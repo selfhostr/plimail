@@ -4,7 +4,8 @@
 // Found and fixed in this package (these messages now agree): UTF-7 encoded words (ew-utf-7), a nested
 // boundary that extends the outer one (boundary-prefix-nested), a text/plain attachment paired with the
 // body's part number (rfc2231-latin1-filename), parts of an inline forwarded message without a part
-// number (rfc822-forward-inline), bidirectional overrides in file names (attachment-bidi-name).
+// number (rfc822-forward-inline), bidirectional overrides in file names (attachment-bidi-name), the versions
+// of an alternative nested in another joined into one body (nested-alt-in-alt).
 import type { Field } from './compare.ts';
 
 export type Verdict = 'better' | 'harmless' | 'worse, not fixed';
@@ -19,10 +20,13 @@ const CALENDAR =
   'parseMessage returns the invitation in `calendars`; the readable card is rendered by packages/imap (downloadBody), as the old fetchMessageBody did';
 const POSTAL_TEXT_PARTS =
   'postal-mime reads an inline text part that has a file name as body text; in the reader packages/imap lists such parts as attachments and hands parseMessage only the body parts';
-const NESTED_ALTERNATIVE =
-  'postal-mime 4.2.1 joins both levels of a multipart/alternative nested in another, so the outer plain text shows above the inner HTML. Rare. packages/imap assembles the same three parts into one multipart/mixed, so the reader shows it too: a follow-up there';
+const LAST_ALTERNATIVE =
+  'the plain text is the last version of the multipart/alternative that has one (RFC 2046 5.1.4: the last is the preferred), and no other version is shown with it; the old one took the first text/plain anywhere in the message';
 const INLINE_FORWARD =
   'an inline message/rfc822 is shown in the body after the outer text, with its From/Subject/Date/To; the old reader showed only the forwarded text (in place of the outer one) or HTML. packages/imap lists any message/rfc822 as an attachment, so the reader is unchanged';
+
+const IMAP_NAMELESS =
+  'parseMessage gives a nameless attachment filename null; the reader\'s list is built by packages/imap (body/structure.ts), which names it "attachment" as the old one did (download.test.ts)';
 
 const all = (fields: Field[], verdict: Verdict, why: string) =>
   Object.fromEntries(fields.map((f) => [f, { verdict, why }])) as Partial<Record<Field, Explanation>>;
@@ -52,10 +56,17 @@ export const EXPLAINED: Record<string, Partial<Record<Field, Explanation>>> = {
     'better',
     'a NUL byte in HTML text is dropped; the old one kept it as U+FFFD',
   ),
-  'attachment-no-filename.eml': all(
-    ['attachments'],
+  'attachment-no-filename.eml': all(['attachments'], 'harmless', IMAP_NAMELESS),
+  'attachment-uppercase-disposition-no-name.eml': all(['attachments'], 'harmless', IMAP_NAMELESS),
+  'ew-utf8-split-charset-case.eml': all(
+    ['subject'],
+    'better',
+    'adjacent encoded words of one charset are joined whatever the case of its name and whether B or Q, so a character split between them is decoded whole; the old one joined only identical labels',
+  ),
+  'cid-case-and-location.eml': all(
+    ['attachments', 'html.attrs', 'html.urls'],
     'harmless',
-    'a nameless attachment has filename null; the old one named it "attachment", which is the listing\'s job (packages/imap)',
+    'parseMessage leaves a Content-Location image unresolved and listed; packages/imap (body/download.ts) embeds images referenced by Content-Location inside a multipart/related and matches Content-IDs case-insensitively, as the old one did (download.test.ts)',
   ),
   'rfc822-forward-attached.eml': all(
     ['attachments'],
@@ -88,5 +99,11 @@ export const EXPLAINED: Record<string, Partial<Record<Field, Explanation>>> = {
     'harmless',
     INLINE_FORWARD,
   ),
-  'nested-alt-in-alt.eml': all(['text', 'html.tags', 'html.text'], 'worse, not fixed', NESTED_ALTERNATIVE),
+  'pgp-encrypted-not-pgp.eml': all(
+    ['text', 'attachments'],
+    'better',
+    'multipart/encrypted of a protocol other than OpenPGP: both parts are listed as files; the old one showed the control part ("Version: 9") as the message text and hid the encrypted payload',
+  ),
+  'nested-alt-in-alt.eml': all(['text'], 'better', LAST_ALTERNATIVE),
+  'alt-text-only.eml': all(['text'], 'better', LAST_ALTERNATIVE),
 };

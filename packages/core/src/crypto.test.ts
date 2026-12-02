@@ -50,6 +50,20 @@ describe('string form', () => {
   });
 });
 
+describe('auth tag length', () => {
+  it.each([4, 8, 12])('rejects a string value whose tag is truncated to %i bytes', (n) => {
+    const [, , iv, tag, ct] = (encrypt('hunter2', KEY) as string).split(':') as string[];
+    const errors: object[] = [];
+    const log = { error: (o: object) => void errors.push(o) };
+    expect(decrypt(`enc:v1:${iv}:${tag?.slice(0, n * 2)}:${ct}`, KEY, log)).toBeNull();
+    expect(errors).toHaveLength(1);
+  });
+  it('still decrypts the 16-byte legacy vectors', () => {
+    expect(decrypt(STRING_VECTOR, KEY)).toBe('hunter2');
+    expect(decryptBytes(Buffer.from(BYTES_VECTOR, 'hex'), KEY, 'test-purpose', 'acct-1')).not.toBeNull();
+  });
+});
+
 describe('deriveKey', () => {
   it('matches HKDF-SHA256 with empty salt and info "mailflow:<purpose>"', () => {
     expect(deriveKey(KEY, 'test-purpose').toString('hex')).toBe(DERIVED_VECTOR);

@@ -1,8 +1,11 @@
 import { createDb } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FakeMessage, fakeClient } from '../actions/fakeClient.ts';
+import { MoveGuards } from '../actions/moveGuard.ts';
 import type { WithClient } from '../actions/types.ts';
 import { applyRulesToNewMessages, type RuleForwarder, type RulesDeps } from './apply.ts';
+import { MAX_RUN_PATTERNS, setFallbackWorkerSourceForTests } from './regex.ts';
+import { createRulesStore, RULE_BODY_MAX } from './store.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -122,6 +125,34 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect(await row(id)).toMatchObject({ folder: 'Receipts', uid: 1001 });
   });
 
+  it('holds the source and destination UIDs from before the MOVE until the row is repointed (I6)', async () => {
+    await addRule([{ type: 'move', value: 'Receipts' }]);
+    const id = await message();
+    const guards = new MoveGuards();
+    const seen: Array<{ inbox: boolean; dest: boolean; row: Promise<unknown> }> = [];
+    const moveGuard = {
+      hold: (refs: Parameters<MoveGuards['hold']>[0]) => {
+        const hold = guards.hold(refs);
+        return {
+          moved: hold.moved,
+          release: () => {
+            seen.push({
+              inbox: guards.isHeld(accountId, 'INBOX', nextUid),
+              dest: guards.isHeld(accountId, 'Receipts', 1001),
+              row: row(id),
+            });
+            hold.release();
+          },
+        };
+      },
+    };
+    await applyRulesToNewMessages(deps({ moveGuard }), accountId, 'INBOX', [{ id }]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ inbox: true, dest: true });
+    expect(await seen[0]?.row).toMatchObject({ folder: 'Receipts', uid: 1001 });
+    expect(guards.isHeld(accountId, 'Receipts', 1001)).toBe(false);
+  });
+
   it('two runs at the same time move the message once', async () => {
     await addRule([{ type: 'move', value: 'Receipts' }]);
     server = fakeClient({
@@ -215,6 +246,20 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect((await row(id)).folder).toBe('Trash');
   });
 
+  it('skipBlockList applies the rules only: a blocked sender is not trashed, its rule still runs', async () => {
+    await pool.query(`INSERT INTO block_list (user_id, email_address) VALUES ($1, 'spam@bad.example')`, [
+      userId,
+    ]);
+    await addRule([{ type: 'move', value: 'Receipts' }], {
+      conditions: [{ field: 'subject', operator: 'contains', value: 'win' }],
+    });
+    const id = await message({ from: 'spam@bad.example', subject: 'You win' });
+    const out = await applyRulesToNewMessages(deps(), accountId, 'INBOX', [{ id }], { skipBlockList: true });
+    expect(moves().map((c) => c.args[1])).toEqual(['Receipts']);
+    expect(out.plans.get(id)?.blocked).toBe(false);
+    expect((await row(id)).folder).toBe('Receipts');
+  });
+
   it('a later destination runs when the first one cannot, and notify alerts for the filed mail', async () => {
     await pool.query(
       `UPDATE folders SET special_use = NULL, name = 'Old' WHERE account_id = $1 AND path = 'Archive'`,
@@ -272,33 +317,153 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect(await row(id)).toMatchObject({ folder: 'INBOX', is_read: false });
   });
 
-  it('skips a stored rule whose regex is unsafe, with one warning, and never runs the pattern', async () => {
+  it('skips a stored rule whose regex is unsafe, with one warning per rule, and never runs the pattern', async () => {
+    const pattern = '(a+)+\\1';
     const ruleId = await addRule([{ type: 'move', value: 'Receipts' }], {
       conditions: [
-        { field: 'body', operator: 'regex', value: '(a+)+$' },
+        { field: 'body', operator: 'regex', value: pattern },
         { field: 'from', operator: 'contains', value: 'shop.example' },
       ],
     });
     await pool.query(`UPDATE inbox_rules SET condition_logic = 'OR' WHERE id = $1`, [ruleId]);
-    const id = await message();
-    await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [id, `${'a'.repeat(50_000)}!`]);
     const warn = vi.fn();
-    const started = Date.now();
-    const out = await applyRulesToNewMessages(
+    for (let i = 0; i < 2; i++) {
+      const id = await message();
+      await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [id, `${'a'.repeat(50_000)}!`]);
+      const started = Date.now();
+      const out = await applyRulesToNewMessages(
+        deps({ log: { ...(silent as object), warn } as never }),
+        accountId,
+        'INBOX',
+        [{ id }],
+      );
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(out.remaining).toEqual([id]);
+      expect(await row(id)).toMatchObject({ folder: 'INBOX' });
+    }
+    expect(moves()).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { accountId, ruleId, pattern, reason: 'backtracking' },
+      'inbox rules: rule skipped, its regex is unsafe',
+    );
+  });
+
+  it('a fallback pattern that misses its deadline does not match, says so once, and stays enabled', async () => {
+    const pattern = '(.*)\\1x';
+    const ruleId = await addRule([{ type: 'move', value: 'Receipts' }], {
+      conditions: [{ field: 'body', operator: 'regex', value: pattern }],
+    });
+    const warn = vi.fn();
+    for (let i = 0; i < 2; i++) {
+      const id = await message();
+      await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [id, 'a'.repeat(4_096)]);
+      const out = await applyRulesToNewMessages(
+        deps({ log: { ...(silent as object), warn } as never }),
+        accountId,
+        'INBOX',
+        [{ id }],
+      );
+      expect(out.remaining).toEqual([id]);
+    }
+    expect(moves()).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { accountId, ruleId, pattern, reason: 'timed_out' },
+      'inbox rules: regex condition cut short, it did not match',
+    );
+  });
+
+  it('a cut at the deadline costs no other message its fallback match, however slow the worker starts', async () => {
+    // A worker that takes 300 ms to listen, as one did on a loaded host (112 to 221 ms measured).
+    setFallbackWorkerSourceForTests(
+      (real) => `const t0 = Date.now(); while (Date.now() - t0 < 300) {}\n${real}`,
+    );
+    try {
+      const pattern = '(.*)\\1x';
+      const ruleId = await addRule([{ type: 'move', value: 'Receipts' }], {
+        conditions: [{ field: 'body', operator: 'regex', value: pattern }],
+      });
+      const ids: string[] = [];
+      for (const body of ['a'.repeat(4_096), 'hello x', 'xx', 'one x', 'two x']) {
+        const id = await message();
+        await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [id, body]);
+        ids.push(id);
+      }
+      const warn = vi.fn();
+      const out = await applyRulesToNewMessages(
+        deps({ log: { ...(silent as object), warn } as never }),
+        accountId,
+        'INBOX',
+        ids.map((id) => ({ id })),
+      );
+      expect(out.remaining).toEqual([ids[0]]);
+      expect(moves()).toHaveLength(4);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        { accountId, ruleId, pattern, reason: 'timed_out' },
+        'inbox rules: regex condition cut short, it did not match',
+      );
+    } finally {
+      setFallbackWorkerSourceForTests(null);
+    }
+  });
+
+  it('lets the rest of the process run between two messages', async () => {
+    await addRule([{ type: 'star' }], {
+      conditions: [{ field: 'subject', operator: 'regex', value: '^never \\d+$' }],
+    });
+    const order: string[] = [];
+    const rows = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await message();
+      const headers = {
+        get 'x-probe'() {
+          order.push('plan');
+          if (order.length === 1) setImmediate(() => order.push('tick'));
+          return '';
+        },
+      };
+      rows.push({ id, headers });
+    }
+    await applyRulesToNewMessages(deps(), accountId, 'INBOX', rows);
+    expect(order.slice(0, 3)).toEqual(['plan', 'tick', 'plan']);
+  });
+
+  it('prepares at most MAX_RUN_PATTERNS distinct patterns a run, in rule order, and says so once', async () => {
+    for (let i = 0; i < MAX_RUN_PATTERNS; i++) {
+      await addRule([{ type: 'star' }], {
+        conditions: [{ field: 'subject', operator: 'regex', value: `^never-${i}$` }],
+        priority: i,
+      });
+    }
+    const last = await addRule([{ type: 'move', value: 'Receipts' }], {
+      conditions: [{ field: 'from', operator: 'regex', value: 'shop\\.example' }],
+      priority: MAX_RUN_PATTERNS,
+    });
+    const warn = vi.fn();
+    const id = await message();
+    await applyRulesToNewMessages(
       deps({ log: { ...(silent as object), warn } as never }),
       accountId,
       'INBOX',
       [{ id }],
     );
-    expect(Date.now() - started).toBeLessThan(2_000);
-    expect(out.remaining).toEqual([id]);
     expect(moves()).toEqual([]);
-    expect(await row(id)).toMatchObject({ folder: 'INBOX' });
-    expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
-      { accountId, ruleId },
-      'inbox rules: rule skipped, its regex is unsafe',
+      { accountId, ruleId: last, pattern: 'shop\\.example', reason: 'too_many' },
+      'inbox rules: rule skipped, too many regex patterns',
     );
+  });
+
+  it('reads at most RULE_BODY_MAX characters of a body', async () => {
+    const id = await message();
+    await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [
+      id,
+      'b'.repeat(RULE_BODY_MAX + 5_000),
+    ]);
+    const [got] = await createRulesStore(db).candidates(accountId, 'INBOX', [id], true);
+    expect(got?.message.bodyText).toHaveLength(RULE_BODY_MAX);
   });
 
   it('only runs on INBOX', async () => {

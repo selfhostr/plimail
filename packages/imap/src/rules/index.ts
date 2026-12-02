@@ -4,6 +4,7 @@ export {
   type RuleForwarder,
   type RuleForwardRequest,
   type RulesDeps,
+  type RulesOptions,
   type RulesOutcome,
 } from './apply.ts';
 export {

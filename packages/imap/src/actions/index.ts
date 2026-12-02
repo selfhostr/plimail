@@ -1,5 +1,5 @@
 export { type AppendResult, appendMessage } from './append.ts';
-export { copyMessages } from './copy.ts';
+export { type CopyFailureReason, type CopyOutcome, type CopyTarget, copyMessages } from './copy.ts';
 export { type DeleteReport, type DeleteTarget, removeMessages } from './delete.ts';
 export { guardedExpunge } from './expunge.ts';
 export {
@@ -12,7 +12,7 @@ export {
 export { type FlagRefusal, type SetFlagsReport, setFlags } from './flags.ts';
 export { deleteFolder, emptyFolder, ensureFolder, renameFolder } from './folders.ts';
 export { compareMessageIds, type ExpectedFallback, normalizeMessageId } from './identity.ts';
-export { type MarkAllReadOptions, markAllRead } from './markAllRead.ts';
+export { type MarkAllReadOptions, type MarkAllReadResult, markAllRead } from './markAllRead.ts';
 export {
   classifyMoveBySearch,
   type MoveOutcome,
@@ -20,4 +20,12 @@ export {
   moveMessages,
   pairByContent,
 } from './move.ts';
+export {
+  type GuardKey,
+  holdDestinations,
+  MOVE_HOLD_TTL_MS,
+  MoveGuards,
+  type MoveGuardsOptions,
+  type MoveHold,
+} from './moveGuard.ts';
 export { ActionError, type ActionLogger } from './types.ts';

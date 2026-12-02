@@ -1,0 +1,31 @@
+From: Alice Test <alice@example.test>
+To: Bob Test <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <pgp-armor-malformed@corpus.example.test>
+Subject: Damaged armor
+Content-Type: multipart/mixed; boundary="mx"
+
+--mx
+Content-Type: text/html; charset=us-ascii
+
+<pre>-----BEGIN PGP MESSAGE-----
+
+hF4DpxmJK1STyiUSAQdAl1fyI/TWl6Ov5vtpeLQQo9Rr91pYGQxwZ20evvZdsGAw
+&lt;script>alert(1)&lt;/script>!!!notbase64
+IOUtZeFjVu35Fq5VOUnfqY4sPYKmb79RwmVSjqbtS33ekO557GDUlhvnjpVx605e
+0mcBg70wyD4La48IYtyXYv7Lq0yxA2HAaovRcfk38hpT9vMYn2Q/gnlECtOQJSLT
+Ct3wYov8BX6bRrIMnCs7C1Lci2FLrgVTGy6fgSv3ijO2BBR8CbU8xp79BD9ehCh5
+fnsm62LUZvP2
+=Gxu2
+-----END PGP MESSAGE-----</pre>
+--mx
+Content-Type: application/pgp-encrypted; name="truncated.pgp"
+Content-Disposition: attachment; filename="truncated.pgp"
+
+-----BEGIN PGP MESSAGE-----
+
+hF4DpxmJK1STyiUSAQdAl1fyI/TWl6Ov5vtpeLQQo9Rr91pYGQxwZ20evvZdsGAw
+IOUtZeFjVu35Fq5VOUnfqY4sPYKmb79RwmVSjqbtS33ekO557GDUlhvnjpVx605e
+0mcBg70wyD4La48IYtyXYv7Lq0yxA2HAaovRcfk38hpT9vMYn2Q/gnlECtOQJSLT
+--mx--

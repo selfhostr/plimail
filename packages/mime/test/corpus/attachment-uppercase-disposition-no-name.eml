@@ -1,0 +1,19 @@
+From: Alice Example <alice@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <attachment-uppercase-disposition-no-name@corpus.example.test>
+Subject: Attachment without a name, disposition in capitals
+Content-Type: multipart/mixed; boundary="att"
+
+--att
+Content-Type: text/plain; charset=utf-8
+
+One attachment.
+--att
+Content-Type: application/vnd.ms-excel
+Content-Disposition: ATTACHMENT
+Content-Transfer-Encoding: base64
+
+AAFiaW5hcnk=
+--att--

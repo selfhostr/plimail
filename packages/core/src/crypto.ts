@@ -20,7 +20,7 @@ export function encrypt<T extends string | null | undefined>(
   if (!plaintext) return plaintext;
   const key = parseKey(keyHex);
   const iv = randomBytes(IV_LEN);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_LEN });
   const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return `${PREFIX}${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${ct.toString('hex')}`;
 }
@@ -46,8 +46,13 @@ export function decrypt<T extends string | null | undefined>(
     const parts = value.slice(PREFIX.length).split(':');
     if (parts.length !== 3) throw new Error('malformed encrypted value');
     const [ivHex, tagHex, ctHex] = parts as [string, string, string];
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
-    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const tag = Buffer.from(tagHex, 'hex');
+    // Node accepts 4..16-byte GCM tags unless told otherwise; a short tag is much cheaper to forge.
+    if (tag.length !== TAG_LEN) throw new Error('invalid auth tag length');
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'), {
+      authTagLength: TAG_LEN,
+    });
+    decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(Buffer.from(ctHex, 'hex')), decipher.final()]).toString('utf8');
   } catch (err) {
     log.error({ err: err instanceof Error ? err.message : String(err) }, 'decrypt failed');
@@ -76,7 +81,7 @@ export function encryptBytes(
   iv: Buffer = randomBytes(IV_LEN),
 ): Buffer {
   const aadBuf = requireAad(aad);
-  const cipher = createCipheriv('aes-256-gcm', deriveKey(keyHex, purpose), iv);
+  const cipher = createCipheriv('aes-256-gcm', deriveKey(keyHex, purpose), iv, { authTagLength: TAG_LEN });
   cipher.setAAD(aadBuf);
   const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   return Buffer.concat([Buffer.from([BYTES_VERSION]), iv, cipher.getAuthTag(), ct]);
@@ -96,7 +101,9 @@ export function decryptBytes(
     const iv = buf.subarray(1, 1 + IV_LEN);
     const tag = buf.subarray(1 + IV_LEN, 1 + IV_LEN + TAG_LEN);
     const ct = buf.subarray(1 + IV_LEN + TAG_LEN);
-    const decipher = createDecipheriv('aes-256-gcm', deriveKey(keyHex, purpose), iv);
+    const decipher = createDecipheriv('aes-256-gcm', deriveKey(keyHex, purpose), iv, {
+      authTagLength: TAG_LEN,
+    });
     decipher.setAAD(aadBuf);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ct), decipher.final()]);

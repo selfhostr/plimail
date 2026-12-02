@@ -3,6 +3,10 @@
 /packages/mime/      @laupernoe
 /packages/imap/      @laupernoe
 /packages/push/      @laupernoe
+/packages/sieve/     @laupernoe
+/packages/carddav/   @laupernoe
+/packages/tasks/     @laupernoe
+/apps/push-relay/    @laupernoe
 /lab/                @laupernoe
 
 # Theroxat: the surface

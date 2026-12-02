@@ -149,3 +149,48 @@ export function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+export type RateLimits = {
+  /** Incomplete INBOX syncs per hour that no injected fault explains. The last clean run had none. */
+  incompletePerHour: number;
+  /** "server answers disagree with each other" warnings per hour, from any folder. */
+  disagreePerHour: number;
+};
+
+export const DEFAULT_RATE_LIMITS: RateLimits = { incompletePerHour: 0, disagreePerHour: 2 };
+
+/**
+ * Events per hour, over at least one hour: a rate measured on a shorter run says little (two benign
+ * retries in 28 minutes would read as 4/h), so a short run is held to the same absolute count as a full hour.
+ */
+const perHour = (count: number, durationMs: number) => (count * 3_600_000) / Math.max(durationMs, 3_600_000);
+
+/**
+ * Judges the two engine warnings that signal a sync limping: an INBOX sync that ended incomplete, and the
+ * server answering inconsistently. Rates are per hour of run, with a floor of one hour (see perHour). Returns one message per exceeded limit.
+ */
+export function judgeRates(
+  counts: { incompleteInbox: number; disagree: number },
+  durationMs: number,
+  limits: RateLimits = DEFAULT_RATE_LIMITS,
+): string[] {
+  if (durationMs <= 0) return [];
+  const out: string[] = [];
+  const inc = perHour(counts.incompleteInbox, durationMs);
+  if (inc > limits.incompletePerHour)
+    out.push(
+      `${counts.incompleteInbox} incomplete INBOX sync(s) = ${inc.toFixed(1)}/h, limit ${limits.incompletePerHour}/h`,
+    );
+  const dis = perHour(counts.disagree, durationMs);
+  if (dis > limits.disagreePerHour)
+    out.push(
+      `${counts.disagree} "server answers disagree" warning(s) = ${dis.toFixed(1)}/h, limit ${limits.disagreePerHour}/h`,
+    );
+  return out;
+}
+
+/**
+ * An `account_error` is explained when the soak had a fault on that account at the time, or was still
+ * inside the recovery grace after it. `excusedUntil` is the same per-account deadline the idle check uses.
+ */
+export const isExplainedError = (at: number, excusedUntil: number): boolean => at < excusedUntil;

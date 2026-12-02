@@ -1,0 +1,9 @@
+From: =?UTF-8?Q?Jos=C3?= =?utf-8?Q?=A9_Example?= <jose@example.test>
+To: Bob Example <bob@example.test>
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Message-ID: <ew-utf8-split-q@corpus.example.test>
+Subject: =?UTF-8?Q?caf=C3?= =?UTF-8?Q?=A9_cr=C3=A8me?= and =?UTF-8?B?not base64!?= =?utf-8?q?end?=
+Content-Type: text/plain; charset=utf-8
+
+A character split between Q words, next to a broken word.

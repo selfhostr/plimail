@@ -107,7 +107,7 @@ There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `N
 ## Shadow run safeguards
 
 The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
-without allowing it to change anything. Each safeguard is independent; set all of them (`PUSH_DISABLED` is implied by `IMAP_READ_ONLY`, set it anyway).
+without allowing it to change anything. Each safeguard is independent; set all of them (`PUSH_DISABLED` and `SIEVE_READ_ONLY` are implied by `IMAP_READ_ONLY`, set them anyway).
 
 | Variable                 | Role                                                                                                                                                                                                             | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
@@ -116,6 +116,7 @@ without allowing it to change anything. Each safeguard is independent; set all o
 | `IMAP_READ_ONLY`         | Refuses every mutating IMAP command; the engine logs a warning at start.                                                                                                                                         | off     | same rule as `SMTP_DISABLED`. Read once at start                                                                            | `packages/imap` (`createMailEngine`)                                  | no        |
 | `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed. | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
 | `PUSH_DISABLED`          | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                                                                  | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
+| `SIEVE_READ_ONLY`        | No ManageSieve command that changes a server (PUTSCRIPT, SETACTIVE) is sent; reads and CHECKSCRIPT pass. Writes answer 503 `sieve_read_only`. Also on with `IMAP_READ_ONLY`. Fails closed.                       | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`sieve/readOnly.ts`)                                      | no        |
 
 Notes:
 
@@ -130,6 +131,8 @@ Notes:
 - Each of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `OAUTH_REFRESH_DISABLED` and `PUSH_DISABLED` (or `IMAP_READ_ONLY`, which implies it) that is on
   logs one warn line at boot (`SMTP_DISABLED_BOOT_LINE`, `CALDAV_READ_ONLY_BOOT_LINE`, `OAUTH_REFRESH_DISABLED_BOOT_LINE`,
   `PUSH_DISABLED_BOOT_LINE`), exported for `deploy/shadow` to match.
+  Sieve script writes log `SIEVE_READ_ONLY_BOOT_LINE` (`SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve
+  server`) when `SIEVE_READ_ONLY` or `IMAP_READ_ONLY` is on.
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.
@@ -305,12 +308,12 @@ Deployment scripts and compose files:
 The same kind of variable is not parsed the same way everywhere. Until they are unified, write `1` for every
 switch below: it is accepted by all of them.
 
-| Variable                                                           | Off                            | On                                  |
-| ------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
-| `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`              | empty, `0`, `false` (any case) | anything else                       |
-| `ALLOW_PRIVATE_IMAP_HOSTS`                                         | anything but the two on values | exactly `1` or `true`               |
-| `UPDATE_CHECK_DISABLED`                                            | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
-| `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED` | exactly `0`                    | anything else                       |
+| Variable                                                                 | Off                            | On                                  |
+| ------------------------------------------------------------------------ | ------------------------------ | ----------------------------------- |
+| `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `SIEVE_READ_ONLY` | empty, `0`, `false` (any case) | anything else                       |
+| `ALLOW_PRIVATE_IMAP_HOSTS`                                               | anything but the two on values | exactly `1` or `true`               |
+| `UPDATE_CHECK_DISABLED`                                                  | anything but the on values     | `1`, `true`, `yes`, `on` (any case) |
+| `CONTRACT_SEED`, `CONTRACT_AUTH_PROBE`, `LAB_RESET`, `RENDER_SEED`       | exactly `0`                    | anything else                       |
 
 ## Differences from the old backend
 
@@ -345,7 +348,7 @@ Removed:
 
 New:
 
-- `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`: shadow run safeguards.
+- `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `SIEVE_READ_ONLY`: shadow run safeguards.
 - `DATABASE_URL`: alternative to the `DB_*` group (used by the shadow compose file).
 - `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`.
 - Test and tooling variables (`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_DATABASE_URL`, `CONTRACT_*`, `LAB_*`,

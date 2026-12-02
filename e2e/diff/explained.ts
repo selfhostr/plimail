@@ -72,7 +72,7 @@ export const explained: readonly Rule[] = [
   {
     route: v11,
     reason:
-      'V1.1-empty: sieve, AI categorization, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
+      'V1.1-empty: AI categorization, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
   },
   {
     route: 'rules.run',

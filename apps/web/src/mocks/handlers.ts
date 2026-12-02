@@ -148,6 +148,15 @@ export function mockLocal(r: Local, resolve: Resolver, status = 200) {
   );
 }
 
+/** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
+let preferences: Record<string, unknown> = { ...fx.preferences };
+/** The bodies of the PATCH requests it received, oldest first. */
+export const preferencePatches: Record<string, unknown>[] = [];
+export function resetPreferences() {
+  preferences = { ...fx.preferences };
+  preferencePatches.length = 0;
+}
+
 export const handlers = [
   ...tasksHandlers(),
   live.addEventListener('connection', ({ client }) => {
@@ -155,6 +164,13 @@ export const handlers = [
     else client.send(JSON.stringify({ type: 'connected' }));
   }),
   mock('auth.me', () => ({ user: fx.me })),
+  mock('auth.getPreferences', () => preferences),
+  http.patch(`*${contractRoute('auth.patchPreferences').path}`, async ({ request }) => {
+    const patch = (await request.json()) as Record<string, unknown>;
+    preferencePatches.push(patch);
+    preferences = { ...preferences, ...patch };
+    return HttpResponse.json({ ok: true });
+  }),
   mock('accounts.list', () => fx.accounts),
   mock('mail.unreadCounts', () => ({ ...fx.unreadCounts, snoozed: mail.snoozedCount() })),
   mock('calendar.listCalendars', () => fx.calendars),

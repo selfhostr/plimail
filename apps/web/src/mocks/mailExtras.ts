@@ -213,9 +213,6 @@ export const mailExtraHandlers = [
     mail.unsubscribeMail(id);
     return HttpResponse.json({ ok: true, type: 'one-click' });
   }),
-  http.get(path('auth.getPreferences'), () =>
-    HttpResponse.json({ blockRemoteImages: true, imageWhitelist: { addresses: extras.whitelist } }),
-  ),
   http.post(path('auth.whitelistAdd'), async ({ request }) => {
     const { value } = await json<{ value: string }>(request);
     extras.whitelist.push(value);

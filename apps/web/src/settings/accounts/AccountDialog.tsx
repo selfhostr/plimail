@@ -299,7 +299,7 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
                 configured={configured}
               />
             )}
-            <div className={kit.pair}>
+            <div className={s.half}>
               <Field
                 label={a.form.name}
                 value={draft.name}
@@ -344,7 +344,11 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
                 <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
               </>
             )}
-            <TextButton onPress={() => setShowServer((v) => !v)} aria-expanded={showServer}>
+            <TextButton
+              className={s.start}
+              onPress={() => setShowServer((v) => !v)}
+              aria-expanded={showServer}
+            >
               {showServer ? a.form.serverHide : a.form.serverShow}
             </TextButton>
             {showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}

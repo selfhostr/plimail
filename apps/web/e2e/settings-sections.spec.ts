@@ -52,7 +52,7 @@ for (const theme of themes) {
     });
   }
 
-  test(`${theme} dialogs: add an account, turn on two-factor`, async ({ page }) => {
+  test(`${theme} dialogs: add an account, confirm turning off two-factor`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'accounts', 'Comptes', theme);
     await page.getByRole('button', { name: 'Ajouter un compte', exact: true }).click();
@@ -65,10 +65,10 @@ for (const theme of themes) {
     await open(page, 'security', 'Sécurité', theme);
     await page
       .getByRole('region', { name: 'Double authentification' })
-      .getByRole('button', { name: 'Activer', exact: true })
+      .getByRole('button', { name: 'Désactiver', exact: true })
       .click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await page.screenshot({ path: join(outDir, `dialog-totp-${theme}.png`) });
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await page.screenshot({ path: join(outDir, `dialog-totp-off-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });
 }

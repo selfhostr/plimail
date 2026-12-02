@@ -68,3 +68,16 @@
   font-size: var(--fs-sm);
   line-height: 1.45;
 }
+
+/* Two fields side by side, equal widths (name and sender name). */
+.half {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+/* A button inside the form keeps its own width instead of stretching. */
+.start {
+  align-self: flex-start;
+}

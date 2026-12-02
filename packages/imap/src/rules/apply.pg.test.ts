@@ -4,7 +4,7 @@ import { type FakeMessage, fakeClient } from '../actions/fakeClient.ts';
 import { MoveGuards } from '../actions/moveGuard.ts';
 import type { WithClient } from '../actions/types.ts';
 import { applyRulesToNewMessages, type RuleForwarder, type RulesDeps } from './apply.ts';
-import { MAX_RUN_PATTERNS } from './regex.ts';
+import { MAX_RUN_PATTERNS, setFallbackWorkerSourceForTests } from './regex.ts';
 import { createRulesStore, RULE_BODY_MAX } from './store.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
@@ -372,6 +372,62 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
       { accountId, ruleId, pattern, reason: 'timed_out' },
       'inbox rules: regex condition cut short, it did not match',
     );
+  });
+
+  it('a cut at the deadline costs no other message its fallback match, however slow the worker starts', async () => {
+    // A worker that takes 300 ms to listen, as one did on a loaded host (112 to 221 ms measured).
+    setFallbackWorkerSourceForTests(
+      (real) => `const t0 = Date.now(); while (Date.now() - t0 < 300) {}\n${real}`,
+    );
+    try {
+      const pattern = '(.*)\\1x';
+      const ruleId = await addRule([{ type: 'move', value: 'Receipts' }], {
+        conditions: [{ field: 'body', operator: 'regex', value: pattern }],
+      });
+      const ids: string[] = [];
+      for (const body of ['a'.repeat(4_096), 'hello x', 'xx', 'one x', 'two x']) {
+        const id = await message();
+        await pool.query('UPDATE messages SET body_text = $2 WHERE id = $1', [id, body]);
+        ids.push(id);
+      }
+      const warn = vi.fn();
+      const out = await applyRulesToNewMessages(
+        deps({ log: { ...(silent as object), warn } as never }),
+        accountId,
+        'INBOX',
+        ids.map((id) => ({ id })),
+      );
+      expect(out.remaining).toEqual([ids[0]]);
+      expect(moves()).toHaveLength(4);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        { accountId, ruleId, pattern, reason: 'timed_out' },
+        'inbox rules: regex condition cut short, it did not match',
+      );
+    } finally {
+      setFallbackWorkerSourceForTests(null);
+    }
+  });
+
+  it('lets the rest of the process run between two messages', async () => {
+    await addRule([{ type: 'star' }], {
+      conditions: [{ field: 'subject', operator: 'regex', value: '^never \\d+$' }],
+    });
+    const order: string[] = [];
+    const rows = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await message();
+      const headers = {
+        get 'x-probe'() {
+          order.push('plan');
+          if (order.length === 1) setImmediate(() => order.push('tick'));
+          return '';
+        },
+      };
+      rows.push({ id, headers });
+    }
+    await applyRulesToNewMessages(deps(), accountId, 'INBOX', rows);
+    expect(order.slice(0, 3)).toEqual(['plan', 'tick', 'plan']);
   });
 
   it('prepares at most MAX_RUN_PATTERNS distinct patterns a run, in rule order, and says so once', async () => {

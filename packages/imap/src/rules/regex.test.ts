@@ -13,10 +13,12 @@ import {
   prepareRulePatterns,
   REGEX_INPUT_MAX,
   regexMatches,
+  regexSetReady,
   setFallbackWorkerSourceForTests,
   stopFallbackWorker,
   toRe2Syntax,
   unsafeReason,
+  WORKER_START_MS,
 } from './regex.ts';
 
 // A generous wall-clock ceiling: the real bounds are the work and time budgets checked below; this only catches
@@ -181,10 +183,53 @@ describe('the budget of one message', () => {
     const { value, ms } = timed(() => regexMatches(pattern, 'hello', budget));
     expect(value).toBe(false);
     expect(budget.skips).toEqual([{ pattern, reason: 'unavailable' }]);
-    expect(ms).toBeLessThan(FALLBACK_DEADLINE_MS + SLOW_MS);
+    expect(ms).toBeLessThan(WORKER_START_MS + SLOW_MS);
     expect(isUnsafePattern(pattern)).toBe(false);
     setFallbackWorkerSourceForTests(null);
     expect(regexMatches(pattern, 'hello', roomy())).toBe(true);
+  });
+
+  // A worker that takes 300 ms to listen, as one did on a loaded host (112 to 221 ms measured).
+  const slowStart = (real: string) => `const t0 = Date.now(); while (Date.now() - t0 < 300) {}\n${real}`;
+
+  it('the deadline counts the match only, never the start of its worker', () => {
+    setFallbackWorkerSourceForTests(slowStart);
+    const budget = createRegexBudget();
+    expect(regexMatches('^(\\w+) \\1$', 'bye bye', budget)).toBe(true);
+    expect(budget.skips).toEqual([]);
+  });
+
+  it('after a match cut at its deadline, the next messages still run their fallback patterns', () => {
+    setFallbackWorkerSourceForTests(slowStart);
+    const cut = createRegexBudget();
+    expect(regexMatches('(.*)\\1x', 'a'.repeat(REGEX_INPUT_MAX), cut)).toBe(false);
+    expect(cut.skips).toEqual([{ pattern: '(.*)\\1x', reason: 'timed_out' }]);
+    // Each message gets a fresh budget; the worker replacing the one stopped is still starting for the first.
+    for (let i = 0; i < 3; i++) {
+      const budget = createRegexBudget();
+      expect(regexMatches('@(?!example\\.com)', 'x@other.org', budget)).toBe(true);
+      expect(budget.skips).toEqual([]);
+    }
+  });
+
+  it('a run can wait for the worker without blocking the event loop', async () => {
+    setFallbackWorkerSourceForTests(slowStart);
+    const set = createRegexSet();
+    expect(prepareRulePatterns(set, ['(\\w)\\1'])).toBeNull();
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 10);
+    try {
+      await regexSetReady(set);
+    } finally {
+      clearInterval(timer);
+    }
+    expect(ticks).toBeGreaterThan(0);
+    // Listening now: the match itself is immediate.
+    const { value, ms } = timed(() =>
+      regexMatches('(\\w)\\1', 'hello', createRegexBudget({ prepared: set })),
+    );
+    expect(value).toBe(true);
+    expect(ms).toBeLessThan(FALLBACK_DEADLINE_MS);
   });
 
   it('the fallback still runs after its worker was stopped', () => {
@@ -274,6 +319,20 @@ describe('long mail and many patterns', () => {
     const none = createRegexBudget({ linearWork: workFor(REGEX_INPUT_MAX - 100) });
     expect(regexMatches('needle', field, none)).toBe(false);
     expect(none.skips).toEqual([{ pattern: 'needle', reason: 'budget' }]);
+  });
+
+  it('a hundred prepared body rules all run on a 20,000-character body', () => {
+    const patterns = Array.from({ length: MAX_RUN_PATTERNS }, (_, i) => `ref-${i};`);
+    const set = createRegexSet();
+    for (const p of patterns) expect(prepareRulePatterns(set, [p])).toBeNull();
+    const head = patterns.join(' ');
+    const bodyText = `${head} ${'x'.repeat(20_000 - head.length - 1)}`;
+    const rules = patterns.map((p, i) => rule(`b${i}`, [{ field: 'body', operator: 'regex', value: p }]));
+    // Each would read the whole body, but not every one can: the first ones leave the others their
+    // REGEX_INPUT_MAX characters (before, the last ten found the budget gone).
+    const plan = planMessage(msg({ bodyText }), rules, new Set(), set);
+    expect(plan.regexSkips).toBeUndefined();
+    expect(plan.matched).toHaveLength(MAX_RUN_PATTERNS);
   });
 
   it('1200 distinct patterns cost a bounded time per message, compilation included', () => {

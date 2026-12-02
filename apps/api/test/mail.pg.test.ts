@@ -602,6 +602,49 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       });
     });
 
+    it('counts the bytes really read for the ZIP total, and builds one ZIP per user at a time', async () => {
+      // Declared sizes are 1 byte each; the parts are 50 MiB each, 200 MiB together.
+      const chunk = new Uint8Array(50 * 1024 * 1024);
+      const m = await msg('INBOX', {
+        attachments: ['2', '3', '4', '5'].map((part) => ({ part, filename: part, type: 'x/y', size: 1 })),
+      });
+      const parts = fakeAt('INBOX', m.uid, acc).parts;
+      for (const partId of ['2', '3', '4', '5']) {
+        parts.set(partId, { partId, data: chunk, contentType: 'x/y', filename: partId });
+      }
+      expect((await get(`/api/mail/messages/${m.id}/attachments.zip`)).data).toEqual({
+        error: 'Total attachment size exceeds the 150 MB ZIP limit.',
+      });
+      // The slot of a refused ZIP is given back.
+      expect((await get(`/api/mail/messages/${m.id}/attachments.zip`)).status).toBe(413);
+
+      const small = await msg('INBOX', {
+        attachments: [{ part: '2', filename: 'a', type: 'x/y', size: 3 }],
+      });
+      fakeAt('INBOX', small.uid, acc).parts.set('2', {
+        partId: '2',
+        data: enc('abc'),
+        contentType: 'x/y',
+        filename: 'a',
+      });
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const real = deps.engine.fetchParts.bind(deps.engine);
+      const spy = vi.spyOn(deps.engine, 'fetchParts').mockImplementation(async (ref, ids) => {
+        await gate;
+        return real(ref, ids);
+      });
+      const first = get(`/api/mail/messages/${small.id}/attachments.zip`);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      expect((await get(`/api/mail/messages/${small.id}/attachments.zip`)).status).toBe(429);
+      release();
+      expect((await first).status).toBe(200);
+      spy.mockRestore();
+      expect((await get(`/api/mail/messages/${small.id}/attachments.zip`)).status).toBe(200);
+    });
+
     it('lists the reactions to a message', async () => {
       const target = await msg('INBOX', { message_id: 'target@x' });
       await msg('INBOX', { in_reply_to: 'target@x', reaction_parts: '{}', reaction_emoji: '👍' });
@@ -845,6 +888,111 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(unknown.data).toEqual({ ok: true, moved: [] });
     });
 
+    describe('connection lost during an IMAP action', () => {
+      const lost = () => Object.assign(new Error('Connection not available'), { code: 'ECONNRESET' });
+      const sink = () => {
+        const lines: Array<{ obj: unknown; msg: unknown }> = [];
+        const write = (obj: unknown, msg?: unknown) => {
+          lines.push({ obj, msg });
+        };
+        deps.log = {
+          warn: write,
+          error: write,
+          info: write,
+          debug: write,
+          trace: write,
+          fatal: write,
+        } as never;
+        ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, net.outbound)] }));
+        return lines;
+      };
+      const snapshot = async (ids: string[]) =>
+        q('SELECT id, folder, uid FROM messages WHERE id = ANY($1) ORDER BY id', [ids]);
+      const logged = (lines: Array<{ obj: unknown; msg: unknown }>, call: string) =>
+        lines.filter((l) => String(l.msg).startsWith(`engine ${call} threw`));
+
+      it('delete to Trash: 500 with the documented message, the error logged, the row untouched', async () => {
+        const lines = sink();
+        const a = await msg('INBOX');
+        const before = await snapshot([a.id]);
+        deps.engine.failNext('move', lost());
+        const { status, data } = await call('DELETE', `/api/mail/messages/${a.id}`);
+        expect([status, data]).toEqual([500, { error: 'Failed to delete message' }]);
+        expect(logged(lines, 'move')).toHaveLength(1);
+        expect(logged(lines, 'move')[0]?.obj).toMatchObject({ accountId: acc, folder: 'INBOX', count: 1 });
+        expect(await snapshot([a.id])).toEqual(before);
+        expect(await counts('INBOX')).toEqual({ total_count: 10, unread_count: 4 });
+        expect(deps.engine.messages(acc, 'Trash')).toEqual([]);
+      });
+
+      it('permanent delete in Trash and in Drafts: 500, logged, row untouched', async () => {
+        const lines = sink();
+        const t = await msg('Trash');
+        const d = await msg('Drafts');
+        deps.engine.failNext('remove', lost());
+        const rt = await call('DELETE', `/api/mail/messages/${t.id}`);
+        expect([rt.status, rt.data]).toEqual([500, { error: 'Failed to delete message' }]);
+        deps.engine.failNext('remove', lost());
+        const rd = await call('DELETE', `/api/mail/messages/${d.id}`);
+        expect([rd.status, rd.data]).toEqual([500, { error: 'Failed to delete draft' }]);
+        expect(logged(lines, 'remove')).toHaveLength(2);
+        expect(await q('SELECT id FROM messages WHERE id = ANY($1)', [[t.id, d.id]])).toHaveLength(2);
+      });
+
+      it('bulk move: 200 without the ids the engine could not move, logged, rows untouched', async () => {
+        const lines = sink();
+        const a = await msg('INBOX');
+        const b = await msg('INBOX');
+        const before = await snapshot([a.id, b.id]);
+        deps.engine.failNext('move', lost());
+        const { status, data } = await call('POST', '/api/mail/messages/bulk-move', {
+          ids: [a.id, b.id],
+          folder: 'Projects',
+        });
+        expect([status, data]).toEqual([200, { ok: true, moved: [] }]);
+        expect(logged(lines, 'move')).toHaveLength(1);
+        expect(await snapshot([a.id, b.id])).toEqual(before);
+        expect(await counts('INBOX')).toEqual({ total_count: 10, unread_count: 4 });
+        expect(deps.engine.messages(acc, 'Projects')).toEqual([]);
+      });
+
+      it('bulk archive: nothing reported archived, logged, rows untouched', async () => {
+        const lines = sink();
+        const a = await msg('INBOX');
+        const before = await snapshot([a.id]);
+        deps.engine.failNext('move', lost());
+        const { status, data } = await call('POST', '/api/mail/messages/bulk-archive', { ids: [a.id] });
+        expect([status, data]).toEqual([200, { ok: true, archived: [], noArchiveFolder: [] }]);
+        expect(logged(lines, 'move')).toHaveLength(1);
+        expect(await snapshot([a.id])).toEqual(before);
+      });
+
+      it('bulk delete: the id comes back failed with reason imap, logged, row untouched', async () => {
+        const lines = sink();
+        const a = await msg('INBOX');
+        const before = await snapshot([a.id]);
+        deps.engine.failNext('move', lost());
+        const { status, data } = await call('POST', '/api/mail/messages/bulk-delete', { ids: [a.id] });
+        expect([status, data]).toEqual([
+          200,
+          { ok: true, deleted: [], failed: [{ id: a.id, reason: 'imap' }] },
+        ]);
+        expect(logged(lines, 'move')).toHaveLength(1);
+        expect(await snapshot([a.id])).toEqual(before);
+      });
+
+      it('spam: 502 with the documented message, logged, row untouched', async () => {
+        const lines = sink();
+        const a = await msg('INBOX');
+        const before = await snapshot([a.id]);
+        deps.engine.failNext('move', lost());
+        const { status, data } = await call('POST', `/api/mail/messages/${a.id}/spam`);
+        expect([status, data]).toEqual([502, { error: 'IMAP move failed: the server refused the move' }]);
+        expect(logged(lines, 'move')).toHaveLength(1);
+        expect(await snapshot([a.id])).toEqual(before);
+      });
+    });
+
     it('drops the row and syncs the destination when the new UID is unknown', async () => {
       const a = await msg('INBOX');
       const move = deps.engine.move.bind(deps.engine);
@@ -922,6 +1070,46 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await call('POST', `/api/mail/messages/${a.id}/copy`, { folder: 'INBOX' })).data).toEqual({
         error: 'Folder is not a copy target',
       });
+    });
+
+    it('copy: a vanished message is 404, a stale uid is 502 and copies nothing (#125)', async () => {
+      const gone = await msg('INBOX');
+      await deps.engine.remove([deps.engine.ref(acc, 'INBOX', gone.uid)]);
+      expect(await call('POST', `/api/mail/messages/${gone.id}/copy`, { folder: 'Projects' })).toMatchObject({
+        status: 404,
+        data: { error: 'Message not found' },
+      });
+      const stale = await msg('INBOX');
+      fakeAt('INBOX', stale.uid).messageId = 'someone-else@example.org';
+      expect(await call('POST', `/api/mail/messages/${stale.id}/copy`, { folder: 'Projects' })).toMatchObject(
+        {
+          status: 502,
+          data: { error: 'Could not copy message' },
+        },
+      );
+      expect(deps.engine.messages(acc, 'Projects')).toEqual([]);
+      expect(deps.engine.calls.filter((c) => c.method === 'syncFolder').map((c) => c.args)).toEqual([
+        [acc, 'INBOX'],
+        [acc, 'INBOX'],
+      ]);
+    });
+
+    it("refs carry the folder's UIDVALIDITY: a renumbered folder refuses the copy (#125)", async () => {
+      await folder('Lab');
+      const m = await msg('Lab');
+      const { uidValidity } = deps.engine.ref(acc, 'Lab', m.uid);
+      await q('UPDATE folders SET uid_validity = $1 WHERE account_id = $2 AND path = $3', [
+        uidValidity,
+        acc,
+        'Lab',
+      ]);
+      deps.engine.renumber(acc, 'Lab');
+      expect((await call('POST', `/api/mail/messages/${m.id}/copy`, { folder: 'Projects' })).status).toBe(
+        502,
+      );
+      expect(deps.engine.messages(acc, 'Projects')).toEqual([]);
+      const [copy] = deps.engine.calls.filter((c) => c.method === 'copy');
+      expect(copy?.args[0]).toEqual([expect.objectContaining({ uid: m.uid, uidValidity })]);
     });
 
     it('snoozes the reply chain, changes the time, and brings it back', async () => {

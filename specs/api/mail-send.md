@@ -95,10 +95,20 @@ Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
 
 ### SMTP transport (feeds `packages/smtp`, issue #18)
 
-- **Credentials**: OAuth accounts (Microsoft, Google) use XOAUTH2 with the stored access token,
-  refreshed first when it expires within 5 minutes. Otherwise `smtp_auth_user` or else `auth_user`,
+- **Credentials**: OAuth accounts (Microsoft, Google) use XOAUTH2 (`auth_user`, else the address) with
+  the access token of the TokenProvider (specs/api/accounts.md, "OAuth access tokens"), refreshed first
+  when it expires within 5 minutes; never a password. Otherwise `smtp_auth_user` or else `auth_user`,
   and `smtp_auth_pass` or else `auth_pass` (each falls back on its own). A password or token that does
   not decrypt answers `502` with a message asking to reconnect or re-enter the password.
+- **OAuth refresh at send time** (new backend): the token is asked for after the `SMTP_DISABLED` check
+  and before the message is built. A refresh that fails for good answers `502 { error, code }` with
+  `code` `oauth_reauth` (`The sign-in of this account has expired or was revoked. Please reconnect your
+  account.`) or `oauth_app_config`; a scheduled send is then paused `needs_reauth`. A transient refresh
+  failure is an unexpected error (`500`; a scheduled send retries). When the server rejects the token at
+  AUTH (`EAUTH`, before MAIL FROM, not Microsoft's "SMTP AUTH disabled"), the token is refreshed once
+  (`forceRefresh`) and the send tried once more, never a third time; nothing can have been delivered.
+  The old backend did not retry and answered `500` for a failed refresh. The same applies to calendar
+  invitations sent from an OAuth account.
 - **Host check**: the SMTP host is resolved and checked against the admin connection policy (private
   addresses refused unless allowed). Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
   `403 Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"` unless the policy
@@ -296,6 +306,11 @@ when, and keeps the (rule, message) ledger in `inbox_rule_forwards`; this side i
   already carries the mailbox's token returns `'loop'` and sends nothing. A forward carries the newest nine
   received well-formed tokens and its own (at most 10), so tokens a sender adds cannot stop a forward and a
   loop through up to ten mailboxes is caught.
+- **Machine mail and cap**: a forward carries `Auto-Submitted: auto-forwarded` (RFC 3834). A message that
+  has `Auto-Submitted` other than `no`, or `Precedence: bulk`, `list` or `junk`, is not forwarded: `'loop'`,
+  nothing sent. Each rule sends at most 30 forwards per hour (sliding window, in memory, per process: a
+  restart resets it); past that the answer is `'loop'` (the engine's only "do not retry" result) and a
+  warning is logged. A forward that fails does not use a slot.
 - **Transport**: the account's SMTP connector (admin policy, retry, failover, `guard.ts`); a refused
   recipient at RCPT throws. Logs carry the rule and message ids only, never the recipient or error text.
 
@@ -327,7 +342,8 @@ answers this same body with **200** and the current `remainingMs`.
 
 - `400` input errors (see the send input), `accountId and to required` checked first, before the
   idempotency lookup.
-- `403` plain-text SMTP refused by policy; `502` credential that does not decrypt.
+- `403` plain-text SMTP refused by policy; `502` credential that does not decrypt; `502 { error, code }`
+  OAuth sign-in to renew (`oauth_reauth`, `oauth_app_config`).
 - `404 Account not found`, `404 Forwarded message not found`, `404 Attachment not found in message`.
 - `409 This message is already being sent.` (same key in flight).
 - `500 { error, code? }` SMTP failure, with the user-facing wording of the SMTP transport section;

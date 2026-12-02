@@ -538,6 +538,25 @@ const SYSTEM_NAMES = new Set([
   'important',
 ]);
 
+const errorCode = (err: unknown): unknown =>
+  err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+
+const COPY_REFUSALS = new Set(['mismatch', 'unprovable', 'uidvalidity_changed']);
+
+/**
+ * The engine's copy errors, told apart by `name` and `code` (packages/imap `CopyGoneError` and
+ * `CopyRefusedError`, not imported): `gone` when nothing is at the UID any more, `refused` when the UID may
+ * name another message. Neither copied anything.
+ */
+export function copyErrorKind(err: unknown): 'gone' | 'refused' | 'other' {
+  if (!(err instanceof Error)) return 'other';
+  const code = errorCode(err);
+  if (err.name === 'NotFoundError' && code === 'gone') return 'gone';
+  if (err.name === 'MessageMismatchError' && typeof code === 'string' && COPY_REFUSALS.has(code))
+    return 'refused';
+  return 'other';
+}
+
 export type CopyResult = { ok: true; uid: number | null } | { status: 400 | 404 | 502; error: string };
 
 /** A "label": a copy into a user folder; the message stays where it is. */
@@ -566,7 +585,19 @@ export async function copyMessage(
   try {
     uid = await ctx.ops.copy(refOf(row), folder);
   } catch (err) {
-    ctx.log.warn({ err }, 'copy failed');
+    const kind = copyErrorKind(err);
+    if (kind !== 'other') resyncSources(ctx, [refOf(row)]);
+    if (kind === 'gone') return { status: 404, error: 'Message not found' };
+    if (kind === 'refused') {
+      // Not a server failure: the row is stale (the UID names another message, or the folder was
+      // renumbered). The front shows the same error; the log tells it apart.
+      ctx.log.warn(
+        { err, accountId: row.account_id, folder: row.folder, uid: row.uid, code: errorCode(err) },
+        'copy refused: the uid no longer names the message',
+      );
+    } else {
+      ctx.log.warn({ err }, 'copy failed');
+    }
     return { status: 502, error: 'Could not copy message' };
   }
   try {

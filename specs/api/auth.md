@@ -372,6 +372,11 @@ Order:
 
 A full sign-in stores `userId`, `username`, `isAdmin`, starts the user's mail connections, logs
 `login_success` and answers `200 { "user": AuthUser }`. Any unexpected error: `500 "Login failed"`.
+Password hashing runs in a pool of worker threads that takes at most 100 jobs at a time and gives a job
+30 s (then the worker is replaced). When the queue is full or a job timed out, the answer is
+`429 { "error": "Too many requests, try again shortly" }` with `Retry-After: 5`, never `401` (the user
+did not give a wrong password). The contract allows `503` nowhere on login, hence `429`. Other routes
+that hash catch their own errors and answer their usual `500` in that case.
 
 `emailHint` masks the local part: first character, then `*` repeated `min(len - 2, 4)` times, then
 the last character; a local part of 1-2 characters gives first character + `*`. Example:
@@ -743,8 +748,17 @@ In the background: look up the users whose `recovery_email` (lower-cased) is the
 nothing and log a warning, since there is no right account to pick (the old backend took any one).
 Exactly one, with a password: make a random 32-byte hex token, send
 `<APP_URL>/?reset_token=<token>` (valid 1 hour, subject `Reset your Plimail password`) through the
-system email configuration, else the user's first enabled account with SMTP, else an admin's; only
-after sending, replace the user's reset tokens with the token's SHA-256.
+system email configuration **only**; only after sending, replace the user's reset tokens with the
+token's SHA-256.
+
+Deliberate difference from the old backend: it fell back to the user's own or an admin's SMTP account when
+the system email was missing. That is gone. Without a usable system email (not configured, or the send
+fails) nothing is sent, no token is stored, the answer is still the same `200 { "ok": true }` at the same
+time, and the log says `forgot-password: system email not configured` or the send error (no address, link
+or token). Reason: a personal account would send from the admin's name to an unverified address and keep
+every reset link in its Sent folder, readable by whoever can open that mailbox. The email sign-in code
+uses the system email only too. Only admin invites (`admin.createInvite`) still fall back to the admin's
+own account, since the admin drives them.
 
 Source: `backend/src/routes/auth.js:1155-1280`
 

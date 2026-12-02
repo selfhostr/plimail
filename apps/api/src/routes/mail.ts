@@ -68,7 +68,7 @@ import {
 } from '../mail/reads.ts';
 import { searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
-import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages } from '../mail/store.ts';
+import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages, refOf } from '../mail/store.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
 
@@ -167,7 +167,7 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
   return (api: Api) => {
     const ctx: MailContext = {
       db: api.deps.db,
-      ops: new MailOps(api.deps.engine),
+      ops: new MailOps(api.deps.engine, api.deps.log),
       log: api.deps.log,
       notify: (userId, event) => api.deps.hub.send(userId, event),
       runtime,
@@ -179,6 +179,8 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
 }
 
 function registerReads(api: Api, ctx: MailContext) {
+  /** Users with a ZIP being built (in memory, per process). */
+  const zipsInProgress = new Set<string>();
   const { db } = ctx;
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
@@ -331,7 +333,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (!row) return fail(c, 404, 'Message not found');
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
       } catch {
         headers = '';
       }
@@ -366,7 +368,7 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       let headers = '';
       try {
-        headers = await withTimeout(ctx.ops.fetchHeaders(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
       } catch {
         headers = '';
       }
@@ -465,7 +467,7 @@ function registerReads(api: Api, ctx: MailContext) {
       if (att.size > MAX_ATTACHMENT_BYTES)
         return fail(c, 413, 'Attachment exceeds the 50 MB download limit.');
       try {
-        const part = await withTimeout(ctx.ops.fetchPart(refOfRow(row), att.part), BODY_FETCH_TIMEOUT_MS);
+        const part = await withTimeout(ctx.ops.fetchPart(refOf(row), att.part), BODY_FETCH_TIMEOUT_MS);
         if (!part) return fail(c, 404, 'Could not fetch attachment');
         return download(part.content, att.type || 'application/octet-stream', att.filename);
       } catch (err) {
@@ -496,17 +498,28 @@ function registerReads(api: Api, ctx: MailContext) {
       }
       const fitting = all.filter((a) => a.size <= MAX_ATTACHMENT_BYTES);
       if (fitting.length === 0) return fail(c, 413, 'All attachments exceed the 50 MB per-file limit.');
+      // One ZIP at a time per user: it is built in memory, so parallel requests multiply the peak.
+      const userId = c.get('userId');
+      if (zipsInProgress.has(userId))
+        return fail(c, 429, 'A ZIP is already being prepared, try again shortly');
+      zipsInProgress.add(userId);
       try {
         const files: Array<{ filename: string; content: Uint8Array }> = [];
+        let read = 0;
         for (const att of fitting) {
           const part = await withTimeout(
-            ctx.ops.fetchPart(refOfRow(row), att.part),
+            ctx.ops.fetchPart(refOf(row), att.part),
             BODY_FETCH_TIMEOUT_MS,
           ).catch((err: unknown) => {
             if ((err as Error).name === 'EngineUnsupportedError') throw err;
             return null;
           });
           if (part && part.content.byteLength <= MAX_ATTACHMENT_BYTES) {
+            // The declared sizes can lie: the total counts the bytes really read.
+            read += part.content.byteLength;
+            if (read > MAX_ZIP_BYTES) {
+              return fail(c, 413, 'Total attachment size exceeds the 150 MB ZIP limit.');
+            }
             files.push({ filename: att.filename, content: part.content });
           }
         }
@@ -520,6 +533,8 @@ function registerReads(api: Api, ctx: MailContext) {
           return fail(c, 404, 'Could not fetch attachments');
         ctx.log.warn({ err }, 'zip failed');
         return fail(c, 500, 'Failed to create ZIP');
+      } finally {
+        zipsInProgress.delete(userId);
       }
     },
     { onInvalid: fixed('Invalid message id') },
@@ -531,7 +546,7 @@ function registerReads(api: Api, ctx: MailContext) {
       const row = await bodyRow(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       try {
-        const raw = await withTimeout(ctx.ops.fetchRaw(refOfRow(row)), BODY_FETCH_TIMEOUT_MS);
+        const raw = await withTimeout(ctx.ops.fetchRaw(refOf(row)), BODY_FETCH_TIMEOUT_MS);
         if (raw.byteLength === 0) return fail(c, 404, 'Could not fetch message source');
         const base = truncateName(row.subject ?? '', 80).trim() || 'message';
         return download(raw, 'message/rfc822', `${base}.eml`);
@@ -591,13 +606,6 @@ function registerReads(api: Api, ctx: MailContext) {
 }
 
 const noOpts = { remoteImages: false, original: false };
-
-const refOfRow = (row: { account_id: string; folder: string; uid: string; message_id: string | null }) => ({
-  accountId: row.account_id,
-  folder: row.folder,
-  uid: Number(row.uid),
-  messageId: row.message_id,
-});
 
 function registerActions(api: Api, ctx: MailContext) {
   const { db } = ctx;

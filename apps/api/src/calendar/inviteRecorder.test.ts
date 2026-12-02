@@ -248,6 +248,33 @@ describe('catch-up', () => {
     expect(kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw').length).toBe(raws);
   });
 
+  it('does not fetch a message whose known size is over 2 MB, and marks it as read', async () => {
+    const acc = await setup();
+    const big = await seedMail(acc, {
+      ical: invite('REQUEST', 'big-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'big-1')),
+      attachments: [{ part: '3', type: 'application/zip', filename: 'big.zip', size: 3 * 1024 * 1024 }],
+    });
+    const small = await seedMail(acc, {
+      ical: invite('REQUEST', 'small-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'small-1')),
+    });
+    expect(await catchUpInvites(deps())).toEqual({ recorded: 1, probed: 1, failed: 0 });
+    const fetched = kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw');
+    expect(fetched).toHaveLength(1);
+    expect((fetched[0]!.args[0] as { uid: number }).uid).toBe(small.uid);
+    expect(
+      await kit.pg.db
+        .selectFrom('mail_invites')
+        .select('message_id')
+        .where('message_id', '=', big.rowId)
+        .execute(),
+    ).toHaveLength(1);
+    expect((await list()).map((i) => i.uid)).toEqual(['small-1']);
+  });
+
   it('leaves a message the engine cannot read for the next run', async () => {
     const acc = await setup();
     const m = await seedMail(acc, { ical: invite('REQUEST') });

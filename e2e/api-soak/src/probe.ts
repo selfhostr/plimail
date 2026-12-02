@@ -1,6 +1,32 @@
 // What the soak reads from the API process from outside: RSS and sockets from /proc, the heap after a
-// forced GC through the inspector (the API is started with --inspect on loopback).
+// forced GC and the event loop delay through the inspector (the API is started with --inspect on loopback).
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { createServer, type Server } from 'node:net';
+
+/**
+ * `n` distinct TCP ports free on loopback right now: all held open together, then released. Each soak
+ * gets its own ports by default, so two soaks (or a soak and another agent's API) never collide.
+ */
+export async function freePorts(n: number): Promise<number[]> {
+  const servers: Server[] = [];
+  try {
+    for (let i = 0; i < n; i++) {
+      const server = createServer();
+      servers.push(server);
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolve());
+      });
+    }
+    return servers.map((s) => {
+      const a = s.address();
+      if (!a || typeof a === 'string') throw new Error('no port');
+      return a.port;
+    });
+  } finally {
+    await Promise.all(servers.map((s) => new Promise((r) => s.close(() => r(undefined)))));
+  }
+}
 
 /** Resident set size in bytes, or null when the process is gone. */
 export function rssBytes(pid: number): number | null {
@@ -53,6 +79,17 @@ export function socketsByRemotePort(
   } catch {
     return null;
   }
+}
+
+/** Event loop delay of the API over the last window, in ms, the timer resolution already taken off. */
+export type LoopDelay = { p50: number; p99: number; max: number };
+
+/** Resolution of the delay histogram in the API (ms); a reading of `r` means a lag of `r - LOOP_RESOLUTION_MS`. */
+export const LOOP_RESOLUTION_MS = 10;
+
+/** Histogram values (ns) to a lag in ms. */
+export function lagMs(ns: number): number {
+  return Math.max(0, Math.round((ns / 1e6 - LOOP_RESOLUTION_MS) * 10) / 10);
 }
 
 export type HeapSample = {
@@ -145,6 +182,31 @@ export class Inspector {
       external: m.external ?? 0,
       arrayBuffers: m.arrayBuffers ?? 0,
     };
+  }
+
+  /** Starts an event loop delay histogram inside the API process. */
+  async startLoopDelay(): Promise<void> {
+    await this.#evaluate(
+      `globalThis.__soakLoopDelay ??= process.getBuiltinModule('node:perf_hooks').monitorEventLoopDelay({ resolution: ${LOOP_RESOLUTION_MS} }); globalThis.__soakLoopDelay.enable(); 'ok'`,
+    );
+  }
+
+  /** The delay since the last call (or the start), then a fresh window. */
+  async loopDelay(): Promise<LoopDelay> {
+    const raw = await this.#evaluate(
+      "(() => { const h = globalThis.__soakLoopDelay; if (!h) return '{}'; const v = { p50: h.percentile(50), p99: h.percentile(99), max: h.max }; h.reset(); return JSON.stringify(v); })()",
+    );
+    const v = JSON.parse(raw) as Partial<Record<keyof LoopDelay, number>>;
+    return { p50: lagMs(v.p50 ?? 0), p99: lagMs(v.p99 ?? 0), max: lagMs(v.max ?? 0) };
+  }
+
+  async #evaluate(expression: string): Promise<string> {
+    const r = (await this.call('Runtime.evaluate', { expression, returnByValue: true })) as {
+      result?: { value?: unknown };
+      exceptionDetails?: { text?: string };
+    };
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text ?? 'evaluate failed');
+    return String(r.result?.value ?? '');
   }
 
   close(): void {

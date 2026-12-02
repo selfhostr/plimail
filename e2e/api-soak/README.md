@@ -57,7 +57,7 @@ Without Toxiproxy, `--no-faults` points the accounts straight at Dovecot.
 | `--accounts`, `--users`        | 10, 2                                               |
 | `--seed-messages`              | 100 per account                                     |
 | `--api-entry`                  | `apps/api/src/main.ts` of this checkout             |
-| `--api-port`, `--inspect-port` | 13190, 9339                                         |
+| `--api-port`, `--inspect-port` | free ports picked at start                          |
 | `--pg-admin-url`               | `postgres://plimail:plimail@127.0.0.1:5433/plimail` |
 | `--imap-port`, `--toxiproxy`   | 1153, `http://127.0.0.1:8484`                       |
 | `--inject-ms`, `--action-ms`   | 6000, 12000                                         |
@@ -74,7 +74,9 @@ Without Toxiproxy, `--no-faults` points the accounts straight at Dovecot.
 
 In `--out`: `samples.jsonl` (one line a minute), `events.jsonl` (`event`: faults, UID checks, errors, WebSocket
 closes), `api.log` (the API's own log), `summary.txt` and `summary.json`. The summary gives RSS and heap at
-the start, after warm-up and at the end with their slope in MB/h, the IMAP sockets, per account the samples
+the start, after warm-up and at the end with their slope in MB/h, the IMAP sockets, the event loop lag of
+the API per sample window (a `monitorEventLoopDelay` histogram started through the inspector, 10 ms
+resolution already taken off), the connections to the soak database from `pg_stat_activity`, per account the samples
 idling outside faults and the health problems seen, each fault with its recovery time, each UID check, the
 other client's operations, every API call by status with p50/p95, the WebSocket frames per type, and the
 API's error and warning lines grouped by message.

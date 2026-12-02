@@ -40,7 +40,8 @@ export async function createTestDb(options: TestDbOptions = {}): Promise<TestDb>
 }
 
 async function createPglite(): Promise<TestDb> {
-  const client = new PGlite({ extensions: { pg_trgm } });
+  // BIGINT as a string, as node-postgres answers it (a `uid` is a decimal string in the routes).
+  const client = new PGlite({ extensions: { pg_trgm }, parsers: { 20: (value: string) => value } });
   const db = new Kysely<DB>({ dialect: new PGliteDialect(client) });
   await ensureBaseSchema(db);
   await applyMigrations(db);

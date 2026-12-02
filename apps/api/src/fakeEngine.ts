@@ -10,6 +10,7 @@ import type {
   FetchedPart,
   Flag,
   MailEngine,
+  MessageCategory,
   MessageRef,
   MoveResult,
   RefusalReason,
@@ -17,6 +18,8 @@ import type {
   RemoveResult,
   StoredBody,
 } from '@plimail/contract';
+import type { Database } from '@plimail/core';
+import { recategorize as recategorizeRows, setCategory as setCategoryRows } from '@plimail/imap';
 
 export type FakeMessage = {
   uid: number;
@@ -74,6 +77,12 @@ export class FakeMailEngine implements MailEngine {
   private readonly walked = new Set<string>();
   /** Per account, the folder list `folders_synced` last announced. */
   private readonly announcedFolders = new Map<string, string>();
+  /** Where the categories are written, as packages/imap writes them; without it they stay in `categories`. */
+  private categoryDb: Database | null = null;
+  /** Categories set without a database, by message row id. */
+  readonly categories = new Map<string, MessageCategory>();
+  /** What `recategorize` answers without a database (null: categorization off). */
+  recategorizeResult: number | null = 0;
 
   // ── Test helpers ──
 
@@ -111,6 +120,14 @@ export class FakeMailEngine implements MailEngine {
       references: msg.references ?? [],
     });
     return uid;
+  }
+
+  /**
+   * Categories go to this database through packages/imap's own queries (`messages.category`, scoped to the
+   * user, Recategorize reading the switch), as the real engine does.
+   */
+  useDatabase(db: Database): void {
+    this.categoryDb = db;
   }
 
   /** The ref of a seeded message, with the folder's current UIDVALIDITY. */
@@ -349,6 +366,23 @@ export class FakeMailEngine implements MailEngine {
       lastError: this.errors.get(accountId) ?? null,
       cooldownUntil: this.cooldowns.get(accountId) ?? null,
     };
+  }
+
+  async setCategory(userId: string, messageRowIds: string[], category: MessageCategory): Promise<string[]> {
+    this.record('setCategory', [userId, messageRowIds, category]);
+    if (this.categoryDb) return setCategoryRows(this.categoryDb, userId, messageRowIds, category);
+    for (const id of messageRowIds) this.categories.set(id, category);
+    return [...messageRowIds];
+  }
+
+  async recategorize(accountId: string): Promise<number | null> {
+    this.record('recategorize', [accountId]);
+    if (this.categoryDb) return recategorizeRows(this.categoryDb, accountId);
+    return this.recategorizeResult;
+  }
+
+  invalidateCategories(userId: string): void {
+    this.record('invalidateCategories', [userId]);
   }
 
   on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void {

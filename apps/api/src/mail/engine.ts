@@ -9,7 +9,7 @@
 //   evidence (INV-01, date + sender + subject) nothing proves the UID still holds it. It comes back failed.
 // - Capabilities MailEngine does not have (headers, copy, folder management) are called when the engine
 //   object provides them, and throw EngineUnsupportedError otherwise.
-import type { AttachmentMeta, MailEngine, MessageRef } from '@plimail/contract';
+import type { AttachmentMeta, MailEngine, MessageCategory, MessageRef } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 
@@ -60,6 +60,11 @@ export class MailOps {
 
   start(accountId: string): Promise<void> {
     return this.engine.start(accountId);
+  }
+
+  /** Database only (no IMAP keyword): the row ids changed, none for another user's message. */
+  setCategory(userId: string, ids: string[], category: MessageCategory): Promise<string[]> {
+    return this.engine.setCategory(userId, ids, category);
   }
 
   syncFolder(accountId: string, folder: string): Promise<void> {

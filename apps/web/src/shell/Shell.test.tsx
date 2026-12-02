@@ -28,7 +28,9 @@ describe('mail sidebar', () => {
   it('shows compose, the unified inbox with its count, and every account with its unread count', async () => {
     await renderApp('/mail');
     expect(screen.getByRole('button', { name: 'Écrire' })).toBeTruthy();
-    expect(await within(nav()).findByRole('link', { name: unread('Toutes les boîtes', '12 non lus') })).toBeTruthy();
+    expect(
+      await within(nav()).findByRole('link', { name: unread('Toutes les boîtes', '12 non lus') }),
+    ).toBeTruthy();
     const accounts = await within(nav()).findAllByRole('button', { expanded: false });
     expect(accounts.map((b) => b.getAttribute('aria-expanded'))).toEqual([
       'false',
@@ -47,13 +49,18 @@ describe('mail sidebar', () => {
     expect(within(nav()).getByRole('button', { name: unread('Proton', '1 non lu') })).toBeTruthy();
     expect(within(nav()).getByRole('button', { name: 'Factures' })).toBeTruthy();
     expect(
-      within(nav()).getByRole('link', { name: unread('Toutes les boîtes', '12 non lus') }).getAttribute('aria-current'),
+      within(nav())
+        .getByRole('link', { name: unread('Toutes les boîtes', '12 non lus') })
+        .getAttribute('aria-current'),
     ).toBe('page');
   });
 
   it('opens the first account with its folders in display order', async () => {
     await renderApp('/mail');
-    const first = await within(nav()).findByRole('button', { name: unread('Perso', '3 non lus'), expanded: true });
+    const first = await within(nav()).findByRole('button', {
+      name: unread('Perso', '3 non lus'),
+      expanded: true,
+    });
     expect(first).toBeTruthy();
     const panel = document.getElementById(first.getAttribute('aria-controls') ?? '') as HTMLElement;
     await within(panel).findByRole('link', { name: unread('Réception', '3 non lus') });
@@ -62,9 +69,11 @@ describe('mail sidebar', () => {
         .getAllByRole('link')
         .map((a) => a.textContent),
     ).toEqual(['Réception33 non lus', 'Envoyés', 'Brouillons', 'Archives', 'Corbeille']);
-    expect(within(panel).getByRole('link', { name: unread('Réception', '3 non lus') }).getAttribute('href')).toBe(
-      `/mail/${perso}/INBOX`,
-    );
+    expect(
+      within(panel)
+        .getByRole('link', { name: unread('Réception', '3 non lus') })
+        .getAttribute('href'),
+    ).toBe(`/mail/${perso}/INBOX`);
   });
 
   it('expands and collapses an account, loading its folders on first open', async () => {
@@ -94,10 +103,14 @@ describe('mail sidebar', () => {
     await user.click(await within(nav()).findByRole('link', { name: unread('Réception', '3 non lus') }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/mail/${perso}/INBOX`));
     expect(
-      within(nav()).getByRole('link', { name: unread('Réception', '3 non lus') }).getAttribute('aria-current'),
+      within(nav())
+        .getByRole('link', { name: unread('Réception', '3 non lus') })
+        .getAttribute('aria-current'),
     ).toBe('page');
     expect(
-      within(nav()).getByRole('link', { name: unread('Toutes les boîtes', '12 non lus') }).getAttribute('aria-current'),
+      within(nav())
+        .getByRole('link', { name: unread('Toutes les boîtes', '12 non lus') })
+        .getAttribute('aria-current'),
     ).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'INBOX' })).toBeTruthy();
   });

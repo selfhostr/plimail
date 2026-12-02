@@ -384,14 +384,16 @@ export class FakeMailEngine implements MailEngine {
   health(accountId: string): AccountHealth {
     const connected = this.running.has(accountId);
     const error = this.errors.get(accountId) ?? null;
+    const cooldownUntil = this.cooldowns.get(accountId) ?? null;
     return {
       connected,
       idling: connected,
       mode: connected ? 'idle' : null,
       lastSyncAt: null,
       lastError: error,
-      cooldownUntil: this.cooldowns.get(accountId) ?? null,
-      state: connected ? 'idle' : error ? 'reconnecting' : 'stopped',
+      cooldownUntil,
+      // A backoff under way is a reconnect; an error with no backoff left is a ladder that gave up.
+      state: connected ? 'idle' : cooldownUntil ? 'reconnecting' : error ? 'failed' : 'stopped',
       problem: connected ? null : error ? `error: ${error}` : 'not connected',
       lastSyncAgeMs: 0,
     };

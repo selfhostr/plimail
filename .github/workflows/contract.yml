@@ -44,7 +44,7 @@ jobs:
       # Domains that need no real mail engine. To widen the run once the real engine is on main, add the mail
       # domains here (mail-read, mail-actions, mail-send), drop CONTRACT_SKIP, and start Dovecot (pnpm lab:up)
       # with CONTRACT_SEED=1.
-      CONTRACT_DOMAINS: auth,admin,accounts,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar
+      CONTRACT_DOMAINS: auth,admin,accounts,signatures,system,rules,block-list,v11-empty,contacts,dav,calendar,address-books,tasks,sender-favicons
       # Cases that need messages the fake engine cannot hold (seeded mail, an invitation mail).
       CONTRACT_SKIP: "calendar.replyInvitation [mail invitation],rules.setSenderCategory,rules.delete [sender rule]"
     steps:

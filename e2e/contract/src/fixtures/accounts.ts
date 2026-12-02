@@ -1,4 +1,4 @@
-import { stored } from './helpers.ts';
+import { NO_ID, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const account2 = (ctx: Ctx) => ({ id: stored<string>(ctx, 'account2') });
@@ -9,6 +9,39 @@ const alias = (ctx: Ctx) => ({ id: ctx.account.id, aliasId: stored<string>(ctx, 
  * u4, only read) takes the changes; the bootstrap account only gets an alias.
  */
 export default defineFixtures({
+  'accounts.test': [
+    {
+      name: 'lab server',
+      body: (ctx) => ({
+        email_address: ctx.env.mail.address,
+        imap_host: ctx.env.mail.host,
+        imap_port: ctx.env.mail.imapPort,
+        smtp_host: ctx.env.mail.host,
+        smtp_port: ctx.env.mail.smtpPort,
+        smtp_tls: 'none',
+        auth_user: ctx.env.mail.user,
+        auth_pass: ctx.env.mail.password,
+      }),
+      legacySkip: 'new route (#259): the old backend has none',
+    },
+    {
+      name: 'saved account',
+      body: (ctx) => ({ accountId: ctx.account.id }),
+      legacySkip: 'new route (#259): the old backend has none',
+    },
+    {
+      name: 'unknown account',
+      body: { accountId: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#259): the old backend has none',
+    },
+    {
+      name: 'no password',
+      body: (ctx) => ({ imap_host: ctx.env.mail.host, auth_user: ctx.env.mail.user }),
+      expectStatus: 400,
+      legacySkip: 'new route (#259): the old backend has none',
+    },
+  ],
   'accounts.create': {
     body: (ctx) => ({
       name: 'Lab second',

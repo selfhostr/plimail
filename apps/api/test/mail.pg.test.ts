@@ -250,6 +250,155 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect(new Set([...p1.data.messages, ...p2.data.messages].map((m) => m.id))).toEqual(new Set(ids));
     });
 
+    describe('cursor pages (keyset)', () => {
+      const key = (m: Row) => String(m.thread_id ?? m.id);
+      /** Every page of a list through `nextCursor`, checking each page's shape on the way. */
+      async function walk(query: string, limit: number) {
+        const seen: string[] = [];
+        let cursor: string | null | undefined;
+        for (let i = 0; i < 50; i++) {
+          const c = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+          const { status, data } = await get(`/api/mail/messages?${query}&limit=${limit}${c}`);
+          expect(status).toBe(200);
+          expect(data.messages.length).toBeLessThanOrEqual(limit);
+          seen.push(...data.messages.map(key));
+          cursor = data.nextCursor as string | null;
+          if (cursor === null) return seen;
+          expect(typeof cursor).toBe('string');
+        }
+        throw new Error('no end of list');
+      }
+      /** The same list in one page: the reference order. */
+      const whole = async (query: string) =>
+        (await get(`/api/mail/messages?${query}&limit=500`)).data.messages.map(key);
+
+      async function seed() {
+        // Ties on one date, null dates, and dates one microsecond apart: the cursor must keep each apart.
+        const same = '2026-11-05T08:00:00.123456Z';
+        for (let i = 0; i < 3; i++) await msg('INBOX', { date: same });
+        await msg('INBOX', { date: '2026-11-05T08:00:00.123457Z' });
+        await msg('INBOX', { date: '2026-11-05T08:00:00.123Z' });
+        await msg('INBOX', { date: null });
+        await msg('INBOX', { date: null, is_starred: true });
+        await msg('INBOX', { is_starred: true });
+        await msg('INBOX', { is_read: true });
+        for (let i = 0; i < 4; i++) await msg('INBOX', { thread_id: 'cur-t1' });
+        for (let i = 0; i < 2; i++) await msg('INBOX', { thread_id: 'cur-t2', date: same });
+      }
+
+      it('walks every flat and threaded order to the same rows as one page, ending on null', async () => {
+        await seed();
+        for (const query of [
+          `accountId=${acc}`,
+          `accountId=${acc}&dir=asc`,
+          `accountId=${acc}&starredFirst=true`,
+          `accountId=${acc}&starredFirst=true&dir=asc`,
+          `accountId=${acc}&unreadOnly=true`,
+          'folder=INBOX',
+          `accountId=${acc}&threaded=true`,
+          `accountId=${acc}&threaded=true&dir=asc`,
+          `accountId=${acc}&threaded=true&starredFirst=true`,
+          'threaded=true',
+        ]) {
+          const all = await whole(query);
+          expect(all.length, query).toBeGreaterThan(3);
+          for (const limit of [1, 2, 3])
+            expect([query, limit, await walk(query, limit)]).toEqual([query, limit, all]);
+        }
+        const { data } = await get(`/api/mail/messages?accountId=${acc}&limit=500`);
+        expect(data.nextCursor).toBeNull();
+        expect(data.messages[0]).not.toHaveProperty('cursor_date');
+      });
+
+      it('is stable under new mail between pages, where offset shifts', async () => {
+        const ids: string[] = [];
+        for (let i = 0; i < 6; i++) ids.push((await msg('INBOX')).id);
+        const p1 = await get(`/api/mail/messages?accountId=${acc}&limit=3`);
+        expect(p1.data.messages.map((m) => m.id)).toEqual(ids.slice(3).reverse());
+        await msg('INBOX', { date: new Date('2026-12-01T08:00:00Z') });
+        const c = encodeURIComponent(p1.data.nextCursor as string);
+        const p2 = await get(`/api/mail/messages?accountId=${acc}&limit=3&cursor=${c}`);
+        expect(p2.data.messages.map((m) => m.id)).toEqual(ids.slice(0, 3).reverse());
+        expect(p2.data.nextCursor).toBeNull();
+        expect(p2.data.total).toBe(10);
+        // `offset` with a cursor is ignored.
+        const p2o = await get(`/api/mail/messages?accountId=${acc}&limit=3&offset=1&cursor=${c}`);
+        expect(p2o.data.messages.map((m) => m.id)).toEqual(ids.slice(0, 3).reverse());
+        // The legacy offset page, unchanged: shifted by one.
+        const off = await get(`/api/mail/messages?accountId=${acc}&limit=3&offset=3`);
+        expect(off.data.messages.map((m) => m.id)).toEqual(ids.slice(1, 4).reverse());
+      });
+
+      it('threaded: `total` counts every thread on each page, past the end too', async () => {
+        for (let i = 0; i < 3; i++) await msg('INBOX', { thread_id: `tt${i}` });
+        const p1 = await get(`/api/mail/messages?accountId=${acc}&threaded=true&limit=2`);
+        expect(p1.data).toMatchObject({ threaded: true, total: 3 });
+        const c = encodeURIComponent(p1.data.nextCursor as string);
+        const p2 = await get(`/api/mail/messages?accountId=${acc}&threaded=true&limit=2&cursor=${c}`);
+        expect(p2.data).toMatchObject({ threaded: true, total: 3, nextCursor: null });
+        expect(p2.data.messages).toHaveLength(1);
+        const last = encodeURIComponent(
+          Buffer.from(
+            JSON.stringify({ t: 1, a: 0, f: 0, d: '1970-01-01T00:00:00.000000Z', k: 'x' }),
+          ).toString('base64url'),
+        );
+        const past = await get(`/api/mail/messages?accountId=${acc}&threaded=true&cursor=${last}`);
+        expect(past.data).toEqual({ messages: [], total: 3, threaded: true, nextCursor: null });
+      });
+
+      it('answers 400 Invalid cursor for a cursor of another order or list, and no nextCursor where offset rules', async () => {
+        await msg('INBOX');
+        await msg('INBOX');
+        const flat = (await get(`/api/mail/messages?accountId=${acc}&limit=1`)).data.nextCursor as string;
+        const c = encodeURIComponent(flat);
+        for (const query of [
+          `threaded=true&cursor=${c}`,
+          `dir=asc&cursor=${c}`,
+          `starredFirst=true&cursor=${c}`,
+          `sort=from&cursor=${c}`,
+          `sort=subject&cursor=${c}`,
+          `folder=Snoozed&cursor=${c}`,
+          'cursor=',
+          'cursor=not-a-cursor',
+          `cursor=${Buffer.from('{"t":0,"a":0,"f":0,"d":"yesterday","k":"x"}').toString('base64url')}`,
+          `cursor=${'a'.repeat(4097)}`,
+        ]) {
+          const res = await get(`/api/mail/messages?accountId=${acc}&${query}`);
+          expect([query.slice(0, 40), res.status, res.data]).toEqual([
+            query.slice(0, 40),
+            400,
+            { error: 'Invalid cursor' },
+          ]);
+        }
+        for (const query of ['sort=from', 'sort=subject', 'folder=Snoozed']) {
+          const { status, data } = await get(`/api/mail/messages?accountId=${acc}&${query}`);
+          expect(status).toBe(200);
+          expect('nextCursor' in data, query).toBe(false);
+        }
+      });
+
+      it("INV-24: a cursor naming another user's message only moves the start within the user's own rows", async () => {
+        const mine = [(await msg('INBOX')).id, (await msg('INBOX')).id];
+        const other = await account('Other');
+        await folder('INBOX', {}, other);
+        const theirs = await msg('INBOX', { date: new Date('2030-01-01T00:00:00Z') }, other);
+        const [stranger] = await q(
+          `INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`,
+          [`mail-cursor-${Date.now()}`],
+        );
+        await q('UPDATE email_accounts SET user_id = $1 WHERE id = $2', [stranger?.id, other]);
+        const forged = Buffer.from(
+          JSON.stringify({ t: 0, a: 0, f: 0, d: '2030-01-01T00:00:00.000000Z', k: theirs.id }),
+        ).toString('base64url');
+        for (const scope of [`accountId=${acc}&`, `accountId=${other}&`, '']) {
+          const { status, data } = await get(`/api/mail/messages?${scope}cursor=${forged}`);
+          expect(status).toBe(200);
+          expect(JSON.stringify(data)).not.toContain(theirs.id);
+          expect(data.messages.map((m) => m.id)).toEqual([...mine].reverse());
+        }
+      });
+    });
+
     it('groups by thread: newest row, opener subject and sender, counts across folders', async () => {
       const t = 'thread-1';
       await msg('INBOX', {

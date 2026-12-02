@@ -248,8 +248,9 @@ describe('threaded lists', () => {
             threaded: true,
             ...(accountId ? { accountId } : {}),
           };
-          const [now, before] = [await listMessages(t.db, o), await legacyThreaded(o, accountId)];
-          expect(now).toEqual(before);
+          // `nextCursor` is the one field the earlier query did not have: compare the rest.
+          const { nextCursor: _next, ...now } = await listMessages(t.db, o);
+          expect(now).toEqual(await legacyThreaded(o, accountId));
         }
       });
     }

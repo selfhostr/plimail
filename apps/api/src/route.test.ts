@@ -138,6 +138,22 @@ describe('api.route', () => {
     expect((await app.request('/api/demo/admin', { headers: { cookie: boss } })).status).toBe(200);
   });
 
+  it('signs out a session revoked by its epoch, on session and admin routes (audit finding 1)', async () => {
+    const { app, deps } = await setup();
+    const stale = await loginCookie(deps, { userId: 'u1' }, 'stale');
+    const staleBoss = await loginCookie(deps, { userId: 'boss' }, 'stale-boss');
+    deps.users.bumpEpoch('u1');
+    deps.users.bumpEpoch('boss');
+    const res = await app.request(`/api/demo/items/${ID}`, { headers: { cookie: stale } });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Not authenticated' });
+    expect(deps.sessions.sessions.has('stale')).toBe(false);
+    expect((await app.request('/api/demo/admin', { headers: { cookie: staleBoss } })).status).toBe(401);
+    expect(deps.sessions.sessions.has('stale-boss')).toBe(false);
+    const fresh = await loginCookie(deps, { userId: 'u1', sessionEpoch: 1 });
+    expect((await app.request(`/api/demo/items/${ID}`, { headers: { cookie: fresh } })).status).toBe(200);
+  });
+
   it('fails a response that does not match its contract when validation is on', async () => {
     const { app } = await setup();
     expect((await app.request('/api/demo/wrong')).status).toBe(500);

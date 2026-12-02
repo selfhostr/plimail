@@ -8,6 +8,7 @@ import { requestIsSecure } from '../middleware.ts';
 import { readCookie } from '../session.ts';
 import { logAuthEvent } from './events.ts';
 import { rateLimitAddress } from './limits.ts';
+import { markReauthenticated } from './sessionEpoch.ts';
 import { deviceTrustMs, readSetting, signInBudget } from './settings.ts';
 
 type Ctx = Context<AppEnv>;
@@ -39,16 +40,26 @@ export function authUser(u: UserRow) {
 }
 
 /**
- * A completed sign-in: new session id (no fixation), the signed-in fields, the user's mail accounts
- * started, the event logged. Returns the `{ user }` body.
+ * A completed sign-in: new session id (no fixation), the signed-in fields with `epoch` (auth/sessionEpoch.ts)
+ * and the time of this authentication, the user's mail accounts started, the event logged. Returns the
+ * `{ user }` body. `epoch` is the one read with the credential that was just checked (the same SELECT as
+ * the password hash or the passkey's user, or the pending sign-in's for a second factor), never re-read
+ * here: a password change committed meanwhile must leave this session revoked.
  */
-export function completeSignIn(c: Ctx, user: UserRow, event: 'login_success' | 'totp_success' | null) {
+export async function completeSignIn(
+  c: Ctx,
+  user: UserRow,
+  event: 'login_success' | 'totp_success' | null,
+  epoch: number,
+) {
   const { db, log, auth } = c.get('deps');
   const session = c.get('session');
   session.regenerate();
   session.data.userId = user.id;
   session.data.username = user.username;
   session.data.isAdmin = user.is_admin;
+  session.data.sessionEpoch = epoch;
+  markReauthenticated(session.data, auth.now());
   auth.mail.connectUser(user.id);
   if (event) {
     void logAuthEvent(db, log, event, {

@@ -62,3 +62,4 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   app.onError(errorHandler(deps.log));
   return app;
 }
+// ci proof

@@ -105,6 +105,41 @@ describe('engine refs and errors', () => {
   });
 });
 
+describe('MailOps.guarded (I6)', () => {
+  const one: MessageRef = { accountId: A, folder: 'INBOX', uid: 1, messageId: 'a@x' };
+
+  it('holds the refs while the work runs and releases after it', async () => {
+    const engine = new FakeMailEngine();
+    const result = await new MailOps(engine).guarded([one], async () => {
+      expect(engine.heldGuards).toBe(1);
+      return 'done';
+    });
+    expect([result, engine.heldGuards]).toEqual(['done', 0]);
+    expect(engine.calls.map((c) => c.method)).toEqual(['guardMove', 'releaseGuard']);
+  });
+
+  it('releases when the work throws, a failed relocate included', async () => {
+    const engine = new FakeMailEngine();
+    const ops = new MailOps(engine);
+    await expect(
+      ops.guarded([one], async () => {
+        await ops.move([one], 'Archive');
+        throw new Error('relocate failed');
+      }),
+    ).rejects.toThrow('relocate failed');
+    expect(engine.heldGuards).toBe(0);
+    expect(engine.calls.map((c) => c.method)).toEqual(['guardMove', 'move', 'releaseGuard']);
+  });
+
+  it('takes the guard before move even when move fails', async () => {
+    const engine = new FakeMailEngine();
+    engine.failNext('move');
+    const ops = new MailOps(engine);
+    await ops.guarded([one], () => ops.move([one], 'Archive'));
+    expect(engine.calls.map((c) => c.method)).toEqual(['guardMove', 'move', 'releaseGuard']);
+  });
+});
+
 describe('search parsing', () => {
   it('splits operators, quoted values, negations and words', () => {
     expect(parseSearchQuery('from:"John Smith" -is:read invoice -draft in:Archive')).toEqual({

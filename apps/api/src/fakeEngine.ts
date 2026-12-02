@@ -18,6 +18,7 @@ import type {
   MarkAllReadResult,
   MessageCategory,
   MessageRef,
+  MoveGuard,
   MoveResult,
   RefusalReason,
   RemoveDraftOutcome,
@@ -318,6 +319,23 @@ export class FakeMailEngine implements MailEngine {
         else msg.flags.delete(flag);
       }
     }
+  }
+
+  /** I6: records `guardMove` and `releaseGuard` in `calls`; `heldGuards` counts the guards not yet released. */
+  heldGuards = 0;
+
+  guardMove(refs: MessageRef[]): MoveGuard {
+    this.record('guardMove', [refs]);
+    this.heldGuards++;
+    let released = false;
+    return {
+      release: () => {
+        if (released) return;
+        released = true;
+        this.heldGuards--;
+        this.record('releaseGuard', [refs]);
+      },
+    };
   }
 
   async move(refs: MessageRef[], target: string): Promise<MoveResult> {

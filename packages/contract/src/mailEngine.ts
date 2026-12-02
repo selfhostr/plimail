@@ -189,6 +189,9 @@ export type EngineEvent =
 /** The event delivered to a listener of `type`. */
 export type EngineEventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 
+/** I6. Idempotent. */
+export type MoveGuard = { release(): void };
+
 export interface MailEngine {
   /**
    * Connects the account and starts its sync. Idempotent: the API calls it for every account of a user
@@ -242,6 +245,12 @@ export interface MailEngine {
   setFlags(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<void>;
   /** Checks UIDVALIDITY and Message-ID of each ref; a ref that fails is reported, never moved. */
   move(refs: MessageRef[], target: string): Promise<MoveResult>;
+  /**
+   * I6: until `release`, a sync does not delete the rows of `refs` and does not insert a row for the UIDs
+   * `move` gives them in the destination. Take it before `move`, release it in a `finally` after the
+   * database update. A guard never released expires after 10 minutes.
+   */
+  guardMove(refs: MessageRef[]): MoveGuard;
   /** Checks UIDVALIDITY and Message-ID of each ref; a ref that fails is reported, never expunged. */
   remove(refs: MessageRef[]): Promise<RemoveResult>;
   /**

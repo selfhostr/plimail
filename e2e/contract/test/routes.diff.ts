@@ -33,10 +33,12 @@ const secrets = [env.legacy.adminPassword, env.new.adminPassword];
 
 beforeAll(async () => {
   // One after the other: both may append to the same lab mailbox.
-  legacy = await bootstrap(env.legacy);
-  neu = await bootstrap(env.new);
-  await wsLegacy.open(env.legacy.baseUrl, legacy.http.jar.header());
-  await wsNew.open(env.new.baseUrl, neu.http.jar.header());
+  // Each socket opens before its side's messages are appended: the old backend announces them (new_messages)
+  // after it lists them, so a socket opened after the bootstrap caught them on one side only.
+  legacy = await bootstrap(env.legacy, {
+    beforeSeed: (http) => wsLegacy.open(env.legacy.baseUrl, http.jar.header()),
+  });
+  neu = await bootstrap(env.new, { beforeSeed: (http) => wsNew.open(env.new.baseUrl, http.jar.header()) });
   // Both run ids on both sides: the two runs share the lab mailbox and Radicale, so each side also lists
   // what the other run planted (its calendar, its seeded messages).
   const runIds: [string, string][] = [

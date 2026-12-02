@@ -56,6 +56,12 @@ const isCounter = (v: unknown) => typeof v === 'string' && /^[1-9]\d*$/.test(v);
 const notYetCounted =
   'the old backend has not run STATUS on the folder yet (its monitor visits a few folders a minute after the account connects), the new engine counts every folder at connect (#119). Only this direction is explained: the new side not knowing a count the old one knows is still reported';
 
+/** A CalDAV server that refused the connection, at any host and port. */
+const CALDAV_REFUSED = /^Could not reach the CalDAV server: connect ECONNREFUSED \S+$/;
+
+/** The calls of the login page, which the journey leaves at once after logging out. */
+const loginPageCalls = ['passkeys.status', 'auth.registrationStatus', 'oidc.providers'];
+
 export const explained: readonly Rule[] = [
   // ---- Scope of V1 (docs/PLAN.md) ------------------------------------------------------------
   {
@@ -234,15 +240,13 @@ export const explained: readonly Rule[] = [
       "a CalDAV account is named after its server's host: the old backend reaches Radicale in Docker as `radicale`, the new one runs on the host and reaches it as `localhost`",
   },
   {
-    route: 'calendar.addAccountFromMail*',
+    route: ['calendar.addAccountFromMail*', 'calendar.addAccount [not CalDAV]'],
     path: 'response.error',
     kind: 'value',
-    legacy: (v) =>
-      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
-    new: (v) =>
-      typeof v === 'string' && v.startsWith('Could not reach the CalDAV server: connect ECONNREFUSED'),
+    legacy: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
+    new: (v) => typeof v === 'string' && CALDAV_REFUSED.test(v),
     reason:
-      'the same refusal; the message ends with the address tried, which is the Docker gateway for the old backend and the host for the new one',
+      'the same refusal; the message ends with the address tried, which is the Docker gateway (an IP) for the old backend and the host name for the new one, on whatever port the lab gives the server',
   },
   {
     route: ['mailSend.send', 'mailSend.send *'],
@@ -362,6 +366,72 @@ export const explained: readonly Rule[] = [
     legacy: true,
     new: false,
     reason: notYetCounted,
+  },
+
+  // ---- Timing of the journey and of the shared mailbox (not the engine: G2 run 4, issue #49) ----
+  {
+    route: loginPageCalls,
+    source: 'har',
+    path: 'response',
+    kind: ['missing-key', 'extra-key'],
+    reason:
+      'the login page shown after the logout fires these calls and the journey navigates away at once: the browser records the answer of a call cut there without its body, on one side or the other. A body on both sides is still compared',
+  },
+  {
+    route: 'passkeys.loginOptions',
+    source: 'har',
+    kind: ['missing-call', 'extra-call'],
+    times: 1,
+    reason:
+      'the passkey autofill request of the same login page (above): on the side where the navigation came first it was never sent. Once only',
+  },
+  {
+    route: 'mail.unreadCounts',
+    source: 'har',
+    path: 'response.total',
+    kind: 'value',
+    legacy: 0,
+    new: (v) => typeof v === 'number' && Number.isInteger(v) && v > 0,
+    reason:
+      'the first badge after the account is added: the new engine has already synced INBOX and counts its unread mail, the old one has not yet (0). The other direction, a count the new side lost, is still reported',
+  },
+  {
+    route: 'mail.listMessages',
+    source: 'har',
+    path: 'response.messages[].is_read',
+    kind: 'value',
+    legacy: true,
+    new: false,
+    reason:
+      'the list reload that follows `backfill_all_complete`: the new engine sends it before the journey opens the message, so its reload lists it unread, the old one reloads after the open. A message the new side shows read and the old one unread is still reported',
+  },
+  {
+    route: 'mail.listFolders',
+    source: 'har',
+    path: 'response[].cached_total_count',
+    kind: 'value',
+    legacy: 0,
+    new: 1,
+    reason:
+      'Sent after the journey sends its mail: the new backend lists the folders after its sync of Sent (one row cached), the old one before its own. Only 0 against 1 is explained',
+  },
+  {
+    route: 'calendar.listInvitations',
+    source: 'har',
+    kind: 'extra-call',
+    times: 1,
+    reason:
+      "the frontend asks for invitations again 15 s after a `sync_done`: the new backend's syncs end earlier, so one more of these falls inside the journey. Once only",
+  },
+  {
+    route: 'accounts.reindex*',
+    source: 'contract',
+    path: 'response.alreadyRunning',
+    kind: 'value',
+    legacy: false,
+    new: true,
+    reason:
+      'the new engine may still be on the first pass of the account the contract run just added (seen once in four runs): the reindex joins it. Only false against true is explained',
   },
 
   // ---- Engine choices -------------------------------------------------------------------------

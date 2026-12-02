@@ -5,6 +5,7 @@
 import type { WsServerEvent } from '@plimail/contract';
 import { sql } from 'kysely';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bridgeEngineToBus } from '../src/engineBridge.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
@@ -1287,6 +1288,43 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       // A disabled account of the user: found, not synced.
       await q('UPDATE email_accounts SET enabled = false WHERE id = $1', [acc]);
       expect((await call('POST', '/api/mail/sync-folders', { accountId: acc })).status).toBe(200);
+    });
+
+    it("sends no second sync_complete when the engine's own reached the user (G2 run 4)", async () => {
+      // As main.ts once the engine is bridged: engine events go to the bus, the bus to the user.
+      const off = bridgeEngineToBus(
+        deps.engine,
+        (u, e) => deps.bus.publish(u, e),
+        () => userId,
+      );
+      deps.bus.subscribe((_u, e) => events.push(e), userId);
+      await call('POST', '/api/mail/sync', { accountId: acc });
+      expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
+      events = [];
+      await call('POST', '/api/mail/sync-folder', { accountId: acc, folder: 'Projects' });
+      expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
+      // All accounts: the engine's per account, then the old backend's null one.
+      events = [];
+      await call('POST', '/api/mail/sync', {});
+      expect(events).toEqual([
+        { type: 'sync_complete', accountId: acc },
+        { type: 'sync_complete', accountId: null },
+      ]);
+      // A failed sync announces nothing: the Sync button still gets ours, the folder sync none.
+      deps.engine.syncFolder = async () => {
+        throw new Error('connection lost');
+      };
+      events = [];
+      await call('POST', '/api/mail/sync', { accountId: acc });
+      expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
+      events = [];
+      await call('POST', '/api/mail/sync-folder', { accountId: acc, folder: 'Projects' });
+      expect(events).toEqual([]);
+      // A disabled account is not synced, and still ends the Sync button's wait.
+      await q('UPDATE email_accounts SET enabled = false WHERE id = $1', [acc]);
+      await call('POST', '/api/mail/sync', { accountId: acc });
+      expect(events).toEqual([{ type: 'sync_complete', accountId: acc }]);
+      off();
     });
   });
   // ── Image proxy, one-click unsubscribe, body repair (no real network: fake DNS and transport) ──

@@ -6,15 +6,16 @@ type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
 export type PreferencesPatchResult = { error: string } | { set: Record<string, Json> };
 
-const STRICT_BOOLEANS = [
+/** Refused when present and not boolean, checked in this order, before readReceiptReply. */
+const STRICT_BOOLEANS_BEFORE_RECEIPT = [
   'autoOpenReplyDrafts',
   'undoSend',
   'showSentToast',
   'pgpAutoEncrypt',
   'pgpAutoKeys',
   'readReceiptRequestAlways',
-  'darkEmailBodies',
 ] as const;
+const STRICT_BOOLEANS = [...STRICT_BOOLEANS_BEFORE_RECEIPT, 'darkEmailBodies'] as const;
 
 /** Stored as text as given. */
 const TEXT_KEYS = [
@@ -143,14 +144,40 @@ function intIn(v: unknown, min: number, max: number): string | undefined {
 
 export function normalizePreferencesPatch(body: Record<string, unknown>): PreferencesPatchResult {
   const has = (k: string) => body[k] !== undefined;
-  for (const k of STRICT_BOOLEANS) {
+  // The first refusal wins, in the order of the old backend, so a body with several bad keys gets the
+  // same message: the six booleans, readReceiptReply, the two compose fonts, darkEmailBodies, defaultSender,
+  // senderFavicons, listSort. The new keys come last.
+  for (const k of STRICT_BOOLEANS_BEFORE_RECEIPT) {
     if (has(k) && typeof body[k] !== 'boolean') return { error: `${k} must be a boolean` };
+  }
+  if (has('readReceiptReply') && !oneOf(body.readReceiptReply, RECEIPT_REPLY_MODES)) {
+    return { error: 'readReceiptReply must be ask, always or never' };
+  }
+  const fontFamily = has('composeFontFamily') ? normalizeFontFamily(body.composeFontFamily) : null;
+  if (fontFamily === undefined) return { error: 'composeFontFamily must be "" or a CSS font stack' };
+  const fontSize = has('composeFontSize') ? normalizeFontSize(body.composeFontSize) : null;
+  if (fontSize === undefined) return { error: 'composeFontSize must be "" or a size from "8px" to "72px"' };
+  if (has('darkEmailBodies') && typeof body.darkEmailBodies !== 'boolean') {
+    return { error: 'darkEmailBodies must be a boolean' };
+  }
+  let defaultSender: string | null = null;
+  if (body.defaultSender != null) {
+    const v = typeof body.defaultSender === 'string' ? body.defaultSender.trim() : null;
+    const ok =
+      v !== null &&
+      (v === '' || new RegExp(`^account:${UUID}$`).test(v) || new RegExp(`^alias:${UUID}:${UUID}$`).test(v));
+    if (!ok) return { error: 'defaultSender must be "", "account:<id>" or "alias:<id>:<accountId>"' };
+    defaultSender = v;
   }
   if (Object.hasOwn(body, 'senderFavicons') && typeof body.senderFavicons !== 'boolean') {
     return { error: 'senderFavicons must be a boolean' };
   }
-  if (has('readReceiptReply') && !oneOf(body.readReceiptReply, RECEIPT_REPLY_MODES)) {
-    return { error: 'readReceiptReply must be ask, always or never' };
+  let listSort: Record<string, Json> | null = null;
+  if (body.listSort != null) {
+    const clean = sanitizeListSort(body.listSort);
+    if (!clean)
+      return { error: 'listSort must map "<accountId|all>:<folder>" to { sort, dir, starredFirst }' };
+    listSort = clean;
   }
   if (body.remoteImages != null && !oneOf(body.remoteImages, REMOTE_IMAGE_MODES)) {
     return { error: 'remoteImages must be ask, always or never' };
@@ -166,27 +193,6 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   }
   if (body.weekStart != null && !oneOf(body.weekStart, WEEK_STARTS)) {
     return { error: 'weekStart must be monday, sunday or saturday' };
-  }
-  const fontFamily = has('composeFontFamily') ? normalizeFontFamily(body.composeFontFamily) : null;
-  if (fontFamily === undefined) return { error: 'composeFontFamily must be "" or a CSS font stack' };
-  const fontSize = has('composeFontSize') ? normalizeFontSize(body.composeFontSize) : null;
-  if (fontSize === undefined) return { error: 'composeFontSize must be "" or a size from "8px" to "72px"' };
-
-  let defaultSender: string | null = null;
-  if (body.defaultSender != null) {
-    const v = typeof body.defaultSender === 'string' ? body.defaultSender.trim() : null;
-    const ok =
-      v !== null &&
-      (v === '' || new RegExp(`^account:${UUID}$`).test(v) || new RegExp(`^alias:${UUID}:${UUID}$`).test(v));
-    if (!ok) return { error: 'defaultSender must be "", "account:<id>" or "alias:<id>:<accountId>"' };
-    defaultSender = v;
-  }
-  let listSort: Record<string, Json> | null = null;
-  if (body.listSort != null) {
-    const clean = sanitizeListSort(body.listSort);
-    if (!clean)
-      return { error: 'listSort must map "<accountId|all>:<folder>" to { sort, dir, starredFirst }' };
-    listSort = clean;
   }
 
   const set: Record<string, Json> = {};

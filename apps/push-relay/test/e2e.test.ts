@@ -51,8 +51,9 @@ beforeAll(async () => {
     providers: { fcm: new FcmProvider(fcmConfigFromServiceAccount(fcm.serviceAccount, fcm.url)), apns },
     backoff: { attempts: 3, baseMs: 10, maxMs: 100, budgetMs: 2000 },
   });
-  sender = webPushSender(vapidConfig, { origin, token: INSTANCE_TOKEN });
-  senderWithoutToken = webPushSender(vapidConfig);
+  // The relay listens on 127.0.0.1 and a random port: these senders opt out of the endpoint guard.
+  sender = webPushSender(vapidConfig, { origin, token: INSTANCE_TOKEN }, { allowLocal: true });
+  senderWithoutToken = webPushSender(vapidConfig, null, { allowLocal: true });
   previousCa = globalAgent.options.ca;
   globalAgent.options.ca = cert;
 });

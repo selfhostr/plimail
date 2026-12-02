@@ -1,0 +1,85 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Agenda.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Agenda",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "Contacts.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Contacts",
+      "w": 1440,
+      "x": 0,
+      "y": 1020
+    },
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Courrier",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "Taches.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Tâches",
+      "w": 1440,
+      "x": 1520,
+      "y": 1020
+    },
+    "Reglages.dc.html": {
+      "x": 0,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "Réglages, page complète",
+      "expand": "fill"
+    },
+    "ReglagesPanneau.dc.html": {
+      "x": 1520,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "Réglages, panneau à droite",
+      "expand": "fill"
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-01T21:45:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "t1"
+  ],
+  "notes": {
+    "t1": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "Plimail — courrier, agenda, contacts, tâches, réglages",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Agenda.dc.html",
+    "Contacts.dc.html",
+    "Taches.dc.html",
+    "Reglages.dc.html",
+    "ReglagesPanneau.dc.html"
+  ],
+  "pages": [],
+  "title": "Plimail — propositions UI"
+}

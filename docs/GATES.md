@@ -337,22 +337,24 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       already installed in another schema, such as `extensions`, is left there and used). After a major
       PostgreSQL upgrade the indexes are dropped and built again at the next start (each carries the major
       version it was built on).
-- [ ] **Shadow guards removed.** None of `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`,
-      `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY` is left from the shadow `.env`, and none of their boot lines is in
-      the log. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts stop
-      after an hour).
-- [ ] **`HEALTH_TOKEN`** set, 32 characters or more (`openssl rand -hex 32`). A shorter one stops the backend
-      from starting, which `cutover.sh` reads as unhealthy and rolls back. `/api/health` answers 200 with
-      `degraded` when an account is down, so read the detail with the token right after the switch.
-- [ ] **Configuration preflight.** The new image accepts the production environment:
-      `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config` (or
-      `-e PLIMAIL_CHECK_CONFIG=1`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every start-up
-      check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening the
-      database ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems,
-      never the values. `cutover.sh` calls it with #146 (open; on `main` it still greps the boot log for
-      `database migrations failed`, which the base schema check of #165 preempts and which misses
-      `HEALTH_TOKEN`). `--check-config` does not require `HEALTH_TOKEN` (it is optional) and does not flag
-      shadow guards left on: check those two by hand. `cutover-check` runs the same preflight.
+- [ ] **Shadow guards removed.** Automatic: the cutover preflight below checks it. None of `SMTP_DISABLED`,
+      `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`, `SIEVE_READ_ONLY`,
+      `CARDDAV_READ_ONLY` may be left from the shadow `.env`: `--check-config=cutover` fails on any of them that is
+      on, naming it. A leftover `1` silently stops sending, pushing or token refresh (Gmail and Microsoft accounts
+      stop after an hour). After the switch, none of their boot lines may be in the log.
+- [ ] **`HEALTH_TOKEN`** set. Automatic: the cutover preflight below checks it. `--check-config=cutover` fails
+      when it is unset, and every check refuses one under 32 characters (`openssl rand -hex 32`), which would
+      also stop the backend from starting. `/api/health` answers 200 with `degraded` when an account is down, so read the
+      detail with the token right after the switch.
+- [ ] **Configuration preflight.** The new image accepts the production environment for the switch:
+      `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config=cutover` (or
+      `-e PLIMAIL_CHECK_CONFIG=cutover`, with `network_mode: none`) exits 0 and prints `config ok`. It runs every
+      start-up check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening
+      the database, and in this mode also fails on a shadow guard left on or a missing `HEALTH_TOKEN`
+      ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems, never the
+      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it; `cutover.sh` no
+      longer greps the boot log for `database migrations failed` (the base schema check fails first since #165,
+      and that grep missed `HEALTH_TOKEN`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** They only add: `sessions`, `recovery_email_changes` (#153), `pending_flag_pushes` (#173) and

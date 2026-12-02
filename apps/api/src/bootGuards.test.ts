@@ -1,6 +1,7 @@
 import { CALDAV_READ_ONLY_BOOT_LINE } from '@plimail/calendar';
 import { SMTP_DISABLED_BOOT_LINE } from '@plimail/smtp';
 import { describe, expect, it } from 'vitest';
+import { CARDDAV_READ_ONLY_BOOT_LINE } from './addressBooks/readOnly.ts';
 import { logShadowGuards } from './bootGuards.ts';
 import { OAUTH_REFRESH_DISABLED_BOOT_LINE } from './oauth/tokens.ts';
 import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
@@ -31,6 +32,15 @@ describe('shadow run boot lines', () => {
       SMTP_DISABLED_BOOT_LINE,
       CALDAV_READ_ONLY_BOOT_LINE,
     ]);
+  });
+
+  it('logs CARDDAV_READ_ONLY with the same on/off rule', () => {
+    expect(CARDDAV_READ_ONLY_BOOT_LINE).toBe(
+      'CARDDAV_READ_ONLY: no address book write is sent to any CardDAV server',
+    );
+    expect(lines({ CARDDAV_READ_ONLY: '0' })).toEqual([]);
+    expect(lines({ CARDDAV_READ_ONLY: 'false' })).toEqual([]);
+    expect(lines({ CARDDAV_READ_ONLY: 'yes' })).toEqual([CARDDAV_READ_ONLY_BOOT_LINE]);
   });
 
   it('logs OAUTH_REFRESH_DISABLED with the same on/off rule', () => {

@@ -44,6 +44,52 @@ export const MIGRATIONS: Migration[] = [
       ON CONFLICT (key) DO NOTHING`,
     ],
   },
+  {
+    // specs/api/address-books.md: remote CardDAV address books (V1.1, new: the old backend had none). The
+    // account password is encrypted like a CalDAV one; `sync_state` is @plimail/carddav's SyncState as is;
+    // a card keeps its vCard text (written back with what Plimail does not model) and a summary for lists
+    // and recipient suggestions. The old backend ignores the three tables after a rollback.
+    name: '0008_carddav_address_books',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS carddav_accounts (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name          TEXT NOT NULL,
+        server_url    TEXT NOT NULL,
+        username      TEXT NOT NULL,
+        password      TEXT NOT NULL,
+        last_sync_at  TIMESTAMPTZ,
+        last_error    TEXT,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (user_id, server_url, username)
+      )`,
+      `CREATE TABLE IF NOT EXISTS carddav_books (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_id   UUID NOT NULL REFERENCES carddav_accounts(id) ON DELETE CASCADE,
+        user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        url          TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        description  TEXT,
+        read_only    BOOLEAN NOT NULL DEFAULT FALSE,
+        sync_state   JSONB,
+        UNIQUE (account_id, url)
+      )`,
+      `CREATE TABLE IF NOT EXISTS carddav_cards (
+        id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        book_id   UUID NOT NULL REFERENCES carddav_books(id) ON DELETE CASCADE,
+        user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        href      TEXT NOT NULL,
+        href_key  TEXT NOT NULL,
+        etag      TEXT,
+        vcard     TEXT NOT NULL,
+        summary   JSONB NOT NULL,
+        UNIQUE (book_id, href_key)
+      )`,
+      'CREATE INDEX IF NOT EXISTS carddav_accounts_user_idx ON carddav_accounts (user_id)',
+      'CREATE INDEX IF NOT EXISTS carddav_books_user_idx ON carddav_books (user_id)',
+      'CREATE INDEX IF NOT EXISTS carddav_cards_user_idx ON carddav_cards (user_id)',
+    ],
+  },
 ];
 
 export async function applyMigrations(db: Database): Promise<void> {

@@ -4,7 +4,7 @@
 // allows it. Sessions of one account run one after the other, so two saves cannot interleave their read and
 // write of the script, and a refused login is not tried again with the same password for 10 minutes.
 import { isIP } from 'node:net';
-import { decrypt, type Logger } from '@plimail/core';
+import { decrypt, type KeyInput, type Logger } from '@plimail/core';
 import {
   type Address,
   MANAGESIEVE_PORT,
@@ -97,7 +97,7 @@ export type AccountSieve = {
 };
 
 export function createAccountSieve(opts: {
-  encryptionKey: string;
+  encryptionKey: KeyInput;
   log: Logger;
   /** The administrator's connection settings (private hosts, plain text and skipped certificate checks). */
   settings: () => Promise<ConnectionSettings>;

@@ -767,6 +767,15 @@ const CASES: Record<string, Case> = {
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
 };
 
+/** More requests of a route already in CASES, under a label of their own (the route id, then what differs). */
+const VARIANTS: Record<string, Case> = {
+  // The preview's type checks come after ownership: another user's PDF or image is not found, not 415.
+  'mail.getAttachment?inline=1': {
+    error: MESSAGE,
+    req: (v) => get(`/api/mail/messages/${v.messageId}/attachments/2?inline=1`),
+  },
+};
+
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */
 const EXEMPT: Record<string, string> = {
   'mailSend.sendStatus':
@@ -1019,7 +1028,7 @@ function snapshot(w: World) {
 const flush = () => new Promise((r) => setTimeout(r, 15));
 
 describe('ids of another user never reach the engine (INV-24)', () => {
-  for (const [id, c] of Object.entries(CASES)) {
+  for (const [id, c] of [...Object.entries(CASES), ...Object.entries(VARIANTS)]) {
     it(id, async () => {
       const w = await world();
       const r = c.req(w.bob);
@@ -1142,6 +1151,10 @@ describe('coverage of INV-24', () => {
   it('has no case for a route that does not exist', () => {
     const known = new Set(routesTakingAnId());
     expect(Object.keys({ ...CASES, ...NESTED }).filter((id) => !known.has(id))).toEqual([]);
+  });
+
+  it('has variants only of routes that have a case', () => {
+    expect(Object.keys(VARIANTS).filter((label) => !((label.split('?')[0] as string) in CASES))).toEqual([]);
   });
 });
 

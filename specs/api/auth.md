@@ -196,6 +196,10 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions (expires_at);
   writes nothing and sends no cookie. Only a new session id (sign-in, first write) is inserted.
   The update never lowers `sessionEpoch` either: a request of the same session that loaded it before
   its own password change cannot write the old epoch back and sign that session out.
+  Nor does it clear a stored `locked = true`: a request of the same session that loaded it before
+  [auth.lock](#authlock) and saves after (any dirty session data) cannot write `locked = false` back
+  and silently unlock the session. Only [auth.unlock](#authunlock) clears it, through a dedicated
+  write that is allowed to (`Session.unlock()`, `update(..., { unlock: true })`).
 
 ### Session epoch
 
@@ -623,6 +627,8 @@ Source: new; table as in [Auth events](#auth-events).
 `POST /api/auth/lock`. Auth: session. No body.
 
 Sets `locked = true`, saves the session, then closes the sockets of this session with reason `Locked`.
+A request of this session already in flight keeps the lock when it saves later (see
+[Storage in Postgres](#storage-in-postgres)).
 `200 { "ok": true }`. Works even when the user has no PIN (the frontend offers Lock only with one).
 
 Source: `backend/src/routes/auth.js:653-660`
@@ -638,7 +644,8 @@ Body: `{ pin: string }`.
 - Wrong PIN: `401 "Incorrect PIN"`. The 5th failure within 15 minutes destroys the session and answers
   `401 { "error": "Too many attempts", "signedOut": true }`; the frontend reads `signedOut` and goes
   to the login page.
-- Right PIN: clear the failure counter, `locked = false`, `200 { "ok": true }`.
+- Right PIN: clear the failure counter, `locked = false`, `200 { "ok": true }`. This is the only
+  write that may clear a stored lock (see [Storage in Postgres](#storage-in-postgres)).
 
 Only failures are counted, so a right PIN is never throttled.
 

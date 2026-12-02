@@ -1,10 +1,11 @@
 import { route } from '@plimail/client';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { emitCommand } from '../../palette/bus.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -168,6 +169,15 @@ describe('agenda, creating an event', () => {
     expect((within(form).getByLabelText('Heure de fin') as HTMLInputElement).value).toBe('12:00');
     await user.type(within(form).getByLabelText('Titre'), 'Atelier');
     expect(column.querySelector('[aria-hidden="true"]:not(svg)')?.textContent).toBe('Atelier');
+  });
+
+  it('opens from the command palette', async () => {
+    const { router } = await renderApp(week);
+    await screen.findByRole('button', { name: 'Nouvel événement' });
+    act(() => emitCommand('newEvent'));
+    const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
+    expect((within(form).getByLabelText('Heure de début') as HTMLInputElement).value).toBe('15:00');
+    expect(router.state.location.search).toEqual({ week: '2026-11-30' });
   });
 
   it('opens from the button of the left column, and from an empty day of the month', async () => {

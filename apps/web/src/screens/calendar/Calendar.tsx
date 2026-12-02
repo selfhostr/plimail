@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
+import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import s from './Calendar.module.css';
@@ -155,6 +156,11 @@ export function CalendarScreen({ zone = browserZone() }: { zone?: string }) {
       replace: true,
     });
   }, [params.new]);
+
+  // « Nouvel événement » of the command palette, which brings the agenda up first: the same as the button.
+  useCommand('newEvent', () => {
+    void navigate({ to: '/calendar', search: { ...searchFor(view, parseIsoDay(params.week ?? '')), new: '1' } });
+  });
 
   // The calendar list may load after the form opened.
   useEffect(() => {

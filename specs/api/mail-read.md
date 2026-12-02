@@ -196,6 +196,9 @@ thread.
   - `starredFirst`: `"true"` puts starred rows (threaded: threads with any starred row) first.
   - `category`: V1.1. The old backend filtered INBOX by category (`primary` meaning null or primary).
     The new backend ignores it. The frontend sends it only when categorization is enabled.
+  - `cursor`: new backend only (#49). The `nextCursor` of the previous page; 1 to 4096 characters.
+    Taken only by a **cursor list** (`sort=date`, not the Snoozed view), flat or threaded. It replaces
+    `offset`, which is then ignored. See **Cursor pages**.
 - **Order.** `date` sorts by date, ties broken by `id` (threaded: newest date in the thread, ties by
   thread key). `from` sorts on the lowercased sender name, or address when the name is empty;
   `subject` on the subject without its reply/forward prefixes (`normalized_subject`); both with empty
@@ -204,8 +207,13 @@ thread.
 - **200 flat.** `{ "messages": MessageListItem[], "total": number }`.
 - **200 threaded.** `{ "messages": ThreadListItem[], "total": number, "threaded": true }`. The key
   `threaded` is absent from a flat answer.
+- **`nextCursor`** (new backend only): on a cursor list, a string while more rows may follow, `null`
+  on the last page; absent from the other lists (`sort=from`/`subject`, Snoozed view), which page with
+  `offset` only. Also there (null) when the user has no account in scope.
 - **400.** `{ "error": "Invalid folder name" }`, `{ "error": "Invalid sort" }`,
-  `{ "error": "Invalid sort direction" }`.
+  `{ "error": "Invalid sort direction" }`, `{ "error": "Invalid cursor" }` (unreadable, too long, empty,
+  sent to a list that is not a cursor list, or taken from a list with another `threaded`, `dir` or
+  `starredFirst`).
 - **`total`** (the frontend pages with `messages.length < total`):
   - Flat, one account: the folder's **cached** `total_count` (or `unread_count` with `unreadOnly`) from
     the `folders` table, 0 when the folder row is missing. It is the cache counter, not a row count,
@@ -215,6 +223,22 @@ thread.
   - Threaded: the number of distinct thread keys among the matching rows.
   - Any failure of the count query gives 0, not an error.
   - The user has no account in scope: `{ "messages": [], "total": 0 }`.
+- **Cursor pages** (keyset, the new frontend's way to page; `offset` stays as it was). The cursor is
+  opaque to the client: base64url JSON of the last row's sort keys in the list's order (`starredFirst`
+  flag, the date in UTC to the microsecond or null, then the row id, or the thread key when threaded)
+  plus the order it was taken from. The next page is the rows **strictly after** that position in the
+  same order (date `desc`: null dates first; `asc`: null dates last; ties by id or thread key), so mail
+  that arrives or leaves meanwhile never repeats or skips a row the way it shifts an `offset` page. A
+  row moved before the cursor (a new message) shows up on the next refetch of the first page, not in the
+  following pages. `nextCursor` comes from one extra row read past `limit`, so it is null exactly on the
+  last page. `total` is computed as for an offset page (threaded: every thread of the list, not the
+  rest). The other filters (`accountId`, `folder`, `unreadOnly`) are taken from the request, not the
+  cursor: keep them the same while following one. Cost: flat, the date range starts on the list
+  indexes (`idx_messages_list`, `idx_messages_list_unread`, `idx_messages_date` for the unified
+  INBOX), so a deep page costs what the first one does (EXPLAIN on 150k rows: page 51 in 0.3 ms, the
+  same page by `offset` 8.8 ms); threaded, every thread of the list is still grouped (the count needs
+  it), so a cursor makes it stable, not faster. The cursor's values are only compared with rows of the
+  user's own scope, never looked up (INV-24): a forged one can only move where the page starts.
 - **Threaded rows.** One row per thread among the matching rows (same folder, filters). Within a
   thread, copies of one email in the same account collapse to one (the INBOX copy, else the oldest).
   The row is the thread's **newest** listed message (on equal dates the unread one), with:

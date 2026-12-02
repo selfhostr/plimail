@@ -190,6 +190,14 @@ export const explained: readonly Rule[] = [
       'specs/api/auth.md#authgetrecoveryemail: `pendingEmail` is new (#153), the address that waits for its confirmation link; the frontend does not read it',
   },
   {
+    route: 'mail.listMessages*',
+    path: 'response.nextCursor',
+    kind: ['null-vs-absent', 'extra-key'],
+    legacy: '(absent)',
+    reason:
+      'specs/api/mail-read.md#maillistmessages: `nextCursor` is new (#49), the keyset position of the next page for the new frontend; the old frontend pages with `offset` and does not read it',
+  },
+  {
     route: 'auth.recoveryEmailConfirmPage*',
     kind: 'status',
     legacy: 200,

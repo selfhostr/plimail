@@ -5,6 +5,14 @@
 // waits on its code after the first seconds.
 import { lazyRouteComponent } from '@tanstack/react-router';
 
+// The sign-in pages: a signed-in user's first load does not need them.
+export const LoginPage = lazyRouteComponent(() => import('../screens/auth/LoginPage.tsx'), 'LoginPage');
+export const RegisterPage = lazyRouteComponent(
+  () => import('../screens/auth/RegisterPage.tsx'),
+  'RegisterPage',
+);
+export const ForgotPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
+export const ResetPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
   'CalendarScreen',
@@ -105,6 +113,10 @@ const all = [
   ScheduledScreen,
   AttachmentsScreen,
   InvitationCard,
+  LoginPage,
+  RegisterPage,
+  ForgotPage,
+  ResetPage,
   IcsAttachmentButton,
   ReadAssistantHost,
   PgpHost,

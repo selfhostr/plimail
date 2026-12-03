@@ -224,6 +224,8 @@ describe('rules CRUD', () => {
     expect((await send('PATCH', '/api/rules/reorder', { ids: [c.id, foreign.id] })).status).toBe(403);
     expect((await send('PATCH', '/api/rules/reorder', { ids: [c.id, c.id] })).status).toBe(403);
     expect((await send('PATCH', '/api/rules/reorder', { ids: 'x' })).status).toBe(400);
+    expect((await send('PATCH', '/api/rules/reorder', { ids: Array(1001).fill(c.id) })).status).toBe(400);
+    expect((await send('PATCH', '/api/rules/reorder', { ids: ['x'.repeat(65)] })).status).toBe(400);
     expect((await send('PATCH', '/api/rules/reorder', { ids: [c.id, a.id, b.id] })).status).toBe(200);
     const listed = (await (await call('/api/rules')).json()) as Array<{ name: string; priority: number }>;
     expect(listed.map((r) => [r.name, r.priority])).toEqual([

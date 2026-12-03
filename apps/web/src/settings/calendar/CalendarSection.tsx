@@ -2,7 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../../app/api.ts';
-import { Row as ControlRow, Segmented, Select, Toggle } from '../Controls.tsx';
+import { Row as ControlRow, Select, Toggle } from '../Controls.tsx';
 import {
   Empty,
   ErrorText,
@@ -171,6 +171,7 @@ function Calendars() {
 
 function Display() {
   const prefs = useCalendarPrefs();
+  const writable = (useCalendars().data ?? []).filter((cal) => !cal.readOnly && !cal.ignored);
   const save = useSetCalendarPref();
   const zones = useMemo(() => {
     let list: string[] = [];
@@ -187,16 +188,29 @@ function Display() {
       <ControlRow label={c.timezone} hint={c.timezoneHint}>
         {(aria) => <Select {...aria} value={prefs.timezone} options={zones} onChange={save.setTimezone} />}
       </ControlRow>
-      <ControlRow label={c.weekStart}>
-        {() => (
-          <Segmented<WeekStart>
-            legend={c.weekStart}
+      <ControlRow label={c.weekStart} hint={c.weekStartHint}>
+        {(aria) => (
+          <Select<WeekStart>
+            {...aria}
             value={prefs.weekStart}
             onChange={save.setWeekStart}
             options={[
               { value: 'monday', label: c.weeks.monday },
-              { value: 'sunday', label: c.weeks.sunday },
               { value: 'saturday', label: c.weeks.saturday },
+              { value: 'sunday', label: c.weeks.sunday },
+            ]}
+          />
+        )}
+      </ControlRow>
+      <ControlRow label={c.defaultCalendar} hint={c.defaultCalendarHint}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={writable.some((cal) => cal.id === prefs.defaultCalendarId) ? prefs.defaultCalendarId : ''}
+            onChange={save.setDefaultCalendar}
+            options={[
+              { value: '', label: c.lastUsed },
+              ...writable.map((cal) => ({ value: cal.id, label: `${cal.name} (${cal.accountName})` })),
             ]}
           />
         )}

@@ -278,6 +278,15 @@ describe('calendar preferences', () => {
   });
 });
 
+describe('default calendar', () => {
+  it('stores the id of the calendar a new event goes to, and an empty one to clear it', () => {
+    expect(normalizePreferencesPatch({ defaultCalendarId: 'cal-1' })).toEqual({
+      set: { defaultCalendarId: 'cal-1' },
+    });
+    expect(normalizePreferencesPatch({ defaultCalendarId: '' })).toEqual({ set: { defaultCalendarId: '' } });
+  });
+});
+
 describe('saved searches', () => {
   const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
   const ERROR = { error: 'savedSearches must be an array of { id, name, q }' };

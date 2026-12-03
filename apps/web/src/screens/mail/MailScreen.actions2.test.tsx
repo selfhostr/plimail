@@ -158,7 +158,7 @@ describe('categories', () => {
     await user.click(within(menu).getByRole('menuitem', { name: /Catégorie/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Promotions' }));
     await waitFor(async () => expect((await link(bankRow)).getAttribute('aria-label')).toMatch(/Promotions/));
-    await user.click(within(list()).getByRole('button', { name: 'Filtrer par catégorie' }));
+    await user.click(within(list()).getByRole('button', { name: 'Catégorie' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Promotions' }));
     await waitFor(() => expect(within(list()).queryByRole('link', { name: posteRow })).toBeNull());
     expect(await link(bankRow)).toBeTruthy();

@@ -3,6 +3,7 @@ import type {
   AccountPatch,
   AccountRow,
   AccountStore,
+  AddressVerificationRow,
   AliasInput,
   AliasRow,
   ConnectionSettings,
@@ -16,6 +17,7 @@ export class MemoryAccountStore implements AccountStore {
   readonly aliases = new Map<string, AliasRow>();
   readonly library: Array<{ id: string; user_id: string; name: string; html: string }> = [];
   readonly folders = new Map<string, string[]>();
+  readonly verifications = new Map<string, AddressVerificationRow>();
   settings: ConnectionSettings = {
     allowPrivateHosts: false,
     allowInsecureTls: false,
@@ -171,5 +173,23 @@ export class MemoryAccountStore implements AccountStore {
 
   async connectionSettings(): Promise<ConnectionSettings> {
     return { ...this.settings };
+  }
+
+  async addressVerifications(accountIds: string[]): Promise<AddressVerificationRow[]> {
+    return accountIds.flatMap((id) => {
+      const v = this.verifications.get(id);
+      return v && this.accounts.has(id) ? [structuredClone(v)] : [];
+    });
+  }
+
+  async putAddressVerification(row: AddressVerificationRow): Promise<void> {
+    this.verifications.set(row.account_id, structuredClone(row));
+  }
+
+  async countVerificationAttempt(accountId: string): Promise<number> {
+    const v = this.verifications.get(accountId);
+    if (!v) return 0;
+    v.attempts += 1;
+    return v.attempts;
   }
 }

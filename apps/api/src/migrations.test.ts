@@ -408,6 +408,7 @@ describe('applying to a database in each state', () => {
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
+      'email_account_verifications',
       'folder_sync_exclusions',
       'instance_keys',
       'mail_attachment_uploads',

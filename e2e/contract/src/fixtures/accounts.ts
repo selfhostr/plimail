@@ -174,5 +174,37 @@ export default defineFixtures({
       legacySkip: 'new route (#49): the old backend has none',
     },
   ],
+  // Address verification: no case sends a code (the run must not mail anyone); see coverage-allowlist.ts.
+  'accounts.sendVerification': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route: the old backend has none',
+    },
+  ],
+  'accounts.confirmVerification': [
+    {
+      name: 'nothing sent',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: { code: '12345678' },
+      expectStatus: 409,
+      legacySkip: 'new route: the old backend has none',
+    },
+    {
+      name: 'no code',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: {},
+      expectStatus: 400,
+      legacySkip: 'new route: the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { code: '12345678' },
+      expectStatus: 404,
+      legacySkip: 'new route: the old backend has none',
+    },
+  ],
   'accounts.delete': { params: account2 },
 });

@@ -85,6 +85,11 @@ export const Account = z.object({
   categorization_enabled: z.boolean(),
   auto_cc_addresses: z.array(z.string()),
   auto_bcc_addresses: z.array(z.string()),
+  /**
+   * True once the user proved, with a code sent to `email_address`, that they receive mail there
+   * (`accounts.sendVerification`, `accounts.confirmVerification`). Absent from the old backend.
+   */
+  verified: z.boolean().optional(),
 });
 
 export const NotificationFoldersBody = z.object({
@@ -228,6 +233,17 @@ export const TestAccountResult = z.object({
   imap: ConnectionProbe,
   smtp: ConnectionProbe.nullable(),
 });
+
+/** `accounts.sendVerification`: a code is on its way to the account's address. */
+export const VerificationSent = z.object({ sent: z.literal(true), expires_at: z.string() });
+
+/** `accounts.confirmVerification`: the code the user received, as typed (spaces ignored). */
+export const ConfirmVerificationBody = z.object({ code: z.string().min(1).max(32) });
+
+export const VerificationConfirmed = z.object({ verified: z.literal(true) });
+
+/** A wrong code: how many more tries the pending code allows. */
+export const VerificationCodeError = AccountErrorBody.extend({ attempts_left: z.number().int().optional() });
 
 /** Most folders one `accounts.setSyncedFolders` takes. */
 export const SYNCED_FOLDERS_MAX = 2000;
@@ -404,5 +420,40 @@ export const accountsRoutes = defineRoutes([
     body: SyncedFoldersBody,
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#accountssetsyncedfolders`,
+  },
+  {
+    id: 'accounts.sendVerification',
+    method: 'POST',
+    path: '/api/accounts/:id/verification',
+    auth: 'session',
+    params: AccountIdParams,
+    responses: {
+      200: VerificationSent,
+      400: AccountErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      409: AccountErrorBody,
+      429: AccountErrorBody,
+      502: AccountErrorBody,
+      503: AccountErrorBody,
+    },
+    spec: `${SPEC}#accountssendverification`,
+  },
+  {
+    id: 'accounts.confirmVerification',
+    method: 'POST',
+    path: '/api/accounts/:id/verification/confirm',
+    auth: 'session',
+    params: AccountIdParams,
+    body: ConfirmVerificationBody,
+    responses: {
+      200: VerificationConfirmed,
+      400: VerificationCodeError,
+      401: ErrorBody,
+      404: ErrorBody,
+      409: AccountErrorBody,
+      429: AccountErrorBody,
+    },
+    spec: `${SPEC}#accountsconfirmverification`,
   },
 ]);

@@ -4,8 +4,22 @@
 // itself belongs to the MailEngine, which this module starts, stops and asks about.
 import { accountsRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
+import { SmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
+import {
+  afterSend,
+  CODE_TTL_MS,
+  cleanCode,
+  codeHash,
+  isPlainAddress,
+  MAX_ATTEMPTS,
+  newCode,
+  normalizeAddress,
+  provesAddress,
+  sameHash,
+  sendWait,
+} from '../accounts/addressVerification.ts';
 import { discoverAccountSettings } from '../accounts/autodiscover.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
@@ -20,6 +34,7 @@ import {
   passwordMissingForNewHost,
   ValidationError,
 } from '../accounts/validation.ts';
+import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
@@ -41,6 +56,8 @@ const [
   updateNotificationFolders,
   testConnection,
   setSynced,
+  sendVerification,
+  confirmVerification,
 ] = accountsRoutes;
 
 const AUTODISCOVER_PER_MINUTE = 20;
@@ -66,7 +83,7 @@ const nameOf = (name: string, email: string): string => {
 };
 
 /** What the API returns of an account: no password, no token; the signature sanitized on every read. */
-function publicAccount(a: AccountRow) {
+function publicAccount(a: AccountRow, verified = false) {
   return {
     id: a.id,
     name: a.name,
@@ -102,6 +119,7 @@ function publicAccount(a: AccountRow) {
     categorization_enabled: a.categorization_enabled,
     auto_cc_addresses: a.auto_cc_addresses,
     auto_bcc_addresses: a.auto_bcc_addresses,
+    verified,
   };
 }
 
@@ -201,12 +219,21 @@ export const registerAccountRoutes: RouteModule = (api) => {
     return null;
   }
 
+  /** The account as the API returns it, with whether its address is proven. */
+  async function shown(row: AccountRow) {
+    const [proof] = await store.addressVerifications([row.id]);
+    return publicAccount(row, provesAddress(proof, row.email_address));
+  }
+
   api.route(list, async (c) => {
     const rows = await store.list(ownerId(c));
     const aliases = await store.aliasesOf(rows.map((r) => r.id));
+    const proofs = new Map(
+      (await store.addressVerifications(rows.map((r) => r.id))).map((v) => [v.account_id, v]),
+    );
     return c.json(
       rows.map((r) => ({
-        ...publicAccount(r),
+        ...publicAccount(r, provesAddress(proofs.get(r.id), r.email_address)),
         aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias),
       })),
       200,
@@ -510,7 +537,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
           if (fresh?.enabled && fresh.protocol === 'imap') await connect(fresh, 'reconnect');
         }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
       }
-      return c.json(publicAccount(updated), 200);
+      return c.json(await shown(updated), 200);
     },
     { onInvalid: (c, part, error) => (part === 'params' ? badId(c, part, error) : invalidUpdate(c, error)) },
   );
@@ -727,7 +754,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       const folders = [...new Set(body.folders)];
       const updated = await store.update(ownerId(c), params.id, { notification_folders: folders });
       if (!updated) return notFound(c);
-      return c.json(publicAccount(updated), 200);
+      return c.json(await shown(updated), 200);
     },
     {
       onInvalid: (c, part, error) =>
@@ -905,6 +932,138 @@ export const registerAccountRoutes: RouteModule = (api) => {
         part === 'params'
           ? badId(c, part, error)
           : c.json({ error: 'paths must be a list of 1 to 2000 folder paths' }, 400),
+    },
+  );
+
+  // ── Address verification (specs/api/accounts.md#address-verification) ──
+  // The code goes through the system email only: the account's own SMTP server is the user's choice and
+  // would see the code, which would prove nothing.
+
+  api.route(
+    sendVerification,
+    async (c, { params }) => {
+      const userId = ownerId(c);
+      const account = await store.find(userId, params.id);
+      if (!account) return notFound(c);
+      if (!isPlainAddress(account.email_address)) {
+        return c.json({ error: 'This account has no valid address', code: 'invalid_address' }, 400);
+      }
+      const [previous] = await store.addressVerifications([account.id]);
+      if (provesAddress(previous, account.email_address)) {
+        return c.json({ error: 'This address is already verified', code: 'already_verified' }, 409);
+      }
+      const now = Date.now();
+      const wait = sendWait(previous, now);
+      if (wait > 0) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(wait / 1000))));
+        return c.json(
+          {
+            error: 'A code was sent recently; wait before asking for another',
+            code: 'verification_rate_limited',
+          },
+          429,
+        );
+      }
+      const code = newCode();
+      const address = account.email_address.trim();
+      try {
+        await deps.auth.mailer.send({
+          to: address,
+          subject: `Your Plimail verification code: ${code}`,
+          text: [
+            `Someone asked to use ${address} in Plimail.`,
+            '',
+            `Code: ${code}`,
+            '',
+            `It is valid for ${CODE_TTL_MS / 60_000} minutes. If you did not ask for it, ignore this message.`,
+          ].join('\n'),
+        });
+      } catch (err) {
+        if (err instanceof SystemEmailNotConfigured || err instanceof SmtpDisabledError) {
+          return c.json(
+            {
+              error: 'Address verification needs the system email, which is not set up',
+              code: 'system_email_unavailable',
+            },
+            503,
+          );
+        }
+        log.warn({ err, accountId: account.id }, 'address verification code not sent');
+        return c.json({ error: 'The code could not be sent', code: 'verification_send_failed' }, 502);
+      }
+      const row = afterSend(
+        previous,
+        {
+          accountId: account.id,
+          userId,
+          address,
+          hash: codeHash(acc.encryptionKey, account.id, address, code),
+        },
+        now,
+      );
+      await store.putAddressVerification(row);
+      return c.json({ sent: true as const, expires_at: (row.code_expires_at as Date).toISOString() }, 200);
+    },
+    { onInvalid: badId },
+  );
+
+  api.route(
+    confirmVerification,
+    async (c, { params, body }) => {
+      const account = await store.find(ownerId(c), params.id);
+      if (!account) return notFound(c);
+      const [row] = await store.addressVerifications([account.id]);
+      if (provesAddress(row, account.email_address)) return c.json({ verified: true as const }, 200);
+      const notPending = () =>
+        c.json(
+          { error: 'No code is pending for this address; send a new one', code: 'verification_not_pending' },
+          409,
+        );
+      if (
+        !row?.code_hash ||
+        row.address !== normalizeAddress(account.email_address) ||
+        !row.code_expires_at ||
+        row.code_expires_at.getTime() <= Date.now()
+      ) {
+        return notPending();
+      }
+      const burn = () => store.putAddressVerification({ ...row, code_hash: null, code_expires_at: null });
+      const tooMany = () =>
+        c.json({ error: 'Too many wrong codes; send a new one', code: 'verification_attempts' }, 429);
+      if (row.attempts >= MAX_ATTEMPTS) {
+        await burn();
+        return tooMany();
+      }
+      const typed = cleanCode(body.code);
+      if (!sameHash(codeHash(acc.encryptionKey, account.id, row.address, typed), row.code_hash)) {
+        const attempts = await store.countVerificationAttempt(account.id);
+        if (attempts >= MAX_ATTEMPTS) {
+          await burn();
+          return tooMany();
+        }
+        return c.json(
+          {
+            error: 'This code is not the right one',
+            code: 'verification_code_invalid',
+            attempts_left: MAX_ATTEMPTS - attempts,
+          },
+          400,
+        );
+      }
+      await store.putAddressVerification({
+        ...row,
+        verified_at: new Date(),
+        code_hash: null,
+        code_expires_at: null,
+        attempts: 0,
+      });
+      return c.json({ verified: true as const }, 200);
+    },
+    {
+      onInvalid: (c, part, error) =>
+        part === 'params'
+          ? badId(c, part, error)
+          : c.json({ error: `Invalid body: ${error.issues[0]?.message}` }, 400),
     },
   );
 

@@ -160,7 +160,15 @@ describe('the identity a reply goes out from', () => {
 describe('identities', () => {
   it('leaves out an account that is disabled, and words the menu line with the account name', () => {
     const accs = [
-      { id: 'x', name: 'Off', sender_name: null, email_address: 'o@x.test', sort_order: 0, enabled: false, aliases: [] },
+      {
+        id: 'x',
+        name: 'Off',
+        sender_name: null,
+        email_address: 'o@x.test',
+        sort_order: 0,
+        enabled: false,
+        aliases: [],
+      },
       {
         id: 'y',
         name: 'Pro',

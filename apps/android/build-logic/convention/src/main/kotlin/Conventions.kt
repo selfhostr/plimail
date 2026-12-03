@@ -61,6 +61,9 @@ internal fun Project.configureAndroidKotlin(android: CommonExtension<*, *, *, *,
         add("testRuntimeOnly", libs.lib("junit-platform-launcher"))
         add("testImplementation", libs.lib("kotlinx-coroutines-test"))
         add("testImplementation", libs.lib("turbine"))
+        // A module that adds instrumented tests (src/androidTest) needs the runner on the device.
+        add("androidTestImplementation", libs.lib("androidx-test-runner"))
+        add("androidTestImplementation", libs.lib("androidx-test-ext-junit"))
     }
 }
 

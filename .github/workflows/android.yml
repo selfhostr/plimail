@@ -87,7 +87,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: apps/android
           script: |
-            ./gradlew --no-daemon connectedDebugAndroidTest
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest
             mkdir -p build/emulator-screenshots
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n io.selfhostr.plimail/.MainActivity

@@ -234,10 +234,48 @@ type Local = (typeof bookRoutes)[keyof typeof bookRoutes];
 
 /** Mocks a route that is not in the contract yet (see `screens/contacts/routes.ts`), same shape as `mock`. */
 export function mockLocal(r: Local, resolve: Resolver, status = 200) {
-  const method = r.method.toLowerCase() as 'get' | 'put';
+  const method = r.method.toLowerCase() as 'get' | 'put' | 'post' | 'delete';
   return http[method](`*${r.path}`, ({ params }) =>
     HttpResponse.json(resolve({ params }) as never, { status }),
   );
+}
+
+const gone = () => HttpResponse.json({ error: 'Not found' }, { status: 404 });
+const changed = () => HttpResponse.json({ error: 'changed', code: 'conflict' }, { status: 409 });
+
+/** The write side of the address books: it keeps the cards, so a reload shows what was saved. */
+function contactWrites() {
+  return [
+    http.post(`*${bookRoutes.createContact.path}`, async ({ request, params }) =>
+      HttpResponse.json(cx.createContact(String(params.id), (await request.json()) as never) as never, {
+        status: 201,
+      }),
+    ),
+    http.put(`*${bookRoutes.updateContact.path}`, async ({ request, params }) => {
+      const { etag, ...write } = (await request.json()) as { etag: string | null };
+      const done = cx.updateContact(String(params.id), etag, write as never);
+      return done === undefined
+        ? gone()
+        : done === 'conflict'
+          ? changed()
+          : HttpResponse.json(cx.detailOf(String(params.id)) as never);
+    }),
+    http.delete(`*${bookRoutes.deleteContact.path}`, ({ request, params }) => {
+      const etag = new URL(request.url).searchParams.get('etag');
+      if (etag === null) return HttpResponse.json({ error: 'etag is required' }, { status: 400 });
+      const done = cx.deleteContact(String(params.id), etag);
+      return done === undefined ? gone() : done === 'conflict' ? changed() : HttpResponse.json({ ok: true });
+    }),
+    http.get(
+      `*${bookRoutes.exportContacts.path}`,
+      () => new HttpResponse(cx.exportVcf(), { headers: { 'Content-Type': 'text/vcard; charset=utf-8' } }),
+    ),
+    http.post(`*${bookRoutes.importContacts.path}`, async ({ request, params }) => {
+      const { vcf } = (await request.json()) as { vcf: string };
+      const done = cx.importVcf(String(params.id), vcf);
+      return done ? HttpResponse.json(done) : HttpResponse.json({ error: 'not a vCard' }, { status: 400 });
+    }),
+  ];
 }
 
 /** The preferences the mock server holds: a PATCH changes them, so a reload shows what was saved. */
@@ -307,7 +345,10 @@ export const handlers = [
   }),
   mockLocal(bookRoutes.list, () => cx.books),
   mockLocal(bookRoutes.listContacts, () => ({ contacts: cx.contacts, truncated: false })),
-  mockLocal(bookRoutes.getContact, ({ params }) => cx.detailOf(String(params.id))),
+  http.get(`*${bookRoutes.getContact.path}`, ({ params }) =>
+    cx.has(String(params.id)) ? HttpResponse.json(cx.detailOf(String(params.id)) as never) : gone(),
+  ),
+  ...contactWrites(),
   ...mailHandlers,
   ...aiHandlers,
   ...adminHandlers,

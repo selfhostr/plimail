@@ -10,6 +10,7 @@ import {
   ReconnectReport,
   ReindexResult,
   ReorderBody,
+  SyncedFoldersBody,
   TestAccountBody,
   TestAccountResult,
   UpdateAccountBody,
@@ -162,6 +163,16 @@ describe('accounts contract', () => {
         error: 'Invalid credentials',
       }),
     ).toBeTruthy();
+  });
+
+  it('takes 1 to 2000 folder paths to sync', () => {
+    expect(SyncedFoldersBody.parse({ paths: ['INBOX', 'Sent', 'Archive/2025'] })).toBeTruthy();
+    expect(SyncedFoldersBody.safeParse({ paths: [] }).success).toBe(false);
+    expect(SyncedFoldersBody.safeParse({ paths: [''] }).success).toBe(false);
+    expect(SyncedFoldersBody.safeParse({ paths: 'INBOX' }).success).toBe(false);
+    expect(
+      SyncedFoldersBody.safeParse({ paths: Array.from({ length: 2001 }, (_, i) => `F${i}`) }).success,
+    ).toBe(false);
   });
 
   it('accepts the reindex answer', () => {

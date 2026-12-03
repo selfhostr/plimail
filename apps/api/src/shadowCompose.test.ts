@@ -47,6 +47,13 @@ function serviceEnvironment(text: string, service: string): Record<string, strin
 describe('deploy/shadow/compose.yml', () => {
   const env = serviceEnvironment(readFileSync(composeFile, 'utf8'), 'api');
 
+  it('keeps the IMAP load small by default: one IDLE account per host, a sync every 300 s at most', () => {
+    // compose interpolation `${NAME:-default}`: the default applies when .env leaves NAME empty or unset
+    const fallback = (name: string) => /^\$\{[A-Z_]+:-(\d+)\}$/.exec(env[name] ?? '')?.[1];
+    expect(fallback('IMAP_MAX_PERSISTENT_PER_HOST')).toBe('1');
+    expect(fallback('IMAP_SYNC_INTERVAL_FLOOR_SECONDS')).toBe('300');
+  });
+
   it('sets every shadow guard to 1 in the api service', () => {
     for (const name of SHADOW_GUARD_VARIABLES) expect(env[name], name).toBe('1');
     expect(shadowIssues(env)).toEqual([]);

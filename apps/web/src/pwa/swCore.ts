@@ -1,0 +1,131 @@
+// The decisions of the service worker, as pure functions so Vitest can test them. `sw.ts` is the thin shell
+// around them. The worker caches the application shell and nothing else: an API answer or a mail body is private
+// data and must never reach Cache Storage.
+
+export const SHELL_CACHE = 'plimail-shell-v1';
+/** Not a shell cache: it holds the notification preferences the page writes for the worker to read. */
+export const PREFS_CACHE = 'plimail-prefs';
+export const PREFS_KEY = '/__prefs.json';
+
+export type NotifyPrefs = { hideContent: boolean };
+export const defaultPrefs: NotifyPrefs = { hideContent: false };
+
+/** Paths the backend answers itself; they are never cached, whatever the method or the destination. */
+const BACKEND_PATH = /^\/(?:api|ws|oauth|auth\/oidc|carddav|\.well-known)(?:\/|$)/;
+
+/** Built files carry a content hash in their name, so a cached copy can never be stale. */
+const IMMUTABLE_PATH = /^\/assets\/.+-[\w-]{6,}\.[a-z0-9]+$/i;
+
+const SHELL_FILES = new Set([
+  '/manifest.webmanifest',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/badge-96.png',
+  '/favicon.svg',
+]);
+
+export type Strategy = 'immutable' | 'shell-page' | 'shell-file' | 'network';
+
+export function strategyFor(
+  request: { method: string; mode: string },
+  url: { origin: string; pathname: string },
+  origin: string,
+): Strategy {
+  if (request.method !== 'GET' || url.origin !== origin) return 'network';
+  if (BACKEND_PATH.test(url.pathname)) return 'network';
+  if (request.mode === 'navigate') return 'shell-page';
+  if (IMMUTABLE_PATH.test(url.pathname)) return 'immutable';
+  if (SHELL_FILES.has(url.pathname)) return 'shell-file';
+  return 'network';
+}
+
+/** What the server sends: packages/push/src/payload.ts. */
+export type PushData = {
+  title?: unknown;
+  body?: unknown;
+  icon?: unknown;
+  badge?: unknown;
+  url?: unknown;
+  messageId?: unknown;
+  unreadCount?: unknown;
+};
+
+export function parsePush(text: string | null): PushData {
+  if (!text) return {};
+  try {
+    const data: unknown = JSON.parse(text);
+    return data !== null && typeof data === 'object' ? (data as PushData) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The server builds `/?m=<id>`; the app opens a message at `/mail?m=<id>`. Only same-origin paths are followed. */
+export function targetPath(url: unknown): string {
+  if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return '/mail';
+  const parsed = new URL(url, 'https://app.invalid');
+  if (parsed.pathname === '/') {
+    const id = parsed.searchParams.get('m');
+    return id ? `/mail?m=${encodeURIComponent(id)}` : '/mail';
+  }
+  return `${parsed.pathname}${parsed.search}`;
+}
+
+export type Card = {
+  title: string;
+  options: {
+    body: string;
+    icon?: string;
+    badge?: string;
+    tag?: string;
+    data: { path: string; messageId?: string };
+  };
+};
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+
+/**
+ * The notification for a push. The sender and the subject are all it shows; with `hideContent` neither is, only
+ * that something arrived. A tag per message means the same message never shows twice.
+ */
+export function cardFor(data: PushData, prefs: NotifyPrefs): Card {
+  const messageId = str(data.messageId);
+  const body = str(data.body) ?? '';
+  const several = /^(\d+) new messages?$/.exec(body);
+  const count = several ? Number(several[1]) : 1;
+  const manyText = `${count} nouveaux messages`;
+  const hidden = prefs.hideContent;
+  return {
+    title: hidden ? 'Plimail' : (str(data.title) ?? 'Plimail'),
+    options: {
+      body: hidden ? (messageId ? 'Nouveau message' : manyText) : several ? manyText : body,
+      icon: str(data.icon),
+      badge: str(data.badge),
+      ...(messageId ? { tag: `msg:${messageId}` } : {}),
+      data: { path: targetPath(data.url), ...(messageId ? { messageId } : {}) },
+    },
+  };
+}
+
+/** Chrome lets a push go unshown only when the user is looking at the app; then the page already shows the mail. */
+export function appIsInForeground(
+  clients: readonly { visibilityState?: string; focused?: boolean }[],
+): boolean {
+  return clients.some((c) => c.visibilityState === 'visible' && c.focused !== false);
+}
+
+export function unreadCountOf(data: PushData): number | null {
+  const n = data.unreadCount;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+export function parsePrefs(text: string | null): NotifyPrefs {
+  if (!text) return defaultPrefs;
+  try {
+    const data = JSON.parse(text) as { hideContent?: unknown };
+    return { hideContent: data.hideContent === true };
+  } catch {
+    return defaultPrefs;
+  }
+}

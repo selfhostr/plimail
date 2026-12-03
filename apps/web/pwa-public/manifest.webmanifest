@@ -1,0 +1,17 @@
+{
+  "name": "Plimail",
+  "short_name": "Plimail",
+  "description": "Ton courrier, tes agendas et tes contacts, auto-hébergés.",
+  "lang": "fr",
+  "id": "/",
+  "start_url": "/mail",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07080a",
+  "theme_color": "#07080a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

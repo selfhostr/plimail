@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../app/api.ts';
+import { HideContent } from '../../pwa/HideContent.tsx';
 import { Toggle } from '../Controls.tsx';
 import {
   Empty,
@@ -145,6 +146,7 @@ export function NotificationsSection() {
   return (
     <Grid>
       <BrowserPush />
+      <HideContent />
       <PerAccount />
     </Grid>
   );

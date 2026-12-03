@@ -1,0 +1,135 @@
+// The service worker: the application shell for a fast start, Web Push, and a clean update. It never caches
+// `/api`, `/ws` or a mail body (see `strategyFor`). Built to `/sw.js` by `vite.config.ts`.
+import {
+  appIsInForeground,
+  cardFor,
+  PREFS_CACHE,
+  PREFS_KEY,
+  parsePrefs,
+  parsePush,
+  SHELL_CACHE,
+  strategyFor,
+  unreadCountOf,
+} from './swCore.ts';
+
+// The DOM lib types `self` as a window; this is the worker side of it, with only what is used here.
+type Client = { url: string; visibilityState?: string; focused?: boolean; focus(): Promise<unknown> };
+type WindowClient = Client & { postMessage(message: unknown): void };
+type Notif = { close(): void; data?: { path?: string; messageId?: string } };
+type Ev = { waitUntil(p: Promise<unknown>): void };
+type Scope = {
+  location: { origin: string };
+  registration: {
+    showNotification(title: string, options: object): Promise<void>;
+    getNotifications(filter?: { tag?: string }): Promise<Notif[]>;
+  };
+  clients: {
+    claim(): Promise<void>;
+    matchAll(options: object): Promise<WindowClient[]>;
+    openWindow(url: string): Promise<unknown>;
+  };
+  skipWaiting(): Promise<void>;
+  navigator: { setAppBadge?(n: number): Promise<void>; clearAppBadge?(): Promise<void> };
+  addEventListener(type: string, listener: (event: never) => void): void;
+};
+const sw = self as unknown as Scope;
+declare const __BUILD_ID__: string;
+
+/** Never fails: a missing or broken preference is the default. */
+async function readPrefs() {
+  try {
+    const hit = await (await caches.open(PREFS_CACHE)).match(PREFS_KEY);
+    return parsePrefs(hit ? await hit.text() : null);
+  } catch {
+    return parsePrefs(null);
+  }
+}
+
+sw.addEventListener('install', (() => {
+  // No skipWaiting here: a new version waits until the page offers its banner and the user accepts.
+}) as () => void);
+
+sw.addEventListener('activate', ((event: Ev) => {
+  event.waitUntil(
+    (async () => {
+      for (const name of await caches.keys()) {
+        if (name.startsWith('plimail-shell-') && name !== SHELL_CACHE) await caches.delete(name);
+      }
+      await sw.clients.claim();
+    })(),
+  );
+}) as (e: never) => void);
+
+sw.addEventListener('message', ((event: {
+  data?: { type?: string };
+  source?: { postMessage(m: unknown): void };
+}) => {
+  if (event.data?.type === 'SKIP_WAITING') void sw.skipWaiting();
+  // Unique per build: the worker file differs on every release, which is what makes a browser fetch the update.
+  if (event.data?.type === 'VERSION') event.source?.postMessage({ type: 'VERSION', build: __BUILD_ID__ });
+}) as (e: never) => void);
+
+type FetchEv = {
+  request: Request;
+  respondWith(r: Promise<Response>): void;
+  waitUntil(p: Promise<unknown>): void;
+};
+
+sw.addEventListener('fetch', ((event: FetchEv) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  const strategy = strategyFor(request, url, sw.location.origin);
+  if (strategy === 'network') return;
+
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      // The page is keyed by one entry: every client-side route is the same HTML.
+      const key = strategy === 'shell-page' ? '/' : request;
+      const cached = await cache.match(key);
+      if (strategy === 'immutable' && cached) return cached;
+      const fresh = fetch(strategy === 'shell-page' ? '/' : request).then((response) => {
+        if (response.ok && response.type === 'basic') void cache.put(key, response.clone());
+        return response;
+      });
+      if (cached) {
+        // Start from the cached shell now; the next start has the fresh one.
+        event.waitUntil(fresh.catch(() => undefined));
+        return cached;
+      }
+      return fresh;
+    })(),
+  );
+}) as (e: never) => void);
+
+sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) => {
+  event.waitUntil(
+    (async () => {
+      const data = parsePush(event.data ? event.data.text() : null);
+      const unread = unreadCountOf(data);
+      if (unread !== null && sw.navigator.setAppBadge) {
+        await (unread > 0 ? sw.navigator.setAppBadge(unread) : sw.navigator.clearAppBadge?.());
+      }
+      const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (appIsInForeground(windows)) return;
+      const card = cardFor(data, await readPrefs());
+      await sw.registration.showNotification(card.title, card.options);
+    })().catch((err) => console.error('push: not shown', err)),
+  );
+}) as (e: never) => void);
+
+sw.addEventListener('notificationclick', ((event: { notification: Notif } & Ev) => {
+  event.notification.close();
+  const path = event.notification.data?.path ?? '/mail';
+  const target = new URL(path, sw.location.origin).href;
+  event.waitUntil(
+    sw.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+      const open = windows.find((w) => new URL(w.url).origin === sw.location.origin);
+      if (!open) return sw.clients.openWindow(target);
+      await open.focus();
+      // The page moves with its router, so what is on screen (a draft, a selection) is not reloaded away.
+      open.postMessage({ type: 'OPEN', path });
+      return undefined;
+    }),
+  );
+}) as (e: never) => void);

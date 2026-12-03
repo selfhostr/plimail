@@ -3,6 +3,7 @@
 import { applyEvent, createWsManager, type WsManager } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { closeForEvent } from '../pwa/closeRead.ts';
 import { syncStoreFor } from './sync.ts';
 
 export function wsUrl(location: Pick<Location, 'protocol' | 'host'>): string {
@@ -18,6 +19,7 @@ export function useLiveUpdates(enabled: boolean) {
       url: wsUrl(window.location),
       onEvent: (event) => {
         sync.dispatch(event);
+        closeForEvent(event);
         void applyEvent(queryClient, event);
       },
       invalidateAll: () => void queryClient.invalidateQueries(),

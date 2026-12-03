@@ -1,7 +1,14 @@
 import ICAL from 'ical.js';
 import { describe, expect, it } from 'vitest';
 import { completeTask } from './recurrence.ts';
-import { NEVER_TEXT, nextInstance, RecurrenceRuleError, rruleProblem } from './rrule.ts';
+import {
+  NEVER_TEXT,
+  nextInstance,
+  RecurrenceRuleError,
+  RULE_BUDGET,
+  rruleProblem,
+  ruleBudget,
+} from './rrule.ts';
 import { parseTask, serializeTask, type Task, TaskFormatError } from './vtodo.ts';
 
 const todo = (rule: string, dates = 'DTSTART;VALUE=DATE:20261201') =>
@@ -34,8 +41,8 @@ describe('rules no day satisfies', () => {
   const NEVER = 'FREQ=DAILY;BYMONTHDAY=31;BYMONTH=2';
 
   it('refuses the rule that hung completion (31 February)', () => {
-    expect(rruleProblem(NEVER)).toBe(NEVER_TEXT);
-    expect(rruleProblem(NEVER, day('2026-12-01'))).toBe(NEVER_TEXT);
+    expect(rruleProblem(NEVER)).toBe('A daily rule cannot use BYMONTH');
+    expect(rruleProblem('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=31', day('2026-12-01'))).toBe(NEVER_TEXT);
   });
 
   it('completing a task another client gave that rule stops with an error, quickly', () => {
@@ -45,15 +52,14 @@ describe('rules no day satisfies', () => {
 
   it('refuses days none of the months listed has', () => {
     for (const rule of [
-      'FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30,31',
+      'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30,31',
       'FREQ=YEARLY;BYMONTH=4,6,9,11;BYMONTHDAY=31',
-      'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=-30',
+      'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-30',
     ]) {
       expect(rruleProblem(rule), rule).toBe(NEVER_TEXT);
     }
     // 29 February comes round, in leap years.
     expect(rruleProblem('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29')).toBeNull();
-    expect(rruleProblem('FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29')).toBeNull();
   });
 
   it('refuses a rule whose step never lands on its days, from the task date', () => {
@@ -116,10 +122,96 @@ describe('BY parts by frequency', () => {
       'FREQ=YEARLY;BYWEEKNO=54',
       'FREQ=MONTHLY;BYSETPOS=1',
       'FREQ=DAILY;WKST=XX',
+      'FREQ=DAILY;BYMONTH=4',
+      'FREQ=WEEKLY;BYMONTH=4;BYDAY=MO',
+      'FREQ=MONTHLY;BYMONTH=4;BYMONTHDAY=30',
       `FREQ=MONTHLY;BYMONTHDAY=${Array.from({ length: 32 }, (_, i) => (i % 31) + 1).join(',')}`,
     ]) {
       expect(rruleProblem(bad), bad).not.toBeNull();
     }
+  });
+});
+
+describe('no rule holds the event loop', () => {
+  // Rules the checks of their form let through, or that another client wrote, whose walk is dear: the
+  // first lays out every candidate year in full (BYSETPOS over each month), 2.4 s to 3.4 s of a blocked
+  // event loop when only candidates were counted.
+  const DEAR = [
+    'FREQ=YEARLY;BYSETPOS=-366;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12',
+    'FREQ=MONTHLY;BYSETPOS=31;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYMONTH=2',
+    'FREQ=WEEKLY;INTERVAL=9999;BYMONTH=2;BYDAY=MO',
+    'FREQ=DAILY;BYMONTHDAY=31;BYMONTH=2',
+  ];
+
+  it.each(DEAR)('%s is refused, checked or completed, within 250 ms', (rule) => {
+    let problem: string | null = null;
+    const check = timed(() => {
+      problem = rruleProblem(rule, day('2026-01-06'));
+    });
+    expect(problem).not.toBeNull();
+    expect(check).toBeLessThan(250);
+    const complete = timed(() =>
+      expect(() => completeTask(todo(rule, 'DTSTART;VALUE=DATE:20260106'))).toThrow(RecurrenceRuleError),
+    );
+    expect(complete).toBeLessThan(250);
+  });
+
+  it('guard alone stops the walk, by candidates and by time', () => {
+    // @plimail/calendar is loaded too and stops a walk at 2 000 candidates with a CostlyRecurrenceError,
+    // which nextInstance would wrap as the cause. Only guard throws first, with no cause.
+    const rule = ICAL.Recur.fromString('FREQ=DAILY;INTERVAL=7;BYDAY=MO');
+    const start = ICAL.Time.fromDateString('2026-12-01');
+    const few = { left: 500, deadline: Number.POSITIVE_INFINITY };
+    const err = (() => {
+      try {
+        nextInstance(rule, start, few);
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(err).toBeInstanceOf(RecurrenceRuleError);
+    expect((err as Error).cause).toBeUndefined();
+    expect(few.left).toBeLessThan(0);
+    const late = { left: RULE_BUDGET, deadline: performance.now() - 1 };
+    expect(() => nextInstance(rule, start, late)).toThrow(RecurrenceRuleError);
+    expect(RULE_BUDGET - late.left).toBeLessThan(100);
+  });
+
+  it('a fresh budget has its deadline ahead', () => {
+    const b = ruleBudget();
+    expect(b.left).toBe(RULE_BUDGET);
+    expect(b.deadline).toBeGreaterThan(performance.now());
+  });
+});
+
+describe('dates the rule gives, not the ones ical.js slides to', () => {
+  const next = (rule: string, start: string) =>
+    completeTask(todo(rule, `DTSTART;VALUE=DATE:${start}`)).task.start?.value;
+
+  it('29 February comes in a leap year, not on 1 March', () => {
+    expect(next('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29', '20260106')).toBe('2028-02-29');
+    expect(next('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29', '20280229')).toBe('2032-02-29');
+    expect(next('FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29', '20280229')).toBe('2032-02-29');
+    // Every fourth year from 2026 is never a leap year: no date, as RFC 5545 has it.
+    expect(rruleProblem('FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29', day('2026-01-06'))).toBe(
+      NEVER_TEXT,
+    );
+    expect(() => completeTask(todo('FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29'))).toThrow(
+      RecurrenceRuleError,
+    );
+  });
+
+  it('a yearly rule from 29 February, or a 31st, keeps its day', () => {
+    expect(next('FREQ=YEARLY', '20280229')).toBe('2032-02-29');
+    expect(next('FREQ=YEARLY;BYMONTH=2,3', '20260131')).toBe('2026-03-31');
+    expect(next('FREQ=MONTHLY', '20260131')).toBe('2026-03-31');
+    expect(next('FREQ=YEARLY;BYMONTH=2;BYDAY=-1SU', '20260131')).toBe('2026-02-22');
+  });
+
+  it('a MONTHLY rule another client wrote with BYMONTH never lands outside its months', () => {
+    // ical.js gives 30 January first: skipped. It then skips April 2026 itself.
+    expect(next('FREQ=MONTHLY;BYMONTH=4;BYMONTHDAY=30', '20260106')).toMatch(/^\d{4}-04-30$/);
+    expect(next('FREQ=MONTHLY;BYMONTH=2,3;BYMONTHDAY=30,31', '20260106')).toBe('2026-03-30');
   });
 });
 

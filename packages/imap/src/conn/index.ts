@@ -14,6 +14,12 @@ export {
   StallError,
 } from './errors.ts';
 export {
+  emptyIdleProbeHealth,
+  type IdleProbeHealth,
+  idleMissed,
+  parseIdleProbeSeconds,
+} from './idleProbe.ts';
+export {
   ConnectionManager,
   type ConnectionManagerOptions,
   parseMaxPersistentPerHost,
@@ -27,6 +33,12 @@ export {
   type TokenProvider,
 } from './oauth.ts';
 export type { LeaseOptions } from './pool.ts';
+export {
+  type ImapProbeClient,
+  type ImapProbeOptions,
+  type ImapProbeResult,
+  probeImapLogin,
+} from './probe.ts';
 export { type ProviderProfile, providerProfile } from './profiles.ts';
 export {
   createInboxReader,

@@ -25,6 +25,9 @@ follow the `Task` model of `packages/tasks`.
   password to that origin only.
 - Reads (`tasks.listLists`, `tasks.listTasks`) are limited to 60 per user and minute:
   `429 { "error": "Too many requests, try again in a minute" }` with `Retry-After` (seconds).
+- Every task route asks the CalDAV server, and each answer may be buffered up to its cap (25 to 50 MB): at
+  most 2 of them run at once per user, shared with the address book routes that ask a server
+  (`apps/api/src/addressBooks/davSlots.ts`). The next one waits for a slot, it is not refused.
 - Text inputs refuse control characters (`\x00`-`\x1f`, `\x7f`) with a 400, except `description`, which
   keeps line breaks: CRLF becomes LF, and LF is the only control character let through.
 - Host policy: the calendar's (same transport, same `allow_private_hosts` rule, pinned IP).
@@ -96,8 +99,9 @@ or empty clears), `start`, `due` (`{ value, dateOnly, tzid? }` or null), `status
 
 - `rrule` written: the parts of RFC 5545 3.3.10, each once (`FREQ`, `UNTIL`, `COUNT`, `INTERVAL`, `BY*`,
   `WKST`), `FREQ` one of `DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, `INTERVAL` and `COUNT` 1 to 9999, not both
-  `COUNT` and `UNTIL`. Each BY part only where its frequency takes it (RFC 5545 table): `BYMONTH` 1-12 and
-  `BYDAY` everywhere, `BYMONTHDAY` ±1-31 except WEEKLY, `BYYEARDAY` ±1-366 and `BYWEEKNO` ±1-53 YEARLY only,
+  `COUNT` and `UNTIL`. Each BY part only where its frequency takes it (RFC 5545 table, narrower for
+  `BYMONTH`): `BYMONTH` 1-12 YEARLY only (ical.js does not keep to it in a MONTHLY rule, and no Plimail
+  screen writes it elsewhere), `BYDAY` everywhere, `BYMONTHDAY` ±1-31 except WEEKLY, `BYYEARDAY` ±1-366 and `BYWEEKNO` ±1-53 YEARLY only,
   `BYSETPOS` ±1-366 next to another BY part; `BYDAY` ordinals only MONTHLY (±1-5) and YEARLY (±1-53, none with
   `BYWEEKNO`); no `BYHOUR`, `BYMINUTE`, `BYSECOND`; 31 values at most per part. Otherwise
   `400 { "error" }` with one of `Invalid repeat rule`, `A repeat rule needs a FREQ`,
@@ -113,7 +117,10 @@ or empty clears), `start`, `due` (`{ value, dateOnly, tzid? }` or null), `status
   or, walked from the task's start (else due) date, no instance (`FREQ=DAILY;INTERVAL=7;BYDAY=MO` from a
   Tuesday, the first Monday of April between the 15th and the 21st):
   `400 { "error": "This repeat rule gives no date to repeat on" }`. The walk is bounded: 50 000 candidate
-  days and 400 years past the start. A rule that ends by its own `COUNT` or `UNTIL` is fine.
+  days, 75 ms (the clock read every 16 candidates and at each candidate year a YEARLY rule lays out, so a
+  rule whose candidates are dear, `FREQ=YEARLY;BYSETPOS=-366;BYDAY=MO,...,SU;BYMONTH=1,...,12`, is
+  refused within about 80 ms instead of holding the event loop for seconds) and 400 years past the start.
+  Each bound gives the same 400. A rule that ends by its own `COUNT` or `UNTIL` is fine.
   A rule equal to the one read is not checked (another client's `FREQ=HOURLY` sent back unchanged passes).
   A new rule on a task with neither `start` nor `due` (after the write):
   `400 { "error": "A repeating task needs a start or due date" }`. Only the RRULE is replaced: RDATE,
@@ -217,7 +224,19 @@ moves to its next instance (`advanced: true`, status back to `NEEDS-ACTION`, dat
 otherwise it is completed now (`advanced: false`). Errors as for the update, plus: a rule (another client's,
 or one whose dates moved) that gives no next instance within the bounds of the walk above,
 `400 { "error": "This repeat rule gives no date to repeat on" }`, nothing written. Every expansion runs under
-that budget, so no rule can hold the API.
+that budget (candidates and time, one budget for the whole completion), so no rule can hold the API.
+
+- The next instance keeps to the months and days of its rule: its `BYMONTH` and `BYMONTHDAY`, or, for a
+  MONTHLY or YEARLY rule with no day part (`BYDAY`, `BYMONTHDAY`, `BYYEARDAY`, `BYWEEKNO`), the day of the
+  anchor (and, YEARLY without `BYMONTH`, its month), as RFC 5545 3.3.10 takes what the rule does not say
+  from DTSTART. ical.js breaks them in a few cases, and such an instance is skipped (an RDATE is kept):
+  `FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29` gives 2028-02-29, not 2026-03-01; `FREQ=YEARLY` from 2028-02-29
+  gives 2032-02-29, not 2029-03-01 (ical.js moves 29 February to 1 March); `FREQ=YEARLY;BYMONTH=2,3` from a
+  31 January gives 31 March, not 3 March; `FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29` from 2026 gives
+  no date (none of 2026, 2030, ... is a leap year), so the 400 above.
+- A MONTHLY rule with `BYMONTH` (another client's: Plimail refuses to write one) never lands outside its
+  months, but ical.js may skip one of them: `FREQ=MONTHLY;BYMONTH=4;BYMONTHDAY=30` from 2026-01-06 gives
+  2027-04-30 (ical.js gives 2026-01-30 first, skipped, then misses April 2026).
 
 ## tasks.deleteTask
 

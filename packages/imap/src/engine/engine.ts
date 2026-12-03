@@ -57,6 +57,7 @@ import {
   type BodyService,
   BodyUidValidityError,
   createBodyService,
+  isTransientImapError,
   type ParseWarningCounts,
   prefetchRecentBodies,
   WARM_MAX_NEW_MESSAGES,
@@ -65,6 +66,7 @@ import {
 import { MovedRowCarry } from '../categories/carry.ts';
 import type { MailCategory } from '../categories/classify.ts';
 import { CategorySettingsCache, movedRowState, recategorize, setCategory } from '../categories/store.ts';
+import type { IdleProbeHealth } from '../conn/idleProbe.ts';
 import type { ConnectionManager } from '../conn/manager.ts';
 import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
 import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
@@ -92,6 +94,12 @@ import { EngineEmitter, toEngineEvent } from './events.ts';
 import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
+import {
+  createSyncSelectionStore,
+  isInboxPath,
+  isMissingTable,
+  type SyncSelectionStore,
+} from './syncSelection.ts';
 
 /**
  * The contract's health, plus what the INBOX staleness probe (rule 37) last saw and the connection
@@ -99,6 +107,8 @@ import type { EngineStore } from './store.ts';
  */
 export type EngineHealth = AccountHealth & {
   staleness: StalenessHealth;
+  /** What the IDLE deafness probe (rule 37a) last saw: misses mean the server does not push new mail. */
+  idleProbe: IdleProbeHealth;
   state: ConnState;
   problem: string | null;
   lastSyncAgeMs: number;
@@ -139,6 +149,8 @@ export class CopyGoneError extends NotFoundError {
   }
 }
 
+/** Count refresh for a change the unread counter shows (rule 70, prompt). */
+const PROMPT = { prompt: true } as const;
 /** How many appended or found UIDs the engine remembers the UIDVALIDITY of, for removeDraft. */
 const ISSUED_UIDS_LIMIT = 1000;
 
@@ -193,6 +205,8 @@ export type ImapMailEngineDeps = {
    * them (`pending_flag_pushes`). Without it they live in memory only.
    */
   pending?: PendingPushStore;
+  /** The folders the user chose not to sync (`folder_sync_exclusions`). Default: read from `db`. */
+  syncSelection?: SyncSelectionStore;
 };
 
 /**
@@ -257,6 +271,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly onNewMessages: NewMessagesHook | undefined;
   private readonly emitter: EngineEmitter;
   private readonly withClient: WithClient;
+  /** A one-off login, for a read whose pooled session dropped under it. */
+  private readonly withFreshLogin: WithClient;
   private readonly deps: EngineSyncDeps;
   private readonly bodies: BodyService;
   private readonly scheduler: StatusScheduler;
@@ -290,6 +306,15 @@ export class ImapMailEngine implements MailEngine {
   private backgroundStarted = false;
   /** UIDVALIDITY of the UIDs `append` and `findUidByMessageId` handed out: removeDraft takes a bare UID. */
   private readonly issuedUids = new Map<string, number>();
+  private readonly selection: SyncSelectionStore;
+  /** Per account, the folders the user chose not to sync; INBOX is never in it. */
+  private readonly excluded = new Map<string, Set<string>>();
+  /**
+   * One read of the choice at a time per account, in call order: each read starts after the previous one
+   * applied, so a slow read of an older choice never overwrites a newer one (two saves in a row, a save
+   * during the start).
+   */
+  private readonly selectionOrder = new KeyedMutex();
 
   constructor(deps: ImapMailEngineDeps) {
     this.db = deps.db;
@@ -302,6 +327,7 @@ export class ImapMailEngine implements MailEngine {
     this.prefetchBodies = deps.prefetchBodies ?? true;
     this.ruleForwarder = deps.ruleForwarder;
     this.onNewMessages = deps.onNewMessages;
+    this.selection = deps.syncSelection ?? createSyncSelectionStore(deps.db);
     this.actionLog = { warn: (message, fields) => this.log.warn(fields ?? {}, message) };
     this.emitter = new EngineEmitter((err, event) =>
       this.log.error({ err, type: event.type }, 'mail engine listener threw'),
@@ -317,13 +343,14 @@ export class ImapMailEngine implements MailEngine {
     });
     const guard = (w: WithClient): WithClient => (this.readOnly ? readOnlyWithClient(w) : w);
     this.withClient = guard(this.conn.withClient);
+    this.withFreshLogin = guard(this.conn.withFreshLogin);
     this.deps = this.syncDeps(this.withClient);
     this.bodies =
       deps.bodies ??
       createBodyService({
         db: this.db,
         withClient: this.withClient,
-        withFreshClient: guard(this.conn.withFreshLogin),
+        withFreshClient: this.withFreshLogin,
         withBackgroundClient: guard((id, fn) => this.conn.withClient(id, fn, { background: true })),
         withBackgroundFreshClient: guard((id, fn) => this.conn.withFreshLogin(id, fn, { background: true })),
         log: this.log,
@@ -341,7 +368,7 @@ export class ImapMailEngine implements MailEngine {
       ...deps.snippets,
     });
     this.scheduler = new StatusScheduler({
-      store: deps.statusStore ?? createStatusStore(this.db),
+      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db)),
       withClient: this.withClient,
       log: this.log,
       accounts: async () =>
@@ -401,7 +428,7 @@ export class ImapMailEngine implements MailEngine {
           try {
             return await this.markAllReadOnce(op, { retryDelaysMs: [] });
           } finally {
-            this.scheduler.scheduleCountRefresh(op.accountId, [op.folder]);
+            this.scheduler.scheduleCountRefresh(op.accountId, [op.folder], PROMPT);
           }
         },
         hold: async (op) => {
@@ -418,6 +445,8 @@ export class ImapMailEngine implements MailEngine {
   async start(accountId: string): Promise<void> {
     this.startBackground();
     this.started.add(accountId);
+    // before the first tick, so a folder the user left out is never synced, not even once
+    await this.loadSelection(accountId);
     // before the first sync, which would otherwise take the server's flags over the unconfirmed changes
     await this.restorePending(accountId);
     // false: the connect failed or is backing off; the error is already shown and the health check retries
@@ -434,6 +463,7 @@ export class ImapMailEngine implements MailEngine {
   private forget(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    this.excluded.delete(accountId);
     this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
@@ -488,6 +518,7 @@ export class ImapMailEngine implements MailEngine {
     const h = this.conn.health(accountId);
     return {
       staleness: this.staleness.health(accountId),
+      idleProbe: h.idleProbe,
       state: h.state,
       problem: h.problem,
       lastSyncAgeMs: h.lastSyncAgeMs,
@@ -520,8 +551,33 @@ export class ImapMailEngine implements MailEngine {
     if (!result) throw new Error(`folder list sync of account ${accountId} failed`);
   }
 
+  /** A folder the user left out of the sync is not synced, not even on demand: it resolves at once, no event. */
   async syncFolder(accountId: string, folder: string): Promise<void> {
+    if (this.isExcluded(accountId, folder)) {
+      this.log.debug({ accountId, folder }, 'on-demand sync skipped: folder not synced by choice');
+      return;
+    }
     await this.runFolderSync(this.deps, accountId, folder, { onDemand: true });
+  }
+
+  /**
+   * Reads again which folders the user chose not to sync (`PUT /api/accounts/:id/synced-folders`; not in
+   * MailEngine, the API calls it when the engine has it). From now on a left-out folder is not synced, not
+   * STATUS-polled and not walked; its rows stay. A folder taken back in is queued for a sync now. Throws
+   * when the choice cannot be read: the previous one stays in force.
+   */
+  reloadSyncSelection(accountId: string): Promise<void> {
+    return this.selectionOrder.run(accountId, async () => {
+      if (!this.started.has(accountId)) return;
+      const before = this.excluded.get(accountId) ?? new Set<string>();
+      const now = await this.readSelection(accountId);
+      if (!this.started.has(accountId)) return;
+      this.excluded.set(accountId, now);
+      const queue = this.pending.get(accountId);
+      for (const path of now) queue?.delete(path);
+      for (const path of before) if (!now.has(path)) this.requestSync(accountId, path);
+      this.log.info({ accountId, excluded: now.size }, 'folder sync selection changed');
+    });
   }
 
   // ---- reads
@@ -770,7 +826,7 @@ export class ImapMailEngine implements MailEngine {
       } finally {
         hold.release();
       }
-      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target]);
+      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder, target], PROMPT);
     }
     return result;
   }
@@ -836,7 +892,7 @@ export class ImapMailEngine implements MailEngine {
         this.log.warn({ err, accountId: first.accountId, folder: first.folder }, 'remove failed');
         this.syncInBackground(first.accountId, first.folder);
       }
-      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder]);
+      this.scheduler.scheduleCountRefresh(first.accountId, [first.folder], PROMPT);
     }
     return refs.map((ref) => ({ ref, outcome: outcome.get(ref) ?? 'failed' }));
   }
@@ -1008,7 +1064,7 @@ export class ImapMailEngine implements MailEngine {
       throw err;
     } finally {
       if (!queued) this.markQueue.release(op);
-      this.scheduler.scheduleCountRefresh(accountId, [folder]);
+      this.scheduler.scheduleCountRefresh(accountId, [folder], PROMPT);
     }
   }
 
@@ -1191,6 +1247,7 @@ export class ImapMailEngine implements MailEngine {
   /** StatusScheduler: a folder's STATUS disagrees with the cache. */
   private requestSync(accountId: string, folder: string): boolean {
     if (this.reindexes.has(accountId) || !this.started.has(accountId)) return false;
+    if (this.isExcluded(accountId, folder)) return false;
     let queue = this.pending.get(accountId);
     if (!queue) {
       queue = new Set();
@@ -1212,6 +1269,7 @@ export class ImapMailEngine implements MailEngine {
         const [folder] = queue ?? [];
         if (!queue || folder === undefined) return;
         queue.delete(folder);
+        if (this.isExcluded(accountId, folder)) continue; // left out after it was queued
         try {
           await this.runFolderSync(deps, accountId, folder);
         } catch (err) {
@@ -1225,7 +1283,7 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private syncInBackground(accountId: string, folder: string): void {
-    if (!this.started.has(accountId)) return;
+    if (!this.started.has(accountId) || this.isExcluded(accountId, folder)) return;
     // rule 20: a poll-only account's pool serves the user's commands; its resyncs ride the next tick's connection
     if (this.pollOnly(accountId)) {
       this.requestSync(accountId, folder);
@@ -1282,10 +1340,14 @@ export class ImapMailEngine implements MailEngine {
         );
       };
       const others = (list?.folders ?? [])
-        .filter((f) => !f.noSelect && f.path !== 'INBOX' && !skipped(f.path))
+        .filter(
+          (f) => !f.noSelect && f.path !== 'INBOX' && !skipped(f.path) && !this.isExcluded(accountId, f.path),
+        )
         .map((f) => f.path)
         .sort();
       for (const folder of ['INBOX', ...others]) {
+        // the choice may change while the walk runs (the first-run screen saves it during the first walk)
+        if (this.isExcluded(accountId, folder)) continue;
         try {
           await this.runFolderSync(this.deps, accountId, folder);
         } catch (err) {
@@ -1394,42 +1456,70 @@ export class ImapMailEngine implements MailEngine {
 
   private refreshCounts(refs: MessageRef[]): void {
     for (const [accountId, group] of groupBy(refs, (r) => r.accountId))
-      this.scheduler.scheduleCountRefresh(accountId, [...new Set(group.map((r) => r.folder))]);
+      this.scheduler.scheduleCountRefresh(accountId, [...new Set(group.map((r) => r.folder))], PROMPT);
   }
 
   /**
-   * Checks the ref against the server under the folder's lock (UIDVALIDITY, then Message-ID), then runs
-   * `fn` on the same selection. A refusal is thrown after the client went back to the pool: a healthy
-   * session is not discarded because the message moved.
+   * Checks the ref against the server under the folder's lock (UIDVALIDITY, then Message-ID; a message
+   * without a Message-ID passes only on a ref that carries its UIDVALIDITY), then runs `fn` on the same
+   * selection. A refusal is thrown after the client went back to the pool: a healthy
+   * session is not discarded because the message moved. Every caller only reads, so a pooled session that
+   * dropped under the read gets one more try over a fresh login, whose SELECT sees the folder as it is now:
+   * Dovecot closes a session whose selected folder another client deleted and created again only once it
+   * reads from it, after the pool's NOOP passed and the stale UIDVALIDITY check let the read through (INV-06).
    */
   private async onServerMessage<T>(ref: MessageRef, fn: (client: ImapFlow) => Promise<T>): Promise<T> {
-    const verdict = await this.withClient(ref.accountId, async (client): Promise<Verdict<T>> => {
-      const lock = await client.getMailboxLock(ref.folder);
-      try {
-        if (uidValidityChanged(client, ref))
-          return {
-            ok: false,
-            error: new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`),
-          };
-        const ids = await fetchIdentities(client, [ref.uid]);
-        const identity = await verifyIdentity(client, ref.uid, ids.get(ref.uid), ref.messageId);
-        if (identity === 'absent')
-          return { ok: false, error: new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`) };
-        if (identity !== 'match')
-          return {
-            ok: false,
-            error: new MessageMismatchError(
-              identity,
-              `UID ${ref.uid} in ${ref.folder} is not the expected message`,
-            ),
-          };
-        return { ok: true, value: await fn(client) };
-      } finally {
-        lock.release();
-      }
-    });
+    let verdict: Verdict<T>;
+    try {
+      verdict = await this.withClient(ref.accountId, (client) => this.checkedRead(client, ref, fn));
+    } catch (err) {
+      if (!isTransientImapError(err)) throw err;
+      this.log.warn(
+        { accountId: ref.accountId, folder: ref.folder, uid: ref.uid, err },
+        'server read failed, retrying on a fresh login',
+      );
+      verdict = await this.withFreshLogin(ref.accountId, (client) => this.checkedRead(client, ref, fn));
+    }
     if (!verdict.ok) throw verdict.error;
     return verdict.value;
+  }
+
+  private async checkedRead<T>(
+    client: ImapFlow,
+    ref: MessageRef,
+    fn: (client: ImapFlow) => Promise<T>,
+  ): Promise<Verdict<T>> {
+    const lock = await client.getMailboxLock(ref.folder);
+    try {
+      if (uidValidityChanged(client, ref))
+        return {
+          ok: false,
+          error: new MessageMismatchError('uidvalidity_changed', `${ref.folder} was renumbered`),
+        };
+      const ids = await fetchIdentities(client, [ref.uid]);
+      const identity = await verifyIdentity(client, ref.uid, ids.get(ref.uid), ref.messageId);
+      if (identity === 'absent')
+        return { ok: false, error: new NotFoundError(`no message at UID ${ref.uid} in ${ref.folder}`) };
+      // No Message-ID on either side (some senders omit it): UID plus a checked UIDVALIDITY names the
+      // message (RFC 3501), as for setFlags and copy, and a read changes nothing.
+      const named =
+        identity === 'match' ||
+        (identity === 'unprovable' &&
+          ref.uidValidity !== undefined &&
+          client.mailbox !== false &&
+          client.mailbox.uidValidity != null);
+      if (!named)
+        return {
+          ok: false,
+          error: new MessageMismatchError(
+            identity,
+            `UID ${ref.uid} in ${ref.folder} is not the expected message`,
+          ),
+        };
+      return { ok: true, value: await fn(client) };
+    } finally {
+      lock.release();
+    }
   }
 
   private rememberUid(accountId: string, folder: string, uid: number, uidValidity: number): void {
@@ -1483,7 +1573,8 @@ export class ImapMailEngine implements MailEngine {
   private onSyncEvent(accountId: string, e: WsEvent): void {
     if ((COUNT_REFRESH_EVENTS as readonly string[]).includes(e.type)) {
       const folder = 'folder' in e && typeof e.folder === 'string' ? [e.folder] : [];
-      this.scheduler.scheduleCountRefresh(accountId, folder);
+      // what the unread counter shows changed: refresh within a second, not five (#49)
+      this.scheduler.scheduleCountRefresh(accountId, folder, { prompt: e.type !== 'backfill_complete' });
     }
     if (e.type === 'new_messages') this.warm(accountId, e);
     this.publish(accountId, e);
@@ -1501,6 +1592,45 @@ export class ImapMailEngine implements MailEngine {
         { accountId, type: event.type },
         'engine event for an account with no known owner dropped',
       );
+  }
+
+  // ---- folders left out of the sync
+
+  /** INBOX is always synced, whatever the stored choice says. */
+  private isExcluded(accountId: string, folder: string): boolean {
+    return !isInboxPath(folder) && (this.excluded.get(accountId)?.has(folder) ?? false);
+  }
+
+  private async readSelection(accountId: string): Promise<Set<string>> {
+    return new Set((await this.selection.excluded(accountId)).filter((p) => !isInboxPath(p)));
+  }
+
+  /**
+   * At start. A choice that cannot be read leaves every folder synced (the default, and what the old backend
+   * does): more traffic, never less mail. A database without the table yet is the same, without the warning.
+   */
+  private loadSelection(accountId: string): Promise<void> {
+    return this.selectionOrder.run(accountId, async () => {
+      try {
+        this.excluded.set(accountId, await this.readSelection(accountId));
+      } catch (err) {
+        this.excluded.delete(accountId);
+        if (!isMissingTable(err))
+          this.log.warn({ err, accountId }, 'folder sync selection unreadable: every folder is synced');
+      }
+    });
+  }
+
+  /** The status scheduler sees only the synced folders: a left-out folder gets no STATUS either. */
+  private withoutExcluded(store: StatusStore): StatusStore {
+    return {
+      listSelectable: async (accountId) =>
+        (await store.listSelectable(accountId)).filter((f) => !this.isExcluded(accountId, f.path)),
+      nextRevision: () => store.nextRevision(),
+      recordSample: (folderId, revision, sample) => store.recordSample(folderId, revision, sample),
+      recordError: (folderId, revision, message) => store.recordError(folderId, revision, message),
+      checkpoint: (folderId, sample) => store.checkpoint(folderId, sample),
+    };
   }
 
   private startBackground(): void {

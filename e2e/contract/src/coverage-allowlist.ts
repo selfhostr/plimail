@@ -1,0 +1,233 @@
+import type { Exemption, WsExemption } from './coverage.ts';
+import { baseline } from './coverage-baseline.ts';
+
+/**
+ * Pairs (route, success | status) the fixtures do not exercise, each with a reason. `pnpm test` fails on a gap
+ * that is listed nowhere, and on an entry that no longer exempts anything (a fixture now covers it, or the
+ * contract dropped the status): the list only ever shrinks. Rules:
+ *
+ * - `justified`: cannot or must not be provoked by the contract run; the reason says why.
+ * - `baseline` (coverage-baseline.ts): a gap that is only not written yet. Remove its line when a fixture lands.
+ *
+ * 401 is not listed per route: the unauthenticated probe of the run covers it for every session route.
+ */
+const justified: readonly Exemption[] = [
+  // Statuses no healthy lab backend answers on demand.
+  {
+    route: '*',
+    want: 500,
+    reason: 'internal failure: nothing in the lab provokes it (the unit tests of apps/api do)',
+  },
+  {
+    route: '*',
+    want: 502,
+    reason: 'upstream failure (IMAP, SMTP, CalDAV, CardDAV, ManageSieve): the lab servers answer',
+  },
+  { route: '*', want: 504, reason: 'upstream timeout: the lab servers answer at once' },
+  {
+    route: '*',
+    want: 503,
+    reason:
+      'a dependency is down, off or read-only (search timeout, SMTP relay, read-only list or book): not switchable in the lab',
+  },
+  {
+    route: '*',
+    want: 429,
+    reason:
+      'rate limit: provoking it would lock the run out of its own session (the unit tests of apps/api do)',
+  },
+  {
+    route: '*',
+    want: 413,
+    reason:
+      'size limit: the unit tests of apps/api send the oversized body, the run does not upload megabytes',
+  },
+  {
+    route: '*',
+    want: 415,
+    reason: 'media type refusals need a crafted upstream or upload; covered by the unit tests of apps/api',
+  },
+
+  // Success cases that need the outside world or a state the run cannot reach.
+  {
+    route: 'accounts.autodiscover',
+    want: 'success',
+    reason: 'looks the domain up on the internet (DNS, ISPDB)',
+  },
+  {
+    route: 'senderFavicons.get',
+    want: 'success',
+    reason: 'fetches the icon from the sender domain on the internet',
+  },
+  {
+    route: 'senderFavicons.get',
+    want: 404,
+    reason: 'a domain with no icon needs the internet to be known icon-less',
+  },
+  { route: 'contacts.gravatar', want: 'success', reason: 'calls gravatar.com' },
+  {
+    route: 'auth.register',
+    want: 'success',
+    reason: 'registration closes after the first user, which the run signs in as (or registers) at bootstrap',
+  },
+  {
+    route: 'auth.pushVapidKey',
+    want: 'success',
+    reason: 'the run has no web push key; the 503 case checks the unconfigured answer',
+  },
+  {
+    route: 'auth.sendEmailOtp',
+    want: 'success',
+    reason: 'sends an e-mail code through the admin SMTP settings of the user: no mailbox to read it from',
+  },
+  { route: 'auth.verifyEmailOtp', want: 'success', reason: 'needs the e-mail code of auth.sendEmailOtp' },
+  {
+    route: 'auth.recoveryEmailConfirmPage',
+    want: 'success',
+    reason: 'needs the token mailed to a recovery address',
+  },
+  {
+    route: 'auth.confirmRecoveryEmail',
+    want: 'success',
+    reason: 'needs the token mailed to a recovery address',
+  },
+  { route: 'auth.resetPassword', want: 'success', reason: 'needs the token mailed by the password reset' },
+  {
+    route: 'auth.totpChallenge',
+    want: 'success',
+    reason: 'needs a pending TOTP sign-in with a live authenticator code (the HAR journey does it)',
+  },
+  {
+    route: 'auth.enrollmentSetup',
+    want: 'success',
+    reason: 'needs a user the admin forced to enroll in two-factor (the HAR journey does it)',
+  },
+  {
+    route: 'auth.enrollmentEnable',
+    want: 'success',
+    reason: 'needs a live authenticator code (the HAR journey does it)',
+  },
+  {
+    route: 'totp.enable',
+    want: 'success',
+    reason: 'needs a live authenticator code (the HAR journey does it)',
+  },
+  {
+    route: 'passkeys.loginVerify',
+    want: 'success',
+    reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',
+  },
+  {
+    route: 'passkeys.registrationVerify',
+    want: 'success',
+    reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',
+  },
+  {
+    route: 'passkeys.rename',
+    want: 'success',
+    reason: 'needs a registered passkey, so a WebAuthn authenticator',
+  },
+  {
+    route: 'passkeys.remove',
+    want: 'success',
+    reason: 'needs a registered passkey, so a WebAuthn authenticator',
+  },
+  {
+    route: 'oidc.unlinkIdentity',
+    want: 'success',
+    reason: 'needs an identity linked through a real OIDC provider',
+  },
+  {
+    route: 'admin.unlinkUserIdentity',
+    want: 'success',
+    reason: 'needs an identity linked through a real OIDC provider',
+  },
+  {
+    route: 'auth.validateInvite',
+    want: 'success',
+    reason: 'the invite of the run is consumed by invitedUser() before any case can check it',
+  },
+  {
+    route: 'calendar.addAccountFromMail',
+    want: 'success',
+    reason: 'the lab IMAP host serves no CalDAV; the 400 case checks the refusal',
+  },
+  {
+    route: 'contacts.photo',
+    want: 'success',
+    reason: 'needs a contact with a photo, which the contract has no way to upload',
+  },
+  { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
+  {
+    route: 'mailSend.getScheduledAttachment',
+    want: 'success',
+    reason: 'needs a scheduled message with an attachment, which needs the real engine',
+  },
+  {
+    route: 'mailSend.sendScheduledAnyway',
+    want: 'success',
+    reason: 'only for a scheduled send in the uncertain state, which the lab cannot produce',
+  },
+  {
+    route: 'mailSend.markScheduledSent',
+    want: 'success',
+    reason: 'only for a scheduled send in the uncertain state, which the lab cannot produce',
+  },
+  {
+    route: 'calendar.createCalendar',
+    want: 403,
+    reason: 'needs a CalDAV server that refuses MKCALENDAR (no right to create); the lab Radicale allows it',
+  },
+  {
+    route: 'calendar.deleteCalendar',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only or refuses to delete; the lab Radicale deletes anything',
+  },
+  {
+    route: 'calendar.addInvitation',
+    want: 403,
+    reason:
+      'needs a CalDAV server that refuses the write (no right on the calendar); the lab Radicale allows it',
+  },
+  {
+    route: 'calendar.addInvitation',
+    want: 409,
+    reason:
+      'needs a CalDAV object already at that URL that the run has not synced, or a second call in flight',
+  },
+  { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
+  {
+    route: 'sieve.saveScript',
+    want: 'success',
+    reason: 'writes a raw script to ManageSieve, which the lab Dovecot only serves with the real engine',
+  },
+  {
+    route: 'tasks.renameList',
+    want: 409,
+    reason:
+      'read_only_list needs a list the lab Radicale refuses to change; the unit tests of apps/api cover it',
+  },
+  {
+    route: 'tasks.deleteList',
+    want: 409,
+    reason:
+      'read_only_list, or calendar_list (a list that also holds events): not set up in the lab; the unit tests of apps/api cover both',
+  },
+];
+
+export const exemptions: readonly Exemption[] = [...justified, ...baseline];
+
+/** V1 events the contract run cannot provoke in the lab. */
+export const wsExemptions: readonly WsExemption[] = [
+  {
+    event: 'exists_hint',
+    reason:
+      'the engine emits it, but apps/api drops it on purpose (ws/mapEvent.ts): the frontend ignores it, so no client can ever see it',
+  },
+  {
+    event: 'rules_run_complete',
+    reason:
+      'sent when rules.run finishes, but main.ts wires no rules engine yet (#87): the route answers 503 (rules.run is newSkip). Remove this line with that skip',
+  },
+];

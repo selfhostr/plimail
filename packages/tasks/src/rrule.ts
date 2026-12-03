@@ -3,9 +3,23 @@
 //
 // ical.js looks for the next instance of a rule in loops with no end of their own: a rule no day can
 // satisfy (FREQ=DAILY;BYMONTHDAY=31;BYMONTH=2, or FREQ=DAILY;INTERVAL=7;BYDAY=MO from a Tuesday) keeps
-// RecurIterator.next() turning forever, and the API process with it. So every walk here goes through
-// `guard`: each day ical.js tries counts against a budget, the search stops at a horizon, and a rule that
-// gives no instance within them is a RecurrenceRuleError (the routes answer 400), never a hang.
+// RecurIterator.next() turning forever, and the API process with it. And one candidate can be dear: a
+// YEARLY rule with BYSETPOS lays out a whole year per candidate year. So every walk here goes through
+// `guard`, which bounds it twice: by candidates (RULE_BUDGET) and by time (RULE_TIME_MS, the clock read
+// every TIME_CHECK_EVERY candidates and at each year laid out). The search also stops at a horizon. A rule
+// that gives no instance within these bounds is a RecurrenceRuleError (the routes answer 400), never a
+// hang, and never more than a few tens of milliseconds of a blocked event loop.
+//
+// @plimail/calendar, which this package loads for CaldavError (src/errors.ts), also patches
+// RecurIterator.prototype for the whole process (its src/icalEvents.ts: 2 000 candidates per occurrence,
+// 60 000 per rule). The walks here do not count on it: `guard` bounds them alone, and rrule.test.ts holds
+// a test only `guard` passes ("guard alone stops the walk"). The patch can only refuse sooner: a rule whose
+// next instance is more than 2 000 candidates away is refused, which no rule a task uses comes near.
+//
+// ical.js also gives dates a rule does not allow: MONTHLY with BYMONTH starts in a month BYMONTH does not
+// list, and YEARLY moves a day the month lacks to the next month (29 February to 1 March). Plimail does
+// not write BYMONTH outside YEARLY, and every instance found is checked against the months and days of its
+// rule (`keepsToRule`): one that breaks them is skipped, never written.
 
 import ICAL from 'ical.js';
 
@@ -29,6 +43,18 @@ export const NEVER_TEXT = 'This repeat rule gives no date to repeat on';
  * tens of milliseconds of CPU.
  */
 export const RULE_BUDGET = 50_000;
+/** Milliseconds one check or one completion may spend walking rules, all of its rules together. */
+export const RULE_TIME_MS = 75;
+/** Candidates between two reads of the clock. */
+export const TIME_CHECK_EVERY = 16;
+
+/** What a walk may still spend: candidates left, and the `performance.now()` it must stop by. */
+export type RuleBudget = { left: number; deadline: number };
+
+/** A fresh budget: one per check or completion, shared by every rule it walks. */
+export function ruleBudget(): RuleBudget {
+  return { left: RULE_BUDGET, deadline: performance.now() + RULE_TIME_MS };
+}
 /** How far past its start a rule is searched for an instance. Bounds the YEARLY set-up of ical.js too. */
 export const HORIZON_YEARS = 400;
 
@@ -43,12 +69,14 @@ const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /**
  * Where each part may appear (RFC 5545 3.3.10, its table of BYxxx parts), for the frequencies Plimail
- * writes. BYSECOND, BYMINUTE and BYHOUR are left out: a task repeats on days, not times.
+ * writes. BYSECOND, BYMINUTE and BYHOUR are left out: a task repeats on days, not times. BYMONTH is
+ * YEARLY only, narrower than the RFC: ical.js does not keep to it in a MONTHLY rule (FREQ=MONTHLY;BYMONTH=4;
+ * BYMONTHDAY=30 from 6 January gives 30 January), and no Plimail screen writes it elsewhere.
  */
 const PARTS_BY_FREQ: Record<string, Set<string>> = {
-  DAILY: new Set(['BYMONTH', 'BYMONTHDAY', 'BYDAY', 'BYSETPOS']),
-  WEEKLY: new Set(['BYMONTH', 'BYDAY', 'BYSETPOS']),
-  MONTHLY: new Set(['BYMONTH', 'BYMONTHDAY', 'BYDAY', 'BYSETPOS']),
+  DAILY: new Set(['BYMONTHDAY', 'BYDAY', 'BYSETPOS']),
+  WEEKLY: new Set(['BYDAY', 'BYSETPOS']),
+  MONTHLY: new Set(['BYMONTHDAY', 'BYDAY', 'BYSETPOS']),
   YEARLY: new Set(['BYMONTH', 'BYWEEKNO', 'BYYEARDAY', 'BYMONTHDAY', 'BYDAY', 'BYSETPOS']),
 };
 const COMMON_PARTS = new Set(['FREQ', 'UNTIL', 'COUNT', 'INTERVAL', 'WKST']);
@@ -66,7 +94,7 @@ function numbers(value: string, min: number, max: number): number[] | null {
  * Why `rule` (an RRULE value, `FREQ=...;...`) cannot be written, or null when it can:
  * - the parts of RFC 5545 3.3.10, each once; FREQ daily to yearly; INTERVAL and COUNT 1 to 9999, not both
  *   COUNT and UNTIL;
- * - each BY part only where its frequency allows it, in range: BYMONTH 1-12, BYMONTHDAY ±1-31, BYYEARDAY
+ * - each BY part only where its frequency allows it, in range: BYMONTH 1-12 (YEARLY only), BYMONTHDAY ±1-31, BYYEARDAY
  *   ±1-366, BYWEEKNO ±1-53, BYSETPOS ±1-366 with another BY part, BYDAY plain weekdays except for MONTHLY
  *   (ordinal ±1-5) and YEARLY (±1-53, none with BYWEEKNO); at most 31 values each;
  * - no impossible day: a BYMONTHDAY none of the months of BYMONTH has;
@@ -184,17 +212,69 @@ function timeOf(d: DateValue): Time | null {
   }
 }
 
+type Hooked = {
+  check_contracting_rules(): boolean;
+  expand_year_days(year: number): number;
+  init(): void;
+};
+
 /**
- * Makes `it` give up past `budget.left` tries: each candidate day ical.js checks costs one. Every loop of
+ * Makes `it` give up once `budget` is spent: each candidate day ical.js checks costs one, and the clock is
+ * read every TIME_CHECK_EVERY candidates and at each year ical.js lays out (expand_year_days, the dear step
+ * of a YEARLY rule, also run in a loop of its own when the iterator starts). Every loop of
  * RecurIterator.next() checks its candidate with check_contracting_rules, so none turns past the budget.
  */
-export function guard(it: Iterator, budget: { left: number }): Iterator {
-  const check = it.check_contracting_rules.bind(it);
-  it.check_contracting_rules = () => {
+export function guard(it: Iterator, budget: RuleBudget): Iterator {
+  const hooked = it as unknown as Hooked;
+  const check = hooked.check_contracting_rules.bind(it);
+  const expand = hooked.expand_year_days.bind(it);
+  hooked.check_contracting_rules = () => {
     if (--budget.left < 0) throw new RecurrenceRuleError(NEVER_TEXT);
+    if (budget.left % TIME_CHECK_EVERY === 0 && performance.now() > budget.deadline) {
+      throw new RecurrenceRuleError(NEVER_TEXT);
+    }
     return check();
   };
+  hooked.expand_year_days = (year: number) => {
+    if (--budget.left < 0 || performance.now() > budget.deadline) throw new RecurrenceRuleError(NEVER_TEXT);
+    return expand(year);
+  };
   return it;
+}
+
+/** An iterator of `rule` from `start`, guarded before it starts: its set-up walks years too. */
+export function guardedIterator(rule: Recur, start: Time, budget: RuleBudget): Iterator {
+  const it = new ICAL.RecurIterator({ rule, dtstart: start, initialized: true });
+  guard(it, budget);
+  // What the constructor does without `initialized`, now under the budget.
+  (it as unknown as Hooked).init();
+  return it;
+}
+
+const DAY_PARTS = ['BYDAY', 'BYMONTHDAY', 'BYYEARDAY', 'BYWEEKNO'];
+
+/**
+ * Whether `t`, an instance ical.js gave for `rule` started at `start`, keeps to the months and days of the
+ * rule: its BYMONTH and BYMONTHDAY, or, for a MONTHLY or YEARLY rule without them, the day (and, YEARLY,
+ * the month) of `start` (RFC 5545 3.3.10: what the rule does not say comes from DTSTART). ical.js breaks
+ * them in a few cases: 29 February moved to 1 March, a 31st moved into the next month, a MONTHLY rule's
+ * BYMONTH not kept in its first month.
+ */
+export function keepsToRule(rule: Recur, start: Time, t: Time): boolean {
+  const parts = rule.parts as Record<string, (number | string)[] | undefined>;
+  const byDayParts = DAY_PARTS.some((p) => parts[p]);
+  const yearly = rule.freq === 'YEARLY';
+  const months =
+    (parts.BYMONTH as number[] | undefined) ?? (yearly && !byDayParts ? [start.month] : undefined);
+  const monthDays =
+    (parts.BYMONTHDAY as number[] | undefined) ??
+    ((yearly || rule.freq === 'MONTHLY') && !byDayParts ? [start.day] : undefined);
+  if (months && !months.includes(t.month)) return false;
+  if (monthDays) {
+    const length = ICAL.Time.daysInMonth(t.month, t.year);
+    if (!monthDays.some((d) => d === t.day || d === t.day - length - 1)) return false;
+  }
+  return true;
 }
 
 /** `rule` with an UNTIL at the horizon from `start` when it has none nearer, for the YEARLY set-up of ical.js. */
@@ -207,13 +287,14 @@ export function withHorizon(rule: Recur, start: Time): Recur {
 }
 
 /**
- * The first instance of `rule`, started at `start`, after `start`; null when the rule ends (COUNT, UNTIL)
- * first. A rule that gives none within the budget and the horizon is a RecurrenceRuleError.
+ * The first instance of `rule`, started at `start`, after `start` and keeping to the rule (`keepsToRule`);
+ * null when the rule ends (COUNT, UNTIL) first. A rule that gives none within the budget and the horizon
+ * is a RecurrenceRuleError.
  */
-export function nextInstance(rule: Recur, start: Time, budget = { left: RULE_BUDGET }): Time | null {
+export function nextInstance(rule: Recur, start: Time, budget: RuleBudget = ruleBudget()): Time | null {
   let it: Iterator;
   try {
-    it = guard(withHorizon(rule, start).iterator(start), budget);
+    it = guardedIterator(withHorizon(rule, start), start, budget);
   } catch (err) {
     if (err instanceof RecurrenceRuleError) throw err;
     throw new RecurrenceRuleError(NEVER_TEXT, { cause: err });
@@ -222,7 +303,7 @@ export function nextInstance(rule: Recur, start: Time, budget = { left: RULE_BUD
   try {
     for (let t = it.next(); t; t = it.next()) {
       given++;
-      if (t.compare(start) > 0) return t;
+      if (t.compare(start) > 0 && keepsToRule(rule, start, t)) return t;
     }
   } catch (err) {
     if (err instanceof RecurrenceRuleError) throw err;

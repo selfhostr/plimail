@@ -14,11 +14,16 @@ export type SessionData = {
   username?: string;
   isAdmin?: boolean;
   locked?: boolean;
+  /** Bumped by every unlock (absent = 0). A save made from an older generation never changes `locked`. */
+  lockGen?: number;
   pendingUserId?: string;
   [key: string]: unknown;
 };
 
 export type StoredSession = { data: SessionData; expiresAt: Date };
+
+/** A live session of a user as `listUser` returns it (auth.sessions). */
+export type UserSession = { id: string; data: SessionData; createdAt: Date; expiresAt: Date };
 
 /** `unlock`: this write may clear `locked` (only `auth.unlock`, through `Session.unlock()`). */
 export type UpdateOptions = { unlock?: boolean };
@@ -33,7 +38,9 @@ export interface SessionStore {
    * `destroyUser`) stays deleted even when a request that loaded it before saves after. False then.
    * Never lowers `sessionEpoch` either (a request that loaded it before a password change in the same
    * session), and never clears a stored `locked: true` (a request that loaded it before `auth.lock`)
-   * unless `opts.unlock` says this write is the unlock itself.
+   * unless `opts.unlock` says this write is the unlock itself. The unlock bumps `lockGen`; a write whose
+   * `lockGen` is not the stored one (loaded before that unlock) leaves `locked` as stored, so it cannot
+   * re-lock the session either.
    */
   update(id: string, data: SessionData, expiresAt: Date, opts?: UpdateOptions): Promise<boolean>;
   /** Moves the expiry of an unchanged session (rolling cookie). */
@@ -41,10 +48,13 @@ export interface SessionStore {
   destroy(id: string): Promise<void>;
   /** Ends every session of a user except `exceptId`; returns the ids it removed, to close their sockets. */
   destroyUser(userId: string, exceptId?: string): Promise<string[]>;
+  /** The unexpired sessions whose `data.userId` is this user. */
+  listUser(userId: string): Promise<UserSession[]>;
 }
 
 export class MemorySessionStore implements SessionStore {
   readonly sessions = new Map<string, StoredSession>();
+  private readonly created = new Map<string, Date>();
   private readonly now: () => number;
 
   constructor(now: () => number = Date.now) {
@@ -63,14 +73,26 @@ export class MemorySessionStore implements SessionStore {
 
   async create(id: string, data: SessionData, expiresAt: Date): Promise<void> {
     this.sessions.set(id, { data: structuredClone(data), expiresAt });
+    this.created.set(id, new Date(this.now()));
   }
 
   async update(id: string, data: SessionData, expiresAt: Date, opts: UpdateOptions = {}): Promise<boolean> {
     const stored = this.sessions.get(id);
     if (!stored) return false;
     const copy = structuredClone(data);
-    // Never unlocks but on purpose, as PgSessionStore.
-    if (stored.data.locked === true && !opts.unlock) copy.locked = true;
+    // Never unlocks but on purpose, and never re-locks after an unlock it did not see, as PgSessionStore.
+    const storedGen = stored.data.lockGen ?? 0;
+    if (opts.unlock) {
+      copy.lockGen = storedGen + 1;
+    } else if ((copy.lockGen ?? 0) !== storedGen) {
+      // Loaded before an unlock (or a newer generation): the stored lock state wins.
+      if (storedGen > 0) copy.lockGen = storedGen;
+      else delete copy.lockGen;
+      if (stored.data.locked === undefined) delete copy.locked;
+      else copy.locked = stored.data.locked;
+    } else if (stored.data.locked === true) {
+      copy.locked = true;
+    }
     // Never lowers `sessionEpoch`, as PgSessionStore.
     const before = stored.data.sessionEpoch;
     if (
@@ -101,6 +123,16 @@ export class MemorySessionStore implements SessionStore {
       }
     }
     return removed;
+  }
+
+  async listUser(userId: string): Promise<UserSession[]> {
+    const out: UserSession[] = [];
+    for (const [id, s] of this.sessions) {
+      if (s.data.userId !== userId || s.expiresAt.getTime() <= this.now()) continue;
+      const createdAt = this.created.get(id) ?? new Date(s.expiresAt.getTime() - SESSION_IDLE_MS);
+      out.push({ id, data: structuredClone(s.data), createdAt, expiresAt: s.expiresAt });
+    }
+    return out;
   }
 }
 

@@ -1,0 +1,353 @@
+import { ApiError } from '@plimail/client';
+import { useState } from 'react';
+import {
+  Button as AriaButton,
+  Dialog,
+  Heading,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ModalOverlay,
+  Popover,
+} from 'react-aria-components';
+import type { Calendar } from '../../app/api.ts';
+import { useCalendars } from '../../app/api.ts';
+import d from './CalendarManage.module.css';
+import { DefaultReminderDialog } from './DefaultReminderDialog.tsx';
+import { writeError } from './errors.ts';
+import { More, Plus } from './icons.tsx';
+import { useCreateCalendar, useDeleteCalendar, useEditCalendar, useSubscribeIcs } from './manageQueries.ts';
+import { tc, tr } from './moreStrings.ts';
+import { ScopeDialog } from './ScopeDialog.tsx';
+import { ShareDialog } from './ShareDialog.tsx';
+
+export const SWATCHES = [
+  '#4b6bff',
+  '#2fd17c',
+  '#f2b033',
+  '#ef5b5b',
+  '#a36bff',
+  '#2cc4d6',
+  '#ff7ab8',
+  '#c9cdd3',
+];
+
+type Dialogue =
+  | { kind: 'rename'; calendar: Calendar }
+  | { kind: 'color'; calendar: Calendar }
+  | { kind: 'delete'; calendar: Calendar }
+  | { kind: 'share'; calendar: Calendar }
+  | { kind: 'reminders'; calendar: Calendar }
+  | { kind: 'create' }
+  | { kind: 'subscribe' };
+
+function errorText(err: unknown): string {
+  if (err instanceof ApiError && (err.code === 'caldav_read_only' || err.status === 503))
+    return tc.manage.readOnlyServer;
+  if (err instanceof ApiError && err.status === 400) return err.message || tc.manage.badUrl;
+  if (err instanceof ApiError && err.status === 502) return tc.manage.unreachable;
+  return writeError(err);
+}
+
+/** The menu of one calendar of the left column: rename, color, hide, delete. */
+export function CalendarMenu({ calendar }: { calendar: Calendar }) {
+  const [dialogue, setDialogue] = useState<Dialogue | null>(null);
+  const edit = useEditCalendar();
+  const name = calendar.displayName ?? calendar.name;
+  return (
+    <>
+      <MenuTrigger>
+        <AriaButton className={d.more} aria-label={tc.manage.menu(name)}>
+          <More />
+        </AriaButton>
+        <Popover placement="bottom end" className={d.popover}>
+          <Menu
+            className={d.menu}
+            onAction={(key) => {
+              if (key === 'hide') edit.mutate({ id: calendar.id, ignored: true });
+              else
+                setDialogue({ kind: key as 'rename' | 'color' | 'delete' | 'share' | 'reminders', calendar });
+            }}
+          >
+            <MenuItem id="rename" className={d.item}>
+              {tc.manage.rename}
+            </MenuItem>
+            <MenuItem id="color" className={d.item}>
+              {tc.manage.color}
+            </MenuItem>
+            {!calendar.readOnly && (
+              <MenuItem id="share" className={d.item}>
+                {tc.share.menu}
+              </MenuItem>
+            )}
+            {!calendar.readOnly && (
+              <MenuItem id="reminders" className={d.item}>
+                {tr.defaultMenu}
+              </MenuItem>
+            )}
+            <MenuItem id="hide" className={d.item}>
+              {tc.manage.hide}
+            </MenuItem>
+            <MenuItem id="delete" className={d.item} data-danger>
+              {tc.manage.remove}
+            </MenuItem>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
+      {dialogue && <ManageDialogs dialogue={dialogue} close={() => setDialogue(null)} />}
+    </>
+  );
+}
+
+/** The "+" of the calendars heading: a new calendar, or a subscription to an ICS address. */
+export function NewCalendarMenu() {
+  const [dialogue, setDialogue] = useState<Dialogue | null>(null);
+  return (
+    <>
+      <MenuTrigger>
+        <AriaButton className={d.more} aria-label={tc.manage.newCalendar}>
+          <Plus />
+        </AriaButton>
+        <Popover placement="bottom end" className={d.popover}>
+          <Menu className={d.menu} onAction={(key) => setDialogue({ kind: key as 'create' | 'subscribe' })}>
+            <MenuItem id="create" className={d.item}>
+              {tc.manage.newCalendar}
+            </MenuItem>
+            <MenuItem id="subscribe" className={d.item}>
+              {tc.manage.subscribe}
+            </MenuItem>
+          </Menu>
+        </Popover>
+      </MenuTrigger>
+      {dialogue && <ManageDialogs dialogue={dialogue} close={() => setDialogue(null)} />}
+    </>
+  );
+}
+
+/** Calendars the user hid, to bring back. */
+export function HiddenCalendars() {
+  const hidden = (useCalendars().data ?? []).filter((c) => c.ignored);
+  const edit = useEditCalendar();
+  if (hidden.length === 0) return null;
+  return (
+    <ul className={d.hidden} aria-label={tc.manage.show}>
+      {hidden.map((c) => (
+        <li key={c.id}>
+          <AriaButton className={d.show} onPress={() => edit.mutate({ id: c.id, ignored: false })}>
+            {tc.manage.show} {c.displayName ?? c.name}
+          </AriaButton>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ManageDialogs({ dialogue, close }: { dialogue: Dialogue; close: () => void }) {
+  const edit = useEditCalendar();
+  const create = useCreateCalendar();
+  const remove = useDeleteCalendar();
+  const subscribe = useSubscribeIcs();
+  const accounts = useCalendars().data ?? [];
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (job: Promise<unknown>) => {
+    setError(null);
+    try {
+      await job;
+      close();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  if (dialogue.kind === 'reminders')
+    return <DefaultReminderDialog calendar={dialogue.calendar} close={close} />;
+  if (dialogue.kind === 'share') return <ShareDialog calendar={dialogue.calendar} close={close} />;
+
+  if (dialogue.kind === 'delete') {
+    const name = dialogue.calendar.displayName ?? dialogue.calendar.name;
+    return (
+      <ScopeDialog
+        title={tc.manage.deleteTitle}
+        text={tc.manage.deleteText(name)}
+        note={error ?? undefined}
+        busy={remove.isPending}
+        choices={[{ key: 'delete', label: tc.manage.deleteConfirm, danger: true }]}
+        onCancel={close}
+        onChoose={() => void run(remove.mutateAsync(dialogue.calendar.id))}
+      />
+    );
+  }
+
+  const accountList = [...new Map(accounts.map((c) => [c.accountId, c.accountName])).entries()];
+  return (
+    <FormDialog
+      title={
+        dialogue.kind === 'rename'
+          ? tc.manage.rename
+          : dialogue.kind === 'color'
+            ? tc.manage.color
+            : dialogue.kind === 'create'
+              ? tc.manage.newCalendar
+              : tc.manage.subscribe
+      }
+      kind={dialogue.kind}
+      calendar={'calendar' in dialogue ? dialogue.calendar : undefined}
+      accounts={accountList}
+      error={error}
+      busy={edit.isPending || create.isPending || subscribe.isPending}
+      onCancel={close}
+      onSubmit={(v) => {
+        if (dialogue.kind === 'rename')
+          void run(edit.mutateAsync({ id: dialogue.calendar.id, displayName: v.name.trim() || null }));
+        else if (dialogue.kind === 'color')
+          void run(edit.mutateAsync({ id: dialogue.calendar.id, color: v.color }));
+        else if (dialogue.kind === 'create')
+          void run(create.mutateAsync({ accountId: v.accountId, name: v.name.trim(), color: v.color }));
+        else
+          void run(
+            subscribe.mutateAsync({
+              url: v.url.trim(),
+              ...(v.name.trim() ? { name: v.name.trim() } : {}),
+              color: v.color,
+            }),
+          );
+      }}
+    />
+  );
+}
+
+type Values = { name: string; url: string; color: string; accountId: string };
+
+function FormDialog(props: {
+  title: string;
+  kind: 'rename' | 'color' | 'create' | 'subscribe';
+  calendar: Calendar | undefined;
+  accounts: [string, string][];
+  error: string | null;
+  busy: boolean;
+  onCancel: () => void;
+  onSubmit: (v: Values) => void;
+}) {
+  const { kind, calendar } = props;
+  const [v, setV] = useState<Values>({
+    name: calendar ? (calendar.displayName ?? calendar.name) : '',
+    url: '',
+    color: calendar?.color ?? SWATCHES[0] ?? '#4b6bff',
+    accountId: props.accounts[0]?.[0] ?? '',
+  });
+  const needsName = kind === 'rename' || kind === 'create';
+  const showColor = kind !== 'rename';
+  const valid =
+    (!needsName || v.name.trim() !== '') &&
+    (kind !== 'subscribe' || /^(https?|webcal):\/\/\S+$/i.test(v.url.trim())) &&
+    (kind !== 'create' || v.accountId !== '');
+  return (
+    <ModalOverlay
+      className={d.overlay}
+      isOpen
+      isDismissable
+      onOpenChange={(open) => {
+        if (!open) props.onCancel();
+      }}
+      UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
+    >
+      <Modal className={d.modal}>
+        <Dialog aria-label={props.title} className={d.dialog}>
+          <form
+            className={d.form}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (valid && !props.busy) props.onSubmit({ ...v, url: v.url.replace(/^webcal:/i, 'https:') });
+            }}
+          >
+            <Heading slot="title" className={d.title}>
+              {props.title}
+            </Heading>
+            {kind === 'subscribe' && (
+              <label className={d.field}>
+                <span>{tc.manage.url}</span>
+                <input
+                  className={d.input}
+                  type="url"
+                  autoFocus
+                  value={v.url}
+                  placeholder="https://"
+                  onChange={(e) => setV({ ...v, url: e.currentTarget.value })}
+                />
+              </label>
+            )}
+            {(needsName || kind === 'subscribe') && (
+              <label className={d.field}>
+                <span>{tc.manage.name}</span>
+                <input
+                  className={d.input}
+                  autoFocus={kind !== 'subscribe'}
+                  value={v.name}
+                  onChange={(e) => setV({ ...v, name: e.currentTarget.value })}
+                />
+              </label>
+            )}
+            {kind === 'create' && props.accounts.length > 1 && (
+              <label className={d.field}>
+                <span>{tc.manage.account}</span>
+                <select
+                  className={d.input}
+                  value={v.accountId}
+                  onChange={(e) => setV({ ...v, accountId: e.currentTarget.value })}
+                >
+                  {props.accounts.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {showColor && (
+              <fieldset className={d.swatches}>
+                <legend className="sr-only">{tc.manage.color}</legend>
+                {SWATCHES.map((c) => (
+                  <label
+                    key={c}
+                    className={d.swatch}
+                    style={{ background: c }}
+                    data-on={v.color === c || undefined}
+                  >
+                    <input
+                      type="radio"
+                      name="calendar-color"
+                      className="sr-only"
+                      value={c}
+                      aria-label={c}
+                      checked={v.color === c}
+                      onChange={() => setV({ ...v, color: c })}
+                    />
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {props.error && (
+              <p role="alert" className={d.error}>
+                {props.error}
+              </p>
+            )}
+            <div className={d.buttons}>
+              <AriaButton type="submit" className={d.primary} isDisabled={!valid || props.busy}>
+                {kind === 'create'
+                  ? tc.manage.create
+                  : kind === 'subscribe'
+                    ? tc.manage.subscribeAction
+                    : tc.manage.save}
+              </AriaButton>
+              <AriaButton className={d.button} onPress={props.onCancel}>
+                {tc.manage.cancel}
+              </AriaButton>
+            </div>
+          </form>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

@@ -18,6 +18,7 @@ import {
   setInviteReply,
   setReply,
 } from '@plimail/calendar';
+import { redactHref } from '@plimail/core';
 import type { AppDeps } from '../env.ts';
 import { type CalendarRuntime, calendarRuntime } from './runtime.ts';
 import { type CalendarForWrite, type EventForWrite, loadEvent, upsertEvent } from './store.ts';
@@ -154,7 +155,7 @@ export class EventWrites {
         stored = read.ical;
       }
     } catch (err) {
-      this.#deps.log.warn({ err, href }, 'calendar: could not re-read the event');
+      this.#deps.log.warn({ err, href: redactHref(href) }, 'calendar: could not re-read the event');
     }
     return upsertEvent(this.#deps.db, { calendarId, userId, href, etag, ical: stored });
   }
@@ -199,7 +200,10 @@ export class EventWrites {
     await client.putEvent(href, ical, creds, { etag: stored.etag });
     const again = await client.getEvent(href, creds);
     if (again && seriesMarkers(again.ical) < sent) {
-      this.#deps.log.warn({ href }, 'calendar: the server dropped exceptions and would not take them back');
+      this.#deps.log.warn(
+        { href: redactHref(href) },
+        'calendar: the server dropped exceptions and would not take them back',
+      );
     }
   }
 

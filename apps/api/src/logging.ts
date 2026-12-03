@@ -1,11 +1,6 @@
-import { type Config, createLogger, type Logger } from '@plimail/core';
+import { type Config, createLogger, type Logger, scrubEmails } from '@plimail/core';
 
-const EMAIL = /[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g;
-
-/** Masks anything that looks like an email address. */
-export function scrubEmails(text: string): string {
-  return text.replace(EMAIL, '[email]');
-}
+export { scrubEmails };
 
 type ErrorLike = {
   name?: unknown;

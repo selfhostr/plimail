@@ -91,6 +91,8 @@ type Owned = {
   eventUid: string;
   /** A share of `calendarId`, addressed to a third person. */
   shareId: string;
+  /** A file uploaded for a send (`mailSend.uploadAttachment`). */
+  uploadId: string;
   contactId: string;
   ruleId: string;
   blockedId: string;
@@ -252,6 +254,14 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     calendar_id: calendarId,
     email: `carol-${tag}@example.org`,
   });
+  const uploadId = await insert('mail_attachment_uploads', {
+    user_id: userId,
+    filename: 'a.txt',
+    content_type: 'text/plain',
+    size: 1,
+    data: Buffer.from('x'),
+    expires_at: new Date(Date.now() + 3_600_000),
+  });
   const eventUid = `e-${tag}`;
   const ical = ics({
     uid: eventUid,
@@ -316,6 +326,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     eventId,
     eventUid,
     shareId,
+    uploadId,
     contactId: pick(contact, 'id'),
     ruleId: pick(rule, 'id'),
     blockedId: pick(blocked, 'id'),
@@ -788,6 +799,10 @@ const CASES: Record<string, Case> = {
     noControl: 'the recipient is a third user: left in calendarShares.test.ts',
     req: (v) => del(`/api/calendar/shared-with-me/${v.shareId}`),
   },
+  'mailSend.deleteAttachment': {
+    error: 'Attachment not found',
+    req: (v) => del(`/api/mail/attachments/${v.uploadId}`),
+  },
   'calendar.createEvent': {
     error: 'Calendar not found',
     req: (v) =>
@@ -1034,6 +1049,7 @@ const forwarding = (id: IdAt, mine: Owned): Row => ({
   aliasId: id('body.aliasId', 'aliasId'),
   forwardedAttachments: [{ messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' }],
   forwardedMessages: [id('body.forwardedMessages[]', 'messageId')],
+  uploadedAttachments: [id('body.uploadedAttachments[]', 'uploadId')],
 });
 
 /** Id fields that CASES does not send: nested, optional or secondary (INV-24 on every id of a request). */
@@ -1095,6 +1111,10 @@ const NESTED: Record<string, NestedCase> = {
         existingAccountId: id('body.existingAccountId', 'accountId'),
         existingFolder: 'Drafts',
         existingUid: mine.draftUid,
+        uploadedAttachments: [id('body.uploadedAttachments[]', 'uploadId')],
+        forwardedAttachments: [
+          { messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' },
+        ],
         fromScheduled: { id: id('body.fromScheduled.id', 'scheduledId'), editToken: extra.editToken },
       },
     }),

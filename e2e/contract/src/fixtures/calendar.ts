@@ -25,7 +25,6 @@ const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccoun
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
 const NEW_SHARING = 'new route (#49, calendar sharing): the old backend has none';
-const shared = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarShare') });
 const shareEmail = (ctx: Ctx) => `share-${ctx.runId}@example.test`;
 const tokenOf = (ctx: Ctx) => {
   const url = stored<string>(ctx, 'calendarPublicUrl');

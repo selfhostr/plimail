@@ -641,11 +641,14 @@ const startsWith = (b: Uint8Array, sig: number[], at = 0) =>
   b.byteLength >= at + sig.length && sig.every((x, i) => b[at + i] === x);
 const text = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
 
+/** The first bytes a preview check reads: AVIF lists its brands across the whole `ftyp` box, up to this cap. */
+export const PREVIEW_HEAD_BYTES = 4096;
+
 /** An ISO BMFF `ftyp` box (first box of the file) whose major or a compatible brand is AVIF. */
 function isAvif(b: Uint8Array): boolean {
   if (b.byteLength < 16 || text(b, 4, 8) !== 'ftyp') return false;
   const size = ((b[0] ?? 0) << 24) | ((b[1] ?? 0) << 16) | ((b[2] ?? 0) << 8) | (b[3] ?? 0);
-  const end = Math.min(size >>> 0, b.byteLength, 4096);
+  const end = Math.min(size >>> 0, b.byteLength, PREVIEW_HEAD_BYTES);
   if (end < 16) return false;
   const brands = [text(b, 8, 12)];
   for (let i = 16; i + 4 <= end; i += 4) brands.push(text(b, i, i + 4));

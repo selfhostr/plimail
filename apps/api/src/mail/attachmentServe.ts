@@ -10,6 +10,7 @@ import {
   bytesMatchPreviewType,
   contentDisposition,
   PREVIEW_CSP,
+  PREVIEW_HEAD_BYTES,
   servedAttachmentType,
   withTimeout,
 } from './body.ts';
@@ -149,10 +150,10 @@ export async function serveAttachment(req: AttachmentRequest): Promise<Response 
     last = r.last;
   }
 
-  // The preview checks the file's first bytes: from the stream itself, or apart for a range further in.
+  // The preview checks the file's first bytes (enough of them for an AVIF's brands): from the stream itself, or apart for a range further in.
   if (req.preview && first > 0) {
-    const start = await openPartStream(req.read, { limit: 16 });
-    const head = start ? await collect(start, 16) : null;
+    const start = await openPartStream(req.read, { limit: PREVIEW_HEAD_BYTES });
+    const head = start ? await collect(start, PREVIEW_HEAD_BYTES) : null;
     if (!(head instanceof Uint8Array) || !bytesMatchPreviewType(req.type, head))
       return { status: 415, error: NOT_PREVIEWABLE };
   }
@@ -164,7 +165,7 @@ export async function serveAttachment(req: AttachmentRequest): Promise<Response 
   if (!opened) return { status: 404, error: 'Could not fetch attachment' };
   let chunks = opened;
   if (req.preview && first === 0) {
-    const peeked = await peek(opened, 16);
+    const peeked = await peek(opened, PREVIEW_HEAD_BYTES);
     if (!bytesMatchPreviewType(req.type, peeked.head)) {
       await opened.return(undefined);
       return { status: 415, error: NOT_PREVIEWABLE };

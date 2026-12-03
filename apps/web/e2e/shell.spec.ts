@@ -14,8 +14,12 @@ const mockup = renderMockup(
 );
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 
-/** Largest share of differing pixels accepted between the app's left column and the mockup's. */
-const MAX_DIFF_RATIO = Number(process.env.SHELL_MAX_DIFF_RATIO ?? 0.001);
+/**
+ * Largest share of differing pixels accepted between the app's left column and the mockup's. 0.012 since the
+ * changes asked after the mockup (measured 0.987 %): the split Écrire button (63), the chevron in place of the
+ * triangle and the account rows moved 5 px (60), the name next to the initial (58). Everything else is within 0.1 %.
+ */
+const MAX_DIFF_RATIO = Number(process.env.SHELL_MAX_DIFF_RATIO ?? 0.012);
 const NOW = new Date('2026-11-30T09:00:00+01:00'); // a Monday: tomorrow is Tuesday, Thursday is three days on
 
 /** Serves the mockup with Inter from the same files as the app, instead of Google Fonts. */

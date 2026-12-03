@@ -104,12 +104,10 @@ test.describe('motion on', () => {
       () =>
         new Promise<number[]>((resolve) => {
           const aside = document.querySelector('aside') as HTMLElement;
-          const button = document.querySelector<HTMLElement>(
-            'button[aria-expanded="true"][aria-label^="Replier"]',
-          );
           const out: number[] = [];
           const start = performance.now();
-          button?.click();
+          // Retour 59: no fold button; Ctrl+B is the keyboard way, the same call as dragging the edge.
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true }));
           const tick = () => {
             out.push(Math.round(aside.getBoundingClientRect().width));
             if (performance.now() - start < 500) requestAnimationFrame(tick);

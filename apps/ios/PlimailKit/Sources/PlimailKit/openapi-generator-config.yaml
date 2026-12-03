@@ -1,0 +1,16 @@
+# openapi.json is a link to packages/contract/openapi.json, generated from the contract. Only the operations
+# the app calls are generated; add one here when a screen needs it.
+generate:
+  - types
+  - client
+accessModifier: package
+namingStrategy: idiomatic
+filter:
+  operations:
+    - auth_login
+    - auth_totpChallenge
+    - auth_me
+    - auth_logout
+    - accounts_list
+    - mail_listFolders
+    - mail_listMessages

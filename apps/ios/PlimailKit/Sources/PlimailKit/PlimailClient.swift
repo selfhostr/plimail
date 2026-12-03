@@ -1,0 +1,222 @@
+public import Foundation
+public import OpenAPIRuntime
+import OpenAPIURLSession
+
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// The API as the app uses it: the generated client (`openapi.json`, filtered by
+/// `openapi-generator-config.yaml`) behind calls that speak in `Models.swift` types.
+public final class PlimailClient: Sendable {
+    public let serverURL: URL
+    let store: any CredentialStore
+    let client: Client
+
+    /// Over the network (URLSession).
+    public convenience init(serverURL: URL, store: any CredentialStore) {
+        self.init(serverURL: serverURL, store: store, optionalTransport: nil)
+    }
+
+    /// Over another transport: a test's `FixtureTransport`.
+    public convenience init(serverURL: URL, store: any CredentialStore, transport: any ClientTransport) {
+        self.init(serverURL: serverURL, store: store, optionalTransport: transport)
+    }
+
+    private init(serverURL: URL, store: any CredentialStore, optionalTransport transport: (any ClientTransport)?) {
+        self.serverURL = serverURL
+        self.store = store
+        client = Client(
+            serverURL: serverURL,
+            configuration: Configuration(dateTranscoder: FlexibleISO8601Transcoder()),
+            transport: transport ?? URLSessionTransport(configuration: .init(session: Self.urlSession())),
+            middlewares: [AuthMiddleware(store: store)]
+        )
+    }
+
+    /// No shared cookie jar: the session cookie lives in the `CredentialStore` only.
+    static func urlSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpCookieStorage = nil
+        configuration.timeoutIntervalForRequest = 30
+        return URLSession(configuration: configuration)
+    }
+
+    public var hasCredential: Bool { store.load() != nil }
+
+    /// Whether `serverURL` answers like a Plimail server (signed in or not).
+    public func probe() async throws {
+        switch try await client.authMe() {
+        case .ok, .unauthorized: return
+        case let other: throw Self.rejection(other)
+        }
+    }
+
+    public func login(username: String, password: String) async throws -> LoginResult {
+        store.save(nil)
+        switch try await client.authLogin(body: .json(.init(username: username, password: password))) {
+        case .ok(let ok):
+            let payload = try ok.body.json
+            if let signedIn = payload.value1 { return .signedIn(User(signedIn.user)) }
+            guard let challenge = payload.value2 else { throw PlimailError.rejected("ok", message: nil) }
+            if challenge.value1 != nil { return .totpRequired }
+            if challenge.value2 != nil { return .unsupportedChallenge("emailOTP") }
+            return .unsupportedChallenge("mfaEnrollment")
+        case .unauthorized(let response):
+            throw PlimailError.unauthorized(try? response.body.json.error)
+        case let other:
+            throw Self.rejection(other)
+        }
+    }
+
+    /// The second step of `login`, on the session cookie it set.
+    public func verifyTOTP(code: String) async throws -> User {
+        let code = code.filter { !$0.isWhitespace }
+        switch try await client.authTotpChallenge(body: .json(.init(code: code))) {
+        case .ok(let ok):
+            return User(try ok.body.json.user)
+        case .unauthorized(let response):
+            throw PlimailError.unauthorized(try? response.body.json.error)
+        case let other:
+            throw Self.rejection(other)
+        }
+    }
+
+    public func currentUser() async throws -> User {
+        try await signedIn {
+            switch try await client.authMe() {
+            case .ok(let ok):
+                let user = try ok.body.json.user
+                return User(id: user.id, username: user.username, displayName: user.displayName)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func accounts() async throws -> [MailAccount] {
+        try await signedIn {
+            switch try await client.accountsList() {
+            case .ok(let ok):
+                return try ok.body.json
+                    .filter { $0.enabled != false }
+                    .map { MailAccount(id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color) }
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func mailboxes(accountId: String) async throws -> [Mailbox] {
+        try await signedIn {
+            switch try await client.mailListFolders(path: .init(id: accountId)) {
+            case .ok(let ok):
+                return try ok.body.json.filter { !$0.noSelect }.map(Mailbox.init)
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    public func messages(accountId: String, mailboxPath: String, limit: Int = 50) async throws -> [MessageSummary] {
+        try await signedIn {
+            let query = Operations.MailListMessages.Input.Query(
+                accountId: accountId, folder: mailboxPath, limit: String(limit))
+            switch try await client.mailListMessages(query: query) {
+            case .ok(let ok):
+                let list = try ok.body.json
+                // Without `threaded` the server answers the flat list; a threaded one is read the same way.
+                if let flat = list.value2 { return flat.messages.map(MessageSummary.init) }
+                if let threaded = list.value1 { return threaded.messages.map(MessageSummary.init) }
+                return []
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Ends the session on the server when it can, and forgets the credential in any case.
+    public func logout() async {
+        defer { store.save(nil) }
+        _ = try? await client.authLogout(body: .json(.init()))
+    }
+
+    /// A refused credential is forgotten, so that the app goes back to the sign-in screen.
+    private func signedIn<T>(_ call: () async throws -> T) async throws -> T {
+        do {
+            return try await call()
+        } catch PlimailError.unauthorized(let message) {
+            store.save(nil)
+            throw PlimailError.unauthorized(message)
+        }
+    }
+
+    static func rejection(_ output: Any) -> PlimailError {
+        let mirror = Mirror(reflecting: output)
+        return .rejected(mirror.children.first?.label ?? String(describing: output), message: nil)
+    }
+}
+
+/// The API writes `toISOString()` (`2026-12-02T08:14:00.000Z`); some values come without the fraction.
+struct FlexibleISO8601Transcoder: DateTranscoder {
+    func encode(_ date: Date) throws -> String {
+        date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    }
+
+    func decode(_ text: String) throws -> Date {
+        if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+            return date
+        }
+        return try Date(text, strategy: Date.ISO8601FormatStyle())
+    }
+}
+
+extension User {
+    init(_ user: Components.Schemas.AuthUser) {
+        self.init(id: user.id, username: user.username, displayName: user.displayName)
+    }
+}
+
+extension Mailbox {
+    init(_ folder: Components.Schemas.MailFolder) {
+        self.init(
+            id: folder.id,
+            accountId: folder.accountId,
+            path: folder.path,
+            name: folder.name,
+            role: Role(specialUse: folder.specialUse, path: folder.path),
+            unreadCount: folder.unreadCount,
+            totalCount: folder.totalCount
+        )
+    }
+}
+
+extension Mailbox.Role {
+    init(specialUse: String?, path: String) {
+        switch specialUse?.lowercased() {
+        case "\\inbox": self = .inbox
+        case "\\sent": self = .sent
+        case "\\drafts": self = .drafts
+        case "\\archive", "\\all": self = .archive
+        case "\\junk": self = .junk
+        case "\\trash": self = .trash
+        default: self = path.uppercased() == "INBOX" ? .inbox : .other
+        }
+    }
+}
+
+extension MessageSummary {
+    init(_ row: Components.Schemas.MessageListItem) {
+        self.init(
+            id: row.id, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
+            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments)
+    }
+
+    init(_ row: Components.Schemas.ThreadListItem) {
+        self.init(
+            id: row.id, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
+            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments)
+    }
+}

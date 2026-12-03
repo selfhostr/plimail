@@ -675,7 +675,7 @@ verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from th
   again starts no new budget): one per minute for a user and an address, 10 an hour and 20 a day per user,
   5 an hour per address whoever asks. A send the system email could not attempt (`503`) is not counted.
 - **Storage.** `email_account_verifications` and `address_verification_sends` (migration
-  `0027_account_address_verifications`): one proof row per account (`ON DELETE CASCADE`) with the normalized
+  `0050_account_address_verifications`): one proof row per account (`ON DELETE CASCADE`) with the normalized
   address, the account's address as it was, `verified_at`, an HMAC of the pending code (key derived from
   `ENCRYPTION_KEY` for this use only), its expiry and the tries; the send log, one row per code sent, kept a
   day. The code itself is never stored.

@@ -4,6 +4,7 @@ export * from './api/admin.ts';
 export * from './api/ai.ts';
 export * from './api/auth.ts';
 export * from './api/calendar.ts';
+export * from './api/categories.ts';
 export * from './api/contacts.ts';
 export * from './api/mail-actions.ts';
 export * from './api/mail-read.ts';

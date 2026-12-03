@@ -548,14 +548,16 @@ stopped on shutdown before the pool closes). The old backend ran it in the IMAP 
 
 ## mail.setCategory
 
-`PATCH /api/mail/messages/:id/category`, session. **V1.1-empty** (categories are V1.1).
+`PATCH /api/mail/messages/:id/category`, session. The category menu of a message.
 
 - Params: `id` UUID. Body: `{ "category": "primary" | "newsletter" | "promotion" | "automated" | "social" }`.
 - 200 `{ "ok": true, "category": string }`.
 - 400 `Invalid message id`, `Invalid category`. 404 `Message not found`.
-- Old effect: `messages.category` set (a chosen `primary` is stored as `primary`, not NULL).
-- V1: validate as above and answer `{ "ok": true, "category": <category> }`. Writing the column is
-  harmless and may be kept; it must never be a 500.
+- Effect: `MailEngine.setCategory(userId, [id], category)`: `messages.category` set, a chosen `primary`
+  stored as `primary`, not NULL, so a resync or Recategorize never changes it. Database only, no IMAP
+  keyword (so also in the shadow run). The engine skips a message of another user: it changed nothing,
+  `404 Message not found`. As in the old backend, a row marked deleted can still be set.
+- The front changes the row at once and rolls it back on an error.
 - Source: `mail.js` l. 2570-2599.
 
 ## mail.unsubscribe

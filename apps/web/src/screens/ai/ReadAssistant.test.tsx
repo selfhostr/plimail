@@ -21,6 +21,10 @@ const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'cli
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
   Element.prototype.scrollTo ??= () => {};
+  // "Rédiger une réponse" opens Écrire, whose editor asks for the caret's coordinates jsdom does not lay out.
+  Range.prototype.getClientRects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  document.elementFromPoint = () => null;
 });
 afterAll(() => {
   if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
@@ -87,13 +91,15 @@ describe('the assistant in the reading pane', () => {
     expect(screen.queryByRole('region', { name: 'Résumé' })).toBeNull();
   });
 
-  it('drafts a reply as text to copy', async () => {
+  it('drafts a reply and opens it in Écrire', async () => {
     const { user, dialog } = await openMenu();
     await user.click(within(dialog).getByRole('menuitem', { name: /Rédiger une réponse/ }));
-    const panel = await screen.findByRole('region', { name: 'Brouillon de réponse' });
-    await within(panel).findByText(/Merci pour la relecture/);
+    await screen.findByRole('combobox', { name: 'De' }, { timeout: 3000 });
+    const reply = screen.getByRole('region', { name: 'Réponse' });
+    expect(within(reply).getByRole('textbox', { name: 'Corps du message' }).textContent).toMatch(
+      /Merci pour la relecture/,
+    );
     expect(runs).toEqual([{ action: 'reply', messageId: thread }]);
-    expect(within(panel).getByRole('button', { name: 'Copier' })).toBeTruthy();
   });
 
   it('asks a free question', async () => {

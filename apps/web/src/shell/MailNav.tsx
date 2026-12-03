@@ -31,6 +31,7 @@ import {
 } from '../accounts/unread.ts';
 import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { openCompose } from '../screens/compose/store.ts';
 import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
@@ -88,7 +89,12 @@ export function MailNav() {
 
   return (
     <>
-      <Button variant="primary" icon={<IconCompose />} className={s.primary}>
+      <Button
+        variant="primary"
+        icon={<IconCompose />}
+        className={s.primary}
+        onPress={() => openCompose({ mode: 'new' })}
+      >
         {t.compose}
       </Button>
       <nav aria-label={t.mailboxes} className={s.nav}>

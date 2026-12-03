@@ -1,0 +1,32 @@
+// The original of a reply or a forward, folded under the text: it goes with the message (`quotedBody`)
+// and can be read here, as text, without entering the editor.
+import { useId, useState } from 'react';
+import s from './Compose.module.css';
+import { tc } from './strings.ts';
+
+export function QuoteFold({ text }: { text: string | undefined }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const quote = text?.replace(/^\n+/, '');
+  if (!quote) return null;
+  return (
+    <div className={s.quoteFold}>
+      <button
+        type="button"
+        className={s.quoteToggle}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={open ? tc.hideQuote : tc.showQuote}
+        title={open ? tc.hideQuote : tc.showQuote}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span aria-hidden="true">•••</span>
+      </button>
+      {open ? (
+        <section id={id} aria-label={tc.quoteLabel} className={s.quoteText}>
+          {quote}
+        </section>
+      ) : null}
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 import { fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useCompose } from '../compose/store.ts';
 import { BodyFrame, SANDBOX } from './BodyFrame.tsx';
 
 let seen: KeyboardEvent[] = [];
@@ -38,7 +39,7 @@ describe('body frame', () => {
     expect(SANDBOX.split(' ')).not.toContain('allow-scripts');
   });
 
-  it('opens web and mail links in a new tab, cut from this page', () => {
+  it('opens web links in a new tab, cut from this page, and mail links in Écrire', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const frame = loadedFrame();
     for (const href of ['https://example.org/a', 'http://example.org/b', 'mailto:ann@example.org']) {
@@ -47,8 +48,8 @@ describe('body frame', () => {
     expect(open.mock.calls).toEqual([
       ['https://example.org/a', '_blank', 'noopener,noreferrer'],
       ['http://example.org/b', '_blank', 'noopener,noreferrer'],
-      ['mailto:ann@example.org', '_blank', 'noopener,noreferrer'],
     ]);
+    expect(useCompose.getState().session?.prefill?.to).toEqual([{ email: 'ann@example.org', name: null }]);
   });
 
   it('follows no other scheme, nor an anchor', () => {

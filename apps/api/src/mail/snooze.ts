@@ -42,6 +42,14 @@ async function snoozeFolder(ctx: MailContext, accountId: string): Promise<string
   const path = await ctx.ops.createFolder(accountId, SNOOZED_FOLDER);
   await sql`INSERT INTO folders (account_id, name, path) VALUES (${accountId}, ${SNOOZED_FOLDER}, ${path})
     ON CONFLICT (account_id, path) DO NOTHING`.execute(ctx.db);
+  // Synced once while still empty, so its UIDVALIDITY is known before anything moves in. Otherwise the
+  // folder's first background sync finds cached rows under an unknown UIDVALIDITY, voids them and fetches
+  // them again under new ids, and an Unsnooze of the id the reader holds fails (G2 run 14). Best effort.
+  try {
+    await ctx.ops.syncFolder(accountId, path);
+  } catch (err) {
+    ctx.log.warn({ err }, 'snooze folder: first sync failed');
+  }
   return path;
 }
 

@@ -11,17 +11,17 @@ export const n = {
   enable: 'Activer',
   disable: 'Désactiver',
   deniedHelp:
-    "Ce navigateur bloque les notifications de Plimail. Autorise-les dans les réglages du site (l'icône à gauche de l'adresse), puis recharge la page.",
+    "Ce navigateur bloque les notifications de Plimail. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
   unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',
   notConfigured:
-    "Le push n'est pas configuré sur ce serveur : demande à son administrateur de définir les clés VAPID.",
-  enableError: "Impossible d'activer les notifications. Réessaie dans un instant.",
-  disableError: 'Impossible de désactiver les notifications. Réessaie dans un instant.',
+    "Le push n'est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.",
+  enableError: "Impossible d'activer les notifications. Réessayez dans un instant.",
+  disableError: 'Impossible de désactiver les notifications. Réessayez dans un instant.',
   accountsTitle: 'Par compte',
   accountsLabel: 'Comptes qui notifient',
   accountsEmpty: "Aucun compte mail pour l'instant.",
   muted: (name: string) => `Notifications de ${name}`,
-  mutedHint: 'Réglage valable pour tous tes appareils.',
+  mutedHint: 'Réglage valable pour tous vos appareils.',
   // Folders of each account
   foldersToggle: (name: string) => `Dossiers qui notifient pour ${name}`,
   foldersSummary: (labels: string[]) =>

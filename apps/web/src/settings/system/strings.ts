@@ -6,7 +6,7 @@ export const y = {
   versions: 'Versions',
   web: 'Application web',
   server: 'Serveur',
-  serverHint: 'La version qui tourne sur ton instance.',
+  serverHint: 'La version qui tourne sur votre instance.',
   revision: 'Révision',
   loading: 'Chargement…',
   unavailable: 'Indisponible',

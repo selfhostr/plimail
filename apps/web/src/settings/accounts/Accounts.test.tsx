@@ -65,7 +65,7 @@ describe('delete an account', () => {
     const { user, list } = await open();
     await pick(user, rowOf(list, 'Factures'), 'Factures', 'Supprimer');
     const dialog = await screen.findByRole('alertdialog', { name: 'Supprimer le compte Factures ?' });
-    expect(within(dialog).getByText(/Ton courrier reste sur le serveur/)).toBeTruthy();
+    expect(within(dialog).getByText(/Votre courrier reste sur le serveur/)).toBeTruthy();
     expect(within(dialog).getByText(/factures@perso\.test/)).toBeTruthy();
     expect(calls('accounts.delete')).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer le compte' }));
@@ -416,7 +416,7 @@ describe('edit an account', () => {
     await user.clear(host);
     await user.type(host, 'imap.autre.test');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(await within(dialog).findByText(/saisis à nouveau le mot de passe/)).toBeTruthy();
+    expect(await within(dialog).findByText(/saisissez à nouveau le mot de passe/)).toBeTruthy();
     expect(calls('accounts.update')).toHaveLength(0);
 
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'nouveau');
@@ -453,7 +453,7 @@ describe('edit an account', () => {
     );
     await user.type(within(dialog).getByLabelText('Nom du compte'), ' bis');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(await within(dialog).findByText(/saisis à nouveau le mot de passe/)).toBeTruthy();
+    expect(await within(dialog).findByText(/saisissez à nouveau le mot de passe/)).toBeTruthy();
   });
 
   it('saves the name, the sender name and the unified inbox flag', async () => {

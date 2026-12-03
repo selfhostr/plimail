@@ -62,7 +62,7 @@ describe('settings notifications, this browser', () => {
     fakeEnv({ permission: 'denied' });
     await renderApp('/settings/notifications');
     expect(await screen.findByText('Refusées')).toBeTruthy();
-    expect(screen.getByText(/Autorise-les dans les réglages du site/)).toBeTruthy();
+    expect(screen.getByText(/Autorisez-les dans les réglages du site/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Activer' })).toBeNull();
   });
 

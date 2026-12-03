@@ -2,10 +2,10 @@
    (rows, groups, selects) and Main.dc.html (the AI menu, text buttons). No new look: same tokens,
    radii and sizes. */
 
-/* Groups side by side, as many on a line as 380 px each allows (Reglages.dc.html). */
+/* Groups one under the other: side by side they left gaps whenever one was taller than its neighbour. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  grid-template-columns: minmax(0, 760px);
   gap: 12px 48px;
   align-items: start;
 }

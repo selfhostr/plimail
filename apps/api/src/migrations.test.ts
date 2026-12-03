@@ -102,6 +102,49 @@ describe('calendar_shares', () => {
   let t: TestDb;
   afterEach(() => t.close());
 
+  it('binds the shares made before to the one user holding the address, once', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [own, bob, mal] = [await user('own'), await user('bob'), await user('mal')];
+    const account = (u: string, email: string) =>
+      q("INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', $2)", [u, email]);
+    const acc = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+        [own],
+      )
+    ).rows[0]?.id;
+    const cal = (
+      await q(
+        "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+        [acc, own],
+      )
+    ).rows[0]?.id;
+    await account(bob, 'Bob@example.org');
+    await account(bob, 'both@example.org');
+    await account(mal, 'both@example.org');
+    // As a database from before 0019: shares without recipients.
+    await q('DROP TABLE calendar_share_recipients_backfill');
+    await q('DROP TABLE calendar_share_recipients');
+    for (const email of ['bob@example.org', 'both@example.org', 'later@example.org']) {
+      await q('INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, $2)', [cal, email]);
+    }
+    const bound = async () =>
+      (
+        await q(
+          'SELECT s.email, r.user_id FROM calendar_share_recipients r JOIN calendar_shares s ON s.id = r.share_id ORDER BY s.email',
+        )
+      ).rows;
+    await applyMigrations(t.db);
+    expect(await bound()).toEqual([{ email: 'bob@example.org', user_id: bob }]);
+    // Claiming an address afterwards binds nothing on the next start.
+    await account(mal, 'later@example.org');
+    await applyMigrations(t.db);
+    expect(await bound()).toEqual([{ email: 'bob@example.org', user_id: bob }]);
+  });
+
   it('keeps one share per address and calendar, and goes with its calendar', async () => {
     t = await createTestDb();
     await applyMigrations(t.db);
@@ -359,6 +402,8 @@ describe('applying to a database in each state', () => {
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
       'account_notification_folders',
       'calendar_public_links',
+      'calendar_share_recipients',
+      'calendar_share_recipients_backfill',
       'calendar_shares',
       'carddav_accounts',
       'carddav_books',

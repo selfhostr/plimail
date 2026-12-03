@@ -143,7 +143,7 @@ describe('mail sidebar', () => {
   it('opens the add-account flow instead of an empty sidebar when there is no account', async () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
     await renderApp('/mail');
-    expect(await screen.findByRole('heading', { name: 'Ajoute ta première boîte mail' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Ajoutez votre première boîte mail' })).toBeTruthy();
   });
 
   it('says when accounts cannot be loaded', async () => {

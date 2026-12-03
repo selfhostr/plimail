@@ -75,7 +75,7 @@ describe('admin: users', () => {
   it('lists every user with role, state and 2FA', async () => {
     await open();
     await screen.findByText('7 utilisateurs');
-    expect(within(rowOf('noe')).getByText('toi')).toBeTruthy();
+    expect(within(rowOf('noe')).getByText('vous')).toBeTruthy();
     expect(within(rowOf('theo')).getByText('Administrateur')).toBeTruthy();
     expect(within(rowOf('marie')).getByText('Désactivé')).toBeTruthy();
     expect(within(rowOf('julien')).getByText(/Sans 2FA/)).toBeTruthy();
@@ -96,11 +96,11 @@ describe('admin: users', () => {
     const d = await screen.findByRole('alertdialog', { name: 'Supprimer claire ?' });
     const confirm = within(d).getByRole('button', { name: 'Supprimer définitivement' });
     expect(confirm.hasAttribute('disabled') || confirm.getAttribute('aria-disabled') === 'true').toBe(true);
-    await user.type(within(d).getByLabelText('Tape « claire » pour confirmer'), 'Claire');
+    await user.type(within(d).getByLabelText('Tapez « claire » pour confirmer'), 'Claire');
     await user.click(confirm);
     expect(adminMock.users.some((u) => u.username === 'claire')).toBe(true);
-    await user.clear(within(d).getByLabelText('Tape « claire » pour confirmer'));
-    await user.type(within(d).getByLabelText('Tape « claire » pour confirmer'), 'claire');
+    await user.clear(within(d).getByLabelText('Tapez « claire » pour confirmer'));
+    await user.type(within(d).getByLabelText('Tapez « claire » pour confirmer'), 'claire');
     await user.click(within(d).getByRole('button', { name: 'Supprimer définitivement' }));
     expect(await screen.findByText('claire est supprimé.')).toBeTruthy();
     expect(adminMock.users.some((u) => u.username === 'claire')).toBe(false);

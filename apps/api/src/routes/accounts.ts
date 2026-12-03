@@ -45,6 +45,11 @@ const [
 
 const AUTODISCOVER_PER_MINUTE = 20;
 const TESTS_PER_MINUTE = 10;
+/** Each create starts an IMAP connection, each reconnect another login: per-user minute budgets. */
+export const CREATES_PER_MINUTE = 10;
+export const RECONNECTS_PER_MINUTE = 20;
+/** Most mail accounts one user may have: each one holds IMAP connections and a sync loop. */
+export const MAX_ACCOUNTS_PER_USER = 50;
 const SIGNATURE_MOVED = {
   error: 'Signatures are now edited in Settings > Signatures. Reload the page to use it.',
   code: 'signature_moved' as const,
@@ -212,6 +217,14 @@ export const registerAccountRoutes: RouteModule = (api) => {
     create,
     async (c, { body }) => {
       const userId = ownerId(c);
+      const rate = acc.rateLimiter.consume(`account-create:${userId}`, CREATES_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return c.json({ error: 'Too many accounts added, try again in a minute' }, 429);
+      }
+      if ((await store.list(userId)).length >= MAX_ACCOUNTS_PER_USER) {
+        return c.json({ error: `Too many accounts (max ${MAX_ACCOUNTS_PER_USER})` }, 400);
+      }
       const icon = normalizeAccountIcon(body.icon);
       if (icon.error !== undefined) return c.json({ error: icon.error }, 400);
       if (hasHeaderInjectionChars(body.name) || hasHeaderInjectionChars(body.email_address)) {
@@ -521,6 +534,11 @@ export const registerAccountRoutes: RouteModule = (api) => {
   api.route(
     reconnect,
     async (c, { params, query }) => {
+      const rate = acc.rateLimiter.consume(`reconnect:${ownerId(c)}`, RECONNECTS_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return c.json({ error: 'Too many reconnect requests, try again in a minute' }, 429);
+      }
       const account = await store.find(ownerId(c), params.id);
       if (!account) return notFound(c);
       const id = account.id;

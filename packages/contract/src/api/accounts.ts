@@ -255,7 +255,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts',
     auth: 'session',
     body: CreateAccountBody,
-    responses: { 200: Account, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    responses: { 200: Account, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountscreate`,
   },
   {
@@ -313,6 +313,7 @@ export const accountsRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       404: ErrorBody,
+      429: ErrorBody,
     },
     spec: `${SPEC}#accountsreconnect`,
   },

@@ -27,7 +27,7 @@ const Empty = z.string();
 const photoContract = { ...photo, responses: { ...photo.responses, 400: Empty, 404: Empty, 500: Empty } };
 const gravatarContract = {
   ...gravatar,
-  responses: { ...gravatar.responses, 400: Empty, 404: Empty, 502: Empty },
+  responses: { ...gravatar.responses, 400: Empty, 404: Empty, 429: Empty, 502: Empty },
 };
 
 const IMAGE_SAFETY_HEADERS = {
@@ -36,7 +36,10 @@ const IMAGE_SAFETY_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-const empty = (c: Context<AppEnv>, status: 400 | 404 | 500 | 502) => c.body(null, status);
+const empty = (c: Context<AppEnv>, status: 400 | 404 | 429 | 500 | 502) => c.body(null, status);
+
+/** Gravatar fetches (cache misses) one user may start in a minute. */
+export const GRAVATAR_FETCHES_PER_MINUTE = 120;
 
 const image = (c: Context<AppEnv>, type: string, bytes: Buffer, etag?: string) => {
   const headers: Record<string, string> = {
@@ -121,7 +124,17 @@ export const registerContactsRoutes: RouteModule = (api) => {
   api.route(
     gravatarContract,
     async (c, { query }) => {
-      const out = await gravatarProxy.lookup(query.email);
+      let resetMs = 0;
+      const out = await gravatarProxy.lookup(query.email, () => {
+        const rate = deps.mailAccounts.rateLimiter.consume(
+          `gravatar:${c.get('userId')}`,
+          GRAVATAR_FETCHES_PER_MINUTE,
+          60_000,
+        );
+        resetMs = rate.resetMs;
+        return !rate.limited;
+      });
+      if (out.status === 429) c.header('Retry-After', String(Math.max(1, Math.ceil(resetMs / 1000))));
       return out.status === 200 ? image(c, out.type, out.bytes) : empty(c, out.status);
     },
     { onInvalid: (c) => empty(c, 400) },

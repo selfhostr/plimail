@@ -239,6 +239,15 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
       status: 200,
       body: {
         messages: [
+          { ...listRow, thread_id: 'list@x', unsubscribed_at: null, is_draft: false, in_trash: false },
+        ],
+        truncated: true,
+      },
+    },
+    {
+      status: 200,
+      body: {
+        messages: [
           {
             ...listRow,
             thread_id: null,

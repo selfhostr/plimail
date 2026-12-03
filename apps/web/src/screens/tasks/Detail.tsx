@@ -8,17 +8,11 @@ import type { Task, TaskList } from './contract.ts';
 import d from './Detail.module.css';
 import { joinDue, splitDue } from './detailModel.ts';
 import { MailChip } from './MailChip.tsx';
+import { anchorOf, dayNote, repeatProblem, ruleOfTask, rruleOfRule, type TaskRule } from './rrule.ts';
+import { RecurrenceEditor } from '../calendar/RecurrenceEditor.tsx';
+import { trc } from '../calendar/moreStrings.ts';
+import type { Rule } from '../calendar/recurrence.ts';
 import { isDone, subtasksOf } from './model.ts';
-import {
-  DAY_NAMES,
-  DAYS,
-  type Day,
-  type Freq,
-  formatRule,
-  parseRule,
-  type Rule,
-  repeatKind,
-} from './recurrence.ts';
 
 type Writes = ReturnType<typeof useTaskWrites>;
 
@@ -262,107 +256,65 @@ export function TaskDetail(props: {
 
 function Repeat(props: { task: Task; hasDue: boolean; readOnly: boolean; writes: Writes }) {
   const { task, hasDue, readOnly, writes } = props;
-  const kind = repeatKind(task.rrule);
-  const rule = parseRule(task.rrule);
-  const edit = (next: Rule) => void writes.update(task, { rrule: formatRule(next) });
+  const date = task.due ?? task.start;
+  const anchor = anchorOf(task);
+  const parsed: TaskRule = anchor ? ruleOfTask(task.rrule, anchor) : { state: task.rrule ? 'unsupported' : 'none' };
+  // What the editor holds before it is a rule the server can take (an interval being typed): kept here, sent
+  // when it is complete, and dropped as soon as the task's own rule changes under it.
+  const [draft, setDraft] = useState<{ base: string | null; rule: Rule | null } | null>(null);
+  const value = draft && draft.base === task.rrule ? draft.rule : parsed.state === 'ok' ? parsed.rule : null;
+  const problem = anchor && value ? repeatProblem(value, anchor) : null;
   const disabled = readOnly || !hasDue;
 
-  const choose = (value: string) => {
-    if (value === 'none') void writes.update(task, { rrule: null });
-    else if (value === 'daily') void writes.update(task, { rrule: 'FREQ=DAILY' });
-    else if (value === 'weekly') void writes.update(task, { rrule: 'FREQ=WEEKLY' });
-    else if (value === 'monthly') void writes.update(task, { rrule: 'FREQ=MONTHLY' });
-    else if (value === 'custom') edit({ freq: 'WEEKLY', interval: 2, byday: [] });
+  const change = (next: Rule | null) => {
+    setDraft({ base: task.rrule, rule: next });
+    if (next === null) return void writes.update(task, { rrule: null });
+    if (!anchor || !date || repeatProblem(next, anchor)) return;
+    const rrule = rruleOfRule(next, anchor, date);
+    if (rrule !== task.rrule) void writes.update(task, { rrule });
   };
 
+  const note = value && anchor ? dayNote(value, anchor) : null;
   return (
-    <>
-      <div className={d.row}>
-        <label className={d.label} htmlFor="task-repeat">
-          {t.tasksScreen.repeat}
-        </label>
+    <div className={d.row}>
+      <span className={d.label} id="task-repeat">
+        {t.tasksScreen.repeat}
+      </span>
+      {parsed.state === 'unsupported' && !draft ? (
+        <>
+          <p className={d.hint}>{t.tasksScreen.repeatUnsupportedHint}</p>
+          <output className={d.hint} aria-label={t.tasksScreen.repeatUnsupported}>
+            {task.rrule}
+          </output>
+        </>
+      ) : (
         <div className={d.control}>
-          <select
-            id="task-repeat"
-            className={d.input}
-            value={kind}
-            disabled={disabled}
-            aria-describedby={hasDue ? undefined : 'task-repeat-hint'}
-            onChange={(e) => choose(e.target.value)}
-          >
-            <option value="none">{t.tasksScreen.repeatNone}</option>
-            <option value="daily">{t.tasksScreen.repeatDaily}</option>
-            <option value="weekly">{t.tasksScreen.repeatWeekly}</option>
-            <option value="monthly">{t.tasksScreen.repeatMonthly}</option>
-            <option value="custom">{t.tasksScreen.repeatCustom}</option>
-            {kind === 'unsupported' && <option value="unsupported">{t.tasksScreen.repeatUnsupported}</option>}
-          </select>
-        </div>
-        {!hasDue && (
-          <p id="task-repeat-hint" className={d.hint}>
-            {t.tasksScreen.repeatNeedsDue}
-          </p>
-        )}
-        {kind === 'unsupported' && <p className={d.hint}>{t.tasksScreen.repeatUnsupportedHint}</p>}
-      </div>
-      {kind === 'custom' && rule && rule !== 'unsupported' && (
-        <div className={d.row}>
-          <span className={d.label}>{t.tasksScreen.repeatEvery}</span>
-          <div className={d.control}>
-            <input
-              type="number"
-              min={1}
-              max={999}
-              className={`${d.input} ${d.number}`}
-              aria-label={t.tasksScreen.repeatInterval}
-              value={rule.interval}
+          {anchor && (
+            <RecurrenceEditor
+              value={value}
+              onChange={change}
+              start={anchor}
+              rulesSupported
+              lenient
               disabled={disabled}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isInteger(n) && n >= 1 && n <= 999) edit({ ...rule, interval: n });
-              }}
+              describedBy={hasDue ? undefined : 'task-repeat-hint'}
             />
-            <select
-              className={d.input}
-              aria-label={t.tasksScreen.repeatUnit}
-              value={rule.freq}
-              disabled={disabled}
-              onChange={(e) => edit({ ...rule, freq: e.target.value as Freq, byday: [] })}
-            >
-              <option value="DAILY">{t.tasksScreen.unitDay(rule.interval)}</option>
-              <option value="WEEKLY">{t.tasksScreen.unitWeek(rule.interval)}</option>
-              <option value="MONTHLY">{t.tasksScreen.unitMonth}</option>
-              <option value="YEARLY">{t.tasksScreen.unitYear(rule.interval)}</option>
-            </select>
-          </div>
-          {rule.freq === 'WEEKLY' && (
-            <fieldset className={d.days} disabled={disabled}>
-              <legend className={d.srOnly}>{t.tasksScreen.repeatDays}</legend>
-              {DAYS.map((day) => (
-                <DayToggle key={day} day={day} rule={rule} onChange={edit} />
-              ))}
-            </fieldset>
           )}
+          {!anchor && <p className={d.hint}>{t.tasksScreen.repeatNeedsDue}</p>}
         </div>
       )}
-    </>
-  );
-}
-
-function DayToggle({ day, rule, onChange }: { day: Day; rule: Rule; onChange: (next: Rule) => void }) {
-  const on = rule.byday.includes(day);
-  return (
-    <button
-      type="button"
-      className={`${d.day} ${on ? d.dayOn : ''}`}
-      aria-pressed={on}
-      aria-label={DAY_NAMES[day]}
-      onClick={() =>
-        onChange({ ...rule, byday: DAYS.filter((x) => (x === day ? !on : rule.byday.includes(x))) })
-      }
-    >
-      {DAY_NAMES[day].charAt(0).toUpperCase()}
-    </button>
+      {!hasDue && anchor && (
+        <p id="task-repeat-hint" className={d.hint}>
+          {t.tasksScreen.repeatNeedsDue}
+        </p>
+      )}
+      {problem && (
+        <p role="alert" className={d.hint}>
+          {trc.problems[problem]}
+        </p>
+      )}
+      {note && <p className={d.hint}>{t.tasksScreen.dayNote[note]}</p>}
+    </div>
   );
 }
 

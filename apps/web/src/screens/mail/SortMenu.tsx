@@ -71,7 +71,15 @@ function summary(order: ListOrder): string {
   return [`${field}, ${dir}`, order.starredFirst ? st.starredFirst : ''].filter(Boolean).join(' · ');
 }
 
-export function SortMenu({ scope }: { scope: { accountId?: string; folder: string } }) {
+export function SortMenu({
+  scope,
+  onSelectAll,
+  onMarkAllRead,
+}: {
+  scope: { accountId?: string; folder: string };
+  onSelectAll: () => void;
+  onMarkAllRead: () => void;
+}) {
   const prefs = usePreferences();
   const patch = usePatchPreferences();
   const order = orderOf(prefs.data?.listSort, scope);
@@ -157,6 +165,13 @@ export function SortMenu({ scope }: { scope: { accountId?: string; folder: strin
               {st.reset}
             </MenuItem>
           )}
+          <Separator className={p.separator} />
+          <MenuItem id="selectAll" className={p.item} onAction={onSelectAll}>
+            {st.selectAll}
+          </MenuItem>
+          <MenuItem id="markAllRead" className={p.item} onAction={onMarkAllRead}>
+            {st.markAllRead}
+          </MenuItem>
         </Menu>
       </Popover>
     </MenuTrigger>

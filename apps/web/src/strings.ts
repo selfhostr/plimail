@@ -943,8 +943,17 @@ export const t = {
   },
   /** The list's sort menu. */
   sort: {
-    button: 'Trier la liste',
-    active: (label: string) => `Tri : ${label}`,
+    button: 'Options de la liste',
+    active: (label: string) => `Options de la liste, tri : ${label}`,
+    selectAll: 'Tout sélectionner',
+    markAllRead: 'Tout marquer comme lu',
+    markAllTitle: 'Tout marquer comme lu ?',
+    markAllBody: 'Tous les mails de ce dossier passent en lus, y compris ceux qui ne sont pas affichés.',
+    markAllBodyInboxes:
+      'Tous les mails des boîtes de réception passent en lus, y compris ceux qui ne sont pas affichés.',
+    markAllConfirm: 'Marquer comme lus',
+    markAllDone: 'Mails marqués comme lus.',
+    markAllFailed: 'Les mails n’ont pas pu être marqués comme lus. Réessayez.',
     by: 'Trier par',
     date: 'Date',
     from: 'Expéditeur',

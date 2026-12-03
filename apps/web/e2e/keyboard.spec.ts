@@ -35,14 +35,24 @@ async function walk(page: Page, count: number): Promise<Stop[]> {
         let shadow = false;
         for (let n: HTMLElement | null = el, d = 0; n && d < 4; n = n.parentElement, d++) {
           const c = getComputedStyle(n);
-          if (c.boxShadow !== 'none' || (d > 0 && c.outlineStyle !== 'none' && Number.parseFloat(c.outlineWidth) > 0)) shadow = true;
+          if (
+            c.boxShadow !== 'none' ||
+            (d > 0 && c.outlineStyle !== 'none' && Number.parseFloat(c.outlineWidth) > 0)
+          )
+            shadow = true;
         }
         // A field draws its own border, a row its background: the ring may be any of the three.
         const border = el.matches('input, select, textarea') && cs.borderStyle !== 'none';
         return {
           label: `${el.tagName.toLowerCase()} ${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)}`,
           ring: outline || shadow || border,
-          inView: r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth,
+          inView:
+            r.width > 0 &&
+            r.height > 0 &&
+            r.bottom > 0 &&
+            r.right > 0 &&
+            r.top < innerHeight &&
+            r.left < innerWidth,
           top: Math.round(r.top),
           left: Math.round(r.left),
         };
@@ -59,11 +69,14 @@ for (const path of ['/mail', '/calendar', '/contacts', '/tasks']) {
     const stops = await walk(page, 30);
     expect(stops.filter((s) => !s.ring).map((s) => s.label)).toEqual([]);
     // The skip link is off screen until it is focused: its own test is its first stop having a ring.
-    expect(stops.filter((s) => !s.inView && !s.label.includes('Aller au contenu')).map((s) => s.label)).toEqual([]);
+    expect(
+      stops.filter((s) => !s.inView && !s.label.includes('Aller au contenu')).map((s) => s.label),
+    ).toEqual([]);
     expect(stops.length).toBeGreaterThan(5);
     // The left column comes first, then the page: the focus never goes back to the left once in the page.
     const firstPage = stops.findIndex((s) => s.left > 260);
-    if (firstPage >= 0) expect(stops.slice(firstPage).filter((s) => s.left < 260 && s.top > 60).length).toBeLessThanOrEqual(0);
+    if (firstPage >= 0)
+      expect(stops.slice(firstPage).filter((s) => s.left < 260 && s.top > 60).length).toBeLessThanOrEqual(0);
   });
 }
 

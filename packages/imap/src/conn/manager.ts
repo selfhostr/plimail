@@ -83,6 +83,13 @@ type Account = {
   retryAt: number;
   /** reconnectFailAfter attempts without a stable session: reported failed until one holds. */
   reconnectFailing: boolean;
+  /**
+   * Whether the current session (persistent connection, or poll-only mode) announced the account as
+   * healthy (account_connected). Its first successful tick or poll announces it even with no error in
+   * memory: after a restart the stored error is still in the database. A login alone is not a success
+   * (INV-11), so a session whose ticks all fail never announces.
+   */
+  announced: boolean;
   /** Poll-only ticks failed in a row; reconnectFailAfter of them are reported like a failing reconnect. */
   pollFailures: number;
   idleMissStreak: number;
@@ -311,7 +318,10 @@ export class ConnectionManager {
   forgetAccountError(accountId: string): void {
     this.cooldowns.clear(accountId);
     const a = this.accounts.get(accountId);
-    if (a) this.resetReconnects(a, false);
+    if (a) {
+      this.resetReconnects(a, false);
+      a.announced = true;
+    }
     this.errors.forget(accountId);
     this.emit({ type: 'account_connected', accountId });
   }
@@ -513,6 +523,7 @@ export class ConnectionManager {
       reconnectAttempts: 0,
       retryAt: 0,
       reconnectFailing: false,
+      announced: false,
       pollFailures: 0,
       idleMissStreak: 0,
       existsHeard: 0,
@@ -605,6 +616,7 @@ export class ConnectionManager {
     try {
       const client = await this.openPersistent(a);
       if (!client || gen !== a.generation) return false;
+      a.announced = false; // a new session: its first successful tick announces it
       await this.runTick(a, 'initial');
       if (gen !== a.generation) return false;
       if (a.profile.preferFreshBodyFetch !== true && a.profile.poolPrewarm !== false) {
@@ -618,8 +630,7 @@ export class ConnectionManager {
         });
       }
       this.schedule(a, () => this.runTick(a, 'interval'));
-      // A login is not a success (INV-11): a shown error stays until a tick succeeds (clearError).
-      if (!this.errors.shown(a.id)) this.emit({ type: 'account_connected', accountId: a.id });
+      // A login is not a success (INV-11): only a tick that succeeds announces the account (clearError).
       return true;
     } catch (err) {
       this.connectFailed(a, err);
@@ -731,9 +742,9 @@ export class ConnectionManager {
           return;
         }
         if (!client) return;
-        // A login is not a success (INV-11): a shown error stays until a tick succeeds (clearError), so an
-        // account whose commands keep failing does not flicker between connected and error.
-        if (!this.errors.shown(a.id)) this.emit({ type: 'account_connected', accountId: a.id });
+        a.announced = false; // a new session: its first successful tick announces it
+        // A login is not a success (INV-11): only a tick that succeeds announces the account (clearError),
+        // so an account whose commands keep failing does not flicker between connected and error.
       } else if (reason !== 'initial') {
         const creds = await this.credentials(a.id);
         if (creds) this.setCreds(a, creds);
@@ -795,8 +806,8 @@ export class ConnectionManager {
   }
 
   private startPollOnly(a: Account): void {
-    // Entering poll-only is not a success (INV-11): a shown error stays until a poll succeeds (clearError).
-    if (!this.errors.shown(a.id)) this.emit({ type: 'account_connected', accountId: a.id });
+    // Entering poll-only is not a success (INV-11): only a poll that succeeds announces the account (clearError).
+    a.announced = false;
     void this.pollTick(a);
     this.schedule(a, () => this.pollTick(a));
   }
@@ -926,8 +937,12 @@ export class ConnectionManager {
   private clearError(a: Account): void {
     // a session that drops again right away does not clear "keeps failing"; only a stable one does
     if (a.reconnectFailing) return;
-    if (this.errors.clear(a.id)?.kind === 'cleared')
-      this.emit({ type: 'account_connected', accountId: a.id });
+    // One place announces a healthy account (INV-11): on an error to clear transition, and on the first
+    // success of a session, which also clears an error a restart left in the database.
+    const cleared = this.errors.clear(a.id)?.kind === 'cleared';
+    if (!cleared && a.announced) return;
+    a.announced = true;
+    this.emit({ type: 'account_connected', accountId: a.id });
   }
 
   /**

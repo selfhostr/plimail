@@ -153,6 +153,45 @@ describe('INV-11: an account in error is visible', () => {
     await t.m.shutdown();
   });
 
+  // After a restart the error lives only in the database (AccountErrors is in memory): a login must not
+  // announce the account, or the engine clears the stored error although no tick succeeded.
+  it('INV-11: a fresh manager whose ticks all fail never announces the account, then once on success', async () => {
+    let fail = true;
+    const t = setup({
+      tick: async () => {
+        if (fail) throw new Error('Authentication failed.');
+      },
+    });
+    await t.m.start('a1');
+    expect(t.connected('a1')).toHaveLength(0);
+    expect(t.m.health('a1').lastSyncAt).toBeNull();
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(t.shownThenCleared('a1')).toEqual(['account_error']);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(t.shownThenCleared('a1')).toEqual(['account_error', 'account_connected']);
+    await t.m.shutdown();
+  });
+
+  it('INV-11: a fresh poll-only account whose polls all fail never announces it, then once on success', async () => {
+    let fail = true;
+    const t = setup({
+      maxPersistentPerHost: 1,
+      tick: async ({ mode }) => {
+        if (fail && mode === 'poll-only') throw new Error('Authentication failed.');
+      },
+    });
+    await t.m.start('first');
+    await t.m.start('polled');
+    expect(t.m.health('polled').mode).toBe('poll-only');
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(t.shownThenCleared('polled')).toEqual(['account_error']);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    expect(t.shownThenCleared('polled')).toEqual(['account_error', 'account_connected']);
+    await t.m.shutdown();
+  });
+
   it('INV-11: a poll-only tick that fails to authenticate shows too', async () => {
     let fail = false;
     const t = setup({

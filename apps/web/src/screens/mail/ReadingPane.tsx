@@ -175,7 +175,16 @@ export function ReadingPane(props: Props) {
 
 type MenuKey = 'toggleRead' | 'snooze' | 'unsnooze' | 'move' | 'original' | 'unsubscribe' | NotifyMenuKey;
 
-const MENU_KEYS: readonly string[] = ['toggleRead', 'snooze', 'unsnooze', 'move', 'original', 'unsubscribe'];
+const MENU_KEYS: readonly string[] = [
+  'toggleRead',
+  'snooze',
+  'unsnooze',
+  'move',
+  'original',
+  'unsubscribe',
+  'notifyThread',
+  'notifyVip',
+];
 const isMenuKey = (key: unknown): key is MenuKey => MENU_KEYS.includes(String(key));
 
 function Toolbar({

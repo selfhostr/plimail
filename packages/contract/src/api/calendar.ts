@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CaldavReadOnlyBody, ErrorBody, SmtpDisabledBody } from '../common.ts';
+import { BinaryBody, CaldavReadOnlyBody, ErrorBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/calendar.md';
@@ -686,7 +686,7 @@ export const calendarRoutes = defineRoutes([
     path: '/api/calendar/public/:token',
     auth: 'none',
     params: z.object({ token: z.string() }),
-    responses: { 200: z.string(), 404: NotFound },
+    responses: { 200: z.union([z.string(), BinaryBody]), 404: NotFound },
     spec: `${SPEC}#calendarpublicfeed`,
   },
   {

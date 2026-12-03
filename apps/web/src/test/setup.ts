@@ -4,6 +4,7 @@ process.env.TZ = 'Europe/Zurich';
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetAccountOpen } from '../accounts/collapsed.ts';
+import { resetContacts } from '../mocks/contactsFixtures.ts';
 import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetNotifyRulesMock } from '../mocks/notifyRules.ts';
@@ -12,6 +13,7 @@ import { resetPerfMock } from '../mocks/perfFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
 import { resetSyncMock } from '../mocks/syncStatusFixtures.ts';
+import { useCompose } from '../screens/compose/store.ts';
 import { resetNotices } from '../screens/mail/Notices.tsx';
 import { resetUndo } from '../screens/mail/undo.ts';
 
@@ -33,6 +35,7 @@ afterEach(() => {
   resetUndo();
   resetNotices();
   resetMailMock();
+  resetContacts();
   resetPerfMock();
   resetMailExtras();
   resetOnboardingMock();
@@ -40,6 +43,8 @@ afterEach(() => {
   (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
   resetSyncMock();
+  // An open composer replaces the reading pane: it must not outlive its test.
+  useCompose.setState({ session: null, toast: null });
   resetAccountOpen();
 });
 afterAll(() => {

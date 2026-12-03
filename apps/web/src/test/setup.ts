@@ -9,6 +9,8 @@ import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
+import { resetOffline } from '../offline/offline.ts';
+import { setOfflineStore } from '../offline/store.ts';
 import { resetNotices } from '../screens/mail/Notices.tsx';
 import { resetUndo } from '../screens/mail/undo.ts';
 
@@ -35,6 +37,9 @@ afterEach(() => {
   (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
   resetAccountOpen();
+  resetOffline();
+  setOfflineStore(null);
+  localStorage.clear();
 });
 afterAll(() => {
   server.close();

@@ -1,8 +1,12 @@
 // The service worker: the application shell for a fast start, Web Push, and a clean update. It never caches
-// `/api`, `/ws` or a mail body (see `strategyFor`). Built to `/sw.js` by `vite.config.ts`.
+// `/api`, `/ws` or a mail body (see `strategyFor`). Offline, a body document the page saved in IndexedDB
+// answers a failed render request (`offlineRenderKey`). Built to `/sw.js` by `vite.config.ts`.
+import { openDb } from '../offline/store.ts';
 import {
   appIsInForeground,
   cardFor,
+  offlineRenderHeaders,
+  offlineRenderKey,
   PREFS_CACHE,
   PREFS_KEY,
   parsePrefs,
@@ -69,6 +73,23 @@ sw.addEventListener('message', ((event: {
   if (event.data?.type === 'VERSION') event.source?.postMessage({ type: 'VERSION', build: __BUILD_ID__ });
 }) as (e: never) => void);
 
+/** The body document the page saved for offline reading, if any. */
+async function savedRender(key: string): Promise<Response | null> {
+  try {
+    const db = await openDb();
+    const hit = await new Promise<{ html?: string; csp?: string } | undefined>((resolve, reject) => {
+      const req = db.transaction('renders', 'readonly').objectStore('renders').get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (!hit?.html) return null;
+    return new Response(hit.html, { headers: offlineRenderHeaders(hit.csp) });
+  } catch {
+    return null;
+  }
+}
+
 type FetchEv = {
   request: Request;
   respondWith(r: Promise<Response>): void;
@@ -78,6 +99,13 @@ type FetchEv = {
 sw.addEventListener('fetch', ((event: FetchEv) => {
   const { request } = event;
   const url = new URL(request.url);
+  const renderKey = offlineRenderKey(request, url, sw.location.origin);
+  if (renderKey) {
+    event.respondWith(
+      fetch(request).catch(async (err) => (await savedRender(renderKey)) ?? Promise.reject(err)),
+    );
+    return;
+  }
   const strategy = strategyFor(request, url, sw.location.origin);
   if (strategy === 'network') return;
 

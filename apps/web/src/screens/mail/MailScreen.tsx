@@ -23,8 +23,10 @@ import { useShortcuts } from './keyboard.ts';
 import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
 import { Notices } from './Notices.tsx';
+import { usePendingOverlay } from './pendingOverlay.ts';
 import {
   foldersQuery,
+  requireNetwork,
   type Scope,
   threadQuery,
   useMailActions,
@@ -66,6 +68,7 @@ export function MailScreen({
   const actions = useMailActions();
   const hidden = useHiddenIds();
   useUndoKeys();
+  usePendingOverlay();
 
   const accounts = useAccounts();
   const ownAddresses = new Set(
@@ -173,11 +176,13 @@ export function MailScreen({
   };
 
   const archive = (targets: Entry[]) => {
+    if (targets.length === 0 || !requireNetwork()) return;
     leave(targets);
     actions.archive(targets);
   };
 
   const move = (targets: Entry[], path: string, label: string) => {
+    if (targets.length === 0 || !requireNetwork()) return;
     leave(targets);
     actions.move(targets, path, label);
   };
@@ -187,7 +192,7 @@ export function MailScreen({
    * when the folder is not known. Elsewhere the messages go to the trash, held for the undo bar.
    */
   const requestDelete = async (targets: Entry[]) => {
-    if (targets.length === 0) return;
+    if (targets.length === 0 || !requireNetwork()) return;
     const accountIds = [...new Set(targets.map((e) => e.accountId))];
     const lists = await Promise.all(
       accountIds.map((id) => qc.fetchQuery(foldersQuery(id)).catch(() => null)),
@@ -367,6 +372,7 @@ export function MailScreen({
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
             setPendingDelete(null);
+            if (!requireNetwork()) return;
             leave(permanent);
             actions.removeForGood(permanent);
           }}

@@ -122,3 +122,43 @@ describe('when to stay quiet', () => {
     expect(parsePrefs(null)).toEqual({ hideContent: false });
   });
 });
+
+describe('offline body documents', () => {
+  const origin = 'https://mail.example';
+  const id = '0a1b2c3d-0000-4000-8000-00000000abcd';
+  const at = (path: string) => new URL(path, origin);
+
+  it('falls back only for the render route, by message and theme', async () => {
+    const { offlineRenderKey } = await import('./swCore.ts');
+    expect(
+      offlineRenderKey({ method: 'GET' }, at(`/api/mail/messages/${id}/render?theme=light`), origin),
+    ).toBe(`${id}:light`);
+    expect(
+      offlineRenderKey(
+        { method: 'GET' },
+        at(`/api/mail/messages/${id}/render?theme=dark&remoteImages=1`),
+        origin,
+      ),
+    ).toBe(`${id}:dark`);
+    expect(offlineRenderKey({ method: 'GET' }, at(`/api/mail/messages/${id}/body`), origin)).toBeNull();
+    expect(offlineRenderKey({ method: 'POST' }, at(`/api/mail/messages/${id}/render`), origin)).toBeNull();
+    expect(
+      offlineRenderKey(
+        { method: 'GET' },
+        new URL(`/api/mail/messages/${id}/render`, 'https://evil.example'),
+        origin,
+      ),
+    ).toBeNull();
+  });
+
+  it('serves a saved document with the render route’s CSP, never sniffed nor cached', async () => {
+    const { offlineRenderHeaders } = await import('./swCore.ts');
+    expect(offlineRenderHeaders("sandbox allow-same-origin; script-src 'none'")).toEqual({
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "sandbox allow-same-origin; script-src 'none'",
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    expect(offlineRenderHeaders(undefined)['Content-Security-Policy']).toBe("sandbox; default-src 'none'");
+  });
+});

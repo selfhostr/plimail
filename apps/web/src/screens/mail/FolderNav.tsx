@@ -8,6 +8,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useRef, useState } from 'react';
 import { Menu, MenuItem, Popover } from 'react-aria-components';
 import { api, type Folder, useUnreadCounts } from '../../app/api.ts';
+import { ot } from '../../offline/strings.ts';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { keys } from './cache.ts';
@@ -17,6 +18,7 @@ import f from './FolderNav.module.css';
 import { IconClock, IconMore, IconScheduled } from './icons.tsx';
 import { notify } from './Notices.tsx';
 import menu from './Popover.module.css';
+import { requireNetwork } from './queries.ts';
 
 type Pending =
   | { kind: 'create'; parentPath: string | null; parentLabel: string | null }
@@ -48,6 +50,7 @@ function useFolderActions(accountId: string) {
 
   return {
     create: async (name: string, parentPath: string | null) => {
+      if (!requireNetwork(ot.folderNeedsNetwork)) return;
       try {
         // A subfolder is the parent's path and the name; the server splits on "/" and applies its own
         // delimiter (#203).
@@ -60,6 +63,7 @@ function useFolderActions(accountId: string) {
       }
     },
     rename: async (folder: Folder, newName: string) => {
+      if (!requireNetwork(ot.folderNeedsNetwork)) return;
       try {
         const res = await api.call(route('mail.renameFolder'), {
           body: { accountId, oldPath: folder.path, newName },
@@ -71,6 +75,7 @@ function useFolderActions(accountId: string) {
       }
     },
     remove: async (folder: Folder) => {
+      if (!requireNetwork(ot.folderNeedsNetwork)) return;
       try {
         await api.call(route('mail.deleteFolder'), { body: { accountId, path: folder.path } });
         notify(t.folderActions.done.deleted(folderLabel(folder)), 'info');
@@ -81,6 +86,7 @@ function useFolderActions(accountId: string) {
       }
     },
     empty: async (folder: Folder) => {
+      if (!requireNetwork(ot.folderNeedsNetwork)) return;
       try {
         // 202: the server empties in the background and says so over /ws (`folder_emptied`).
         await api.call(route('mail.emptyFolder'), { body: { accountId, path: folder.path } });

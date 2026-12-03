@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from './app/api.ts';
 import { makeRouter } from './app/router.tsx';
+import { prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
 import { registerAppWorker, workerWanted } from './pwa/register.ts';
 import './styles/global.css';
@@ -19,6 +20,7 @@ async function main() {
   const root = document.getElementById('root');
   if (!root) throw new Error('#root is missing');
   const queryClient = createQueryClient();
+  await prepareOffline(queryClient);
   createRoot(root).render(
     <StrictMode>
       <ErrorBoundary>

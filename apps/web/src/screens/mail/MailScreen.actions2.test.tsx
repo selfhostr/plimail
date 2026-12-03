@@ -69,12 +69,9 @@ describe('context menu', () => {
     for (const name of [
       /Épingler en haut/,
       /Catégorie/,
-      /Créer une règle/,
       /Bloquer l'expéditeur/,
       /Signaler comme indésirable/,
       /Imprimer/,
-      /Télécharger \(\.eml\)/,
-      /Afficher la source/,
     ]) {
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     }
@@ -274,6 +271,8 @@ describe('reading pane menu', () => {
     await user.click(await screen.findByRole('button', { name: "Plus d'actions" }));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: /Imprimer/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /Télécharger \(\.eml\)/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /Créer une règle/ })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: /Afficher la source/ })).toBeTruthy();
     await user.click(within(menu).getByRole('menuitem', { name: /Afficher la source/ }));
     const dialog = await screen.findByRole('dialog');

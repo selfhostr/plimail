@@ -89,12 +89,12 @@ describe('message list', () => {
     const sophie = rowOf(await link(/^Sophie Martin,/));
     expect(sophie.querySelector('img')).toBeNull();
     expect(sophie.querySelector('svg circle')).toBeTruthy();
+    // A reserved domain (.test): the server would answer 400, so nothing is asked.
+    expect(rowOf(await link(threadRow)).querySelector('img')).toBeNull();
     // A domain without favicon: the person once the image fails.
-    const mathieu = rowOf(await link(threadRow));
-    const img = mathieu.querySelector('img');
-    expect(img).toBeTruthy();
+    const img = rowOf(await link(bankRow)).querySelector('img');
     fireEvent.error(img as HTMLImageElement);
-    expect(mathieu.querySelector('img')).toBeNull();
+    expect(rowOf(await link(bankRow)).querySelector('img')).toBeNull();
   });
 
   it('opens a thread under its row, newest first', async () => {

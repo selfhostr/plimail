@@ -3,7 +3,7 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
 import s from './Fields.module.css';
-import { type ImagesMode, type Language, type MarkRead, type Theme, useGeneral } from './prefs.ts';
+import { type ImagesMode, type MarkRead, type Theme, useGeneral } from './prefs.ts';
 
 type Group = 'display' | 'reading' | 'sending';
 
@@ -25,20 +25,6 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
               { value: 'dark', label: g.themeDark },
               { value: 'light', label: g.themeLight },
               { value: 'system', label: g.themeSystem },
-            ]}
-          />
-        )}
-      </Row>
-      <Row label={g.language}>
-        {(aria) => (
-          <Select<Language>
-            {...aria}
-            value={h.general.language}
-            onChange={(language) => h.patch.mutate({ language })}
-            options={[
-              { value: 'fr', label: g.languages.fr },
-              { value: 'en', label: g.languages.en },
-              { value: 'de', label: g.languages.de },
             ]}
           />
         )}
@@ -95,19 +81,6 @@ const groups: Record<Group, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
             value={h.general.undoDelay}
             onChange={(undoSendDelay) => h.patch.mutate({ undoSendDelay })}
             options={undoValues.map((value) => ({ value, label: g.undoDelays[value] }))}
-          />
-        )}
-      </Row>
-      <Row label={g.reply}>
-        {() => (
-          <Segmented
-            legend={g.reply}
-            value={h.general.replyDefault}
-            onChange={(replyDefault) => h.patch.mutate({ replyDefault })}
-            options={[
-              { value: 'reply', label: g.replyOne },
-              { value: 'replyAll', label: g.replyAll },
-            ]}
           />
         )}
       </Row>

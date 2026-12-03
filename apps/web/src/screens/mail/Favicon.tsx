@@ -53,7 +53,7 @@ export function Favicon({ email }: { email: string | null }) {
             justifyContent: 'center',
             width: '100%',
             height: '100%',
-            background: `hsl(${avatarHue(email)} 42% 40%)`,
+            background: `hsl(${avatarHue(email)} 42% 32%)`,
             color: '#fff',
             fontWeight: 600,
             fontSize: 14,

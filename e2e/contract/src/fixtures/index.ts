@@ -3,6 +3,7 @@ import { collectRoutes } from '../routes.ts';
 import accounts from './accounts.ts';
 import addressBooks from './address-books.ts';
 import admin from './admin.ts';
+import ai from './ai.ts';
 import auth from './auth.ts';
 import calendar from './calendar.ts';
 import contacts from './contacts.ts';
@@ -25,6 +26,7 @@ const domainFiles: readonly DomainFixtures[] = [
   accounts,
   addressBooks,
   admin,
+  ai,
   auth,
   calendar,
   contacts,

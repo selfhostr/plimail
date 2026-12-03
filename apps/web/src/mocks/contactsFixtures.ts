@@ -1,6 +1,7 @@
 // The contacts of `docs/design/Contacts.dc.html`, in the shape of the `addressBooks.*` routes of PR #196.
-import type { z } from 'zod';
+
 import type { AddressBook, RemoteContact, RemoteContactDetail } from '@plimail/contract';
+import type { z } from 'zod';
 import type { ContactWriteT } from '../screens/contacts/routes.ts';
 import { id } from './fixtures.ts';
 
@@ -113,7 +114,16 @@ function apply(card: In<typeof RemoteContact>, w: ContactWriteT) {
   next.etag = `"e${++serial}"`;
   const old = extras[card.id] ?? noExtra;
   extras[card.id] = {
-    addresses: addresses ?? old.addresses,
+    addresses: addresses
+      ? addresses.map((a) => ({
+          street: a.street ?? '',
+          city: a.city ?? '',
+          region: a.region ?? '',
+          postalCode: a.postalCode ?? '',
+          country: a.country ?? '',
+          types: a.types ?? [],
+        }))
+      : old.addresses,
     birthday: birthday === undefined ? old.birthday : birthday,
     note: note === undefined ? old.note : note,
     photo: photo === undefined ? old.photo : photo,

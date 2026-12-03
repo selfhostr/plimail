@@ -144,8 +144,9 @@ export function useImportContacts() {
 }
 
 /** The vCard text of a whole book. */
-export function exportBook(bookId: string, signal?: AbortSignal) {
-  return api.call(bookRoutes.exportContacts, { params: { id: bookId } }, { signal });
+export async function exportBook(bookId: string, signal?: AbortSignal) {
+  const bytes = await api.call(bookRoutes.exportContacts, { params: { id: bookId } }, { signal });
+  return new TextDecoder().decode(bytes);
 }
 
 /**

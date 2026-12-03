@@ -201,11 +201,21 @@ export const SEARCH_INDEXES: ConcurrentIndex[] = [
 /** The extensions the search uses, as the migration creates them. */
 export const SEARCH_EXTENSIONS = ['unaccent', 'pg_trgm'] as const;
 
+/** The tables among `tables` that the current role does not own (it may not build indexes on them). */
+async function tablesNotOwned(db: Database, tables: string[]): Promise<string[]> {
+  const { rows } = await sql<{ table: string; ok: boolean }>`
+    SELECT t AS table, pg_has_role(current_user, c.relowner, 'USAGE') AS ok
+    FROM unnest(${tables}::text[]) t JOIN pg_class c ON c.relname = t AND c.relnamespace = 'public'::regnamespace
+    WHERE c.relkind = 'r'`.execute(db);
+  return rows.filter((r) => !r.ok).map((r) => r.table);
+}
+
 /**
  * What keeps the search from being complete on this database, with the statements that fix it:
  * extensions the migration could not create (to run in the Plimail database by a role allowed to, then
- * restart), and search indexes on a table the role does not own (only the owner may build them; to run
- * as the owner). Empty lists when nothing is missing.
+ * restart), and search indexes missing on a table the role does not own (only the owner may build them;
+ * to run as the owner). An index the owner already built is not asked for again. Empty lists when
+ * nothing is missing.
  */
 export async function searchSetupGaps(
   db: Database,
@@ -215,15 +225,20 @@ export async function searchSetupGaps(
     SELECT extname FROM pg_extension WHERE extname = ANY(${[...SEARCH_EXTENSIONS]}::text[])`.execute(db);
   const have = new Set(installed.map((r) => r.extname));
   const extensions = SEARCH_EXTENSIONS.filter((e) => !have.has(e));
-  const tables = [...new Set(indexes.map((ix) => ix.table))];
-  const { rows: owned } = await sql<{ table: string; ok: boolean }>`
-    SELECT t AS table, pg_has_role(current_user, c.relowner, 'USAGE') AS ok
-    FROM unnest(${tables}::text[]) t JOIN pg_class c ON c.relname = t AND c.relnamespace = 'public'::regnamespace
-    WHERE c.relkind = 'r'`.execute(db);
-  const notOwned = owned.filter((r) => !r.ok).map((r) => r.table);
+  const { rows: valid } = await sql<{ name: string }>`
+    SELECT c.relname AS name FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
+    WHERE c.relnamespace = 'public'::regnamespace AND i.indisvalid
+      AND c.relname = ANY(${indexes.map((ix) => ix.name)}::text[])`.execute(db);
+  const built = new Set(valid.map((r) => r.name));
   const statements = extensions.map((e) => `CREATE EXTENSION IF NOT EXISTS ${e} WITH SCHEMA public;`);
-  for (const t of notOwned) {
-    for (const ix of indexes.filter((i) => i.table === t && (!i.extension || have.has(i.extension)))) {
+  const notOwned: string[] = [];
+  for (const t of await tablesNotOwned(db, [...new Set(indexes.map((ix) => ix.table))])) {
+    const missing = indexes.filter(
+      (i) => i.table === t && !built.has(i.name) && (!i.extension || have.has(i.extension)),
+    );
+    if (missing.length === 0) continue;
+    notOwned.push(t);
+    for (const ix of missing) {
       statements.push(
         `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${t} ${ix.definition.replace(/\s+/g, ' ')};`,
       );
@@ -242,7 +257,8 @@ const INDEX_LOCK_KEY = 7_361_204_920;
  * index that IF NOT EXISTS would keep forever: it is dropped and built again. So is one built under
  * another major version of PostgreSQL, whose unaccent rules and lower() may differ: the folded text it
  * holds would no longer match what a search folds, and words would go missing without an error. Same for
- * a `folded` index built before unaccent was installed. Each index carries what it was built on as its
+ * a `folded` index built before unaccent was installed. Such a valid index is rebuilt under a temporary
+ * name and then renamed, so search is never left without it. Each index carries what it was built on as its
  * comment. An index whose extension is missing, or on a table the role does not own, is skipped
  * (`searchSetupGaps` says what to run). Then `ANALYZE` of each table that got an index: without it the
  * planner has no statistics on a new expression until autoanalyze, days later on a mailbox at rest.
@@ -259,6 +275,13 @@ export async function buildConcurrentIndexes(
     if (!rows[0]?.ok) return null;
     const built: string[] = [];
     try {
+      // A build goes on in the server after its client is gone (a stop or a crash of the app) unless the
+      // server checks the connection: it would keep its lock on the table, and the next start's migrations
+      // (a CREATE INDEX IF NOT EXISTS on messages, 0012) would wait for it, or die in a deadlock. Every 2 s
+      // the server checks, and cancels the orphan build. PostgreSQL 14+ on Linux; elsewhere the setting is
+      // missing and nothing is done.
+      await sql`SELECT set_config(name, '2s', false) FROM pg_settings
+        WHERE name = 'client_connection_check_interval'`.execute(conn);
       // An extension's opclass (gin_trgm_ops) is named unqualified and found in the schema the extension
       // is installed in, which is not always public.
       await sql`SELECT set_config('search_path', concat_ws(', ', 'public', (
@@ -273,7 +296,7 @@ export async function buildConcurrentIndexes(
           ARRAY(SELECT extname::text FROM pg_extension) AS extensions`.execute(conn);
       const stamp = state[0]?.stamp ?? '';
       const extensions = new Set(state[0]?.extensions ?? []);
-      const { notOwned } = await searchSetupGaps(conn, indexes);
+      const notOwned = await tablesNotOwned(conn, [...new Set(indexes.map((ix) => ix.table))]);
       for (const ix of indexes) {
         if (ix.extension && !extensions.has(ix.extension)) continue;
         if (notOwned.includes(ix.table)) continue;
@@ -282,11 +305,23 @@ export async function buildConcurrentIndexes(
           SELECT i.indisvalid AS valid, obj_description(c.oid, 'pg_class') AS stamp
           FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
           WHERE c.relname = ${ix.name} AND c.relnamespace = 'public'::regnamespace`.execute(conn);
+        // A rebuild is built beside the old index, under this name, then takes its name: search keeps an
+        // index all along. One left by a stopped rebuild is dropped.
+        const temp = `${ix.name}_new`;
+        await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${temp}`).execute(conn);
         if (found[0]?.valid && found[0].stamp === want) continue;
-        if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
-        await sql
-          .raw(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${ix.table} ${ix.definition}`)
-          .execute(conn);
+        if (found[0]?.valid) {
+          await sql
+            .raw(`CREATE INDEX CONCURRENTLY ${temp} ON public.${ix.table} ${ix.definition}`)
+            .execute(conn);
+          await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
+          await sql.raw(`ALTER INDEX public.${temp} RENAME TO ${ix.name}`).execute(conn);
+        } else {
+          if (found[0]) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${ix.name}`).execute(conn);
+          await sql
+            .raw(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${ix.name} ON public.${ix.table} ${ix.definition}`)
+            .execute(conn);
+        }
         await sql`COMMENT ON INDEX ${sql.id('public', ix.name)} IS ${sql.lit(want)}`.execute(conn);
         built.push(ix.name);
       }
@@ -294,6 +329,8 @@ export async function buildConcurrentIndexes(
       for (const table of analyzed) await sql`ANALYZE ${sql.id('public', table)}`.execute(conn);
     } finally {
       await sql`RESET search_path`.execute(conn);
+      await sql`SELECT set_config(name, reset_val, false) FROM pg_settings
+        WHERE name = 'client_connection_check_interval'`.execute(conn);
       await sql`SELECT pg_advisory_unlock(${INDEX_LOCK_KEY})`.execute(conn);
     }
     return built;

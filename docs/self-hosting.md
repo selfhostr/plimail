@@ -45,6 +45,10 @@ CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 ```
 
+Only the extensions are for the administrator to create: leave the `public.plimail_*` functions to
+Plimail. Created by another role, they belong to it, and the start fails with `must be owner of function`
+when Plimail replaces them (drop them, or give them to the Plimail user with `ALTER FUNCTION ... OWNER TO`).
+
 Extensions already installed in another schema (`extensions`, on some providers) are fine: Plimail uses
 them where they are.
 
@@ -53,7 +57,9 @@ body, so about 300 MB per 100 000 messages, and up to about 1.5 GB per 100 000 w
 first 50 000 characters of a body are indexed), plus two small ones on the subject and the sender (about
 20 MB per 100 000 messages). Check the free space before the update that brings
 search. The index is built in the background after the first start (about a minute per 100 000
-messages); search works meanwhile, only slower.
+messages); search works meanwhile, only slower. If Plimail stops during that build, PostgreSQL cancels it
+within 2 seconds (`client_connection_check_interval`, PostgreSQL 14+ on Linux) and the next start builds it
+again, so a restart never waits for it.
 
 **Major upgrade of PostgreSQL.** The search index depends on the `unaccent` rules, which can change from
 one major version to the next. Plimail notices at the next start and rebuilds it in the background, with

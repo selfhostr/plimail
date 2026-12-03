@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDb } from './db.ts';
@@ -217,6 +218,18 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'ANALYZE public.messages;',
     ]);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
+    // Once the owner built it, it is not asked for again: only the extensions are left.
+    await adminPool.query(
+      'CREATE INDEX idx_messages_search_order ON public.messages (date DESC NULLS LAST, id) WHERE is_deleted = false',
+    );
+    expect(await searchSetupGaps(db)).toEqual({
+      extensions: ['unaccent', 'pg_trgm'],
+      notOwned: [],
+      statements: [
+        'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
+        'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;',
+      ],
+    });
   });
 
   it('analyzes the table after building, so the planner has statistics on the new expression', async () => {
@@ -232,6 +245,69 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await analyzed()).toBeNull();
     await buildConcurrentIndexes(db);
     expect(await analyzed()).toBeInstanceOf(Date);
+  });
+
+  it('lets the next start through when the app dies in the middle of a build', async () => {
+    const { pool } = await database('orphan');
+    await pool.query(MESSAGES);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
+    );
+    // 10 ms a row: a build of 30 s at least
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
+      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    const u = new URL(url as string);
+    u.pathname = `/plimail_mig_orphan_${suffix}`;
+    const child = spawn(
+      process.execPath,
+      [
+        new URL('./migrations.pg.child.ts', import.meta.url).pathname,
+        u.toString(),
+        '(public.slow_fold(subject))',
+      ],
+      { stdio: 'ignore' },
+    );
+    const building = async () =>
+      (
+        await admin.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND query LIKE 'CREATE INDEX CONCURRENTLY%'`,
+          [u.pathname.slice(1)],
+        )
+      ).rows[0].n as number;
+    for (let i = 0; i < 100 && (await building()) === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await building()).toBe(1);
+    child.kill('SIGKILL');
+    // What the next start runs first: a transaction with a CREATE INDEX IF NOT EXISTS on messages (0012).
+    // Without the connection check it waits for the whole orphan build (30 s here, minutes in production).
+    const started = Date.now();
+    await pool.query('BEGIN');
+    await pool.query(`SET LOCAL lock_timeout = '15s'`);
+    await pool.query('CREATE INDEX IF NOT EXISTS idx_messages_probe ON messages (date)');
+    await pool.query('COMMIT');
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(await building()).toBe(0);
+  }, 60_000);
+
+  it('rebuilds a stale index beside the old one, and drops one left by a stopped rebuild', async () => {
+    const { db, pool } = await database('temp');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await buildConcurrentIndexes(db);
+    const oid = async () =>
+      (await pool.query(`SELECT to_regclass('public.idx_messages_search_order')::oid AS o`)).rows[0].o;
+    const before = await oid();
+    await pool.query(`COMMENT ON INDEX idx_messages_search_order IS 'plimail: PostgreSQL 15'`);
+    await pool.query('CREATE INDEX idx_messages_search_trgm_new ON messages (subject)');
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_order']);
+    expect(await oid()).not.toBe(before);
+    const { rows } = await pool.query(`SELECT c.relname, i.indisvalid FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`);
+    expect(rows.map((r) => `${r.relname} ${r.indisvalid}`)).toEqual([
+      'idx_messages_search_from true',
+      'idx_messages_search_order true',
+      'idx_messages_search_subject true',
+      'idx_messages_search_trgm true',
+    ]);
   });
 
   it('keeps the COST of the search text, so the planner knows a row is expensive to check', async () => {

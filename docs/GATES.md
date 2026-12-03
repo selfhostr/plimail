@@ -460,7 +460,11 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       (advisory lock), without blocking writes: the server is healthy before they exist and search is correct but
       slow until then. The log says `search indexes built` (with the time, `ANALYZE messages` included; 64 s for
       the whole build on 250 000 messages in the lab) or `search indexes not built` (the next start tries again;
-      an index left INVALID is dropped and rebuilt). Time the build on a restored, production-sized copy. The old
+      an index left INVALID is dropped and rebuilt; a stale one is rebuilt beside it, then renamed). A restart
+      during the build does not wait for it: the build's connection is checked every 2 s
+      (`client_connection_check_interval`) and PostgreSQL cancels an orphan build, which would otherwise hold
+      its lock on `messages` and make the next start's 0012 wait or deadlock. Time the build on a restored,
+      production-sized copy. The old
       search indexes (`idx_messages_search_vector`, the three `*_trgm`) stay as long as a return to the old
       backend is possible. 0003 and 0004 (#208, which superseded #110; decision on #49) are the ones that change
       data, and 0012 the one that indexes `messages`:

@@ -1,0 +1,10 @@
+{
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "syscalls": [
+    {
+      "names": ["inotify_init", "inotify_init1"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 24
+    }
+  ]
+}

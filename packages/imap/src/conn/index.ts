@@ -14,6 +14,12 @@ export {
   StallError,
 } from './errors.ts';
 export {
+  emptyIdleProbeHealth,
+  type IdleProbeHealth,
+  idleMissed,
+  parseIdleProbeSeconds,
+} from './idleProbe.ts';
+export {
   ConnectionManager,
   type ConnectionManagerOptions,
   parseMaxPersistentPerHost,

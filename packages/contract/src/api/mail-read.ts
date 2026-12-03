@@ -225,7 +225,11 @@ export const ThreadQuery = z.object({
   folder: z.string().optional(),
 });
 
-export const ThreadResponse = z.object({ messages: z.array(ThreadMessage) });
+export const ThreadResponse = z.object({
+  messages: z.array(ThreadMessage),
+  /** Present (true) only when the thread had more than 500 messages: the newest 500 are given. */
+  truncated: z.literal(true).optional(),
+});
 
 // ── Body and parts ──────────────────────────────────────────────────────────
 

@@ -34,7 +34,9 @@ jobs:
         working-directory: apps/ios/PlimailKit
 
   app:
-    runs-on: macos-latest
+    # The arm64 pool behind macos-latest refused this job four times on 2026-12-03 ("not acquired ... capacity
+    # constraints"); the Intel image has the same Xcode and simulators. Back to macos-latest once it is reliable.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     defaults:
       run:

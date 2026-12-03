@@ -56,8 +56,8 @@ describe('admin: access', () => {
 
   it('links Réglages to the administration for an admin', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/settings/general');
-    await user.click(await screen.findByRole('link', { name: 'Administration' }));
+    const { router } = await renderApp('/settings/system');
+    await user.click(await screen.findByRole('link', { name: "Ouvrir l'administration" }));
     await screen.findByRole('heading', { level: 1, name: 'Utilisateurs' });
     expect(router.state.location.pathname).toBe('/admin/users');
   });

@@ -33,6 +33,7 @@ import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
 import { openCompose } from '../screens/compose/store.ts';
 import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
+import { useHiddenFolders } from '../screens/mail/hiddenFolders.ts';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
@@ -188,7 +189,7 @@ function AccountFolders(props: {
       </span>
       <AccountDot color={account.color} />
       <span className={s.accountName}>{account.name}</span>
-      {health && <SyncDot level={health.level} />}
+      {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
         <Badge className={s.accountCount} label={unreadSpoken(unread)}>
           {badge}
@@ -257,10 +258,20 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
     new Set([...set].filter((k) => k.startsWith(`${accountId}:`)).map((k) => k.slice(accountId.length + 1)));
   // The folder being read is never hidden under a folded parent.
   const open = ancestorsOf(activeFolder, folders);
-  const rows = folderTree(folders, paths(collapsed), open);
+  const hiding = useHiddenFolders();
+  const [showHidden, setShowHidden] = useState(false);
+  // A hidden folder stays while it is the one being read, so the page never points at nothing.
+  const isHiddenRow = (f: Folder) =>
+    hiding.isHidden(accountId, f.path) && f.path !== activeFolder && folderRole(f) !== 'inbox';
+  const hiddenFolders = folders.filter((f) => !f.no_select && isHiddenRow(f));
+  const rows = folderTree(
+    folders.filter((f) => !isHiddenRow(f)),
+    paths(collapsed),
+    open,
+  );
   // Without any sub-folder the column is laid out as before: no room kept for a chevron.
   const anyFold = rows.some((r) => r.expandable);
-  return rows.map(({ folder: f, depth, expandable }) => {
+  const treeRows = rows.map(({ folder: f, depth, expandable }) => {
     const folded = expandable && collapsed.has(key(f.path)) && !open.has(f.path);
     return (
       <div key={f.id} className={s.folderRow} style={{ paddingLeft: depth * 14 }}>
@@ -296,6 +307,39 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
       </div>
     );
   });
+  return (
+    <>
+      {treeRows}
+      {hiddenFolders.length > 0 && (
+        <div className={s.hiddenGroup}>
+          <AriaButton
+            className={s.hiddenToggle}
+            aria-expanded={showHidden}
+            onPress={() => setShowHidden((v) => !v)}
+          >
+            <span aria-hidden="true" className={s.fold}>
+              {showHidden ? '▾' : '▸'}
+            </span>
+            {t.folderActions.hiddenFolders(hiddenFolders.length)}
+          </AriaButton>
+          {showHidden &&
+            hiddenFolders.map((f) => (
+              <div key={f.id} className={s.folderRow}>
+                <FolderNavItem
+                  folder={f}
+                  href={folderHref(accountId, f.path)}
+                  icon={roleIcon[folderRole(f)]}
+                  count={folderCount(f)}
+                  countLabel={t.unread}
+                  isActive={false}
+                  className={s.folderLink}
+                />
+              </div>
+            ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 function AccountsSkeleton() {

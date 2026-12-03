@@ -2,7 +2,7 @@ import { IconButton, IconClose } from '@plimail/ui';
 import { useSyncExternalStore } from 'react';
 import { t } from '../../strings.ts';
 import s from './MailScreen.module.css';
-import { dismissUndo, undoLast, useUndoOffer } from './undo.ts';
+import { dismissUndo, UNDO_MS, undoLast, useUndoOffer } from './undo.ts';
 
 export type Notice = { id: number; text: string; tone: 'error' | 'info' };
 
@@ -64,7 +64,7 @@ export function Notices() {
       ))}
       <div role="status" className={s.undoSlot}>
         {offer ? (
-          <div key={offer.id} className={s.notice}>
+          <div key={offer.id} className={s.notice} data-undo-notice>
             <span className={s.noticeText}>{offer.label}</span>
             <button type="button" className={s.undo} onClick={() => undoLast()}>
               {t.messages.undo}
@@ -74,6 +74,12 @@ export function Notices() {
               aria-label={t.messages.dismiss}
               icon={<IconClose size="sm" />}
               onPress={() => dismissUndo()}
+            />
+            <span
+              aria-hidden="true"
+              className={s.undoProgress}
+              data-undo-progress
+              style={{ animationDuration: `${UNDO_MS}ms` }}
             />
           </div>
         ) : null}

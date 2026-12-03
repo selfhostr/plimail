@@ -3,11 +3,12 @@ import { IconButton, IconClose } from '@plimail/ui';
 import { useRouterState } from '@tanstack/react-router';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { closeLayer, useLayer } from '../palette/openState.ts';
+import { isMac } from '../shortcuts/platform.ts';
 import { allDefs, defsFor, type Scope, scopeOf } from '../shortcuts/registry.ts';
 import { t } from '../strings.ts';
 import s from './ShortcutsHelp.module.css';
 
-const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent);
+const mac = isMac();
 
 export type Group = { scope: Scope; title: string; rows: { id: string; label: string; keys: string[][] }[] };
 

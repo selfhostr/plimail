@@ -1,8 +1,9 @@
 // The filters under the search field. They are a view of the query text (see query.ts): changing one rewrites
 // the text, and typing in the field moves them. Account is the one exception, it is a parameter of the
 // request, not an operator.
+import { IconClose } from '@plimail/ui';
 import { useQueries } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useAccounts } from '../app/api.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
@@ -22,9 +23,22 @@ type Props = {
   onReset: () => void;
   /** The text to save as a smart folder. */
   query: string;
+  /** Runs the search as it stands and closes the panel. */
+  onApply: () => void;
+  onClose: () => void;
 };
 
-export function FilterPanel({ filters: f, now, account, onChange, onAccount, onReset, query }: Props) {
+export function FilterPanel({
+  filters: f,
+  now,
+  account,
+  onChange,
+  onAccount,
+  onReset,
+  query,
+  onApply,
+  onClose,
+}: Props) {
   const f_ = t.search.filters;
   const accounts = useAccounts();
   const list = (accounts.data ?? []).filter((a) => !account || a.id === account);
@@ -43,6 +57,12 @@ export function FilterPanel({ filters: f, now, account, onChange, onAccount, onR
 
   return (
     <section className={s.panel} aria-label={f_.panel}>
+      <div className={s.panelHead}>
+        <h2 className={s.panelTitle}>{f_.title}</h2>
+        <button type="button" className={s.panelClose} aria-label={f_.close} onClick={onClose}>
+          <IconClose size="sm" />
+        </button>
+      </div>
       <div className={s.grid}>
         <TextField label={f_.from} value={f.from} onChange={(from) => set({ from }, false)} />
         <TextField label={f_.to} value={f.to} onChange={(to) => set({ to }, false)} />
@@ -78,14 +98,8 @@ export function FilterPanel({ filters: f, now, account, onChange, onAccount, onR
             </option>
           ))}
         </Select>
-        {period === 'custom' ? (
-          <div className={s.dates}>
-            <DateField label={f_.after} value={f.after} onChange={(after) => set({ after })} />
-            <DateField label={f_.before} value={f.before} onChange={(before) => set({ before })} />
-          </div>
-        ) : (
-          <SizeField />
-        )}
+        <DateField label={f_.after} value={f.after} onChange={(after) => set({ after })} />
+        <DateField label={f_.before} value={f.before} onChange={(before) => set({ before })} />
       </div>
       <div className={s.checks}>
         <Check label={f_.attachment} checked={f.attachment} onChange={(attachment) => set({ attachment })} />
@@ -95,12 +109,14 @@ export function FilterPanel({ filters: f, now, account, onChange, onAccount, onR
           onChange={(on) => set({ read: on ? 'unread' : null })}
         />
         <Check label={f_.starred} checked={f.starred} onChange={(starred) => set({ starred })} />
-        {period === 'custom' && <SizeField />}
       </div>
       <div className={s.foot}>
         <Save query={query} />
         <button type="button" className={s.link} onClick={onReset}>
           {f_.reset}
+        </button>
+        <button type="button" className={s.apply} onClick={onApply}>
+          {f_.apply}
         </button>
       </div>
     </section>
@@ -142,24 +158,6 @@ function Save({ query }: { query: string }) {
         {done ? f.saved : ''}
       </span>
     </form>
-  );
-}
-
-function SizeField() {
-  const f = t.search.filters;
-  const id = useId();
-  return (
-    <div className={s.field}>
-      <label className={s.label} htmlFor={id}>
-        {f.size}
-      </label>
-      <select id={id} className={s.input} disabled aria-describedby={`${id}-hint`}>
-        <option>{f.sizeAny}</option>
-      </select>
-      <span id={`${id}-hint`} className={s.hint}>
-        {f.sizeHint}
-      </span>
-    </div>
   );
 }
 

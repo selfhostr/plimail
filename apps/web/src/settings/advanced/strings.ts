@@ -26,7 +26,7 @@ export const a = {
   indexTitle: 'Index de recherche',
   indexHint: 'La recherche lit un index construit à partir de ton courrier.',
   indexEmpty: "Aucun compte mail pour l'instant.",
-  listLabel: 'Comptes mail',
+  listLabel: 'Comptes à réindexer',
   rebuild: "Reconstruire l'index",
   rebuildLabel: (name: string) => `Reconstruire l'index de ${name}`,
   confirmTitle: "Reconstruire l'index ?",

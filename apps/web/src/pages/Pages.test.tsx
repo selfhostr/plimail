@@ -67,12 +67,12 @@ describe('pages', () => {
     server.use(
       http.get('*/api/version', () => HttpResponse.json({ version: '0.4.2', sha: 'abcdef0123456789' })),
     );
-    const { unmount } = await renderApp('/about');
+    const { unmount } = await renderApp('/settings/about');
     expect((await screen.findByTestId('server-version')).textContent).toBe('0.4.2');
     expect(screen.getByTestId('web-version').textContent).toBe('dev');
     unmount();
     server.use(http.get('*/api/version', () => HttpResponse.json({ error: 'x' }, { status: 500 })));
-    await renderApp('/about');
+    await renderApp('/settings/about');
     expect((await screen.findByTestId('server-version')).textContent).toBe('Indisponible');
   });
 

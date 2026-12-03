@@ -286,14 +286,19 @@ export async function buildConcurrentIndexes(
     const built: string[] = [];
     // A stop (`signal`) cancels the index build running on this connection, from another connection of
     // the pool: a CREATE INDEX CONCURRENTLY can last minutes, and the pool cannot end while it holds its
-    // client. Only a CREATE INDEX is cancelled (the index it leaves INVALID is dropped and built again at
-    // the next start); any other statement is short, ends, and the next `throwIfAborted` stops the build.
-    // So a cancel never lands on the swap of a rebuild (DROP of the old index, RENAME) nor on the cleanup.
+    // client. Only a CREATE INDEX or an ANALYZE is cancelled: the index a cancelled CREATE leaves INVALID
+    // (or a `_new` one of a rebuild) is dropped and built again at the next start, and a table whose ANALYZE
+    // was cancelled has no statistics on the expression, so the next start analyzes it again. An ANALYZE
+    // evaluates each index expression on its sample (30 000 rows), seconds to minutes on a large mailbox.
+    // Any other statement is short, ends, and the next `throwIfAborted` stops the build. So a cancel never
+    // lands on the swap of a rebuild (DROP of the old index, RENAME) nor on the cleanup. The pid is this
+    // connection's: nothing another process runs is cancelled.
     let cancelling: Promise<unknown> = Promise.resolve();
     const pid = rows[0]?.pid ?? 0;
     const cancel = () => {
       cancelling = sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
-        WHERE pid = ${pid} AND state = 'active' AND query LIKE 'CREATE INDEX%'`
+        WHERE pid = ${pid} AND state = 'active'
+          AND (query LIKE 'CREATE INDEX%' OR query LIKE 'ANALYZE%')`
         .execute(db)
         .catch(() => {});
     };

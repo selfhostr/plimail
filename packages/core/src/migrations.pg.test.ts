@@ -403,6 +403,67 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(await stats()).toBeGreaterThan(0);
   });
 
+  it('cancels its ANALYZE on its signal, and the next start analyzes the table again', async () => {
+    const { db, pool } = await database('stopanalyze');
+    await pool.query(MESSAGES);
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE sql IMMUTABLE
+      AS $$ SELECT t $$`);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
+    );
+    const ix = [{ name: 'idx_messages_slow', table: 'messages', definition: '(public.slow_fold(subject))' }];
+    // Built, stamped and never analyzed: the build has only the ANALYZE to run.
+    await pool.query('CREATE INDEX idx_messages_slow ON messages (public.slow_fold(subject))');
+    const { rows } = await pool.query(
+      `SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS s`,
+    );
+    await pool.query(`COMMENT ON INDEX idx_messages_slow IS '${rows[0].s}'`);
+    // Another table, analyzed by another connection: not ours, the stop must leave it alone.
+    await pool.query('CREATE TABLE other_mail AS SELECT subject FROM messages');
+    await pool.query('CREATE INDEX idx_other_slow ON other_mail (public.slow_fold(subject))');
+    // The ANALYZE evaluates the expression on each sampled row: 10 ms a row, 30 s at least.
+    await pool.query(`CREATE OR REPLACE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql
+      IMMUTABLE AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    const analyzing = async () =>
+      (
+        await pool.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND state = 'active' AND query LIKE 'ANALYZE%'`,
+        )
+      ).rows[0].n as number;
+    const stats = async () =>
+      (await pool.query(`SELECT count(*)::int AS n FROM pg_stats WHERE tablename = 'idx_messages_slow'`))
+        .rows[0].n as number;
+    const other = await pool.connect();
+    const otherRun = other.query('ANALYZE other_mail').catch((e: unknown) => e);
+    const stop = new AbortController();
+    const started = Date.now();
+    const run = buildConcurrentIndexes(db, ix, stop.signal).catch((err: unknown) => err);
+    for (let i = 0; i < 100 && (await analyzing()) < 2; i++) await new Promise((r) => setTimeout(r, 100));
+    stop.abort();
+    const err = await run;
+    expect(err).toBeInstanceOf(IndexBuildStopped);
+    expect((err as IndexBuildStopped).built).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    // Only ours was cancelled: the other ANALYZE still runs (the test stops it itself).
+    expect(await analyzing()).toBe(1);
+    await pool.query(`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+      WHERE datname = current_database() AND query = 'ANALYZE other_mail'`);
+    expect(String(await otherRun)).toContain('canceling statement');
+    other.release();
+    expect(await analyzing()).toBe(0);
+    expect(await stats()).toBe(0);
+    const lock = await pool.query(
+      'SELECT pg_try_advisory_lock(7361204920) AS ok, pg_advisory_unlock(7361204920)',
+    );
+    expect(lock.rows[0].ok).toBe(true);
+    // The next start finds the table without statistics on the expression and analyzes it.
+    await pool.query(`CREATE OR REPLACE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE sql IMMUTABLE
+      AS $$ SELECT t $$`);
+    expect(await buildConcurrentIndexes(db, ix)).toEqual([]);
+    expect(await stats()).toBeGreaterThan(0);
+  }, 60_000);
+
   it('rebuilds a stale index beside the old one, and drops one left by a stopped rebuild', async () => {
     const { db, pool } = await database('temp');
     await pool.query(MESSAGES);

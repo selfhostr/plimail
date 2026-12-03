@@ -1,0 +1,99 @@
+// Native app push (specs/api/push.md): the Android and iOS apps register with the push relay themselves
+// (apps/push-relay, `POST /register`), then give this instance the relay endpoint and their Web Push keys.
+// The FCM or APNs device token stays between the app and the relay.
+import { z } from 'zod';
+import { ErrorBody, OkBody } from '../common.ts';
+import { defineRoutes } from '../route.ts';
+
+const SPEC = 'specs/api/push.md';
+
+export const MobilePlatform = z.enum(['android', 'ios']);
+
+/** An install as the device list shows it: never its endpoint or keys. */
+export const PushDevice = z.object({
+  id: z.string(),
+  platform: MobilePlatform,
+  /**
+   * The device token the registering request was signed in with (bearer); null when a cookie session
+   * registered it. The install pushes only while that sign-in is valid.
+   */
+  deviceTokenId: z.string().nullable(),
+  appVersion: z.string(),
+  locale: z.string(),
+  previews: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  lastPushAt: z.string().nullable(),
+});
+
+const base64url = /^[A-Za-z0-9_-]+$/;
+
+export const RegisterPushDeviceBody = z.object({
+  platform: MobilePlatform,
+  /** What the relay's `POST /register` answered: `https://<relay>/push/<token>`. */
+  endpoint: z.string().min(1).max(2048),
+  /** The app's P-256 public key (65 bytes, uncompressed) and 16-byte auth secret, base64url: it decrypts. */
+  keys: z.object({
+    p256dh: z.string().regex(base64url).min(86).max(88),
+    auth: z.string().regex(base64url).min(22).max(24),
+  }),
+  appVersion: z.string().trim().min(1).max(32),
+  /** BCP 47, e.g. `fr-CH`. */
+  locale: z
+    .string()
+    .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$/)
+    .max(35),
+  /** Let the push carry the sender and subject. Default false: the app fetches the message. */
+  previews: z.boolean().optional(),
+});
+
+export const pushRoutes = defineRoutes([
+  {
+    id: 'push.config',
+    method: 'GET',
+    path: '/api/push/config',
+    auth: 'session',
+    responses: {
+      200: z.object({
+        /** The VAPID key the app registers with the relay (`applicationServerKey`); null without push. */
+        vapidPublicKey: z.string().nullable(),
+        /** The relay origin (PUSH_RELAY_URL); null when this instance has none: native push is off. */
+        relayUrl: z.string().nullable(),
+      }),
+      401: ErrorBody,
+    },
+    spec: `${SPEC}#pushconfig`,
+  },
+  {
+    id: 'push.listDevices',
+    method: 'GET',
+    path: '/api/push/devices',
+    auth: 'session',
+    responses: { 200: z.object({ devices: z.array(PushDevice) }), 401: ErrorBody },
+    spec: `${SPEC}#pushlistdevices`,
+  },
+  {
+    id: 'push.registerDevice',
+    method: 'POST',
+    path: '/api/push/devices',
+    auth: 'session',
+    body: RegisterPushDeviceBody,
+    responses: {
+      200: z.object({ device: PushDevice }),
+      400: ErrorBody,
+      401: ErrorBody,
+      409: ErrorBody,
+      503: ErrorBody,
+    },
+    spec: `${SPEC}#pushregisterdevice`,
+  },
+  {
+    id: 'push.unregisterDevice',
+    method: 'DELETE',
+    path: '/api/push/devices/:id',
+    auth: 'session',
+    params: z.object({ id: z.string() }),
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#pushunregisterdevice`,
+  },
+]);

@@ -65,5 +65,18 @@ export function apiConfigFromEnv(
     frontendUrl: env.FRONTEND_URL || null,
     encryptionKey,
     vapidPublicKey: vapidPublic && vapidPrivate ? vapidPublic : null,
+    pushRelayOrigin: relayOrigin(env.PUSH_RELAY_URL),
   };
+}
+
+/** The https origin of PUSH_RELAY_URL, else null (the boot check of `loadPushRelay` refuses anything else). */
+function relayOrigin(value: string | undefined): string | null {
+  const text = value?.trim();
+  if (!text) return null;
+  try {
+    const url = new URL(text);
+    return url.protocol === 'https:' ? url.origin : null;
+  } catch {
+    return null;
+  }
 }

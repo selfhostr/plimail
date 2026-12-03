@@ -542,6 +542,156 @@ const create = (cal: { calendarId: string }, over: Record<string, unknown> = {})
   ...over,
 });
 
+describe('due reminders', () => {
+  const window = (from: string, to: string, tz?: string) =>
+    `/api/calendar/reminders/due?from=${from}&to=${to}${tz ? `&tz=${tz}` : ''}`;
+  const alarm = (trigger: string) => ['BEGIN:VALARM', 'ACTION:DISPLAY', trigger, 'END:VALARM'];
+
+  it('lists the reminders due in the window, series expanded, sorted, with their keys', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    const one = await kit.seedEvent(
+      cal,
+      'a.ics',
+      ics({ uid: 'a', summary: 'Dentist', extra: ['LOCATION:Bern', ...alarm('TRIGGER:-PT15M')] }),
+    );
+    const daily = await kit.seedEvent(
+      cal,
+      'b.ics',
+      ics({
+        uid: 'b',
+        summary: 'Standup',
+        start: '20990228T080000Z',
+        end: '20990228T081500Z',
+        extra: ['RRULE:FREQ=DAILY;COUNT=5', ...alarm('TRIGGER:-PT5M')],
+      }),
+    );
+    await kit.seedEvent(cal, 'c.ics', ics({ uid: 'c', summary: 'No alarm' }));
+    const res = await kit.call('GET', window('2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z'));
+    expect(res.status).toBe(200);
+    const { reminders } = await json(res);
+    expect(reminders).toEqual([
+      {
+        key: `${daily.eventId}|2099-03-01T08:00:00Z|${Date.parse('2099-03-01T07:55:00Z') / 60_000}`,
+        eventId: daily.eventId,
+        calendarId: cal.calendarId,
+        recurrenceId: '2099-03-01T08:00:00Z',
+        summary: 'Standup',
+        location: null,
+        allDay: false,
+        start: '2099-03-01T08:00:00.000Z',
+        end: '2099-03-01T08:15:00.000Z',
+        at: '2099-03-01T07:55:00.000Z',
+      },
+      {
+        key: `${one.eventId}||${Date.parse('2099-03-01T08:45:00Z') / 60_000}`,
+        eventId: one.eventId,
+        calendarId: cal.calendarId,
+        recurrenceId: null,
+        summary: 'Dentist',
+        location: 'Bern',
+        allDay: false,
+        start: '2099-03-01T09:00:00.000Z',
+        end: '2099-03-01T10:00:00.000Z',
+        at: '2099-03-01T08:45:00.000Z',
+      },
+    ]);
+  });
+
+  it('finds a reminder days before its event, and starts an all-day event at midnight of tz', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'a.ics', ics({ uid: 'a', extra: alarm('TRIGGER:-P20D') }));
+    await kit.seedEvent(
+      cal,
+      'b.ics',
+      ics({ uid: 'b', start: '20990209', end: '20990210', extra: alarm('TRIGGER:-PT1H') }).replace(
+        /DTSTART:(\d+)\r\nDTEND:(\d+)/,
+        'DTSTART;VALUE=DATE:$1\r\nDTEND;VALUE=DATE:$2',
+      ),
+    );
+    const { reminders } = await json(
+      await kit.call('GET', window('2099-02-08T00:00:00Z', '2099-02-10T00:00:00Z', 'Europe/Zurich')),
+    );
+    expect(reminders.map((r: { at: string }) => r.at)).toEqual([
+      '2099-02-08T22:00:00.000Z',
+      '2099-02-09T09:00:00.000Z',
+    ]);
+    expect(reminders[0]).toMatchObject({ allDay: true, start: '2099-02-09', end: '2099-02-10' });
+  });
+
+  it('reads only the user’s events in visible calendars, and skips what it cannot parse', async () => {
+    kit = await createKit();
+    const a = await kit.seedCalendar({ name: 'A' });
+    const hidden = await kit.seedCalendar({ name: 'B', accountId: a.accountId });
+    await kit.seedEvent(a, 'a.ics', ics({ uid: 'a', extra: alarm('TRIGGER:-PT15M') }));
+    const broken = await kit.seedEvent(a, 'x.ics', ics({ uid: 'x', extra: alarm('TRIGGER:-PT15M') }));
+    await kit.pg.db
+      .updateTable('calendar_events')
+      .set({ ical: 'BEGIN:VALARM garbage' })
+      .where('id', '=', broken.eventId)
+      .execute();
+    await kit.seedEvent(hidden, 'b.ics', ics({ uid: 'b', extra: alarm('TRIGGER:-PT15M') }));
+    await kit.pg.db
+      .updateTable('calendars')
+      .set({ visible: false })
+      .where('id', '=', hidden.calendarId)
+      .execute();
+
+    // Bob has the same event in his own calendar: Ann never sees it, and Bob sees only his.
+    const bob = await kit.pg.db
+      .insertInto('users')
+      .values({ username: 'bob' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    kit.deps.users.add(bob.id);
+    const bobAccount = await kit.pg.db
+      .insertInto('caldav_accounts')
+      .values({
+        user_id: bob.id,
+        name: 'Bob',
+        server_url: `${kit.dav.origin}/`,
+        username: 'bob',
+        password: 'x',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const bobCal = await kit.pg.db
+      .insertInto('calendars')
+      .values({ account_id: bobAccount.id, user_id: bob.id, url: `${kit.dav.origin}/bob/`, name: 'Bob' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const { upsertEvent } = await import('../calendar/store.ts');
+    const bobEvent = await upsertEvent(kit.pg.db, {
+      calendarId: bobCal.id,
+      userId: bob.id,
+      href: `${kit.dav.origin}/bob/a.ics`,
+      etag: null,
+      ical: ics({ uid: 'a', extra: alarm('TRIGGER:-PT15M') }),
+    });
+
+    const path = window('2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z');
+    const ann = (await json(await kit.call('GET', path))).reminders;
+    expect(ann.map((r: { calendarId: string }) => r.calendarId)).toEqual([a.calendarId]);
+    const { loginCookie } = await import('../testing.ts');
+    const cookie = await loginCookie(kit.deps, { userId: bob.id });
+    const theirs = (await json(await kit.app.request(path, { headers: { cookie } }))).reminders;
+    expect(theirs.map((r: { eventId: string }) => r.eventId)).toEqual([bobEvent]);
+  });
+
+  it.each([
+    ['', 'Invalid date range'],
+    ['?from=2099-03-08T00:00:00Z&to=2099-03-01T00:00:00Z', 'Invalid date range'],
+    ['?from=x&to=y', 'Invalid date range'],
+    ['?from=2099-01-01T00:00:00Z&to=2099-03-01T00:00:00Z', 'Date range too large'],
+  ])('refuses the range %s', async (qs, error) => {
+    kit = await createKit();
+    const res = await kit.call('GET', `/api/calendar/reminders/due${qs}`);
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error });
+  });
+});
+
 describe('creating events', () => {
   it('creates on the server first, stores what it holds and returns the id', async () => {
     kit = await createKit();

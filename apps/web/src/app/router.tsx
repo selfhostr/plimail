@@ -16,6 +16,7 @@ import { ErrorView } from '../pages/ErrorView.tsx';
 import { HelpPage } from '../pages/HelpPage.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
+import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { isSectionId } from '../settings/sections.tsx';
@@ -80,13 +81,22 @@ function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; 
   };
 }
 
+/** Every inbox also takes `?messageId=`, the mail chip of a task before its mail is looked up. */
+function unifiedSearch(
+  search: Record<string, unknown>,
+): ReturnType<typeof mailSearch> & { messageId?: string } {
+  const messageId = typeof search.messageId === 'string' ? search.messageId : '';
+  return { ...mailSearch(search), ...(messageId ? { messageId } : {}) };
+}
+
 /** "Toutes les boîtes": the INBOX of every account in the unified view. */
 const mail = createRoute({
   getParentRoute: () => root,
   path: '/mail',
-  validateSearch: mailSearch,
+  validateSearch: unifiedSearch,
   component: function UnifiedMail() {
-    const { m, q, acc } = mail.useSearch();
+    const { m, q, acc, messageId } = mail.useSearch();
+    useOpenByMessageId(messageId);
     return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} acc={acc} />;
   },
 });
@@ -143,9 +153,11 @@ const contacts = createRoute({
 const tasks = createRoute({
   getParentRoute: () => root,
   path: '/tasks',
-  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list.
-  validateSearch: (search: Record<string, unknown>): { list?: string } =>
-    typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {},
+  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list; `?task=` the open task.
+  validateSearch: (search: Record<string, unknown>): { list?: string; task?: string } => ({
+    ...(typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {}),
+    ...(typeof search.task === 'string' && search.task !== '' ? { task: search.task } : {}),
+  }),
   loader: () => TasksPage.preload?.(),
   wrapInSuspense: true,
   component: () => <TasksPage />,

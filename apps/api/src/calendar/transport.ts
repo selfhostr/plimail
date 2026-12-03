@@ -7,7 +7,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { assertCaldavMethodAllowed, type CaldavTransport, ResponseTooLargeError } from '@plimail/calendar';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, netMeter } from '@plimail/core';
 import { type HostResolver, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 
 type Lookup = (
@@ -119,6 +119,7 @@ function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<
   if (plain && policy.plaintextPrivateOnly && isIP(host) && !isBlockedAddress(host)) {
     return Promise.reject(new Error(PLAINTEXT_REFUSED));
   }
+  netMeter.count('dav', host, init.method ?? 'GET');
   return new Promise((resolve, reject) => {
     const mod = plain ? http : https;
     const headers: Record<string, string> = {};

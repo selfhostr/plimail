@@ -17,6 +17,8 @@ import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-comp
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
 import { InvitationCard } from '../../app/lazy.ts';
+import { PgpBody, pgpSigns } from '../../pgp/PgpReader.tsx';
+import { usePgpReading } from '../../pgp/reader.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
@@ -468,7 +470,12 @@ function MessageView({
   const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']
     .filter(Boolean)
     .join(', ');
-  const attachments = loaded?.attachments ?? [];
+  // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.
+  const attachments = (loaded?.attachments ?? []).filter(
+    (a) =>
+      !(loaded?.pgp === 'encrypted') &&
+      !(loaded?.pgp === 'signed' && a.type.toLowerCase() === 'application/pgp-signature'),
+  );
   const mode = remoteImagesMode(prefs.data as Record<string, unknown> | undefined);
   // Only `ask` offers to show them: with `never` the bar would offer what the setting refuses.
   const askImages = !!loaded?.hasBlockedRemoteImages && mode === 'ask' && !images;
@@ -480,6 +487,11 @@ function MessageView({
     body: loaded,
     ownAddresses,
   });
+  const pgpReading = usePgpReading(m.id, loaded?.pgp ?? null, m.from_email ?? null);
+  const signs = [
+    ...(loaded?.pgp ? safe.signs.filter((x) => x.key !== 'encrypted' && x.key !== 'signed') : safe.signs),
+    ...pgpSigns(pgpReading),
+  ];
   const risky = attachments
     .map((a) => ({ a, risk: attachmentRisk(a) }))
     .filter((x) => x.risk !== null)
@@ -522,6 +534,8 @@ function MessageView({
         <Skeleton width="40%" />
       </div>
     );
+  } else if (pgpReading.kind === 'encrypted') {
+    content = <PgpBody reading={pgpReading} />;
   } else {
     content = (
       <BodyFrame
@@ -561,7 +575,7 @@ function MessageView({
               {t.messages.replyTo(replyTo)}
             </span>
           ) : null}
-          {onFold ? null : <SenderSigns signs={safe.signs} authentication={safe.authentication} />}
+          {onFold ? null : <SenderSigns signs={signs} authentication={safe.authentication} />}
         </span>
         {mark ? (
           <span className={s.metaLine}>
@@ -586,7 +600,7 @@ function MessageView({
             <button type="button" className={s.foldButton} aria-expanded onClick={onFold}>
               {senderRow}
             </button>
-            <SenderSigns signs={safe.signs} authentication={safe.authentication} />
+            <SenderSigns signs={signs} authentication={safe.authentication} />
           </>
         ) : (
           senderRow

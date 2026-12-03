@@ -19,6 +19,7 @@
 
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
+import { netMeter } from '@plimail/core';
 import { sniffImageType } from './imageProxy.ts';
 import { type GuardedResponse, guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 import { ICANN_PUBLIC_SUFFIXES } from './publicSuffixList.ts';
@@ -432,6 +433,7 @@ export type FaviconDeps = {
 export function resolveFavicon(domain: string, deps: FaviconDeps): Promise<FaviconResult> {
   const now = deps.now ?? Date.now;
   const hit = deps.cache.get(domain);
+  netMeter.count('https', 'favicon cache', hit ? `hit:${hit.kind}` : 'miss');
   if (hit) return Promise.resolve(hit);
   return deps.cache.once(domain, async () => {
     const started = now();

@@ -22,6 +22,7 @@ import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
+import { pgpRawHandlers } from './settings/pgp.ts';
 import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
@@ -306,6 +307,7 @@ export function resetPreferences() {
 
 export const handlers = [
   signatureSwitch,
+  ...pgpRawHandlers,
   ...syncHandlers,
   ...calendarWriteHandlers(),
   ...calendarMoreHandlers,

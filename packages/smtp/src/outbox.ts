@@ -65,7 +65,7 @@ export class Outbox {
 
     let delivery: Delivery;
     try {
-      delivery = await prepare(validateSendInput(body));
+      delivery = await prepare(validateSendInput(body, { allowPgp: true }));
     } catch (err) {
       if (err instanceof SendError)
         return { status: err.status, body: { error: err.message, ...(err.code ? { code: err.code } : {}) } };

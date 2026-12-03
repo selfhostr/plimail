@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, EventBus } from '@plimail/core';
+import { createDb, EventBus, netMeter } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
@@ -91,6 +91,7 @@ try {
 }
 const { config, api, system } = boot;
 const log = createApiLogger(config);
+const NET_METER_LOG_MS = 10 * 60_000;
 // Before any await: a crash logs, then runs the graceful stop (held and scheduled sends go out) once it
 // is installed below, and exits 1. Earlier, nothing is held yet: exit 1 at once.
 let shutdown: ((code?: number) => void) | undefined;
@@ -278,6 +279,10 @@ const autoreply = startAutoreplyResponder({
 });
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
+
+// What the process asked of mail, DAV and web servers in the last window (a server that blocks an address for
+// too many connections is only understood with numbers).
+netMeter.start(log, NET_METER_LOG_MS);
 
 const housekeeping = [
   setInterval(

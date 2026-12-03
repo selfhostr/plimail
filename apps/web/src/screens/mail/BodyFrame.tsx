@@ -4,6 +4,7 @@
 import { buildPath, buildQuery, route } from '@plimail/client';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../strings.ts';
+import { openMailto } from '../compose/mailto.ts';
 import s from './ReadingPane.module.css';
 import { analyzeLink, type LinkInfo } from './safety/links.ts';
 
@@ -76,6 +77,8 @@ export function BodyFrame({
       if (!link) return;
       e.preventDefault();
       if (link.a.getAttribute('href')?.startsWith('#')) return;
+      // A mailto: link opens Écrire with its fields, not the system's mail app.
+      if (openMailto(link.a.href)) return;
       if (link.info) callbacks.current.onLinkOpen(link.info);
     };
     const onOver = (e: Event) => {

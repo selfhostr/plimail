@@ -1,6 +1,7 @@
 import { route } from '@plimail/client';
 import type { RouteContract } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
+import * as cx from './compose.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 
@@ -18,6 +19,9 @@ const answers: [Parameters<typeof route>[0], unknown][] = [
   ]),
   ['calendar.listCalendars', fx.calendars],
   ['calendar.listEvents', { events: fx.upcomingEvents(now) }],
+  ['search.contacts', { contacts: cx.contacts }],
+  ['mail.getMessage', cx.message],
+  ['mail.getBody', cx.messageBody],
   ['calendar.listEvents', { events: fx.mockupWeekEvents() }],
   ['mail.listMessages', mail.threadedList(now, {})],
   ['mail.getThread', mail.thread(now, '<g3@selfhostr.test>')],

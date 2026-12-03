@@ -7,6 +7,7 @@ disagree with the tokens of the selfhostr guidelines, the mockups win.
 | File                      | Screen                                                                 |
 | ------------------------- | ---------------------------------------------------------------------- |
 | `Main.dc.html`            | Mail: left column, message list, reading pane                          |
+| `Ecrire.dc.html`          | Compose, in place of the reading pane                                  |
 | `Agenda.dc.html`          | Calendar                                                               |
 | `Contacts.dc.html`        | Contacts                                                               |
 | `Taches.dc.html`          | Tasks                                                                  |
@@ -42,6 +43,14 @@ app and their pixel diff side by side (`f0-left-column-mockup-app-diff.png`, 0 d
 1440 × 900), and the whole app on `/mail` (`f0-shell-mail.png`). The test regenerates them in
 `apps/web/test-results/visual/`.
 
+`compose-app-mockup-diff.png`: the compose pane of the app, of `Ecrire.dc.html` and their pixel diff
+(`apps/web/e2e/compose.spec.ts`, regenerated in `apps/web/test-results/visual-compose/`).
+The complete composer has no mockup of its own: `compose-*.png` (suggestions with a recent recipient, an
+invalid address, the sender's signature and a file being read, the check before sending, a draft reopened
+from Brouillons, a reply with its quote unfolded, a forward with the original's files, a pasted picture, the
+light theme) come from the same spec, in `apps/web/test-results/compose-complete/`.
+The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.005 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`.
+The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.005 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`. The day and month views, the event form and the search are in `captures/calendar-day.png`, `calendar-month.png`, `calendar-form.png` and `calendar-search.png`.
 The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.056 % of pixels differ at 1440 × 900 with the mockup's week injected by fixtures, once what was added on purpose is masked out of both: Liste, print and search buttons, the calendars' colours and menus, the events' calendar colours, the hours past 19:00. The test fails above 1 %) and `captures/calendar-app.png`, from `apps/web/e2e/calendar.spec.ts`. The day and month views, the event form and the search are in `captures/calendar-day.png`, `calendar-month.png`, `calendar-form.png` and `calendar-search.png`.
 
 `mail-app-mockup-diff.png` is the mail screen (`apps/web/e2e/mail.spec.ts`): the app on the mockup's open

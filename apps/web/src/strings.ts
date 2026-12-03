@@ -352,6 +352,11 @@ export const t = {
     deleteFailed: 'La suppression a échoué.',
     restoreFailed: 'Impossible de rétablir la fiche.',
   },
+  sidebar: {
+    resize: 'Largeur de la colonne de gauche',
+    collapse: 'Replier la colonne de gauche',
+    expand: 'Déplier la colonne de gauche',
+  },
   messages: {
     list: 'Liste des mails',
     resizeList: 'Largeur de la liste des mails',
@@ -798,6 +803,7 @@ export const t = {
       replyAll: 'Répondre à tous',
       forward: 'Transférer',
       palette: 'Palette de commandes',
+      sidebar: 'Replier ou déplier la colonne de gauche',
       help: 'Afficher cette aide',
       escape: 'Fermer une fenêtre ou un menu, quitter un champ',
       search: 'Chercher',

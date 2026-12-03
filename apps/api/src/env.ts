@@ -34,6 +34,11 @@ export type ApiConfig = {
   encryptionKey: string;
   /** `VAPID_PUBLIC_KEY`, when both VAPID keys are set: web push is configured. */
   vapidPublicKey: string | null;
+  /**
+   * The origin of `PUSH_RELAY_URL` (https only), when set: native app push goes through it. Left out or null:
+   * no relay. Validated with `PUSH_RELAY_TOKEN` at boot (`loadPushRelay`).
+   */
+  pushRelayOrigin?: string | null;
 };
 
 /** One row of `users` as the guards need it. */

@@ -98,6 +98,7 @@ const examples: Record<WsServerEventType, unknown[]> = {
     { type: 'rules_run_complete', ok: false },
   ],
   secure_message_reply: [{ type: 'secure_message_reply', id: MESSAGE }],
+  notification: [{ type: 'notification', id: '5b0d3c3e-2f43-4f6b-9a8e-0c1d2e3f4a5b', kind: 'rule_failed' }],
 };
 
 describe('WsServerEvent', () => {

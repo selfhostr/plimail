@@ -8,6 +8,7 @@ export * from './api/contacts.ts';
 export * from './api/mail-actions.ts';
 export * from './api/mail-read.ts';
 export * from './api/mail-send.ts';
+export * from './api/notifications.ts';
 export * from './api/rules.ts';
 export * from './api/sender-favicons.ts';
 export * from './api/sieve.ts';

@@ -133,6 +133,11 @@ export const WsRulesRunComplete = event('rules_run_complete', {
   matched: count.optional(),
 });
 export const WsSecureMessageReply = event('secure_message_reply', { id: z.string() });
+/** A server notification was added for the user (specs/api/notifications.md): read `notifications.list` again. */
+export const WsNotification = event('notification', {
+  id: z.string(),
+  kind: z.enum(['rule_failed', 'ai_quota']),
+});
 
 /** Every event the server pushes, discriminated on `type`. */
 export const WsServerEvent = z.discriminatedUnion('type', [
@@ -159,6 +164,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsMailImportProgress,
   WsRulesRunComplete,
   WsSecureMessageReply,
+  WsNotification,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

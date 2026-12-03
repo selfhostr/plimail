@@ -40,12 +40,12 @@ for (const width of [1280, 2560]) {
     expect(paneWidth - frameWidth).toBeLessThanOrEqual(100);
 
     const handle = page.getByRole('separator', { name: 'Largeur de la liste des mails' });
-    expect(Math.round(await widthOf(list))).toBe(400);
+    await expect.poll(async () => Math.round(await widthOf(list))).toBe(400);
     await handle.focus();
     await page.keyboard.press('ArrowRight');
     await expect(handle).toHaveAttribute('aria-valuenow', '416');
-    expect(Math.round(await widthOf(list))).toBe(416);
-    expect(await widthOf(frame)).toBeLessThan(frameWidth);
+    await expect.poll(async () => Math.round(await widthOf(list))).toBe(416);
+    await expect.poll(() => widthOf(frame)).toBeLessThan(frameWidth);
 
     // Drag it: the list follows the pointer, and the body takes what is left.
     const box = await handle.boundingBox();
@@ -54,7 +54,7 @@ for (const width of [1280, 2560]) {
     await page.mouse.down();
     await page.mouse.move(box.x + 120, box.y + 200, { steps: 5 });
     await page.mouse.up();
-    expect(Math.round(await widthOf(list))).toBe(536);
+    await expect.poll(async () => Math.round(await widthOf(list))).toBe(536);
 
     // Remembered by this browser.
     await page.reload();

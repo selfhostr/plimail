@@ -60,7 +60,12 @@ describe.skipIf(!url)('push store (postgres)', () => {
         .execute();
     }
     expect(await store.unreadCount(userId)).toBe(2);
-    expect(await store.accountState(accountId)).toEqual({ userId, muted: false, enabled: true });
+    expect(await store.accountState(accountId)).toEqual({
+      userId,
+      muted: false,
+      enabled: true,
+      folders: ['INBOX'],
+    });
     await db
       .updateTable('email_accounts')
       .set({ notifications_muted: true })

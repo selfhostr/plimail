@@ -1,7 +1,15 @@
 import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
 
 export type Subscription = { id: number; endpoint: string; p256dh: string; auth: string };
-export type AccountAlertState = { userId: string; muted: boolean; enabled: boolean };
+export type AccountAlertState = { userId: string; muted: boolean; enabled: boolean; folders: string[] };
+
+/** The IMAP paths that push, from `account_notification_folders` (no row = INBOX only, the old behaviour). */
+const NOTIFICATION_FOLDERS = sql<
+  string[]
+>`COALESCE((SELECT folders FROM account_notification_folders n WHERE n.account_id = email_accounts.id), ARRAY['INBOX']::text[])`.as(
+  'notification_folders',
+);
 
 /** The database side of push, on the existing `push_subscriptions` table (same rows as the old backend). */
 export class PushStore {
@@ -47,10 +55,16 @@ export class PushStore {
     const row = await this.db
       .selectFrom('email_accounts')
       .select(['user_id', 'notifications_muted', 'enabled'])
+      .select(NOTIFICATION_FOLDERS)
       .where('id', '=', accountId)
       .executeTakeFirst();
     if (!row) return null;
-    return { userId: row.user_id, muted: row.notifications_muted, enabled: row.enabled !== false };
+    return {
+      userId: row.user_id,
+      muted: row.notifications_muted,
+      enabled: row.enabled !== false,
+      folders: row.notification_folders,
+    };
   }
 
   /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */

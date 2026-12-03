@@ -13,6 +13,8 @@ export type PushPayload = {
   badge: string;
   url: string;
   messageId?: string;
+  /** Number of messages the push is about; the body says "N new messages" in English, the service worker localizes it from this. */
+  count?: number;
   unreadCount?: number;
 };
 
@@ -55,13 +57,20 @@ export function newMailPayload(alertMessages: AlertMessage[], alertCount: number
     icon: '/icon-512.png',
     badge: '/badge-96.png',
     url: latest.id ? `/?m=${latest.id}` : '/',
+    count: alertCount,
   };
   // Only a push about one message gets the Mark as read / Archive buttons.
   if (alertCount === 1 && latest.id) payload.messageId = latest.id;
 
   // The sender and subject are free text of any length; keep the encrypted body inside the relay's cap.
-  // The unread count is added later, so room is reserved for its widest value.
-  const frame = JSON.stringify({ ...payload, title: '', body: '', unreadCount: Number.MAX_SAFE_INTEGER });
+  // The unread count is added later, so room is reserved for its widest value (and the count's).
+  const frame = JSON.stringify({
+    ...payload,
+    title: '',
+    body: '',
+    count: Number.MAX_SAFE_INTEGER,
+    unreadCount: Number.MAX_SAFE_INTEGER,
+  });
   const room = MAX_PAYLOAD_JSON_BYTES - encoder.encode(frame).length;
   payload.title = truncateGraphemes(payload.title, Math.min(MAX_TITLE_JSON_BYTES, room));
   payload.body = truncateGraphemes(payload.body, room - jsonBytes(payload.title));

@@ -13,7 +13,10 @@ export const MobilePlatform = z.enum(['android', 'ios']);
 export const PushDevice = z.object({
   id: z.string(),
   platform: MobilePlatform,
-  /** The long-lived device token the app signs in with, when it gave one; revoking that token drops the install. */
+  /**
+   * The device token the registering request was signed in with (bearer); null when a cookie session
+   * registered it. The install pushes only while that sign-in is valid.
+   */
   deviceTokenId: z.string().nullable(),
   appVersion: z.string(),
   locale: z.string(),
@@ -34,10 +37,6 @@ export const RegisterPushDeviceBody = z.object({
     p256dh: z.string().regex(base64url).min(86).max(88),
     auth: z.string().regex(base64url).min(22).max(24),
   }),
-  deviceTokenId: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1,64}$/)
-    .nullish(),
   appVersion: z.string().trim().min(1).max(32),
   /** BCP 47, e.g. `fr-CH`. */
   locale: z

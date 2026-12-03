@@ -105,7 +105,8 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       if (!state.folders.includes(folder)) return;
 
       const subs = await store.list(userId);
-      const devices = deps.devices;
+      // A user without a browser subscription or an app install costs no unread count and no dedup entry.
+      const devices = deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
       if (subs.length === 0 && !devices) return;
 
       const total = alertCount ?? messages.length;

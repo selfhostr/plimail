@@ -26,9 +26,26 @@ Configuration: on the instance, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (as for 
 `FCM_SERVICE_ACCOUNT_FILE` and the four `APNS_*` (see `apps/push-relay/relay.env.example`). Without a relay,
 `push.config` answers `relayUrl: null` and `push.registerDevice` 503.
 
-Storage: `push_devices` (migration `0021_push_devices`, a new table the old backend ignores): one row per
-install, unique on (user, endpoint), at most 20 per user, deleted with the user. Endpoint and keys are
-capabilities: never listed, never logged (logs carry the install id).
+Storage: `push_devices` (migration `0025_push_devices`, a new table the old backend ignores): one row per
+install, at most 20 per user, deleted with the user. Endpoint and keys are capabilities: never listed,
+never logged (logs carry the install id).
+
+The endpoint is unique across users. The relay answers the same endpoint for the same phone and instance,
+so when a second user registers it (a phone handed over, an app signed out of one account and into
+another), the first user's row is deleted in the same transaction, with any browser subscription on that
+endpoint: the phone only ever gets the mail of the last user who registered it.
+
+An install lives as long as the sign-in that registered it, never one named in the body:
+
+- registered with a device token (`Authorization: Bearer`, specs/api/auth.md#device-tokens): pushes only
+  while that token is not revoked, was used in the last 90 days and is on the user's current session epoch
+  (a password change or "sign out everywhere" ends it); `deviceTokenId` names it;
+- registered with a cookie session: pushes only while that session exists, is unexpired and is on the
+  current epoch; `auth.logout` of that session deletes it (a bearer `auth.logout` deletes the installs of
+  its token).
+
+The check runs at each send; an install whose sign-in is gone is deleted then. Until the `device_tokens`
+table exists (its migration), an install can only come from a cookie session.
 
 Every route needs a session (401 otherwise) and only reads or changes the session user's rows (INV-24).
 
@@ -57,13 +74,15 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes:
 - `from` (sender name, else address) and `subject` are added only when the install registered with
   `previews: true`, cut on a grapheme boundary (ellipsis) to fit the relay's 3000-byte ciphertext cap.
 - Who gets a push, when, and for which folders is the same as for browser push: nothing for a muted or
-  disabled account, only for the folders the account notifies about (`accounts.updateNotificationFolders`,
+  disabled account (mute is per account, there is no per-device or per-user mute), only for the folders the account notifies about (`accounts.updateNotificationFolders`,
   INBOX by default), INBOX alerts as the engine filtered them (rules that mark read, INV-23), the same
   10-minute dedup of message ids and the same per-user budget (10 pushes a minute). There are no quiet
-  hours in this backend; the apps apply the system's do-not-disturb. `PUSH_DISABLED` and `IMAP_READ_ONLY`
+  hours in this backend (none for browser push either); the apps rely on the system's do-not-disturb. `PUSH_DISABLED` and `IMAP_READ_ONLY`
   stop native pushes too.
-- Delivery: a send that fails on the network or with 429, 500, 502, 503 or 504 is tried twice more (after
-  2 s, then 8 s; the relay already backs off on the providers). 404 or 410 (the relay, or FCM/APNs through
+- Delivery: a send whose connection to the relay failed (ECONNRESET, ETIMEDOUT, ENOTFOUND, EAI_AGAIN,
+  ECONNREFUSED, EPIPE, socket timeout) or that the relay answered 503 or 504 is tried once more after 2 s
+  (a retry after a timeout may deliver twice). 429 (a relay limit) and 502 (the relay already backed off on
+  FCM or APNs) are not retried, nor any other error. 404 or 410 (the relay, or FCM/APNs through
   it, says the device is gone) deletes the install. Other failures are logged with the install id.
   `lastPushAt` is set on each delivered push.
 
@@ -92,14 +111,13 @@ the device tokens, matched by `deviceTokenId`.
   (browsers keep using `auth.pushSubscribe`).
 - `keys`: `{ p256dh, auth }`, base64url, the uncompressed P-256 public key (65 bytes, starting 0x04) and the
   16-byte auth secret; anything else is 400.
-- `deviceTokenId` (optional, null): the id of the device token the app signs in with
-  (`[A-Za-z0-9_-]{1,64}`). When that token is revoked, the install is deleted (`PushDeviceStore.removeForDeviceToken`).
 - `appVersion`: 1 to 32 characters. `locale`: BCP 47 (`fr-CH`), for the app's own wording.
 - `previews` (optional, default false): let pushes carry the sender and subject.
 
-Registering the same endpoint again updates the row (keys, versions, locale, previews, device token) and
-keeps its id. A browser subscription of the user on the same endpoint (`push_subscriptions`) is deleted, so
-the device is not pushed twice.
+The sign-in it is tied to is the request's own (see above); a `deviceTokenId` in the body is ignored.
+Registering the same endpoint again updates the row (keys, versions, locale, previews, sign-in) and keeps
+its id; registered by another user, it becomes theirs (new id). A browser subscription on the same endpoint
+(`push_subscriptions`) is deleted, so the device is not pushed twice.
 
 200 `{ "device": PushDevice }`. 400 for an invalid body or an endpoint off the relay. 409 `Too many
 devices registered: remove one first.` when the user already has 20 other installs. 503 `Native push is not

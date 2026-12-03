@@ -61,13 +61,15 @@ describe('mobileNewMailPayload', () => {
   });
 });
 
+const net = (code: string) => Object.assign(new Error(code), { code });
+
 describe('sendWithRetry', () => {
-  it('retries network errors and 429/5xx, then gives up with the last error', async () => {
+  it('retries a network error and a 503/504, then gives up with the last error', async () => {
     const slept: number[] = [];
     let calls = 0;
     const send = async () => {
       calls++;
-      throw calls === 1 ? new Error('ECONNRESET') : http(503);
+      throw calls === 1 ? net('ECONNRESET') : http(503);
     };
     await expect(
       sendWithRetry(send, device('d1'), '{}', { delays: [1, 2], sleep: async (ms) => void slept.push(ms) }),
@@ -76,25 +78,44 @@ describe('sendWithRetry', () => {
     expect(slept).toEqual([1, 2]);
   });
 
-  it('does not retry a refusal', async () => {
+  it('retries once by default', async () => {
     let calls = 0;
     const send = async () => {
       calls++;
-      throw http(410);
+      throw net('ETIMEDOUT');
     };
-    await expect(
-      sendWithRetry(send, device('d1'), '{}', { delays: [1], sleep: async () => {} }),
-    ).rejects.toThrow();
-    expect(calls).toBe(1);
-    expect(isTransient(http(400))).toBe(false);
+    await expect(sendWithRetry(send, device('d1'), '{}', { sleep: async () => {} })).rejects.toThrow();
+    expect(calls).toBe(2);
+  });
+
+  it('never retries a relay 429 or 502, a refusal, or an error that is not a network one', async () => {
+    for (const err of [
+      http(429),
+      http(502),
+      http(500),
+      http(410),
+      new Error('bad key'),
+      new TypeError('bug'),
+    ]) {
+      let calls = 0;
+      const send = async () => {
+        calls++;
+        throw err;
+      };
+      await expect(
+        sendWithRetry(send, device('d1'), '{}', { delays: [1, 1], sleep: async () => {} }),
+      ).rejects.toBe(err);
+      expect(calls, err.message).toBe(1);
+    }
     expect(isTransient(Object.assign(new Error('x'), { name: 'PushEndpointRefused' }))).toBe(false);
-    expect(isTransient(http(429))).toBe(true);
+    expect(isTransient(new Error('Socket timeout'))).toBe(true);
+    expect(isTransient(http(504))).toBe(true);
   });
 
   it('succeeds after a transient failure', async () => {
     let calls = 0;
     const send = async () => {
-      if (++calls === 1) throw http(502);
+      if (++calls === 1) throw net('ECONNREFUSED');
     };
     await sendWithRetry(send, device('d1'), '{}', { delays: [0], sleep: async () => {} });
     expect(calls).toBe(2);
@@ -111,6 +132,7 @@ describe('fanOutToDevices', () => {
     await fanOutToDevices(
       {
         devices: {
+          any: async () => true,
           targets: async () => targets,
           removeIds: async (ids) => void removed.push(ids),
           touch: async (ids) => void touched.push(ids),
@@ -136,6 +158,7 @@ describe('fanOutToDevices', () => {
     await fanOutToDevices(
       {
         devices: {
+          any: async () => true,
           targets: async () => {
             throw new Error('db down');
           },
@@ -174,7 +197,12 @@ describe('notifyNewMail with native app installs', () => {
         }),
         unreadCount: async () => 4,
       },
-      devices: { targets: async () => devices, removeIds: async () => {}, touch: async () => {} },
+      devices: {
+        any: async () => devices.length > 0,
+        targets: async () => devices,
+        removeIds: async () => {},
+        touch: async () => {},
+      },
       send: async (t, body) => void sent.push({ endpoint: t.endpoint, body: JSON.parse(body) }),
       log: { warn: () => {}, error: () => {} },
     });
@@ -219,5 +247,36 @@ describe('notifyNewMail with native app installs', () => {
     const work = setup({ folders: ['Work'] });
     await work.notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1, 'Work');
     expect(work.sent[0]?.body).toMatchObject({ folder: 'Work' });
+  });
+});
+
+describe('notifyNewMail for a user with no browser and no app', () => {
+  it('reads no unread count and lists no install', async () => {
+    let unreadReads = 0;
+    let targetReads = 0;
+    const notifier = createNewMailNotifier({
+      store: {
+        list: async () => [],
+        removeIds: async () => {},
+        accountState: async () => ({ userId: 'u1', muted: false, enabled: true, folders: ['INBOX'] }),
+        unreadCount: async () => {
+          unreadReads++;
+          return 1;
+        },
+      },
+      devices: {
+        any: async () => false,
+        targets: async () => {
+          targetReads++;
+          return [];
+        },
+        removeIds: async () => {},
+        touch: async () => {},
+      },
+      send: async () => {},
+      log: { warn: () => {}, error: () => {} },
+    });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1);
+    expect([unreadReads, targetReads]).toEqual([0, 0]);
   });
 });

@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { createNewMailNotifier, MAX_PUSH_DEVICES, PushDeviceStore, PushStore } from '@plimail/push';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
 import { pushDevicesOf } from './push.ts';
@@ -45,6 +46,8 @@ async function world(
 ) {
   const deps: TestDeps = createTestDeps(config);
   deps.db = t.db;
+  // Sessions in Postgres, as in production: a cookie-session install pushes only while its session row lives.
+  deps.sessions = new PgSessionStore(t.db) as never;
   const { app } = createTestApp(deps);
   const ann = await user();
   const bob = await user();
@@ -64,7 +67,7 @@ async function world(
     });
     return { status: res.status, body: (await res.json()) as Row };
   };
-  return { deps, ann, bob, bobCookie, call };
+  return { deps, ann, bob, annCookie, bobCookie, call };
 }
 
 describe('push.config', () => {
@@ -117,12 +120,13 @@ describe('push.registerDevice', () => {
       'k',
       'a',
     ]);
+    // A device token id in the body is ignored: the install is tied to the request's own sign-in.
     const first = await w.call('POST', '/api/push/devices', reg({ deviceTokenId: 'dt1' }));
     expect(first.status).toBe(200);
     const device = first.body.device as Row;
     expect(device).toMatchObject({
       platform: 'android',
-      deviceTokenId: 'dt1',
+      deviceTokenId: null,
       appVersion: '0.1.0',
       locale: 'fr-CH',
       previews: false,
@@ -168,21 +172,101 @@ describe('push.unregisterDevice', () => {
   });
 });
 
-describe('device token revocation', () => {
-  it('drops the installs registered with that token, for that user only', async () => {
+describe('one phone, two users', () => {
+  it('moves the endpoint to the last user who registers it: the first one stops getting pushes there', async () => {
     const w = await world();
-    await w.call('POST', '/api/push/devices', reg({ deviceTokenId: 'dt9' }));
-    await w.call('POST', '/api/push/devices', reg({ endpoint: endpoint(2) }));
-    await w.call(
-      'POST',
-      '/api/push/devices',
-      reg({ endpoint: endpoint(3), deviceTokenId: 'dt9' }),
-      w.bobCookie,
-    );
+    const annDevice = (await w.call('POST', '/api/push/devices', reg({ previews: true }))).body.device as Row;
+    await q('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, $3, $4)', [
+      w.ann,
+      endpoint(1),
+      'k',
+      'a',
+    ]);
+    const bobDevice = (await w.call('POST', '/api/push/devices', reg(), w.bobCookie)).body.device as Row;
+    expect(bobDevice.id).not.toBe(annDevice.id);
+    expect((await w.call('GET', '/api/push/devices')).body).toEqual({ devices: [] });
+    expect(await q('SELECT 1 FROM push_subscriptions WHERE endpoint = $1', [endpoint(1)])).toEqual([]);
     const store = pushDevicesOf(w.deps);
-    expect(await store.removeForDeviceToken(w.ann, 'dt9')).toBe(1);
-    expect((await store.list(w.ann)).map((d) => d.deviceTokenId)).toEqual([null]);
-    expect(await store.list(w.bob)).toHaveLength(1);
+    expect(await store.targets(w.ann)).toEqual([]);
+    expect((await store.targets(w.bob)).map((d) => d.endpoint)).toEqual([endpoint(1)]);
+  });
+});
+
+describe('an install lives as long as the sign-in that registered it', () => {
+  it("a cookie-session install stops at that session's logout, and when the session is gone", async () => {
+    const w = await world();
+    await w.call('POST', '/api/push/devices', reg());
+    const store = pushDevicesOf(w.deps);
+    expect(await store.targets(w.ann)).toHaveLength(1);
+    // Another session of Ann (another phone) whose row disappears (expired, revoked): its install goes too.
+    const other = await loginCookie(w.deps, { userId: w.ann });
+    await w.call('POST', '/api/push/devices', reg({ endpoint: endpoint(2) }), other);
+    await q(
+      `DELETE FROM sessions WHERE encode(sha256(convert_to(id, 'UTF8')), 'hex') =
+        (SELECT session_hash FROM push_devices WHERE endpoint = $1)`,
+      [endpoint(2)],
+    );
+    expect((await store.targets(w.ann)).map((d) => d.endpoint)).toEqual([endpoint(1)]);
+    expect((await store.list(w.ann)).length).toBe(1);
+    // A session on an older epoch (password changed) no longer pushes.
+    await q('INSERT INTO user_session_epochs (user_id, epoch) VALUES ($1, 5)', [w.ann]);
+    expect(await store.targets(w.ann)).toEqual([]);
+    await q('DELETE FROM user_session_epochs WHERE user_id = $1', [w.ann]);
+
+    await w.call('POST', '/api/push/devices', reg({ endpoint: endpoint(3) }));
+    const out = await w.call('POST', '/api/auth/logout', {});
+    expect(out.status).toBe(200);
+    expect(await store.list(w.ann)).toEqual([]);
+  });
+
+  it('a device-token install pushes only while its token is valid', async () => {
+    const w = await world();
+    // The table of the device token work (migration 0023_device_tokens), when not migrated here yet.
+    await q(`CREATE TABLE IF NOT EXISTS device_tokens (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_used_at TIMESTAMPTZ, last_ip TEXT, revoked_at TIMESTAMPTZ)`);
+    const token = async (over = '') =>
+      (
+        await q(
+          `INSERT INTO device_tokens (user_id, token_hash, name, platform${over ? `, ${over.split('=')[0]}` : ''})
+           VALUES ($1, $2, 'Pixel', 'android'${over ? `, ${over.split('=')[1]}` : ''}) RETURNING id`,
+          [w.ann, randomUUID()],
+        )
+      )[0]?.id as string;
+    const live = await token();
+    const revoked = await token();
+    const idle = await token("last_used_at=NOW() - interval '91 days'");
+    const oldEpoch = await token('epoch=0');
+    const store = new PushDeviceStore(t.db);
+    const add = (i: string, deviceTokenId: string) =>
+      store.upsert(w.ann, {
+        platform: 'android',
+        endpoint: endpoint(i),
+        p256dh: P256DH,
+        auth: AUTH,
+        signIn: { deviceTokenId },
+        appVersion: '1',
+        locale: 'en',
+        previews: false,
+      });
+    for (const [i, id] of [
+      ['live', live],
+      ['revoked', revoked],
+      ['idle', idle],
+      ['epoch', oldEpoch],
+      ['unknown', randomUUID()],
+    ] as const) {
+      await add(i, id);
+    }
+    await q('UPDATE device_tokens SET revoked_at = NOW() WHERE id = $1', [revoked]);
+    await q('UPDATE device_tokens SET epoch = 1 WHERE id <> $1', [oldEpoch]);
+    await q('INSERT INTO user_session_epochs (user_id, epoch) VALUES ($1, 1)', [w.ann]);
+    expect((await store.targets(w.ann)).map((d) => d.endpoint)).toEqual([endpoint('live')]);
+    expect((await store.list(w.ann)).map((d) => d.deviceTokenId)).toEqual([live]);
+    // The eager cleanup on revoke.
+    expect(await store.removeForDeviceToken(w.ann, live)).toBe(1);
+    expect(await store.list(w.ann)).toEqual([]);
   });
 });
 
@@ -209,6 +293,14 @@ describe('new mail to native apps through a mocked relay', () => {
       log: { warn: () => {}, error: () => {} },
       retry: { delays: [], sleep: async () => {} },
     });
+    // Bob, with no browser and no app, costs nothing.
+    await notifier.notifyNewMail(
+      w.bob,
+      accountId,
+      [{ id: 'x', subject: 's', fromName: null, fromEmail: null }],
+      1,
+    );
+    expect(relayed).toEqual([]);
     await notifier.notifyNewMail(
       w.ann,
       accountId,

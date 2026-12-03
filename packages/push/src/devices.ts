@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import type { Generated, Kysely } from 'kysely';
 import { sql } from 'kysely';
 
 export type MobilePlatform = 'android' | 'ios';
 
-/** `push_devices` (apps/api migration 0021_push_devices): one row per native app install of a user. */
+/** `push_devices` (apps/api migration 0025_push_devices): one row per native app install of a user. */
 export type PushDevicesTable = {
   id: Generated<string>;
   user_id: string;
@@ -13,8 +14,16 @@ export type PushDevicesTable = {
   endpoint: string;
   p256dh: string;
   auth: string;
-  /** The long-lived device token the app signs in with, when it sent one: revoking it drops this row. */
+  /**
+   * The device token (`device_tokens`, bearer sign-in) the request that registered this install was
+   * authenticated with. The install pushes only while that token is valid.
+   */
   device_token_id: string | null;
+  /**
+   * SHA-256 (hex) of the cookie session that registered it, when no device token did. The install pushes
+   * only while that session exists, and `auth.logout` of that session deletes it.
+   */
+  session_hash: string | null;
   app_version: string;
   locale: string;
   /** Whether the push may carry the sender and subject. Off by default: the app fetches the message. */
@@ -28,6 +37,13 @@ type DevicesDb = Kysely<{
   push_devices: PushDevicesTable;
   push_subscriptions: { user_id: string; endpoint: string };
 }>;
+
+/** How long a device token stays valid without use: DEVICE_IDLE_MS of apps/api auth/deviceTokens.ts. */
+export const DEVICE_TOKEN_IDLE_DAYS = 90;
+
+/** The `session_hash` of a session id. */
+export const sessionHash = (sessionId: string): string =>
+  createHash('sha256').update(sessionId).digest('hex');
 
 /** What a send needs. */
 export type PushDeviceTarget = {
@@ -56,7 +72,8 @@ export type PushDeviceInput = {
   endpoint: string;
   p256dh: string;
   auth: string;
-  deviceTokenId: string | null;
+  /** The authentication of the registering request: its device token, else its cookie session. */
+  signIn: { deviceTokenId: string } | { sessionId: string };
   appVersion: string;
   locale: string;
   previews: boolean;
@@ -112,51 +129,47 @@ export class PushDeviceStore {
   }
 
   /**
-   * Registers or refreshes an install, keyed by (user, endpoint): the app registering again (new app
-   * version, locale, keys or preview choice) updates its row. A browser subscription of the user on the
-   * same endpoint is removed, so the device never gets the same mail twice. Null when the user already
-   * has MAX_PUSH_DEVICES other installs.
+   * Registers or refreshes an install. The endpoint is unique across users: whoever registers it last owns
+   * it, and any row of another user on it (and any browser subscription on it, whoever's) is deleted in the
+   * same transaction. The relay answers the same endpoint for the same phone and instance, so a phone
+   * handed over, or an app signed out and into another account, must stop getting the previous user's mail.
+   * Null when the user already has MAX_PUSH_DEVICES other installs.
    */
   async upsert(userId: string, input: PushDeviceInput): Promise<PushDeviceInfo | null> {
     return this.db.transaction().execute(async (trx) => {
       // Serializes the count and the insert per user: two registrations at once cannot pass the cap together.
       await sql`SELECT pg_advisory_xact_lock(hashtext('push_devices'), hashtext(${userId}))`.execute(trx);
-      const existing = await trx
+      const { n } = await trx
         .selectFrom('push_devices')
-        .select('id')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
         .where('user_id', '=', userId)
+        .where('endpoint', '<>', input.endpoint)
+        .executeTakeFirstOrThrow();
+      if (Number(n) >= MAX_PUSH_DEVICES) return null;
+      await trx
+        .deleteFrom('push_devices')
         .where('endpoint', '=', input.endpoint)
-        .executeTakeFirst();
-      if (!existing) {
-        const { n } = await trx
-          .selectFrom('push_devices')
-          .select((eb) => eb.fn.countAll<string>().as('n'))
-          .where('user_id', '=', userId)
-          .executeTakeFirstOrThrow();
-        if (Number(n) >= MAX_PUSH_DEVICES) return null;
-      }
+        .where('user_id', '<>', userId)
+        .execute();
+      await trx.deleteFrom('push_subscriptions').where('endpoint', '=', input.endpoint).execute();
       const values = {
+        user_id: userId,
         platform: input.platform,
         p256dh: input.p256dh,
         auth: input.auth,
-        device_token_id: input.deviceTokenId,
+        device_token_id: 'deviceTokenId' in input.signIn ? input.signIn.deviceTokenId : null,
+        session_hash: 'sessionId' in input.signIn ? sessionHash(input.signIn.sessionId) : null,
         app_version: input.appVersion,
         locale: input.locale,
         previews: input.previews,
       };
+      // ON CONFLICT also takes the row over when another user's registration of the same endpoint raced ours.
       const row = await trx
         .insertInto('push_devices')
-        .values({ user_id: userId, endpoint: input.endpoint, ...values })
-        .onConflict((oc) =>
-          oc.columns(['user_id', 'endpoint']).doUpdateSet({ ...values, updated_at: sql`NOW()` }),
-        )
+        .values({ endpoint: input.endpoint, ...values })
+        .onConflict((oc) => oc.column('endpoint').doUpdateSet({ ...values, updated_at: sql`NOW()` }))
         .returning(INFO_COLUMNS)
         .executeTakeFirstOrThrow();
-      await trx
-        .deleteFrom('push_subscriptions')
-        .where('user_id', '=', userId)
-        .where('endpoint', '=', input.endpoint)
-        .execute();
       return info(row);
     });
   }
@@ -195,15 +208,70 @@ export class PushDeviceStore {
     return Number(res.numDeletedRows);
   }
 
-  /** The send side: every install of the user, with its endpoint and keys. */
-  async targets(userId: string): Promise<PushDeviceTarget[]> {
-    return this.db
-      .selectFrom('push_devices')
-      .select(['id', 'endpoint', 'p256dh', 'auth', 'previews'])
+  /** `auth.logout` of a cookie session: the installs it registered stop at once. */
+  async removeForSession(userId: string, sessionId: string): Promise<number> {
+    const res = await this.db
+      .deleteFrom('push_devices')
       .where('user_id', '=', userId)
-      .orderBy('created_at')
-      .orderBy('id')
-      .execute();
+      .where('session_hash', '=', sessionHash(sessionId))
+      .executeTakeFirst();
+    return Number(res.numDeletedRows);
+  }
+
+  /** Whether the user has any install: lets the notifier skip its queries for users without one. */
+  async any(userId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('push_devices')
+      .select('id')
+      .where('user_id', '=', userId)
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+
+  /**
+   * The send side: the installs of the user whose sign-in is still valid, with endpoint and keys. An
+   * install registered with a device token needs that token not revoked, used in the last
+   * DEVICE_TOKEN_IDLE_DAYS and on the user's current session epoch (a password change ends it); one
+   * registered with a cookie session needs that session unexpired and on the current epoch. The others are
+   * deleted here: their sign-in can never come back. Without the `device_tokens` table (not migrated yet),
+   * no install can have a device token, and one that says it has is not valid.
+   */
+  async targets(userId: string): Promise<PushDeviceTarget[]> {
+    const tokens = await this.hasDeviceTokens();
+    const epoch = sql<number>`COALESCE((SELECT e.epoch FROM user_session_epochs e WHERE e.user_id = d.user_id), 0)`;
+    const tokenValid = tokens
+      ? sql<boolean>`EXISTS (SELECT 1 FROM device_tokens t WHERE t.id::text = d.device_token_id
+          AND t.user_id = d.user_id AND t.revoked_at IS NULL
+          AND COALESCE(t.last_used_at, t.created_at) > NOW() - make_interval(days => ${DEVICE_TOKEN_IDLE_DAYS})
+          AND t.epoch = ${epoch})`
+      : sql<boolean>`false`;
+    const sessionValid = sql<boolean>`EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = d.user_id
+      AND encode(sha256(convert_to(s.id, 'UTF8')), 'hex') = d.session_hash
+      AND s.expires_at > NOW()
+      AND COALESCE((s.data->>'sessionEpoch')::int, 0) >= ${epoch})`;
+    const { rows } = await sql<PushDeviceTarget & { valid: boolean }>`
+      SELECT d.id, d.endpoint, d.p256dh, d.auth, d.previews,
+        CASE WHEN d.device_token_id IS NOT NULL THEN ${tokenValid}
+             WHEN d.session_hash IS NOT NULL THEN ${sessionValid}
+             ELSE false END AS valid
+      FROM push_devices d WHERE d.user_id = ${userId}
+      ORDER BY d.created_at, d.id`.execute(this.db);
+    const dead = rows.filter((r) => !r.valid).map((r) => r.id);
+    if (dead.length > 0) await this.removeIds(dead);
+    return rows.filter((r) => r.valid).map(({ valid: _valid, ...t }) => t);
+  }
+
+  private deviceTokensSeen = false;
+
+  /** Once the table exists it stays: only the absence is asked again. */
+  private async hasDeviceTokens(): Promise<boolean> {
+    if (this.deviceTokensSeen) return true;
+    const { rows } = await sql<{ t: string | null }>`SELECT to_regclass('device_tokens')::text AS t`.execute(
+      this.db,
+    );
+    this.deviceTokensSeen = !!rows[0]?.t;
+    return this.deviceTokensSeen;
   }
 
   /** Installs the relay said are gone (404/410): the app was uninstalled or its token was renewed. */

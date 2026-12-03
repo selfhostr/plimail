@@ -13,8 +13,9 @@ const RELAY_PATH = /^\/push\/[A-Za-z0-9_-]{16,128}$/;
 const stores = new WeakMap<AppDeps, PushDeviceStore>();
 
 /**
- * The install store of an app (one per AppDeps). The device token routes call
- * `pushDevicesOf(deps).removeForDeviceToken(userId, tokenId)` when a token is revoked.
+ * The install store of an app (one per AppDeps). `auth.logout` calls `removeForSession`; the device token
+ * routes may call `removeForDeviceToken` on revoke (eager cleanup: `targets` already skips an install whose
+ * token is no longer valid).
  */
 export function pushDevicesOf(deps: AppDeps): PushDeviceStore {
   let store = stores.get(deps);
@@ -67,12 +68,21 @@ export function registerPushRoutes(api: Api): void {
       return c.json({ error: "Push endpoint is not on this instance's relay." }, 400);
     }
     if (!validKeys(body.keys.p256dh, body.keys.auth)) return c.json({ error: 'Invalid push keys.' }, 400);
+    // The install lives as long as the sign-in that registered it: the device token of a bearer request
+    // (auth/bearer.ts sets `session.deviceId`), else the cookie session. Never an id from the body.
+    const session = c.get('session') as { id: string | null; deviceId?: string | null };
+    const signIn = session.deviceId
+      ? { deviceTokenId: session.deviceId }
+      : session.id
+        ? { sessionId: session.id }
+        : null;
+    if (!signIn) return c.json({ error: 'Not authenticated' }, 401);
     const device = await store.upsert(c.get('userId'), {
       platform: body.platform,
       endpoint: body.endpoint,
       p256dh: body.keys.p256dh,
       auth: body.keys.auth,
-      deviceTokenId: body.deviceTokenId ?? null,
+      signIn,
       appVersion: body.appVersion,
       locale: body.locale,
       previews: body.previews ?? false,

@@ -64,19 +64,28 @@ export function mobileNewMailPayload(
 }
 
 export type RetryOptions = {
-  /** Delays before each retry, in ms. Default 2 s then 8 s: the relay already retries the providers itself. */
+  /**
+   * Delays before each retry, in ms. Default one retry after 2 s: the relay already backs off on FCM and
+   * APNs, and a retry after a socket timeout may deliver twice.
+   */
   delays?: number[];
   sleep?: (ms: number) => Promise<void>;
 };
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Worth another try: the network failed, or the relay is throttled or unavailable. Never a 4xx refusal. */
+/** Errors of the connection itself (Node's codes), and web-push's own socket timeout. */
+const NETWORK_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EPIPE']);
+
+/**
+ * Worth another try: the connection to the relay failed, or the relay is unavailable (503) or timed out
+ * (504). Never 429 (a relay limit, retrying spends it for everyone), never 502 (the relay already retried
+ * the provider), never any other refusal, and never an error that is not a network one (a bad key, a bug).
+ */
 export function isTransient(err: unknown): boolean {
-  if ((err as { name?: string }).name === 'PushEndpointRefused') return false;
-  const status = (err as { statusCode?: number }).statusCode;
-  if (status === undefined) return true;
-  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+  const e = err as { statusCode?: number; code?: string; message?: string };
+  if (e?.statusCode !== undefined) return e.statusCode === 503 || e.statusCode === 504;
+  return (typeof e?.code === 'string' && NETWORK_CODES.has(e.code)) || e?.message === 'Socket timeout';
 }
 
 /** `send` with a bounded number of retries on transient failures; the last error is rethrown. */
@@ -86,7 +95,7 @@ export async function sendWithRetry(
   body: string,
   options: RetryOptions = {},
 ): Promise<void> {
-  const delays = options.delays ?? [2_000, 8_000];
+  const delays = options.delays ?? [2_000];
   const sleep = options.sleep ?? defaultSleep;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -101,7 +110,7 @@ export async function sendWithRetry(
 }
 
 export type MobileFanoutDeps = {
-  devices: Pick<PushDeviceStore, 'targets' | 'removeIds' | 'touch'>;
+  devices: Pick<PushDeviceStore, 'any' | 'targets' | 'removeIds' | 'touch'>;
   send: PushSender;
   log: Pick<Logger, 'warn' | 'error'>;
   retry?: RetryOptions;

@@ -378,27 +378,28 @@ const APP_MIGRATIONS: Migration[] = [
   {
     // specs/api/push.md: native app installs that get new-mail pushes through the push relay (endpoint and
     // Web Push keys only; the FCM or APNs token stays on the relay). A new table; the old backend ignores it
-    // after a rollback. `device_token_id` names the device token the app signs in with, without a foreign key
-    // (that table is added separately): revoking the token deletes the rows by user and id.
-    name: '0021_push_devices',
+    // after a rollback. The endpoint is unique across users (the last user to register it owns it). An install
+    // is tied to the sign-in that registered it: `device_token_id` (a `device_tokens` id, no foreign key so
+    // this does not depend on that table's migration) or `session_hash` (SHA-256 of the cookie session id).
+    name: '0025_push_devices',
     statements: [
       `CREATE TABLE IF NOT EXISTS push_devices (
         id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         platform         TEXT NOT NULL CHECK (platform IN ('android', 'ios')),
-        endpoint         TEXT NOT NULL,
+        endpoint         TEXT NOT NULL UNIQUE,
         p256dh           TEXT NOT NULL,
         auth             TEXT NOT NULL,
         device_token_id  TEXT,
+        session_hash     TEXT,
         app_version      TEXT NOT NULL,
         locale           TEXT NOT NULL,
         previews         BOOLEAN NOT NULL DEFAULT false,
         created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        last_push_at     TIMESTAMPTZ,
-        UNIQUE (user_id, endpoint)
+        last_push_at     TIMESTAMPTZ
       )`,
-      'CREATE INDEX IF NOT EXISTS push_devices_device_token_idx ON push_devices (user_id, device_token_id) WHERE device_token_id IS NOT NULL',
+      'CREATE INDEX IF NOT EXISTS push_devices_user_idx ON push_devices (user_id)',
     ],
   },
 ];

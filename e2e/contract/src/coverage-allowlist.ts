@@ -18,6 +18,15 @@ const justified: readonly Exemption[] = [
     reason:
       "mode sieve with another active script that cannot include Plimail's: the lab's Dovecot has include, and the run must not take over the lab user's active script (apps/api unit tests cover it)",
   },
+  // OpenPGP keys: every write needs a key pair generated with OpenPGP.js, which the contract run does not carry.
+  ...(['success', 400, 404, 409] as const).map(
+    (want): Exemption => ({
+      route: 'pgp.*',
+      want,
+      reason:
+        'needs generated OpenPGP keys and a directory to ask: covered by apps/api/src/routes/pgp.test.ts and ownership.test.ts',
+    }),
+  ),
   // Statuses no healthy lab backend answers on demand.
   {
     route: '*',

@@ -18,6 +18,9 @@ import {
 import { defaultIdentity, type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
+import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
+import { pgpErrorText } from '../../pgp/send.ts';
+import { pgp } from '../../pgp/strings.ts';
 import { t } from '../../strings.ts';
 import { textToDoc, useComposeAssistant } from '../ai/ComposeAssistant.tsx';
 import { Attachments, type Upload } from './Attachments.tsx';
@@ -64,6 +67,7 @@ import {
   IconRestore,
   IconSparkle,
 } from './icons.tsx';
+import { OptionsButton } from './Options.tsx';
 import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';
@@ -347,6 +351,31 @@ export function ComposeForm(props: {
   const dragDepth = useRef(0);
 
   const signatureHtml = signatureOf(accounts, draft.from);
+  const pgpc = usePgpCompose({ draft, accounts, signatureHtml });
+  // An encrypted draft is not saved: its text would sit in the clear in the Drafts folder.
+  const pgpEncrypts = useRef(false);
+  pgpEncrypts.current = pgpc.encrypt;
+  // Choosing Chiffrer after a copy was saved takes that copy off the server: it holds the text in the clear.
+  useEffect(() => {
+    if (!pgpc.encrypt) return;
+    clearTimeout(timer.current);
+    // After a save still in flight: its copy is what has to go.
+    chain.current = chain.current.then(async () => {
+      const current = draftRef.current.pointer;
+      if (!current) return true;
+      try {
+        await api.call(route('mailSend.deleteDraft'), {
+          params: { uid: String(current.uid) },
+          query: { accountId: current.accountId, folder: current.folder },
+        });
+        draftRef.current = { ...draftRef.current, pointer: null };
+        setDraft(draftRef.current);
+      } catch {
+        // kept: the send replaces it, and the clear copy is deleted with it
+      }
+      return true;
+    });
+  }, [pgpc.encrypt]);
   /** What leaves: no identity signature means none from the server either (turned off for the account). */
   const outgoing = (d: ComposeDraft): ComposeDraft =>
     d.signature === 'auto' && !signatureOf(accounts, d.from) ? { ...d, signature: 'off' } : d;
@@ -359,7 +388,7 @@ export function ComposeForm(props: {
   const saveNow = (): Promise<boolean> => {
     clearTimeout(timer.current);
     chain.current = chain.current.then(async () => {
-      if (finished.current || !dirty.current) return true;
+      if (finished.current || !dirty.current || pgpEncrypts.current) return true;
       const d = outgoing(draftRef.current);
       if (isBlank(d) && !d.pointer) {
         dirty.current = false;
@@ -418,6 +447,7 @@ export function ComposeForm(props: {
     if (d.to.length === 0) return t.composer.noRecipient;
     if (!senderOf(d.from).accountId) return t.composer.noAccount;
     if (readers.current.size > 0) return tc.waitFiles;
+    if (pgpc.problem) return pgpc.problem;
     return null;
   };
 
@@ -439,7 +469,8 @@ export function ComposeForm(props: {
     const ready = outgoing(draftRef.current);
     const undo = undoSeconds;
     try {
-      const res = await api.call(route('mailSend.send'), { body: sendBody(ready, undo) });
+      const body = pgpc.sign || pgpc.encrypt ? await pgpc.build(ready, undo) : sendBody(ready, undo);
+      const res = await api.call(route('mailSend.send'), { body });
       finished.current = true;
       rememberRecipients(recipientsOf(ready));
       closeCompose();
@@ -452,7 +483,7 @@ export function ComposeForm(props: {
       }
     } catch (err) {
       setBusy(false);
-      setError(errorText(err, t.composer.sendFailed));
+      setError(pgpErrorText(err) ?? errorText(err, t.composer.sendFailed));
     }
   };
 
@@ -491,6 +522,7 @@ export function ComposeForm(props: {
     if (busy || confirm) return;
     const stop = blocked();
     if (stop) return setError(stop);
+    if (at && (pgpc.sign || pgpc.encrypt)) return setError(pgp.compose.notScheduled);
     const warnings = warningsOf(draftRef.current);
     if (warnings.length) return setConfirm({ warnings, at });
     void (at ? doSchedule(at) : doSend());
@@ -857,9 +889,11 @@ export function ComposeForm(props: {
           <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
             {status}
           </span>
+          {pgpc.buttons}
           <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
             <IconTrash />
           </Button>
+          <OptionsButton priority={draft.priority} readReceipt={draft.readReceipt} onChange={update} />
           <ScheduleButton onSchedule={(at) => request(at)} isDisabled={busy} />
           <button type="submit" className={s.send} disabled={busy}>
             {t.composer.send}
@@ -876,6 +910,7 @@ export function ComposeForm(props: {
         </div>
       ) : null}
 
+      {pgpc.dialog}
       <ConfirmSend
         warnings={confirm?.warnings ?? null}
         schedule={!!confirm?.at}

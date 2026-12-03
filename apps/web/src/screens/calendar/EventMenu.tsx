@@ -38,7 +38,7 @@ export function EventMenu({
     onClose();
   };
   return (
-    <PointPopover point={point} onClose={onClose}>
+    <PointPopover point={point} onClose={onClose} label={tc.ctx.event(title)}>
       <Menu
         className={d.menu}
         aria-label={tc.ctx.event(title)}

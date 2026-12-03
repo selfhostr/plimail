@@ -18,7 +18,7 @@ object PlimailHttp {
         explicitNulls = false
         coerceInputValues = true
         isLenient = false
-        serializersModule = SerializersModule { contextual(BigDecimalSerializer) }
+        serializersModule = SerializersModule { contextual(java.math.BigDecimal::class, BigDecimalSerializer) }
     }
 
     fun client(current: CurrentServer, builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient =
@@ -33,6 +33,7 @@ object PlimailHttp {
         Retrofit.Builder()
             .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE)
             .client(client)
+            .addConverterFactory(EnumValueConverterFactory)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()

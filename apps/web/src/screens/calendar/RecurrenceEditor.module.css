@@ -1,0 +1,100 @@
+.editor {
+  padding-bottom: var(--space-3);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.select,
+.number,
+.date {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  color-scheme: inherit;
+  outline: none;
+}
+
+.number {
+  width: 76px;
+}
+
+.select:focus-visible,
+.number:focus-visible,
+.date:focus-visible {
+  border-color: var(--c-ink-2);
+}
+
+.text,
+.hint {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.hint {
+  max-width: 360px;
+  font-size: var(--fs-sm);
+}
+
+.days {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.day {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.day[aria-pressed="true"] {
+  border-color: var(--c-primary);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.day:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.day:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.summary {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}

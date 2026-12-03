@@ -4,6 +4,7 @@ import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import {
   calRoutes,
+  recRoutes,
   remRoutes,
   type SharedWithMeT,
   type ShareT,
@@ -106,7 +107,62 @@ export function resetShares() {
 const eventReminders = new Map<string, unknown[]>();
 const reminderDefaults = new Map<string, unknown[]>();
 
+/** The recurrence the mock server holds beyond the fixtures, by event id: the rule and the exceptions of a series. */
+export const seriesState = new Map<string, { rule: unknown; exceptions: unknown[] }>();
+
 export const calendarMoreHandlers = [
+  // The mock server can do everything the screens offer: weekdays, "the second Thursday", "this and the following".
+  http.get(at(recRoutes.support.path), () =>
+    HttpResponse.json({ rules: true, following: true, exceptions: true }),
+  ),
+  // The browser tests set `__mockSeries`: Dentiste becomes a weekly series, its 3 December moved from 10:00 and its
+  // 10 December cancelled.
+  http.get(at(route('calendar.listEvents').path), ({ request }) => {
+    if (!(globalThis as { __mockSeries?: boolean }).__mockSeries) return undefined;
+    const q = new URL(request.url).searchParams;
+    const from = new Date(q.get('from') ?? '');
+    const to = new Date(q.get('to') ?? '');
+    const events = fx
+      .mockupWeekEvents()
+      .filter((e) => new Date(e.start) < to && new Date(e.end) > from)
+      .map((e) =>
+        e.summary === 'Dentiste'
+          ? {
+              ...e,
+              isRecurring: true,
+              timezone: 'Europe/Zurich',
+              recurrenceId: '2026-12-03T10:00:00',
+              recurrence: { freq: 'WEEKLY' as const, interval: 1, until: null, count: null },
+            }
+          : e,
+      );
+    return HttpResponse.json({ events });
+  }),
+  http.get(at(recRoutes.get.path), ({ params }) => {
+    const known = seriesState.get(String(params.eventId));
+    if (known) return HttpResponse.json(known);
+    if (!(globalThis as { __mockSeries?: boolean }).__mockSeries)
+      return HttpResponse.json({ rule: null, exceptions: [] });
+    return HttpResponse.json({
+      rule: null,
+      exceptions: [
+        {
+          recurrenceId: '2026-12-10T14:30:00',
+          kind: 'cancelled',
+          summary: 'Dentiste',
+          start: '2026-12-10T13:30:00.000Z',
+          end: '2026-12-10T14:30:00.000Z',
+          allDay: false,
+          newStart: null,
+        },
+      ],
+    });
+  }),
+  http.put(at(recRoutes.set.path), async ({ request, params }) => {
+    const b = (await request.json()) as { rule: unknown };
+    seriesState.set(String(params.eventId), { rule: b.rule, exceptions: [] });
+    return HttpResponse.json({ ok: true });
+  }),
   http.get(at(remRoutes.get.path), ({ params }) => {
     const id = String(params.eventId);
     const own = eventReminders.get(id);

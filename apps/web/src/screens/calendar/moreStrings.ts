@@ -132,3 +132,61 @@ export const tr = {
     dismissOf: (title: string) => `Fermer le rappel de ${title}`,
   },
 };
+
+export const trc = {
+  never: 'Jamais',
+  presets: {
+    DAILY: 'Tous les jours',
+    WEEKLY: 'Toutes les semaines',
+    MONTHLY: 'Tous les mois',
+    YEARLY: 'Tous les ans',
+  },
+  custom: 'Personnalisé…',
+  every: 'Répéter tous les',
+  everyLabel: 'Intervalle de répétition',
+  unitLabel: 'Unité de répétition',
+  units: { DAILY: 'jours', WEEKLY: 'semaines', MONTHLY: 'mois', YEARLY: 'ans' },
+  daysLabel: 'Jours de la semaine',
+  startDayLocked: 'Jour de début, toujours inclus',
+  monthlyLabel: 'Jour du mois',
+  monthly: {
+    day: (n: number) => `Le ${n === 1 ? '1er' : n} de chaque mois`,
+    nth: (nth: string, day: string) => `Le ${nth} ${day} du mois`,
+    last: (day: string) => `Le dernier ${day} du mois`,
+  },
+  endLabel: 'Fin de la répétition',
+  end: { never: 'Jamais', count: 'Après un nombre d’occurrences', until: 'À une date' },
+  countLabel: "Nombre d'occurrences",
+  occurrences: 'occurrences',
+  untilLabel: 'Date de fin de la répétition',
+  summary: 'Résumé de la répétition',
+  noMoreDays: 'Ce serveur ne gère pas encore plusieurs jours par semaine ni « le deuxième jeudi ».',
+  problems: {
+    interval: "L'intervalle doit être un nombre entier de 1 à 1000.",
+    count: "Le nombre d'occurrences doit être de 1 à 10 000.",
+    until: 'La date de fin de la répétition est invalide.',
+    untilBeforeStart: 'La répétition ne peut pas finir avant le début.',
+    leapDay: "Le 29 février n'existe pas tous les ans : choisis une autre date de début.",
+    unsupported:
+      'Ce serveur ne gère pas encore ce type de répétition : choisis un jour par semaine, ou le même jour du mois.',
+    monthlyDay:
+      "Le 29, le 30 et le 31 n'existent pas tous les mois : choisis une autre date de début, ou « le dernier » jour de la semaine.",
+  },
+  monthsMissing: "Attention : ce jour n'existe pas tous les mois.",
+  scope: {
+    this: 'Cet événement',
+    following: 'Cet événement et les suivants',
+    all: 'Tous les événements',
+    ruleChanged: 'La répétition ne se règle que pour les événements suivants ou pour tous.',
+    followingEdit: 'Modifier cet événement et tous ceux qui le suivent, ou toute la série ?',
+    followingDelete: 'Supprimer seulement cet événement, cet événement et les suivants, ou toute la série ?',
+    deleteFirst: "C'est le premier événement de la série : toute la série sera supprimée.",
+  },
+  extraFailed:
+    "L'événement est enregistré, mais sa répétition (jours, « le deuxième jeudi ») n'a pas pu l'être.",
+  list: {
+    cancelled: 'Annulé',
+    moved: (from: string) => `Déplacé, prévu ${from}`,
+    edited: 'Modifié',
+  },
+};

@@ -2,6 +2,7 @@
 // fake engine for IMAP. Runs only when PLIMAIL_TEST_DATABASE_URL is set, at the validation gates:
 //   PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> pnpm --filter @plimail/api test
 // Every test makes its own user, so runs do not see each other's rows.
+import { randomUUID } from 'node:crypto';
 import type { MessageRef, WsServerEvent } from '@plimail/contract';
 import { PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import { sql } from 'kysely';
@@ -10,10 +11,17 @@ import { bridgeEngineToBus } from '../src/engineBridge.ts';
 import { MessageMismatchError } from '../src/fakeEngine.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
+import { imageSigner } from '../src/mail/imageProxy.ts';
 import { SEARCH_TIMEOUT_MS, searchMessages } from '../src/mail/search.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
-import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../src/testing.ts';
+import {
+  createTestApp,
+  createTestDeps,
+  loginCookie,
+  TEST_ENCRYPTION_KEY,
+  type TestDeps,
+} from '../src/testing.ts';
 
 const url = testDatabaseUrl();
 // Top-level await: the database is needed while the suites are being declared. Skipped without a server.
@@ -2304,8 +2312,27 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       }
     });
 
+    const signed = (id: string, u: string) => imageSigner(TEST_ENCRYPTION_KEY, userId)(id, u);
     const imageUrl = (id: string, u: string, w?: number) =>
-      `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}`;
+      `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}&s=${signed(id, u)}`;
+
+    it('loads only a reference signed for this user and message, as the body route serves it', async () => {
+      const m = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a.png"></p>' });
+      const n2 = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a.png"></p>' });
+      net.dns.set('cdn.example', ['93.184.216.34']);
+      net.replies.set('https://cdn.example/a.png', { status: 200, body: PNG });
+      const bare = `/api/mail/messages/${m.id}/image?u=${encodeURIComponent('https://cdn.example/a.png')}`;
+      // What a message can write itself (a CSS url() relative to the render page): no signature, or a made-up one.
+      expect((await call('GET', bare)).status).toBe(404);
+      expect((await call('GET', `${bare}&s=${'A'.repeat(32)}`)).status).toBe(404);
+      // A signature of another message, or of another user, is not this one's.
+      expect((await call('GET', `${bare}&s=${signed(n2.id, 'https://cdn.example/a.png')}`)).status).toBe(404);
+      const foreign = imageSigner(TEST_ENCRYPTION_KEY, randomUUID())(m.id, 'https://cdn.example/a.png');
+      expect((await call('GET', `${bare}&s=${foreign}`)).status).toBe(404);
+      expect(net.requests).toHaveLength(0);
+      expect((await call('GET', imageUrl(m.id, 'https://cdn.example/a.png'))).status).toBe(200);
+      expect(net.requests).toHaveLength(1);
+    });
 
     it('proxies a remote image the message holds, with cache headers, ETag and 304', async () => {
       const m = await msg('INBOX', {
@@ -2360,7 +2387,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const m = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a(1).png"></p>' });
       const body = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
       const src = /src="([^"]+)"/.exec(body.data.html as string)?.[1] as string;
-      expect(src).toBe(`/api/mail/messages/${m.id}/image?u=https%3A%2F%2Fcdn.example%2Fa%281%29.png`);
+      expect(src.replace(/&amp;/g, '&')).toBe(
+        `/api/mail/messages/${m.id}/image?u=https%3A%2F%2Fcdn.example%2Fa%281%29.png&s=${signed(m.id, 'https://cdn.example/a(1).png')}`,
+      );
       net.dns.set('cdn.example', ['93.184.216.34']);
       net.replies.set('https://cdn.example/a(1).png', { status: 200, body: PNG });
       expect((await call('GET', src.replace(/&amp;/g, '&'))).status).toBe(200);

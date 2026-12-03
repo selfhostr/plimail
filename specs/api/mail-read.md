@@ -768,13 +768,16 @@ Source: `backend/src/routes/mail.js:836-910`.
 
 ## mail.getImage
 
-`GET /api/mail/messages/:id/image?u=<reference>&w=<width>`
+`GET /api/mail/messages/:id/image?u=<reference>&w=<width>&s=<signature>`
 
 The remote image proxy. The body route rewrites allowed remote images to this URL so the sender's
 server never sees the reader.
 
 - **Query.** `u` (required, at most 8192 chars): the image reference exactly as the message's HTML
-  writes it. `w` (optional): shown width, used only when an integer 1..4000.
+  writes it. `w` (optional): shown width, used only when an integer 1..4000. `s`: the signature the body
+  route wrote with the URL (an HMAC of user, message and reference under a key derived from
+  `ENCRYPTION_KEY`, new backend); a reference without the right one answers `404` and nothing is fetched,
+  so only a URL the server served with the images allowed loads.
 - **Rules.** Only a reference present in that message's stored HTML (or in the HTML as served) is
   fetched; it is not an open proxy. The fetch refuses private and reserved addresses on every redirect
   and plain HTTP, sends no cookie and no referrer, must start answering within 8 s and finish within

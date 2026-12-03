@@ -38,6 +38,7 @@ const [
   updateAlias,
   deleteAlias,
   reindex,
+  updateNotificationFolders,
   testConnection,
   setSynced,
 ] = accountsRoutes;
@@ -83,6 +84,7 @@ function publicAccount(a: AccountRow) {
     enabled: a.enabled,
     include_in_unified_inbox: a.include_in_unified_inbox,
     notifications_muted: a.notifications_muted,
+    notificationFolders: a.notification_folders,
     last_sync: iso(a.last_sync),
     sync_error: a.sync_error,
     sync_error_code: a.sync_error_code,
@@ -696,6 +698,21 @@ export const registerAccountRoutes: RouteModule = (api) => {
       }
     },
     { onInvalid: badId },
+  );
+
+  api.route(
+    updateNotificationFolders,
+    async (c, { params, body }) => {
+      // Order kept, repeats dropped: the list is a set of paths.
+      const folders = [...new Set(body.folders)];
+      const updated = await store.update(ownerId(c), params.id, { notification_folders: folders });
+      if (!updated) return notFound(c);
+      return c.json(publicAccount(updated), 200);
+    },
+    {
+      onInvalid: (c, part, error) =>
+        part === 'params' ? badId(c, part, error) : c.json({ error: 'Invalid folders' }, 400),
+    },
   );
 
   api.route(

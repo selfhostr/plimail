@@ -79,6 +79,29 @@ export default defineFixtures({
       },
     },
   ],
+  'accounts.updateNotificationFolders': [
+    {
+      name: 'ok',
+      params: account2,
+      body: { folders: ['INBOX'] },
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+    {
+      name: 'not a list',
+      params: account2,
+      body: { folders: 'INBOX' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+    {
+      name: 'unknown account',
+      params: { id: NO_ID },
+      body: { folders: ['INBOX'] },
+      expectStatus: 404,
+      legacySkip: 'new route (#275): the old backend has none',
+    },
+  ],
   'accounts.reconnect': [
     { name: 'background', params: account2 },
     { name: 'wait', params: account2, query: { wait: '1' } },

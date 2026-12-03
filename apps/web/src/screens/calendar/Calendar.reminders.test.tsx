@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { remRoutes } from './localRoutes.ts';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -35,8 +34,10 @@ function recording(existing: Rem[] = []) {
       updated.push((await request.json()) as Record<string, unknown>);
       return HttpResponse.json({ ok: true });
     }),
-    http.get(`*${remRoutes.get.path}`, () => HttpResponse.json({ reminders: existing })),
-    http.put(`*${remRoutes.set.path}`, async ({ request, params }) => {
+    http.get(`*${route('calendar.getEventReminders').path}`, () =>
+      HttpResponse.json({ reminders: existing }),
+    ),
+    http.put(`*${route('calendar.setEventReminders').path}`, async ({ request, params }) => {
       puts.push({ eventId: String(params.eventId), body: (await request.json()) as never });
       return HttpResponse.json({ ok: true });
     }),
@@ -147,7 +148,11 @@ describe('reminders in the event form', () => {
 
   it('says so when the extra reminders could not be saved although the event is', async () => {
     recording();
-    server.use(http.put(`*${remRoutes.set.path}`, () => HttpResponse.json({ error: 'x' }, { status: 502 })));
+    server.use(
+      http.put(`*${route('calendar.setEventReminders').path}`, () =>
+        HttpResponse.json({ error: 'x' }, { status: 502 }),
+      ),
+    );
     const u = user();
     const form = await newForm(u);
     await u.selectOptions(within(form).getByLabelText('Rappel'), '15 minutes avant');
@@ -160,7 +165,7 @@ describe('reminders in the event form', () => {
 describe('default reminders of a calendar', () => {
   it('start a new event, and follow the calendar chosen', async () => {
     server.use(
-      http.get(`*${remRoutes.defaults.path}`, () =>
+      http.get(`*${route('calendar.listReminderDefaults').path}`, () =>
         HttpResponse.json({
           defaults: [
             { calendarId: fx.calendars[0]?.id, reminders: [{ kind: 'relative', minutes: 10 }] },
@@ -184,7 +189,7 @@ describe('default reminders of a calendar', () => {
   it('are set from the menu of the calendar', async () => {
     const sent: unknown[] = [];
     server.use(
-      http.put(`*${remRoutes.setDefaults.path}`, async ({ request, params }) => {
+      http.put(`*${route('calendar.setReminderDefaults').path}`, async ({ request, params }) => {
         sent.push({ id: params.id, ...((await request.json()) as object) });
         return HttpResponse.json({ ok: true });
       }),
@@ -203,18 +208,44 @@ describe('default reminders of a calendar', () => {
 });
 
 describe('reminders coming due', () => {
+  const base = fx.mockupWeekEvents()[0] as ReturnType<typeof fx.mockupWeekEvents>[number];
+  // The event starts at 13:30 UTC, ten minutes after "now" (13:20 UTC).
+  const event = (minutes: number) => ({
+    ...base,
+    summary: 'Point express',
+    location: 'Visio',
+    start: '2026-12-01T13:30:00.000Z',
+    end: '2026-12-01T14:00:00.000Z',
+    reminderMinutes: minutes,
+  });
+
+  /** The server's list: the reminder is in it when its time is in the window, as the real route does. */
   function due(minutes = 15) {
-    const base = fx.mockupWeekEvents()[0] as ReturnType<typeof fx.mockupWeekEvents>[number];
-    // The event starts at 13:30 UTC, ten minutes after "now" (13:20 UTC).
-    const event = {
-      ...base,
-      summary: 'Point express',
-      location: 'Visio',
-      start: '2026-12-01T13:30:00.000Z',
-      end: '2026-12-01T14:00:00.000Z',
-      reminderMinutes: minutes,
-    };
-    server.use(http.get(at('calendar.listEvents'), () => HttpResponse.json({ events: [event] })));
+    const e = event(minutes);
+    const at_ = new Date(new Date(e.start).getTime() - minutes * 60_000);
+    const seen: URLSearchParams[] = [];
+    server.use(
+      http.get(at('calendar.dueReminders'), ({ request }) => {
+        seen.push(new URL(request.url).searchParams);
+        return HttpResponse.json({
+          reminders: [
+            {
+              key: `${e.eventId}||${Math.floor(at_.getTime() / 60_000)}`,
+              eventId: e.eventId,
+              calendarId: e.calendarId,
+              recurrenceId: null,
+              summary: e.summary,
+              location: e.location,
+              allDay: false,
+              start: e.start,
+              end: e.end,
+              at: at_.toISOString(),
+            },
+          ],
+        });
+      }),
+    );
+    return seen;
   }
 
   it('shows a notice with the event, when its reminder is due', async () => {
@@ -266,5 +297,40 @@ describe('reminders coming due', () => {
     await renderApp('/mail');
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.queryByRole('region', { name: 'Rappels' })).toBeNull();
+  });
+
+  it('asks for the window from two hours ago to three days ahead, in the viewer zone', async () => {
+    const seen = due();
+    await renderApp('/mail');
+    await screen.findByRole('region', { name: 'Rappels' });
+    const q = seen[0];
+    expect(q?.get('from')).toBe('2026-12-01T11:00:00.000Z');
+    expect(q?.get('to')).toBe('2026-12-04T11:00:00.000Z');
+    expect(q?.get('tz')).toBeTruthy();
+  });
+
+  it('shows a reminder the server holds beyond the first one of the event', async () => {
+    due(60);
+    server.use(http.get(at('calendar.listEvents'), () => HttpResponse.json({ events: [] })));
+    await renderApp('/mail');
+    // An hour before 13:30 UTC is 12:30: late, but within two hours.
+    expect((await screen.findByRole('region', { name: 'Rappels' })).textContent).toContain('Point express');
+  });
+
+  it('falls back on the events and their first reminder when the server cannot list them', async () => {
+    server.use(
+      http.get(at('calendar.dueReminders'), () => HttpResponse.json({ error: 'down' }, { status: 500 })),
+      http.get(at('calendar.listEvents'), () => HttpResponse.json({ events: [event(15)] })),
+    );
+    await renderApp('/mail');
+    expect((await screen.findByRole('region', { name: 'Rappels' })).textContent).toContain('Point express');
+  });
+
+  it('does not count the events twice when the server lists them', async () => {
+    due();
+    server.use(http.get(at('calendar.listEvents'), () => HttpResponse.json({ events: [event(15)] })));
+    await renderApp('/mail');
+    const region = await screen.findByRole('region', { name: 'Rappels' });
+    expect(within(region).getAllByRole('heading', { name: 'Point express' })).toHaveLength(1);
   });
 });

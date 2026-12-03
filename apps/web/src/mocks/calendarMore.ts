@@ -5,7 +5,6 @@ import { HttpResponse, http } from 'msw';
 import {
   calRoutes,
   recRoutes,
-  remRoutes,
   type SharedWithMeT,
   type ShareT,
   shRoutes,
@@ -163,7 +162,7 @@ export const calendarMoreHandlers = [
     seriesState.set(String(params.eventId), { rule: b.rule, exceptions: [] });
     return HttpResponse.json({ ok: true });
   }),
-  http.get(at(remRoutes.get.path), ({ params }) => {
+  http.get(at(route('calendar.getEventReminders').path), ({ params }) => {
     const id = String(params.eventId);
     const own = eventReminders.get(id);
     if (own) return HttpResponse.json({ reminders: own });
@@ -173,23 +172,23 @@ export const calendarMoreHandlers = [
       reminders: typeof minutes === 'number' ? [{ kind: 'relative', minutes }] : [],
     });
   }),
-  http.put(at(remRoutes.set.path), async ({ request, params }) => {
+  http.put(at(route('calendar.setEventReminders').path), async ({ request, params }) => {
     const b = (await request.json()) as { reminders: unknown[] };
     eventReminders.set(String(params.eventId), b.reminders);
     return HttpResponse.json({ ok: true });
   }),
-  http.get(at(remRoutes.defaults.path), () =>
+  http.get(at(route('calendar.listReminderDefaults').path), () =>
     HttpResponse.json({
       defaults: [...reminderDefaults].map(([calendarId, reminders]) => ({ calendarId, reminders })),
     }),
   ),
-  http.put(at(remRoutes.setDefaults.path), async ({ request, params }) => {
+  http.put(at(route('calendar.setReminderDefaults').path), async ({ request, params }) => {
     const b = (await request.json()) as { reminders: unknown[] };
     reminderDefaults.set(String(params.id), b.reminders);
     return HttpResponse.json({ ok: true });
   }),
   // The browser tests set `__mockDue` to get a reminder that came due a minute ago for an event in ten minutes.
-  http.get(at(remRoutes.due.path), () => {
+  http.get(at(route('calendar.dueReminders').path), () => {
     if (!(globalThis as { __mockDue?: boolean }).__mockDue) return HttpResponse.json({ reminders: [] });
     const start = new Date(Date.now() + 10 * 60_000);
     return HttpResponse.json({

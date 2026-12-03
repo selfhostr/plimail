@@ -11,9 +11,10 @@ import { compare, outDir } from './visual.ts';
 const require = createRequire(import.meta.url);
 const NOW = new Date('2026-11-30T12:00:00+01:00');
 const THREAD = '00000000-0000-4000-8000-000000007001';
-// The menu keeps the mockup's content and look; what differs is the antialiasing of its text and its width
-// (300 px against 314), since it opens from the actions in the mail's header.
-const MAX_MENU_DIFF = Number(process.env.AI_MAX_DIFF_RATIO ?? 0.08);
+// The menu keeps the mockup's items, order and look. What differs (10.4 % measured, text over text): the width
+// (300 px against 314), a few px of padding, and the words « Dans la langue de votre choix » where the mockup
+// says « ton choix » (retour 44, vouvoiement).
+const MAX_MENU_DIFF = Number(process.env.AI_MAX_DIFF_RATIO ?? 0.12);
 /**
  * The menu as the mockup renders it at 1440 px: 314 px wide from x 1002 (124 from the right), 52 px from the top, down to its
  * last item (padding 6, field 38 + 4, five items of 54 with 2 between). The line on who gets the text is below.

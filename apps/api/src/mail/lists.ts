@@ -193,7 +193,10 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
     conds.push(sql`m.account_id = ANY(${ids}::uuid[])`);
     conds.push(snoozedView ? snoozedRows(ids) : sql`m.folder = 'INBOX'`);
   }
-  if (o.unreadOnly) conds.push(sql`coalesce(m.is_read, false) = false`);
+  // `is_read = false`, as the old backend and the engine's `folders.unread_count` (the list's `total`) count
+  // unread: a NULL is not unread. Written this way the partial index `idx_messages_list_unread` (WHERE
+  // is_deleted = false AND is_read = false) applies; `coalesce(is_read, false) = false` is not implied by it.
+  if (o.unreadOnly) conds.push(sql`m.is_read = false`);
   conds.push(NOT_PLACEHOLDER);
   const where = sql.join(conds, sql` AND `);
 

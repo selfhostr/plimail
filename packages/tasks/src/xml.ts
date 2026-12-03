@@ -151,6 +151,28 @@ export function parseTaskLists(xmlText: string, baseUrl: string): TaskList[] {
   return lists;
 }
 
+/**
+ * The properties a PROPPATCH multistatus (RFC 4918 9.2.1) reports as not set, with their status, e.g.
+ * `displayname (403 Forbidden)`. Empty when every one was set (or the server answered without a body).
+ */
+export function propPatchFailures(xmlText: string): string[] {
+  if (!xmlText.trim()) return [];
+  const failed: string[] = [];
+  for (const response of responsesOf(parse(xmlText))) {
+    for (const ps of toArray<unknown>(response.propstat)) {
+      if (!isNode(ps)) continue;
+      const status = textOf(ps.status).trim();
+      if (!status || /\b2\d\d\b/.test(status)) continue;
+      const names = isNode(ps.prop)
+        ? Object.keys(ps.prop).filter((k) => !k.startsWith('@_') && k !== '#text')
+        : [];
+      const code = /\b(\d{3})\b.*$/.exec(status)?.[0] ?? status;
+      for (const name of names.length ? names : ['property']) failed.push(`${name} (${code})`);
+    }
+  }
+  return failed;
+}
+
 /** The ctag and sync-token of one collection, from a Depth 0 PROPFIND. */
 export function parseListState(xmlText: string): { ctag: string | null; syncToken: string | null } {
   const response = responsesOf(parse(xmlText))[0];

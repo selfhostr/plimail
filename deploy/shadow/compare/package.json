@@ -1,0 +1,8 @@
+{
+  "name": "plimail-shadow-compare",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

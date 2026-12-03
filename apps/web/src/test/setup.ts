@@ -8,8 +8,10 @@ import { resetMailExtras } from '../mocks/mailExtras.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetNotifyRulesMock } from '../mocks/notifyRules.ts';
 import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
+import { resetPerfMock } from '../mocks/perfFixtures.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
 import { server } from '../mocks/server.ts';
+import { resetSyncMock } from '../mocks/syncStatusFixtures.ts';
 import { resetNotices } from '../screens/mail/Notices.tsx';
 import { resetUndo } from '../screens/mail/undo.ts';
 
@@ -31,11 +33,13 @@ afterEach(() => {
   resetUndo();
   resetNotices();
   resetMailMock();
+  resetPerfMock();
   resetMailExtras();
   resetOnboardingMock();
   resetNotifyRulesMock();
   (globalThis as { __mockNoAccounts?: boolean }).__mockNoAccounts = false;
   resetReactionsMock();
+  resetSyncMock();
   resetAccountOpen();
 });
 afterAll(() => {

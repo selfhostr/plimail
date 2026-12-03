@@ -6,34 +6,12 @@ import { ConfirmDialog, Field, FormDialog, Group, Row, Status, TextButton } from
 import { k } from '../kit/strings.ts';
 import { isMissing, statusOf } from './errors.ts';
 import { InfoDialog } from './InfoDialog.tsx';
-import { recoveryCodesRoute } from './proposedRoutes.ts';
+import { CopyButton, RecoveryCodesView } from './RecoveryCodes.tsx';
 import s from './Security.module.css';
 import { sec } from './strings.ts';
 
 const t = sec.totp;
 const r = sec.recovery;
-
-async function copy(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <TextButton
-      onPress={async () => {
-        setCopied(await copy(text));
-      }}
-    >
-      {copied ? t.copied : label}
-    </TextButton>
-  );
-}
 
 function enableError(err: unknown): string {
   if (statusOf(err) === 429) return t.tooMany;
@@ -44,7 +22,7 @@ function enableError(err: unknown): string {
   return t.enableError;
 }
 
-function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes: string[]) => void }) {
   const [code, setCode] = useState('');
   const finished = useRef(false);
   // The secret is shown once and must not come back from a cache or a refetch.
@@ -58,9 +36,9 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
   });
   const enable = useMutation({
     mutationFn: () => api.call(route('totp.enable'), { body: { code: code.trim() } }),
-    onSuccess: () => {
+    onSuccess: (data) => {
       finished.current = true;
-      onDone();
+      onDone(data.recoveryCodes);
     },
   });
   const close = () => {
@@ -106,11 +84,13 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
 function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const disable = useMutation({
-    mutationFn: () => api.call(route('totp.disable'), { body: { password } }),
+    mutationFn: () => api.call(route('totp.disable'), { body: { password, code: code.trim() } }),
     onSuccess: onDone,
   });
   const status = statusOf(disable.error);
+  const wrongCode = status === 403 && disable.error instanceof Error && /code/i.test(disable.error.message);
   return (
     <ConfirmDialog
       open
@@ -118,17 +98,19 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       body={t.disableBody}
       confirmLabel={t.disableConfirm}
       pending={disable.isPending}
-      canConfirm={password !== ''}
+      canConfirm={password !== '' && code.trim() !== ''}
       error={
         !disable.isError
           ? null
-          : status === 403
-            ? t.wrongPassword
-            : status === 429
-              ? t.tooMany
-              : status === 400
-                ? t.noPassword
-                : t.disableError
+          : wrongCode
+            ? t.wrongDisableCode
+            : status === 403
+              ? t.wrongPassword
+              : status === 429
+                ? t.tooMany
+                : status === 400 && /password/i.test(String((disable.error as Error).message))
+                  ? t.noPassword
+                  : t.disableError
       }
       onConfirm={() => disable.mutate()}
       onCancel={onClose}
@@ -141,33 +123,26 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         onChange={setPassword}
         autoFocus
       />
+      <Field label={t.disableCodeLabel} value={code} onChange={setCode} autoComplete="one-time-code" />
     </ConfirmDialog>
   );
 }
 
-function RecoveryDialog({ onClose }: { onClose: () => void }) {
+/** The new set, shown this once; closing it is the user saying the codes are kept. */
+function CodesDialog({ codes, onDone }: { codes: readonly string[]; onDone: () => void }) {
+  return (
+    <InfoDialog title={r.shownTitle} intro={r.shownIntro} doneLabel={r.done} onDone={onDone}>
+      <RecoveryCodesView codes={codes} />
+    </InfoDialog>
+  );
+}
+
+function RecoveryDialog({ onClose, onCodes }: { onClose: () => void; onCodes: (codes: string[]) => void }) {
   const [password, setPassword] = useState('');
-  const [codes, setCodes] = useState<string[] | null>(null);
   const generate = useMutation({
-    mutationFn: () => api.call(recoveryCodesRoute, { body: { password } }),
-    onSuccess: (data) => setCodes(data.codes),
+    mutationFn: () => api.call(route('totp.recoveryCodes'), { body: { password } }),
+    onSuccess: (data) => onCodes(data.codes),
   });
-  if (codes) {
-    const text = `${codes.join('\n')}\n`;
-    return (
-      <InfoDialog title={r.shownTitle} intro={r.shownIntro} doneLabel={r.done} onDone={onClose}>
-        <ul aria-label={r.codesLabel} className={s.codes}>
-          {codes.map((c) => (
-            <li key={c}>{c}</li>
-          ))}
-        </ul>
-        <div className={s.actions}>
-          <CopyButton text={codes.join('\n')} label={r.copy} />
-          <TextButton onPress={() => download(r.file, text)}>{r.download}</TextButton>
-        </div>
-      </InfoDialog>
-    );
-  }
   const status = statusOf(generate.error);
   return (
     <FormDialog
@@ -203,26 +178,28 @@ function RecoveryDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 export function TotpGroup({ enabled }: { enabled: boolean }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<'setup' | 'disable' | 'recovery' | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const status = useQuery({
+    queryKey: ['totp.recoveryCodesStatus'],
+    queryFn: ({ signal }) => api.call(route('totp.recoveryCodesStatus'), {}, { signal }),
+    enabled,
+  });
   const close = () => setDialog(null);
-  const done = () => {
-    setDialog(null);
+  const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['auth.me'] });
+    void queryClient.invalidateQueries({ queryKey: ['totp.recoveryCodesStatus'] });
+  };
+  const shown = (list: string[]) => {
+    setDialog(null);
+    setCodes(list);
+    refresh();
   };
   return (
     <Group title={t.title}>
-      <Row label={t.label} hint={enabled ? t.hintOn : t.hintOff}>
+      <Row label={t.label} info={enabled ? t.infoOn : t.infoOff}>
         <Status tone={enabled ? 'ok' : 'muted'}>{enabled ? t.on : t.off}</Status>
         {enabled ? (
           <TextButton danger onPress={() => setDialog('disable')}>
@@ -233,13 +210,27 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
         )}
       </Row>
       {enabled && (
-        <Row label={r.label} hint={r.hint}>
+        <Row label={r.label} info={r.info}>
+          {status.data && (
+            <Status tone={status.data.remaining > 2 ? 'muted' : 'warn'}>
+              {r.remaining(status.data.remaining)}
+            </Status>
+          )}
           <TextButton onPress={() => setDialog('recovery')}>{r.generate}</TextButton>
         </Row>
       )}
-      {dialog === 'setup' && <SetupDialog onClose={close} onDone={done} />}
-      {dialog === 'disable' && <DisableDialog onClose={close} onDone={done} />}
-      {dialog === 'recovery' && <RecoveryDialog onClose={close} />}
+      {dialog === 'setup' && <SetupDialog onClose={close} onDone={shown} />}
+      {dialog === 'disable' && (
+        <DisableDialog
+          onClose={close}
+          onDone={() => {
+            setDialog(null);
+            refresh();
+          }}
+        />
+      )}
+      {dialog === 'recovery' && <RecoveryDialog onClose={close} onCodes={shown} />}
+      {codes && <CodesDialog codes={codes} onDone={() => setCodes(null)} />}
     </Group>
   );
 }

@@ -32,7 +32,7 @@ export const a = {
 
   second: {
     title: 'Vérification en deux étapes',
-    totpHint: "Saisis le code à 6 chiffres affiché par ton application d'authentification.",
+    totpHint: "Saisissez le code à 6 chiffres affiché par votre application d'authentification.",
     emailHint: (hint: string) => `Un code à 6 chiffres vient d'être envoyé à ${hint}.`,
     code: 'Code',
     remember: 'Se souvenir de cet appareil',
@@ -40,13 +40,17 @@ export const a = {
     resend: 'Renvoyer le code',
     resent: (hint: string) => `Nouveau code envoyé à ${hint}.`,
     back: 'Utiliser un autre compte',
-    enrollTitle: 'Active la vérification en deux étapes',
+    enrollTitle: 'Activez la vérification en deux étapes',
     enrollHint:
-      "Ce serveur l'exige. Scanne ce code avec ton application d'authentification, puis saisis le code qu'elle affiche.",
+      "Ce serveur l'exige. Scannez ce code avec votre application d'authentification, puis saisissez le code qu'elle affiche.",
     qr: "Code QR à scanner avec l'application d'authentification",
-    secret: 'Ou saisis cette clé à la main',
+    secret: 'Ou saisissez cette clé à la main',
     enrollSubmit: 'Activer et se connecter',
     enrollLoading: 'Préparation du code…',
+    codesTitle: 'Vos codes de secours',
+    codesHint:
+      "Gardez-les en lieu sûr : ils ne seront plus affichés. Chaque code ne sert qu'une fois, à la place du code de l'application.",
+    codesDone: "J'ai noté mes codes",
   },
 
   register: {

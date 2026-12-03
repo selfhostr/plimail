@@ -127,3 +127,74 @@
 .primaryAgenda {
   margin-bottom: var(--space-8);
 }
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.fold {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: var(--size-nav-item);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  outline: none;
+}
+
+.fold[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+}
+
+.fold[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.folderLink {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A folder's row with its "…" menu and drop target (screens/mail/FolderNav.tsx) takes the rest of the line. */
+.folderRow > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.noselect {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: var(--fw-regular) var(--fs-base) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.noselect[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.noselectLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

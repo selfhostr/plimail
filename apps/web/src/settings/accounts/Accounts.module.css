@@ -1,0 +1,93 @@
+.errLine {
+  display: block;
+  color: var(--c-warning-ink);
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.fieldLabel {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.sub {
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--c-line);
+}
+
+.subHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.inline {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.inline > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.hintBox {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+/* Two fields side by side, equal widths (name and sender name). */
+.half {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+/* A button inside the form keeps its own width instead of stretching. */
+.start {
+  align-self: flex-start;
+}
+
+.probes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.probe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A failure names the server's reason, which can be long: it wraps instead of leaving the dialog. */
+.probe > span {
+  align-items: flex-start;
+  white-space: normal;
+}
+
+.probe > span::before {
+  margin-top: 0.45em;
+}

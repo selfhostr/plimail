@@ -1,13 +1,16 @@
 import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type MouseEvent, useEffect, useRef } from 'react';
+import { type DragEvent, type MouseEvent, useEffect, useMemo, useRef } from 'react';
+import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
+import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
 import type { Row, ThreadMsg } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
 import { fullDate, rowTime, senderLabel, threadTime } from './format.ts';
-import { IconThreadChevron, ThreadConnector } from './icons.tsx';
+import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import s from './MessageList.module.css';
+import { snoozeWhen } from './snooze.tsx';
 
 export type ListProps = {
   items: Item[];
@@ -31,7 +34,15 @@ export type ListProps = {
   hrefFor: (id: string) => string;
   onCursor: (id: string) => void;
   onStar: (entry: Entry) => void;
+  /** Messages picked for a bulk action. */
+  checked: ReadonlySet<string>;
+  /** Ctrl/Cmd click or the square: `toggle`; Shift click: `range`. */
+  onPick: (entry: Entry, mode: 'toggle' | 'range') => void;
+  onDragStart: (e: DragEvent, entry: Entry) => void;
+  onDragEnd: () => void;
   ownAddresses: ReadonlySet<string>;
+  /** Account colours, given where several mailboxes share the list: each row then says which one. */
+  accountMarks?: ReadonlyMap<string, AccountMark>;
   now: Date;
 };
 
@@ -55,8 +66,9 @@ export function MessageList(props: ListProps) {
 
   const { hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage } = props;
   const lastIndex = virtualItems.at(-1)?.index ?? -1;
+  // Two screens ahead, so that a fast scroll finds the next rows already there.
   useEffect(() => {
-    if (lastIndex >= items.length - 8 && hasNextPage && !isFetchingNextPage && !nextPageError)
+    if (lastIndex >= items.length - 30 && hasNextPage && !isFetchingNextPage && !nextPageError)
       fetchNextPage();
   }, [lastIndex, items.length, hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage]);
 
@@ -83,8 +95,14 @@ export function MessageList(props: ListProps) {
     return () => cancelAnimationFrame(frame);
   }, [focusRequest]);
 
-  const ids = new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : [])));
-  const firstId = items.find((it) => it.kind === 'row')?.key;
+  // Once per new list, not on every scrolled frame: the list may hold tens of thousands of items.
+  const { ids, firstId } = useMemo(
+    () => ({
+      ids: new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : []))),
+      firstId: items.find((it) => it.kind === 'row')?.key,
+    }),
+    [items],
+  );
   const tabStopId = [cursorId, props.selectedId, firstId].find((id) => id !== undefined && ids.has(id));
 
   if (status === 'pending') return <ListSkeleton />;
@@ -173,7 +191,11 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
           countSuffix={item.count > 1 ? ` (${item.count})` : ''}
           subject={rowSubject(item.row)}
           date={item.row.date}
-          time={rowTime(item.row.date, props.now)}
+          time={
+            'snooze_until' in item.row && item.row.snooze_until
+              ? t.snooze.until(snoozeWhen(new Date(item.row.snooze_until)))
+              : rowTime(item.row.date, props.now)
+          }
           email={rowEmail(item.row)}
           unread={item.unread}
           thread={item.threadId ? { id: item.threadId, open: props.expanded.has(item.threadId) } : null}
@@ -240,22 +262,31 @@ function MessageRow(
 ) {
   const { entry, from, countSuffix, subject, time, unread, thread } = props;
   const selected = props.selectedId === entry.id;
+  const checked = props.checked.has(entry.id);
+  const mark = props.accountMarks?.get(entry.accountId);
   const label = [
     `${from}${countSuffix}`,
     subject,
     time,
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
+    mark?.name,
+    checked ? t.bulk.checkedSuffix : null,
   ]
     .filter(Boolean)
     .join(', ');
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut for "Déplacer vers", which the keyboard reaches from the menus
     <div
       className={s.row}
       data-row={entry.id}
       data-selected={selected || undefined}
+      data-checked={checked || undefined}
       data-unread={unread || undefined}
       data-starred={entry.isStarred || undefined}
+      draggable
+      onDragStart={(e) => props.onDragStart(e, entry)}
+      onDragEnd={props.onDragEnd}
     >
       <span className={s.toggleCell}>
         {thread && (
@@ -270,7 +301,21 @@ function MessageRow(
           </button>
         )}
       </span>
-      <Favicon email={props.email} />
+      <button
+        type="button"
+        className={s.pick}
+        aria-label={t.bulk.pick(from)}
+        aria-pressed={checked}
+        onClick={(e) => props.onPick(entry, e.shiftKey ? 'range' : 'toggle')}
+      >
+        {checked ? (
+          <span className={s.checkSquare}>
+            <IconCheck size="sm" />
+          </span>
+        ) : (
+          <Favicon email={props.email} />
+        )}
+      </button>
       <span className={s.text}>
         <span className={s.fromLine}>
           <a
@@ -283,13 +328,19 @@ function MessageRow(
             title={fullDate(props.date)}
             onFocus={() => props.onCursor(entry.id)}
             onClick={(e) => {
+              if (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) {
+                e.preventDefault();
+                props.onCursor(entry.id);
+                props.onPick(entry, e.shiftKey ? 'range' : 'toggle');
+                return;
+              }
               if (!isPlainClick(e)) return;
               e.preventDefault();
               props.onCursor(entry.id);
               props.onOpen(entry.id);
             }}
           >
-            {from}
+            <Marked text={from} />
             {countSuffix}
           </a>
           <button
@@ -303,7 +354,21 @@ function MessageRow(
           </button>
           <span className={s.time}>{time}</span>
         </span>
-        <span className={s.subject}>{subject}</span>
+        {mark ? (
+          <span className={s.subjectLine}>
+            <span className={s.subject}>
+              <Marked text={subject} />
+            </span>
+            <span className={s.account} data-account-mark>
+              <AccountDot color={mark.color} />
+              {mark.name}
+            </span>
+          </span>
+        ) : (
+          <span className={s.subject}>
+            <Marked text={subject} />
+          </span>
+        )}
       </span>
     </div>
   );

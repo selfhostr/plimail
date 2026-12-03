@@ -34,6 +34,8 @@ export type SyncDeps = {
   emit: (accountId: string, event: WsEvent) => void;
   /** New messages with invitation parts, per written batch and folder; never awaited. */
   onNewMessages?: NewMessagesHook;
+  /** Wall clock of the folder LIST (INV-18); default 20 s. Tests shrink it. */
+  folderListTimeoutMs?: number;
   /** Waits between batches; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
   /** I6: UIDs a move has in flight. Without it nothing is held. */

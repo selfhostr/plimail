@@ -133,7 +133,7 @@ export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): Me
   return {
     uid: msg.uid,
     messageId: capField(text(h.messageId)),
-    subject: noNul(h.subject),
+    subject: capField(noNul(h.subject)) ?? '',
     fromName: capField(noNul(from?.name || fromEmail.split('@')[0] || '')) ?? '',
     fromEmail: capField(noNul(fromEmail)) ?? '',
     to: h.to,
@@ -181,7 +181,7 @@ export function rowFromEnvelope(msg: FetchMessageObject, labelStore: boolean): M
   return {
     uid: msg.uid,
     messageId: capField(text(env.messageId)),
-    subject: noNul(env.subject ?? ''),
+    subject: capField(noNul(env.subject ?? '')) ?? '',
     fromName: capField(noNul(from?.name || fromEmail.split('@')[0] || '')) ?? '',
     fromEmail: capField(noNul(fromEmail)) ?? '',
     to: addr(env.to),

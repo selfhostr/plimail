@@ -168,6 +168,8 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
           counts_stale: true,
           server_counts_at: null,
           status_attempt_revision: null,
+          // the new backend: left out of the sync by the user
+          synced: false,
         },
       ],
     },
@@ -219,7 +221,18 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     },
     { status: 200, body: { messages: [threadRow], total: 120, threaded: true } },
     { status: 200, body: { messages: [], total: 0 } },
+    {
+      status: 200,
+      body: {
+        messages: [listRow],
+        total: 338,
+        nextCursor:
+          'eyJ0IjowLCJhIjowLCJmIjowLCJkIjoiMjAyNi0xMS0wNVQwODowMDowMC4xMjM0NTZaIiwiayI6IjZmMWMxYTU0LThjN2UtNGM1NS05ZDQzLTFiMWYwYjZhN2YxMCJ9',
+      },
+    },
+    { status: 200, body: { messages: [threadRow], total: 120, threaded: true, nextCursor: null } },
     { status: 400, body: { error: 'Invalid sort' } },
+    { status: 400, body: { error: 'Invalid cursor' } },
   ],
   'mail.getThread': [
     {
@@ -440,6 +453,13 @@ describe('message list shapes', () => {
     expect(ThreadedMessageList.safeParse({ messages: [listRow], total: 1 }).success).toBe(false);
     const threaded = MessageListResponse.parse({ messages: [threadRow], total: 1, threaded: true });
     expect(threaded.threaded).toBe(true);
+  });
+
+  it('takes nextCursor as a string, null at the end, or absent (offset-only lists)', () => {
+    for (const nextCursor of ['abc', null, undefined]) {
+      expect(FlatMessageList.safeParse({ messages: [listRow], total: 1, nextCursor }).success).toBe(true);
+    }
+    expect(FlatMessageList.safeParse({ messages: [listRow], total: 1, nextCursor: 3 }).success).toBe(false);
   });
 
   it('refuses a numeric uid: node-postgres sends BIGINT as a string', () => {

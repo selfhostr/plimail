@@ -65,10 +65,9 @@ export function startBusPush(deps: BusPushDeps): () => void {
   return deps.bus.subscribe((userId: string, event: EngineEvent) => {
     if (event.type !== 'new_messages') return;
     if (pushDisabled(env)) return;
-    if (event.folder === 'INBOX') return push(userId, event);
-    // Another folder: only when the account notifies for it, asked first so the others cannot use up the
-    // user's rate budget.
-    if (event.messages.length === 0) return;
+    // Any folder, INBOX included (an account may notify for other folders only): only when the account
+    // notifies for it, asked first so a folder that is not notified cannot use up the user's rate budget.
+    if (event.folder !== 'INBOX' && event.messages.length === 0) return;
     notifier
       .wants(event.accountId, event.folder)
       .then((yes) => {

@@ -394,6 +394,10 @@ const CASES: Record<string, Case> = {
   'accounts.reconnect': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reconnect`) },
   'accounts.reindex': { error: ACCOUNT, req: (v) => post(`/api/accounts/${v.accountId}/reindex`) },
   'accounts.test': { error: ACCOUNT, req: (v) => post('/api/accounts/test', { accountId: v.accountId }) },
+  'accounts.setSyncedFolders': {
+    error: ACCOUNT,
+    req: (v) => put(`/api/accounts/${v.accountId}/synced-folders`, { paths: ['INBOX'] }),
+  },
   'accounts.listAliases': { error: ACCOUNT, req: (v) => get(`/api/accounts/${v.accountId}/aliases`) },
   'accounts.createAlias': {
     error: ACCOUNT,
@@ -707,6 +711,16 @@ const CASES: Record<string, Case> = {
     error: 'Not found',
     req: (v) => patch(`/api/calendar/calendars/${v.calendarId}`, { color: '#112233' }),
   },
+  'calendar.createCalendar': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CalDAV server',
+    req: (v) => post('/api/calendar/calendars', { accountId: v.caldavAccountId, name: 'x' }),
+  },
+  'calendar.deleteCalendar': {
+    error: 'Not found',
+    noControl: 'the owner would reach a CalDAV server',
+    req: (v) => del(`/api/calendar/calendars/${v.calendarId}`),
+  },
   'calendar.createEvent': {
     error: 'Calendar not found',
     req: (v) =>
@@ -725,6 +739,15 @@ const CASES: Record<string, Case> = {
   'calendar.replyEvent': {
     error: EVENT,
     req: (v) => post(`/api/calendar/events/${v.eventId}/reply`, { status: 'ACCEPTED' }),
+  },
+  'calendar.getMessageInvitation': {
+    error: 'Not found',
+    req: (v) => get(`/api/calendar/invitations/by-message/${v.messageId}`),
+  },
+  'calendar.addInvitation': {
+    status: 404,
+    noControl: 'an open invitation needs the mail side',
+    req: (v) => post('/api/calendar/invitations/add', { uid: v.eventUid, calendarId: v.calendarId }),
   },
   'calendar.replyInvitation': {
     status: 404,
@@ -830,6 +853,8 @@ const EXEMPT: Record<string, string> = {
     'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
   'addressBooks.deleteContact':
     'checked with a remote CardDAV double in routes/addressBooks.test.ts ("INV-24: every id of another user answers 404 and reaches no server")',
+  'tasks.createList':
+    'checked with a remote CalDAV double in routes/tasks.test.ts ("creating a list: the account is the user\'s, or the only one, else 400 or 404")',
   'tasks.listTasks':
     'checked with a remote CalDAV double in routes/tasks.test.ts ("INV-24: an id of another user, or an address off the account server, answers 404")',
   'tasks.createTask':

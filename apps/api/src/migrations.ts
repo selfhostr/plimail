@@ -330,6 +330,31 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/calendar.md#sharing: a calendar shared with a person, by address (`email`, lower case), and
+    // the read-only ICS link of a calendar. Two new tables, nothing existing touched: the old backend
+    // ignores them after a rollback. They go with the calendar (ON DELETE CASCADE), so a calendar removed
+    // from its account never leaves a link or a share behind.
+    name: '0016_calendar_shares',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_shares (
+        id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        calendar_id  UUID NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+        email        TEXT NOT NULL,
+        permission   TEXT NOT NULL DEFAULT 'read' CHECK (permission IN ('read', 'write')),
+        status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active')),
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT calendar_shares_email_lower CHECK (email = lower(email))
+      )`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS calendar_shares_calendar_email_key ON calendar_shares (calendar_id, email)',
+      'CREATE INDEX IF NOT EXISTS calendar_shares_email_idx ON calendar_shares (email)',
+      `CREATE TABLE IF NOT EXISTS calendar_public_links (
+        calendar_id  UUID PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+        token        TEXT NOT NULL UNIQUE,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
 ];
 
 /**

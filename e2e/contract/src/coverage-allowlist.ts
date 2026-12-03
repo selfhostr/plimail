@@ -206,6 +206,18 @@ const justified: readonly Exemption[] = [
     reason: 'only for a scheduled send in the uncertain state, which the lab cannot produce',
   },
   {
+    route: 'calendar.answerShare',
+    want: 'success',
+    reason:
+      'the lab has one user, and a share is addressed to another account: accepted and refused in apps/api calendarShares.test.ts',
+  },
+  {
+    route: 'calendar.leaveShare',
+    want: 'success',
+    reason:
+      'the lab has one user, and a share is addressed to another account: left in apps/api calendarShares.test.ts',
+  },
+  {
     route: 'calendar.createCalendar',
     want: 403,
     reason: 'needs a CalDAV server that refuses MKCALENDAR (no right to create); the lab Radicale allows it',

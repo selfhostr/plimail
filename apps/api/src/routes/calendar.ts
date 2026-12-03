@@ -29,6 +29,7 @@ import { sql } from 'kysely';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
+import { acceptedCalendarIds, isPrivateEvent, sharedWithUser } from '../calendar/shares.ts';
 import {
   type CalendarForWrite,
   findOwnedMailAccount,
@@ -383,8 +384,30 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   // ── Calendars ──
 
   api.route(R['calendar.listCalendars'], async (c, { query }) => {
-    const rows = await listCalendars(db, c.get('userId'), query.all === '1');
-    return c.json(rows.map(publicCalendar), 200);
+    const userId = c.get('userId');
+    const rows = await listCalendars(db, userId, query.all === '1');
+    // Calendars shared with the user and accepted: read-only, grouped under the owner (never the owner's account).
+    const shared = (await sharedWithUser(db, userId)).filter((s) => s.status === 'active');
+    return c.json(
+      [
+        ...rows.map(publicCalendar),
+        ...shared.map((s) =>
+          publicCalendar({
+            id: s.calendar_id,
+            account_id: s.share_id,
+            account_name: s.owner_name || s.owner_email,
+            name: s.name,
+            display_name: null,
+            server_color: null,
+            color: s.color,
+            ignored: false,
+            visible: true,
+            read_only: true,
+          }),
+        ),
+      ],
+      200,
+    );
   });
 
   api.route(
@@ -549,6 +572,25 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         .where('e.range_start', '<', new Date(toMs))
         .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
         .execute();
+      // Accepted shares: the owner's rows, shown read-only (the owner's own visibility choice does not apply).
+      const sharedIds = await acceptedCalendarIds(db, userId);
+      if (sharedIds.length) {
+        rows.push(
+          ...(
+            await db
+              .selectFrom('calendar_events as e')
+              .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+              .select(['e.id', 'e.calendar_id', 'e.ical', 'c.read_only'])
+              .where('e.calendar_id', 'in', sharedIds)
+              .where('c.ignored', '=', false)
+              .where('e.range_start', '<', new Date(toMs))
+              .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
+              .execute()
+          )
+            .filter((r) => !isPrivateEvent(r.ical))
+            .map((r) => ({ ...r, read_only: true })),
+        );
+      }
       const mine = new Set(await rt.invites.knownAddresses(userId));
       const events = [];
       // This process also runs the mail engine: a large calendar or a long series must not hold it up.

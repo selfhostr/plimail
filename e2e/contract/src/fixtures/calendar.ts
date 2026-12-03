@@ -24,6 +24,14 @@ const NEW_REMINDERS = 'new route (#49, event reminders): the old backend has non
 const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccount') });
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
+const NEW_SHARING = 'new route (#49, calendar sharing): the old backend has none';
+const shared = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarShare') });
+const shareEmail = (ctx: Ctx) => `share-${ctx.runId}@example.test`;
+const tokenOf = (ctx: Ctx) => {
+  const url = stored<string>(ctx, 'calendarPublicUrl');
+  return { token: url.slice(url.lastIndexOf('/') + 1) };
+};
+
 type Occurrence = { eventId: string; summary: string };
 
 /**
@@ -179,6 +187,153 @@ export default defineFixtures({
       expectStatus: 404,
       legacySkip: 'new route (#49): the old backend has none',
     },
+  ],
+  'calendar.listShares': [
+    { name: 'not found', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW_SHARING },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.addShare': [
+    {
+      name: 'invalid address',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: { email: 'not-an-address', permission: 'read' },
+      expectStatus: 400,
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'write access is not available',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: (ctx) => ({ email: shareEmail(ctx), permission: 'write' }),
+      expectStatus: 400,
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'not found',
+      phase: 'write',
+      params: { id: NO_ID },
+      body: (ctx) => ({ email: shareEmail(ctx), permission: 'read' }),
+      expectStatus: 404,
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: (ctx) => ({ email: shareEmail(ctx), permission: 'read' }),
+      after: (ctx, body) => {
+        ctx.store.set('calendarShare', (body as { id: string }).id);
+      },
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'already shared',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      body: (ctx) => ({ email: shareEmail(ctx), permission: 'read' }),
+      expectStatus: 409,
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.updateShare': [
+    {
+      name: 'ok',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx), shareId: stored<string>(ctx, 'calendarShare') }),
+      body: { permission: 'read' },
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'write access is not available',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx), shareId: stored<string>(ctx, 'calendarShare') }),
+      body: { permission: 'write' },
+      expectStatus: 400,
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'not found',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx), shareId: NO_ID }),
+      body: { permission: 'read' },
+      expectStatus: 404,
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.removeShare': [
+    {
+      name: 'not found',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx), shareId: NO_ID }),
+      expectStatus: 404,
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx), shareId: stored<string>(ctx, 'calendarShare') }),
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.createPublicLink': [
+    { name: 'not found', phase: 'write', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW_SHARING },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      after: (ctx, body) => {
+        ctx.store.set('calendarPublicUrl', (body as { url: string }).url);
+      },
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.publicFeed': [
+    {
+      name: 'ok, without a session',
+      phase: 'write',
+      anonymous: true,
+      params: tokenOf,
+      legacySkip: NEW_SHARING,
+    },
+    {
+      name: 'unknown token',
+      phase: 'write',
+      anonymous: true,
+      params: { token: 'A'.repeat(43) },
+      expectStatus: 404,
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.revokePublicLink': [
+    { name: 'not found', phase: 'write', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW_SHARING },
+    {
+      name: 'ok',
+      phase: 'write',
+      params: async (ctx) => ({ id: await calendarId(ctx) }),
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.answerShare': [
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { accept: true },
+      expectStatus: 404,
+      legacySkip: NEW_SHARING,
+    },
+  ],
+  'calendar.leaveShare': [
+    { name: 'not found', phase: 'write', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW_SHARING },
+  ],
+  'calendar.shareTargets': [
+    { name: 'no match', query: (ctx) => ({ q: `zz-${ctx.runId}` }), legacySkip: NEW_SHARING },
+    { name: 'too short', query: { q: 'a' }, expectStatus: 400, legacySkip: NEW_SHARING },
   ],
   'calendar.listEvents': [
     { name: 'before any account', query: range },

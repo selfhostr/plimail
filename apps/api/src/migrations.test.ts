@@ -98,6 +98,41 @@ describe('recovery_email_changes', () => {
   });
 });
 
+describe('calendar_shares', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('keeps one share per address and calendar, and goes with its calendar', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('own') RETURNING id")).rows[0]?.id;
+    const acc = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+        [user],
+      )
+    ).rows[0]?.id;
+    const cal = (
+      await q(
+        "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+        [acc, user],
+      )
+    ).rows[0]?.id;
+    await q("INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, 'a@example.org')", [cal]);
+    await expect(
+      q("INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, 'a@example.org')", [cal]),
+    ).rejects.toThrow();
+    await expect(
+      q("INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, 'B@example.org')", [cal]),
+    ).rejects.toThrow();
+    await q("INSERT INTO calendar_public_links (calendar_id, token) VALUES ($1, 't')", [cal]);
+    await q('DELETE FROM calendars WHERE id = $1', [cal]);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_shares')).rows).toEqual([{ n: 0 }]);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_public_links')).rows).toEqual([{ n: 0 }]);
+  });
+});
+
 describe('user_ai_settings', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -323,6 +358,8 @@ describe('applying to a database in each state', () => {
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
       'account_notification_folders',
+      'calendar_public_links',
+      'calendar_shares',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',

@@ -89,6 +89,8 @@ type Owned = {
   calendarId: string;
   eventId: string;
   eventUid: string;
+  /** A share of `calendarId`, addressed to a third person. */
+  shareId: string;
   contactId: string;
   ruleId: string;
   blockedId: string;
@@ -246,6 +248,10 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     name: 'Work',
     read_only: false,
   });
+  const shareId = await insert('calendar_shares', {
+    calendar_id: calendarId,
+    email: `carol-${tag}@example.org`,
+  });
   const eventUid = `e-${tag}`;
   const ical = ics({
     uid: eventUid,
@@ -309,6 +315,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     calendarId,
     eventId,
     eventUid,
+    shareId,
     contactId: pick(contact, 'id'),
     ruleId: pick(rule, 'id'),
     blockedId: pick(blocked, 'id'),
@@ -742,6 +749,45 @@ const CASES: Record<string, Case> = {
     noControl: 'the owner would reach a CalDAV server',
     req: (v) => del(`/api/calendar/calendars/${v.calendarId}`),
   },
+  'calendar.listShares': {
+    error: 'Not found',
+    req: (v) => get(`/api/calendar/calendars/${v.calendarId}/shares`),
+  },
+  'calendar.addShare': {
+    error: 'Not found',
+    req: (v) =>
+      post(`/api/calendar/calendars/${v.calendarId}/shares`, {
+        email: 'dave@example.org',
+        permission: 'read',
+      }),
+  },
+  'calendar.updateShare': {
+    error: 'Not found',
+    req: (v) => patch(`/api/calendar/calendars/${v.calendarId}/shares/${v.shareId}`, { permission: 'read' }),
+  },
+  'calendar.removeShare': {
+    error: 'Not found',
+    req: (v) => del(`/api/calendar/calendars/${v.calendarId}/shares/${v.shareId}`),
+  },
+  'calendar.createPublicLink': {
+    error: 'Not found',
+    req: (v) => put(`/api/calendar/calendars/${v.calendarId}/public-link`),
+  },
+  'calendar.revokePublicLink': {
+    error: 'Not found',
+    req: (v) => del(`/api/calendar/calendars/${v.calendarId}/public-link`),
+  },
+  // The share is addressed to a third person, so for the owner too it is not "theirs": no control.
+  'calendar.answerShare': {
+    error: 'Not found',
+    noControl: 'the recipient is a third user: accepted and refused in calendarShares.test.ts',
+    req: (v) => post(`/api/calendar/shared-with-me/${v.shareId}`, { accept: true }),
+  },
+  'calendar.leaveShare': {
+    error: 'Not found',
+    noControl: 'the recipient is a third user: left in calendarShares.test.ts',
+    req: (v) => del(`/api/calendar/shared-with-me/${v.shareId}`),
+  },
   'calendar.createEvent': {
     error: 'Calendar not found',
     req: (v) =>
@@ -888,6 +934,8 @@ const EXEMPT: Record<string, string> = {
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
   'mailSend.sendHeldNow':
     'held send ids are kept per user in memory; another user reads `unknown` (held.test.ts)',
+  'calendar.publicFeed':
+    'no session: the token in the path is the credential (calendarShares.test.ts, public link); no engine, SMTP or CalDAV',
   'calendar.listEvents': 'no id: the calendars are the user’s',
   'calendar.dueReminders':
     'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',

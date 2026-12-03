@@ -1,6 +1,17 @@
 // Calendar routes that are not in the contract yet, asked of Theroxat on issue #49 ([noe] DEMANDE, agenda 2e tour).
 // Same style as `screens/contacts/routes.ts`: once they exist in `@plimail/contract`, delete this file.
-import { Calendar, defineRoutes, ErrorBody, Invitation, InvitationConflict } from '@plimail/contract';
+import {
+  Calendar,
+  calendarRoutes,
+  defineRoutes,
+  ErrorBody,
+  Invitation,
+  InvitationConflict,
+  PublicLink,
+  Share,
+  SharedWithMe,
+  SharePermission,
+} from '@plimail/contract';
 import { z } from 'zod';
 
 const SPEC = 'specs/api/calendar.md';
@@ -86,153 +97,53 @@ export const localCalendarRoutes = defineRoutes([
   },
 ]);
 
-/** Calendar sharing, asked of Theroxat on issue #49 ([noe] DEMANDE, partage d'agenda). */
-export const Permission = z.enum(['read', 'write']);
-export const Share = z.object({
-  id: z.string(),
-  /** An account of this instance, or just an address (an invitation by mail). */
-  kind: z.enum(['user', 'email']),
-  email: z.string(),
-  name: z.string().nullable(),
-  permission: Permission,
-  /** `pending`: the person has not accepted yet. */
-  status: z.enum(['active', 'pending']),
-});
-export const PublicLink = z.object({ url: z.string(), createdAt: z.string() });
-export const SharedWithMe = z.object({
-  /** The id of the share. */
-  id: z.string(),
-  calendarId: z.string(),
-  name: z.string(),
-  color: z.string(),
-  ownerName: z.string().nullable(),
-  ownerEmail: z.string(),
-  permission: Permission,
-  status: z.enum(['active', 'pending']),
-});
+/** Calendar sharing: in the contract since the API implemented it (`calendar.listShares` and the routes after it). */
+export const Permission = SharePermission;
+export { PublicLink, Share, SharedWithMe };
 
-export const shareRoutes = defineRoutes([
-  {
-    id: 'calendar.listShares',
-    method: 'GET',
-    path: '/api/calendar/calendars/:id/shares',
-    auth: 'session',
-    params: IdParams,
-    responses: {
-      200: z.object({ shares: z.array(Share), publicLink: PublicLink.nullable() }),
-      401: ErrorBody,
-      403: Coded,
-      404: ErrorBody,
-    },
-    spec: `${SPEC}#calendarlistshares`,
-  },
-  {
-    id: 'calendar.addShare',
-    method: 'POST',
-    path: '/api/calendar/calendars/:id/shares',
-    auth: 'session',
-    params: IdParams,
-    body: z.object({ email: z.string(), permission: Permission }),
-    responses: {
-      200: Share,
-      400: Coded,
-      401: ErrorBody,
-      403: Coded,
-      404: ErrorBody,
-      409: Coded,
-      502: ErrorBody,
-    },
-    spec: `${SPEC}#calendaraddshare`,
-  },
-  {
-    id: 'calendar.updateShare',
-    method: 'PATCH',
-    path: '/api/calendar/calendars/:id/shares/:shareId',
-    auth: 'session',
-    params: z.object({ id: z.string(), shareId: z.string() }),
-    body: z.object({ permission: Permission }),
-    responses: { 200: Share, 401: ErrorBody, 403: Coded, 404: ErrorBody, 502: ErrorBody },
-    spec: `${SPEC}#calendarupdateshare`,
-  },
-  {
-    id: 'calendar.removeShare',
-    method: 'DELETE',
-    path: '/api/calendar/calendars/:id/shares/:shareId',
-    auth: 'session',
-    params: z.object({ id: z.string(), shareId: z.string() }),
-    responses: { 200: Ok, 401: ErrorBody, 403: Coded, 404: ErrorBody, 502: ErrorBody },
-    spec: `${SPEC}#calendarremoveshare`,
-  },
-  {
-    id: 'calendar.createPublicLink',
-    method: 'PUT',
-    path: '/api/calendar/calendars/:id/public-link',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: PublicLink, 401: ErrorBody, 403: Coded, 404: ErrorBody },
-    spec: `${SPEC}#calendarcreatepubliclink`,
-  },
-  {
-    id: 'calendar.revokePublicLink',
-    method: 'DELETE',
-    path: '/api/calendar/calendars/:id/public-link',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: Ok, 401: ErrorBody, 403: Coded, 404: ErrorBody },
-    spec: `${SPEC}#calendarrevokepubliclink`,
-  },
-  {
-    id: 'calendar.listSharedWithMe',
-    method: 'GET',
-    path: '/api/calendar/shared-with-me',
-    auth: 'session',
-    responses: { 200: z.object({ calendars: z.array(SharedWithMe) }), 401: ErrorBody },
-    spec: `${SPEC}#calendarlistsharedwithme`,
-  },
-  {
-    id: 'calendar.answerShare',
-    method: 'POST',
-    path: '/api/calendar/shared-with-me/:id',
-    auth: 'session',
-    params: IdParams,
-    body: z.object({ accept: z.boolean() }),
-    responses: { 200: Ok, 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#calendaranswershare`,
-  },
-  {
-    id: 'calendar.leaveShare',
-    method: 'DELETE',
-    path: '/api/calendar/shared-with-me/:id',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: Ok, 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#calendarleaveshare`,
-  },
-  {
-    id: 'calendar.shareTargets',
-    method: 'GET',
-    path: '/api/calendar/share-targets',
-    auth: 'session',
-    query: z.object({ q: z.string() }),
-    responses: {
-      200: z.object({ users: z.array(z.object({ name: z.string().nullable(), email: z.string() })) }),
-      401: ErrorBody,
-    },
-    spec: `${SPEC}#calendarsharetargets`,
-  },
-]);
-
+const sharing = (id: string) => {
+  const route = calendarRoutes.find((r) => r.id === id);
+  if (!route) throw new Error(`calendar route ${id} is missing from the contract`);
+  return route;
+};
 export const shRoutes = {
-  list: shareRoutes[0],
-  add: shareRoutes[1],
-  update: shareRoutes[2],
-  remove: shareRoutes[3],
-  createLink: shareRoutes[4],
-  revokeLink: shareRoutes[5],
-  sharedWithMe: shareRoutes[6],
-  answer: shareRoutes[7],
-  leave: shareRoutes[8],
-  targets: shareRoutes[9],
+  list: sharing('calendar.listShares') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.listShares' }
+  >,
+  add: sharing('calendar.addShare') as Extract<(typeof calendarRoutes)[number], { id: 'calendar.addShare' }>,
+  update: sharing('calendar.updateShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.updateShare' }
+  >,
+  remove: sharing('calendar.removeShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.removeShare' }
+  >,
+  createLink: sharing('calendar.createPublicLink') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.createPublicLink' }
+  >,
+  revokeLink: sharing('calendar.revokePublicLink') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.revokePublicLink' }
+  >,
+  sharedWithMe: sharing('calendar.listSharedWithMe') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.listSharedWithMe' }
+  >,
+  answer: sharing('calendar.answerShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.answerShare' }
+  >,
+  leave: sharing('calendar.leaveShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.leaveShare' }
+  >,
+  targets: sharing('calendar.shareTargets') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.shareTargets' }
+  >,
 };
 export type ShareT = z.output<typeof Share>;
 export type PublicLinkT = z.output<typeof PublicLink>;

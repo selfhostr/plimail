@@ -26,8 +26,6 @@ import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
 import { useListWidth } from './listWidth.ts';
-import { ListResizer } from './ListResizer.tsx';
-import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
 import { Notices } from './Notices.tsx';
@@ -76,7 +74,6 @@ export function MailScreen({
   /** `?cat=`: only the mail of this category. */
   cat?: string;
 }) {
-  const [listWidth, setListWidth] = useListWidth();
   const [listWidth, setListWidth] = useListWidth();
   const unified = !scope.accountId;
   const now = useNow();

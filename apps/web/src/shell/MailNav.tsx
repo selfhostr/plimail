@@ -16,11 +16,12 @@ import {
 } from '@plimail/ui';
 import { useParams, useRouterState } from '@tanstack/react-router';
 import { type DragEvent, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
+import { Button as AriaButton, Link } from 'react-aria-components';
 import { AccountDot } from '../accounts/AccountDot.tsx';
 import acc from '../accounts/Accounts.module.css';
 import { setAccountOpen, useAccountOpen } from '../accounts/collapsed.ts';
 import { moveId, sortAccounts } from '../accounts/order.ts';
+import { safeColor } from '../accounts/palette.ts';
 import { m } from '../accounts/strings.ts';
 import {
   type AccountUnread,
@@ -64,11 +65,24 @@ const roleIcon: Record<FolderRole, ReactNode> = {
 
 const DRAG_TYPE = 'application/x-plimail-account';
 
+/** The first two letters of an account's name. */
+export function initials(name: string): string {
+  return [...name.trim()].slice(0, 2).join('').toUpperCase() || '?';
+}
+
+/** Black or white, whichever reads better on the account's colour. */
+export function onColor(color: string): string {
+  const hex = safeColor(color).replace('#', '');
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex.slice(0, 6);
+  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#07080a' : '#ffffff';
+}
+
 export function folderHref(accountId: string, path: string): string {
   return `/mail/${encodeURIComponent(accountId)}/${encodeURIComponent(path)}`;
 }
 
-export function MailNav() {
+export function MailNav({ compact = false }: { compact?: boolean }) {
   const accounts = useAccounts();
   const unread = useUnreadCounts();
   const { health } = useAccountHealths();
@@ -107,18 +121,29 @@ export function MailNav() {
         {t.compose}
       </Button>
       <nav aria-label={t.mailboxes} className={s.nav}>
-        <NavItem
-          href="/mail"
-          icon={<IconInbox />}
-          isActive={pathname === '/mail' || pathname === '/mail/'}
-          count={total}
-          countLabel={t.unread}
-        >
-          {t.allInboxes}
-        </NavItem>
+        {!compact && (
+          <NavItem
+            href="/mail"
+            icon={<IconInbox />}
+            isActive={pathname === '/mail' || pathname === '/mail/'}
+            count={total}
+            countLabel={t.unread}
+          >
+            {t.allInboxes}
+          </NavItem>
+        )}
         <MailViewsNav />
         <div className={s.spacer} />
-        {accounts.isPending ? (
+        {compact ? (
+          <CompactAccounts
+            accounts={ordered}
+            unread={unread.data}
+            health={health}
+            activeAccount={params.account}
+            allActive={pathname === '/mail' || pathname === '/mail/'}
+            total={total}
+          />
+        ) : accounts.isPending ? (
           <AccountsSkeleton />
         ) : accounts.isError ? (
           <LoadError message={t.accountsError} onRetry={() => void accounts.refetch()} />
@@ -146,6 +171,62 @@ export function MailNav() {
         <SmartFolders />
       </nav>
     </>
+  );
+}
+
+/** The folded column: one round chip per mailbox (two letters on the account's colour), straight to its inbox. */
+function CompactAccounts(props: {
+  accounts: Account[];
+  unread: Parameters<typeof accountUnread>[0];
+  health: Record<string, AccountHealth | undefined>;
+  activeAccount: string | undefined;
+  allActive: boolean;
+  total: number | null;
+}) {
+  if (props.accounts.length === 0) return null;
+  return (
+    <div data-chips className={s.chips}>
+      <Link
+        href="/mail"
+        aria-label={props.total ? `${t.allInboxes}, ${t.unread(props.total)}` : t.allInboxes}
+        aria-current={props.allActive ? 'page' : undefined}
+        data-chip
+        className={cx(s.chip, s.chipAll, props.allActive && s.chipActive)}
+      >
+        <IconInbox aria-hidden="true" />
+        {props.total ? <span aria-hidden="true" className={s.chipMark} /> : null}
+      </Link>
+      {props.accounts.map((a) => (
+        <AccountChip
+          key={a.id}
+          account={a}
+          unread={accountUnread(props.unread, a.id)}
+          error={props.health[a.id]?.level === 'error'}
+          active={props.activeAccount === a.id}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AccountChip(props: { account: Account; unread: AccountUnread; error: boolean; active: boolean }) {
+  const { account, unread, error, active } = props;
+  const folders = useFolders(account.id, true);
+  const inbox = folders.data?.find((f) => folderRole(f) === 'inbox')?.path ?? 'INBOX';
+  const n = unread.state === 'unknown' ? 0 : unread.count;
+  const label = n > 0 ? `${account.name}, ${unreadSpoken(unread)}` : account.name;
+  return (
+    <Link
+      href={folderHref(account.id, inbox)}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      data-chip
+      className={cx(s.chip, active && s.chipActive)}
+      style={{ background: safeColor(account.color), color: onColor(account.color) }}
+    >
+      <span aria-hidden="true">{initials(account.name)}</span>
+      {error || n > 0 ? <span aria-hidden="true" className={cx(s.chipMark, error && s.chipError)} /> : null}
+    </Link>
   );
 }
 

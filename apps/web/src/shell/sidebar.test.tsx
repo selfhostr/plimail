@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renderApp } from '../test/renderApp.tsx';
+import { initials, onColor } from './MailNav.tsx';
 import { clampWidth, SIDEBAR_MAX, SIDEBAR_MIN } from './sidebar.ts';
 
 beforeEach(() => localStorage.clear());
@@ -41,5 +42,31 @@ describe('the left column', () => {
     localStorage.setItem('plimail.sidebar.compact', '1');
     await renderApp('/settings/general');
     expect(aside().hasAttribute('data-compact')).toBe(true);
+  });
+
+  it('folded, shows a chip per mailbox that goes to its inbox, and Écrire still opens', async () => {
+    localStorage.setItem('plimail.sidebar.compact', '1');
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    expect(await screen.findByRole('link', { name: /^Toutes les boîtes/ })).toBeTruthy();
+    const perso = await screen.findByRole('link', { name: /^Perso/ });
+    expect(perso.textContent).toBe('PE');
+    expect(perso.getAttribute('href')).toMatch(/^\/mail\/[^/]+\/INBOX$/i);
+    expect(perso.textContent).not.toContain('~');
+    await user.click(screen.getByRole('button', { name: 'Écrire' }));
+    expect(await screen.findByRole('region', { name: 'Nouveau message' })).toBeTruthy();
+  });
+
+  it('puts the fold button out of the flow: no wrapper takes room in the column', async () => {
+    await renderApp('/settings/general');
+    const fold = screen.getByRole('button', { name: /^Replier la colonne de gauche/ });
+    expect(fold.parentElement).toBe(aside());
+  });
+
+  it('names a chip with two letters and a readable colour', () => {
+    expect(initials('selfhostr')).toBe('SE');
+    expect(initials('  é')).toBe('É');
+    expect(onColor('#ffffff')).toBe('#07080a');
+    expect(onColor('#10204a')).toBe('#ffffff');
   });
 });

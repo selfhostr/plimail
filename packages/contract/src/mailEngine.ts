@@ -192,7 +192,8 @@ export type MessageCategory = 'primary' | 'newsletter' | 'promotion' | 'automate
  *   included), never "a tick finished"; on `syncFolder`, once at the end of each run that ends normally.
  * - `folder_counts`: one STATUS cycle of the account is done (the API refetches the counts).
  * - `account_error`: after the error and its code are stored; deduplicated on (code, error) by the engine.
- * - `account_connected`: on connect, on entering poll mode, and when an error clears.
+ * - `account_connected`: on the first successful sync of a session (persistent connection or poll mode),
+ *   never on a login or connect alone; when a stored error clears; after an explicit retry forgot it.
  * - `drafts_changed`: the Drafts folder gained or lost rows.
  */
 export type EngineEvent =

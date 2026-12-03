@@ -8,6 +8,7 @@ import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ReminderToasts } from '../screens/calendar/ReminderToasts.tsx';
+import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
@@ -100,6 +101,7 @@ export function Shell() {
         <AccountIssues />
         <Outlet />
       </main>
+      <ComposeLayer />
       <Overlays />
       <TitleSync />
       <ReminderToasts />

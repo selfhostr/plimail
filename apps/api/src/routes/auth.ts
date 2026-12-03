@@ -39,6 +39,12 @@ import {
 } from '../auth/password.ts';
 import { effectivePreferences, normalizePreferencesPatch } from '../auth/preferences.ts';
 import {
+  deleteRecoveryCodes,
+  normalizeRecoveryCode,
+  recoveryCodesStatus,
+  useRecoveryCode,
+} from '../auth/recoveryCodes.ts';
+import {
   dropPendingRecoveryEmail,
   findRecoveryChange,
   newRecoveryToken,
@@ -188,32 +194,33 @@ function secondFactorHit(c: Ctx, userId: string): Response | null {
 }
 
 /**
- * The re-authentication a recovery email change needs: `currentPassword` when given (checked as
+ * The re-authentication a sensitive change needs: the current password when given (checked as
  * auth.changePassword checks it, same answers), else a sign-in or password check of the last
  * REAUTH_FRESH_MS. Null when it passes; a correct password also counts as a fresh re-authentication.
+ * `field` names the body field in the 400 answer; `what` ends the `reauth_required` texts.
  */
-async function recoveryReauth(
+export async function requireReauth(
   c: Ctx,
   user: { username: string; hash: string | null },
-  body: { currentPassword?: unknown },
+  given: unknown,
+  opts: { field: string; what: string },
 ): Promise<Response | null> {
   const deps = c.get('deps');
   const session = c.get('session');
-  const given = body.currentPassword;
   if (given === undefined || given === null || given === '') {
     if (reauthenticatedRecently(session.data, deps.auth.now())) return null;
     return c.json(
       {
         error: user.hash
-          ? 'Enter your current password to change the recovery email.'
-          : 'Sign out and sign in again, then change the recovery email within 10 minutes.',
+          ? `Enter your current password to ${opts.what}.`
+          : `Sign out and sign in again, then ${opts.what} within 10 minutes.`,
         code: 'reauth_required',
       },
       403,
     );
   }
   if (typeof given !== 'string' || given.length > 1024) {
-    return c.json({ error: 'currentPassword is required' }, 400);
+    return c.json({ error: `${opts.field} is required` }, 400);
   }
   if (!user.hash) {
     return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
@@ -453,6 +460,32 @@ export function registerAuthRoutes(api: Api): void {
     const secret = user && decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log);
     if (!user || !secret) return fail('Authentication failed');
     const code = normalizeCode(body.code);
+    // A recovery code stands in for the authenticator (specs/api/auth.md#totprecoverycodes): same
+    // budgets as a TOTP code (counted above), single use, and never remembers the device.
+    const recovery = /^\d{6}$/.test(code) ? null : normalizeRecoveryCode(body.code);
+    if (recovery) {
+      const key = deps.config.encryptionKey;
+      if (!(await useRecoveryCode(deps.db, key, deps.log, user.id, secret, recovery))) {
+        void logAuthEvent(deps.db, deps.log, 'recovery_code_fail', {
+          username: user.username,
+          userId: user.id,
+          ip,
+          success: false,
+        });
+        return c.json({ error: 'Invalid code' }, 401);
+      }
+      const answer = await completeSignIn(c, user, null, pendingEpoch(c, user));
+      void logAuthEvent(deps.db, deps.log, 'recovery_code_used', {
+        username: user.username,
+        userId: user.id,
+        ip,
+        success: true,
+      });
+      const { remaining } = await recoveryCodesStatus(deps.db, key, deps.log, user.id, secret);
+      budget.release();
+      deps.auth.limiter.reset(`totp:${pending.userId}`);
+      return c.json({ ...answer, recoveryCodesRemaining: remaining });
+    }
     if (!(await verifyTotp(secret, code, deps.auth.now()))) return fail('Invalid code');
     if (!deps.auth.once.first(`totp_used:${user.id}:${code}`, REPLAY_MS)) return fail('Invalid code');
 
@@ -557,11 +590,15 @@ export function registerAuthRoutes(api: Api): void {
     if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
-    await deps.db
-      .updateTable('users')
-      .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
-      .where('id', '=', pending.userId)
-      .execute();
+    await deps.db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('users')
+        .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
+        .where('id', '=', pending.userId)
+        .execute();
+      // Codes of an earlier secret would no longer match anyway; they go.
+      await deleteRecoveryCodes(trx, pending.userId);
+    });
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
@@ -829,7 +866,12 @@ export function registerAuthRoutes(api: Api): void {
     // Pointing reset links elsewhere, or removing them, takes the current password or a sign-in of the
     // last minutes (specs/api/auth.md#authupdaterecoveryemail): a stolen session alone is not enough.
     if (email !== active) {
-      const refused = await recoveryReauth(c, { username: user.username, hash: user.password_hash }, body);
+      const refused = await requireReauth(
+        c,
+        { username: user.username, hash: user.password_hash },
+        body.currentPassword,
+        { field: 'currentPassword', what: 'change the recovery email' },
+      );
       if (refused) return refused;
     }
     if (!email || email === active) {

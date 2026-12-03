@@ -142,6 +142,24 @@ const examples: Record<string, [number, unknown]> = {
   'totp.enable': [200, OK],
   'totp.cancel': [200, OK],
   'totp.disable': [403, { error: 'Incorrect password' }],
+  'totp.recoveryCodesStatus': [200, { remaining: 8, used: 2, generatedAt: '2026-12-02T09:15:00.000Z' }],
+  'totp.recoveryCodes': [
+    200,
+    {
+      codes: [
+        'a2b3c-d4e5f',
+        'g6h7j-k8m9n',
+        'p2q3r-s4t5u',
+        'v6w7x-y8z9a',
+        'b2c3d-e4f5g',
+        'h6j7k-m8n9p',
+        'q2r3s-t4u5v',
+        'w6x7y-z8a9b',
+        'c2d3e-f4g5h',
+        'j6k7m-n8p9q',
+      ],
+    },
+  ],
   'passkeys.status': [200, { available: false, reason: 'ip' }],
   'passkeys.loginOptions': [
     200,

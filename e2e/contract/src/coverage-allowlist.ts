@@ -113,6 +113,11 @@ const justified: readonly Exemption[] = [
     reason: 'needs a live authenticator code (the HAR journey does it)',
   },
   {
+    route: 'totp.recoveryCodes',
+    want: 'success',
+    reason: 'needs two-factor on, so a live authenticator code (covered by the unit tests of apps/api)',
+  },
+  {
     route: 'passkeys.loginVerify',
     want: 'success',
     reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',

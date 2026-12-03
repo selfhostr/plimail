@@ -23,6 +23,8 @@ import { SoonTag } from '../../soon/Soon.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { InvitationCard } from '../calendar/InvitationCard.tsx';
+import { textToParagraphs } from '../compose/mailto.ts';
+import { openCompose } from '../compose/store.ts';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
 import { type ExtraKey, extraItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { targetOf } from './actions/target.ts';
@@ -125,8 +127,13 @@ export function ReadingPane(props: Props) {
     if (detail) actions.setRead([entryOfDetail(detail)], read);
   });
 
-  // "Rédiger une réponse" opens Écrire once compose (#224) is on main; until then the draft stays in the panel.
-  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined);
+  // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text.
+  const assistant = useReadAssistant(detail ? { id: detail.id, messageId: detail.message_id } : undefined, {
+    onReplyDraft: (text) => {
+      if (detail)
+        openCompose({ mode: 'reply', messageId: detail.id, prefill: { html: textToParagraphs(text), text } });
+    },
+  });
 
   return (
     <section className={s.pane} aria-label={t.messages.reading}>
@@ -220,19 +227,21 @@ function Toolbar({
       <MenuTrigger>
         <IconButton aria-label={m.replyMenu} icon={<IconReply />} />
         <Popover placement="bottom end" className={p.popover}>
-          {/* Compose is its own screen, not there yet (#224): the choices are shown as coming, not offered. */}
-          <Menu className={p.menu} disabledKeys={['reply', 'replyAll', 'forward']}>
+          <Menu
+            className={p.menu}
+            onAction={(key) => {
+              if (key === 'reply' || key === 'replyAll' || key === 'forward')
+                openCompose({ mode: key, messageId: detail.id });
+            }}
+          >
             <MenuItem id="reply" className={p.item} textValue={m.reply}>
               {m.reply}
-              <SoonTag />
             </MenuItem>
             <MenuItem id="replyAll" className={p.item} textValue={m.replyAll}>
               {m.replyAll}
-              <SoonTag />
             </MenuItem>
             <MenuItem id="forward" className={p.item} textValue={m.forward}>
               {m.forward}
-              <SoonTag />
             </MenuItem>
           </Menu>
         </Popover>

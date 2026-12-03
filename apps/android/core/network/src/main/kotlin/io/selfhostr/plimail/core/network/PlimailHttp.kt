@@ -33,6 +33,7 @@ object PlimailHttp {
         Retrofit.Builder()
             .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE)
             .client(client)
+            .addConverterFactory(EnumValueConverterFactory)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()

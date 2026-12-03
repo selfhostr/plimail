@@ -11,6 +11,7 @@ import androidx.navigation.compose.rememberNavController
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.loginGraph
+import io.selfhostr.plimail.feature.mailread.mailReadGraph
 import kotlinx.serialization.Serializable
 
 /** The signed-in start screen, replaced by the mail list graph (`feature/mail`). */
@@ -37,6 +38,11 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
 
     NavHost(navController = navController, startDestination = start) {
         loginGraph(navController)
+        mailReadGraph(
+            onBack = { navController.popBackStack() },
+            onCompose = { mode, messageId -> navController.navigate(ComposePlaceholderDestination(mode.name, messageId)) },
+        )
+        composable<ComposePlaceholderDestination> { ComposePlaceholderScreen(onBack = { navController.popBackStack() }) }
         composable<HomeDestination> {
             val session = (auth as? AuthState.SignedIn)?.session
             HomeScreen(username = session?.username.orEmpty(), server = session?.serverUrl.orEmpty(), onSignOut = app::signOut)

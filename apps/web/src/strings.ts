@@ -406,6 +406,7 @@ export const t = {
     markUnread: 'Marquer comme non lu',
     markRead: 'Marquer comme lu',
     theme: 'Afficher ce mail en clair ou en sombre',
+    replyTo: (address: string) => `Répondre à : ${address}`,
     react: 'Réagir avec un emoji',
     dismiss: 'Fermer',
     confirmDeleteTitle: (n: number) =>

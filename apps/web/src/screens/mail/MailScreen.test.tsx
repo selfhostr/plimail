@@ -138,6 +138,14 @@ describe('message list', () => {
     expect(calls).not.toContain('GET /api/mail/thread');
   });
 
+  it('shows the sender address next to the display name, always', async () => {
+    await renderApp(`/mail?m=${thread}`);
+    const header = await within(reading()).findByText(/^Mathieu/, { selector: '[class*="name"]' });
+    const address = header.querySelector('[data-sender-address]');
+    expect(address?.textContent).toMatch(/<\S+@\S+>/);
+    expect(header.textContent).toMatch(/^Mathieu\s+<\S+@\S+>/);
+  });
+
   it('says when the list cannot be loaded, and loads it again on demand', async () => {
     let fail = true;
     server.use(

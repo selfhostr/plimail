@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planMessage, type RuleMessage } from './evaluate.ts';
 import {
   createRegexBudget,
@@ -15,6 +15,7 @@ import {
   regexMatches,
   regexSetReady,
   setFallbackWorkerSourceForTests,
+  setWorkerStartMsForTests,
   stopFallbackWorker,
   toRe2Syntax,
   unsafeReason,
@@ -33,12 +34,24 @@ const timed = <T>(f: () => T): { value: T; ms: number } => {
   return { value, ms: performance.now() - started };
 };
 
-afterEach(() => setFallbackWorkerSourceForTests(null));
+// How long a match waits for a starting worker to listen, in these tests. In production that wait is capped at
+// WORKER_START_MS; a loaded CI runner has taken longer than that to start a thread, which turned the warm-up
+// below (and every test that needs a working fallback) into a miss. The cap itself is tested on its own (a worker
+// that never listens), with its real value; elsewhere the start is not what is under test, so it gets room.
+const START_ROOM_MS = 60_000;
+setWorkerStartMsForTests(START_ROOM_MS);
+afterAll(() => setWorkerStartMsForTests(null));
+
+afterEach(() => {
+  setFallbackWorkerSourceForTests(null);
+  setWorkerStartMsForTests(START_ROOM_MS);
+});
 // The worker is warm in production (started when a pattern is compiled, before the rows are read); here a cold
-// start on a slow CI could eat the deadline, so each test starts with a warm worker.
+// start would be counted by tests that time a match, so each test starts with a warm worker. No wall-clock cap
+// applies to this setup but the hook timeout.
 beforeEach(() => {
   expect(regexMatches('(w)\\1', 'ww', roomy())).toBe(true);
-});
+}, START_ROOM_MS + 10_000);
 
 describe('slow patterns are bounded or refused', () => {
   const field = 'a'.repeat(REGEX_INPUT_MAX);
@@ -177,6 +190,8 @@ describe('the budget of one message', () => {
   });
 
   it('an unavailable worker means no match, never an unsafe pattern', () => {
+    // The real cap: a worker that never listens is given up on after WORKER_START_MS.
+    setWorkerStartMsForTests(null);
     setFallbackWorkerSourceForTests('setInterval(() => {}, 1000);');
     const pattern = '(\\w)\\1';
     const budget = createRegexBudget();
@@ -185,6 +200,7 @@ describe('the budget of one message', () => {
     expect(budget.skips).toEqual([{ pattern, reason: 'unavailable' }]);
     expect(ms).toBeLessThan(WORKER_START_MS + SLOW_MS);
     expect(isUnsafePattern(pattern)).toBe(false);
+    setWorkerStartMsForTests(START_ROOM_MS);
     setFallbackWorkerSourceForTests(null);
     expect(regexMatches(pattern, 'hello', roomy())).toBe(true);
   });

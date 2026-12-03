@@ -145,6 +145,20 @@ export default defineFixtures({
       expectStatus: 200,
       legacySkip: 'new query: the old backend always answers `attachment`',
     },
+    {
+      name: 'range',
+      params: (ctx) => attachmentPart(ctx, 'notes.txt'),
+      headers: { range: 'bytes=0-3' },
+      expectStatus: 206,
+      legacySkip: 'new: the old backend ignores Range',
+    },
+    {
+      name: 'range past the end',
+      params: (ctx) => attachmentPart(ctx, 'notes.txt'),
+      headers: { range: 'bytes=100000-' },
+      expectStatus: 416,
+      legacySkip: 'new: the old backend ignores Range',
+    },
     { name: 'svg', params: (ctx) => attachmentPart(ctx, 'icon.svg', 'media') },
     {
       name: 'svg inline refused',

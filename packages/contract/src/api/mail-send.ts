@@ -44,9 +44,10 @@ export const DraftPointer = z.object({
 export const SendInput = z.object({
   accountId: z.string(),
   aliasId: z.string().optional(),
-  to: z.array(z.string()).min(1),
-  cc: z.array(z.string()).optional(),
-  bcc: z.array(z.string()).optional(),
+  /** At most 100 addresses in to, cc and bcc together (400 `Too many recipients (max 100)`). */
+  to: z.array(z.string()).min(1).max(100),
+  cc: z.array(z.string()).max(100).optional(),
+  bcc: z.array(z.string()).max(100).optional(),
   subject: z.string().optional(),
   body: z.string().optional(),
   bodyIsHtml: z.boolean().optional(),
@@ -338,6 +339,7 @@ export const mailSendRoutes = defineRoutes([
       403: ErrorBody,
       404: ErrorBody,
       409: ErrorBody,
+      429: SendErrorBody,
       500: SendErrorBody,
       502: ErrorBody,
       503: SmtpDisabledBody,

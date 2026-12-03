@@ -387,7 +387,11 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     { status: 304, body: undefined },
     { status: 404, body: undefined },
   ],
-  'mail.getRawMessage': [{ status: 200, body: new Uint8Array([0x46, 0x72, 0x6f, 0x6d]) }],
+  'mail.getRawMessage': [
+    { status: 200, body: new Uint8Array([0x46, 0x72, 0x6f, 0x6d]) },
+    { status: 413, body: { error: 'Message source exceeds the 150 MB download limit.' } },
+    { status: 429, body: { error: 'A message source is already being downloaded, try again shortly' } },
+  ],
   'search.messages': [
     {
       status: 200,

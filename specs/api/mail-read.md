@@ -723,6 +723,11 @@ The message source exactly as the server stores it ("Download .eml").
 - **400.** `{ "error": "Invalid message id" }`.
 - **404.** `{ "error": "Message not found" }`, `{ "error": "Account not found" }`,
   `{ "error": "Could not fetch message source" }`.
+- **413.** `{ "error": "Message source exceeds the 150 MB download limit." }`: before any fetch when the
+  stored attachment sizes already add up to more than 150 MiB, else once the fetched source is over it.
+  New: the old backend had no cap (the source is buffered whole before it is sent).
+- **429.** `{ "error": "A message source is already being downloaded, try again shortly" }`: one source
+  download at a time per user (in memory, per process), as the ZIP. New.
 - **500.** `{ "error": "Failed to fetch message source" }`.
 
 Source: `backend/src/routes/mail.js:1036-1063`.

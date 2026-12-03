@@ -1,6 +1,6 @@
 // Device tokens (specs/api/auth.md#device-tokens): the long-lived, revocable credential of a native app,
 // sent as `Authorization: Bearer <token>` instead of the session cookie. The token is 256 random bits shown
-// once at sign-in; only its SHA-256 is stored, in `device_tokens` (migration 0023). A token is valid while
+// once at sign-in; only its SHA-256 is stored, in `device_tokens` (migration 0053). A token is valid while
 // its row is not revoked, its `epoch` is the user's session epoch (auth/sessionEpoch.ts: a password change,
 // a reset or an admin revocation ends every device at once) and it was used in the last DEVICE_IDLE_MS.
 import { createHash, randomBytes } from 'node:crypto';

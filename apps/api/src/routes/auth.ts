@@ -13,6 +13,7 @@ import {
   clearDeviceCookie,
   clientIp,
   completeSignIn,
+  familiarSignIn,
   forgetDevice,
   rememberDevice,
   signInBudgetHit,
@@ -363,7 +364,9 @@ export function registerAuthRoutes(api: Api): void {
       }
       const name = username.toLowerCase().trim();
       const attempt = consumeLoginAttempt(deps.auth.limiter, name, ip);
-      if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
+      if (attempt.limited && !(attempt.accountWideOnly && (await familiarSignIn(c, name, ip)))) {
+        return tooMany(c, attempt.resetMs, { error: TOO_MANY });
+      }
 
       const user = await deps.db
         .selectFrom('users')

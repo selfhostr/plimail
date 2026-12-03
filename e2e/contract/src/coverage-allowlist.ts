@@ -160,8 +160,7 @@ const justified: readonly Exemption[] = [
   {
     route: 'addressBooks.importContacts',
     want: 409,
-    reason:
-      'a second import of the same user while one runs: a race the sequential run cannot hold open',
+    reason: 'a second import of the same user while one runs: a race the sequential run cannot hold open',
   },
   { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
   {

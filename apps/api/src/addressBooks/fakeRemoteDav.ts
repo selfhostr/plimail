@@ -37,7 +37,16 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
       cards: Map<string, { etag: string; vcard: string }>;
     }
   >();
-  const lists = new Map<string, { name: string; tasks: Map<string, { etag: string; ical: string }> }>();
+  const lists = new Map<
+    string,
+    {
+      name: string;
+      color?: string | null;
+      readOnly?: boolean;
+      components?: string[];
+      tasks: Map<string, { etag: string; ical: string }>;
+    }
+  >();
   const home = `${origin}/dav/ann/`;
   const state = {
     failWith: null as string | null,
@@ -146,12 +155,12 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
         lists: [...lists.entries()].map(([url, l]) => ({
           url,
           name: l.name,
-          color: null,
+          color: l.color ?? null,
           ctag: null,
           syncToken: null,
           supportsSync: false,
-          readOnly: false,
-          components: ['VTODO'],
+          readOnly: l.readOnly ?? false,
+          components: l.components ?? ['VTODO'],
         })),
         elsewhere: [],
       };
@@ -160,7 +169,7 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
       tcall('DISCOVER', serverUrl, creds);
       const url = `${home}${encodeURIComponent(list.name.toLowerCase())}-${++version}/`;
       tcall('MKCALENDAR', url, creds);
-      lists.set(url, { name: list.name, tasks: new Map() });
+      lists.set(url, { name: list.name, color: list.color ?? null, tasks: new Map() });
       return {
         url,
         name: list.name,
@@ -171,6 +180,17 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
         readOnly: false,
         components: ['VTODO'],
       };
+    },
+    async updateTaskList(url, change, creds) {
+      tcall('PROPPATCH', url, creds);
+      const list = lists.get(url);
+      if (!list) throw new CaldavError('gone', { status: 404, notFound: true });
+      list.name = change.name;
+      if (change.color !== undefined) list.color = change.color;
+    },
+    async deleteTaskList(url, creds) {
+      tcall('DELETE', url, creds);
+      lists.delete(url);
     },
     async syncTaskList(url, _previous, creds): Promise<TaskSyncResult> {
       tcall('SYNC', url, creds);
@@ -245,9 +265,9 @@ export function fakeRemoteDav(origin = 'https://dav.example.org') {
       books.get(bookUrl)?.cards.set(url, { etag: etag(), vcard });
       return url;
     },
-    addList(name: string) {
+    addList(name: string, opts: { readOnly?: boolean; components?: string[] } = {}) {
       const url = `${home}${encodeURIComponent(name.toLowerCase())}/`;
-      lists.set(url, { name, tasks: new Map() });
+      lists.set(url, { name, ...opts, tasks: new Map() });
       return url;
     },
     addTask(listUrl: string, ical: string) {

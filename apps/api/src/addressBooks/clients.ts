@@ -16,6 +16,8 @@ export type TasksApi = Pick<
   TasksClient,
   | 'discoverTaskLists'
   | 'createTaskList'
+  | 'updateTaskList'
+  | 'deleteTaskList'
   | 'syncTaskList'
   | 'getTask'
   | 'createTask'

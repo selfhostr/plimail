@@ -2,7 +2,12 @@ import type { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WithClient } from '../status/index.ts';
 import { asFake, type ConnectBehaviour, fakeFactory, serverError } from './fakeImap.ts';
-import { ConnectionManager, type ConnectionManagerOptions, parseMaxPersistentPerHost } from './manager.ts';
+import {
+  ConnectionManager,
+  type ConnectionManagerOptions,
+  parseMaxPersistentPerHost,
+  parseSyncIntervalFloorSeconds,
+} from './manager.ts';
 import type { ConnEvent, ImapCredentials, TickHandler } from './types.ts';
 
 const MIN = 60_000;
@@ -33,6 +38,7 @@ function setup(
     lookup: async () => [{ address: '93.184.216.10', family: 4 }],
     tick,
     ...(opts.maxPersistentPerHost !== undefined ? { maxPersistentPerHost: opts.maxPersistentPerHost } : {}),
+    ...(opts.syncIntervalFloorMs !== undefined ? { syncIntervalFloorMs: opts.syncIntervalFloorMs } : {}),
     // the IDLE deafness probe opens pooled sessions: only the tests about it turn it on
     timings: { idleProbeMs: 0, ...opts.timings },
     ...(opts.logger ? { logger: opts.logger } : {}),
@@ -405,6 +411,32 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('IMAP_SYNC_INTERVAL_FLOOR_SECONDS spaces the ticks past the 120 s ceiling, and the stale warning with them', async () => {
+    const { m, ticks } = setup({
+      maxPersistentPerHost: 1,
+      syncIntervalFloorMs: 400_000,
+      accounts: {
+        idle: creds({ createdAt: '2020-01-01', syncIntervalMs: 15_000 }),
+        poll: creds({ createdAt: '2024-01-01', syncIntervalMs: 15_000 }),
+      },
+    });
+    await m.start('idle');
+    await m.start('poll');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.health('poll').mode).toBe('poll-only');
+    const count = (id: string) => ticks.filter((t) => t.accountId === id && t.reason !== 'initial').length;
+    const before = { idle: count('idle'), poll: count('poll') };
+    // first tick after the 15 s jitter (half of min(400 s, 30 s)), then every 400 s, not every 15 s
+    await vi.advanceTimersByTimeAsync(15_000 + 390_000);
+    expect(count('idle') - before.idle).toBe(1);
+    expect(count('poll') - before.poll).toBe(1);
+    // 390 s after the last sync: past the 5 min warning, inside twice the floor
+    expect(m.health('poll').state).toBe('polling');
+    expect(m.health('poll').problem).toBeNull();
+    expect(m.health('idle').problem).toBeNull();
+    await m.shutdown();
+  });
+
   it('poll ticks of one host share the background budget of 2', async () => {
     const gates: Array<() => void> = [];
     let inFlight = 0;
@@ -493,6 +525,16 @@ describe('ConnectionManager', () => {
     expect(
       () => new ConnectionManager({ credentials: async () => null, timings: { autoIdleDelayMs: 15_000 } }),
     ).toThrow(/IDLE never starts/);
+  });
+});
+
+describe('parseSyncIntervalFloorSeconds', () => {
+  it('is no floor unless a positive number of seconds', () => {
+    for (const raw of [undefined, '', ' ', '0', '-3', 'abc']) {
+      expect(parseSyncIntervalFloorSeconds(raw)).toBe(0);
+    }
+    expect(parseSyncIntervalFloorSeconds('300')).toBe(300_000);
+    expect(parseSyncIntervalFloorSeconds('0.5')).toBe(500);
   });
 });
 

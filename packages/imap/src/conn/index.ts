@@ -23,6 +23,7 @@ export {
   ConnectionManager,
   type ConnectionManagerOptions,
   parseMaxPersistentPerHost,
+  parseSyncIntervalFloorSeconds,
   parseSyncIntervalSeconds,
 } from './manager.ts';
 export {

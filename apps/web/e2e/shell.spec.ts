@@ -70,6 +70,8 @@ test('left column matches the Main mockup', async ({ page }) => {
 
   await openApp(page);
   await shellReady(page);
+  // The account colours are an addition to the mockup (several accounts, told apart): compare without them.
+  await page.addStyleTag({ content: '[data-account-dot] { display: none !important; }' });
   const actual = PNG.sync.read(await page.locator('aside').first().screenshot());
   await page.screenshot({ path: join(outDir, 'app-full.png') });
 

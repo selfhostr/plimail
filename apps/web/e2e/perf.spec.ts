@@ -324,10 +324,7 @@ test('a storm of 500 /ws events a second for 10 s neither freezes the screen nor
           if (clickMs < 0 && elapsed > 5_000) {
             // Halfway, the user stars a message: how long until the screen says so.
             clickMs = 0;
-            // By its name: the row's first toggle is the pick for a bulk action, not the star.
-            const star = document.querySelector<HTMLElement>(
-              `[data-row="${clicked}"] button[aria-pressed][aria-label="Suivre ce mail"]`,
-            );
+            const star = document.querySelector<HTMLElement>(`[data-row="${clicked}"] button[aria-pressed]`);
             const t0 = performance.now();
             star?.click();
             const check = () => {

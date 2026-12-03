@@ -158,7 +158,6 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
         {step === 'sync' && accountId && (
           <SyncStep
             accountId={accountId}
-            unsupportedFolders={unsupported}
             onOpen={onDone}
             onRestart={restart}
           />

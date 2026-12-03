@@ -2,7 +2,7 @@
 // owner only, until 24 hours after the last time a draft or send used them: an autosave then carries an id,
 // not the file again.
 
-import type { Database } from '@plimail/core';
+import type { Database, Logger } from '@plimail/core';
 import { MAX_ATTACHMENT_BYTES } from '@plimail/smtp';
 import { type ColumnType, type Generated, sql } from 'kysely';
 
@@ -62,34 +62,98 @@ const view = (r: { id: string; filename: string; content_type: string; size: num
   expiresAt: new Date(r.expires_at).toISOString(),
 });
 
-/** Stores a file; `full` when the user already keeps too much. Also sweeps what expired. */
+/** Namespace of the per-user advisory lock that makes the quota check and the insert one step. */
+const UPLOAD_QUOTA_LOCK = 7936354;
+
+/**
+ * Stores a file; `full` when the user already keeps too much. The sum of the user's live files and the insert
+ * run in one transaction under a per-user advisory lock: two uploads at once cannot both see room for one file
+ * and together go over MAX_LIVE_BYTES. Expired files do not count, whether or not they were purged yet.
+ */
 export async function storeUpload(
   db: Database,
   userId: string,
   file: { filename: string; contentType: string; data: Buffer },
   now: Date,
 ): Promise<StoredUpload | 'full'> {
-  const t = tables(db);
-  await t.deleteFrom('mail_attachment_uploads').where('expires_at', '<', now).execute();
-  const live = await t
-    .selectFrom('mail_attachment_uploads')
-    .select(sql<string>`COALESCE(SUM(size), 0)`.as('bytes'))
-    .where('user_id', '=', userId)
+  await purgeExpiredUploads(db, now);
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(${UPLOAD_QUOTA_LOCK}, hashtext(${userId}))`.execute(trx);
+    const t = trx.withTables<{ mail_attachment_uploads: UploadsTable }>();
+    const live = await t
+      .selectFrom('mail_attachment_uploads')
+      .select(sql<string>`COALESCE(SUM(size), 0)`.as('bytes'))
+      .where('user_id', '=', userId)
+      .where('expires_at', '>', now)
+      .executeTakeFirst();
+    if (Number(live?.bytes ?? 0) + file.data.length > MAX_LIVE_BYTES) return 'full' as const;
+    const row = await t
+      .insertInto('mail_attachment_uploads')
+      .values({
+        user_id: userId,
+        filename: file.filename,
+        content_type: file.contentType,
+        size: file.data.length,
+        data: file.data,
+        expires_at: new Date(now.getTime() + UPLOAD_TTL_MS),
+      })
+      .returning(['id', 'filename', 'content_type', 'size', 'expires_at'])
+      .executeTakeFirstOrThrow();
+    return view(row);
+  });
+}
+
+/** Deletes every expired upload, of every user; returns how many. */
+export async function purgeExpiredUploads(db: Database, now: Date): Promise<number> {
+  const res = await tables(db)
+    .deleteFrom('mail_attachment_uploads')
+    .where('expires_at', '<', now)
     .executeTakeFirst();
-  if (Number(live?.bytes ?? 0) + file.data.length > MAX_LIVE_BYTES) return 'full';
-  const row = await t
-    .insertInto('mail_attachment_uploads')
-    .values({
-      user_id: userId,
-      filename: file.filename,
-      content_type: file.contentType,
-      size: file.data.length,
-      data: file.data,
-      expires_at: new Date(now.getTime() + UPLOAD_TTL_MS),
-    })
-    .returning(['id', 'filename', 'content_type', 'size', 'expires_at'])
-    .executeTakeFirstOrThrow();
-  return view(row);
+  return Number(res.numDeletedRows ?? 0);
+}
+
+/** Every hour: an expired upload does not wait for its owner's next upload to leave the database. */
+export const UPLOAD_PURGE_MS = 60 * 60 * 1000;
+
+export type UploadPurge = {
+  stop(): void;
+  /** Resolves when the most recently started run has finished (never rejects). */
+  settled(): Promise<void>;
+};
+
+/** The timer functions the purge uses; tests inject their own. */
+export type PurgeClock = {
+  setInterval(fn: () => void, ms: number): { unref(): unknown };
+  clearInterval(timer: { unref(): unknown }): void;
+  now(): Date;
+};
+
+const realClock: PurgeClock = {
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (timer) => clearInterval(timer as NodeJS.Timeout),
+  now: () => new Date(),
+};
+
+/** Purges once at boot, then every UPLOAD_PURGE_MS. A failed run is logged and the next one tries again. */
+export function startUploadPurge(
+  db: Database,
+  log: Logger,
+  intervalMs: number = UPLOAD_PURGE_MS,
+  clock: PurgeClock = realClock,
+): UploadPurge {
+  let last: Promise<void> = Promise.resolve();
+  const run = () => {
+    last = purgeExpiredUploads(db, clock.now()).then(
+      (n) => {
+        if (n) log.info({ deleted: n }, 'expired attachment uploads were deleted');
+      },
+      (err) => log.error({ err }, 'expired attachment uploads not purged'),
+    );
+  };
+  run();
+  const timer = clock.setInterval(run, intervalMs);
+  timer.unref();
+  return { stop: () => clock.clearInterval(timer), settled: () => last };
 }
 
 export async function deleteUpload(db: Database, userId: string, id: string): Promise<boolean> {

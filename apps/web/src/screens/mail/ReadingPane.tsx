@@ -12,10 +12,11 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type MouseEvent, type ReactNode, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, Suspense, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
+import { InvitationCard } from '../../app/lazy.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
@@ -23,7 +24,6 @@ import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { IcsAttachmentButton, isIcsAttachment } from '../calendar/IcsAttachment.tsx';
-import { InvitationCard } from '../calendar/InvitationCard.tsx';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
@@ -674,7 +674,9 @@ function MessageView({
         </div>
       ) : null}
       {ai}
-      <InvitationCard messageId={m.id} />
+      <Suspense fallback={null}>
+        <InvitationCard messageId={m.id} />
+      </Suspense>
       {content}
       <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />

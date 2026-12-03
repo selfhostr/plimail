@@ -40,6 +40,7 @@ import {
   parseMultiget,
   parseSyncCollection,
   parseTaskLists,
+  propPatchFailures,
   type TaskList,
 } from './xml.ts';
 
@@ -121,6 +122,31 @@ const LISTS_PROPFIND = PROPFIND(
 
 export type TaskListing = { home: string; lists: TaskList[]; elsewhere: TaskList[] };
 
+/** A new task list: its display name and, optionally, an Apple `calendar-color` (`#RRGGBB`). */
+export type NewTaskList = { name: string; color?: string | null };
+
+// RFC 4791 5.3.1 (MKCALENDAR) and RFC 5689 (extended MKCOL), both asking for VTODO only.
+const newListProps = (list: NewTaskList): string =>
+  `<d:displayname>${escapeXml(list.name)}</d:displayname>` +
+  '<c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>' +
+  (list.color ? `<a:calendar-color>${escapeXml(list.color)}</a:calendar-color>` : '');
+const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"';
+const MKCALENDAR_BODY = (list: NewTaskList): string =>
+  `<?xml version="1.0" encoding="utf-8"?>\n<c:mkcalendar ${NS}><d:set><d:prop>${newListProps(list)}</d:prop></d:set></c:mkcalendar>`;
+const MKCOL_BODY = (list: NewTaskList): string =>
+  `<?xml version="1.0" encoding="utf-8"?>\n<d:mkcol ${NS}><d:set><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype>${newListProps(list)}</d:prop></d:set></d:mkcol>`;
+/** What a rename sets: the display name and, when given, the Apple `calendar-color` (null removes it). */
+export type TaskListChange = { name: string; color?: string | null };
+const PROPPATCH_BODY = (change: TaskListChange): string => {
+  const set = `<d:displayname>${escapeXml(change.name)}</d:displayname>${
+    change.color ? `<a:calendar-color>${escapeXml(change.color)}</a:calendar-color>` : ''
+  }`;
+  const remove = change.color === null ? '<d:remove><d:prop><a:calendar-color/></d:prop></d:remove>' : '';
+  return `<?xml version="1.0" encoding="utf-8"?>\n<d:propertyupdate ${NS}><d:set><d:prop>${set}</d:prop></d:set>${remove}</d:propertyupdate>`;
+};
+/** Statuses meaning "no MKCALENDAR here": the extended MKCOL is tried instead. */
+const MKCALENDAR_UNSUPPORTED = new Set([405, 501]);
+
 /** A task as stored on the server: where, at which version, its iCalendar text and what it says. */
 export type RemoteTask = { url: string; etag: string | null; ical: string; task: Task };
 
@@ -161,6 +187,9 @@ const objectsOf = (known: Known): TaskSyncState['objects'] =>
 
 type Changes = Omit<TaskSyncResult, 'state' | 'method'>;
 
+/** Origins whose sign-in scheme is remembered at most. */
+export const SCHEMES_MAX = 1000;
+
 export class TasksClient {
   readonly #transport: CaldavTransport;
   readonly #caldav: CaldavClient;
@@ -170,6 +199,18 @@ export class TasksClient {
   constructor(transport: CaldavTransport) {
     this.#transport = transport;
     this.#caldav = new CaldavClient(transport);
+  }
+
+  /** Remembers how an origin signs in; at most SCHEMES_MAX origins, the oldest first out. */
+  #remember(origin: string, scheme: 'basic' | 'digest'): void {
+    this.#schemes.delete(origin);
+    this.#schemes.set(origin, scheme);
+    if (this.#schemes.size > SCHEMES_MAX) this.#schemes.delete(this.#schemes.keys().next().value as string);
+  }
+
+  /** Origins whose sign-in scheme is known (tests). */
+  get schemesHeld(): number {
+    return this.#schemes.size;
   }
 
   async #request(
@@ -235,7 +276,7 @@ export class TasksClient {
       });
       if (digest) {
         headers.Authorization = digest;
-        this.#schemes.set(target.origin, 'digest');
+        this.#remember(target.origin, 'digest');
       } else if (!challenge || /(^|[\s,])basic(\s|,|$)/i.test(challenge)) {
         headers.Authorization = basic;
       } else {
@@ -245,8 +286,7 @@ export class TasksClient {
       }
       res = await send();
       if (res.status !== 401 && headers.Authorization === basic) {
-        if (this.#schemes.size >= 1000) this.#schemes.clear();
-        this.#schemes.set(target.origin, 'basic');
+        this.#remember(target.origin, 'basic');
       }
     }
     if (res.status === 401) {
@@ -318,6 +358,57 @@ export class TasksClient {
     if (!listing.lists.length && other) throw otherOriginError(other.url, creds);
     if (!listing.lists.length && hint) throw hint;
     return listing;
+  }
+
+  /**
+   * Creates a task list in the account's calendar home, under a new name (`<uuid>/`): MKCALENDAR
+   * (RFC 4791), or the extended MKCOL (RFC 5689) when the server answers MKCALENDAR with 405 or 501.
+   * Both ask for the VTODO component only. The list is then read back from the home's listing, so
+   * what comes back is what the server keeps; a server that does not list it as accepting VTODO
+   * leaves an error (the collection it made stays there).
+   */
+  async createTaskList(serverUrl: string, list: NewTaskList, creds: CaldavCredentials): Promise<TaskList> {
+    const { home } = await this.discoverHome(serverUrl, creds);
+    const url = new URL(`${randomUUID()}/`, home.endsWith('/') ? home : `${home}/`).href;
+    try {
+      await this.#dav('MKCALENDAR', url, creds, { body: MKCALENDAR_BODY(list) });
+    } catch (err) {
+      if (!MKCALENDAR_UNSUPPORTED.has(statusOf(err) ?? 0)) throw err;
+      await this.#dav('MKCOL', url, creds, { body: MKCOL_BODY(list) });
+    }
+    const listing = await this.listTaskLists(home, creds);
+    const made = listing.lists.find((l) => hrefKey(l.url) === hrefKey(url));
+    if (!made) throw new CaldavError('The CalDAV server made the list but does not offer it for tasks');
+    return made;
+  }
+
+  /**
+   * Renames a task list (PROPPATCH of `displayname`, RFC 4918 9.2) and sets or removes its Apple
+   * `calendar-color`. The server applies a PROPPATCH whole or not at all; a property it refuses is an
+   * error naming it.
+   */
+  async updateTaskList(listUrl: string, change: TaskListChange, creds: CaldavCredentials): Promise<void> {
+    const answer = await this.#dav('PROPPATCH', listUrl, creds, { body: PROPPATCH_BODY(change) });
+    const failed = propPatchFailures(answer.text);
+    if (failed.length) {
+      throw new CaldavError(`The CalDAV server did not rename the list: ${failed.join(', ')}`, {
+        status: 403,
+      });
+    }
+  }
+
+  /**
+   * Deletes a task list: the collection and every object in it (RFC 4918 9.6.1). Already gone (404/410)
+   * counts as deleted. There is no etag precondition on a collection: the caller checks what it is first.
+   */
+  async deleteTaskList(listUrl: string, creds: CaldavCredentials): Promise<void> {
+    const url = listUrl.endsWith('/') ? listUrl : `${listUrl}/`;
+    try {
+      await this.#dav('DELETE', url, creds, { body: '' });
+    } catch (err) {
+      if (err instanceof CaldavError && err.notFound) return;
+      throw err;
+    }
   }
 
   /**

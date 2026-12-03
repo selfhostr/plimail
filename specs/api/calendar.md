@@ -23,6 +23,9 @@ Source root of the old backend: `backend/src/` of the reference clone. Line numb
   `updateCalendar { visible: null }`, a numeric `lang`), and a body error wins over the 404 of an unknown
   calendar or event and over the 503 of `CALDAV_READ_ONLY`. The front always sends the documented types.
   Exceptions kept lenient on purpose: `scope` (any string) and the search `q` (length checked after the trim).
+  A malformed `:id` or `:eventId` is still the `404 Not found` of the old router, answered before any body
+  error. An attendee that is not an object with a string `email` is `400 Invalid attendee address` (code
+  `bad_attendee`), as in the old route, not `Invalid attendees`.
 - Calendar data lives on a remote CalDAV server. Plimail keeps a local copy (the raw iCalendar text plus
   `etag`, `uid`, `range_start`, `range_end`) refreshed by a background sync. Reads come from the local copy;
   writes go to the server first (guarded by the stored etag) and are stored locally only once it accepted them.
@@ -141,12 +144,12 @@ work; any other verb (`PUT`, `DELETE`, `MOVE`, `MKCALENDAR`, `PROPPATCH`, `POST`
 - **Answer**: the routes that write refuse before any lookup or local write, so no local copy diverges from the
   server: `503 { "error": "Calendar writes are turned off on this server (CALDAV_READ_ONLY).", "code":
   "caldav_read_only" }`. Refused: `calendar.createEvent`, `calendar.updateEvent` (including a move and an
-  attendee's local-only edits), `calendar.deleteEvent`, `calendar.replyEvent`, and `calendar.replyInvitation`
+  attendee's local-only edits), `calendar.setEventReminders`, `calendar.deleteEvent`, `calendar.replyEvent`, and `calendar.replyInvitation`
   for an invitation that sits in a calendar. A mailed invitation is still answered by mail (when
   `SMTP_DISABLED` allows it); writing it into a calendar is refused and reported as `calendarError`. A write
   that gets past the route check is still refused by the client and answers the same 503.
 - **Not affected**: account and calendar settings (`addAccount`, `updateAccount`, `updateCalendar`, `syncAccount`,
-  `removeAccount`), which change only the local database or read from the server; the internal CardDAV server
+  `removeAccount`, `setReminderDefaults`), which change only the local database or read from the server; the internal CardDAV server
   ([contacts](contacts.md)), which writes only to the local database and never contacts a remote server.
 
 ### CardDAV
@@ -246,7 +249,10 @@ compared case-insensitively and without a trailing dot.
 Response 200: the account object of `calendar.listAccounts` (same shape; counts are 0).
 Errors 400 `Server URL, username, and password are required`, `Invalid name`, `Invalid server URL`,
 `Server URL must be http(s).`, `Server URL must use HTTPS.`, host validation message, or the server's own
-failure message from the discovery probe (bad credentials, no calendar found).
+failure message from the discovery probe (bad credentials, no calendar found). A server that cannot be reached
+(refused, reset, timed out) is always `Could not reach the CalDAV server`, without the socket reason the old
+backend appended (`: connect ECONNREFUSED <address>`): the URL may name any public host and port, and the
+reason would tell which ports are open. The reason is logged.
 
 Side effects: probes the server (`discoverCalendars`) before saving; upserts on `(user_id, server_url,
 username)` (same account added again updates the password and name and clears `last_error`); stores the
@@ -355,6 +361,41 @@ Side effects: `ignored: true` on a calendar that was not ignored deletes its loc
 untouched); `ignored: false` on an ignored one clears its `ctag` and starts a background sync of the account.
 Source: `routes/calendar.js` 262-298.
 
+## calendar.createCalendar
+
+`POST /api/calendar/calendars`. Auth: session. New in the rewrite (the old backend could not create a
+calendar; asked by the new web client on #49, 2026-12-02 18:39).
+
+Body: `accountId` (one of the user's CalDAV accounts, else 404 `Not found`), `name` (CR/LF turned into
+spaces, trimmed, 1 to 200 characters, else 400 `Invalid name`), `color` (optional `#RRGGBB`, else 400
+`Invalid color`). `CALDAV_READ_ONLY` refuses it first: 503 `{ error, code: "caldav_read_only" }`.
+
+Effect: in the account's calendar home (the one the sync keeps, else discovered again), a `MKCALENDAR`
+(RFC 4791 5.3.1) of `<home>/<new uuid>/` that sets the display name, the color (Apple `calendar-color`) and
+`VEVENT` as the only component. Only a `201` is a success. The row is then stored as the sync would store it
+(`calendars`, unique on account and URL, so the next sync updates the same row), with `color` set locally too
+when one was given (servers that ignore `calendar-color` keep the user's choice).
+
+Response 200: the calendar object, as `calendar.listCalendars` lists it. Errors: a server `403` is 403
+`{ error: "This calendar is read-only", code: "read_only" }` (no right to create there); any other server
+refusal or an unreachable server is 502 `{ error }`. Extended `MKCOL` (RFC 5689) is not tried.
+
+## calendar.deleteCalendar
+
+`DELETE /api/calendar/calendars/:id`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39).
+
+`:id` must be one of the user's calendars (ignored ones included), else 404 `Not found`. `CALDAV_READ_ONLY`:
+503 `caldav_read_only`, before anything else. A calendar the server lists as read-only is refused with 403
+`read_only` without asking the server.
+
+Effect: `DELETE` of the collection on the server, without a version (servers give collections no stable
+etag); `404` or `410` count as already deleted. Then the row and its events are removed locally. A server
+`403` (a server that keeps its default calendar, a shared calendar) is 403 `read_only`; any other refusal or
+an unreachable server is 502 and nothing local changes. The web asks for a confirmation that says the events
+go too, before sending it.
+
+Response 200 `{ "ok": true }`.
+
 ## calendar.listEvents
 
 `GET /api/calendar/events?from=<ISO>&to=<ISO>&tz=<IANA>`. Auth: session.
@@ -396,7 +437,9 @@ Response 200 `{ "events": [Occurrence] }`. Order: by resource, not globally sort
   that are addresses, addresses the CalDAV server lists for the user). `myStatus`: when someone else organizes,
   the user's own PARTSTAT (`NEEDS-ACTION` when none), else null.
 - `status` is the raw STATUS (`CONFIRMED`, `TENTATIVE`, `CANCELLED`) or null. `attendees[].status` raw
-  PARTSTAT or null. `reminderMinutes`: minutes before start of the first relative VALARM, else null.
+  PARTSTAT or null. `reminderMinutes`: minutes before start of the first relative VALARM the web can edit
+  (see `calendar.getEventReminders`: an `EMAIL` alarm, one after the start or one `RELATED=END` is skipped),
+  else null. Writing it (create, update) replaces those editable VALARMs with one and keeps the others.
 - A resource that cannot be parsed or exceeds its budget is skipped (logged), never a 500.
 
 Errors: 400 `Invalid date range`, `Date range too large`. Source: `routes/calendar.js` 294-331;
@@ -448,6 +491,149 @@ and mails a `REQUEST` (mode mail only). A new UID is a random UUID. A timed even
 generated VTIMEZONE block. Sharp edge: with no `timezone`, a timed event is written in UTC.
 
 Source: `routes/calendar.js` 389-458 (validation), 621-647; `services/icalEvents.js` 749-772.
+
+## calendar.dueReminders
+
+`GET /api/calendar/reminders/due?from=<ISO>&to=<ISO>&tz=<IANA>`. Auth: session. New in V1 (no old route): asked
+by the web on #49 ([noe] DEMANDE, event reminders, 2026-12-03). The web polls it every minute with the window
+[now - 2 h, now + 3 days] and keeps "dismiss" and "snooze" on the device (localStorage), so the server has no
+state of its own here and writes nothing.
+
+Query: `from`, `to` (anything `Date.parse` accepts, required, `to > from`, at most 31 days apart), `tz`
+(optional, max 100 chars, the viewer's IANA zone: floating times are read in it and an all-day event starts at
+its midnight; without it, the user's `calendarTimezone` preference (`auth.md#authpatchpreferences`) when set;
+otherwise, or for a zone Intl does not know, UTC midnight). Only the session user's events
+(`calendar_events.user_id`) in visible, non-ignored calendars are read, as in `calendar.listEvents`; no id is
+taken from the request (INV-24).
+
+Response 200 `{ "reminders": [DueReminder] }`: every reminder whose instant `at` is in `[from, to)`, sorted by
+`at`.
+
+```json
+{
+  "key": "9f...|2026-03-04T09:00:00|29546165",
+  "eventId": "9f...",
+  "calendarId": "uuid",
+  "recurrenceId": "2026-03-04T09:00:00",
+  "summary": "Standup",
+  "location": null,
+  "allDay": false,
+  "start": "2026-03-04T08:00:00.000Z",
+  "end": "2026-03-04T08:30:00.000Z",
+  "at": "2026-03-04T07:45:00.000Z"
+}
+```
+
+- What counts: the VALARMs of the event with `ACTION` `DISPLAY`, `AUDIO` or none (`EMAIL` and `PROCEDURE`
+  are left out). A relative `TRIGGER` (duration, `RELATED=START` by default or `RELATED=END`) is due at the
+  occurrence's start (or end) plus the duration, for every occurrence of a series; an override (RECURRENCE-ID)
+  uses its own VALARMs, a cancelled or excluded occurrence has none. An absolute `TRIGGER;VALUE=DATE-TIME` is
+  due once, on the occurrence of the VEVENT that holds it: the event, the override, or a series' first
+  occurrence (DTSTART).
+- A relative trigger more than 100000 minutes (about 69 days) from its occurrence is ignored, so the rows read
+  are those within that reach of the window. An alarm whose `ACKNOWLEDGED` (RFC 9074, set by another client
+  when it was dismissed there) is at or after its instant is left out.
+- `key` is `<eventId>|<recurrenceId or empty>|<floor(at / 60000)>`, the key the web dismisses and snoozes on;
+  two alarms of one occurrence due in the same minute give one entry.
+- `recurrenceId`, `summary`, `location`, `allDay`, `start`, `end`: as in `calendar.listEvents` (an all-day
+  event has plain dates, end exclusive).
+- A resource that cannot be parsed or exceeds its budget is skipped (logged), never a 500. Read only: no write
+  to the database or the CalDAV server, no WS event.
+
+Errors: 400 `Invalid date range`, `Date range too large`. Source: none in the old backend (new route); the
+expansion is the one of `calendar.listEvents` (`services/icalEvents.js` 334-441).
+
+## calendar.getEventReminders
+
+`GET /api/calendar/events/:eventId/reminders?recurrenceId=<id>`. Auth: session. New in V1 (no old route): asked
+by the web on #49 ([noe] DEMANDE, event reminders, 2026-12-03, point 1). The event of `calendar.listEvents`
+carries only `reminderMinutes` (the first relative reminder); the event form reads this route for all of them.
+
+`:eventId` as in `calendar.updateEvent`: a malformed id, an unknown event or the event of another user is
+404 `Event not found` (`Not found` for a malformed id; INV-24, the event is looked up by `user_id`). `recurrenceId`
+(optional): when it names an override (RECURRENCE-ID) of the series, that override's reminders are read, else
+the series'. Read from the local copy, no CalDAV request.
+
+Response 200 `{ "reminders": [Reminder] }`, in the order of the VALARMs:
+
+```json
+{
+  "reminders": [
+    { "kind": "relative", "minutes": 15 },
+    { "kind": "absolute", "at": "2026-03-04T07:00:00.000Z" }
+  ]
+}
+```
+
+- `Reminder` is `{ "kind": "relative", "minutes": 0..100000 }` (VALARM `TRIGGER:-PT<n>M`, before the start) or
+  `{ "kind": "absolute", "at": UTC ISO }` (`TRIGGER;VALUE=DATE-TIME`).
+- Only the VALARMs the web can edit are listed: `ACTION` `DISPLAY`, `AUDIO` or none, and a trigger that is
+  absolute, or relative to the start, at or before it, a whole number of minutes and at most 100000 minutes
+  away. Others (`EMAIL`, `PROCEDURE`, after the start, `RELATED=END`) are not listed and survive a write.
+  An `ACKNOWLEDGED` alarm is listed (dismissing stays on the device).
+
+Errors: 404. Source: none in the old backend (new route).
+
+## calendar.setEventReminders
+
+`PUT /api/calendar/events/:eventId/reminders`. Auth: session. New in V1 (no old route), #49 point 2. The web
+calls it after `createEvent`/`updateEvent` only when the reminders do not fit in `reminderMinutes` (several,
+or an absolute one), or when the event had several before.
+
+Body: `reminders` (array of at most 5 `Reminder`, required; `[]` removes them all), `scope` (`this` or anything
+else for the whole series), `recurrenceId` (string or null, required for scope `this`).
+
+- Replaces the editable VALARMs (as listed by `calendar.getEventReminders`) of the series, or with scope `this`
+  of one occurrence: its override, made from the series as `calendar.updateEvent` would (same start and
+  length, RECURRENCE-ID) when it has none yet. The other VALARMs are kept. A reminder asked twice is written
+  once; one that was already there is kept as it was (its `ACKNOWLEDGED` and `UID` included); a new one is
+  `ACTION:DISPLAY` with the event's title as `DESCRIPTION`. An absolute `at` is any instant `Date.parse`
+  reads, written in UTC.
+- `DTSTAMP` and `LAST-MODIFIED` move, `SEQUENCE` does not, and no mail is sent: a reminder is the user's own,
+  not news for the attendees. An attendee may set reminders on their copy of an invitation.
+- Written like `calendar.updateEvent`: `PUT` of the whole resource with `If-Match` the stored etag (a row stored
+  without etag is re-read and used only if the server still holds the same text), exceptions re-sent if the
+  server dropped them, then the local copy is refreshed from the server.
+
+Response 200 `{ "ok": true }`.
+
+Order of checks and errors: a malformed `:eventId` 404 `Not found`; a body that does not match (more than 5,
+minutes out of 0..100000 or not an integer, unknown `kind`) 400 `Invalid reminder` (`recurrenceId` of the wrong
+type: `Invalid occurrence`); 503 `caldav_read_only` (see [Calendar writes switched
+off](#calendar-writes-switched-off-caldav_read_only)); 404 `Event not found` (unknown or another user's, INV-24);
+403 `read_only`; 400 `Invalid occurrence` (recurrenceId shape), `Editing one occurrence needs its id` (scope
+`this` without it), `Invalid reminder` (an `at` that does not parse); 404 `Occurrence not found` (an occurrence
+the series does not have); 409 `conflict` (the server version moved; the account is synced first); 502.
+Source: none in the old backend (new route); the write path is the one of `calendar.updateEvent`.
+
+## calendar.listReminderDefaults
+
+`GET /api/calendar/reminder-defaults`. Auth: session. New in V1 (no old route), #49 point 3. The web applies a
+calendar's default reminders to the form of a new event in that calendar; the server does nothing else with
+them (they are not added to events created elsewhere).
+
+Response 200 `{ "defaults": [{ "calendarId": uuid, "reminders": [Reminder] }] }`: one entry per calendar of the
+session user that has defaults (relative reminders only), in calendar order. Calendars without defaults, and
+entries of calendars removed since, are left out.
+
+Storage: `users.preferences.calendarReminderDefaults`, `{ "<calendarId>": [Reminder] }`, no table of its own.
+`auth.getPreferences` returns the key too (the web ignores it); `auth.patchPreferences` cannot write it.
+Source: none in the old backend (new route).
+
+## calendar.setReminderDefaults
+
+`PUT /api/calendar/calendars/:id/reminder-defaults`. Auth: session. New in V1 (no old route), #49 point 3.
+
+Body: `reminders` (array of at most 5 `Reminder`, required). Relative only; duplicates are written once; `[]`
+removes the calendar's defaults.
+
+- Writes `users.preferences.calendarReminderDefaults[:id]` in one statement (`jsonb_set`), so other preferences
+  and other calendars' defaults are untouched. Local only: no CalDAV request, allowed with `CALDAV_READ_ONLY`.
+  Allowed on a read-only calendar (harmless: no event is created there).
+
+Response 200 `{ "ok": true }`. Errors, in this order: a malformed `:id` 404 `Not found`; a body that does not
+match 400 `Invalid reminder`; an absolute reminder 400 `Default reminders must be relative`; a calendar that is
+not the user's (or is ignored) 404 `Calendar not found` (INV-24). Source: none in the old backend (new route).
 
 ## calendar.updateEvent
 
@@ -539,6 +725,55 @@ account the message is in, null for calendar-only), `eventId`, `calendarId` (the
 Errors: 500 `{ "error": "Could not load invitations" }`. Source: `routes/calendar.js` 789-870 (`loadInvitations` 792, `conflictsOf` 811);
 `services/calendarInbox.js`; `services/mailInvites.js`; `services/inviteParts.js`.
 
+## calendar.getMessageInvitation
+
+`GET /api/calendar/invitations/by-message/:id` (`:id` = a mail's row id). Auth: session. New in the rewrite
+(asked by the new web client on #49, 2026-12-02 18:39): the invitation card of one mail.
+`calendar.listInvitations` lists only open requests and says nothing of cancellations or updates.
+
+`:id` must be a mail of the user that is not deleted, else 404 `Not found` (INV-24). The mailed objects still
+to read are read first, as for `calendar.listInvitations` (4 s at most).
+
+Response 200 `{ "invitation": MessageInvitation | null }`. `null` when the mail carries no `text/calendar`
+part that reads as an iMIP `REQUEST`, `CANCEL` or `REPLY` with a UID.
+
+`MessageInvitation` is an `Invitation` (see `calendar.listInvitations`) with `conflicts` and:
+
+- `method`: the iMIP method of this mail.
+- `updated`, `previousStart`: for a `REQUEST`, `updated` is true when an earlier revision of the same UID
+  is known (another mail of the user with a lower SEQUENCE, else the calendar's copy with a lower one), and
+  `previousStart` is the start of that revision; otherwise `false` and `null`.
+- `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`;
+  otherwise `null`.
+
+An open `REQUEST` is the entry `calendar.listInvitations` shows (same answer, calendar copy and
+`messageIds`), with its conflicts. Otherwise (a `CANCEL`, a `REPLY`, a request whose meeting is over or
+already answered) the fields are read from the mail itself: the next occurrence, else the first one (a
+cancelled object is read as if it were not, so the card shows what was cancelled), `status` from the user's
+recorded answer at this SEQUENCE or higher, else the attendee line, `eventId`/`calendarId` from a calendar
+copy with the same UID, `conflicts` empty. It writes nothing and reaches no server.
+
+Errors: 401, 404, and 500 `Could not load the invitation` when reading fails.
+
+## calendar.addInvitation
+
+`POST /api/calendar/invitations/add`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39): "Add to
+calendar" without answering.
+
+Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `calendarId` (optional, a
+writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
+lock of `calendar.replyInvitation` (409 `busy`).
+
+The invitation must be open (as `calendar.replyInvitation` finds it), else 404 `{ code: "gone" }`. One that
+is already in a calendar is not written again: its `eventId` and `calendarId` are returned. Otherwise the
+calendar is the one asked for, else the one `calendar.replyInvitation` would pick; none is 404
+`{ code: "no_calendar" }`. The mailed object is PUT there as a new event (`If-None-Match: *`, no
+`METHOD`, PARTSTAT untouched, `Schedule-Reply: F`): nothing is mailed to the organizer, no answer is
+recorded, and the invitation stays open. Server errors as for event writes (403 `read_only`, 409 `conflict`,
+502).
+
+Response 200 `{ "ok": true, "eventId", "calendarId" }`.
+
 ## calendar.replyInvitation
 
 `POST /api/calendar/invitations/reply`. Auth: session. Answers an entry of `calendar.listInvitations`, whether it
@@ -575,3 +810,102 @@ answer the invitation" }`; for calendar source also the write errors (`conflict`
 
 Front: `afterAnswer` moves the entry into `answered` locally, so the response body is not read beyond errors.
 Source: `routes/calendar.js` 872-980 (`writeInvite` 882, `answerMail` 914); `services/calendarInvites.js`; `services/icalEvents.js` 1106-1236.
+
+## Sharing
+
+New in the rewrite (asked on issue #49). CalDAV has no sharing standard, so shares and public links are kept
+in Postgres (`calendar_shares`, `calendar_public_links`, migration `0016_calendar_shares`); nothing is written
+to the CalDAV server. A shared calendar is **read-only** for the person it is shared with: the events are the
+owner's rows, read as they were last synced. A share with `permission: 'write'` is refused with
+`400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
+`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed.
+
+A share names an address (lower case). Its recipient is whoever has a mail account with that address; an
+address that a CalDAV server merely lists for someone grants nothing. `kind` is `user` when an account of the
+instance has the address, `email` otherwise. A share starts `pending`; the recipient accepts it
+(`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
+(`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
+`calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
+
+## calendar.listShares
+
+`GET /api/calendar/calendars/:id/shares`. The owner's shares and public link. 404 for a calendar that is not
+the user's.
+
+## calendar.addShare
+
+`POST /api/calendar/calendars/:id/shares` `{ email, permission }`. 400 `invalid_email`, `own_address`,
+`write_unavailable`; 409 `already_shared`; 404.
+
+## calendar.updateShare
+
+`PATCH .../shares/:shareId` `{ permission }`. Only `read` is accepted today (400 `write_unavailable`).
+
+## calendar.removeShare
+
+`DELETE .../shares/:shareId`.
+
+## calendar.createPublicLink
+
+`PUT /api/calendar/calendars/:id/public-link` creates, or returns the existing, read-only ICS link. The token is
+32 random bytes (base64url) and is the only credential.
+
+## calendar.revokePublicLink
+
+`DELETE /api/calendar/calendars/:id/public-link` deletes the link: the old address answers 404 at once, and a
+new `PUT` makes a different token.
+
+## calendar.publicFeed
+
+`GET /api/calendar/public/:token` (the link ends in `.ics`, accepted with or without). No session. `text/calendar`,
+`Cache-Control: no-store`, one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or
+revoked token.
+
+## calendar.listSharedWithMe
+
+`GET /api/calendar/shared-with-me`: the shares addressed to the user's mail addresses, pending and active.
+
+## calendar.answerShare
+
+`POST /api/calendar/shared-with-me/:id` `{ accept }`. Accepting activates the share; refusing deletes it. 404 for
+a share not addressed to the user.
+
+## calendar.leaveShare
+
+`DELETE /api/calendar/shared-with-me/:id`: stop following. 404 as above.
+
+## calendar.shareTargets
+
+`GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
+address or name contains `q`, never the asker, at most 8.
+
+## calendar.recurrenceSupport
+
+`GET /api/calendar/recurrence-support`, session required. What the server writes of the recurrence the web can
+edit: `{ rules: true, following: false, exceptions: true }`. `following` is false: "this event and the ones
+after it" is not implemented, so a client must not send `scope: 'following'` (`calendar.updateEvent` and
+`calendar.deleteEvent` read any scope other than `this` as the whole series). A 404 reads as nothing.
+
+## calendar.getEventRecurrence
+
+`GET /api/calendar/events/:eventId/recurrence`. **200** `{ rule, exceptions }`. `rule` is the RRULE of the series
+as the web edits it (`freq`, `interval`, `byDay: [{ n, day }]` with `n` the rank in the month 1 to 4 or -1,
+`byMonthDay`, `count`, `until` as `YYYY-MM-DD`), or `null` when there is none or it cannot be written back
+without changing it (several rules, RDATE, BYSETPOS, BYMONTH...: the event opens as custom and is not
+rewritten). `exceptions` lists the EXDATEs (`cancelled`) and the overrides (`moved` when the occurrence starts
+elsewhere than its RECURRENCE-ID, else `edited`) with the original slot in `start` and `end`, and `newStart` for a
+moved one. **404** `Event not found`.
+
+## calendar.setEventRecurrence
+
+`PUT /api/calendar/events/:eventId/recurrence` `{ rule, scope?, recurrenceId? }`. Replaces the RRULE of the
+series (`rule: null` removes it) and writes the event to the CalDAV server with an `If-Match` on its version,
+like `calendar.updateEvent`. SEQUENCE and DTSTAMP are bumped. Checked before anything is written (**400**
+`Invalid recurrence`): freq, interval 1 to 1000, count 1 to 10000 or `until` but not both, a rank only on a
+monthly or yearly rule and only 1 to 4 or -1, days of the month 1 to 31 on a monthly rule and not together with
+weekdays.
+
+- **400** `scope_unsupported` for `scope` `this` or `following`: only the whole series is written.
+- **409** `has_attendees` for an event with guests: this route sends no mail, and a guest must hear that the
+  dates changed, so the recurrence of such an event is changed from `calendar.updateEvent`.
+- **403** `read_only`, **404** `Event not found`, **502** and **503** (`CALDAV_READ_ONLY`) as for `updateEvent`.

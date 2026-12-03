@@ -1,0 +1,136 @@
+.offline {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  height: 30px;
+  padding: 0 var(--space-8);
+  border-bottom: 1px solid var(--c-line);
+  font-size: var(--fs-sm);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--c-warning);
+}
+
+.offlineTitle {
+  color: var(--c-ink);
+  font-weight: var(--fw-medium);
+}
+
+.offlineHint {
+  overflow: hidden;
+  color: var(--c-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loadError {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-10);
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-8) var(--space-10);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-10);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.failure {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-8);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  font-size: var(--fs-md);
+}
+
+.failureDot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--c-warning);
+}
+
+.failureText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.failureTitle {
+  color: var(--c-ink);
+  font-weight: var(--fw-medium);
+}
+
+.failureHint {
+  color: var(--c-ink-2);
+  line-height: 1.45;
+}
+
+.failureActions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-4);
+}
+
+.issues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-8) 0;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 var(--space-7);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  text-decoration: none;
+}
+
+/* A queued change the server refused: said until closed. */
+.refusal {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-warning-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

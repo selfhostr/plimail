@@ -25,7 +25,8 @@ or turning off their 2FA ([admin.disableUserTotp](#admindisableusertotp)).
 ## admin.listUsers
 
 `GET /api/admin/users?limit=&offset=`. `limit` defaults to 100, at most 200 (a non-number gives 100);
-`offset` defaults to 0, never negative.
+`offset` defaults to 0, never negative. A key sent twice (`?limit=1&limit=2`) reads as the old backend
+read it, `parseInt` of its text (`1`), not as a 400. A negative `limit` reads as 1 (the old backend answered 500).
 
 `200 { "users": AdminUser[], "total": number }`, ordered by `created_at` ascending. `AdminUser`:
 
@@ -91,7 +92,8 @@ Source: `backend/src/routes/admin.js:267-284`
 
 - Self: `400 "Use your account settings to manage your own 2FA."`. Missing: `404 "User not found"`.
 - In one transaction: clear `totp_secret`, `totp_enabled = false`, delete **all** the user's API
-  tokens (V1.1 table). Event `admin_totp_disable`.
+  tokens (V1.1 table) and, new, all the user's TOTP recovery codes
+  ([auth.md#totprecoverycodes](auth.md#totprecoverycodes)). Event `admin_totp_disable`.
 
 `200 { "ok": true }`.
 
@@ -332,3 +334,19 @@ Source: `backend/src/routes/backup.js:61-120`
 
 - `/api/admin/ai/*`: AI is removed (`docs/PLAN.md`); no route, a 404 is expected.
 - `/api/api-tokens/*`: V1.1, in its own spec.
+
+## admin.createUser
+
+`POST /api/admin/users`, admin. New in the rewrite (asked on issue #49). Body `{ username, password, isAdmin? }`.
+The username follows the rules of `auth.register` (lower case, trimmed, 1 to 120 characters, no control
+character) and the password its policy; it works whatever the registration mode. **200** `{ ok: true, user }`
+with the same fields as `admin.listUsers`. **400** `{ error }` for the name, the password or `isAdmin`;
+**409** `Username already taken`. Logged as `admin_user_create`.
+
+## admin.revokeUserSessions
+
+`POST /api/admin/users/:id/sessions/revoke`, admin, no body. New in the rewrite (asked on issue #49). Signs the
+user out everywhere: the session epoch moves on (a session loading at that moment fails its next check), every
+session row is deleted and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
+sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
+your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.

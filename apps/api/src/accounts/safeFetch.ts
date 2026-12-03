@@ -1,4 +1,4 @@
-// Reads a small text document over HTTPS for the autodiscovery. Every connection, the first and each
+// Reads a small text document over HTTPS (the autodiscovery, the category lists). Every connection, the first and each
 // redirect hop, is checked: the name is resolved here, every address must be public (unless the instance
 // allows private hosts) and the socket is pinned to the address that was checked, so DNS cannot answer
 // differently between the check and the connection.
@@ -17,9 +17,25 @@ export type FetchText = (url: string, opts: { allowPrivate: boolean }) => Promis
 
 type LookupCallback = (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void;
 
-function guardedLookup(allowPrivate: boolean) {
-  return (hostname: string, options: dns.LookupOptions, callback: LookupCallback): void => {
-    dns.lookup(hostname, { all: true }, (err, addresses) => {
+export function guardedLookup(
+  allowPrivate: boolean,
+  resolve: typeof dns.lookup = dns.lookup,
+  timeoutMs = 15_000,
+) {
+  return (hostname: string, options: dns.LookupOptions, cb0: LookupCallback): void => {
+    // INV-18: a resolver that never answers fails the request after 15 s
+    let done = false;
+    const timer = setTimeout(() => {
+      done = true;
+      cb0(Object.assign(new Error('Host resolution timed out'), { code: 'ETIMEOUT' }));
+    }, timeoutMs);
+    const callback: LookupCallback = (...args) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      cb0(...args);
+    };
+    resolve(hostname, { all: true }, (err, addresses) => {
       if (err) return callback(err);
       if (!allowPrivate && addresses.some((a) => isBlockedAddress(a.address))) {
         return callback(
@@ -36,13 +52,16 @@ function guardedLookup(allowPrivate: boolean) {
   };
 }
 
+type Hop = { status: number; location?: string; body?: string; tooLarge?: true };
+
 function once(
   url: URL,
   allowPrivate: boolean,
   timeoutMs: number,
   maxBytes: number,
-): Promise<{ status: number; location?: string; body?: string }> {
-  return new Promise((resolve, reject) => {
+  headers: Record<string, string>,
+): Promise<Hop> {
+  return new Promise<Hop>((resolve, reject) => {
     const host = url.hostname.replace(/^\[|\]$/g, '');
     if (isIP(host) && !allowPrivate && validateHostLiteral(host)) {
       return reject(new Error('Host is a private or reserved IP address'));
@@ -51,7 +70,7 @@ function once(
       url,
       {
         method: 'GET',
-        headers: { Accept: 'application/xml, text/xml;q=0.9', 'User-Agent': 'plimail-autoconfig' },
+        headers,
         lookup: guardedLookup(allowPrivate) as never,
         timeout: timeoutMs,
       },
@@ -62,9 +81,13 @@ function once(
           return resolve({ status, location: res.headers.location });
         }
         const length = Number(res.headers['content-length']);
-        if (status !== 200 || (Number.isFinite(length) && length > maxBytes)) {
+        if (status !== 200) {
           res.destroy();
-          return resolve({ status: status === 200 ? 413 : status });
+          return resolve({ status });
+        }
+        if (Number.isFinite(length) && length > maxBytes) {
+          res.destroy();
+          return resolve({ status, tooLarge: true });
         }
         const chunks: Buffer[] = [];
         let size = 0;
@@ -72,7 +95,7 @@ function once(
           size += chunk.length;
           if (size > maxBytes) {
             res.destroy();
-            return resolve({ status: 413 });
+            return resolve({ status, tooLarge: true });
           }
           chunks.push(chunk);
         });
@@ -80,29 +103,71 @@ function once(
         res.on('error', reject);
       },
     );
+    // `timeout` only bounds a silent socket: a server sending a byte now and then would never trip it.
+    // The deadline bounds the whole hop, headers and body.
+    const deadline = setTimeout(() => req.destroy(new Error('timeout')), timeoutMs);
+    req.on('close', () => clearTimeout(deadline));
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
     req.end();
   });
 }
 
-export const fetchTextSafe: FetchText = async (url, { allowPrivate }) => {
-  const deadline = Date.now() + FETCH_TIMEOUT_MS;
+/** What `fetchTextChecked` got: the text, or why not, in words the user may be shown. */
+export type FetchOutcome = { ok: true; text: string } | { ok: false; error: string };
+
+export type FetchCheckedOptions = {
+  allowPrivate: boolean;
+  /** For the whole fetch, redirects included. */
+  timeoutMs: number;
+  maxBytes: number;
+  headers: Record<string, string>;
+};
+
+/**
+ * HTTPS GET of a text document, every hop checked (see the top of the file), at most 3 redirects. Never
+ * throws: a failure is `{ ok: false, error }` (`HTTP <status>`, `Response too large`, `Request timed out`,
+ * `URL host not allowed`, `URL must use HTTPS`, or the network error's text).
+ */
+export async function fetchTextChecked(url: string, opts: FetchCheckedOptions): Promise<FetchOutcome> {
+  const deadline = Date.now() + opts.timeoutMs;
+  const timedOut = { ok: false, error: 'Request timed out' } as const;
   try {
     let current = new URL(url);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (current.protocol !== 'https:') return null;
+      if (current.protocol !== 'https:') return { ok: false, error: 'URL must use HTTPS' };
       const left = deadline - Date.now();
-      if (left <= 0) return null;
-      const res = await once(current, allowPrivate, left, FETCH_MAX_BYTES);
+      if (left <= 0) return timedOut;
+      const res = await once(current, opts.allowPrivate, left, opts.maxBytes, opts.headers);
       if (res.status >= 300 && res.status < 400 && res.location) {
         current = new URL(res.location, current);
         continue;
       }
-      return res.status === 200 ? (res.body ?? null) : null;
+      if (res.tooLarge) {
+        return { ok: false, error: `Response too large (max ${Math.floor(opts.maxBytes / 1024)} KB)` };
+      }
+      if (res.status !== 200) return { ok: false, error: `HTTP ${res.status}` };
+      return { ok: true, text: res.body ?? '' };
     }
-    return null;
-  } catch {
-    return null;
+    return { ok: false, error: 'Too many redirects' };
+  } catch (err) {
+    const e = err as { code?: string; message?: string };
+    if (e.message === 'timeout') return timedOut;
+    if (e.code === 'ERR_BLOCKED_PRIVATE_IP' || e.message === 'Host is a private or reserved IP address') {
+      return { ok: false, error: 'URL host not allowed' };
+    }
+    return { ok: false, error: e.message || 'Request failed' };
   }
+}
+
+const AUTOCONFIG_HEADERS = { Accept: 'application/xml, text/xml;q=0.9', 'User-Agent': 'plimail-autoconfig' };
+
+export const fetchTextSafe: FetchText = async (url, { allowPrivate }) => {
+  const out = await fetchTextChecked(url, {
+    allowPrivate,
+    timeoutMs: FETCH_TIMEOUT_MS,
+    maxBytes: FETCH_MAX_BYTES,
+    headers: AUTOCONFIG_HEADERS,
+  });
+  return out.ok ? out.text : null;
 };

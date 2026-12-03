@@ -1,0 +1,250 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as fx from '../../mocks/fixtures.ts';
+import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
+import { server } from '../../mocks/server.ts';
+import {
+  notificationsHandlers,
+  notificationsMock,
+  resetNotificationsMocks,
+} from '../../mocks/settings/notifications.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { browserPushEnv, type PushEnv, type PushSub, setPushEnv } from './pushEnv.ts';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...notificationsHandlers));
+
+const sub: PushSub = { endpoint: 'https://push.example.test/abc', keys: { p256dh: 'p-key', auth: 'a-key' } };
+
+function fakeEnv(
+  over: Partial<{
+    supported: boolean;
+    permission: NotificationPermission;
+    granted: NotificationPermission;
+    sub: PushSub | null;
+  }> = {},
+) {
+  const state = {
+    permission: over.permission ?? 'default',
+    sub: over.sub ?? null,
+    keys: [] as string[],
+    unsubscribed: 0,
+  };
+  const env: PushEnv = {
+    supported: () => over.supported ?? true,
+    permission: () => state.permission,
+    requestPermission: async () => {
+      state.permission = over.granted ?? 'granted';
+      return state.permission;
+    },
+    current: async () => state.sub,
+    subscribe: async (key) => {
+      state.keys.push(key);
+      state.sub = sub;
+      return sub;
+    },
+    unsubscribe: async () => {
+      state.unsubscribed++;
+      state.sub = null;
+    },
+  };
+  setPushEnv(env);
+  return state;
+}
+
+beforeEach(() => resetNotificationsMocks());
+afterEach(() => setPushEnv(browserPushEnv));
+
+describe('settings notifications, this browser', () => {
+  it('explains how to unblock when the permission is denied', async () => {
+    fakeEnv({ permission: 'denied' });
+    await renderApp('/settings/notifications');
+    expect(await screen.findByText('Refusées')).toBeTruthy();
+    expect(screen.getByText(/Autorise-les dans les réglages du site/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Activer' })).toBeNull();
+  });
+
+  it('says so when the browser has no push', async () => {
+    fakeEnv({ supported: false });
+    await renderApp('/settings/notifications');
+    expect(await screen.findByText(/ne gère pas les notifications push/)).toBeTruthy();
+  });
+
+  it('asks the permission, subscribes and sends the subscription to the server', async () => {
+    const state = fakeEnv();
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    expect(await screen.findByText('Pas encore demandées')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Activer' }));
+    expect(await screen.findByText('Activées')).toBeTruthy();
+    expect(state.keys).toEqual(['BHVhcGlkLXRlc3Qta2V5']);
+    expect(notificationsMock.subscribes).toEqual([sub]);
+    expect(screen.getByRole('button', { name: 'Désactiver' })).toBeTruthy();
+  });
+
+  it('says push is not configured when the server answers 503', async () => {
+    fakeEnv();
+    notificationsMock.vapidMissing = true;
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    expect(await screen.findByText(/pas configuré sur ce serveur/)).toBeTruthy();
+    expect(notificationsMock.subscribes).toEqual([]);
+  });
+
+  it('unsubscribes the browser and the server', async () => {
+    const state = fakeEnv({ permission: 'granted', sub });
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    await user.click(await screen.findByRole('button', { name: 'Désactiver' }));
+    expect(await screen.findByText('Désactivées')).toBeTruthy();
+    expect(state.unsubscribed).toBe(1);
+    expect(notificationsMock.unsubscribes).toEqual([{ endpoint: sub.endpoint }]);
+  });
+});
+
+describe('settings notifications, per account', () => {
+  it('mutes one account and keeps it muted after a reload', async () => {
+    fakeEnv({ supported: false });
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    const toggle = await screen.findByRole('switch', { name: 'Notifications de Perso' });
+    expect(toggle).toHaveProperty('checked', true);
+    await user.click(toggle);
+    await waitFor(() => expect(notificationsMock.muted.size).toBe(1));
+    expect([...notificationsMock.muted.values()]).toEqual([true]);
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Notifications de Perso' })).toHaveProperty('checked', false),
+    );
+    const list = screen.getByRole('list', { name: 'Comptes mail' });
+    expect(within(list).getByRole('switch', { name: 'Notifications de Gmail' })).toHaveProperty(
+      'checked',
+      true,
+    );
+  });
+});
+
+describe('settings notifications, rules', () => {
+  beforeEach(() => {
+    resetPreferences();
+    fakeEnv({ supported: false });
+  });
+
+  const patches = () => preferencePatches.map((p) => Object.keys(p).join(','));
+
+  it('chooses the folders that notify, per account, the inbox by default', async () => {
+    const user = userEvent.setup();
+    const puts: unknown[] = [];
+    server.events.on('request:start', async ({ request }) => {
+      if (request.method === 'PUT' && request.url.endsWith('/notification-folders'))
+        puts.push(await request.clone().json());
+    });
+    await renderApp('/settings/notifications');
+    const open = await screen.findByRole('button', { name: 'Dossiers qui notifient pour Perso : Réception' });
+    await user.click(open);
+    const box = await screen.findByRole('group', { name: 'Dossiers de Perso' });
+    expect(within(box).getByRole('checkbox', { name: 'Réception' })).toHaveProperty('checked', true);
+    await user.click(within(box).getByRole('checkbox', { name: 'Archives' }));
+    await waitFor(() => expect(puts).toEqual([{ folders: ['INBOX', 'Archive'] }]));
+    await user.click(within(box).getByRole('checkbox', { name: 'Réception' }));
+    await waitFor(() => expect(puts.at(-1)).toEqual({ folders: ['Archive'] }));
+    expect(
+      await screen.findByRole('button', { name: 'Dossiers qui notifient pour Perso : Archives' }),
+    ).toBeTruthy();
+    server.events.removeAllListeners();
+  });
+
+  it('hides the folders of a muted account', async () => {
+    notificationsMock.muted.set(fx.accounts[0]?.id as string, true);
+    await renderApp('/settings/notifications');
+    await screen.findByRole('switch', { name: 'Notifications de Perso' });
+    expect(screen.queryByRole('button', { name: /Dossiers qui notifient pour Perso/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Dossiers qui notifient pour Gmail/ })).toBeTruthy();
+  });
+
+  it('adds an important sender once it is an address, and removes it', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    const group = await screen.findByRole('region', { name: 'Expéditeurs importants' });
+    const field = within(group).getByRole('textbox', { name: 'Adresse' });
+    await user.type(field, 'pas une adresse');
+    await user.click(within(group).getByRole('button', { name: 'Ajouter' }));
+    expect(within(group).getByText("Ce n'est pas une adresse mail.")).toBeTruthy();
+    expect(preferencePatches).toEqual([]);
+    await user.clear(field);
+    await user.type(field, '  Boss@Corp.test {Enter}');
+    await waitFor(() => expect(preferencePatches).toEqual([{ notifyVips: ['boss@corp.test'] }]));
+    expect(await within(group).findByText('boss@corp.test')).toBeTruthy();
+    await user.click(within(group).getByRole('button', { name: 'Retirer boss@corp.test' }));
+    await waitFor(() => expect(preferencePatches.at(-1)).toEqual({ notifyVips: [] }));
+  });
+
+  it('sets quiet hours in the browser zone, with their days', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    const group = await screen.findByRole('region', { name: 'Heures calmes' });
+    expect(within(group).queryByRole('combobox', { name: 'De' })).toBeNull();
+    await user.click(within(group).getByRole('switch', { name: 'Heures calmes' }));
+    await waitFor(() =>
+      expect(preferencePatches[0]).toEqual({
+        quietHours: {
+          enabled: true,
+          start: '22:00',
+          end: '07:00',
+          days: [1, 2, 3, 4, 5, 6, 0],
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+      }),
+    );
+    await user.selectOptions(await within(group).findByRole('combobox', { name: 'De' }), '23:30');
+    await waitFor(() => expect(preferencePatches.at(-1)).toMatchObject({ quietHours: { start: '23:30' } }));
+    await user.click(within(group).getByRole('checkbox', { name: 'Dimanche' }));
+    await waitFor(() =>
+      expect(preferencePatches.at(-1)).toMatchObject({ quietHours: { days: [1, 2, 3, 4, 5, 6] } }),
+    );
+    expect(patches().every((k) => k === 'quietHours')).toBe(true);
+  });
+
+  it('lists the muted threads and unmutes one', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get('*/api/auth/preferences', () =>
+        HttpResponse.json({ ...fx.preferences, mutedThreads: [{ id: '<t1@x>', subject: 'Point hebdo' }] }),
+      ),
+    );
+    await renderApp('/settings/notifications');
+    const list = await screen.findByRole('list', { name: 'Fils en sourdine' });
+    await user.click(
+      within(list).getByRole('button', { name: 'Réactiver les notifications de « Point hebdo »' }),
+    );
+    await waitFor(() => expect(preferencePatches).toEqual([{ mutedThreads: [] }]));
+  });
+});
+
+describe('notifications from the reading pane', () => {
+  beforeEach(() => resetPreferences());
+
+  it('mutes the open thread and makes its sender important, from the "…" menu', async () => {
+    const user = userEvent.setup();
+    await renderApp(`/mail?m=${fx.id(7101)}`);
+    const reading = await screen.findByRole('region', { name: 'Lecture' });
+    await user.click(await within(reading).findByRole('button', { name: "Plus d'actions" }));
+    // The rules are read when the message opens; until then the menu offers neither choice.
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Couper les notifications du fil' }, { timeout: 4000 }),
+    );
+    await waitFor(() =>
+      expect(preferencePatches).toEqual([
+        { mutedThreads: [{ id: '<7101@mock.test>', subject: "Calendrier de l'Avent" }] },
+      ]),
+    );
+    expect(await screen.findByText('Ce fil ne notifiera plus.')).toBeTruthy();
+
+    await user.click(within(reading).getByRole('button', { name: "Plus d'actions" }));
+    expect(await screen.findByRole('menuitem', { name: 'Réactiver les notifications du fil' })).toBeTruthy();
+    await user.click(screen.getByRole('menuitem', { name: 'Toujours notifier pour cet expéditeur' }));
+    await waitFor(() => expect(preferencePatches.at(-1)).toEqual({ notifyVips: ['info@raiffeisen.ch'] }));
+  });
+});

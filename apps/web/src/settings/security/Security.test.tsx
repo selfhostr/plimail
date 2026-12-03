@@ -1,0 +1,413 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { server } from '../../mocks/server.ts';
+import {
+  PASSWORD,
+  resetSecurityMocks,
+  security,
+  securityHandlers,
+  TOTP_CODE,
+} from '../../mocks/settings/security.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+import { setWebAuthn } from './webauthn.ts';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...securityHandlers));
+
+beforeEach(() => {
+  resetSecurityMocks();
+  setWebAuthn({ supported: () => true, create: async () => ({ id: 'cred', type: 'public-key' }) });
+});
+afterEach(() => setWebAuthn());
+
+async function open() {
+  const user = userEvent.setup();
+  await renderApp('/settings/security');
+  await screen.findByRole('heading', { name: 'Mot de passe' });
+  return user;
+}
+
+const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
+const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
+
+describe('security: overview', () => {
+  it('shows the six groups and the API tokens as not enabled', async () => {
+    await open();
+    for (const name of [
+      'Mot de passe',
+      'Double authentification',
+      "Clés d'accès",
+      'Sessions actives',
+      'Journal de sécurité',
+      "Jetons d'API",
+    ]) {
+      expect(screen.getByRole('heading', { name })).toBeTruthy();
+    }
+    expect(await screen.findByText('Pas activés sur ce serveur')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Créer|Nouveau jeton/ })).toBeNull();
+  });
+});
+
+describe('security: log', () => {
+  it('lists the own security events, newest first, and marks the failed ones', async () => {
+    await open();
+    const list = await screen.findByRole('list', { name: 'Journal de sécurité' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Connexion refusée'),
+      expect.stringContaining('Connexion'),
+      expect.stringContaining('Mot de passe changé'),
+    ]);
+    expect(within(rows[0] as HTMLElement).getByText('Échec')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText(/203\.0\.113\.9/)).toBeTruthy();
+  });
+
+  it('pages with before when a full page came back', async () => {
+    security.events = Array.from({ length: 25 }, (_, i) => ({
+      id: String(100 - i),
+      type: 'login_success',
+      at: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(),
+      ip: null,
+      userAgent: null,
+      success: true,
+    }));
+    const user = await open();
+    const list = await screen.findByRole('list', { name: 'Journal de sécurité' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(20);
+    await user.click(screen.getByRole('button', { name: 'Voir plus' }));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(25));
+    expect(screen.queryByRole('button', { name: 'Voir plus' })).toBeNull();
+  });
+});
+
+describe('security: password', () => {
+  it('changes the password and says so', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Changer' }));
+    const d = await dialog('Changer le mot de passe');
+    await user.type(within(d).getByLabelText('Mot de passe actuel'), PASSWORD);
+    await user.type(within(d).getByLabelText('Nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
+    expect(await screen.findByText('Mot de passe changé.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows the server refusal for a wrong current password and keeps the dialog open', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Changer' }));
+    const d = await dialog('Changer le mot de passe');
+    await user.type(within(d).getByLabelText('Mot de passe actuel'), 'faux');
+    await user.type(within(d).getByLabelText('Nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
+    expect((await within(d).findByRole('alert')).textContent).toBe('Le mot de passe actuel est faux.');
+    expect(screen.queryByText('Mot de passe changé.')).toBeNull();
+  });
+
+  it('refuses a confirmation that differs, without calling the server', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Changer' }));
+    const d = await dialog('Changer le mot de passe');
+    await user.type(within(d).getByLabelText('Mot de passe actuel'), PASSWORD);
+    await user.type(within(d).getByLabelText('Nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'autre');
+    expect(within(d).getByText('Les deux mots de passe ne sont pas identiques.')).toBeTruthy();
+    expect(within(d).getByRole('button', { name: 'Changer le mot de passe' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
+
+  it('shows the policy refusal of the server', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Changer' }));
+    const d = await dialog('Changer le mot de passe');
+    await user.type(within(d).getByLabelText('Mot de passe actuel'), PASSWORD);
+    await user.type(within(d).getByLabelText('Nouveau mot de passe'), 'court');
+    await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'court');
+    await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
+    expect((await within(d).findByRole('alert')).textContent).toContain('Ce nouveau mot de passe est refusé');
+  });
+
+  it('says so when the account has no password', async () => {
+    security.hasPassword = false;
+    await open();
+    expect(await screen.findByText(/se connecte sans mot de passe/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Changer' })).toBeNull();
+  });
+});
+
+describe('security: two-factor', () => {
+  async function startSetup() {
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    const d = await dialog('Activer la double authentification');
+    return { user, d };
+  }
+
+  it('shows the QR code and the secret, refuses a wrong code, accepts the right one', async () => {
+    const { user, d } = await startSetup();
+    const img = await within(d).findByRole('img', { name: /Code QR/ });
+    expect(img.getAttribute('src')?.startsWith('data:image/png')).toBe(true);
+    expect(within(d).getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
+    await user.type(within(d).getByLabelText('Code à 6 chiffres'), '000000');
+    await user.click(within(d).getByRole('button', { name: 'Activer' }));
+    expect((await within(d).findByRole('alert')).textContent).toContain("Ce code n'est pas bon");
+    expect(security.totpEnabled).toBe(false);
+    await user.clear(within(d).getByLabelText('Code à 6 chiffres'));
+    await user.type(within(d).getByLabelText('Code à 6 chiffres'), TOTP_CODE);
+    await user.click(within(d).getByRole('button', { name: 'Activer' }));
+    expect(await screen.findByText('Activée')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(security.calls.cancelled).toBe(0);
+  });
+
+  it('does not draw a QR code that is not a data:image URL, but still shows the secret', async () => {
+    security.qrCode = 'https://tracker.example/qr.png';
+    const { d } = await startSetup();
+    expect(await within(d).findByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
+    expect(within(d).queryByRole('img')).toBeNull();
+  });
+
+  it('cancels the pending setup on the server when the dialog is closed', async () => {
+    const { user, d } = await startSetup();
+    await within(d).findByRole('img', { name: /Code QR/ });
+    await user.click(within(d).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(security.calls.cancelled).toBe(1));
+    expect(security.totpEnabled).toBe(false);
+  });
+
+  it('copies the secret', async () => {
+    const { user, d } = await startSetup();
+    await user.click(await within(d).findByRole('button', { name: 'Copier la clé' }));
+    expect(await within(d).findByRole('button', { name: 'Copié' })).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe('JBSWY3DPEHPK3PXP');
+  });
+
+  it('turns it off only after a confirmation with the password', async () => {
+    security.totpEnabled = true;
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Désactiver' }));
+    const d = await alertDialog('Désactiver la double authentification ?');
+    await user.click(within(d).getByRole('button', { name: 'Annuler' }));
+    expect(security.totpEnabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Désactiver' }));
+    const d2 = await alertDialog('Désactiver la double authentification ?');
+    await user.type(within(d2).getByLabelText('Mot de passe'), 'faux');
+    await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
+    expect((await within(d2).findByRole('alert')).textContent).toBe('Mot de passe incorrect.');
+    expect(security.totpEnabled).toBe(true);
+
+    await user.clear(within(d2).getByLabelText('Mot de passe'));
+    await user.type(within(d2).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
+    expect(await screen.findByText('Désactivée')).toBeTruthy();
+    expect(security.totpEnabled).toBe(false);
+  });
+});
+
+describe('security: recovery codes', () => {
+  it('shows new codes once, with copy and a .txt download', async () => {
+    security.totpEnabled = true;
+    const createObjectURL = vi.fn(() => 'blob:codes');
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Générer' }));
+    const d = await dialog('Générer de nouveaux codes de secours');
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Générer' }));
+    const shown = await dialog('Tes codes de secours');
+    const codes = within(within(shown).getByRole('list', { name: 'Codes de secours' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(codes).toEqual(['a1b2-c3d4', 'e5f6-a7b8', 'c9d0-e1f2', 'a3b4-c5d6']);
+    await user.click(within(shown).getByRole('button', { name: 'Télécharger (.txt)' }));
+    const blob = (createObjectURL.mock.calls[0] as unknown as [Blob])[0];
+    expect(await blob.text()).toBe('a1b2-c3d4\ne5f6-a7b8\nc9d0-e1f2\na3b4-c5d6\n');
+    expect(click).toHaveBeenCalled();
+    await user.click(within(shown).getByRole('button', { name: 'Copier' }));
+    expect(await navigator.clipboard.readText()).toContain('a1b2-c3d4');
+    await user.click(within(shown).getByRole('button', { name: "J'ai noté mes codes" }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    click.mockRestore();
+  });
+
+  it('says it is not available when the server has no such route', async () => {
+    security.totpEnabled = true;
+    security.recoveryRoute = false;
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Générer' }));
+    const d = await dialog('Générer de nouveaux codes de secours');
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Générer' }));
+    expect((await within(d).findByRole('alert')).textContent).toBe('Pas encore disponible sur ce serveur.');
+  });
+});
+
+describe('security: passkeys', () => {
+  it('lists the passkeys with their details', async () => {
+    await open();
+    const list = await screen.findByRole('list', { name: "Clés d'accès" });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('Portable');
+    expect(rows[0]?.textContent).toContain('Sauvegardée');
+    expect(rows[1]?.textContent).toContain('Jamais utilisée');
+    expect(rows[1]?.textContent).toContain('Non sauvegardée');
+  });
+
+  it('adds a passkey: password, then the browser, then the server', async () => {
+    const create = vi.fn(async () => ({ id: 'cred', type: 'public-key' }));
+    setWebAuthn({ supported: () => true, create });
+    const user = await open();
+    await screen.findByRole('list', { name: "Clés d'accès" });
+    await user.click(screen.getByRole('button', { name: 'Ajouter' }));
+    const d = await dialog("Ajouter une clé d'accès");
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.type(within(d).getByLabelText('Nom'), 'Mon téléphone');
+    await user.click(within(d).getByRole('button', { name: 'Continuer' }));
+    expect(await screen.findByText('Mon téléphone', { selector: 'span' })).toBeTruthy();
+    // The browser got every key of the server's options, not only the challenge.
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ challenge: 'Y2hhbGxlbmdl', rp: { name: 'Plimail', id: 'plimail.test' } }),
+    );
+    expect(security.lastPasskeyName).toBe('Mon téléphone');
+  });
+
+  it('refuses a wrong password without calling the browser', async () => {
+    const create = vi.fn();
+    setWebAuthn({ supported: () => true, create });
+    const user = await open();
+    await screen.findByRole('list', { name: "Clés d'accès" });
+    await user.click(screen.getByRole('button', { name: 'Ajouter' }));
+    const d = await dialog("Ajouter une clé d'accès");
+    await user.type(within(d).getByLabelText('Mot de passe'), 'faux');
+    await user.click(within(d).getByRole('button', { name: 'Continuer' }));
+    expect((await within(d).findByRole('alert')).textContent).toBe('Mot de passe incorrect.');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('says so when the user cancels in the browser', async () => {
+    setWebAuthn({
+      supported: () => true,
+      create: async () => {
+        throw new DOMException('cancelled', 'NotAllowedError');
+      },
+    });
+    const user = await open();
+    await screen.findByRole('list', { name: "Clés d'accès" });
+    await user.click(screen.getByRole('button', { name: 'Ajouter' }));
+    const d = await dialog("Ajouter une clé d'accès");
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Continuer' }));
+    expect((await within(d).findByRole('alert')).textContent).toBe('Ajout annulé ou expiré.');
+    expect(security.passkeys).toHaveLength(2);
+  });
+
+  it('says so when the browser has no WebAuthn JSON API', async () => {
+    setWebAuthn({ supported: () => false, create: async () => null });
+    await open();
+    expect(await screen.findByText(/Ce navigateur ne sait pas créer de clé d'accès/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ajouter' })).toHaveProperty('disabled', true);
+  });
+
+  it('gives the reason when the server cannot do passkeys', async () => {
+    security.passkeyStatus = { available: false, reason: 'insecure' };
+    await open();
+    expect(await screen.findByText("Les clés d'accès demandent une connexion HTTPS.")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ajouter' })).toHaveProperty('disabled', true);
+  });
+
+  it('renames a passkey', async () => {
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Portable" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Renommer' }));
+    const d = await dialog("Renommer la clé d'accès");
+    await user.clear(within(d).getByLabelText('Nom'));
+    await user.type(within(d).getByLabelText('Nom'), 'Bureau');
+    await user.click(within(d).getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText('Bureau', { selector: 'span' })).toBeTruthy();
+  });
+
+  it('removes a passkey only after a confirmation with the password', async () => {
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Clé USB" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Supprimer' }));
+    const d = await alertDialog('Supprimer « Clé USB » ?');
+    await user.click(within(d).getByRole('button', { name: 'Annuler' }));
+    expect(security.passkeys).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: "Plus d'actions : Clé USB" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Supprimer' }));
+    const d2 = await alertDialog('Supprimer « Clé USB » ?');
+    await user.type(within(d2).getByLabelText('Mot de passe'), 'faux');
+    await user.click(within(d2).getByRole('button', { name: 'Supprimer' }));
+    expect((await within(d2).findByRole('alert')).textContent).toBe('Mot de passe incorrect.');
+    expect(security.passkeys).toHaveLength(2);
+    await user.clear(within(d2).getByLabelText('Mot de passe'));
+    await user.type(within(d2).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d2).getByRole('button', { name: 'Supprimer' }));
+    await waitFor(() => expect(screen.queryByText('Clé USB')).toBeNull());
+    expect(security.passkeys).toHaveLength(1);
+  });
+});
+
+describe('security: sessions', () => {
+  it('lists the sessions with a readable device, the current one first and without a menu', async () => {
+    await open();
+    const list = await screen.findByRole('list', { name: 'Sessions actives' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Firefox sur Linux'),
+      expect.stringContaining('Safari sur iOS'),
+      expect.stringContaining('Chrome sur Windows'),
+    ]);
+    expect(within(rows[0] as HTMLElement).getByText('Cette session')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).queryByRole('button')).toBeNull();
+  });
+
+  it('revokes one session after a confirmation', async () => {
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Safari sur iOS" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter' }));
+    const d = await alertDialog('Déconnecter « Safari sur iOS » ?');
+    await user.click(within(d).getByRole('button', { name: 'Annuler' }));
+    expect(security.sessions).toHaveLength(3);
+
+    await user.click(screen.getByRole('button', { name: "Plus d'actions : Safari sur iOS" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter' }));
+    const d2 = await alertDialog('Déconnecter « Safari sur iOS » ?');
+    await user.click(within(d2).getByRole('button', { name: 'Déconnecter' }));
+    await waitFor(() => expect(screen.queryByText(/Safari sur iOS/)).toBeNull());
+    expect(security.sessions.map((s) => s.id)).toEqual(['s-current', 's-laptop']);
+  });
+
+  it('says the session is gone when the server does not know it any more', async () => {
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Safari sur iOS" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter' }));
+    const d = await alertDialog('Déconnecter « Safari sur iOS » ?');
+    security.sessions = security.sessions.filter((s) => s.id !== 's-phone');
+    await user.click(within(d).getByRole('button', { name: 'Déconnecter' }));
+    expect((await within(d).findByRole('alert')).textContent).toBe("Cette session n'existe plus.");
+  });
+
+  it('signs out all the other sessions after a confirmation', async () => {
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Déconnecter les autres' }));
+    const d = await alertDialog('Déconnecter toutes les autres sessions ?');
+    await user.click(within(d).getByRole('button', { name: 'Annuler' }));
+    expect(security.sessions).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Déconnecter les autres' }));
+    const d2 = await alertDialog('Déconnecter toutes les autres sessions ?');
+    await user.click(within(d2).getByRole('button', { name: 'Déconnecter les autres' }));
+    await waitFor(() => expect(security.sessions).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText(/Safari sur iOS/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Déconnecter les autres' })).toHaveProperty('disabled', true);
+  });
+});

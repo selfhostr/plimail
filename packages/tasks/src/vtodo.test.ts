@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rruleProblem } from './rrule.ts';
 import { parseTask, serializeTask, type Task, TaskFormatError } from './vtodo.ts';
 
 const NOW = new Date('2026-12-01T10:00:00Z');
@@ -63,6 +64,9 @@ describe('parseTask', () => {
       categories: ['Work', 'Money'],
       parentUid: 'parent-1',
       rrule: 'FREQ=WEEKLY;COUNT=4',
+      // The alarm is relative to the start (no RELATED=END): another client's, not a reminder before the due date.
+      reminderMinutes: null,
+      sortOrder: 42,
       messageId: null,
       messageUrl: null,
     } satisfies Task);
@@ -111,6 +115,36 @@ describe('parseTask', () => {
 });
 
 describe('serializeTask', () => {
+  it('writes no lone CR or LF, so a value cannot add a property', () => {
+    const task: Task = {
+      uid: 'u1',
+      summary: 'Hi\rATTACH:https://evil.test/x',
+      description: 'a\rb\r\nc',
+      start: null,
+      due: null,
+      status: 'NEEDS-ACTION',
+      completed: null,
+      priority: null,
+      categories: ['x\rURL:https://evil.test'],
+      parentUid: 'p\r\nX-EVIL:1',
+      rrule: null,
+      reminderMinutes: null,
+      sortOrder: null,
+      messageId: 'm@x\rX-EVIL:2',
+      messageUrl: null,
+    };
+    for (const out of [
+      serializeTask(task, null, NOW),
+      serializeTask(task, serializeTask({ ...task, summary: 'x' }, null, NOW), NOW),
+    ]) {
+      expect(unfolded(out).replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+      expect(out).not.toMatch(/^(ATTACH:https:\/\/evil|URL:https:\/\/evil|X-EVIL)/m);
+      const back = parseTask(out) as Task;
+      expect(back.summary).toBe('Hi\nATTACH:https://evil.test/x');
+      expect(back.description).toBe('a\nb\nc');
+    }
+  });
+
   it('keeps what it does not know when editing, byte for byte', () => {
     const task = parseTask(OTHER_CLIENT) as Task;
     const out = unfolded(serializeTask({ ...task, summary: 'Paid' }, OTHER_CLIENT, NOW));
@@ -144,7 +178,9 @@ describe('serializeTask', () => {
       priority: 5,
       categories: ['Home', 'Calls, misc'],
       parentUid: 'parent-9',
-      rrule: null,
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=5',
+      reminderMinutes: 30,
+      sortOrder: -1024,
       messageId: 'CAF+x@mail.example.org',
       messageUrl: 'https://mail.example.org/#/message/42',
     };
@@ -226,13 +262,124 @@ describe('serializeTask', () => {
     expect(out).toContain('RELATED-TO;RELTYPE=SIBLING:sibling-1');
   });
 
-  it('never changes the RRULE', () => {
-    const out = serializeTask(
-      { ...(parseTask(OTHER_CLIENT) as Task), rrule: 'FREQ=DAILY' },
-      OTHER_CLIENT,
-      NOW,
+  it('writes the RRULE asked, keeps it when left out, removes it with null', () => {
+    const task = parseTask(OTHER_CLIENT) as Task;
+    const daily = serializeTask({ ...task, rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH' }, OTHER_CLIENT, NOW);
+    expect(unfolded(daily)).toContain('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TH\r\n');
+    expect(daily).not.toContain('COUNT=4');
+    const { rrule: _, ...withoutRule } = task;
+    expect(parseTask(serializeTask({ ...withoutRule, summary: 'x' }, OTHER_CLIENT, NOW))?.rrule).toBe(
+      'FREQ=WEEKLY;COUNT=4',
     );
-    expect(parseTask(out)?.rrule).toBe('FREQ=WEEKLY;COUNT=4');
+    const none = serializeTask({ ...task, rrule: null }, OTHER_CLIENT, NOW);
+    expect(none).not.toContain('FREQ=WEEKLY');
+    // The VTIMEZONE's own rules are not the task's.
+    expect(none).toContain('RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU');
+    expect(() => serializeTask({ ...task, rrule: 'FREQ=SECONDLY' }, OTHER_CLIENT, NOW)).toThrow(
+      TaskFormatError,
+    );
+  });
+
+  it('tells which repeat rules it writes', () => {
+    for (const ok of [
+      'FREQ=DAILY',
+      'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
+      'FREQ=WEEKLY;WKST=MO;BYDAY=MO,TU',
+      'FREQ=MONTHLY;BYDAY=-1FR',
+      'FREQ=MONTHLY;BYMONTHDAY=15',
+      'FREQ=YEARLY;UNTIL=20271231T000000Z',
+      'FREQ=DAILY;COUNT=3',
+    ]) {
+      expect(rruleProblem(ok), ok).toBeNull();
+    }
+    for (const bad of [
+      '',
+      'garbage',
+      'INTERVAL=2',
+      'RRULE:FREQ=DAILY',
+      'FREQ=HOURLY',
+      'FREQ=FOO',
+      'FREQ=DAILY;INTERVAL=0',
+      'FREQ=DAILY;X-NAME=1',
+      'FREQ=DAILY;FREQ=WEEKLY',
+      'FREQ=WEEKLY;BYDAY=XX',
+      'FREQ=DAILY;COUNT=2;UNTIL=20270101',
+      'FREQ=DAILY;COUNT=0',
+    ]) {
+      expect(rruleProblem(bad), bad).not.toBeNull();
+    }
+  });
+
+  it('keeps the reminder in one alarm before the due date, and leaves the other alarms alone', () => {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Other//Client//EN',
+      'BEGIN:VTODO',
+      'UID:r',
+      'SUMMARY:Ring',
+      'DUE;VALUE=DATE:20261205',
+      'BEGIN:VALARM',
+      'ACTION:AUDIO',
+      'TRIGGER;VALUE=DATE-TIME:20261205T080000Z',
+      'END:VALARM',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Theirs',
+      'X-OTHER:1',
+      'ACKNOWLEDGED:20261201T000000Z',
+      'TRIGGER;RELATED=END:-PT15M',
+      'END:VALARM',
+      'END:VTODO',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n');
+    const task = parseTask(ics) as Task;
+    expect(task.reminderMinutes).toBe(15);
+    const later = unfolded(serializeTask({ ...task, reminderMinutes: 90 }, ics, NOW));
+    expect(later).toContain('TRIGGER;RELATED=END:-PT1H30M\r\n');
+    expect(later).toContain('X-OTHER:1\r\n');
+    expect(later).not.toContain('ACKNOWLEDGED');
+    expect(later).toContain('TRIGGER;VALUE=DATE-TIME:20261205T080000Z\r\n');
+    expect(later.match(/BEGIN:VALARM/g)).toHaveLength(2);
+    expect(parseTask(later)?.reminderMinutes).toBe(90);
+    const removed = serializeTask({ ...task, reminderMinutes: null }, ics, NOW);
+    expect(removed).not.toContain('RELATED=END');
+    expect(removed).toContain('TRIGGER;VALUE=DATE-TIME:20261205T080000Z');
+    expect(parseTask(removed)?.reminderMinutes).toBeNull();
+    // Left out: as read.
+    const { reminderMinutes: _, ...rest } = task;
+    expect(serializeTask({ ...rest, summary: 'x' }, ics, NOW)).toContain('ACKNOWLEDGED');
+  });
+
+  it('adds a display alarm when the task had none, at the due time for 0', () => {
+    const out = unfolded(
+      serializeTask(
+        { ...blank('t'), due: { value: '2026-12-05', dateOnly: true, tzid: null }, reminderMinutes: 0 },
+        null,
+        NOW,
+      ),
+    );
+    expect(out).toMatch(
+      /BEGIN:VALARM\r\nUID:[0-9a-f-]{36}\r\nACTION:DISPLAY\r\nDESCRIPTION:Something\r\nTRIGGER;RELATED=END:PT0S\r\nEND:VALARM/,
+    );
+    expect(parseTask(out)?.reminderMinutes).toBe(0);
+    expect(() => serializeTask({ ...blank('t'), reminderMinutes: -5 })).toThrow(TaskFormatError);
+  });
+
+  it('reads and writes the manual order as X-APPLE-SORT-ORDER', () => {
+    const task = parseTask(OTHER_CLIENT) as Task;
+    const moved = unfolded(serializeTask({ ...task, sortOrder: 2048 }, OTHER_CLIENT, NOW));
+    expect(moved).toContain('X-APPLE-SORT-ORDER:2048\r\n');
+    expect(moved).not.toContain('X-APPLE-SORT-ORDER:42');
+    expect(serializeTask({ ...task, sortOrder: null }, OTHER_CLIENT, NOW)).not.toContain(
+      'X-APPLE-SORT-ORDER',
+    );
+    for (const raw of ['abc', '1.5', '99999999999999999']) {
+      expect(
+        parseTask(OTHER_CLIENT.replace('X-APPLE-SORT-ORDER:42', `X-APPLE-SORT-ORDER:${raw}`))?.sortOrder,
+      ).toBeNull();
+    }
   });
 
   it('refuses a UID that is not the one of the object edited', () => {
@@ -260,6 +407,8 @@ function blank(uid: string): Task {
     categories: [],
     parentUid: null,
     rrule: null,
+    reminderMinutes: null,
+    sortOrder: null,
     messageId: null,
     messageUrl: null,
   };

@@ -176,7 +176,9 @@ function sizeScore(sizes: string | undefined): number {
 export function iconLinks(html: string, pageUrl: string): string[] {
   const found: { url: string; score: number; at: number }[] = [];
   let at = 0;
-  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+  // `[^<>]`, not `[^>]`: a failed attempt stops at the next `<`, so a page of `<link` with no `>` is read in
+  // linear time (with `[^>]*` each attempt ran to the end of the 128 KB: over a second of blocked event loop).
+  for (const m of html.matchAll(/<link\b[^<>]*>/gi)) {
     const attrs = attributes(m[0]);
     const rel = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/);
     const touch = rel.includes('apple-touch-icon') || rel.includes('apple-touch-icon-precomposed');
@@ -293,7 +295,10 @@ export async function fetchDomainFavicon(get: Fetcher, domain: string): Promise<
   return transient ? TRANSIENT : NOT_FOUND;
 }
 
-type Entry = { until: number; result: FaviconResult };
+/** Readers remembered per entry; past this, every other reader is treated as a first reader. */
+const MAX_READERS_PER_ENTRY = 256;
+
+type Entry = { until: number; result: FaviconResult; costMs: number; readers: Set<string> };
 
 /** Results by domain (shared by every user: a domain's icon is public), with in-flight deduplication. */
 export class FaviconCache {
@@ -314,11 +319,37 @@ export class FaviconCache {
     return null;
   }
 
-  set(domain: string, result: FaviconResult): void {
+  /**
+   * The cached result for `userId`, and how long to wait before answering it: the entry's fetch time the
+   * first time this user reads it, else 0. The cache is shared, so an instant answer to a user who never
+   * asked for the domain would tell them someone else on the instance got mail from it (audit L2).
+   */
+  read(domain: string, userId: string): { result: FaviconResult; delayMs: number } | null {
+    const result = this.get(domain);
+    const e = this.entries.get(domain);
+    if (!result || !e) return null;
+    if (e.readers.has(userId)) return { result, delayMs: 0 };
+    if (e.readers.size < MAX_READERS_PER_ENTRY) e.readers.add(userId);
+    return { result, delayMs: e.costMs };
+  }
+
+  /** Records that `userId` already waited for this entry (they triggered or joined its fetch). */
+  markRead(domain: string, userId: string): void {
+    const e = this.entries.get(domain);
+    if (e && e.readers.size < MAX_READERS_PER_ENTRY) e.readers.add(userId);
+  }
+
+  /** `costMs`: how long the fetch took, replayed to each user's first read of the entry. */
+  set(domain: string, result: FaviconResult, costMs = 0): void {
     const old = this.entries.get(domain);
     if (old) this.drop(domain, old);
     const ttl = result.kind === 'image' ? FAVICON_TTL_MS.image : FAVICON_TTL_MS[result.reason];
-    this.entries.set(domain, { until: this.now() + ttl, result });
+    this.entries.set(domain, {
+      until: this.now() + ttl,
+      result,
+      costMs: Math.max(0, Math.min(costMs, FAVICON_BUDGET_MS)),
+      readers: new Set(),
+    });
     if (result.kind === 'image') this.bytes += result.bytes.byteLength;
     while (this.entries.size > CACHE_MAX_ENTRIES || this.bytes > CACHE_MAX_BYTES) {
       const [oldest, e] = this.entries.entries().next().value as [string, Entry];
@@ -353,7 +384,8 @@ export function resolveFavicon(domain: string, deps: FaviconDeps): Promise<Favic
   const hit = deps.cache.get(domain);
   if (hit) return Promise.resolve(hit);
   return deps.cache.once(domain, async () => {
-    const deadline = now() + FAVICON_BUDGET_MS;
+    const started = now();
+    const deadline = started + FAVICON_BUDGET_MS;
     const get: Fetcher = (url, accept) => {
       const left = deadline - now();
       if (left <= 0) return Promise.reject(new OutboundError('timeout', 'budget spent'));
@@ -365,7 +397,7 @@ export function resolveFavicon(domain: string, deps: FaviconDeps): Promise<Favic
       });
     };
     const result = await fetchDomainFavicon(get, domain);
-    deps.cache.set(domain, result);
+    deps.cache.set(domain, result, now() - started);
     return result;
   });
 }

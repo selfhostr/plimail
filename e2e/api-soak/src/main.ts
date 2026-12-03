@@ -33,7 +33,7 @@ import {
   soakMessage,
   withClient,
 } from './mail.ts';
-import { Inspector, rssBytes, socketsByRemotePort } from './probe.ts';
+import { freePorts, Inspector, type LoopDelay, rssBytes, socketsByRemotePort } from './probe.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -52,8 +52,9 @@ const opt = {
   seed: num('seed', Math.floor(Math.random() * 1e9)),
   seedMessages: num('seed-messages', 100),
   apiEntry: resolve(str('api-entry', join(repo, 'apps/api/src/main.ts'))),
-  apiPort: num('api-port', 13190),
-  inspectPort: num('inspect-port', 9339),
+  // 0: a free port picked at start, so soaks running side by side do not collide
+  apiPort: num('api-port', 0),
+  inspectPort: num('inspect-port', 0),
   pgAdminUrl: str('pg-admin-url', 'postgres://plimail:plimail@127.0.0.1:5433/plimail'),
   schema: resolve(str('schema', join(repo, 'packages/core/test/schema.sql'))),
   keepDb: flags.has('keep-db'),
@@ -70,10 +71,22 @@ const opt = {
   faults: !flags.has('no-faults'),
   warmupMs: num('warmup-minutes', 10) * 60_000,
   maxHeapSlope: num('max-heap-mb-per-hour', 10),
+  // Search load, SMTP to the lab Mailpit, a SIGTERM and a restart under load (all off by default).
+  searchMs: num('search-ms', 0),
+  smtp: flags.has('smtp'),
+  mailpit: str('mailpit', 'http://127.0.0.1:8025'),
+  restartAtMs: num('restart-at-minutes', 0) * 60_000,
+  heldSends: num('held-sends', 4),
   out: resolve(
     str('out', join(tmpdir(), 'plimail-api-soak', new Date().toISOString().replace(/[:.]/g, '-'))),
   ),
 };
+
+{
+  const [apiFree, inspectFree] = await freePorts(2);
+  if (opt.apiPort === 0) opt.apiPort = apiFree as number;
+  if (opt.inspectPort === 0) opt.inspectPort = inspectFree as number;
+}
 
 const random = rng(opt.seed);
 const pick = (n: number) => Math.floor(random() * n);
@@ -119,6 +132,12 @@ async function createDatabase(): Promise<void> {
 
 // ---------- the API process ----------
 const healthToken = randomBytes(24).toString('hex');
+// Kept for a restart: same sessions, same encrypted account passwords.
+const sessionSecret = randomBytes(32).toString('hex');
+const encryptionKey = randomBytes(32).toString('hex');
+let apiStarts = 0;
+let restarting = false;
+let lastExit: { code: number | null; signal: string | null; at: number } | null = null;
 const baseUrl = `http://127.0.0.1:${opt.apiPort}`;
 let api: ChildProcess | null = null;
 const apiLog = { error: 0, warn: 0, fatal: 0, byMsg: new Map<string, number>() };
@@ -130,8 +149,8 @@ function startApi(): ChildProcess {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     DATABASE_URL: dbUrl,
-    SESSION_SECRET: randomBytes(32).toString('hex'),
-    ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+    SESSION_SECRET: sessionSecret,
+    ENCRYPTION_KEY: encryptionKey,
     PORT: String(opt.apiPort),
     APP_URL: baseUrl,
     TRUST_PROXY_HOPS: '0',
@@ -140,11 +159,14 @@ function startApi(): ChildProcess {
     // The shadow safeguards, except IMAP_READ_ONLY: the soak writes to the lab mailboxes on purpose.
     SMTP_DISABLED: '1',
     CALDAV_READ_ONLY: '1',
+    CARDDAV_READ_ONLY: '1',
     PUSH_DISABLED: '1',
     OAUTH_REFRESH_DISABLED: '1',
+    SIEVE_READ_ONLY: '1',
     LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
   };
   delete env.IMAP_READ_ONLY;
+  if (opt.smtp) delete env.SMTP_DISABLED;
   delete env.VAPID_PUBLIC_KEY;
   delete env.VAPID_PRIVATE_KEY;
   const child = spawn(process.execPath, [`--inspect=127.0.0.1:${opt.inspectPort}`, opt.apiEntry], {
@@ -152,7 +174,7 @@ function startApi(): ChildProcess {
     cwd: dirname(opt.apiEntry),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const logFile = createWriteStream(join(opt.out, 'api.log'));
+  const logFile = createWriteStream(join(opt.out, 'api.log'), { flags: apiStarts++ ? 'a' : 'w' });
   let rest = '';
   child.stdout?.on('data', (chunk: Buffer) => {
     logFile.write(chunk);
@@ -161,7 +183,11 @@ function startApi(): ChildProcess {
     rest = lines.pop() ?? '';
     for (const line of lines) {
       try {
-        const j = JSON.parse(line) as { level?: number | string; msg?: string };
+        const j = JSON.parse(line) as { level?: number | string; msg?: string; ms?: number };
+        if (j.msg?.startsWith('search indexes')) {
+          indexBuilding = false;
+          note('search-indexes', { msg: j.msg, ms: j.ms, level: j.level });
+        }
         const level = typeof j.level === 'string' ? (LEVELS[j.level] ?? 0) : (j.level ?? 0);
         if (level < 40) continue;
         if (level >= 60) apiLog.fatal++;
@@ -176,7 +202,8 @@ function startApi(): ChildProcess {
   });
   child.stderr?.on('data', (chunk: Buffer) => logFile.write(chunk));
   child.on('exit', (code, signal) => {
-    if (!stopping) note('api-exit', { code, signal });
+    lastExit = { code, signal, at: Date.now() };
+    if (!stopping && !restarting) note('api-exit', { code, signal });
     apiExited = true;
   });
   return child;
@@ -382,8 +409,209 @@ async function call(s: Session, id: string, fn: () => Promise<HttpResponse>): Pr
   c.n++;
   c.statuses.set(status, (c.statuses.get(status) ?? 0) + 1);
   c.ms.push(Date.now() - t0);
-  if (status >= 500 || status === 0) note('api-error', { user: s.index, id, status, body: r?.body });
+  if (restarting && (status >= 500 || status === 0)) restartWindowErrors++;
+  else if (status >= 500 || status === 0) note('api-error', { user: s.index, id, status, body: r?.body });
   return r;
+}
+
+let restartWindowErrors = 0;
+
+// ---------- search load (2-letter words, stop words, negations, operators) ----------
+const SEARCHES: [cls: string, q: string][] = [
+  ['two-letter', 'of'],
+  ['two-letter', 'ça'],
+  ['two-letter', 'du'],
+  ['two-letter', 'to'],
+  ['stop-word', 'the'],
+  ['stop-word', 'and'],
+  ['stop-word', 'a'],
+  ['stop-word', 'of the'],
+  ['negation', '-soak'],
+  ['negation', 'soak -marche'],
+  ['negation', 'message -html -résumé'],
+  ['negation', '-the -of'],
+  ['word', 'grüsse'],
+  ['word', 'resume'],
+  ['phrase', '"ça marche"'],
+  ['operator', 'from:sender3'],
+  ['operator', 'subject:invitation'],
+  ['operator', 'has:attachment soak'],
+  ['operator', 'is:unread -from:sender1'],
+];
+let indexBuilding = false;
+const searchLog = createWriteStream(join(opt.out, 'searches.jsonl'));
+const searchStats = new Map<string, { ms: number[]; statuses: Map<number, number>; building: number[] }>();
+async function searchOnce(s: Session, cls: string, q: string, tag = ''): Promise<void> {
+  const building = indexBuilding;
+  const t0 = Date.now();
+  const r = await call(s, `search.${cls}${tag}`, () =>
+    s.http.get('/api/search', { query: { q, limit: 50 } }),
+  );
+  const ms = Date.now() - t0;
+  const status = r?.status ?? 0;
+  const n = (r?.body as { messages?: unknown[] } | undefined)?.messages?.length ?? null;
+  searchLog.write(
+    `${JSON.stringify({ t: t0, min: Number(mins(t0)), cls, q, status, ms, n, building, restarting })}\n`,
+  );
+  const st = searchStats.get(cls) ?? { ms: [], statuses: new Map<number, number>(), building: [] };
+  searchStats.set(cls, st);
+  st.statuses.set(status, (st.statuses.get(status) ?? 0) + 1);
+  if (status === 200) (building ? st.building : st.ms).push(ms);
+}
+async function searcher(s: Session): Promise<void> {
+  if (!opt.searchMs) return;
+  while (Date.now() < deadline && !stopping) {
+    const [cls, q] = SEARCHES[pick(SEARCHES.length)] as [string, string];
+    if (!restarting) await searchOnce(s, cls, q);
+    await sleep(opt.searchMs * (0.5 + random()));
+  }
+}
+
+// ---------- SIGTERM under load, then a restart ----------
+type RestartResult = {
+  min: number;
+  held: { subject: string; status: number | null; pending: boolean }[];
+  exitCode: number | null;
+  exitSignal: string | null;
+  exitMs: number | null;
+  killed: boolean;
+  messagesInDb: number | null;
+  droppedIndexes: string[];
+  bootMs: number | null;
+  healthyMs: number | null;
+  heldDelivered: number;
+  heldMissing: string[];
+  sentCopies: number | null;
+  sessionKept: boolean;
+};
+let restartResult: RestartResult | null = null;
+async function restartDriver(): Promise<void> {
+  if (!opt.restartAtMs) return;
+  while (Date.now() < started + opt.restartAtMs && !stopping) await sleep(1_000);
+  if (stopping || Date.now() >= deadline) return;
+  const res: RestartResult = {
+    min: Number(mins()),
+    held: [],
+    exitCode: null,
+    exitSignal: null,
+    exitMs: null,
+    killed: false,
+    messagesInDb: null,
+    droppedIndexes: [],
+    bootMs: null,
+    healthyMs: null,
+    heldDelivered: 0,
+    heldMissing: [],
+    sentCopies: null,
+    sessionKept: false,
+  };
+  restartResult = res;
+  for (let k = 0; k < opt.heldSends; k++) {
+    const s = sessions[k % sessions.length] as Session;
+    const a = s.accounts[k % s.accounts.length] as Account;
+    const subject = `held ${runId} ${k}`;
+    const r = await call(s, 'mailSend.send(held)', () =>
+      s.http.post('/api/mail/send', {
+        accountId: a.id,
+        to: ['held-sink@soak.lab'],
+        subject,
+        body: `Held send ${k} made just before the SIGTERM.`,
+        undoSeconds: 30,
+      }),
+    );
+    res.held.push({
+      subject,
+      status: r?.status ?? null,
+      pending: (r?.body as { pending?: unknown })?.pending === true,
+    });
+  }
+  note('restart-sigterm', { held: res.held });
+  restarting = true;
+  // An attached inspector makes node wait at exit ("Waiting for the debugger to disconnect"): close it first.
+  inspector?.close();
+  inspector = null;
+  await sleep(200);
+  const t0 = Date.now();
+  api?.kill('SIGTERM');
+  for (let i = 0; i < 400 && !apiExited; i++) await sleep(100);
+  if (!apiExited) {
+    res.killed = true;
+    api?.kill('SIGKILL');
+    for (let i = 0; i < 50 && !apiExited; i++) await sleep(100);
+  }
+  const exit = lastExit as { code: number | null; signal: string | null; at: number } | null;
+  res.exitCode = exit?.code ?? null;
+  res.exitSignal = exit?.signal ?? null;
+  res.exitMs = exit ? exit.at - t0 : null;
+  // Drop the search indexes: the restart builds them again over every synced message, under search load.
+  const c = new pg.Client({ connectionString: dbUrl });
+  await c.connect();
+  try {
+    res.messagesInDb =
+      (await c.query<{ n: number }>('SELECT count(*)::int AS n FROM messages')).rows[0]?.n ?? null;
+    // the boot builds these (SEARCH_INDEXES); idx_messages_search_vector comes from the schema and stays
+    const ix = await c.query<{ indexname: string }>(
+      "SELECT indexname FROM pg_indexes WHERE tablename = 'messages' AND indexname LIKE 'idx_messages_search%' AND indexname <> 'idx_messages_search_vector'",
+    );
+    for (const r of ix.rows) {
+      await c.query(`DROP INDEX IF EXISTS ${r.indexname}`);
+      res.droppedIndexes.push(r.indexname);
+    }
+  } finally {
+    await c.end();
+  }
+  note('restart-stopped', {
+    exitCode: res.exitCode,
+    exitSignal: res.exitSignal,
+    exitMs: res.exitMs,
+    killed: res.killed,
+    dropped: res.droppedIndexes,
+  });
+  apiExited = false;
+  indexBuilding = true;
+  const tBoot = Date.now();
+  api = startApi();
+  const ins = new Inspector();
+  await ins.connect(opt.inspectPort);
+  await ins.startLoopDelay();
+  inspector = ins;
+  await waitForApi();
+  res.bootMs = Date.now() - tBoot;
+  restarting = false;
+  // A burst of searches straight away, while the indexes are being built.
+  await Promise.all(
+    sessions.map(async (s) => {
+      for (const [cls, q] of SEARCHES.slice(0, 12)) await searchOnce(s, cls, q, '@boot');
+    }),
+  );
+  const who = await sessions[0]?.http.get('/api/auth/me');
+  res.sessionKept = who?.status === 200;
+  res.healthyMs = await waitHealthy(
+    accounts.map((a) => a.id),
+    5 * 60_000,
+  );
+  // Held sends: each one in the Mailpit sink, and its Sent copy.
+  for (let i = 0; i < 30; i++) {
+    res.heldMissing = [];
+    res.heldDelivered = 0;
+    for (const h of res.held) {
+      const q = encodeURIComponent(`subject:"${h.subject}"`);
+      const j = (await fetch(`${opt.mailpit}/api/v1/search?query=${q}`).then((r) => r.json())) as {
+        messages_count?: number;
+      };
+      if ((j.messages_count ?? 0) > 0) res.heldDelivered++;
+      else res.heldMissing.push(h.subject);
+    }
+    if (res.heldMissing.length === 0) break;
+    await sleep(2_000);
+  }
+  res.sentCopies = await (readPool as pg.Pool)
+    .query<{ n: number }>('SELECT count(*)::int AS n FROM messages WHERE subject LIKE $1', [
+      `held ${runId} %`,
+    ])
+    .then((r) => r.rows[0]?.n ?? null)
+    .catch(() => null);
+  note('restart-done', { ...res, held: undefined });
 }
 
 type ListedMessage = { id: string | number; is_read?: boolean; is_starred?: boolean };
@@ -638,6 +866,10 @@ type Sample = {
   imapByAccount: Record<string, number>;
   sockets: number | null;
   status: string | null;
+  /** Event loop lag of the API since the previous sample (ms). */
+  loop: LoopDelay | null;
+  /** Server connections to the soak database (pg_stat_activity), the API's pool and the soak's reader. */
+  dbConnections: number | null;
   notIdling: string[];
   problems: Record<string, string>;
   underFault: string[];
@@ -659,6 +891,16 @@ async function sampleOnce(): Promise<void> {
   const socks = socketsByRemotePort(pid, [...new Set(ports)]);
   const h = await health();
   if (h) tallyHealth(tallies, h.accounts, underFault);
+  let loop: LoopDelay | null = null;
+  try {
+    loop = inspector ? await inspector.loopDelay() : null;
+  } catch (err) {
+    note('loop-sample-failed', { err: String(err) });
+  }
+  const dbConnections = await adminPool
+    .query<{ n: number }>('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1', [dbName])
+    .then((r) => r.rows[0]?.n ?? null)
+    .catch(() => null);
   const byAccount: Record<string, number> = {};
   if (socks && opt.faults)
     for (const a of accounts) byAccount[a.user] = socks.byPort.get(proxyPort(a.index)) ?? 0;
@@ -673,6 +915,8 @@ async function sampleOnce(): Promise<void> {
     imapByAccount: byAccount,
     sockets: socks?.total ?? null,
     status: h?.status ?? null,
+    loop,
+    dbConnections,
     notIdling: (h?.accounts ?? []).filter((a) => !a.idling).map((a) => accountName(a.accountId)),
     problems: Object.fromEntries(
       (h?.accounts ?? [])
@@ -687,6 +931,7 @@ async function sampleOnce(): Promise<void> {
   const mb = (v: number | null) => (v === null ? '?' : (v / 1048576).toFixed(1));
   console.log(
     `[${s.min} min] rss=${mb(s.rss)}MB heap=${mb(s.heapUsed)}MB imap=${s.imapSockets} status=${s.status}` +
+      ` lag p99/max=${s.loop?.p99 ?? '?'}/${s.loop?.max ?? '?'}ms db=${s.dbConnections ?? '?'}` +
       ` notIdling=[${s.notIdling.join(',')}] ws=${s.wsOpen}/${sessions.length}` +
       (Object.keys(s.problems).length ? ` problems=${JSON.stringify(s.problems)}` : ''),
   );
@@ -729,6 +974,19 @@ function summarize(): { text: string; ok: boolean; json: unknown } {
   );
   const imap = samples.map((s) => s.imapSockets).filter((x): x is number => x !== null);
   lines.push(`IMAP sockets: min ${Math.min(...imap)}, max ${Math.max(...imap)}, last ${imap.at(-1)}`);
+  const loops = samples.map((s) => s.loop).filter((x): x is LoopDelay => x !== null);
+  if (loops.length)
+    lines.push(
+      `Event loop lag (ms, per sample window): p50 median ${percentile(
+        loops.map((l) => l.p50),
+        50,
+      )}, p99 worst ${Math.max(...loops.map((l) => l.p99))}, max worst ${Math.max(...loops.map((l) => l.max))}`,
+    );
+  const db = samples.map((s) => s.dbConnections).filter((x): x is number => x !== null);
+  if (db.length)
+    lines.push(
+      `DB connections: min ${Math.min(...db)}, median ${percentile(db, 50)}, max ${Math.max(...db)}, last ${db.at(-1)}`,
+    );
   lines.push('Health per account (samples outside faults): idling / samples, poll, problems');
   for (const a of accounts) {
     const t = tallies.get(a.id);
@@ -765,6 +1023,25 @@ function summarize(): { text: string; ok: boolean; json: unknown } {
     lines.push(
       `WS user ${s.index}: opened ${s.wsOpens}x, closes [${s.wsCloses.join(', ')}], frames ${[...s.frames].map(([k, v]) => `${k}:${v}`).join(' ')}`,
     );
+  if (searchStats.size) {
+    lines.push('Search: class statuses p50/p95/max ms (indexes built) | p50/max ms while building (n)');
+    for (const [cls, st] of [...searchStats].sort())
+      lines.push(
+        `  ${cls}: ${[...st.statuses].map(([k, v]) => `${k}:${v}`).join(' ')} ${percentile(st.ms, 50)}/${percentile(st.ms, 95)}/${st.ms.length ? Math.max(...st.ms) : '?'} | ${st.building.length ? `${percentile(st.building, 50)}/${Math.max(...st.building)} (${st.building.length})` : '-'}`,
+      );
+  }
+  if (restartResult) {
+    const r = restartResult as RestartResult;
+    lines.push(
+      `Restart at min ${r.min}: SIGTERM exit code ${r.exitCode} signal ${r.exitSignal} in ${r.exitMs} ms${r.killed ? ' (SIGKILLED)' : ''}; boot ${r.bootMs} ms; healthy ${r.healthyMs} ms; session kept ${r.sessionKept}`,
+    );
+    lines.push(
+      `  held sends ${r.held.length} (${r.held.map((h) => `${h.status}${h.pending ? ' pending' : ''}`).join(', ')}): delivered ${r.heldDelivered}, missing [${r.heldMissing.join(', ')}], Sent rows ${r.sentCopies}`,
+    );
+    lines.push(
+      `  ${r.messagesInDb} messages in DB, dropped ${r.droppedIndexes.join(',')}; errors in the restart window ${restartWindowErrors}`,
+    );
+  }
   lines.push(`API log: ${apiLog.fatal} fatal, ${apiLog.error} error, ${apiLog.warn} warn`);
   for (const [m, n] of [...apiLog.byMsg].sort((a, b) => b[1] - a[1]).slice(0, 15))
     lines.push(`  ${n} x ${m}`);
@@ -775,6 +1052,13 @@ function summarize(): { text: string; ok: boolean; json: unknown } {
   if (finalNotIdle.length > 0) violations.push(`not idling at the end: ${finalNotIdle.join(',')}`);
   if (faults.some((f) => f.recoveredMs === null)) violations.push('an account did not recover after a fault');
   if (apiExited) violations.push('the API process died');
+  if (restartResult) {
+    const r = restartResult as RestartResult;
+    if (r.exitCode !== 0 || r.killed) violations.push(`SIGTERM exit ${r.exitCode}/${r.exitSignal}`);
+    if (r.heldMissing.length) violations.push(`held sends lost: ${r.heldMissing.length}`);
+    if (r.bootMs === null || r.healthyMs === null) violations.push('restart blocked');
+    if (!r.sessionKept) violations.push('session lost on restart');
+  }
   lines.push(violations.length ? `VERDICT: FAIL (${violations.join('; ')})` : 'VERDICT: PASS');
   return {
     text: lines.join('\n'),
@@ -831,9 +1115,12 @@ async function main(): Promise<number> {
   note('database', { name: dbName });
   await seedCorpus();
   note('seeded', { perAccount: opt.seedMessages });
+  indexBuilding = true;
   api = startApi();
   inspector = new Inspector();
   await inspector.connect(opt.inspectPort);
+  await inspector.startLoopDelay();
+  note('ports', { api: opt.apiPort, inspect: opt.inspectPort });
   await waitForApi();
   await setUp();
   note('accounts-created', { accounts: accounts.map((a) => `${a.user}=${a.id}`) });
@@ -842,7 +1129,15 @@ async function main(): Promise<number> {
     10 * 60_000,
   );
   note('first-sync', { seconds: ready === null ? null : ready / 1000 });
-  await Promise.all([sampler(), injector(), ...sessions.map(actor), faultDriver(), uidChecker()]);
+  await Promise.all([
+    sampler(),
+    injector(),
+    ...sessions.map(actor),
+    ...sessions.map(searcher),
+    faultDriver(),
+    uidChecker(),
+    restartDriver(),
+  ]);
   if (!stopping) {
     // Quiet phase: the last mail settles, then the final comparison.
     note('quiet-phase');
@@ -866,5 +1161,6 @@ try {
   await cleanUp();
   samplesOut.end();
   eventsOut.end();
+  searchLog.end();
 }
 process.exit(code);

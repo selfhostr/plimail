@@ -10,11 +10,13 @@ import {
   DeliveryError,
   deleteDraft,
   deliverAndRecord,
+  MAX_ATTACHMENT_BYTES,
   missingSendFields,
   SendError,
   SMTP_DISABLED_CODE,
   saveDraft,
   serverAutoSavesSent,
+  singleUid,
   UUID_RE,
   validateDraftInput,
 } from '@plimail/smtp';
@@ -51,6 +53,7 @@ import {
   receiptMode,
 } from '../send/special.ts';
 import type { MessageRow } from '../send/store.ts';
+import { expandUploads, UploadsError } from '../send/uploads.ts';
 import { sendingOff } from './helpers.ts';
 
 const byId = Object.fromEntries(mailSendRoutes.map((r) => [r.id, r])) as {
@@ -71,6 +74,9 @@ const sendError = (c: C, err: unknown) => {
   if (!(err instanceof SendError)) throw err;
   return answer(c, err.status, { error: err.message, ...(err.code ? { code: err.code } : {}) });
 };
+
+/** Immediate and held sends a user may start in a minute (scheduled sends have their own 30, in Postgres). */
+export const SENDS_PER_MINUTE = 30;
 
 /** The JSON body as express.json() read it: `{}` for anything that is not JSON. Null: malformed. */
 async function readJson(c: C): Promise<Record<string, unknown> | null> {
@@ -101,6 +107,20 @@ function deliveryFailure(err: DeliveryError) {
 export function registerMailSendRoutes(api: Api): void {
   const log = api.deps.log;
 
+  /**
+   * `uploadedAttachments` become entries of `attachments` before the body is checked. An answer when one is
+   * not the user's (404 `Attachment not found`) or the files together are over 25 MB; null otherwise.
+   */
+  const expand = async (c: C, body: Record<string, unknown>, shape: 'content' | 'contentBase64') => {
+    try {
+      await expandUploads(api.deps.db, c.get('userId'), body, shape, new Date(svcOf(c).now()));
+      return null;
+    } catch (err) {
+      if (err instanceof UploadsError) return answer(c, err.status, { error: err.message });
+      throw err;
+    }
+  };
+
   // ── Send, undo send ──
 
   api.route(
@@ -112,6 +132,19 @@ export function registerMailSendRoutes(api: Api): void {
       const userId = c.get('userId');
       const body = await readJson(c);
       if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
+      // `accountId and to required` stays the first answer: only a send that has both is counted.
+      const rate = missingSendFields(body)
+        ? null
+        : c.get('deps').mailAccounts.rateLimiter.consume(`send:${userId}`, SENDS_PER_MINUTE, 60_000);
+      if (rate?.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return answer(c, 429, {
+          error: 'Too many messages sent in a short time. Try again in a minute.',
+          code: 'rate_limited',
+        });
+      }
+      const unusable = await expand(c, body, 'content');
+      if (unusable) return unusable;
       const result = await svc.outbox.send(userId, body, c.req.header('x-idempotency-key'), async (input) => {
         const resolved = await resolveIdentity(svc, userId, input, { log });
         const forwarded = await resolveForwarded(svc, userId, input);
@@ -275,9 +308,12 @@ export function registerMailSendRoutes(api: Api): void {
     const row = await svc.store.message(userId, id);
     if (!row) return { error: [404, 'Message not found'] };
     if (!(await svc.store.account(userId, row.account_id))) return { error: [404, 'Account not found'] };
+    // Headers and flags as the server has them now: a receipt answered here or in another client since the
+    // last sync must not go out twice.
     let raw: Uint8Array;
+    let flags: string[];
     try {
-      raw = await svc.mailbox.fetchHeaderBlock(refOf(row));
+      ({ block: raw, flags } = await svc.mailbox.fetchHeadersAndFlags(refOf(row)));
     } catch (err) {
       log.warn({ err }, 'read receipt: message not read');
       return { error: [502, 'Could not read this message from the mail server.'] };
@@ -292,7 +328,7 @@ export function registerMailSendRoutes(api: Api): void {
       row,
       mode: mode === 'never' ? 'ask' : mode,
       h,
-      assessment: assessReceipt(h, row.flags, role, row.is_bulk),
+      assessment: assessReceipt(h, flags, role, row.is_bulk),
     };
   }
 
@@ -521,10 +557,24 @@ export function registerMailSendRoutes(api: Api): void {
       const userId = c.get('userId');
       const body = await readJson(c);
       if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
+      const widened = Array.isArray(body.uploadedAttachments) && body.uploadedAttachments.length > 0;
+      const unusable = await expand(c, body, 'contentBase64');
+      if (unusable) return unusable;
       try {
-        const input = validateDraftInput(body);
+        // With uploads the draft follows the send's limits (100 files, 25 MB in all), not the 5 files and 15 MB.
+        const input = validateDraftInput(body, widened ? { files: 100, bytes: MAX_ATTACHMENT_BYTES } : null);
         const { identity } = await resolveIdentity(svc, userId, input, { log });
-        const saved = await saveDraft(userId, input, identity, draftDeps(svc, pushOf(c), log));
+        // A forward kept as a draft keeps the parts of the original (read from the mail server, 25 MB with the files).
+        const forwarded = input.forwardedAttachments.length
+          ? await resolveForwarded(svc, userId, { ...input, forwardedMessages: [] })
+          : { parts: [] };
+        const saved = await saveDraft(
+          userId,
+          input,
+          identity,
+          draftDeps(svc, pushOf(c), log),
+          forwarded.parts,
+        );
         const from = body.fromScheduled as { id?: unknown; editToken?: unknown } | undefined;
         let scheduledRemoved: boolean | undefined;
         if (
@@ -562,7 +612,14 @@ export function registerMailSendRoutes(api: Api): void {
         return sendError(c, err);
       }
     },
-    { onInvalid: (c) => c.json({ error: 'accountId and folder required' }, 400) },
+    {
+      // The uid is checked first, as the old route did: a bad uid with no query is `Invalid uid`.
+      onInvalid: (c) =>
+        c.json(
+          { error: singleUid(c.req.param('uid')) === null ? 'Invalid uid' : 'accountId and folder required' },
+          400,
+        ),
+    },
   );
 
   // ── Scheduled ──
@@ -577,6 +634,16 @@ export function registerMailSendRoutes(api: Api): void {
     return answer(c, a.status, a.body);
   };
   const param = (c: C) => c.req.param('id') ?? '';
+  /** `expand` for a scheduled send, in the shape of a scheduled answer. */
+  const scheduledUploads = async (c: C, body: Record<string, unknown>): Promise<scheduled.Answer | null> => {
+    try {
+      await expandUploads(api.deps.db, c.get('userId'), body, 'content', new Date(svcOf(c).now()));
+      return null;
+    } catch (err) {
+      if (err instanceof UploadsError) return { status: err.status, body: { error: err.message } };
+      throw err;
+    }
+  };
   const bodyOf = async (c: C) => (await readJson(c)) ?? {};
 
   api.route(
@@ -590,6 +657,8 @@ export function registerMailSendRoutes(api: Api): void {
         // The spec's first check, before anything is looked up.
         const missing = missingSendFields(body);
         if (missing) return { status: 400, body: { error: missing } };
+        const unusable = await scheduledUploads(c, body);
+        if (unusable) return unusable;
         return scheduled.createScheduled(ctx, c.get('userId'), body);
       });
     },
@@ -612,6 +681,8 @@ export function registerMailSendRoutes(api: Api): void {
 
   api.route(byId['mailSend.getScheduledAttachment'], async (c) => {
     const svc = svcOf(c);
+    // A malformed id is 404 before the index is read (the old `validId` middleware).
+    if (!UUID_RE.test(param(c))) return answer(c, 404, { error: 'Scheduled message not found' });
     if (!svc.db) return answer(c, 503, { error: 'Scheduled sending is not available' });
     const a = await scheduled.getScheduledAttachment(
       { svc, db: svc.db, push: pushOf(c), log },
@@ -653,7 +724,13 @@ export function registerMailSendRoutes(api: Api): void {
         const off = SENDS.has(id) ? sendingOff(c) : null;
         if (off) return off;
         const body = await bodyOf(c);
-        return withDb(c, (ctx) => fn(ctx, c.get('userId'), param(c), body));
+        return withDb(c, async (ctx) => {
+          if (id === 'mailSend.updateScheduled') {
+            const unusable = await scheduledUploads(c, body);
+            if (unusable) return unusable;
+          }
+          return fn(ctx, c.get('userId'), param(c), body);
+        });
       },
       RAW,
     );
@@ -695,7 +772,8 @@ export function registerMailSendRoutes(api: Api): void {
       recent.push(now);
       uploads.set(userId, recent);
       const bytes = Buffer.from(await c.req.arrayBuffer());
-      if (!bytes.length) return answer(c, 400, { error: 'No image was uploaded' });
+      // An empty body is no image: the old raw parser left no buffer, and the answer was the 415.
+      if (!bytes.length) return answer(c, 415, { error: 'Use a PNG, JPEG, GIF or WebP image' });
       if (bytes.length > MAX_UPLOAD_BYTES) return answer(c, 413, { error: 'The image may be at most 5 MB' });
       const type = sniffImage(bytes);
       if (!type) return answer(c, 415, { error: 'Use a PNG, JPEG, GIF or WebP image' });

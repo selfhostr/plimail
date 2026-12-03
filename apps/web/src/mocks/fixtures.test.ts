@@ -1,6 +1,7 @@
 import { route } from '@plimail/client';
 import type { RouteContract } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
+import * as cx from './compose.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 
@@ -18,6 +19,9 @@ const answers: [Parameters<typeof route>[0], unknown][] = [
   ]),
   ['calendar.listCalendars', fx.calendars],
   ['calendar.listEvents', { events: fx.upcomingEvents(now) }],
+  ['search.contacts', { contacts: cx.contacts }],
+  ['mail.getMessage', cx.message],
+  ['mail.getBody', cx.messageBody],
   ['calendar.listEvents', { events: fx.mockupWeekEvents() }],
   ['mail.listMessages', mail.threadedList(now, {})],
   ['mail.getThread', mail.thread(now, '<g3@selfhostr.test>')],
@@ -51,5 +55,18 @@ describe('mock fixtures', () => {
     const wednesday = new Date(2026, 11, 2, 9, 0);
     const [, c] = fx.upcomingEvents(wednesday).map((e) => new Date(e.start));
     expect(c?.getDate()).toBe(10); // not tomorrow: a week later
+  });
+});
+
+describe('a task linked to a mail', () => {
+  it('opens a mail the mail fixtures hold, in its account and folder', async () => {
+    const tasks = await import('./tasksFixtures.ts');
+    for (const messageId of Object.keys(tasks.mailSubjects)) {
+      const found = tasks.mailLookup(messageId);
+      const m = found ? mail.findMail(found.id) : undefined;
+      expect(m, messageId).toBeDefined();
+      expect(m?.account.id).toBe(found?.accountId);
+      expect(m?.folder).toBe(found?.folder);
+    }
   });
 });

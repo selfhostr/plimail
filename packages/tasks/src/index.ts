@@ -5,6 +5,7 @@
 
 export * from './errors.ts';
 export * from './recurrence.ts';
+export * from './rrule.ts';
 export * from './tasksClient.ts';
 export * from './vtodo.ts';
 export type { TaskList } from './xml.ts';

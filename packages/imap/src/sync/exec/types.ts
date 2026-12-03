@@ -4,6 +4,7 @@ import type { Classifier } from '../../categories/store.ts';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
 import type { NewMessagesHook } from './calendarParts.ts';
+import type { RecentlyGone } from './gone.ts';
 
 /** Same shape as a provider profile's `backfill` entry (SPEC rule 84). */
 export type BackfillTuning = {
@@ -33,12 +34,16 @@ export type SyncDeps = {
   emit: (accountId: string, event: WsEvent) => void;
   /** New messages with invitation parts, per written batch and folder; never awaited. */
   onNewMessages?: NewMessagesHook;
+  /** Wall clock of the folder LIST (INV-18); default 20 s. Tests shrink it. */
+  folderListTimeoutMs?: number;
   /** Waits between batches; replaced in tests. */
   sleep?: (ms: number) => Promise<void>;
   /** I6: UIDs a move has in flight. Without it nothing is held. */
   moveGuard?: MoveGuardView;
   /** The categorizer and the state of moved rows the destination files again. Without it, neither. */
   categories?: SyncCategories;
+  /** Message-IDs the sync dropped from a folder lately: mail another client moved is not new mail. */
+  gone?: RecentlyGone;
 };
 
 /** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */

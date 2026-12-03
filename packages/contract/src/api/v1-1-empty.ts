@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
-// Routes of V1.1 and removed features that the frontend still calls (rules and the block list are
-// implemented: `rules.ts`). Each answers the smallest thing the
-// frontend accepts: reads are empty, writes are refused with `V11NotAvailable`. See
+// Routes of V1.1 and removed features that the frontend still calls (implemented elsewhere: rules and
+// the block list in `rules.ts`, server filters in `sieve.ts`, categories in `categories.ts` but their AI
+// classification). Each answers the smallest thing the frontend accepts: reads are empty, writes are
+// refused with `V11NotAvailable`. See
 // `specs/api/v1-1-empty.md` for who calls what and what the screen does with the answer.
 
 /** The refusal of a write to a feature that is not in this version. */
@@ -19,17 +20,6 @@ export const V11EmptyObject = z.object({}).strict();
 /** A 302 or an empty 404: no body to validate. */
 export const V11Redirect = z.undefined();
 export const V11EmptyBody = z.undefined();
-
-export const CategorySources = z.object({
-  sources: V11EmptyList,
-  builtinSets: V11EmptyList,
-});
-
-/** Sieve status of an account with no filter support. `reason` falls back to "unreachable" text in the front. */
-export const SieveUnsupported = z.object({
-  supported: z.literal(false),
-  reason: z.string(),
-});
 
 /** `GET /api/pgp/keys` and `GET /api/pgp/keyring`. */
 export const PgpKeys = z.object({ keys: V11EmptyList });
@@ -49,7 +39,8 @@ export const PgpVerifyPassword = z.object({ ok: z.boolean(), hasPassword: z.bool
 
 export const PgpLookupBody = z.object({
   emails: z.array(z.string().max(320)).max(50),
-  local: z.literal(true).optional(),
+  // The old route read `local === true` and ignored any other value.
+  local: z.unknown().optional(),
 });
 
 /** One entry per requested address, none of them with a key. Never `error: true`. */
@@ -99,116 +90,12 @@ export const AiStatusOff = z.object({
 
 export const v11EmptyRoutes = defineRoutes([
   {
-    id: 'categories.listSources',
-    method: 'GET',
-    path: '/api/categories/sources',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: CategorySources },
-    spec: 'specs/api/v1-1-empty.md#categorieslistsources',
-  },
-  {
-    id: 'categories.addSource',
-    method: 'POST',
-    path: '/api/categories/sources',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesaddsource',
-  },
-  {
-    id: 'categories.toggleSource',
-    method: 'PATCH',
-    path: '/api/categories/sources/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriestogglesource',
-  },
-  {
-    id: 'categories.deleteSource',
-    method: 'DELETE',
-    path: '/api/categories/sources/:id',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesdeletesource',
-  },
-  {
-    id: 'categories.refreshSource',
-    method: 'POST',
-    path: '/api/categories/sources/:id/refresh',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesrefreshsource',
-  },
-  {
-    id: 'categories.recategorize',
-    method: 'POST',
-    path: '/api/categories/recategorize/:accountId',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#categoriesrecategorize',
-  },
-  {
     id: 'categories.aiClassify',
     method: 'POST',
     path: '/api/categories/ai-classify/:messageId',
     auth: 'session',
     responses: { 401: ErrorBody, 404: V11NotAvailable },
     spec: 'specs/api/v1-1-empty.md#categoriesaiclassify',
-  },
-  {
-    id: 'sieve.status',
-    method: 'GET',
-    path: '/api/sieve/:accountId',
-    auth: 'session',
-    responses: { 401: ErrorBody, 200: SieveUnsupported },
-    spec: 'specs/api/v1-1-empty.md#sievestatus',
-  },
-  {
-    id: 'sieve.getScript',
-    method: 'GET',
-    path: '/api/sieve/:accountId/scripts/:name',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievegetscript',
-  },
-  {
-    id: 'sieve.check',
-    method: 'POST',
-    path: '/api/sieve/:accountId/check',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievecheck',
-  },
-  {
-    id: 'sieve.saveRules',
-    method: 'PUT',
-    path: '/api/sieve/:accountId/rules',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesaverules',
-  },
-  {
-    id: 'sieve.saveVacation',
-    method: 'PUT',
-    path: '/api/sieve/:accountId/vacation',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesavevacation',
-  },
-  {
-    id: 'sieve.saveScript',
-    method: 'PUT',
-    path: '/api/sieve/:accountId/scripts/:name',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesavescript',
-  },
-  {
-    id: 'sieve.setActive',
-    method: 'POST',
-    path: '/api/sieve/:accountId/active',
-    auth: 'session',
-    responses: { 401: ErrorBody, 404: V11NotAvailable },
-    spec: 'specs/api/v1-1-empty.md#sievesetactive',
   },
   {
     id: 'pgp.listKeys',

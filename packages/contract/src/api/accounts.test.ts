@@ -10,6 +10,9 @@ import {
   ReconnectReport,
   ReindexResult,
   ReorderBody,
+  SyncedFoldersBody,
+  TestAccountBody,
+  TestAccountResult,
   UpdateAccountBody,
 } from './accounts.ts';
 
@@ -54,6 +57,7 @@ const account = {
   enabled: true,
   include_in_unified_inbox: true,
   notifications_muted: false,
+  notificationFolders: ['INBOX'],
   last_sync: '2026-11-30T09:12:44.000Z',
   sync_error: null,
   sync_error_code: null,
@@ -162,6 +166,16 @@ describe('accounts contract', () => {
     ).toBeTruthy();
   });
 
+  it('takes 1 to 2000 folder paths to sync', () => {
+    expect(SyncedFoldersBody.parse({ paths: ['INBOX', 'Sent', 'Archive/2025'] })).toBeTruthy();
+    expect(SyncedFoldersBody.safeParse({ paths: [] }).success).toBe(false);
+    expect(SyncedFoldersBody.safeParse({ paths: [''] }).success).toBe(false);
+    expect(SyncedFoldersBody.safeParse({ paths: 'INBOX' }).success).toBe(false);
+    expect(
+      SyncedFoldersBody.safeParse({ paths: Array.from({ length: 2001 }, (_, i) => `F${i}`) }).success,
+    ).toBe(false);
+  });
+
   it('accepts the reindex answer', () => {
     expect(ReindexResult.parse({ ok: true, alreadyRunning: false })).toBeTruthy();
   });
@@ -185,5 +199,28 @@ describe('accounts contract', () => {
       expect(CreateAccountBody.safeParse({ ...base, imap_port: bad }).success, String(bad)).toBe(false);
       expect(UpdateAccountBody.safeParse({ smtp_port: bad }).success, String(bad)).toBe(false);
     }
+  });
+
+  it('accepts the connection test answers', () => {
+    const ok = { ok: true, imap: { ok: true }, smtp: { ok: true } };
+    expect(TestAccountResult.parse(ok)).toEqual(ok);
+    const failed = {
+      ok: true,
+      imap: { ok: false, code: 'auth_failed', error: 'IMAP: [AUTHENTICATIONFAILED] Authentication failed.' },
+      smtp: null,
+    };
+    expect(TestAccountResult.parse(failed)).toEqual(failed);
+    expect(
+      TestAccountResult.safeParse({ ok: true, imap: { ok: false, code: 'nope', error: 'x' }, smtp: null })
+        .success,
+    ).toBe(false);
+    expect(TestAccountResult.safeParse({ ok: true, imap: { ok: true } }).success).toBe(false);
+  });
+
+  it('takes the create fields and an optional accountId for a connection test', () => {
+    expect(
+      TestAccountBody.parse({ accountId: ACCOUNT_ID, imap_host: 'imap.example.org', imap_port: '993' }),
+    ).toEqual({ accountId: ACCOUNT_ID, imap_host: 'imap.example.org', imap_port: 993 });
+    expect(TestAccountBody.safeParse({ accountId: 'nope' }).success).toBe(false);
   });
 });

@@ -5,11 +5,13 @@ import type {
   MailAddress,
   MessageBody,
   MessageDetail,
+  MessageListItem,
   ThreadListItem,
   ThreadMessage,
 } from '@plimail/contract';
 import type { z } from 'zod';
 import { accounts, id } from './fixtures.ts';
+import { safetyMails } from './safetyFixtures.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -26,7 +28,7 @@ const selfhostr = account(1);
 const gmail = account(2);
 
 /** One message of the mailbox. `rank` is the mockup's list order, which the list answers keep. */
-type Mail = {
+export type Mail = {
   id: string;
   rank: number;
   account: Account;
@@ -42,6 +44,16 @@ type Mail = {
   snippet: string;
   paragraphs: string[];
   attachments?: { part: string; filename: string; type: string; size: number }[];
+  /** The body has remote images, blocked until asked for. */
+  remoteImages?: boolean;
+  /** The sender offers a one-click `List-Unsubscribe`. */
+  unsubscribe?: boolean;
+  /** A body of its own instead of the paragraphs (links, for the safety signs). */
+  html?: string;
+  /** `risk` of an attachment by part, and the body's safety fields: asked on issue #49 (`safetyFixtures.ts`). */
+  risks?: Record<string, 'block' | 'warn'>;
+  pgp?: 'encrypted' | 'signed';
+  safety?: Record<string, unknown>;
 };
 
 const G3 = '<g3@selfhostr.test>';
@@ -102,6 +114,23 @@ const mails: Mail[] = [
       { part: '4', filename: 'capture.png', type: 'image/png', size: Math.round(1.2 * 1024 * 1024) },
     ],
   },
+  // A draft of the Drafts folder: Écrire reopens it (screens/compose/savedDraft.ts).
+  {
+    id: id(7801),
+    rank: 0,
+    account: selfhostr,
+    folder: 'Drafts',
+    threadId: '<draft-devis@selfhostr.test>',
+    fromName: 'Noé',
+    fromEmail: 'noe@selfhostr.test',
+    to: [{ name: 'Sophie Martin', email: 'sophie.martin@perso.test' }],
+    subject: 'Devis atelier',
+    when: [0, 7, 40],
+    read: true,
+    snippet: "Voici le devis de l'atelier.",
+    paragraphs: ['Bonjour Sophie,', "Voici le devis de l'atelier."],
+    attachments: [{ part: '2', filename: 'devis.pdf', type: 'application/pdf', size: 12 }],
+  },
   single(
     7101,
     1,
@@ -124,17 +153,21 @@ const mails: Mail[] = [
     false,
     'Votre envoi a été distribué ce matin',
   ),
-  single(
-    7103,
-    3,
-    gmail,
-    'Recraft',
-    'hello@recraft.ai',
-    'Get to know Recraft Studio',
-    [0, 8, 40],
-    true,
-    'From your first generation to a finished asset',
-  ),
+  {
+    ...single(
+      7103,
+      3,
+      gmail,
+      'Recraft',
+      'hello@recraft.ai',
+      'Get to know Recraft Studio',
+      [0, 8, 40],
+      true,
+      'From your first generation to a finished asset',
+    ),
+    remoteImages: true,
+    unsubscribe: true,
+  },
   single(
     7104,
     4,
@@ -168,6 +201,7 @@ const mails: Mail[] = [
     true,
     "Jusqu'à 98 % sur 30 extensions",
   ),
+  ...safetyMails,
 ];
 
 function single(
@@ -203,12 +237,30 @@ const state = {
   read: new Map<string, boolean>(),
   starred: new Map<string, boolean>(),
   gone: new Set<string>(),
+  /** Moved, archived, trashed or snoozed: the folder the message is in now. */
+  folder: new Map<string, string>(),
+  snoozed: new Map<string, { until: string; from: string }>(),
+  unsubscribed: new Set<string>(),
+  category: new Map<string, string>(),
+  pinned: new Set<string>(),
+  /** Muted conversations, by thread id. */
+  muted: new Set<string>(),
 };
 
 export function resetMailMock() {
   state.read.clear();
   state.starred.clear();
   state.gone.clear();
+  state.folder.clear();
+  state.snoozed.clear();
+  state.unsubscribed.clear();
+  state.category.clear();
+  state.pinned.clear();
+  state.muted.clear();
+}
+
+export function folderOf(m: Mail): string {
+  return state.folder.get(m.id) ?? m.folder;
 }
 
 function live(): Mail[] {
@@ -219,6 +271,17 @@ export function findMail(messageId: string): Mail | undefined {
   return live().find((m) => m.id === messageId);
 }
 
+/** The first received message whose subject starts with `subject`, as `mail.messageByMessageId` finds it. */
+export function findBySubject(
+  subject: string,
+): { id: string; accountId: string; folder: string } | undefined {
+  const m = live()
+    .filter((x) => x.subject.startsWith(subject))
+    // A task comes from a mail received: the inbox copy first, not the reply in Sent.
+    .sort((a, b) => Number(b.folder === 'INBOX') - Number(a.folder === 'INBOX') || a.rank - b.rank)[0];
+  return m ? { id: m.id, accountId: m.account.id, folder: m.folder } : undefined;
+}
+
 function isRead(m: Mail) {
   return state.read.get(m.id) ?? m.read;
 }
@@ -226,6 +289,9 @@ function isRead(m: Mail) {
 function isStarred(m: Mail) {
   return state.starred.get(m.id) ?? false;
 }
+
+/** What the second round of actions changes: category, pin, mute. */
+export const flagsState = state;
 
 function dateOf(m: Mail, now: Date): string {
   const d = new Date(now);
@@ -238,7 +304,7 @@ function base(m: Mail, now: Date) {
   return {
     id: m.id,
     uid: String(1000 + Number(m.id.slice(-4))),
-    folder: m.folder,
+    folder: folderOf(m),
     message_id: m.threadId === G3 ? `<${m.id}@selfhostr.test>` : m.threadId,
     subject: m.subject,
     from_name: m.fromName,
@@ -258,19 +324,34 @@ function base(m: Mail, now: Date) {
     account_email: m.account.email_address,
     account_color: m.account.color,
     delivery_addresses: null,
+    is_pinned: state.pinned.has(m.id),
+    is_muted: state.muted.has(m.threadId),
   };
 }
 
-const unsubscribe = { list_unsubscribe: null, list_unsubscribe_post: null };
+function unsubscribe(m: Mail) {
+  return m.unsubscribe
+    ? {
+        list_unsubscribe: `<https://${m.fromEmail.split('@')[1]}/unsubscribe>`,
+        list_unsubscribe_post: 'List-Unsubscribe=One-Click',
+      }
+    : { list_unsubscribe: null, list_unsubscribe_post: null };
+}
 
 /** `mail.listMessages` with `threaded=true`: one row per thread, the newest message with the opener's subject. */
 export function threadedList(
   now: Date,
-  query: { accountId?: string | null; folder?: string | null; offset?: number; limit?: number },
+  query: {
+    accountId?: string | null;
+    folder?: string | null;
+    category?: string | null;
+    offset?: number;
+    limit?: number;
+  },
 ): { messages: In<typeof ThreadListItem>[]; total: number; threaded: true } {
   const own = accounts.find((a) => a.id === query.accountId);
   const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
-  const listed = live().filter((m) => m.folder === folder && (!own || m.account.id === own.id));
+  const listed = live().filter((m) => folderOf(m) === folder && (!own || m.account.id === own.id));
   const groups = new Map<string, Mail[]>();
   for (const m of listed) groups.set(m.threadId, [...(groups.get(m.threadId) ?? []), m]);
   const rows = [...groups.values()].map((group) => {
@@ -286,8 +367,8 @@ export function threadedList(
       reply_from_name: newest.fromName,
       reply_from_email: newest.fromEmail,
       reply_subject: newest.subject,
-      category: null,
-      ...unsubscribe,
+      category: state.category.get(newest.id) ?? null,
+      ...unsubscribe(newest),
       is_bulk: null,
       reaction_emoji: null,
       has_contact_photo: false,
@@ -297,7 +378,15 @@ export function threadedList(
     };
     return { row, rank: Math.min(...group.map((m) => m.rank)) };
   });
-  rows.sort((a, b) => a.rank - b.rank);
+  // Pinned mail first, as the server orders it.
+  if (query.category) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if ((rows[i]?.row.category ?? 'primary') !== query.category) rows.splice(i, 1);
+    }
+  }
+  rows.sort(
+    (a, b) => Number(state.pinned.has(b.row.id)) - Number(state.pinned.has(a.row.id)) || a.rank - b.rank,
+  );
   const offset = query.offset ?? 0;
   const limit = query.limit ?? 50;
   return {
@@ -305,6 +394,42 @@ export function threadedList(
     total: rows.length,
     threaded: true,
   };
+}
+
+/** `mail.listMessages` without `threaded`: one row per message, in the threaded list's order, newest first. */
+export function flatList(
+  now: Date,
+  query: {
+    accountId?: string | null;
+    folder?: string | null;
+    category?: string | null;
+    offset?: number;
+    limit?: number;
+  },
+): { messages: In<typeof MessageListItem>[]; total: number } {
+  const own = accounts.find((a) => a.id === query.accountId);
+  const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
+  const rows = live()
+    .filter((m) => folderOf(m) === folder && (!own || m.account.id === own.id))
+    .filter((m) => !query.category || (state.category.get(m.id) ?? 'primary') === query.category)
+    .sort(
+      (a, b) =>
+        Number(state.pinned.has(b.id)) - Number(state.pinned.has(a.id)) ||
+        a.rank - b.rank ||
+        dateOf(b, now).localeCompare(dateOf(a, now)),
+    )
+    .map(
+      (m): In<typeof MessageListItem> => ({
+        ...base(m, now),
+        category: state.category.get(m.id) ?? null,
+        ...unsubscribe(m),
+        is_bulk: null,
+        reaction_emoji: null,
+        has_contact_photo: false,
+      }),
+    );
+  const offset = query.offset ?? 0;
+  return { messages: rows.slice(offset, offset + (query.limit ?? 50)), total: rows.length };
 }
 
 /** `mail.getThread`: every message of the thread, oldest first. */
@@ -316,8 +441,8 @@ export function thread(now: Date, threadId: string): { messages: In<typeof Threa
       (m): In<typeof ThreadMessage> => ({
         ...base(m, now),
         thread_id: m.threadId,
-        category: null,
-        ...unsubscribe,
+        category: state.category.get(m.id) ?? null,
+        ...unsubscribe(m),
         unsubscribed_at: null,
         is_bulk: null,
         reaction_emoji: null,
@@ -329,7 +454,12 @@ export function thread(now: Date, threadId: string): { messages: In<typeof Threa
 }
 
 export function detail(now: Date, m: Mail): In<typeof MessageDetail> {
-  return { ...base(m, now), category: null, ...unsubscribe, unsubscribed_at: null };
+  return {
+    ...base(m, now),
+    category: state.category.get(m.id) ?? null,
+    ...unsubscribe(m),
+    unsubscribed_at: state.unsubscribed.has(m.id) ? now.toISOString() : null,
+  };
 }
 
 function escapeHtml(s: string): string {
@@ -338,23 +468,29 @@ function escapeHtml(s: string): string {
 
 export function body(m: Mail): In<typeof MessageBody> {
   return {
-    html: m.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join(''),
+    html: m.html ?? m.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join(''),
     darkCss: null,
     lightOnly: false,
     inlineImagesFitted: false,
     text: m.paragraphs.join('\n\n'),
-    attachments: (m.attachments ?? []).map((a) => ({ ...a, encoding: 'base64', disposition: 'attachment' })),
-    pgp: null,
-    hasBlockedRemoteImages: false,
+    attachments: (m.attachments ?? []).map((a) => ({
+      ...a,
+      encoding: 'base64',
+      disposition: 'attachment',
+      ...(m.risks ? { risk: m.risks[a.part] ?? null } : {}),
+    })),
+    pgp: m.pgp ?? null,
+    hasBlockedRemoteImages: !!m.remoteImages,
     remoteImagesBlocked: true,
     remoteImagesProxied: false,
     trackersBlocked: 0,
-    senderEmail: null,
+    senderEmail: m.remoteImages ? m.fromEmail : null,
     senderName: null,
     forwardedFromEmail: null,
     forwardedFromName: null,
     forwardedVia: null,
     bccAddresses: [],
+    ...m.safety,
   };
 }
 
@@ -362,14 +498,19 @@ export function body(m: Mail): In<typeof MessageBody> {
  * The render route's document, as asked on issue #49: the sanitized body in a page of its own, dark
  * (transparent, `color-scheme: dark`) or light (its own white canvas). Styled like the mockup's body text.
  */
-export function renderDocument(m: Mail, theme: 'dark' | 'light', fontUrl: string): string {
+export function renderDocument(
+  m: Mail,
+  theme: 'dark' | 'light',
+  fontUrl: string,
+  remoteImages = false,
+): string {
   const dark = theme === 'dark';
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="color-scheme" content="${theme}"><style>
 @font-face{font-family:"Inter Variable";font-style:normal;font-weight:100 900;src:url(${fontUrl}) format("woff2-variations")}
 html{color-scheme:${theme};background:${dark ? 'transparent' : '#ffffff'}}
 body{margin:0;display:flex;flex-direction:column;gap:14px;font:15px/1.65 "Inter Variable",Inter,system-ui,sans-serif;color:${dark ? '#d4d7dc' : '#1f2329'};-webkit-font-smoothing:antialiased}
 p{margin:0}
-</style></head><body>${body(m).html}</body></html>`;
+</style></head><body>${body(m).html}${remoteImages && m.remoteImages ? '<p>[image distante chargée]</p>' : ''}</body></html>`;
 }
 
 /** The favicons of the mockup's senders, drawn as it draws them: a letter on the brand's colour. */
@@ -399,6 +540,68 @@ export function removeMail(messageId: string) {
   state.gone.add(messageId);
 }
 
+export function moveMail(messageId: string, folder: string) {
+  state.folder.set(messageId, folder);
+}
+
+export function snoozeMail(messageId: string, until: string) {
+  const m = findMail(messageId);
+  if (!m) return;
+  state.snoozed.set(messageId, { until, from: folderOf(m) });
+  state.folder.set(messageId, 'Snoozed');
+}
+
+export function unsnoozeMail(messageId: string): boolean {
+  const snooze = state.snoozed.get(messageId);
+  if (!snooze) return false;
+  state.snoozed.delete(messageId);
+  state.folder.set(messageId, snooze.from);
+  return true;
+}
+
+export function unsubscribeMail(messageId: string) {
+  state.unsubscribed.add(messageId);
+}
+
+export function snoozedCount(): number {
+  return state.snoozed.size;
+}
+
+/** The Snoozed view: flat, soonest wake-up first, each row with its `snooze_until`. */
+export function snoozedList(now: Date): { messages: In<typeof MessageListItem>[]; total: number } {
+  const messages = live()
+    .filter((m) => state.snoozed.has(m.id))
+    .sort((a, b) =>
+      (state.snoozed.get(a.id)?.until ?? '').localeCompare(state.snoozed.get(b.id)?.until ?? ''),
+    )
+    .map(
+      (m): In<typeof MessageListItem> => ({
+        ...base(m, now),
+        category: state.category.get(m.id) ?? null,
+        ...unsubscribe(m),
+        is_bulk: null,
+        reaction_emoji: null,
+        has_contact_photo: false,
+        snooze_until: state.snoozed.get(m.id)?.until ?? null,
+        snoozed_folder: 'Snoozed',
+      }),
+    );
+  return { messages, total: messages.length };
+}
+
+/** The raw header block of `mail.getHeaders`. */
+export function headers(now: Date, m: Mail): string {
+  return [
+    `From: ${m.fromName} <${m.fromEmail}>`,
+    `To: ${m.to.map((a) => a.email).join(', ')}`,
+    `Subject: ${m.subject}`,
+    `Date: ${new Date(dateOf(m, now)).toUTCString()}`,
+    `Message-ID: ${base(m, now).message_id}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8',
+  ].join('\r\n');
+}
+
 /** `search.messages`: the words and the `from:`, `to:`, `subject:`, `has:attachment`, `is:` operators of the spec. */
 export function searchResults(
   now: Date,
@@ -425,6 +628,13 @@ export function searchResults(
     else if (key === 'is' && value === 'unread') test = (m) => !isRead(m);
     else if (key === 'is' && value === 'read') test = isRead;
     else if (key === 'is' && value === 'starred') test = isStarred;
+    else if ((key === 'after' || key === 'before') && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const day = new Date(`${value}T00:00:00`).getTime();
+      test = (m) =>
+        key === 'after'
+          ? new Date(dateOf(m, now)).getTime() >= day
+          : new Date(dateOf(m, now)).getTime() < day;
+    } else if (key === 'in') test = (m) => m.folder.toLowerCase().endsWith(value) || value === 'all';
     else words.push(raw);
     if (test) {
       const t = test;
@@ -449,4 +659,50 @@ export function searchResults(
     .sort((a, b) => dateOf(b, now).localeCompare(dateOf(a, now)))
     .slice(offset, offset + limit);
   return { messages: rows.map((m) => ({ ...base(m, now), thread_id: m.threadId })), query: q };
+}
+
+/** More files than the open mail has, for the attachments view: held by messages that exist. */
+const extraFiles: { mail: number; part: string; filename: string; type: string; size: number }[] = [
+  { mail: 7101, part: '2', filename: 'calendrier-avent.pdf', type: 'application/pdf', size: 880 * 1024 },
+  { mail: 7101, part: '3', filename: 'affiche.jpg', type: 'image/jpeg', size: 410 * 1024 },
+  { mail: 7102, part: '2', filename: 'bordereau.pdf', type: 'application/pdf', size: 96 * 1024 },
+  {
+    mail: 7102,
+    part: '3',
+    filename: 'releve-janvier.xlsx',
+    type: 'application/vnd.ms-excel',
+    size: 54 * 1024,
+  },
+  { mail: 7103, part: '2', filename: 'sauvegarde.zip', type: 'application/zip', size: 3 * 1024 * 1024 },
+  { mail: 7103, part: '3', filename: 'notes.docx', type: 'application/msword', size: 31 * 1024 },
+];
+
+/** `mail.listAttachments` (asked on #49): every file of the live messages, newest message first. */
+export function listAttachments(
+  now: Date,
+  query: { accountId?: string | null; kind?: string | null; offset?: number; limit?: number },
+) {
+  const rows = live()
+    .filter((m) => !query.accountId || m.account.id === query.accountId)
+    .flatMap((m) => {
+      const own = (m.attachments ?? []).map((a) => ({ ...a }));
+      const more = extraFiles.filter((f) => id(f.mail) === m.id);
+      return [...own, ...more].map((a) => ({
+        messageId: m.id,
+        accountId: m.account.id,
+        folder: folderOf(m),
+        part: a.part,
+        filename: a.filename,
+        type: a.type,
+        size: a.size,
+        subject: m.subject,
+        from_name: m.fromName,
+        from_email: m.fromEmail,
+        date: dateOf(m, now),
+      }));
+    })
+    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  const offset = query.offset ?? 0;
+  const limit = query.limit ?? 50;
+  return { attachments: rows.slice(offset, offset + limit), total: rows.length };
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CaldavReadOnlyBody, ErrorBody, SmtpDisabledBody } from '../common.ts';
+import { BinaryBody, CaldavReadOnlyBody, ErrorBody, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/calendar.md';
@@ -86,6 +86,35 @@ export const Occurrence = z.object({
 
 export const SearchOccurrence = Occurrence.extend({ upcoming: z.boolean() });
 
+/** One reminder of one occurrence (`calendar.dueReminders`). */
+export const DueReminder = z.object({
+  /** `<eventId>|<recurrenceId or empty>|<minute of at since the epoch>`: what dismissing and snoozing are keyed on. */
+  key: z.string(),
+  eventId: Uuid,
+  calendarId: Uuid,
+  recurrenceId: z.string().nullable(),
+  summary: z.string(),
+  location: z.string().nullable(),
+  allDay: z.boolean(),
+  /** As in Occurrence: a UTC instant, or a plain date for an all-day event (end exclusive). */
+  start: z.string(),
+  end: z.string(),
+  /** The UTC instant the reminder is due. */
+  at: IsoInstant,
+});
+
+/**
+ * One reminder of an event as the web edits it (`calendar.getEventReminders`): minutes before the start
+ * (a VALARM `TRIGGER:-PT<n>M`), or a UTC instant (`TRIGGER;VALUE=DATE-TIME`).
+ */
+export const Reminder = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('relative'), minutes: z.number().int().min(0).max(100000) }),
+  z.object({ kind: z.literal('absolute'), at: IsoInstant }),
+]);
+
+/** The default reminders of one calendar (`calendar.listReminderDefaults`), relative ones only. */
+export const ReminderDefaults = z.object({ calendarId: Uuid, reminders: z.array(Reminder) });
+
 export const InvitationConflict = z.object({ summary: z.string(), start: z.string(), end: z.string() });
 
 export const Invitation = z.object({
@@ -117,6 +146,18 @@ export const Invitation = z.object({
 });
 
 export const PendingInvitation = Invitation.extend({ conflicts: z.array(InvitationConflict) });
+
+/** The invitation one mail carries (iMIP), with what its card shows beyond `Invitation`. */
+export const MessageInvitation = PendingInvitation.extend({
+  /** iMIP method of this mail. */
+  method: z.enum(['REQUEST', 'CANCEL', 'REPLY']),
+  /** A REQUEST that changes one already received (a higher SEQUENCE than an earlier copy). */
+  updated: z.boolean(),
+  /** The start of the earlier revision, when `updated`. */
+  previousStart: z.string().nullable(),
+  /** For a REPLY: who answered, with what. */
+  replier: z.object({ name: z.string().nullable(), email: z.string(), status: z.string() }).nullable(),
+});
 
 /** Options the front adds to every write that may send mail. */
 const MailOptions = {
@@ -170,6 +211,60 @@ const IdParams = z.object({ id: Uuid });
 const EventParams = z.object({ eventId: Uuid });
 const Ok = z.object({ ok: z.literal(true) });
 const NotFound = ErrorBody;
+
+export const SharePermission = z.enum(['read', 'write']);
+export const Share = z.object({
+  id: Uuid,
+  /** An account of this instance, or just an address (an invitation by mail). */
+  kind: z.enum(['user', 'email']),
+  email: z.string(),
+  name: z.string().nullable(),
+  permission: SharePermission,
+  /** `pending`: the person has not accepted yet. */
+  status: z.enum(['active', 'pending']),
+});
+export const PublicLink = z.object({ url: z.string(), createdAt: IsoInstant });
+export const SharedWithMe = z.object({
+  /** The id of the share. */
+  id: Uuid,
+  calendarId: Uuid,
+  name: z.string(),
+  color: z.string(),
+  ownerName: z.string().nullable(),
+  ownerEmail: z.string(),
+  permission: SharePermission,
+  status: z.enum(['active', 'pending']),
+});
+export const ShareTarget = z.object({ name: z.string().nullable(), email: z.string() });
+export const WeekDay = z.enum(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']);
+/** The whole RRULE of a series as the web edits it. `byDay[].n`: the Nth such day of the month (1 to 4, or -1 for the last). */
+export const WireRule = z.object({
+  freq: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
+  interval: z.number().int().min(1).max(1000),
+  byDay: z.array(z.object({ n: z.number().int().nullable(), day: WeekDay })).optional(),
+  byMonthDay: z.array(z.number().int()).optional(),
+  count: z.number().int().min(1).max(10_000).nullish(),
+  /** `YYYY-MM-DD`, the last day the series may occur on. */
+  until: z.string().nullish(),
+});
+/** An occurrence of a series that was cancelled (EXDATE), moved or edited (an override). */
+export const SeriesException = z.object({
+  recurrenceId: z.string(),
+  kind: z.enum(['cancelled', 'moved', 'edited']),
+  summary: z.string(),
+  /** The original slot (the EXDATE or RECURRENCE-ID): UTC ISO instants, or `YYYY-MM-DD` for an all-day event. */
+  start: z.string(),
+  end: z.string(),
+  allDay: z.boolean(),
+  /** Where a moved occurrence is now. */
+  newStart: z.string().nullable(),
+});
+/** What the server accepts of the recurrence the web can edit; a 404 reads as nothing. */
+export const RecurrenceSupport = z.object({
+  rules: z.boolean(),
+  following: z.boolean(),
+  exceptions: z.boolean(),
+});
 
 export const calendarRoutes = defineRoutes([
   {
@@ -275,6 +370,40 @@ export const calendarRoutes = defineRoutes([
     spec: `${SPEC}#calendarupdatecalendar`,
   },
   {
+    id: 'calendar.createCalendar',
+    method: 'POST',
+    path: '/api/calendar/calendars',
+    auth: 'session',
+    // The name is checked after the trim (1..200) by the route, the color against #RRGGBB.
+    body: z.object({ accountId: z.string(), name: z.string(), color: z.string().optional() }),
+    responses: {
+      200: Calendar,
+      400: ErrorBody,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendarcreatecalendar`,
+  },
+  {
+    id: 'calendar.deleteCalendar',
+    method: 'DELETE',
+    path: '/api/calendar/calendars/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: Ok,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendardeletecalendar`,
+  },
+  {
     id: 'calendar.listEvents',
     method: 'GET',
     path: '/api/calendar/events',
@@ -317,6 +446,67 @@ export const calendarRoutes = defineRoutes([
     spec: `${SPEC}#calendarcreateevent`,
   },
   {
+    id: 'calendar.dueReminders',
+    method: 'GET',
+    path: '/api/calendar/reminders/due',
+    auth: 'session',
+    query: z.object({ from: z.string(), to: z.string(), tz: z.string().optional() }),
+    responses: { 200: z.object({ reminders: z.array(DueReminder) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#calendarduereminders`,
+  },
+  {
+    id: 'calendar.getEventReminders',
+    method: 'GET',
+    path: '/api/calendar/events/:eventId/reminders',
+    auth: 'session',
+    params: EventParams,
+    query: z.object({ recurrenceId: z.string().optional() }),
+    responses: { 200: z.object({ reminders: z.array(Reminder) }), 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendargeteventreminders`,
+  },
+  {
+    id: 'calendar.setEventReminders',
+    method: 'PUT',
+    path: '/api/calendar/events/:eventId/reminders',
+    auth: 'session',
+    params: EventParams,
+    body: z.object({
+      reminders: z.array(Reminder).max(5),
+      /** `this`, anything else means the whole series. */
+      scope: z.string().optional(),
+      recurrenceId: z.string().nullish(),
+    }),
+    responses: {
+      200: Ok,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendarseteventreminders`,
+  },
+  {
+    id: 'calendar.listReminderDefaults',
+    method: 'GET',
+    path: '/api/calendar/reminder-defaults',
+    auth: 'session',
+    responses: { 200: z.object({ defaults: z.array(ReminderDefaults) }), 401: ErrorBody },
+    spec: `${SPEC}#calendarlistreminderdefaults`,
+  },
+  {
+    id: 'calendar.setReminderDefaults',
+    method: 'PUT',
+    path: '/api/calendar/calendars/:id/reminder-defaults',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ reminders: z.array(Reminder).max(5) }),
+    responses: { 200: Ok, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarsetreminderdefaults`,
+  },
+  {
     id: 'calendar.updateEvent',
     method: 'PATCH',
     path: '/api/calendar/events/:eventId',
@@ -334,6 +524,50 @@ export const calendarRoutes = defineRoutes([
       503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendarupdateevent`,
+  },
+  {
+    id: 'calendar.recurrenceSupport',
+    method: 'GET',
+    path: '/api/calendar/recurrence-support',
+    auth: 'session',
+    responses: { 200: RecurrenceSupport, 401: ErrorBody },
+    spec: `${SPEC}#calendarrecurrencesupport`,
+  },
+  {
+    id: 'calendar.getEventRecurrence',
+    method: 'GET',
+    path: '/api/calendar/events/:eventId/recurrence',
+    auth: 'session',
+    params: EventParams,
+    responses: {
+      200: z.object({ rule: WireRule.nullable(), exceptions: z.array(SeriesException) }),
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#calendargeteventrecurrence`,
+  },
+  {
+    id: 'calendar.setEventRecurrence',
+    method: 'PUT',
+    path: '/api/calendar/events/:eventId/recurrence',
+    auth: 'session',
+    params: EventParams,
+    body: z.object({
+      rule: WireRule.nullable(),
+      scope: z.string().optional(),
+      recurrenceId: z.string().nullish(),
+    }),
+    responses: {
+      200: Ok,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      409: CodedError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendarseteventrecurrence`,
   },
   {
     id: 'calendar.deleteEvent',
@@ -387,6 +621,42 @@ export const calendarRoutes = defineRoutes([
     spec: `${SPEC}#calendarlistinvitations`,
   },
   {
+    id: 'calendar.getMessageInvitation',
+    method: 'GET',
+    path: '/api/calendar/invitations/by-message/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ invitation: MessageInvitation.nullable() }),
+      401: ErrorBody,
+      404: NotFound,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#calendargetmessageinvitation`,
+  },
+  {
+    id: 'calendar.addInvitation',
+    method: 'POST',
+    path: '/api/calendar/invitations/add',
+    auth: 'session',
+    body: z.object({
+      uid: z.string().min(1).max(1000),
+      recurrenceId: z.string().max(40).nullable().optional(),
+      calendarId: Uuid.optional(),
+    }),
+    responses: {
+      200: z.object({ ok: z.literal(true), eventId: Uuid, calendarId: Uuid }),
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: CodedError,
+      409: CodedError,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendaraddinvitation`,
+  },
+  {
     id: 'calendar.replyInvitation',
     method: 'POST',
     path: '/api/calendar/invitations/reply',
@@ -417,5 +687,124 @@ export const calendarRoutes = defineRoutes([
       503: z.union([SmtpDisabledBody, CaldavReadOnlyBody]),
     },
     spec: `${SPEC}#calendarreplyinvitation`,
+  },
+  // Sharing (specs/api/calendar.md#sharing): stored in Postgres, not on the CalDAV server, which has no
+  // sharing standard. A person sees a calendar shared with them from the addresses of their own mail accounts.
+  {
+    id: 'calendar.listShares',
+    method: 'GET',
+    path: '/api/calendar/calendars/:id/shares',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ shares: z.array(Share), publicLink: PublicLink.nullable() }),
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#calendarlistshares`,
+  },
+  {
+    id: 'calendar.addShare',
+    method: 'POST',
+    path: '/api/calendar/calendars/:id/shares',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ email: z.string(), permission: SharePermission }),
+    responses: {
+      200: Share,
+      400: CodedError,
+      401: ErrorBody,
+      404: NotFound,
+      409: CodedError,
+    },
+    spec: `${SPEC}#calendaraddshare`,
+  },
+  {
+    id: 'calendar.updateShare',
+    method: 'PATCH',
+    path: '/api/calendar/calendars/:id/shares/:shareId',
+    auth: 'session',
+    params: z.object({ id: Uuid, shareId: Uuid }),
+    body: z.object({ permission: SharePermission }),
+    responses: {
+      200: Share,
+      400: CodedError,
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#calendarupdateshare`,
+  },
+  {
+    id: 'calendar.removeShare',
+    method: 'DELETE',
+    path: '/api/calendar/calendars/:id/shares/:shareId',
+    auth: 'session',
+    params: z.object({ id: Uuid, shareId: Uuid }),
+    responses: { 200: Ok, 401: ErrorBody, 404: NotFound, 502: ErrorBody },
+    spec: `${SPEC}#calendarremoveshare`,
+  },
+  {
+    id: 'calendar.createPublicLink',
+    method: 'PUT',
+    path: '/api/calendar/calendars/:id/public-link',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: PublicLink, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarcreatepubliclink`,
+  },
+  {
+    // No session: the long random token in the path is the credential. Read-only ICS feed of one calendar.
+    id: 'calendar.publicFeed',
+    method: 'GET',
+    path: '/api/calendar/public/:token',
+    auth: 'none',
+    params: z.object({ token: z.string() }),
+    responses: { 200: z.union([z.string(), BinaryBody]), 404: NotFound },
+    spec: `${SPEC}#calendarpublicfeed`,
+  },
+  {
+    id: 'calendar.revokePublicLink',
+    method: 'DELETE',
+    path: '/api/calendar/calendars/:id/public-link',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: Ok, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarrevokepubliclink`,
+  },
+  {
+    id: 'calendar.listSharedWithMe',
+    method: 'GET',
+    path: '/api/calendar/shared-with-me',
+    auth: 'session',
+    responses: { 200: z.object({ calendars: z.array(SharedWithMe) }), 401: ErrorBody },
+    spec: `${SPEC}#calendarlistsharedwithme`,
+  },
+  {
+    id: 'calendar.answerShare',
+    method: 'POST',
+    path: '/api/calendar/shared-with-me/:id',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ accept: z.boolean() }),
+    responses: { 200: Ok, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendaranswershare`,
+  },
+  {
+    id: 'calendar.leaveShare',
+    method: 'DELETE',
+    path: '/api/calendar/shared-with-me/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: Ok, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarleaveshare`,
+  },
+  {
+    id: 'calendar.shareTargets',
+    method: 'GET',
+    path: '/api/calendar/share-targets',
+    auth: 'session',
+    query: z.object({ q: z.string() }),
+    responses: { 200: z.object({ users: z.array(ShareTarget) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#calendarsharetargets`,
   },
 ]);

@@ -1,0 +1,98 @@
+// What the first-run flow needs beyond the Réglages > Comptes mock (`settings/accounts.ts`, which answers
+// autodiscover, test, create and delete): the account list with no account at all, the folders of an account
+// that was just added, the folder choice, and a simulated first sync on `/ws`.
+// `globalThis.__mockNoAccounts = true` (set before the page loads) starts with no account;
+// `__mockBrokenAccount = true` puts the second one in an `auth_failed` error.
+import { route } from '@plimail/client';
+import { HttpResponse, http } from 'msw';
+import * as fx from './fixtures.ts';
+import { createdMailAccounts, resetAccountsMocks } from './settings/accounts.ts';
+
+let synced: string[] | null = null;
+const syncing = new Set<string>();
+/** The folder paths each `setSyncedFolders` call sent. */
+export const syncedFolderCalls: string[][] = [];
+
+export function resetOnboardingMock() {
+  resetAccountsMocks();
+  synced = null;
+  syncing.clear();
+  syncedFolderCalls.length = 0;
+}
+
+export function listAccounts() {
+  const flags = globalThis as { __mockNoAccounts?: boolean; __mockBrokenAccount?: boolean };
+  const base = flags.__mockBrokenAccount
+    ? fx.accounts.map((a, i) =>
+        i === 1
+          ? { ...a, sync_error: 'AUTHENTICATIONFAILED Invalid credentials', sync_error_code: 'auth_failed' }
+          : a,
+      )
+    : fx.accounts;
+  return [...(flags.__mockNoAccounts ? [] : base), ...createdMailAccounts()];
+}
+
+const p = (id: Parameters<typeof route>[0]) => `*${route(id).path}`;
+
+let broadcast: ((message: string) => void) | null = null;
+/** `handlers.ts` hands over the `/ws` broadcast; tests do not, and the sync is then not simulated. */
+export function setBroadcaster(fn: (message: string) => void) {
+  broadcast = fn;
+}
+
+/** In `vite --mode mock` only: a backfill that counts up on `/ws`, then the sync complete. */
+function simulateSync(accountId: string) {
+  if (import.meta.env.MODE !== 'mock' || !broadcast || syncing.has(accountId)) return;
+  syncing.add(accountId);
+  const send = (e: object) => broadcast?.(JSON.stringify({ accountId, ...e }));
+  send({ type: 'backfill_all_start' });
+  for (let i = 1; i <= 5; i++) {
+    setTimeout(() => send({ type: 'backfill_progress', synced: i * 120, total: 600 }), i * 800);
+  }
+  setTimeout(
+    () => {
+      send({ type: 'backfill_all_complete' });
+      send({ type: 'sync_complete' });
+    },
+    5 * 800 + 400,
+  );
+}
+
+export const onboardingHandlers = [
+  http.put(p('accounts.setSyncedFolders'), async ({ request, params }) => {
+    if (!createdMailAccounts().some((a) => a.id === params.id)) {
+      return HttpResponse.json({ error: 'Account not found' }, { status: 404 });
+    }
+    const { paths } = (await request.json()) as { paths: string[] };
+    synced = paths;
+    syncedFolderCalls.push(paths);
+    return HttpResponse.json({ ok: true });
+  }),
+  http.get(p('mail.listFolders'), ({ params }) => {
+    const row = createdMailAccounts().find((a) => a.id === params.id);
+    if (!row) return undefined;
+    simulateSync(row.id);
+    const f = (n: number, path: string, use: string | null) => ({
+      id: fx.id(5000 + n),
+      account_id: row.id,
+      path,
+      name: path,
+      delimiter: '/',
+      special_use: use,
+      no_select: false,
+      total_count: 10,
+      unread_count: 0,
+      cached_total_count: null,
+      cached_unread_count: null,
+      counts_known: true,
+      counts_stale: false,
+    });
+    return HttpResponse.json([
+      f(1, 'INBOX', '\\Inbox'),
+      f(2, 'Sent', '\\Sent'),
+      f(3, 'Archive', '\\Archive'),
+    ]);
+  }),
+];
+
+export const syncedFoldersOf = () => synced;

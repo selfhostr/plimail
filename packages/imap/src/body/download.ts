@@ -1,4 +1,12 @@
-import { parseMessage, pgpBodyKind, pgpKindOfStructure } from '@plimail/mime';
+import {
+  c1ToWindows1252,
+  decodeUndeclared,
+  isWindows1252Label,
+  parseMessage,
+  pgpBodyKind,
+  pgpKindOfStructure,
+  trimPartialUtf8,
+} from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { assembleBodyMessage, type DownloadedText } from './assemble.ts';
 import { renderCalendarInvite } from './calendarInvite.ts';
@@ -39,6 +47,30 @@ export async function readStream(stream: AsyncIterable<Buffer | string> | undefi
   const chunks: Buffer[] = [];
   if (stream) for await (const c of stream) chunks.push(typeof c === 'string' ? Buffer.from(c) : c);
   return Buffer.concat(chunks);
+}
+
+/**
+ * The text of one body part, as UTF-8 bytes. imapflow undoes the transfer encoding, converts every charset
+ * it knows to UTF-8 and then calls the part utf-8; a part without a charset, labelled us-ascii, or labelled
+ * with one it does not know comes as received, and is read as UTF-8 when valid, else as windows-1252 (INV-13).
+ * imapflow (iconv-lite) reads iso-8859-1 as true Latin-1, where browsers and mail clients read windows-1252:
+ * `declaredCharset` (the part's BODYSTRUCTURE charset) lets the C1 controls that gives be read again as
+ * windows-1252. A part cut at `maxBytes` inside a character loses that character, never ends in U+FFFD.
+ * Both the reader and the snippet indexer read text parts here, so they always agree.
+ */
+export async function downloadText(
+  client: ImapFlow,
+  uid: number | string,
+  part: string,
+  maxBytes: number,
+  declaredCharset?: string | null,
+): Promise<Buffer> {
+  const { meta, content } = await client.download(String(uid), part, { uid: true, maxBytes });
+  const bytes = await readStream(content);
+  if (!/^utf-?8$/i.test(meta?.charset?.trim() ?? '')) return Buffer.from(decodeUndeclared(bytes), 'utf8');
+  const whole = Buffer.from(trimPartialUtf8(bytes));
+  if (!isWindows1252Label(declaredCharset)) return whole;
+  return Buffer.from(c1ToWindows1252(whole.toString('utf8')), 'utf8');
 }
 
 /** The decoded bytes of one part. The mailbox must already be selected. */
@@ -139,7 +171,7 @@ export async function downloadBody(client: ImapFlow, uid: number | string): Prom
 
   const texts = new Map<string, DownloadedText>();
   for (const p of analysis.bodyParts) {
-    const bytes = await downloadPart(client, uid, p.part, MAX_TEXT_PART_BYTES);
+    const bytes = await downloadText(client, uid, p.part, MAX_TEXT_PART_BYTES, p.charset);
     if (bytes.length > 0) texts.set(p.part, { type: p.type, bytes });
   }
   const assembled = analysis.bodyTree ? assembleBodyMessage(analysis.bodyTree, texts) : null;

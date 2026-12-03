@@ -149,6 +149,26 @@ describe('render rules "better on purpose" (issue #49)', () => {
     );
   });
 
+  it('explains the subject of subject-missing-and-long cut to 500 characters, and only that cut', () => {
+    const long = 'Very long subject '.repeat(60).trim();
+    expect(
+      run('subject-missing-and-long', snap(long, '<p>x</p>'), snap(long.slice(0, 500), '<p>x</p>'))
+        .unexplained,
+    ).toBe(0);
+    // cut elsewhere, or another text: still reported
+    expect(
+      run('subject-missing-and-long', snap(long, '<p>x</p>'), snap(long.slice(0, 499), '<p>x</p>'))
+        .unexplained,
+    ).toBeGreaterThan(0);
+    expect(
+      run('subject-missing-and-long', snap(long, '<p>x</p>'), snap(`x${long.slice(0, 499)}`, '<p>x</p>'))
+        .unexplained,
+    ).toBeGreaterThan(0);
+    expect(
+      run('cjk-plain', snap(long, '<p>x</p>'), snap(long.slice(0, 500), '<p>x</p>')).unexplained,
+    ).toBeGreaterThan(0);
+  });
+
   it('explains the concatenated inline parts of cjk-mixed, and only those values', () => {
     const old = withBody(snap('s', '<p>日本</p>'), '한국', '<p>日本</p>', '한국');
     const neu = withBody(snap('s', '<p>日本</p>'), '日本\n\n한국', '<p>日本</p><div>한국</div>', '日本 한국');
@@ -200,5 +220,80 @@ describe('render allowlist, G2 run 5 (issue #49)', () => {
     ).toBeGreaterThan(0);
     expect(run('cid-other', [png], [svg, png])).toBeGreaterThan(0);
     expect(run('cid-related', [png], [])).toBeGreaterThan(0);
+  });
+});
+
+describe('render allowlist, G2 run 8: local references (#233)', () => {
+  const withHtml = (name: 'default' | 'remoteImages', html: string): Snapshot => {
+    const s = snap('s', '<p>x</p>');
+    return {
+      ...s,
+      bodies: { [name]: { status: 200, body: { html, text: null, attachments: [], pgp: null } } },
+    };
+  };
+  const run = (msg: string, legacy: Snapshot, neu: Snapshot) => {
+    const corpus = [{ name: msg, messageId: '<r@x>' }];
+    const result = diffSnapshots(corpus, new Map([['<r@x>', legacy]]), new Map([['<r@x>', neu]]));
+    return renderReport(corpus, result, [...renderExplained, ...explained], { legacy: 'old', new: 'new' })
+      .unexplained;
+  };
+  // html-trap's two relative images, with the other attributes of its body (sorted, compared by index).
+  const page = '<p style="a"><a href="https://x.example/" rel="noopener">l</a></p>';
+  const trapOld = `${page}<img src="x" loading="lazy" decoding="async"><img src=x loading="lazy">`;
+  const trapNew = `${page}<img loading="lazy" decoding="async"><img loading="lazy">`;
+
+  it('the relative <img src=x> of html-trap, removed by the new sanitizer', () => {
+    expect(run('html-trap', withHtml('default', trapOld), withHtml('default', trapNew))).toBe(0);
+  });
+
+  it('not in another message, nor a remote image lost', () => {
+    expect(run('newsletter', withHtml('default', trapOld), withHtml('default', trapNew))).toBeGreaterThan(0);
+    const remote = `${page}<img src="https://x.example/a.png" loading="lazy" decoding="async">`;
+    expect(run('html-trap', withHtml('default', remote), withHtml('default', trapNew))).toBeGreaterThan(0);
+  });
+
+  it('a protocol-relative image proxied as https in newsletter-trackers, and only as https', () => {
+    const img = (u: string) =>
+      `<img src="/api/mail/messages/a/image?u=${encodeURIComponent(u)}" decoding="async">`;
+    const old = withHtml('remoteImages', img('//cdn.news.example/p.png'));
+    expect(
+      run('newsletter-trackers', old, withHtml('remoteImages', img('https://cdn.news.example/p.png'))),
+    ).toBe(0);
+    expect(
+      run('newsletter-trackers', old, withHtml('remoteImages', img('http://cdn.news.example/p.png'))),
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe('render allowlist, G2 run 13: windows-1252 bytes under a us-ascii label (#406)', () => {
+  const withText = (text: string): Snapshot => {
+    const s = snap('s', '<p>x</p>');
+    return {
+      ...s,
+      listAfter: { ...(s.listAfter as object), snippet: text },
+      bodies: { default: { status: 200, body: { html: null, text, attachments: [], pgp: null } } },
+    };
+  };
+  const run = (msg: string, legacy: string, neu: string) => {
+    const corpus = [{ name: msg, messageId: '<a@x>' }];
+    const result = diffSnapshots(
+      corpus,
+      new Map([['<a@x>', withText(legacy)]]),
+      new Map([['<a@x>', withText(neu)]]),
+    );
+    return renderReport(corpus, result, [...renderExplained, ...explained], { legacy: 'old', new: 'new' })
+      .unexplained;
+  };
+  const old = 'It�s �fine� � really�';
+
+  it('the windows-1252 reading of us-ascii-c1-8bit, where the old side showed U+FFFD', () => {
+    expect(run('us-ascii-c1-8bit', old, 'It’s “fine” – really…')).toBe(0);
+  });
+
+  it('not a C1 control left in, nor another message, nor the iso-8859-1 fixtures', () => {
+    expect(run('us-ascii-c1-8bit', old, 'It\u0092s \u0093fine\u0094 \u0096 really\u0085')).toBeGreaterThan(0);
+    expect(run('us-ascii-c1-8bit', old, 'It’s �fine�')).toBeGreaterThan(0);
+    expect(run('newsletter', old, 'It’s “fine” – really…')).toBeGreaterThan(0);
+    expect(run('iso-8859-1-c1-8bit', 'J’ai', 'J\u0092ai')).toBeGreaterThan(0);
   });
 });

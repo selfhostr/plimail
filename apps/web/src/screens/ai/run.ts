@@ -9,7 +9,7 @@ import {
   AiErrorCode as Codes,
   AiResult as Result,
   SseDelta,
-} from './contract.ts';
+} from '@plimail/contract';
 
 export type SseEvent = { event: string; data: string };
 
@@ -19,6 +19,8 @@ export type SseEvent = { event: string; data: string };
  */
 export function sseParser(onEvent: (e: SseEvent) => void) {
   let buffer = '';
+  /** The last chunk ended on a CR: an LF that starts the next one belongs to the same line end. */
+  let afterCR = false;
   let event = 'message';
   let data: string[] = [];
   const line = (raw: string) => {
@@ -38,7 +40,9 @@ export function sseParser(onEvent: (e: SseEvent) => void) {
   };
   return {
     push(chunk: string) {
-      buffer += chunk;
+      const text = afterCR && chunk.startsWith('\n') ? chunk.slice(1) : chunk;
+      afterCR = text.endsWith('\r');
+      buffer += text;
       const lines = buffer.split(/\r\n|\r|\n/);
       buffer = lines.pop() ?? '';
       for (const l of lines) line(l);

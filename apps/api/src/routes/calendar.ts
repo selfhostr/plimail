@@ -1,24 +1,35 @@
 // /api/calendar: CalDAV accounts, calendars, events expanded for display, writes to the server, and
 // invitations (specs/api/calendar.md). Contracts: packages/contract/src/api/calendar.ts.
+import { randomUUID } from 'node:crypto';
 import {
   applyEdit,
   buildEvent,
+  type EventReminder,
   eventLoopYielder,
+  eventReminders,
   eventTimes,
   expandResourceAsync,
   inviteContent,
   inviteInfo,
+  kyselySyncStore,
+  MAX_REMINDER_MINUTES,
   occurrenceOnly,
+  REMINDER_REACH_MS,
+  remindersBetween,
   removeOccurrence,
   roleOf,
   searchEvents,
+  setEventReminders,
 } from '@plimail/calendar';
 import { calendarRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
+import { sql } from 'kysely';
+import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
+import { acceptedCalendarIds, isPrivateEvent, sharedWithUser } from '../calendar/shares.ts';
 import {
   type CalendarForWrite,
   findOwnedMailAccount,
@@ -35,10 +46,12 @@ import {
   UUID_RE,
 } from '../calendar/store.ts';
 import {
+  attendeeFirst,
   badZone,
   COLOR_RE,
   clampInterval,
   eventInput,
+  idFirst,
   MAX_WINDOW_MS,
   messages,
   RID_RE,
@@ -46,8 +59,15 @@ import {
 } from '../calendar/validation.ts';
 import { EventWrites, type Failure, mailOptions, readOnly, writeFailure } from '../calendar/writes.ts';
 import type { AppEnv } from '../env.ts';
+import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
 import { calendarWritesOff, sendingOff } from './helpers.ts';
+
+/** The widest window of `calendar.dueReminders` (the web asks for about three days). */
+const MAX_REMINDER_WINDOW_MS = 31 * 86_400_000;
+
+/** Where `calendar.setReminderDefaults` keeps them: `users.preferences`, `{ [calendarId]: Reminder[] }`. */
+const DEFAULTS_KEY = 'calendarReminderDefaults';
 
 const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
   [K in (typeof calendarRoutes)[number] as K['id']]: K;
@@ -85,6 +105,18 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   const writes = new EventWrites(deps);
   const invitations = new InvitationService(deps, writes);
   const limit = searchLimiter();
+  // The routes that ask the CalDAV server run at most DAV_PER_USER at once per user (the others wait).
+  const dav = davRoute(api);
+
+  // The zone the user chose for the calendar (PATCH /api/auth/preferences `calendarTimezone`), if any.
+  async function preferredZone(userId: string): Promise<string | null> {
+    const row = await db
+      .selectFrom('users')
+      .select(sql<unknown>`preferences->'calendarTimezone'`.as('tz'))
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    return typeof row?.tz === 'string' && row.tz.length < 100 ? row.tz : null;
+  }
 
   // Plaintext HTTP only for a genuinely private address the admin allowed; the client enforces it again on
   // every connection, redirects included.
@@ -167,7 +199,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     return c.json((await listAccounts(db, c.get('userId'))).map(publicAccount), 200);
   });
 
-  api.route(
+  dav(
     R['calendar.addAccount'],
     async (c, { body }) => {
       const userId = c.get('userId');
@@ -201,7 +233,10 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       try {
         await rt.client.discoverCalendars({ serverUrl, username, password, allowPrivate });
       } catch (err) {
-        return bad(c, (err as Error).message);
+        const unreachable = unreachableAnswer((err as Error).message);
+        if (!unreachable) return bad(c, (err as Error).message);
+        deps.log.warn({ err }, 'calendar: account check could not reach the server');
+        return bad(c, unreachable);
       }
       const label = name?.trim().slice(0, FALLBACK_NAME_MAX) || new URL(serverUrl).hostname;
       return c.json(
@@ -236,7 +271,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     );
   });
 
-  api.route(
+  dav(
     R['calendar.addAccountFromMail'],
     async (c, { body }) => {
       const userId = c.get('userId');
@@ -294,25 +329,29 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     },
   );
 
-  api.route(R['calendar.updateAccount'], async (c, { params, body }) => {
-    const userId = c.get('userId');
-    if (!UUID_RE.test(params.id) || !(await loadAccount(db, userId, params.id))) return notFound(c);
-    const set: { name?: string; interval_min?: number; password?: string } = {};
-    if (body.name?.trim()) set.name = body.name.trim().slice(0, FALLBACK_NAME_MAX);
-    if (body.intervalMin != null) set.interval_min = clampInterval(body.intervalMin);
-    if (body.password) set.password = encrypt(body.password, services.encryptionKey) as string;
-    if (Object.keys(set).length) {
-      await db
-        .updateTable('caldav_accounts')
-        .set(set)
-        .where('id', '=', params.id)
-        .where('user_id', '=', userId)
-        .execute();
-    }
-    return c.json(publicAccount((await loadAccount(db, userId, params.id)) as never), 200);
-  });
+  api.route(
+    R['calendar.updateAccount'],
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      if (!UUID_RE.test(params.id) || !(await loadAccount(db, userId, params.id))) return notFound(c);
+      const set: { name?: string; interval_min?: number; password?: string } = {};
+      if (body.name?.trim()) set.name = body.name.trim().slice(0, FALLBACK_NAME_MAX);
+      if (body.intervalMin != null) set.interval_min = clampInterval(body.intervalMin);
+      if (body.password) set.password = encrypt(body.password, services.encryptionKey) as string;
+      if (Object.keys(set).length) {
+        await db
+          .updateTable('caldav_accounts')
+          .set(set)
+          .where('id', '=', params.id)
+          .where('user_id', '=', userId)
+          .execute();
+      }
+      return c.json(publicAccount((await loadAccount(db, userId, params.id)) as never), 200);
+    },
+    { onInvalid: idFirst('id') },
+  );
 
-  api.route(R['calendar.syncAccount'], async (c, { params }) => {
+  dav(R['calendar.syncAccount'], async (c, { params }) => {
     const userId = c.get('userId');
     const account = UUID_RE.test(params.id) ? await loadAccount(db, userId, params.id) : null;
     if (!account) return notFound(c);
@@ -345,8 +384,30 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   // ── Calendars ──
 
   api.route(R['calendar.listCalendars'], async (c, { query }) => {
-    const rows = await listCalendars(db, c.get('userId'), query.all === '1');
-    return c.json(rows.map(publicCalendar), 200);
+    const userId = c.get('userId');
+    const rows = await listCalendars(db, userId, query.all === '1');
+    // Calendars shared with the user and accepted: read-only, grouped under the owner (never the owner's account).
+    const shared = (await sharedWithUser(db, userId)).filter((s) => s.status === 'active');
+    return c.json(
+      [
+        ...rows.map(publicCalendar),
+        ...shared.map((s) =>
+          publicCalendar({
+            id: s.calendar_id,
+            account_id: s.share_id,
+            account_name: s.owner_name || s.owner_email,
+            name: s.name,
+            display_name: null,
+            server_color: null,
+            color: s.color,
+            ignored: false,
+            visible: true,
+            read_only: true,
+          }),
+        ),
+      ],
+      200,
+    );
   });
 
   api.route(
@@ -391,14 +452,17 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       return c.json(publicCalendar(await loadCalendarRow(db, params.id)), 200);
     },
     {
-      onInvalid: messages(
-        {
-          color: 'Invalid color',
-          displayName: 'Invalid name',
-          ignored: 'Invalid value',
-          visible: 'Invalid value',
-        },
-        'Invalid request',
+      onInvalid: idFirst(
+        'id',
+        messages(
+          {
+            color: 'Invalid color',
+            displayName: 'Invalid name',
+            ignored: 'Invalid value',
+            visible: 'Invalid value',
+          },
+          'Invalid request',
+        ),
       ),
     },
   );
@@ -416,6 +480,76 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     calendarId: row.calendar_id,
     readOnly: row.read_only,
     ...roleOf(occ, mine),
+  });
+
+  api.route(
+    R['calendar.createCalendar'],
+    async (c, { body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
+      const userId = c.get('userId');
+      if (!UUID_RE.test(body.accountId)) return notFound(c);
+      const name = body.name.replace(/[\r\n]+/g, ' ').trim();
+      if (!name || name.length > 200) return bad(c, 'Invalid name');
+      if (body.color !== undefined && !COLOR_RE.test(body.color)) return bad(c, 'Invalid color');
+      const found = await loadAccount(db, userId, body.accountId);
+      if (!found) return notFound(c);
+      const account = { ...found, user_id: userId };
+      try {
+        const creds = await rt.sync.credentialsFor(account);
+        const home = await rt.sync.calendarHome(account, creds);
+        const url = new URL(`${randomUUID()}/`, home.endsWith('/') ? home : `${home}/`).href;
+        await rt.client.makeCalendar(url, creds, { name, color: body.color ?? null });
+        const row = await kyselySyncStore(db).upsertCalendar(account, url, {
+          url,
+          name,
+          color: body.color?.toLowerCase() ?? null,
+          ctag: null,
+          readOnly: false,
+        });
+        if (body.color) {
+          await db
+            .updateTable('calendars')
+            .set({ color: body.color.toLowerCase() })
+            .where('id', '=', row.id)
+            .execute();
+        }
+        return c.json(publicCalendar(await loadCalendarRow(db, row.id)), 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, account.id));
+      }
+    },
+    {
+      onInvalid: messages(
+        { name: 'Invalid name', color: 'Invalid color', accountId: { error: 'Not found', status: 404 } },
+        'Invalid request',
+      ),
+    },
+  );
+
+  api.route(R['calendar.deleteCalendar'], async (c, { params }) => {
+    const off = calendarWritesOff(c);
+    if (off) return off;
+    const userId = c.get('userId');
+    if (!UUID_RE.test(params.id)) return notFound(c);
+    const calendar = await db
+      .selectFrom('calendars as c')
+      .innerJoin('caldav_accounts as a', 'a.id', 'c.account_id')
+      .select(['c.id', 'c.url', 'c.read_only', 'c.account_id', 'a.server_url', 'a.username', 'a.password'])
+      .where('c.id', '=', params.id)
+      .where('c.user_id', '=', userId)
+      .executeTakeFirst();
+    if (!calendar) return notFound(c);
+    if (calendar.read_only) return fail(c, readOnly());
+    try {
+      const creds = await writes.credentialsFor({ ...calendar, id: calendar.account_id, user_id: userId });
+      await rt.client.deleteCalendar(calendar.url, creds);
+    } catch (err) {
+      return fail(c, await writeFailure(deps, err, calendar.account_id));
+    }
+    // Events go with the row (ON DELETE CASCADE).
+    await db.deleteFrom('calendars').where('id', '=', calendar.id).where('user_id', '=', userId).execute();
+    return c.json({ ok: true as const }, 200);
   });
 
   api.route(
@@ -438,6 +572,25 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         .where('e.range_start', '<', new Date(toMs))
         .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
         .execute();
+      // Accepted shares: the owner's rows, shown read-only (the owner's own visibility choice does not apply).
+      const sharedIds = await acceptedCalendarIds(db, userId);
+      if (sharedIds.length) {
+        rows.push(
+          ...(
+            await db
+              .selectFrom('calendar_events as e')
+              .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+              .select(['e.id', 'e.calendar_id', 'e.ical', 'c.read_only'])
+              .where('e.calendar_id', 'in', sharedIds)
+              .where('c.ignored', '=', false)
+              .where('e.range_start', '<', new Date(toMs))
+              .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
+              .execute()
+          )
+            .filter((r) => !isPrivateEvent(r.ical))
+            .map((r) => ({ ...r, read_only: true })),
+        );
+      }
       const mine = new Set(await rt.invites.knownAddresses(userId));
       const events = [];
       // This process also runs the mail engine: a large calendar or a long series must not hold it up.
@@ -455,6 +608,176 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       return c.json({ events }, 200);
     },
     { onInvalid: messages({}, 'Invalid date range') },
+  );
+
+  // A reminder is due before (or after) its occurrence: the rows read reach that far around the window.
+  api.route(
+    R['calendar.dueReminders'],
+    async (c, { query }) => {
+      const userId = c.get('userId');
+      const fromMs = Date.parse(query.from);
+      const toMs = Date.parse(query.to);
+      if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs)
+        return bad(c, 'Invalid date range');
+      if (toMs - fromMs > MAX_REMINDER_WINDOW_MS) return bad(c, 'Date range too large');
+      const floatingTz =
+        query.tz === undefined ? await preferredZone(userId) : query.tz.length < 100 ? query.tz : null;
+      const rows = await db
+        .selectFrom('calendar_events as e')
+        .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+        .select(['e.id', 'e.calendar_id', 'e.ical'])
+        .where('e.user_id', '=', userId)
+        .where('c.visible', '=', true)
+        .where('c.ignored', '=', false)
+        .where('e.ical', 'ilike', '%BEGIN:VALARM%')
+        .where('e.range_start', '<', new Date(toMs + REMINDER_REACH_MS))
+        .where((eb) =>
+          eb.or([
+            eb('e.range_end', 'is', null),
+            eb('e.range_end', '>', new Date(fromMs - REMINDER_REACH_MS)),
+          ]),
+        )
+        .execute();
+      const reminders = [];
+      const pause = eventLoopYielder();
+      for (const row of rows) {
+        await pause();
+        try {
+          for (const due of await remindersBetween(row.ical, fromMs, toMs, { floatingTz }, pause)) {
+            reminders.push({
+              key: `${row.id}|${due.recurrenceId ?? ''}|${Math.floor(Date.parse(due.at) / 60_000)}`,
+              eventId: row.id,
+              calendarId: row.calendar_id,
+              ...due,
+            });
+          }
+        } catch (err) {
+          deps.log.warn({ err, eventId: row.id }, 'calendar: could not read the reminders of an event');
+        }
+      }
+      reminders.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      return c.json({ reminders }, 200);
+    },
+    { onInvalid: messages({}, 'Invalid date range') },
+  );
+
+  // ── Reminders of one event, and the defaults of each calendar ──
+
+  api.route(
+    R['calendar.getEventReminders'],
+    async (c, { params, query }) => {
+      const event = await writes.event(c.get('userId'), params.eventId);
+      if (!event) return c.json({ error: 'Event not found' }, 404);
+      const recurrenceId = query.recurrenceId || null;
+      if (recurrenceId !== null && !RID_RE.test(recurrenceId))
+        return c.json({ error: 'Event not found' }, 404);
+      try {
+        return c.json({ reminders: eventReminders(event.ical, recurrenceId) }, 200);
+      } catch (err) {
+        deps.log.warn({ err, eventId: event.id }, 'calendar: could not read the reminders of an event');
+        return c.json({ error: 'Event not found' }, 404);
+      }
+    },
+    { onInvalid: idFirst('eventId') },
+  );
+
+  dav(
+    R['calendar.setEventReminders'],
+    async (c, { params, body }) => {
+      if (!UUID_RE.test(params.eventId)) return notFound(c);
+      const off = calendarWritesOff(c);
+      if (off) return off;
+      const userId = c.get('userId');
+      const event = await writes.event(userId, params.eventId);
+      if (!event) return c.json({ error: 'Event not found' }, 404);
+      if (event.read_only) return fail(c, readOnly());
+      const scope = body.scope === 'this' ? 'this' : 'all';
+      const recurrenceId = body.recurrenceId ?? null;
+      if (recurrenceId !== null && !RID_RE.test(recurrenceId)) return bad(c, 'Invalid occurrence');
+      if (scope === 'this' && !recurrenceId) return bad(c, 'Editing one occurrence needs its id');
+      const reminders: EventReminder[] = [];
+      for (const r of body.reminders) {
+        if (r.kind === 'relative') reminders.push(r);
+        else {
+          const ms = Date.parse(r.at);
+          if (!Number.isFinite(ms)) return bad(c, 'Invalid reminder');
+          reminders.push({ kind: 'absolute', at: new Date(ms).toISOString() });
+        }
+      }
+      try {
+        const ical = setEventReminders(event.ical, reminders, { scope, recurrenceId });
+        const creds = await writes.credentialsFor(event);
+        const etag = await writes.versionOf(event, creds);
+        await writes.putKeepingMarkers(event.href, ical, creds, etag);
+        await writes.storeFromServer(event.calendar_id, event.user_id, event.href, ical, creds);
+        return c.json({ ok: true as const }, 200);
+      } catch (err) {
+        return fail(c, await writeFailure(deps, err, event.account_id));
+      }
+    },
+    { onInvalid: idFirst('eventId', messages({ recurrenceId: 'Invalid occurrence' }, 'Invalid reminder')) },
+  );
+
+  api.route(R['calendar.listReminderDefaults'], async (c) => {
+    const userId = c.get('userId');
+    const [row, calendars] = await Promise.all([
+      db
+        .selectFrom('users')
+        .select(sql<unknown>`preferences->${DEFAULTS_KEY}`.as('defaults'))
+        .where('id', '=', userId)
+        .executeTakeFirst(),
+      db.selectFrom('calendars').select('id').where('user_id', '=', userId).execute(),
+    ]);
+    const stored =
+      row?.defaults && typeof row.defaults === 'object' && !Array.isArray(row.defaults)
+        ? (row.defaults as Record<string, unknown>)
+        : {};
+    // A calendar removed since, or an entry the server did not write itself, is left out.
+    const defaults = [];
+    for (const { id } of calendars) {
+      const list = stored[id];
+      if (!Array.isArray(list)) continue;
+      const reminders = list.flatMap((r) => {
+        const minutes = (r as { kind?: unknown; minutes?: unknown } | null)?.minutes;
+        return (r as { kind?: unknown } | null)?.kind === 'relative' &&
+          Number.isInteger(minutes) &&
+          (minutes as number) >= 0 &&
+          (minutes as number) <= MAX_REMINDER_MINUTES
+          ? [{ kind: 'relative' as const, minutes: minutes as number }]
+          : [];
+      });
+      if (reminders.length) defaults.push({ calendarId: id, reminders });
+    }
+    return c.json({ defaults }, 200);
+  });
+
+  api.route(
+    R['calendar.setReminderDefaults'],
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      if (!UUID_RE.test(params.id)) return notFound(c);
+      if (body.reminders.some((r) => r.kind !== 'relative')) {
+        return bad(c, 'Default reminders must be relative');
+      }
+      const calendar = await loadCalendar(db, userId, params.id);
+      if (!calendar) return c.json({ error: 'Calendar not found' }, 404);
+      const minutes = [...new Set(body.reminders.flatMap((r) => (r.kind === 'relative' ? [r.minutes] : [])))];
+      const current = sql`COALESCE(preferences->${DEFAULTS_KEY}, '{}'::jsonb)`;
+      const next = minutes.length
+        ? sql`${current} || jsonb_build_object(${calendar.id}::text, ${JSON.stringify(
+            minutes.map((m) => ({ kind: 'relative', minutes: m })),
+          )}::jsonb)`
+        : sql`${current} - ${calendar.id}::text`;
+      await db
+        .updateTable('users')
+        .set({
+          preferences: sql`jsonb_set(COALESCE(preferences, '{}'::jsonb), ${`{${DEFAULTS_KEY}}`}::text[], ${next})`,
+        })
+        .where('id', '=', userId)
+        .execute();
+      return c.json({ ok: true as const }, 200);
+    },
+    { onInvalid: idFirst('id', messages({}, 'Invalid reminder')) },
   );
 
   api.route(
@@ -486,28 +809,33 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
 
   // ── Writing events ──
 
-  const invalidEvent = messages(
-    {
-      summary: 'Invalid title',
-      location: 'Invalid location',
-      description: 'Invalid description',
-      start: 'Invalid dates',
-      end: 'Invalid dates',
-      allDay: 'Invalid dates',
-      timezone: 'Invalid time zone',
-      recurrence: 'Invalid recurrence',
-      attendees: 'Invalid attendees',
-      reminderMinutes: 'Invalid reminder',
-      recurrenceId: 'Invalid occurrence',
-      status: 'Invalid answer',
-      calendarId: { error: 'Calendar not found', status: 404 },
-      lang: 'Invalid request',
-      mailLabels: 'Invalid request',
-    },
-    'Invalid request',
+  const invalidFields = attendeeFirst(
+    messages(
+      {
+        summary: 'Invalid title',
+        location: 'Invalid location',
+        description: 'Invalid description',
+        start: 'Invalid dates',
+        end: 'Invalid dates',
+        allDay: 'Invalid dates',
+        timezone: 'Invalid time zone',
+        recurrence: 'Invalid recurrence',
+        attendees: 'Invalid attendees',
+        reminderMinutes: 'Invalid reminder',
+        recurrenceId: 'Invalid occurrence',
+        status: 'Invalid answer',
+        calendarId: { error: 'Calendar not found', status: 404 },
+        lang: 'Invalid request',
+        mailLabels: 'Invalid request',
+      },
+      'Invalid request',
+    ),
   );
+  // Create has no event id; the routes on `/events/:eventId` reject a malformed one first, as the old router did.
+  const invalidEvent = invalidFields;
+  const invalidOnEvent = idFirst('eventId', invalidFields);
 
-  api.route(
+  dav(
     R['calendar.createEvent'],
     async (c, { body }) => {
       const off = calendarWritesOff(c);
@@ -554,7 +882,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     { onInvalid: invalidEvent },
   );
 
-  api.route(
+  dav(
     R['calendar.updateEvent'],
     async (c, { params, body }) => {
       // A malformed id is the generic 404 the old router.param gave, before anything else.
@@ -650,10 +978,10 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         return fail(c, await writeFailure(deps, err, event.account_id));
       }
     },
-    { onInvalid: invalidEvent },
+    { onInvalid: invalidOnEvent },
   );
 
-  api.route(
+  dav(
     R['calendar.deleteEvent'],
     async (c, { params, query, body }) => {
       // A malformed id is the generic 404 the old router.param gave, before anything else.
@@ -706,10 +1034,10 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         return fail(c, await writeFailure(deps, err, event.account_id));
       }
     },
-    { onInvalid: invalidEvent },
+    { onInvalid: invalidOnEvent },
   );
 
-  api.route(
+  dav(
     R['calendar.replyEvent'],
     async (c, { params, body }) => {
       // A malformed id is the generic 404 the old router.param gave, before anything else.
@@ -728,7 +1056,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         return fail(c, await writeFailure(deps, err, event.account_id));
       }
     },
-    { onInvalid: invalidEvent },
+    { onInvalid: invalidOnEvent },
   );
 
   // ── Invitations ──
@@ -742,7 +1070,56 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     }
   });
 
-  api.route(
+  api.route(R['calendar.getMessageInvitation'], async (c, { params }) => {
+    if (!UUID_RE.test(params.id)) return notFound(c);
+    try {
+      const invitation = await invitations.forMessage(c.get('userId'), params.id);
+      if (invitation === undefined) return notFound(c);
+      return c.json({ invitation } as never, 200);
+    } catch (err) {
+      deps.log.warn({ err }, 'calendar: the invitation of a mail could not be read');
+      return c.json({ error: 'Could not load the invitation' }, 500);
+    }
+  });
+
+  dav(
+    R['calendar.addInvitation'],
+    async (c, { body }) => {
+      const off = calendarWritesOff(c);
+      if (off) return off;
+      const userId = c.get('userId');
+      const { uid, calendarId } = body;
+      const recurrenceId = body.recurrenceId ?? null;
+      const unlock = invitations.lock(userId, uid, recurrenceId);
+      if (!unlock) return c.json({ error: 'This invitation is being answered', code: 'busy' }, 409);
+      try {
+        const inv = (await invitations.load(userId)).find(
+          (i) => i.uid === uid && (i.recurrenceId || null) === recurrenceId,
+        );
+        if (!inv) return c.json({ error: 'This invitation is no longer open', code: 'gone' }, 404);
+        const added = await invitations.addToCalendar(userId, inv, calendarId);
+        if ('error' in added) return fail(c, await writeFailure(deps, added.error, added.accountId));
+        if ('noCalendar' in added) {
+          return c.json({ error: 'No calendar can take this event', code: 'no_calendar' }, 404);
+        }
+        return c.json({ ok: true as const, ...added }, 200);
+      } finally {
+        unlock();
+      }
+    },
+    {
+      onInvalid: messages(
+        {
+          uid: 'Invalid invitation',
+          recurrenceId: 'Invalid occurrence',
+          calendarId: { error: 'Calendar not found', status: 404 },
+        },
+        'Invalid request',
+      ),
+    },
+  );
+
+  dav(
     R['calendar.replyInvitation'],
     async (c, { body }) => {
       const userId = c.get('userId');

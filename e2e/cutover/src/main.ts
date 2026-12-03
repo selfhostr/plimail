@@ -8,6 +8,7 @@ import { columnChanges, diffList, snapshot } from './db.ts';
 import { readAll } from './read.ts';
 import { Checks, renderReport } from './report.ts';
 import { readReverse, writeNew } from './reverse.ts';
+import { rollForward } from './rollforward.ts';
 import {
   checkNewConfig,
   ensureLegacyEnv,
@@ -91,6 +92,21 @@ try {
     bad.leaked ? `a value is in the output (${bad.detail})` : bad.detail,
   );
 
+  // Then deploy/cutover runs --check-config=schema against the real database, still served by the old
+  // backend: read only, it must accept the level the old backend left (all its migrations recorded).
+  const schemaRun = await checkNewConfig(cfg, newBackendEnv(cfg), 30_000, 'schema');
+  const schema = judgeConfigCheck(schemaRun, [cfg.encryptionKey, cfg.sessionSecret], 'schema ok');
+  checks.add(
+    'config',
+    'preflight: --check-config=schema accepts the database of the old backend (read only)',
+    schema.accepted && !schema.leaked ? 'pass' : 'fail',
+    schema.accepted
+      ? schema.leaked
+        ? 'a secret value is in the output'
+        : undefined
+      : `${schema.detail}: ${schemaRun.output.trim().split('\n').at(-1) ?? ''}`,
+  );
+
   log('step 2: stop the old backend, start the new one on the same database');
   stopLegacy(cfg);
   const before = await snapshot(cfg);
@@ -161,6 +177,9 @@ try {
       `${Date.now() - restartAt} ms`,
     );
     await readReverse(cfg, legacyUrl(cfg), world, rewritten, checks);
+
+    checks.phase = 'roll forward';
+    await rollForward(cfg, world, rewritten, checks, newLog, log);
   }
 } catch (error) {
   fatal = error;

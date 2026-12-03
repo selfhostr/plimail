@@ -49,7 +49,7 @@ async function openThread(page: Page) {
   await expect(list.getByRole('link', { name: /^Mathieu, shadow run G3, Hier/ })).toBeVisible();
   const body = page.frameLocator('iframe[title="Contenu du mail"]');
   await expect(body.getByText('On peut le lancer ce soir si tu valides de ton côté.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Noé Profil et réglages' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Noé Profil et réglages' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'À venir' }).getByRole('listitem')).toHaveCount(2);
   await page.waitForFunction(() => [...document.images].every((img) => img.complete));
   await page.evaluate(() => document.fonts.ready);
@@ -93,6 +93,12 @@ test('mail screen matches the Main mockup', async ({ page }) => {
   const expected = PNG.sync.read(await page.screenshot());
 
   await openThread(page);
+  // What tells several accounts apart (their colours, the quick filter by account) came after the mockup,
+  // which shows the same six accounts without it: compared without it, as the left column in shell.spec.ts.
+  await page.addStyleTag({
+    content:
+      '[data-account-dot], [data-account-mark], [data-account-tag], fieldset[aria-label="Filtrer par compte"] { display: none !important; }',
+  });
   const actual = PNG.sync.read(await page.screenshot());
 
   expect([actual.width, actual.height]).toEqual([expected.width, expected.height]);

@@ -27,7 +27,7 @@ const input = async () => within(await palette()).getByRole('searchbox', { name:
 
 /** A screen that does what the palette asks: here it only records it. */
 function Listener({ seen }: { seen: string[] }) {
-  useCommand('compose', () => seen.push('compose'));
+  useCommand('newEvent', () => seen.push('newEvent'));
   return null;
 }
 
@@ -81,13 +81,29 @@ describe('the command palette', () => {
   it('starts an action: goes to its screen and tells the screen', async () => {
     const user = userEvent.setup();
     const seen: string[] = [];
-    const { router } = await renderApp('/calendar');
+    const { router } = await renderApp('/mail');
     render(<Listener seen={seen} />);
     await user.keyboard('{Control>}k{/Control}');
-    await user.type(await input(), 'ecrire');
+    await user.type(await input(), 'nouvel evenement');
     await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
+    await waitFor(() => expect(seen).toEqual(['newEvent']));
+  });
+
+  it('Écrire goes to the mail and opens the composer', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/calendar');
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await input(), 'ecrire');
+    const item = within(await palette())
+      .getAllByRole('menuitem', { name: /Écrire/ })
+      .find((el) => el.getAttribute('data-key') === 'compose');
+    if (!item) throw new Error('no Écrire command');
+    expect(item.getAttribute('aria-disabled')).toBeNull();
+    expect(item.textContent).not.toContain('Bientôt');
+    await user.click(item);
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
-    await waitFor(() => expect(seen).toEqual(['compose']));
+    expect(await screen.findByRole('region', { name: 'Nouveau message' }, { timeout: 3000 })).toBeTruthy();
   });
 
   it('searches the mail: a choice to search for it, then the best results', async () => {
@@ -139,6 +155,7 @@ describe('commands', () => {
       expect.arrayContaining([
         'compose',
         'newTask',
+        'newList',
         'newEvent',
         'go:unified',
         'go:calendar',

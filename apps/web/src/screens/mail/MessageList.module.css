@@ -145,9 +145,46 @@
   text-overflow: ellipsis;
 }
 
+.subjectLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.subjectLine .subject {
+  flex: 1;
+  min-width: 0;
+}
+
+.account {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .row[data-unread] .link,
 .row[data-unread] .subject {
   font-weight: var(--fw-semibold);
+}
+
+.marks {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--c-ink-3);
+}
+
+.marks > span {
+  display: flex;
+  align-items: center;
 }
 
 .time {
@@ -236,4 +273,43 @@
   margin: 0;
   color: var(--c-ink-2);
   font-size: var(--fs-md);
+}
+
+/* The sender's square doubles as the row's checkbox: a click picks the row for a bulk action. */
+.pick {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pick:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.checkSquare {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-item);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.row[data-checked] {
+  background: var(--c-selected);
+}
+
+.row[draggable="true"] {
+  -webkit-user-drag: element;
 }

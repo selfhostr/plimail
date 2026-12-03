@@ -94,6 +94,31 @@ export class WsCapture {
     });
   }
 
+  /**
+   * Waits until a frame of `type` has arrived. The hub reads the client's frames only once it has looked the
+   * session up and sent `connected`: a ping sent before that is dropped, and no `pong` ever comes.
+   */
+  async waitFor(type: string, timeoutMs = 10_000): Promise<void> {
+    const seen = () =>
+      this.frames.some((f) => {
+        try {
+          return (JSON.parse(f.raw) as { type?: unknown } | null)?.type === type;
+        } catch {
+          return false;
+        }
+      });
+    const end = Date.now() + timeoutMs;
+    while (!seen()) {
+      if (Date.now() > end) throw new Error(`no "${type}" frame on the WebSocket after ${timeoutMs} ms`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  /** Sends the client's one frame, `{"type":"ping"}`: the hub answers `pong` on this socket only. */
+  ping(): void {
+    this.#socket?.send(JSON.stringify({ type: 'ping' }));
+  }
+
   close(): void {
     this.#socket?.close(1000);
     this.#socket = null;

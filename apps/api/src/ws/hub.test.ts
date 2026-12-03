@@ -1,8 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { EngineEvent } from '@plimail/contract';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import { createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
+import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
 import type { WsHub } from './hub.ts';
 
 type Opened = { ws: WebSocket; frames: unknown[]; closed: Promise<{ code: number; reason: string }> };
@@ -229,6 +230,158 @@ describe('WsHub server-initiated close', () => {
   });
 });
 
+describe('INV-22: no live mail on a socket without a valid, unlocked session', () => {
+  const newMail: EngineEvent = {
+    type: 'new_messages',
+    accountId: 'acc',
+    folder: 'INBOX',
+    messages: [],
+    count: 0,
+    alertMessages: [],
+    alertCount: 0,
+  };
+
+  it('INV-22: a refused socket gets no frame, not even an event published while it was refused', async () => {
+    const failing = createTestDeps();
+    failing.sessions.get = async () => {
+      throw new Error('db down');
+    };
+    const cases: Array<[string, () => Promise<{ o: Opened; deps: TestDeps }>, number]> = [
+      [
+        'no cookie',
+        async () => {
+          const { url, deps } = await start();
+          return { o: open(`${url}/ws`), deps };
+        },
+        1008,
+      ],
+      [
+        'locked',
+        async () => {
+          const { url, deps } = await start();
+          const cookie = await loginCookie(deps, { userId: 'u1', locked: true });
+          return { o: open(`${url}/ws`, { cookie }), deps };
+        },
+        1008,
+      ],
+      [
+        'foreign origin',
+        async () => {
+          const { url, deps } = await start();
+          const cookie = await loginCookie(deps, { userId: 'u1' });
+          return { o: open(`${url}/ws`, { cookie, Origin: 'https://evil.example' }), deps };
+        },
+        1008,
+      ],
+      [
+        'session store down',
+        async () => {
+          const { url, deps } = await start(failing);
+          const cookie = await loginCookie(deps, { userId: 'u1' });
+          return { o: open(`${url}/ws`, { cookie }), deps };
+        },
+        1011,
+      ],
+    ];
+    for (const [name, make, code] of cases) {
+      const { o, deps } = await make();
+      // the upgrade is complete, the hub is still deciding about the session
+      await new Promise<void>((r) => o.ws.once('open', () => r()));
+      deps.bus.publish('u1', newMail);
+      deps.hub.send('u1', { type: 'sync_complete', accountId: 'acc' });
+      const closed = await o.closed;
+      expect(closed.code, name).toBe(code);
+      expect(o.frames, name).toEqual([]);
+      expect(deps.hub.count(), name).toBe(0);
+    }
+  });
+
+  it('INV-22: a session locked after the upgrade stops receiving mail', async () => {
+    const { url, deps } = await start();
+    const mine = await connected(url, await loginCookie(deps, { userId: 'u1' }, 'sess'));
+    const { app } = createTestApp(deps);
+    deps.users.add('u1');
+    const lock = await app.request('/api/auth/lock', {
+      method: 'POST',
+      headers: {
+        'X-Requested-With': 'Plimail',
+        'Content-Type': 'application/json',
+        Cookie: await cookieOf(deps, 'sess'),
+      },
+      body: '{}',
+    });
+    expect(lock.status).toBe(200);
+    expect(await mine.closed).toEqual({ code: 1008, reason: 'Locked' });
+    deps.bus.publish('u1', newMail);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mine.frames).toEqual([{ type: 'connected' }]);
+  });
+
+  it('INV-22: logging out closes the sockets of that session only', async () => {
+    const { url, deps } = await start();
+    const out = await connected(url, await loginCookie(deps, { userId: 'u1' }, 'out'));
+    const other = await connected(url, await loginCookie(deps, { userId: 'u1' }, 'other'));
+    const { app } = createTestApp(deps);
+    deps.users.add('u1');
+    const res = await app.request('/api/auth/logout', {
+      method: 'POST',
+      headers: {
+        'X-Requested-With': 'Plimail',
+        'Content-Type': 'application/json',
+        Cookie: await cookieOf(deps, 'out'),
+      },
+      body: '{}',
+    });
+    expect(res.status).toBe(200);
+    expect(await out.closed).toEqual({ code: 1008, reason: 'Unauthorized' });
+    expect(other.ws.readyState).toBe(WebSocket.OPEN);
+    other.ws.close();
+  });
+
+  it('INV-22: events reach only the sockets of the user they concern', async () => {
+    const { url, deps } = await start();
+    const a1 = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    const a2 = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    const b = await connected(url, await loginCookie(deps, { userId: 'b' }));
+    deps.bus.publish('a', newMail);
+    deps.hub.send('a', { type: 'sync_complete', accountId: 'acc' });
+    await until(() => a1.frames.length === 3 && a2.frames.length === 3);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(b.frames).toEqual([{ type: 'connected' }]);
+    for (const o of [a1, a2, b]) o.ws.close();
+  });
+
+  it('INV-22: a user whose sessions are all ended loses every socket', async () => {
+    const { url, deps } = await start();
+    const s1 = await connected(url, await loginCookie(deps, { userId: 'a' }, 's1'));
+    const s2 = await connected(url, await loginCookie(deps, { userId: 'a' }, 's2'));
+    deps.hub.closeUser('a');
+    expect((await s1.closed).code).toBe(1008);
+    expect((await s2.closed).code).toBe(1008);
+  });
+
+  it('INV-22: a client frame over 16 KiB, or in several fragments, closes the socket unparsed', async () => {
+    const { url, deps } = await start();
+    const big = await connected(url, await loginCookie(deps, { userId: 'u1' }));
+    big.ws.send(JSON.stringify({ type: 'ping', pad: 'x'.repeat(20 * 1024) }));
+    expect((await big.closed).code).toBe(1009);
+    expect(big.frames).toEqual([{ type: 'connected' }]);
+
+    const split = await connected(url, await loginCookie(deps, { userId: 'u1' }));
+    split.ws.send(JSON.stringify({ type: 'ping' }), { fin: false });
+    split.ws.send('', { fin: true });
+    expect([1002, 1008, 1009]).toContain((await split.closed).code);
+    expect(split.frames).toEqual([{ type: 'connected' }]);
+  });
+});
+
+/** The cookie header of a session already stored under `id`. */
+async function cookieOf(deps: TestDeps, id: string): Promise<string> {
+  const stored = deps.sessions.sessions.get(id);
+  if (!stored) throw new Error(`no session ${id}`);
+  return loginCookie(deps, stored.data, id);
+}
+
 describe('WsHub session re-check (security audit, findings 1 and 9)', () => {
   it('refuses a session revoked by a password change, though its row is still there', async () => {
     const { url, deps } = await start();
@@ -272,5 +425,31 @@ describe('WsHub session re-check (security audit, findings 1 and 9)', () => {
     await deps.hub.recheck();
     expect(o.ws.readyState).toBe(WebSocket.OPEN);
     o.ws.close();
+  });
+});
+
+describe('WsHub error listeners (INV-21)', () => {
+  it('logs an error of the WebSocket server instead of crashing', async () => {
+    const { hub, deps } = await start();
+    const spy = vi.spyOn(deps.log, 'error');
+    expect(hub.wss.listenerCount('error')).toBeGreaterThan(0);
+    expect(() => hub.wss.emit('error', new Error('boom'))).not.toThrow();
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ err: expect.any(Error) }), expect.any(String));
+  });
+
+  it('closes only the socket that errored', async () => {
+    const { hub, url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'u1' });
+    const a = await connected(url, cookie);
+    const b = await connected(url, cookie);
+    await until(() => hub.count('u1') === 2);
+    const [victim] = [...hub.wss.clients];
+    expect(() => victim?.emit('error', new Error('reset'))).not.toThrow();
+    await until(() => hub.count('u1') === 1);
+    const closed = await Promise.race([a.closed, b.closed]);
+    expect(closed).toBeDefined();
+    expect(hub.count('u1')).toBe(1);
+    const survivor = a.ws.readyState === a.ws.OPEN ? a : b;
+    expect(survivor.ws.readyState).toBe(survivor.ws.OPEN);
   });
 });

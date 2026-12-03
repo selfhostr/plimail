@@ -6,7 +6,9 @@ const SPEC = 'specs/api/admin.md';
 
 const Uuid = z.uuid();
 const IdParams = z.object({ id: z.string() });
-const Paging = z.object({ limit: z.string().optional(), offset: z.string().optional() });
+/** A repeated key (`?limit=1&limit=2`) arrives as an array: the old backend read `parseInt` of its text, so it passes. */
+const PagingValue = z.union([z.string(), z.array(z.string())]).optional();
+const Paging = z.object({ limit: PagingValue, offset: PagingValue });
 
 /** A row of the admin's Users list. `created_at` stays snake case, as the old backend sends it. */
 export const AdminUser = z.object({
@@ -137,6 +139,38 @@ export const adminRoutes = defineRoutes([
     body: z.object({ password: z.string(), pgpKeys: z.array(z.unknown()).optional() }),
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#adminsetuserpassword`,
+  },
+  {
+    // New (asked on #49): an account made by the administrator, whatever the registration mode.
+    id: 'admin.createUser',
+    method: 'POST',
+    path: '/api/admin/users',
+    auth: 'session',
+    body: z.object({ username: z.string(), password: z.string(), isAdmin: z.boolean().optional() }),
+    responses: {
+      200: z.object({ ok: z.literal(true), user: AdminUser }),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      409: ErrorBody,
+    },
+    spec: `${SPEC}#admincreateuser`,
+  },
+  {
+    // New (asked on #49): signs a user out everywhere, with the mechanism of a password change.
+    id: 'admin.revokeUserSessions',
+    method: 'POST',
+    path: '/api/admin/users/:id/sessions/revoke',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: z.object({ ok: z.literal(true), revoked: z.number().int() }),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      404: ErrorBody,
+    },
+    spec: `${SPEC}#adminrevokeusersessions`,
   },
   {
     id: 'admin.listUserIdentities',

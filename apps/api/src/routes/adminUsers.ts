@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
+import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import type { Api, RouteOptions } from '../route.ts';
 import {
@@ -27,7 +28,7 @@ function pageNumber(v: unknown, fallback: number): number {
   return Number.isNaN(n) || n === 0 ? fallback : n;
 }
 
-function paging(query: { limit?: string; offset?: string }, max: number) {
+function paging(query: { limit?: unknown; offset?: unknown }, max: number) {
   return {
     limit: Math.max(Math.min(pageNumber(query.limit, 100), max), 1),
     offset: Math.max(pageNumber(query.offset, 0), 0),
@@ -215,6 +216,7 @@ export function registerAdminUserRoutes(api: Api): void {
           .where('id', '=', id)
           .execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        await deleteRecoveryCodes(trx, id);
       });
       await logAdminChange(c, 'admin_totp_disable', { id, username: before.username });
       return c.json({ ok: true as const });
@@ -262,6 +264,89 @@ export function registerAdminUserRoutes(api: Api): void {
       for (let i = 0; i < unlinked; i++)
         await logAdminChange(c, 'identity_unlinked', { id, username: before.username });
       return c.json({ ok: true as const });
+    },
+    ADMIN,
+  );
+
+  // The admin sees what listUsers lists, for the account just made.
+  api.route(
+    R['admin.createUser'],
+    async (c, { body }) => {
+      const { username, password, isAdmin } = body;
+      if (typeof username !== 'string' || !username || typeof password !== 'string' || !password) {
+        return c.json({ error: 'Username and password required' }, 400);
+      }
+      if (isAdmin !== undefined && typeof isAdmin !== 'boolean') {
+        return c.json({ error: 'isAdmin must be true or false' }, 400);
+      }
+      const problem = passwordProblem(password);
+      if (problem) return c.json({ error: problem }, 400);
+      const normalized = normalizeUsername(username);
+      if ('error' in normalized) return c.json({ error: normalized.error }, 400);
+      const hash = await hashPassword(password);
+      try {
+        const created = await deps.db
+          .insertInto('users')
+          .values({
+            username: normalized.username,
+            password_hash: hash,
+            is_admin: isAdmin === true,
+            ai_enabled: true,
+          })
+          .returning([
+            'id',
+            'username',
+            'created_at',
+            'avatar',
+            'is_admin',
+            'totp_enabled',
+            'last_seen_at',
+            'recovery_email',
+            'ai_enabled',
+          ])
+          .executeTakeFirstOrThrow();
+        await logAdminChange(c, 'admin_user_create', { id: created.id, username: created.username });
+        return c.json({
+          ok: true as const,
+          user: {
+            id: created.id,
+            username: created.username,
+            created_at: created.created_at ? created.created_at.toISOString() : '',
+            avatar: null,
+            isAdmin: created.is_admin,
+            totpEnabled: created.totp_enabled,
+            lastSeenAt: null,
+            recoveryEmail: created.recovery_email,
+            hasPassword: true,
+            aiEnabled: created.ai_enabled,
+          },
+        });
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505')
+          return c.json({ error: 'Username already taken' }, 409);
+        throw err;
+      }
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.revokeUserSessions'],
+    async (c, { params }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      const { id } = params;
+      if (id === c.get('userId')) {
+        return c.json({ error: 'Use your account settings to end your own sessions.' }, 400);
+      }
+      const before = await target(id);
+      if (!before) return c.json({ error: 'User not found' }, 404);
+      // The epoch makes a session that is loading right now fail its next check; destroyUser removes the rows.
+      await bumpSessionEpoch(deps.db, id);
+      const gone = await deps.sessions.destroyUser(id);
+      deps.hub.closeUser(id);
+      await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });
+      return c.json({ ok: true as const, revoked: gone.length });
     },
     ADMIN,
   );

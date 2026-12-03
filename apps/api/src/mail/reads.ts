@@ -2,6 +2,7 @@
 // resolve, reactions. Lists are in lists.ts, search in search.ts.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { excludedPaths, isInbox } from '../accounts/syncedFolders.ts';
 import { LIST_EXTRA, ROW_COLUMNS } from './lists.ts';
 import { enabledAccounts, IN_TRASH, IS_DRAFT, LIVE_SNOOZE, LOOSE_UUID, unifiedIds } from './store.ts';
 
@@ -32,6 +33,7 @@ export async function listFolders(db: Database, userId: string, accountId: strin
     .orderBy('path')
     .execute();
   const selectable = rows.filter((r) => !r.no_select).length;
+  const excluded = await excludedPaths(db, account.id);
   return rows.map((r) => {
     const known =
       r.server_counts_at !== null && r.server_total_count !== null && r.server_unread_count !== null;
@@ -52,6 +54,7 @@ export async function listFolders(db: Database, userId: string, accountId: strin
       counts_stale: !known || r.status_error !== null || age > staleAllowanceMs(r.path, selectable),
       server_counts_at: r.server_counts_at,
       status_attempt_revision: r.status_attempt_revision,
+      synced: isInbox(r.path) || !excluded.has(r.path),
     };
   });
 }
@@ -115,25 +118,39 @@ export async function unreadCounts(db: Database, userId: string, now = Date.now(
   return { total, byAccount, snapshots, complete, snoozed, scheduled };
 }
 
+/** Most messages a thread answers: the newest ones, so a mailing-list subject cannot return every row. */
+export const MAX_THREAD_MESSAGES = 500;
+
 /**
  * Every message of a thread from every folder, oldest first. Copies of one email in one account
- * collapse to one (INBOX first, else the oldest); copies in two accounts both stay.
+ * collapse to one (INBOX first, else the oldest); copies in two accounts both stay. Past
+ * `MAX_THREAD_MESSAGES`, only the newest ones, and `truncated`.
  */
-export async function getThread(db: Database, userId: string, threadId: string, unified: boolean) {
+export async function getThread(
+  db: Database,
+  userId: string,
+  threadId: string,
+  unified: boolean,
+): Promise<{ messages: Record<string, unknown>[]; truncated: boolean }> {
   const accounts = await enabledAccounts(db, userId);
   const ids = unified ? unifiedIds(accounts) : accounts.map((a) => a.id);
-  if (ids.length === 0) return [];
+  if (ids.length === 0) return { messages: [], truncated: false };
   const { rows } = await sql<Record<string, unknown>>`
     WITH deduped AS (
       SELECT DISTINCT ON (m.account_id, coalesce(m.message_id, m.id::text))
              ${ROW_COLUMNS}, m.thread_id, ${LIST_EXTRA}, m.unsubscribed_at,
              ${IS_DRAFT} AS is_draft, ${IN_TRASH} AS in_trash
       FROM messages m JOIN email_accounts a ON a.id = m.account_id
-      WHERE coalesce(m.is_deleted, false) = false AND m.account_id = ANY(${ids}::uuid[]) AND m.thread_key = ${threadId}
+      WHERE m.is_deleted = false AND m.account_id = ANY(${ids}::uuid[]) AND m.thread_key = ${threadId}
       ORDER BY m.account_id, coalesce(m.message_id, m.id::text), (m.folder <> 'INBOX'), m.date ASC
     )
-    SELECT * FROM deduped ORDER BY date ASC NULLS LAST, account_id, id`.execute(db);
-  return rows;
+    SELECT * FROM (
+      SELECT * FROM deduped ORDER BY date DESC NULLS FIRST, account_id DESC, id DESC
+      LIMIT ${MAX_THREAD_MESSAGES + 1}
+    ) newest ORDER BY date ASC NULLS LAST, account_id, id`.execute(db);
+  // One row more than the cap tells a cut thread; that row is the oldest one, dropped.
+  const truncated = rows.length > MAX_THREAD_MESSAGES;
+  return { messages: truncated ? rows.slice(1) : rows, truncated };
 }
 
 const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, m.unsubscribed_at`;
@@ -141,7 +158,7 @@ const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, m.unsubscribed_at`;
 export async function getMessage(db: Database, userId: string, id: string) {
   const { rows } = await sql<Record<string, unknown>>`
     SELECT ${DETAIL} FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE m.id = ${id} AND a.user_id = ${userId} AND coalesce(m.is_deleted, false) = false`.execute(db);
+    WHERE m.id = ${id} AND a.user_id = ${userId} AND m.is_deleted = false`.execute(db);
   return withoutListOnly(rows[0]);
 }
 
@@ -157,16 +174,14 @@ export async function resolveMessage(db: Database, userId: string, ref: string, 
   const account = accountId ? sql`AND m.account_id = ${accountId}` : sql``;
   const byHeader = await sql<Record<string, unknown>>`
     SELECT ${DETAIL}, m.thread_id FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE a.user_id = ${userId} AND m.message_id = ${ref} AND coalesce(m.is_deleted, false) = false ${account}
+    WHERE a.user_id = ${userId} AND m.message_id = ${ref} AND m.is_deleted = false ${account}
     ORDER BY (m.folder <> 'INBOX'), m.date DESC NULLS LAST, m.id
     LIMIT 1`.execute(db);
   if (byHeader.rows[0]) return withoutListOnly(byHeader.rows[0]);
   if (!LOOSE_UUID.test(ref)) return undefined;
   const byId = await sql<Record<string, unknown>>`
     SELECT ${DETAIL}, m.thread_id FROM messages m JOIN email_accounts a ON a.id = m.account_id
-    WHERE a.user_id = ${userId} AND m.id = ${ref} AND coalesce(m.is_deleted, false) = false ${account}`.execute(
-    db,
-  );
+    WHERE a.user_id = ${userId} AND m.id = ${ref} AND m.is_deleted = false ${account}`.execute(db);
   return withoutListOnly(byId.rows[0]);
 }
 
@@ -245,7 +260,7 @@ export async function getReactions(db: Database, accountId: string, messageId: s
              m.date, coalesce(m.is_read, false) AS is_read, m.reaction_emoji
       FROM messages m
       WHERE m.account_id = ${accountId} AND m.in_reply_to = ${messageId} AND m.reaction_parts IS NOT NULL
-        AND coalesce(m.is_deleted, false) = false AND m.reaction_emoji IS NOT NULL
+        AND m.is_deleted = false AND m.reaction_emoji IS NOT NULL
       ORDER BY m.message_id, (m.folder <> 'INBOX'), m.date
     ) r ORDER BY r.date ASC NULLS LAST, r.id
     LIMIT 200`.execute(db);

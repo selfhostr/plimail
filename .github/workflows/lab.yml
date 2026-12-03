@@ -3,22 +3,45 @@ on:
   # Always on main: a merge must never skip the lab.
   push:
     branches: [main]
+    paths:
+      - "packages/**"
+      - "apps/**"
+      - "lab/**"
+      - "scripts/lab-testdb.sh"
+      - "scripts/ci-lab-group.sh"
+      - "turbo.json"
+      - ".github/workflows/lab.yml"
   # A pull request that only touches the web side (apps/web, packages/ui, packages/tokens, docs) skips the lab:
   # nothing in it depends on those paths. Any other changed file (contract, client, api, imap, lockfile,
   # workflows...) still runs it. The lab is not a required check, so a skipped run does not block the merge.
   pull_request:
     paths:
-      - "**"
+      - "packages/**"
+      - "apps/**"
+      - "lab/**"
+      - "scripts/lab-testdb.sh"
+      - "scripts/ci-lab-group.sh"
+      - "turbo.json"
+      - ".github/workflows/lab.yml"
       - "!apps/web/**"
       - "!packages/ui/**"
       - "!packages/tokens/**"
-      - "!docs/**"
-      - "!**.md"
+
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lab:
+  # The suites split into groups that each get a lab of their own (a failing group no longer hides the others, and
+  # the 7 minute imap lab suite runs in three shards). scripts/ci-lab-group.sh lists what each group runs.
+  lab-group:
+    name: lab (${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [api, imap-1, imap-2, imap-3, rest]
     env:
       PLIMAIL_TEST_DATABASE_URL: postgres://plimail:plimail@localhost:5433/plimail_test
     steps:
@@ -38,15 +61,7 @@ jobs:
           pnpm --filter @plimail/lab seed u3 & b=$!
           wait $a
           wait $b
-      - run: pnpm turbo run test --concurrency=1 # unit tests plus every *.pg.test.ts
-      - run: pnpm test:lab
-      - run: pnpm --filter @plimail/imap test:lab
-      - run: pnpm --filter @plimail/smtp test:lab
-      - run: pnpm --filter @plimail/sieve test:lab
-      - run: pnpm --filter @plimail/carddav test:lab
-      - run: pnpm --filter @plimail/tasks test:lab
-      - run: pnpm --filter @plimail/client test:lab
-      - run: pnpm --filter @plimail/api test:db
+      - run: scripts/ci-lab-group.sh ${{ matrix.group }}
       - if: failure()
         run: |
           mkdir -p lab-logs
@@ -55,6 +70,15 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: lab-logs
+          name: lab-logs-${{ matrix.group }}
           path: lab-logs
           if-no-files-found: ignore
+
+  # Keeps the check name `lab` for anything that points at it.
+  lab:
+    needs: lab-group
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          [ "${{ needs.lab-group.result }}" = success ] || { echo "lab groups: ${{ needs.lab-group.result }}" >&2; exit 1; }

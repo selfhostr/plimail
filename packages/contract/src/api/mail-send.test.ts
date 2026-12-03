@@ -78,7 +78,9 @@ const examples: Record<string, Array<[number, unknown]>> = {
     [200, { ok: true, sentCopySaved: false, rejected: ['bob@example.net'] }],
     [202, { ok: true, pending: true, pendingId: id1, sendAt: sentAt, remainingMs: 9840 }],
     [400, { error: 'accountId and to required' }],
+    [400, { error: 'Too many recipients (max 100)' }],
     [409, { error: 'This message is already being sent.' }],
+    [429, { error: 'Too many messages sent in a short time. Try again in a minute.', code: 'rate_limited' }],
     [500, { error: 'Authentication failed. Check your email account credentials.' }],
     [500, { error: 'Microsoft has turned off sending from mail apps (SMTP).', code: 'smtp_auth_disabled' }],
   ],
@@ -246,6 +248,15 @@ const examples: Record<string, Array<[number, unknown]>> = {
     ],
   ],
   'mailSend.getSignatureImage': [[404, undefined]],
+  'mailSend.uploadAttachment': [
+    [201, { id: id1, filename: 'Plan.pdf', contentType: 'application/pdf', size: 1024, expiresAt: sentAt }],
+    [413, { error: 'Attachment too large', maxBytes: 26_214_400 }],
+    [429, { error: 'Too many uploads. Try again in a minute.', code: 'rate_limited' }],
+  ],
+  'mailSend.deleteAttachment': [
+    [200, { ok: true }],
+    [404, { error: 'Attachment not found' }],
+  ],
 };
 
 describe('mailSendRoutes', () => {

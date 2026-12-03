@@ -170,6 +170,25 @@ describe('contacts: old backend edge cases', () => {
     expect(await res.json()).toEqual({ error: 'A name or email address is required' });
   });
 
+  test('list: a repeated limit or offset reads as parseInt of its text', async () => {
+    for (const name of ['a', 'b', 'c']) await create({ displayName: name });
+    const res = await call('/api/contacts?limit=1&limit=2&offset=1&offset=9');
+    expect(res.status).toBe(200);
+    const page = (await res.json()) as { contacts: { display_name: string }[]; total: number };
+    expect(page.total).toBe(3);
+    expect(page.contacts.map((c) => c.display_name)).toEqual(['b']);
+  });
+
+  test('a body sent as a list reads as an empty object', async () => {
+    const res = await post([]);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'A name or email address is required' });
+    const c = await create({ displayName: 'Ann' });
+    const same = await patch(c.id, []);
+    expect(same.status).toBe(200);
+    expect(await same.json()).toMatchObject({ id: c.id, display_name: 'Ann' });
+  });
+
   test('photo: an empty email is a 400 with no body', async () => {
     const res = await call('/api/contacts/photo?email=');
     expect(res.status).toBe(400);
@@ -369,5 +388,24 @@ describe('contacts.gravatar', () => {
       throw new Error('upstream down');
     };
     expect((await call('/api/contacts/gravatar?email=down@example.org')).status).toBe(502);
+  });
+
+  test('limits the fetches to 120 a minute per user, never the cached answers', async () => {
+    kit.deps.calendar.publicFetch.handler = image([], 'text/plain', 404);
+    const cached = 'cached-before@example.org';
+    expect((await call(`/api/contacts/gravatar?email=${cached}`)).status).toBe(404);
+    let limited: Response | null = null;
+    for (let i = 0; i < 125 && !limited; i++) {
+      const res = await call(`/api/contacts/gravatar?email=rate-${i}@example.org`);
+      if (res.status === 429) limited = res;
+    }
+    expect(limited?.status).toBe(429);
+    expect(await limited?.text()).toBe('');
+    expect(Number(limited?.headers.get('retry-after'))).toBeGreaterThan(0);
+    // The other tests of this file share the user: at most 120 fetches went out in the minute.
+    expect(hits().length).toBeLessThanOrEqual(120);
+    const before = hits().length;
+    expect((await call(`/api/contacts/gravatar?email=${cached}`)).status).toBe(404);
+    expect(hits()).toHaveLength(before);
   });
 });

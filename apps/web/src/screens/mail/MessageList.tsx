@@ -1,13 +1,22 @@
 import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type MouseEvent, useEffect, useRef } from 'react';
+import { type DragEvent, type MouseEvent, useEffect, useMemo, useRef } from 'react';
+import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
+import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
+import { categoryColor, categoryOf } from './actions/categories.ts';
+import x from './actions/Extra.module.css';
+import { useExtra } from './actions/ExtraHost.tsx';
+import { IconMuted, IconPin } from './actions/icons.tsx';
+import { xt } from './actions/strings.ts';
+import { type Target, targetOf } from './actions/target.ts';
 import type { Row, ThreadMsg } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
 import { fullDate, rowTime, senderLabel, threadTime } from './format.ts';
-import { IconThreadChevron, ThreadConnector } from './icons.tsx';
+import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import s from './MessageList.module.css';
+import { snoozeWhen } from './snooze.tsx';
 
 export type ListProps = {
   items: Item[];
@@ -31,7 +40,15 @@ export type ListProps = {
   hrefFor: (id: string) => string;
   onCursor: (id: string) => void;
   onStar: (entry: Entry) => void;
+  /** Messages picked for a bulk action. */
+  checked: ReadonlySet<string>;
+  /** Ctrl/Cmd click or the square: `toggle`; Shift click: `range`. */
+  onPick: (entry: Entry, mode: 'toggle' | 'range') => void;
+  onDragStart: (e: DragEvent, entry: Entry) => void;
+  onDragEnd: () => void;
   ownAddresses: ReadonlySet<string>;
+  /** Account colours, given where several mailboxes share the list: each row then says which one. */
+  accountMarks?: ReadonlyMap<string, AccountMark>;
   now: Date;
 };
 
@@ -55,8 +72,9 @@ export function MessageList(props: ListProps) {
 
   const { hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage } = props;
   const lastIndex = virtualItems.at(-1)?.index ?? -1;
+  // Two screens ahead, so that a fast scroll finds the next rows already there.
   useEffect(() => {
-    if (lastIndex >= items.length - 8 && hasNextPage && !isFetchingNextPage && !nextPageError)
+    if (lastIndex >= items.length - 30 && hasNextPage && !isFetchingNextPage && !nextPageError)
       fetchNextPage();
   }, [lastIndex, items.length, hasNextPage, isFetchingNextPage, nextPageError, fetchNextPage]);
 
@@ -83,8 +101,14 @@ export function MessageList(props: ListProps) {
     return () => cancelAnimationFrame(frame);
   }, [focusRequest]);
 
-  const ids = new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : [])));
-  const firstId = items.find((it) => it.kind === 'row')?.key;
+  // Once per new list, not on every scrolled frame: the list may hold tens of thousands of items.
+  const { ids, firstId } = useMemo(
+    () => ({
+      ids: new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : []))),
+      firstId: items.find((it) => it.kind === 'row')?.key,
+    }),
+    [items],
+  );
   const tabStopId = [cursorId, props.selectedId, firstId].find((id) => id !== undefined && ids.has(id));
 
   if (status === 'pending') return <ListSkeleton />;
@@ -169,11 +193,16 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
         <MessageRow
           {...props}
           entry={item.entry}
+          target={targetOf(item.row, item.entry, rowThreadId(item.row))}
           from={rowSender(item.row, props.ownAddresses)}
           countSuffix={item.count > 1 ? ` (${item.count})` : ''}
           subject={rowSubject(item.row)}
           date={item.row.date}
-          time={rowTime(item.row.date, props.now)}
+          time={
+            'snooze_until' in item.row && item.row.snooze_until
+              ? t.snooze.until(snoozeWhen(new Date(item.row.snooze_until)))
+              : rowTime(item.row.date, props.now)
+          }
           email={rowEmail(item.row)}
           unread={item.unread}
           thread={item.threadId ? { id: item.threadId, open: props.expanded.has(item.threadId) } : null}
@@ -186,6 +215,7 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
           <MessageRow
             {...props}
             entry={item.entry}
+            target={targetOf(item.msg, item.entry, item.msg.thread_id)}
             from={senderLabel({ name: item.msg.from_name, email: item.msg.from_email }, props.ownAddresses)}
             countSuffix=""
             subject={msgSubject(item.msg)}
@@ -208,6 +238,10 @@ function rowSender(row: Row, own: ReadonlySet<string>): string {
   return senderLabel({ name: row.from_name, email: row.from_email }, own);
 }
 
+function rowThreadId(row: Row): string | null {
+  return 'thread_id' in row && typeof row.thread_id === 'string' ? row.thread_id : null;
+}
+
 function rowEmail(row: Row): string | null {
   return ('reply_from_email' in row ? row.reply_from_email : null) ?? row.from_email;
 }
@@ -228,6 +262,7 @@ function isPlainClick(e: MouseEvent) {
 function MessageRow(
   props: ViewProps & {
     entry: Entry;
+    target: Target;
     from: string;
     countSuffix: string;
     subject: string;
@@ -238,24 +273,51 @@ function MessageRow(
     thread: { id: string; open: boolean } | null;
   },
 ) {
-  const { entry, from, countSuffix, subject, time, unread, thread } = props;
+  const { entry, target, from, countSuffix, subject, time, unread, thread } = props;
+  const category = categoryOf(target.category);
+  const { openContext } = useExtra();
   const selected = props.selectedId === entry.id;
+  const checked = props.checked.has(entry.id);
+  const mark = props.accountMarks?.get(entry.accountId);
   const label = [
     `${from}${countSuffix}`,
     subject,
     time,
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
+    mark?.name,
+    checked ? t.bulk.checkedSuffix : null,
+    target.pinned ? xt.pinned : null,
+    target.muted ? xt.muted : null,
+    category === 'primary' ? null : xt.categories[category],
   ]
     .filter(Boolean)
     .join(', ');
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut for "Déplacer vers", which the keyboard reaches from the menus
     <div
       className={s.row}
       data-row={entry.id}
       data-selected={selected || undefined}
+      data-checked={checked || undefined}
       data-unread={unread || undefined}
       data-starred={entry.isStarred || undefined}
+      draggable
+      onContextMenu={(e) => {
+        e.preventDefault();
+        props.onCursor(entry.id);
+        openContext(target, { x: e.clientX, y: e.clientY });
+      }}
+      onKeyDown={(e) => {
+        // The menu key and Shift+F10 open the same menu, beside the row.
+        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+        e.preventDefault();
+        const box = e.currentTarget.getBoundingClientRect();
+        props.onCursor(entry.id);
+        openContext(target, { x: box.left + 48, y: box.top + box.height / 2 });
+      }}
+      onDragStart={(e) => props.onDragStart(e, entry)}
+      onDragEnd={props.onDragEnd}
     >
       <span className={s.toggleCell}>
         {thread && (
@@ -270,7 +332,21 @@ function MessageRow(
           </button>
         )}
       </span>
-      <Favicon email={props.email} />
+      <button
+        type="button"
+        className={s.pick}
+        aria-label={t.bulk.pick(from)}
+        aria-pressed={checked}
+        onClick={(e) => props.onPick(entry, e.shiftKey ? 'range' : 'toggle')}
+      >
+        {checked ? (
+          <span className={s.checkSquare}>
+            <IconCheck size="sm" />
+          </span>
+        ) : (
+          <Favicon email={props.email} />
+        )}
+      </button>
       <span className={s.text}>
         <span className={s.fromLine}>
           <a
@@ -283,13 +359,19 @@ function MessageRow(
             title={fullDate(props.date)}
             onFocus={() => props.onCursor(entry.id)}
             onClick={(e) => {
+              if (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) {
+                e.preventDefault();
+                props.onCursor(entry.id);
+                props.onPick(entry, e.shiftKey ? 'range' : 'toggle');
+                return;
+              }
               if (!isPlainClick(e)) return;
               e.preventDefault();
               props.onCursor(entry.id);
               props.onOpen(entry.id);
             }}
           >
-            {from}
+            <Marked text={from} />
             {countSuffix}
           </a>
           <button
@@ -301,9 +383,46 @@ function MessageRow(
           >
             <IconStar size="sm" />
           </button>
+          {target.pinned || target.muted || category !== 'primary' ? (
+            <span className={s.marks}>
+              {category !== 'primary' ? (
+                <span
+                  className={x.dot}
+                  style={{ color: categoryColor[category] }}
+                  role="img"
+                  aria-label={xt.categories[category]}
+                  title={xt.categories[category]}
+                />
+              ) : null}
+              {target.muted ? (
+                <span role="img" aria-label={xt.muted} title={xt.muted}>
+                  <IconMuted size={12} />
+                </span>
+              ) : null}
+              {target.pinned ? (
+                <span role="img" aria-label={xt.pinned} title={xt.pinned}>
+                  <IconPin size={12} />
+                </span>
+              ) : null}
+            </span>
+          ) : null}
           <span className={s.time}>{time}</span>
         </span>
-        <span className={s.subject}>{subject}</span>
+        {mark ? (
+          <span className={s.subjectLine}>
+            <span className={s.subject}>
+              <Marked text={subject} />
+            </span>
+            <span className={s.account} data-account-mark>
+              <AccountDot color={mark.color} />
+              {mark.name}
+            </span>
+          </span>
+        ) : (
+          <span className={s.subject}>
+            <Marked text={subject} />
+          </span>
+        )}
       </span>
     </div>
   );

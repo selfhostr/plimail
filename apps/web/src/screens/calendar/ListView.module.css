@@ -1,0 +1,134 @@
+.page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-8) var(--space-12);
+}
+
+.empty {
+  margin: var(--space-16) 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-base);
+  text-align: center;
+}
+
+.group {
+  padding-bottom: var(--space-8);
+}
+
+.day {
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  text-transform: capitalize;
+}
+
+.day[data-today] {
+  color: var(--c-ink);
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: block;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-regular) var(--fs-base) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.row[data-hovered],
+.row:hover {
+  background: var(--c-line);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-round);
+  background: var(--dot, var(--c-ink-2));
+}
+
+.time {
+  flex: 0 0 140px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--fw-medium);
+}
+
+.location {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 280px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.location span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.exception {
+  flex-shrink: 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+}
+
+.row[data-gone] {
+  cursor: default;
+  color: var(--c-ink-2);
+}
+
+.row[data-gone]:hover {
+  background: transparent;
+}
+
+.row[data-gone] .name,
+.row[data-gone] .time {
+  text-decoration: line-through;
+}
+
+.row[data-gone] .dot {
+  background: var(--c-ink-3);
+}

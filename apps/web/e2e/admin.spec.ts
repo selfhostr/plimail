@@ -1,0 +1,101 @@
+// The administration at 1440×900 in both themes, on the mock server: a screenshot of each section and of the
+// dialogs that matter (delete with the typed name, the invite link), and axe with no violation. There is no
+// mockup for it: it reuses the language of Reglages.dc.html through the settings kit.
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+
+const require = createRequire(import.meta.url);
+const outDir = join(import.meta.dirname, '..', 'test-results', 'admin');
+const NOW = new Date('2026-12-01T09:00:00+01:00');
+
+const sections = [
+  ['users', 'Utilisateurs'],
+  ['signup', 'Inscriptions'],
+  ['health', 'Santé'],
+  ['audit', "Journal d'audit"],
+] as const;
+
+const themes = ['dark', 'light'] as const;
+
+/**
+ * Opens a section. The light theme is picked in Réglages as a user does (the server's preference wins over
+ * the cached one, and the mock server keeps it only while the page lives), then the app moves without reload.
+ */
+async function open(page: Page, section: string, title: string, theme: string) {
+  await page.clock.setFixedTime(NOW);
+  if (theme === 'light') {
+    await page.goto('/settings/general');
+    await page.getByText('Clair', { exact: true }).click();
+    await page.getByRole('link', { name: 'Administration' }).click();
+    await page
+      .getByRole('navigation', { name: "Sections de l'administration" })
+      .getByRole('link', { name: title })
+      .click();
+  } else {
+    await page.goto(`/admin/${section}`);
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('status', { name: 'Chargement…' })).toHaveCount(0);
+}
+
+async function violations(page: Page) {
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  return page.evaluate(async () => {
+    const axe = (window as unknown as { axe: { run: (c: Document) => Promise<{ violations: unknown[] }> } })
+      .axe;
+    return (await axe.run(document)).violations;
+  });
+}
+
+for (const theme of themes) {
+  for (const [section, title] of sections) {
+    test(`${theme} admin ${section}: screenshot, axe`, async ({ page }) => {
+      mkdirSync(outDir, { recursive: true });
+      await open(page, section, title, theme);
+      await page.screenshot({ path: join(outDir, `${section}-${theme}.png`) });
+      expect(await violations(page)).toEqual([]);
+    });
+  }
+
+  test(`${theme} admin dialogs: delete with the typed name, invite link, row menu`, async ({ page }) => {
+    mkdirSync(outDir, { recursive: true });
+    await open(page, 'users', 'Utilisateurs', theme);
+    await page.getByRole('button', { name: 'Actions pour claire' }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.screenshot({ path: join(outDir, `menu-${theme}.png`) });
+    expect(await violations(page)).toEqual([]);
+    await page.getByRole('menuitem', { name: /^Supprimer/ }).click();
+    const d = page.getByRole('alertdialog', { name: 'Supprimer claire ?' });
+    await expect(d).toBeVisible();
+    await expect(d.getByRole('button', { name: 'Supprimer définitivement' })).toBeDisabled();
+    await d.getByLabel('Tape « claire » pour confirmer').fill('claire');
+    await expect(d.getByRole('button', { name: 'Supprimer définitivement' })).toBeEnabled();
+    await page.screenshot({ path: join(outDir, `dialog-delete-${theme}.png`) });
+    expect(await violations(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Inviter', exact: true }).click();
+    const inv = page.getByRole('dialog', { name: 'Inviter quelqu’un' });
+    await inv.getByLabel('Adresse e-mail').fill('nina@example.org');
+    await inv.getByRole('combobox', { name: 'Expiration' }).selectOption('30');
+    await inv.getByRole('button', { name: "Créer l'invitation" }).click();
+    await expect(page.getByRole('dialog', { name: 'Invitation créée' })).toBeVisible();
+    await page.screenshot({ path: join(outDir, `dialog-invite-${theme}.png`) });
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test(`${theme} admin: the link in Réglages`, async ({ page }) => {
+    mkdirSync(outDir, { recursive: true });
+    await open(page, 'users', 'Utilisateurs', theme);
+    await page.getByRole('link', { name: 'Retour : Administration' }).click();
+    await expect(page.getByRole('link', { name: 'Administration', exact: true })).toBeVisible();
+    await page.screenshot({ path: join(outDir, `settings-link-${theme}.png`) });
+    await page.getByRole('link', { name: 'Administration', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/users$/);
+  });
+}

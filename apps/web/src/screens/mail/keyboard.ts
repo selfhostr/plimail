@@ -1,16 +1,30 @@
 // The list's single-key shortcuts, with the old app's defaults (docs/FRONTEND-PLAN.md §1): j and k move,
-// Enter and o open, e archives, # deletes, s stars.
+// Enter and o open, x selects, Escape clears the selection, e archives, # deletes, s stars, i shows the
+// open message's remote images, r, a and f reply, reply to all and forward in Écrire.
 import { useEffect, useEffectEvent } from 'react';
 import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 
-export type Shortcut = 'next' | 'previous' | 'open' | 'archive' | 'delete' | 'star';
+export type Shortcut =
+  | 'next'
+  | 'previous'
+  | 'open'
+  | 'select'
+  | 'clear'
+  | 'archive'
+  | 'delete'
+  | 'star'
+  | 'images'
+  | 'reply'
+  | 'replyAll'
+  | 'forward';
 
 type KeyLike = Pick<
   KeyboardEvent,
   'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'defaultPrevented' | 'isComposing'
-> & {
-  target: EventTarget | null;
-};
+> &
+  Partial<Pick<KeyboardEvent, 'repeat'>> & {
+    target: EventTarget | null;
+  };
 
 /** Where typing must not trigger anything: fields, editors, and open menus and dialogs. */
 export function typingIn(target: EventTarget | null): boolean {
@@ -18,7 +32,7 @@ export function typingIn(target: EventTarget | null): boolean {
   const el = target as HTMLElement;
   if (el.isContentEditable) return true;
   return !!el.closest(
-    'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="listbox"]',
+    'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]',
   );
 }
 
@@ -28,8 +42,34 @@ function activates(target: EventTarget | null): boolean {
   return !!(target as Element).closest('a[href], button, [role="button"], [role="menuitem"]');
 }
 
+/**
+ * `#` is AltGr+3 on Swiss and French keyboards (Ctrl+Alt on Windows) and Option+3 on a Swiss Mac: for it,
+ * the character typed is what counts, not the modifier that typed it.
+ */
+function modified(e: KeyLike): boolean {
+  if (e.metaKey) return true;
+  if (e.key === '#') return e.ctrlKey && !e.altKey;
+  return e.ctrlKey || e.altKey;
+}
+
+/** A held key repeats: moving through the list may, acting on a message must not run down the list. */
+const ONCE: ReadonlySet<Shortcut> = new Set([
+  'open',
+  'archive',
+  'delete',
+  'star',
+  'reply',
+  'replyAll',
+  'forward',
+]);
+
 export function shortcutOf(e: KeyLike): Shortcut | null {
-  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return null;
+  const shortcut = shortcutOfKey(e);
+  return shortcut && e.repeat && ONCE.has(shortcut) ? null : shortcut;
+}
+
+function shortcutOfKey(e: KeyLike): Shortcut | null {
+  if (e.defaultPrevented || e.isComposing || modified(e)) return null;
   if (typingIn(e.target)) return null;
   switch (e.key) {
     case 'j':
@@ -46,21 +86,53 @@ export function shortcutOf(e: KeyLike): Shortcut | null {
       return 'delete';
     case 's':
       return 'star';
+    case 'x':
+      return 'select';
+    case 'Escape':
+      return 'clear';
+    case 'i':
+      return 'images';
+    case 'r':
+      return 'reply';
+    case 'a':
+      return 'replyAll';
+    case 'f':
+      return 'forward';
     default:
       return null;
   }
 }
 
-/** Listens on the document (the message frame forwards its keys there) while the screen is shown. */
-export function useShortcuts(handler: (shortcut: Shortcut) => void) {
+/**
+ * Listens on the document (the message frame forwards its keys there) while the screen is shown. Several
+ * parts listen; the one that returns `false` leaves the key to the others.
+ */
+/** As long as `GlobalKeys` waits for the second key of `g`, then a letter (go to an app or an account). */
+const G_SEQUENCE_MS = 1200;
+let gAt = 0;
+const afterG = new WeakMap<Event, boolean>();
+
+/**
+ * The key after `g` belongs to `GlobalKeys` (g then a: the agenda, g then s: the settings): the list must not
+ * also reply to all or star. Several parts listen to the same press, so it is decided once per event.
+ */
+export function followsG(e: KeyboardEvent): boolean {
+  const known = afterG.get(e);
+  if (known !== undefined) return known;
+  const after = gAt > 0 && Date.now() - gAt < G_SEQUENCE_MS;
+  gAt = e.key === 'g' && !e.ctrlKey && !e.metaKey && !e.altKey && !after ? Date.now() : 0;
+  afterG.set(e, after);
+  return after;
+}
+
+export function useShortcuts(handler: (shortcut: Shortcut) => boolean | undefined) {
   const onShortcut = useEffectEvent(handler);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!shortcutsEnabled()) return;
+      if (!shortcutsEnabled() || followsG(e)) return;
       const shortcut = shortcutOf(e);
       if (!shortcut) return;
-      e.preventDefault();
-      onShortcut(shortcut);
+      if (onShortcut(shortcut) !== false) e.preventDefault();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

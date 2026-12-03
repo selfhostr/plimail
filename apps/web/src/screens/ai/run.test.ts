@@ -1,9 +1,9 @@
 import { NetworkError, SessionExpiredError } from '@plimail/client';
+import { ai } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resetAiMock } from '../../mocks/aiFixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { ai } from './contract.ts';
 import { AiRunError, runAi, type SseEvent, sseParser } from './run.ts';
 
 beforeEach(() => resetAiMock({}, 0));
@@ -29,6 +29,16 @@ describe('sseParser', () => {
     ).toEqual([
       { event: 'delta', data: '{"text":"Bon"}' },
       { event: 'result', data: '{}' },
+    ]);
+  });
+
+  it('reads a CRLF split between its CR and its LF as one line end, not two', () => {
+    expect(parse(['event: result\r', '\ndata: {}\r', '\n', '\r', '\n'])).toEqual([
+      { event: 'result', data: '{}' },
+    ]);
+    expect(parse(['data: a\r', '\n', '\ndata: b\n\n'])).toEqual([
+      { event: 'message', data: 'a' },
+      { event: 'message', data: 'b' },
     ]);
   });
 

@@ -83,9 +83,11 @@ describe('contacts screen', () => {
     expect(within(card).getByRole('heading', { name: 'Sophie Martin' })).toBeTruthy();
     expect(within(card).getByText('Graphiste, Atelier Lumen')).toBeTruthy();
     expect(within(card).getByText('+41 79 123 45 67')).toBeTruthy();
-    expect(within(card).getByRole('link', { name: 'Écrire un mail' }).getAttribute('href')).toBe(
+    expect(within(card).getByRole('link', { name: 'Écrire' }).getAttribute('href')).toBe(
       'mailto:sophie.martin@exemple.ch',
     );
+    expect(within(card).getByText('Rue du Lac 12')).toBeTruthy();
+    expect(within(card).getByText('14 mars 1991')).toBeTruthy();
     expect(router.state.location.search).toEqual({ c: sophie });
   });
 
@@ -96,7 +98,12 @@ describe('contacts screen', () => {
         const body = (await request.json()) as { categories: string[] };
         bodies.push([params.id, body]);
         const base = cx.contacts[4];
-        return HttpResponse.json({ ...base, categories: body.categories, etag: '"e5b"' });
+        return HttpResponse.json({
+          ...cx.detailOf(sophie),
+          ...base,
+          categories: body.categories,
+          etag: '"e5b"',
+        });
       }),
     );
     const user = userEvent.setup();
@@ -128,7 +135,9 @@ describe('contacts screen', () => {
     await openContacts(`/contacts?c=${sophie}`);
     const card = await screen.findByRole('complementary', { name: 'Fiche contact' });
     expect(within(card).getByText('Club de foot')).toBeTruthy();
-    expect(within(card).queryByRole('button')).toBeNull();
+    for (const name of ['Modifier', 'Supprimer', 'Ajouter aux favoris', 'Retirer du groupe Amis']) {
+      expect(within(card).queryByRole('button', { name })).toBeNull();
+    }
   });
 
   it('creates a group from the column, empty until a card holds it', async () => {

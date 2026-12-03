@@ -46,7 +46,7 @@ async function openApp(page: Page, path = '/mail') {
 async function shellReady(page: Page) {
   await expect(page.getByRole('link', { name: 'Réception 3 non lus' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'À venir' }).getByRole('listitem')).toHaveCount(2);
-  await expect(page.getByRole('link', { name: 'Noé Profil et réglages' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Noé Profil et réglages' })).toBeVisible();
 }
 
 function sideBySide(images: PNG[], gap = 24): PNG {
@@ -70,6 +70,10 @@ test('left column matches the Main mockup', async ({ page }) => {
 
   await openApp(page);
   await shellReady(page);
+  // The account colours and the Attachments view are additions to the mockup: compare without them.
+  await page.addStyleTag({
+    content: '[data-account-dot], a[href="/mail/attachments"] { display: none !important; }',
+  });
   const actual = PNG.sync.read(await page.locator('aside').first().screenshot());
   await page.screenshot({ path: join(outDir, 'app-full.png') });
 

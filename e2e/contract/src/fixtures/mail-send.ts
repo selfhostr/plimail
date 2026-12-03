@@ -8,7 +8,7 @@ import { type Ctx, defineFixtures } from './types.ts';
 const NO_ID = '00000000-0000-4000-8000-000000000000';
 const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
 const scheduled = (ctx: Ctx) => ({ id: stored<string>(ctx, 'scheduled') });
-const inTwoDays = () => new Date(Date.now() + 2 * 86400_000).toISOString();
+export const inTwoDays = () => new Date(Date.now() + 2 * 86400_000).toISOString();
 const PIXEL = Uint8Array.from(
   Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -19,14 +19,14 @@ const PIXEL = Uint8Array.from(
 type Hold = { editToken: string; version: number };
 
 /** Takes the edit hold of the scheduled message, as the composer does when it opens it. */
-async function hold(ctx: Ctx, scheduledId = stored<string>(ctx, 'scheduled')): Promise<Hold> {
+export async function hold(ctx: Ctx, scheduledId = stored<string>(ctx, 'scheduled')): Promise<Hold> {
   const answer = await ctx.http.post(`/api/mail/scheduled/${scheduledId}/hold`, {});
   if (answer.status !== 200) throw new Error(`hold answered ${answer.status}`);
   return answer.body as Hold;
 }
 
 /** Puts the scheduled message on pause (hold, then release with keepPaused). */
-async function pause(ctx: Ctx, scheduledId: string): Promise<void> {
+export async function pause(ctx: Ctx, scheduledId: string): Promise<void> {
   const { editToken } = await hold(ctx, scheduledId);
   const answer = await ctx.http.post(`/api/mail/scheduled/${scheduledId}/release`, {
     editToken,
@@ -34,7 +34,7 @@ async function pause(ctx: Ctx, scheduledId: string): Promise<void> {
   });
   if (answer.status !== 200) throw new Error(`release with keepPaused answered ${answer.status}`);
 }
-const message = (ctx: Ctx, what: string) => ({
+export const message = (ctx: Ctx, what: string) => ({
   accountId: ctx.account.id,
   to: [`recipient.${ctx.runId}@contract.plimail.test`],
   subject: `[contract ${ctx.runId}] ${what}`,
@@ -165,6 +165,49 @@ export default defineFixtures({
       ctx.store.set('signatureImage', (body as { id: string }).id);
     },
   },
+  'mailSend.uploadAttachment': [
+    {
+      name: 'ok',
+      phase: 'write',
+      raw: { bytes: PIXEL, type: 'image/png' },
+      headers: { 'x-filename': 'pixel.png' },
+      expectStatus: 201,
+      after: (ctx, body) => {
+        ctx.store.set('attachmentUpload', (body as { id: string }).id);
+      },
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+    {
+      name: 'no file name',
+      phase: 'write',
+      raw: { bytes: PIXEL, type: 'image/png' },
+      expectStatus: 400,
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+    {
+      name: 'empty body',
+      phase: 'write',
+      raw: { bytes: new Uint8Array(0), type: 'text/plain' },
+      headers: { 'x-filename': 'empty.txt' },
+      expectStatus: 415,
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+  ],
+  'mailSend.deleteAttachment': [
+    {
+      name: 'unknown',
+      phase: 'write',
+      params: { id: NO_ID },
+      expectStatus: 404,
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+    {
+      name: 'uploaded',
+      phase: 'write',
+      params: (ctx) => ({ id: stored<string>(ctx, 'attachmentUpload') }),
+      legacySkip: 'new route (#49, attachments): the old backend has none',
+    },
+  ],
   'mailSend.getSignatureImage': [
     { name: 'unknown', params: { id: NO_ID }, expectStatus: 404 },
     // After the upload: in the write phase, behind it.

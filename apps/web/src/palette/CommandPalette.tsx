@@ -29,14 +29,17 @@ import {
   SearchField,
 } from 'react-aria-components';
 import { api, useAccounts } from '../app/api.ts';
+import { IconHelp, IconInfo, IconSparkle } from '../pages/icons.tsx';
 import { senderLabel } from '../screens/mail/format.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { searchErrorText } from '../search/queries.ts';
 import { folderHref } from '../shell/MailNav.tsx';
+import { SoonTag } from '../soon/Soon.tsx';
 import { t } from '../strings.ts';
 import { emitCommand } from './bus.ts';
 import { buildCommands, type Command, type Group, matches } from './commands.ts';
-import { closeLayer, useLayer } from './openState.ts';
+import { GlobalHits, globalTarget, isGlobalId } from './GlobalHits.tsx';
+import { closeLayer, showLayer, useLayer } from './openState.ts';
 import s from './Palette.module.css';
 
 const HITS = 5;
@@ -75,12 +78,16 @@ function useDebounced<T>(value: T, ms: number): T {
 const groupIcon: Record<string, ReactNode> = {
   compose: <IconCompose />,
   newTask: <IconPlus />,
+  newList: <IconPlus />,
   newEvent: <IconPlus />,
   'go:unified': <IconInbox />,
   'go:mail': <IconMail />,
   'go:calendar': <IconCalendar />,
   'go:contacts': <IconContacts />,
   'go:tasks': <IconTasks />,
+  'go:help': <IconHelp />,
+  'go:about': <IconInfo />,
+  whatsnew: <IconSparkle />,
 };
 
 function iconOf(c: Command): ReactNode {
@@ -116,6 +123,11 @@ function Body() {
       void navigate({ to: '/mail', search: { q } } as never);
       return;
     }
+    if (isGlobalId(id)) {
+      const target = globalTarget(id);
+      if (target) void navigate({ to: target.to, search: target.search } as never);
+      return;
+    }
     if (id.startsWith('mail:')) {
       const hit = messages.find((m) => m.id === id.slice(5));
       if (hit) void navigate({ to: folderHref(hit.account_id, hit.folder), search: { m: hit.id } } as never);
@@ -125,6 +137,7 @@ function Body() {
     if (!command) return;
     void navigate({ to: command.to as never });
     if ('run' in command) requestAnimationFrame(() => emitCommand(command.run));
+    if (command.id === 'whatsnew') showLayer('whatsnew');
     if (command.id === 'newTask') focusWhenThere(TASK_FIELD);
   };
 
@@ -146,12 +159,13 @@ function Body() {
               <MenuSection key={g} className={s.section}>
                 <Header className={s.heading}>{heading(g)}</Header>
                 {items.map((c) => (
-                  <MenuItem key={c.id} id={c.id} textValue={c.label} className={s.item}>
+                  <MenuItem key={c.id} id={c.id} textValue={c.label} className={s.item} isDisabled={c.soon}>
                     <span className={s.glyph}>{iconOf(c)}</span>
                     <span className={s.text}>
                       <span className={s.label}>{c.label}</span>
                       {c.hint && <span className={s.hint}>{c.hint}</span>}
                     </span>
+                    {c.soon && <SoonTag />}
                   </MenuItem>
                 ))}
               </MenuSection>
@@ -189,6 +203,7 @@ function Body() {
               ))}
             </MenuSection>
           )}
+          {q.length >= 2 && <GlobalHits q={q} typed={typed} />}
         </Menu>
       </div>
       {hits.isError && typed === q && (

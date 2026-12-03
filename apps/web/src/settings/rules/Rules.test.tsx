@@ -1,0 +1,700 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { beforeEach, describe, expect, it } from 'vitest';
+import * as fx from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
+import {
+  blockedState,
+  resetRulesMocks,
+  rulesHandlers,
+  rulesState,
+  sieveSaves,
+  sieveState,
+} from '../../mocks/settings/rules.ts';
+import { setRuleSeed } from '../../screens/mail/actions/ruleSeed.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+
+// This section's mock server answers before the app-wide one (which other screens share).
+beforeEach(() => server.use(...rulesHandlers));
+
+beforeEach(() => {
+  resetRulesMocks();
+});
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function open() {
+  const user = userEvent.setup();
+  await renderApp('/settings/rules');
+  const rules = await screen.findByRole('region', { name: 'Règles de Plimail' });
+  await within(rules).findByText('Newsletters');
+  return { user, rules };
+}
+
+async function menu(user: User, name: string, item: string) {
+  await user.click(screen.getByRole('button', { name: `Plus d'actions : ${name}` }));
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+const names = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole('listitem')
+    .map((li) => li.querySelector('[class*="lbl"] > span:first-child')?.textContent);
+
+describe('Règles de Plimail', () => {
+  it('lists the rules in order with what they do and the account they apply to', async () => {
+    const { rules } = await open();
+    const list = within(rules).getByRole('list', { name: 'Règles' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.textContent).toContain('Newsletters');
+    expect(rows[0]?.textContent).toContain(
+      'Expéditeur contient « newsletter » → Catégorie Newsletters, Marquer lu',
+    );
+    expect(rows[0]?.textContent).toContain('Tous les comptes');
+    expect(rows[1]?.textContent).toContain('Perso');
+    expect(rows[1]?.textContent).toContain('Déplacer Archive');
+    expect(rows[1]?.textContent).toContain('Arrête les suivantes');
+    expect(rows[2]?.textContent).toContain('a une pièce jointe');
+    expect(rows[2]?.textContent).toContain(' ou ');
+    expect(
+      within(rows[0] as HTMLElement).getByRole('switch', { name: 'Activer la règle Newsletters' }),
+    ).toHaveProperty('checked', true);
+    expect(
+      within(rows[2] as HTMLElement).getByRole('switch', { name: 'Activer la règle Alertes' }),
+    ).toHaveProperty('checked', false);
+  });
+
+  it('shows the empty and the error states', async () => {
+    server.use(http.get('*/api/rules', () => HttpResponse.json([])));
+    await renderApp('/settings/rules');
+    expect((await screen.findByText(/Aucune règle pour l'instant/)).textContent).toBeTruthy();
+    server.use(http.get('*/api/rules', () => HttpResponse.json({ error: 'x' }, { status: 500 })));
+    await renderApp('/settings/rules');
+    const alerts = await screen.findAllByText(/Impossible de charger cette section/);
+    expect(alerts.length).toBeGreaterThan(0);
+  });
+
+  it('turns a rule on and off', async () => {
+    const { user, rules } = await open();
+    const sw = within(rules).getByRole('switch', { name: 'Activer la règle Newsletters' });
+    await user.click(sw);
+    await waitFor(() => expect(rulesState()[0]?.enabled).toBe(false));
+    // The whole rule went back, not only the flag.
+    expect(rulesState()[0]?.actions).toHaveLength(2);
+    await user.click(within(rules).getByRole('switch', { name: 'Activer la règle Alertes' }));
+    await waitFor(() => expect(rulesState()[2]?.enabled).toBe(true));
+  });
+
+  it('creates a rule from the form', async () => {
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Nouvelle règle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Nom' }), 'Promos');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'promo');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Comparaison de la condition 1' }),
+      'commence par',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter une condition' }));
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Champ de la condition 2' }),
+      'Pièce jointe',
+    );
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Quand' }),
+      'Au moins une condition',
+    );
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Mettre à la corbeille',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter une action' }));
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 2" }),
+      'Ajouter une étoile',
+    );
+    await user.click(within(dialog).getByRole('checkbox', { name: /Arrêter les règles suivantes/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const created = rulesState().at(-1);
+    expect(created).toMatchObject({
+      name: 'Promos',
+      account_id: null,
+      enabled: true,
+      stop_processing: true,
+      condition_logic: 'OR',
+      conditions: [{ field: 'from', operator: 'starts_with', value: 'promo' }, { field: 'has_attachment' }],
+      actions: [{ type: 'delete' }, { type: 'star' }],
+    });
+    expect(await within(rules).findByText('Promos')).toBeTruthy();
+  });
+
+  it('opens the form with the conditions of « Créer une règle à partir de ce mail »', async () => {
+    setRuleSeed({
+      accountId: fx.accounts[0]?.id ?? '',
+      conditions: [
+        { field: 'from', operator: 'contains', value: 'info@raiffeisen.ch', headerName: '' },
+        { field: 'subject', operator: 'contains', value: "Calendrier de l'Avent", headerName: '' },
+      ],
+    });
+    await renderApp('/settings/rules');
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    const value = (n: number) =>
+      (within(dialog).getByRole('textbox', { name: `Valeur de la condition ${n}` }) as HTMLInputElement)
+        .value;
+    expect([value(1), value(2)]).toEqual(['info@raiffeisen.ch', "Calendrier de l'Avent"]);
+    expect(
+      (within(dialog).getByRole('combobox', { name: 'Champ de la condition 2' }) as HTMLSelectElement).value,
+    ).toBe('subject');
+  });
+
+  it('refuses a rule without a value, without sending it', async () => {
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Nouvelle règle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Une condition a une valeur vide.');
+    expect(rulesState()).toHaveLength(3);
+  });
+
+  it('only offers « Déplacer » for one account, with its folders', async () => {
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Nouvelle règle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    const type = within(dialog).getByRole('combobox', { name: "Type de l'action 1" });
+    expect(within(type).queryByRole('option', { name: 'Déplacer vers un dossier' })).toBeNull();
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Compte' }), 'Perso');
+    expect(within(type).getByRole('option', { name: 'Déplacer vers un dossier' })).toBeTruthy();
+    await user.selectOptions(type, 'Déplacer vers un dossier');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Choisis le dossier');
+    const folder = within(dialog).getByRole('combobox', { name: "Valeur de l'action 1" });
+    await waitFor(() => expect(within(folder).getByRole('option', { name: 'Archive' })).toBeTruthy());
+    await user.selectOptions(folder, 'Archive');
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(rulesState().at(-1)).toMatchObject({
+      account_id: fx.accounts[0]?.id,
+      actions: [{ type: 'move', value: 'Archive' }],
+    });
+  });
+
+  it('checks the forward address', async () => {
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Nouvelle règle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Transférer à',
+    );
+    await user.type(within(dialog).getByRole('textbox', { name: "Valeur de l'action 1" }), 'pas une adresse');
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain("L'adresse de transfert");
+  });
+
+  it('edits a rule', async () => {
+    const { user, rules } = await open();
+    await menu(user, 'Factures', 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier la règle' });
+    expect(within(dialog).getByRole('textbox', { name: 'Nom' })).toHaveProperty('value', 'Factures');
+    expect(within(dialog).getByRole('combobox', { name: 'Compte' })).toHaveProperty(
+      'value',
+      fx.accounts[0]?.id,
+    );
+    expect(within(dialog).getByRole('checkbox', { name: /Arrêter les règles suivantes/ })).toHaveProperty(
+      'checked',
+      true,
+    );
+    const value = within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' });
+    await user.clear(value);
+    await user.type(value, 'reçu');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(rulesState()[1]?.conditions).toEqual([{ field: 'subject', operator: 'contains', value: 'reçu' }]);
+    expect(await within(rules).findByText(/Objet contient « reçu »/)).toBeTruthy();
+  });
+
+  it('shows the server message of a refused rule', async () => {
+    server.use(
+      http.post('*/api/rules', () =>
+        HttpResponse.json(
+          { error: 'A user may have at most 100 regex conditions across enabled rules' },
+          { status: 400 },
+        ),
+      ),
+    );
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Nouvelle règle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('limite de 100 expressions');
+  });
+
+  it('moves a rule up and down', async () => {
+    const { user, rules } = await open();
+    const list = () => within(rules).getByRole('list', { name: 'Règles' });
+    expect(within(rules).getByRole('button', { name: 'Monter la règle Newsletters' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(within(rules).getByRole('button', { name: 'Descendre la règle Alertes' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    await user.click(within(rules).getByRole('button', { name: 'Descendre la règle Newsletters' }));
+    await waitFor(() => expect(names(list())).toEqual(['Factures', 'Newsletters', 'Alertes']));
+    await waitFor(() =>
+      expect(
+        rulesState()
+          .map((r) => [r.name, r.priority])
+          .sort((a, b) => Number(a[1]) - Number(b[1]))
+          .map((x) => x[0]),
+      ).toEqual(['Factures', 'Newsletters', 'Alertes']),
+    );
+    await user.click(within(rules).getByRole('button', { name: 'Monter la règle Alertes' }));
+    await waitFor(() => expect(names(list())).toEqual(['Factures', 'Alertes', 'Newsletters']));
+  });
+
+  it('puts the order back when the server refuses it', async () => {
+    server.use(http.patch('*/api/rules/reorder', () => HttpResponse.json({ error: 'x' }, { status: 403 })));
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Descendre la règle Newsletters' }));
+    expect((await within(rules).findByRole('alert')).textContent).toContain("changer l'ordre");
+    await waitFor(() =>
+      expect(names(within(rules).getByRole('list', { name: 'Règles' }))).toEqual([
+        'Newsletters',
+        'Factures',
+        'Alertes',
+      ]),
+    );
+  });
+
+  it('asks before deleting a rule', async () => {
+    const { user, rules } = await open();
+    await menu(user, 'Factures', 'Supprimer');
+    let confirm = await screen.findByRole('alertdialog');
+    expect(confirm.textContent).toContain('Factures');
+    await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(rulesState()).toHaveLength(3);
+    await menu(user, 'Factures', 'Supprimer');
+    confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Supprimer' }));
+    await waitFor(() => expect(within(rules).queryByText('Factures')).toBeNull());
+    expect(rulesState().map((r) => r.name)).toEqual(['Newsletters', 'Alertes']);
+  });
+
+  it('runs the rules now', async () => {
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Appliquer maintenant' }));
+    expect(await within(rules).findByText(/C'est lancé/)).toBeTruthy();
+  });
+
+  it('says so when the server has no rules engine yet', async () => {
+    server.use(
+      http.post('*/api/rules/run', () =>
+        HttpResponse.json(
+          { error: 'Rules cannot run on this server yet', code: 'rules_unavailable' },
+          { status: 503 },
+        ),
+      ),
+    );
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Appliquer maintenant' }));
+    expect((await within(rules).findByRole('alert')).textContent).toContain('ne peut pas encore appliquer');
+  });
+
+  it('says so when a run is already going on', async () => {
+    server.use(
+      http.post('*/api/rules/run', () =>
+        HttpResponse.json({ error: 'Rules are already running' }, { status: 409 }),
+      ),
+    );
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Appliquer maintenant' }));
+    expect((await within(rules).findByRole('alert')).textContent).toContain('déjà en cours');
+  });
+
+  it('keeps a rule it cannot edit, without an Edit action', async () => {
+    server.use(
+      http.get('*/api/rules', () =>
+        HttpResponse.json([
+          { ...rulesState()[0], conditions: [{ field: 'size', operator: 'gt', value: '10' }] },
+        ]),
+      ),
+    );
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: "Plus d'actions : Newsletters" }));
+    expect(await screen.findByRole('menuitem', { name: 'Modifier' })).toHaveProperty('ariaDisabled', 'true');
+    expect(screen.getAllByText(/ne gère pas/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Adresses bloquées', () => {
+  async function openBlocked() {
+    const { user } = await open();
+    const group = await screen.findByRole('region', { name: 'Adresses bloquées' });
+    await within(group).findByText('spam@pub.example');
+    return { user, group };
+  }
+
+  it('lists the blocked addresses', async () => {
+    const { group } = await openBlocked();
+    expect(within(group).getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('blocks an address, lower-cased', async () => {
+    const { user, group } = await openBlocked();
+    await user.click(within(group).getByRole('button', { name: 'Bloquer une adresse' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bloquer une adresse' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Adresse' }), 'Nouveau@Pub.example');
+    await user.click(within(dialog).getByRole('button', { name: 'Bloquer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(group).findByText('nouveau@pub.example')).toBeTruthy();
+    expect(blockedState().map((b) => b.email_address)).toEqual(['nouveau@pub.example', 'spam@pub.example']);
+  });
+
+  it('refuses something that is not an address', async () => {
+    const { user, group } = await openBlocked();
+    await user.click(within(group).getByRole('button', { name: 'Bloquer une adresse' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bloquer une adresse' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Adresse' }), 'pas une adresse');
+    await user.click(within(dialog).getByRole('button', { name: 'Bloquer' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('adresse mail complète');
+    expect(blockedState()).toHaveLength(1);
+  });
+
+  it('asks before unblocking', async () => {
+    const { user, group } = await openBlocked();
+    await user.click(within(group).getByRole('button', { name: 'Débloquer spam@pub.example' }));
+    let confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(blockedState()).toHaveLength(1);
+    await user.click(within(group).getByRole('button', { name: 'Débloquer spam@pub.example' }));
+    confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Débloquer' }));
+    await waitFor(() => expect(within(group).queryByText('spam@pub.example')).toBeNull());
+    expect(blockedState()).toHaveLength(0);
+  });
+});
+
+async function openServer(account?: string) {
+  const user = userEvent.setup();
+  await renderApp('/settings/rules');
+  const group = await screen.findByRole('region', { name: 'Filtres du serveur' });
+  const pick = await within(group).findByRole('combobox', { name: 'Compte des filtres du serveur' });
+  if (account) await user.selectOptions(pick, account);
+  return { user, group };
+}
+
+describe('Filtres du serveur (Sieve)', () => {
+  it('offers only the accounts the server can filter', async () => {
+    const { group } = await openServer();
+    const pick = within(group).getByRole('combobox', { name: 'Compte des filtres du serveur' });
+    expect(
+      within(pick)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Perso', 'selfhostr', 'Gmail', 'Proton', 'Association', 'Factures']);
+  });
+
+  it('says an account is not supported, with a readable reason', async () => {
+    const { group } = await openServer('selfhostr');
+    expect(await within(group).findByText('Non pris en charge')).toBeTruthy();
+    expect(within(group).getByText(/pas de connexion chiffrée/)).toBeTruthy();
+    expect(within(group).queryByRole('button', { name: 'Nouveau filtre' })).toBeNull();
+  });
+
+  it('says so when the server has no Sieve routes (404)', async () => {
+    server.use(
+      http.get('*/api/sieve/:accountId', () => HttpResponse.json({ error: 'Not found' }, { status: 404 })),
+    );
+    const { group } = await openServer();
+    expect(await within(group).findByText('Pas encore disponible sur ce serveur.')).toBeTruthy();
+  });
+
+  it('lists the filters and saves a new one', async () => {
+    const { user, group } = await openServer();
+    const list = await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    expect(within(list).getByText('Expéditeur contient « promo »')).toBeTruthy();
+    expect(within(list).getByText('Déplacer : Archive')).toBeTruthy();
+    const save = within(group).getByRole('button', { name: 'Enregistrer les filtres' });
+    expect(save).toHaveProperty('disabled', true);
+
+    await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('vide');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Champ' }), 'Objet');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'facture');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(list).getByText('Objet contient « facture »')).toBeTruthy();
+    expect(sieveSaves).toHaveLength(0);
+
+    await user.click(save);
+    expect(await within(group).findByText('Enregistré')).toBeTruthy();
+    expect(sieveSaves).toHaveLength(1);
+    expect(sieveSaves[0]?.body.rules).toEqual([
+      { field: 'from', contains: 'promo', action: 'move', folder: 'Archive' },
+      { field: 'subject', contains: 'facture', action: 'markRead' },
+    ]);
+    expect(sieveState()[fx.id(101)]).toMatchObject({ rules: [{}, { contains: 'facture' }] });
+  });
+
+  it('asks before removing a filter, and only saves it on request', async () => {
+    const { user, group } = await openServer();
+    await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    await menu(user, 'Expéditeur contient « promo »', 'Supprimer');
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(within(group).getByText('Expéditeur contient « promo »')).toBeTruthy();
+    await menu(user, 'Expéditeur contient « promo »', 'Supprimer');
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retirer' }));
+    await waitFor(() => expect(within(group).queryByText('Expéditeur contient « promo »')).toBeNull());
+    expect(within(group).getByText(/Aucun filtre/)).toBeTruthy();
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    await waitFor(() => expect(sieveSaves[0]?.body.rules).toEqual([]));
+  });
+
+  it('edits a filter', async () => {
+    const { user, group } = await openServer();
+    await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    await menu(user, 'Expéditeur contient « promo »', 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier le filtre' });
+    expect(within(dialog).getByRole('textbox', { name: 'Contient' })).toHaveProperty('value', 'promo');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Rediriger');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Adresse de redirection' }),
+      'moi@ailleurs.test',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(await within(group).findByText('Rediriger : moi@ailleurs.test')).toBeTruthy();
+  });
+
+  it("asks before adding Plimail's include to the user's own active script", async () => {
+    const { user, group } = await openServer('Gmail');
+    await within(group).findByText(/une ligne « include »/);
+    await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'x');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm.textContent).toContain('mon-script');
+    expect(sieveSaves).toHaveLength(0);
+    await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(sieveSaves).toHaveLength(0);
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Ajouter' }));
+    expect(await within(group).findByText('Enregistré')).toBeTruthy();
+    expect(sieveSaves[0]?.body.replaceActive).toBeUndefined();
+  });
+
+  it('asks before replacing a script that cannot include Plimail', async () => {
+    const { user, group } = await openServer('Proton');
+    await within(group).findByRole('button', { name: 'Nouveau filtre' });
+    expect(within(group).queryByText(/une ligne « include »/)).toBeNull();
+    await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'x');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Remplacer le script actif ?' });
+    expect(confirm.textContent).toContain('mon-script');
+    expect(sieveSaves).toHaveLength(1);
+    await user.click(within(confirm).getByRole('button', { name: 'Remplacer' }));
+    expect(await within(group).findByText('Enregistré')).toBeTruthy();
+    expect(sieveSaves[1]?.body).toMatchObject({ replaceActive: true });
+  });
+
+  it('can store the filters without activating them', async () => {
+    const { user, group } = await openServer('Proton');
+    await within(group).findByRole('button', { name: 'Nouveau filtre' });
+    await user.click(within(group).getByRole('button', { name: 'Nouveau filtre' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau filtre' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Contient' }), 'x');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Action' }), 'Marquer comme lu');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Enregistrer sans activer' }));
+    expect(await within(group).findByText('Enregistré')).toBeTruthy();
+    expect(sieveSaves[1]?.body).toMatchObject({ activate: false });
+    expect(sieveState()[fx.id(104)]).toMatchObject({ otherActive: 'mon-script' });
+  });
+
+  it('shows a script Plimail did not write as read-only text, and edits it as raw text', async () => {
+    const { user, group } = await openServer('Association');
+    const script = await within(group).findByRole('textbox', { name: 'Script actuel' });
+    expect(script).toHaveProperty('readOnly', true);
+    expect((script as HTMLTextAreaElement).value).toContain('fileinto "X"');
+    expect(within(group).queryByRole('button', { name: 'Nouveau filtre' })).toBeNull();
+    await user.click(within(group).getByRole('button', { name: 'Modifier le script' }));
+    const editor = within(group).getByRole('textbox', { name: 'Éditeur de script Sieve' });
+    expect(editor).toHaveProperty('value', (script as HTMLTextAreaElement).value);
+    await user.clear(editor);
+    await user.type(editor, 'une erreur');
+    await user.click(within(group).getByRole('button', { name: 'Vérifier' }));
+    expect((await within(group).findByRole('alert')).textContent).toContain('syntax error');
+    await user.clear(editor);
+    await user.type(editor, 'keep;');
+    await user.click(within(group).getByRole('button', { name: 'Vérifier' }));
+    expect(await within(group).findByText('Le serveur accepte ce script.')).toBeTruthy();
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer le script' }));
+    expect(await within(group).findByText('Enregistré')).toBeTruthy();
+    expect(sieveSaves[0]).toMatchObject({ route: 'saveScript', body: { content: 'keep;', activate: true } });
+  });
+
+  it('says script writes are off (503) and that the server refused the login (502)', async () => {
+    server.use(
+      http.put('*/api/sieve/:accountId/rules', () =>
+        HttpResponse.json({ error: 'x', code: 'sieve_read_only' }, { status: 503 }),
+      ),
+    );
+    const { user, group } = await openServer();
+    await within(group).findByRole('list', { name: 'Filtres du serveur' });
+    await menu(user, 'Expéditeur contient « promo »', 'Supprimer');
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retirer' }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    expect((await within(group).findByRole('alert')).textContent).toContain('lecture seule');
+
+    server.use(
+      http.put('*/api/sieve/:accountId/rules', () =>
+        HttpResponse.json({ error: 'x', code: 'sieve_auth_failed' }, { status: 502 }),
+      ),
+    );
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    await waitFor(() =>
+      expect(within(group).getByRole('alert').textContent).toContain('refusé la connexion'),
+    );
+  });
+});
+
+describe("Réponse d'absence", () => {
+  async function openVacation(account?: string) {
+    const user = userEvent.setup();
+    await renderApp('/settings/rules');
+    const group = await screen.findByRole('region', { name: "Réponse d'absence" });
+    if (account) {
+      const pick = await screen.findByRole('combobox', { name: 'Compte des filtres du serveur' });
+      await user.selectOptions(pick, account);
+    }
+    await within(group).findByRole('textbox', { name: 'Objet' });
+    return { user, group };
+  }
+
+  it('shows the stored reply, off, with its text', async () => {
+    const { group } = await openVacation();
+    expect(within(group).getByRole('switch', { name: "Réponse d'absence activée" })).toHaveProperty(
+      'checked',
+      false,
+    );
+    expect(within(group).getByRole('textbox', { name: 'Objet' })).toHaveProperty('value', 'Absent');
+    expect(within(group).getByRole('textbox', { name: 'Message' })).toHaveProperty(
+      'value',
+      'Je reviens vite.',
+    );
+    expect(within(group).getByText('Désactivée')).toBeTruthy();
+  });
+
+  it('turns the reply on and saves its dates, days and addresses', async () => {
+    const { user, group } = await openVacation();
+    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
+    const message = within(group).getByRole('textbox', { name: 'Message' });
+    await user.clear(message);
+    await user.type(message, 'En vacances.');
+    await user.type(within(group).getByLabelText('Du'), '2026-12-20');
+    await user.type(within(group).getByLabelText('Au'), '2027-01-05');
+    const days = within(group).getByRole('spinbutton', { name: /Jours entre/ });
+    await user.clear(days);
+    await user.type(days, '3');
+    await user.type(
+      within(group).getByRole('textbox', { name: /Adresses qui reçoivent/ }),
+      'noe@perso.test; moi@perso.test',
+    );
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
+    expect(await within(group).findByText('Enregistré')).toBeTruthy();
+    expect(sieveSaves[0]).toMatchObject({
+      route: 'saveVacation',
+      body: {
+        vacation: {
+          enabled: true,
+          subject: 'Absent',
+          body: 'En vacances.',
+          start: '2026-12-20',
+          end: '2027-01-05',
+          days: 3,
+          addresses: ['noe@perso.test', 'moi@perso.test'],
+        },
+      },
+    });
+    expect(await within(group).findByText('Active sur le serveur')).toBeTruthy();
+  });
+
+  it('keeps the text when it is turned off', async () => {
+    const { user, group } = await openVacation();
+    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
+    await within(group).findByText('Enregistré');
+    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(sieveSaves).toHaveLength(2));
+    expect(sieveSaves[1]?.body.vacation).toMatchObject({
+      enabled: false,
+      subject: 'Absent',
+      body: 'Je reviens vite.',
+    });
+    expect(sieveState()[fx.id(101)]).toMatchObject({
+      vacation: { enabled: false, body: 'Je reviens vite.' },
+    });
+  });
+
+  it('refuses an active reply without a message, and dates in the wrong order', async () => {
+    const { user, group } = await openVacation();
+    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
+    await user.clear(within(group).getByRole('textbox', { name: 'Message' }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
+    expect((await within(group).findByRole('alert')).textContent).toContain('Écris le message');
+    await user.type(within(group).getByRole('textbox', { name: 'Message' }), 'Absent.');
+    await user.type(within(group).getByLabelText('Du'), '2026-12-20');
+    await user.type(within(group).getByLabelText('Au'), '2026-12-10');
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
+    expect((await within(group).findByRole('alert')).textContent).toContain('avant la date de début');
+    expect(sieveSaves).toHaveLength(0);
+  });
+
+  it('says when the server cannot send replies', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/rules');
+    const group = await screen.findByRole('region', { name: "Réponse d'absence" });
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Compte des filtres du serveur' }),
+      'Factures',
+    );
+    expect(await within(group).findByText(/ne gère pas les réponses d'absence/)).toBeTruthy();
+  });
+
+  it('is not shown for an account the server cannot filter', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/rules');
+    const group = await screen.findByRole('region', { name: "Réponse d'absence" });
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Compte des filtres du serveur' }),
+      'selfhostr',
+    );
+    expect(await within(group).findByText('Non pris en charge')).toBeTruthy();
+    expect(within(group).queryByRole('button', { name: 'Enregistrer' })).toBeNull();
+  });
+});

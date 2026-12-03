@@ -280,7 +280,9 @@ Source: `backend/src/services/folderStatus.js:140-200`, `frontend/src/hooks/useW
 
 Who and when (the engine):
 
-- an account connected (persistent connection established) or entered poll-only mode;
+- the first successful sync of a new session (a persistent connection, or poll-only mode), never a
+  login alone: a session whose ticks all fail never announces the account, and the first success also
+  clears an error a restart left in the database;
 - a recorded account error was cleared by a successful connect or sync (only on an error to clear
   transition, never on every tick);
 - an explicit retry ("Try again") forgot the recorded error before reconnecting.
@@ -451,8 +453,9 @@ Source: `backend/src/services/imapManager.js:2717-2732`, `backend/src/services/d
 
 `{ "type": "snooze_wakeup", "accountId": "<uuid>" }`
 
-Who: the snooze scheduler (engine side in the old code), when a snoozed message was moved back to its
-original folder.
+Who: the snooze wake-up of `apps/api` (engine side in the old code), when a snoozed message was moved
+back to its original folder, one event per message (specs/api/mail-actions.md#snooze-wake-up); also
+`mail.unsnooze`, once per request.
 
 Frontend: `mailflow:refresh` and unread counts.
 
@@ -478,7 +481,7 @@ Source: `backend/src/routes/scheduled.js:87-93`, `backend/src/services/scheduled
 
 Who: the engine, when a full backfill of every folder of an account starts: `POST
 /api/accounts/:id/reindex`, and by itself after the first INBOX fill of a new account (#122, once per
-process; the reindex route then answers `alreadyRunning: true`). Frontend: progress
+process; the reindex route then answers `alreadyRunning: true`, read from `MailEngine.reindexRunning`). Frontend: progress
 `{ synced: 0, total: null }` for that account (settings UI).
 
 Source: `backend/src/services/imapManager.js:5843-5850`, `frontend/src/hooks/useWebSocket.js:214-217`.
@@ -570,6 +573,15 @@ Who: the public secure-message reply route. The feature is removed in V1: never 
 
 Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/useWebSocket.js:327-340`.
 
+### notification
+
+`{ "type": "notification", "id": "<uuid>", "kind": "rule_failed" | "ai_quota" }`
+
+Who: `apps/api`, when it adds a server notification for the user (`specs/api/notifications.md`). New in the
+rewrite, the old frontend ignores it; the new web client reads `notifications.list` again.
+
+Source: none in the old backend (asked on #49, 2026-12-02 18:22).
+
 ## Scope in V1
 
 | Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
@@ -581,6 +593,7 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 | `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
 | `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |
 | `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
+| `notification`                                                                                                                                           | yes, when a notification is added        | `apps/api` notifications            |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).
@@ -596,7 +609,9 @@ here.
 the semantics written on `EngineEvent`. G8 stays with `apps/api` (it owns the snooze scheduler). Of the
 other gaps below, `start()` idempotence, `AccountHealth.mode`, `emptyFolder`, `syncFolders` and the
 typing of `on()` are in the interface; the count refresh after a mutation and `forgetAccountError` are
-still open. The table below is kept as the record of the old draft.
+still open. Since the engine batch of #163 the interface also has `markAllRead`, `fetchBody(ref, {
+background })`, `fetchHeaders(ref, { withFlags })`, `reindexRunning`, `applyInboxRules` and the health
+verdict (`state`, `problem`, `lastSyncAgeMs`). The table below is kept as the record of the old draft.
 
 **Event mapping.**
 
@@ -664,15 +679,16 @@ inserted or removed) the API can derive it by comparing `folder` with the accoun
 Without G2, it cannot.
 
 **G8. Snooze.** The wake-up moves the message back (`MailEngine.move`) and is scheduled from the
-database, so it can live in `apps/api`. To decide who owns the scheduler; no engine event is needed if
-the API owns it.
+database, so it lives in `apps/api` (`apps/api/src/mail/snoozeWaker.ts`, specs/api/mail-actions.md#snooze-wake-up);
+no engine event is needed.
 
 **Other gaps found while reading, outside events.**
 
 - **`start()` must be idempotent.** Every socket connect calls `connectAllForUser`; the API will call
   `engine.start(accountId)` for each account of the user on every WebSocket connect.
-- **`AccountHealth` has no mode.** An account in poll-only mode (over the per-host persistent budget)
-  legitimately has `idling: false`; a health check asserting IDLE needs `mode: 'idle' | 'poll'`
+- **`AccountHealth` has no mode: closed.** An account in poll-only mode (over the per-host persistent
+  budget) legitimately has `idling: false`: `AccountHealth` has `mode: 'idle' | 'poll' | null`, and the
+  health check reads the engine's `problem` (IDLE missing on several checks in a row) instead of `idling`
   (INV-09).
 - **No folder empty.** `POST /api/mail/folders/empty` expunges a whole folder. `MailEngine.remove(refs)`
   with every ref of the folder works but is slow on large folders; an `emptyFolder(accountId, folder)`

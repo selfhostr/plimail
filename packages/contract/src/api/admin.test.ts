@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
 import { adminRoutes } from './admin.ts';
 
 const ROOT = new URL('../../../../', import.meta.url);
@@ -48,6 +49,8 @@ const examples: Record<string, [number, unknown]> = {
     },
   ],
   'admin.updateUser': [400, { error: 'Cannot remove your own admin status' }],
+  'admin.createUser': [409, { error: 'Username already taken' }],
+  'admin.revokeUserSessions': [200, { ok: true, revoked: 2 }],
   'admin.deleteUser': [200, OK],
   'admin.disableUserTotp': [400, { error: 'Use your account settings to manage your own 2FA.' }],
   'admin.setUserPassword': [400, { error: 'Password must be at least 8 characters' }],
@@ -173,6 +176,14 @@ describe('adminRoutes', () => {
     for (const route of adminRoutes) {
       expect(route.auth, route.id).toBe('session');
       expect(route.responses[403], route.id).toBeDefined();
+    }
+  });
+
+  it('lets a repeated paging key through, as the old backend read parseInt of its text', () => {
+    for (const id of ['admin.listUsers', 'admin.getAuthEvents', 'admin.listInvites']) {
+      const route = adminRoutes.find((r) => r.id === id) as { query: z.ZodType } | undefined;
+      expect(route?.query.safeParse({ limit: ['1', '2'], offset: ['3', '4'] }).success, id).toBe(true);
+      expect(route?.query.safeParse({ limit: '5' }).success, id).toBe(true);
     }
   });
 });

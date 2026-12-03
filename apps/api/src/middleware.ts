@@ -64,10 +64,16 @@ export const TOO_LARGE = 'Request too large. Total attachment size must not exce
 /** Paths whose JSON may carry attachments (25 MB once decoded, about 34 MB of base64). */
 const LARGE_BODY = /^\/api\/mail\/(?:send|draft|scheduled)(?:\/|$)/;
 export const LARGE_BODY_BYTES = 35 * MB;
+/** An attachment upload (`mailSend.uploadAttachment`) is a raw file of at most 25 MB (its route answers its own 413). */
+const ATTACHMENT_UPLOAD = /^\/api\/mail\/attachments\/?$/;
+export const ATTACHMENT_UPLOAD_BYTES = 26_214_400;
 /** The signature image upload is a raw image body of at most 5 MB (its route answers its own 413). */
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
 export const IMAGE_UPLOAD_BYTES = 5 * MB;
 export const DEFAULT_BODY_BYTES = 1 * MB;
+/** A .vcf import (`addressBooks.importContacts`) carries a whole address book, photos included. */
+const VCF_IMPORT = /^\/api\/address-books\/[^/]+\/import\/?$/;
+export const VCF_IMPORT_BYTES = 6 * MB;
 /**
  * Removed upload routes (specs/api/v1-1-empty.md) answer `not_available` without reading the body, so
  * no limit applies: a large import file reads that answer, not a misleading 413 about attachments.
@@ -75,7 +81,7 @@ export const DEFAULT_BODY_BYTES = 1 * MB;
 const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
- * 1 MB everywhere, 35 MB on send, draft and scheduled. Those three answer 401 to a signed-out
+ * 1 MB everywhere, 35 MB on send, draft and scheduled, 6 MB on a .vcf import. Those answer 401 to a signed-out
  * request before reading its body, so nobody can make the server buffer 35 MB without signing in.
  */
 export function bodyLimits(): MiddlewareHandler<AppEnv> {
@@ -86,11 +92,27 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: IMAGE_UPLOAD_BYTES,
     onError: (c) => c.json({ error: 'The image may be at most 5 MB' }, 413),
   });
+  const attachment = bodyLimit({
+    maxSize: ATTACHMENT_UPLOAD_BYTES,
+    onError: (c) => c.json({ error: 'Attachment too large', maxBytes: ATTACHMENT_UPLOAD_BYTES }, 413),
+  });
+  const vcf = bodyLimit({
+    maxSize: VCF_IMPORT_BYTES,
+    onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
+  });
   return async (c, next) => {
     if (!c.req.path.startsWith('/api/')) return next();
+    if (VCF_IMPORT.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return vcf(c, next);
+    }
     if (LARGE_BODY.test(c.req.path)) {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return large(c, next);
+    }
+    if (ATTACHMENT_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return attachment(c, next);
     }
     if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
     if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();

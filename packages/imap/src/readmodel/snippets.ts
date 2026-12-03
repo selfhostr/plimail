@@ -7,10 +7,10 @@ import type { Database, Logger } from '@plimail/core';
 import { detectInlinePgp, PGP_ENCRYPTED_SNIPPET, pgpKindOfStructure } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { sql } from 'kysely';
-import { downloadPart } from '../body/download.ts';
+import { downloadText } from '../body/download.ts';
 import { isProviderRefusal } from '../body/prefetch.ts';
 import { snippetFromBody } from '../body/snippet.ts';
-import { analyzeStructure, type StructNode } from '../body/structure.ts';
+import { analyzeStructure, type BodyPart, type StructNode } from '../body/structure.ts';
 import type { WithClient } from '../status/index.ts';
 
 export const SNIPPET_BATCH_SIZE = 50;
@@ -84,12 +84,13 @@ export async function readSnippet(
   const { bodyParts } = analyzeStructure(structure);
   const plain = bodyParts.find((p) => p.type === 'text/plain');
   const html = bodyParts.find((p) => p.type === 'text/html');
-  const read = async (part: string | undefined) =>
-    part ? (await downloadPart(client, uid, part, maxBytes)).toString('utf8') : null;
+  // The same decoding as the reader (charset, transfer encoding, a cut at maxBytes), so both agree.
+  const read = async (p: BodyPart | undefined) =>
+    p ? (await downloadText(client, uid, p.part, maxBytes, p.charset)).toString('utf8') : null;
   // Both parts when there are both: a degenerate plain part ("view it in your browser") defers to the HTML.
-  const text = await read(plain?.part);
+  const text = await read(plain);
   if (detectInlinePgp(text)?.kind === 'inline-encrypted') return PGP_ENCRYPTED_SNIPPET;
-  return snippetFromBody(text, await read(html?.part));
+  return snippetFromBody(text, await read(html));
 }
 
 async function indexBatch(

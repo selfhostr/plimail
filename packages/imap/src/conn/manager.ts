@@ -1,13 +1,27 @@
 // Owns every IMAP connection of the process (SPEC.md sections 1-4): one persistent IDLE connection
 // per account (or a poll-only timer past the per-host budget), a bounded command pool, the ticks
 // that run the sync layer, the backoff ladders and the health checks.
-import type { Logger } from '@plimail/core';
+import { type Logger, scrubEmails } from '@plimail/core';
 import { type ExistsEvent, ImapFlow } from 'imapflow';
+import { readOnlyClient } from '../readonly.ts';
 import { AccountErrors } from './accountErrors.ts';
 import { Cooldowns, reconnectDelayMs } from './backoff.ts';
 import { Connector, forceClose, type Lookup } from './connect.ts';
 import { defaultTimings, type Timings } from './constants.ts';
-import { extractImapError, failureClass, isThrottled, ProviderRefusingError } from './errors.ts';
+import {
+  extractImapError,
+  failureClass,
+  imapErrorForLog,
+  isThrottled,
+  ProviderRefusingError,
+} from './errors.ts';
+import {
+  emptyIdleProbeHealth,
+  type IdleBaseline,
+  type IdleProbeHealth,
+  type InboxStatus,
+  idleMissed,
+} from './idleProbe.ts';
 import { oauthTerminal, type TokenProvider } from './oauth.ts';
 import { AccountPool, type LeaseOptions, withTimeout } from './pool.ts';
 import { effectivePoolSize, type ProviderProfile, providerProfile } from './profiles.ts';
@@ -32,11 +46,18 @@ export type ConnectionManagerOptions = {
   policy?: HostPolicySource;
   /** IMAP_MAX_PERSISTENT_PER_HOST, see parseMaxPersistentPerHost. Unlimited by default. */
   maxPersistentPerHost?: number;
+  /** IMAP_SYNC_INTERVAL_FLOOR_SECONDS, see parseSyncIntervalFloorSeconds. None (0) by default. */
+  syncIntervalFloorMs?: number;
   timings?: Partial<Timings>;
   logger?: Logger;
   lookup?: Lookup;
   /** Access tokens of OAuth accounts; without it they log in with the stored token and never refresh. */
   tokens?: TokenProvider;
+  /**
+   * IMAP_READ_ONLY (shadow run): the persistent session opens INBOX with EXAMINE, so idling never changes
+   * anything on the server (not even `\Recent`). Off by default: that session also writes INBOX flags.
+   */
+  readOnly?: boolean;
 };
 
 type Mode = 'persistent' | 'poll-only';
@@ -70,9 +91,22 @@ type Account = {
   retryAt: number;
   /** reconnectFailAfter attempts without a stable session: reported failed until one holds. */
   reconnectFailing: boolean;
+  /**
+   * Whether the current session (persistent connection, or poll-only mode) announced the account as
+   * healthy (account_connected). Its first successful tick or poll announces it even with no error in
+   * memory: after a restart the stored error is still in the database. A login alone is not a success
+   * (INV-11), so a session whose ticks all fail never announces.
+   */
+  announced: boolean;
   /** Poll-only ticks failed in a row; reconnectFailAfter of them are reported like a failing reconnect. */
   pollFailures: number;
   idleMissStreak: number;
+  /** EXISTS responses that grew INBOX on the persistent session (the IDLE deafness probe's `heard`). */
+  existsHeard: number;
+  /** The previous deafness probe, valid for `client` only. */
+  idleBaseline: (IdleBaseline & { client: ImapFlow }) | null;
+  idleProbeRunning: boolean;
+  idleProbe: IdleProbeHealth;
   tickTimer: Timer | null;
   flagsTimer: Timer | null;
   expungeTimer: Timer | null;
@@ -83,6 +117,16 @@ type Account = {
 export function parseMaxPersistentPerHost(raw: string | undefined): number {
   const n = Number(raw);
   return raw && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.floor(n) : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The shortest time between two sync ticks of any account, in ms, above the user's preference and the
+ * provider's ceiling: a shadow run polls real servers next to production and must stay gentle on them.
+ * Non-positive, empty or non-numeric means no floor (0, the default).
+ */
+export function parseSyncIntervalFloorSeconds(raw: string | undefined): number {
+  const n = Number(raw);
+  return raw && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.floor(n * 1000) : 0;
 }
 
 /** The user's `syncInterval` preference in seconds: 15..120, else the 60 s default. */
@@ -110,8 +154,11 @@ export class ConnectionManager {
   private readonly credentials: CredentialsProvider;
   private readonly tick: TickHandler | undefined;
   private readonly maxPersistent: number;
+  private readonly syncIntervalFloorMs: number;
   private readonly log: Logger | undefined;
+  private readonly readOnly: boolean;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
+  private idleProbeTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(opts: ConnectionManagerOptions) {
     this.t = { ...defaultTimings, ...opts.timings };
@@ -121,7 +168,9 @@ export class ConnectionManager {
     this.credentials = opts.credentials;
     this.tick = opts.tick;
     this.maxPersistent = opts.maxPersistentPerHost ?? Number.POSITIVE_INFINITY;
+    this.syncIntervalFloorMs = opts.syncIntervalFloorMs ?? 0;
     this.log = opts.logger;
+    this.readOnly = opts.readOnly ?? false;
     this.cooldowns = new Cooldowns(this.t);
     this.errors = new AccountErrors(this.t.accountErrorMinStreak);
     this.background = new KeyedSemaphore(this.t.backgroundConnMaxPerHost);
@@ -199,6 +248,8 @@ export class ConnectionManager {
   async shutdown(): Promise<void> {
     if (this.healthTimer) clearInterval(this.healthTimer);
     this.healthTimer = null;
+    if (this.idleProbeTimer) clearInterval(this.idleProbeTimer);
+    this.idleProbeTimer = null;
     for (const a of [...this.accounts.values()]) this.disconnect(a, 'shutdown');
     this.accounts.clear();
   }
@@ -253,7 +304,8 @@ export class ConnectionManager {
     const client = a.client;
     if (!client) throw new Error('IMAP account is not connected');
     try {
-      return await withTimeout(fn(client), timeoutMs, 'IMAP command on the persistent connection timed out');
+      const handed = this.readOnly ? readOnlyClient(client) : client;
+      return await withTimeout(fn(handed), timeoutMs, 'IMAP command on the persistent connection timed out');
     } catch (err) {
       if (!client.usable || (err instanceof Error && err.name === 'TimeoutError'))
         this.dropPersistent(a, client, extractImapError(err));
@@ -286,7 +338,10 @@ export class ConnectionManager {
   forgetAccountError(accountId: string): void {
     this.cooldowns.clear(accountId);
     const a = this.accounts.get(accountId);
-    if (a) this.resetReconnects(a, false);
+    if (a) {
+      this.resetReconnects(a, false);
+      a.announced = true;
+    }
     this.errors.forget(accountId);
     this.emit({ type: 'account_connected', accountId });
   }
@@ -340,6 +395,7 @@ export class ConnectionManager {
       idling: Boolean(a?.client?.idling),
       idleExpected: a ? this.idleExpected(a) : false,
       idleMissStreak: a?.idleMissStreak ?? 0,
+      idleProbe: a ? { ...a.idleProbe } : emptyIdleProbeHealth(),
       lastSyncAt: a?.lastSyncOkAt != null ? new Date(a.lastSyncOkAt).toISOString() : null,
       lastSyncAgeMs,
       reconnectAttempts: a?.reconnectAttempts ?? 0,
@@ -379,7 +435,85 @@ export class ConnectionManager {
     }
   }
 
+  /** One pass of the IDLE deafness probe (rule 37a) over every idling account; runs on a timer, exposed for tests. */
+  probeIdle(): Promise<void> {
+    return Promise.all([...this.accounts.values()].map((a) => this.probeIdleAccount(a))).then(() => {});
+  }
+
   // ---- internals
+
+  /**
+   * SPEC rule 37a. STATUS INBOX on an already idle pooled session (none: the cycle is skipped and counted)
+   * while the persistent one idles: mail the server holds that IDLE has not announced after a grace period
+   * means the session is deaf. The miss is logged, counted in health and emitted as an `idle_deaf` warning,
+   * and a tick fetches the mail now instead of at the next interval. A probe that fails says nothing about IDLE: it is recorded in health and logged at debug.
+   */
+  private async probeIdleAccount(a: Account): Promise<void> {
+    const client = a.client;
+    if (a.idleProbeRunning || !client || !this.idleExpected(a) || !client.idling || a.syncing) return;
+    if (mailboxPath(client) !== 'INBOX') return;
+    const gen = a.generation;
+    const same = () => gen === a.generation && a.client === client;
+    a.idleProbeRunning = true;
+    try {
+      let server: InboxStatus;
+      try {
+        // only on a session that is already idle: a probe never logs in, nor keeps a session open, by itself
+        const got = await withTimeout(
+          a.pool.withIdle((c) => inboxStatus(c)),
+          this.t.idleProbeTimeoutMs,
+          'IDLE probe STATUS timed out',
+        );
+        if (!got) {
+          if (same()) a.idleProbe.skippedNoSession++;
+          return;
+        }
+        server = got.value;
+      } catch (err) {
+        if (!same()) return;
+        a.idleProbe.lastError = extractImapError(err);
+        this.log?.debug({ accountId: a.id, err: a.idleProbe.lastError }, 'IDLE probe failed');
+        return;
+      }
+      if (!same()) return;
+      a.idleProbe.lastProbeAt = new Date().toISOString();
+      a.idleProbe.lastError = null;
+      const base = a.idleBaseline?.client === client ? a.idleBaseline : null;
+      const view = () => ({ exists: mailboxExists(client), heard: a.existsHeard });
+      if (idleMissed(server, view(), base)) {
+        // an EXISTS may still be on its way: a working IDLE announces new mail well within the grace
+        await new Promise((r) => setTimeout(r, this.t.idleProbeGraceMs));
+        if (!same()) return;
+        // a tick that ran meanwhile fetched the mail, and its own EXISTS proves nothing about IDLE
+        if (!a.syncing && client.idling && idleMissed(server, view(), base)) this.idleDeaf(a, server, view());
+      }
+      a.idleBaseline = { client, uidNext: server.uidNext, heard: a.existsHeard };
+    } finally {
+      a.idleProbeRunning = false;
+    }
+  }
+
+  private idleDeaf(a: Account, server: InboxStatus, view: { exists: number; heard: number }): void {
+    a.idleProbe.misses++;
+    a.idleProbe.lastMissAt = new Date().toISOString();
+    const message =
+      'IDLE missed new mail: the server holds INBOX mail the idling session was not told about ' +
+      '(on Dovecot, check fs.inotify.max_user_instances); fetching it now';
+    this.log?.warn(
+      {
+        accountId: a.id,
+        kind: 'idle_deaf',
+        signal: 'idle_deaf',
+        serverMessages: server.messages,
+        serverUidNext: server.uidNext,
+        idleExists: view.exists,
+        misses: a.idleProbe.misses,
+      },
+      message,
+    );
+    this.emit({ type: 'warning', accountId: a.id, kind: 'idle_deaf', message });
+    void this.runTick(a, 'new_mail');
+  }
 
   private account(accountId: string): Account {
     const a = this.accounts.get(accountId);
@@ -409,8 +543,13 @@ export class ConnectionManager {
       reconnectAttempts: 0,
       retryAt: 0,
       reconnectFailing: false,
+      announced: false,
       pollFailures: 0,
       idleMissStreak: 0,
+      existsHeard: 0,
+      idleBaseline: null,
+      idleProbeRunning: false,
+      idleProbe: emptyIdleProbeHealth(),
       tickTimer: null,
       flagsTimer: null,
       expungeTimer: null,
@@ -471,6 +610,7 @@ export class ConnectionManager {
     a.pollFailures = 0;
     a.pendingNewMail = false;
     a.idleMissStreak = 0;
+    a.idleBaseline = null;
     this.sessionEnded(a);
     const c = a.client;
     a.client = null;
@@ -496,7 +636,7 @@ export class ConnectionManager {
     try {
       const client = await this.openPersistent(a);
       if (!client || gen !== a.generation) return false;
-      if (!a.reconnectFailing) this.errors.clear(a.id);
+      a.announced = false; // a new session: its first successful tick announces it
       await this.runTick(a, 'initial');
       if (gen !== a.generation) return false;
       if (a.profile.preferFreshBodyFetch !== true && a.profile.poolPrewarm !== false) {
@@ -505,12 +645,12 @@ export class ConnectionManager {
           a.pool
             .prewarm()
             .catch((err) =>
-              this.log?.debug({ accountId: a.id, err: extractImapError(err) }, 'pool prewarm failed'),
+              this.log?.debug({ accountId: a.id, err: imapErrorForLog(err) }, 'pool prewarm failed'),
             );
         });
       }
       this.schedule(a, () => this.runTick(a, 'interval'));
-      this.emit({ type: 'account_connected', accountId: a.id });
+      // A login is not a success (INV-11): only a tick that succeeds announces the account (clearError).
       return true;
     } catch (err) {
       this.connectFailed(a, err);
@@ -518,7 +658,7 @@ export class ConnectionManager {
     }
   }
 
-  /** Opens, selects INBOX (IDLE needs a selected mailbox) and registers the persistent connection. */
+  /** Opens, selects INBOX (IDLE needs a selected mailbox; EXAMINE in read-only mode) and registers the persistent connection. */
   private async openPersistent(a: Account): Promise<ImapFlow | null> {
     const gen = a.generation;
     if (!this.admitReconnect(a)) return null;
@@ -526,7 +666,11 @@ export class ConnectionManager {
     try {
       const client = await this.connector.open(a.creds, 'persistent', a.profile, { accountId: a.id });
       try {
-        await withTimeout(client.mailboxOpen('INBOX'), this.t.connectTimeoutMs, 'SELECT INBOX timed out');
+        await withTimeout(
+          client.mailboxOpen('INBOX', { readOnly: this.readOnly }),
+          this.t.connectTimeoutMs,
+          `${this.readOnly ? 'EXAMINE' : 'SELECT'} INBOX timed out`,
+        );
       } catch (err) {
         forceClose(client);
         throw err;
@@ -556,6 +700,7 @@ export class ConnectionManager {
     });
     client.on('exists', (ev: ExistsEvent) => {
       if (a.client !== client || ev.count <= ev.prevCount) return;
+      a.existsHeard++;
       this.emit({ type: 'exists_hint', accountId: a.id, delta: ev.count - ev.prevCount });
       if (a.syncing) a.pendingNewMail = true;
       else void this.runTick(a, 'new_mail');
@@ -617,8 +762,9 @@ export class ConnectionManager {
           return;
         }
         if (!client) return;
-        if (!a.reconnectFailing) this.errors.clear(a.id);
-        this.emit({ type: 'account_connected', accountId: a.id });
+        a.announced = false; // a new session: its first successful tick announces it
+        // A login is not a success (INV-11): only a tick that succeeds announces the account (clearError),
+        // so an account whose commands keep failing does not flicker between connected and error.
       } else if (reason !== 'initial') {
         const creds = await this.credentials(a.id);
         if (creds) this.setCreds(a, creds);
@@ -680,8 +826,8 @@ export class ConnectionManager {
   }
 
   private startPollOnly(a: Account): void {
-    this.clearError(a);
-    this.emit({ type: 'account_connected', accountId: a.id });
+    // Entering poll-only is not a success (INV-11): only a poll that succeeds announces the account (clearError).
+    a.announced = false;
     void this.pollTick(a);
     this.schedule(a, () => this.pollTick(a));
   }
@@ -747,9 +893,12 @@ export class ConnectionManager {
   /** First run after a random jitter, then at the account's interval. */
   private schedule(a: Account, run: () => Promise<void>): void {
     if (a.tickTimer) clearTimeout(a.tickTimer);
-    const interval = Math.min(
-      a.creds.syncIntervalMs ?? this.t.defaultSyncIntervalMs,
-      a.profile.maxSyncIntervalMs ?? Number.POSITIVE_INFINITY,
+    const interval = Math.max(
+      this.syncIntervalFloorMs,
+      Math.min(
+        a.creds.syncIntervalMs ?? this.t.defaultSyncIntervalMs,
+        a.profile.maxSyncIntervalMs ?? Number.POSITIVE_INFINITY,
+      ),
     );
     const gen = a.generation;
     const loop = (delay: number) => {
@@ -791,7 +940,7 @@ export class ConnectionManager {
     const cls = failureClass(text);
     if (cls === 'auth') this.cooldowns.auth(a.id);
     if (cls === 'refusal') this.cooldowns.refusal(a.id);
-    this.log?.warn({ accountId: a.id, err: text }, 'IMAP connect failed');
+    this.log?.warn({ accountId: a.id, err: scrubEmails(text) }, 'IMAP connect failed');
     this.recordError(a, text, err);
   }
 
@@ -811,8 +960,12 @@ export class ConnectionManager {
   private clearError(a: Account): void {
     // a session that drops again right away does not clear "keeps failing"; only a stable one does
     if (a.reconnectFailing) return;
-    if (this.errors.clear(a.id)?.kind === 'cleared')
-      this.emit({ type: 'account_connected', accountId: a.id });
+    // One place announces a healthy account (INV-11): on an error to clear transition, and on the first
+    // success of a session, which also clears an error a restart left in the database.
+    const cleared = this.errors.clear(a.id)?.kind === 'cleared';
+    if (!cleared && a.announced) return;
+    a.announced = true;
+    this.emit({ type: 'account_connected', accountId: a.id });
   }
 
   /**
@@ -871,7 +1024,8 @@ export class ConnectionManager {
     lastSyncAgeMs: number,
   ): { state: ConnState; problem: string | null } {
     if (!a) return { state: 'stopped', problem: null };
-    const stale = lastSyncAgeMs > this.t.staleSyncWarnMs;
+    // A floor near the warning threshold would paint every quiet account red between two ticks.
+    const stale = lastSyncAgeMs > Math.max(this.t.staleSyncWarnMs, 2 * this.syncIntervalFloorMs);
     const idleMissed =
       this.idleExpected(a) && !a.client?.idling && a.idleMissStreak >= this.t.idleMissWarnStreak;
     const problem = a.reconnectFailing
@@ -921,5 +1075,27 @@ export class ConnectionManager {
   private ensureHealthTimer(): void {
     if (this.healthTimer) return;
     this.healthTimer = unref(setInterval(() => this.checkHealth(), this.t.healthCheckMs));
+    if (this.t.idleProbeMs > 0 && !this.idleProbeTimer) {
+      this.idleProbeTimer = unref(setInterval(() => void this.probeIdle(), this.t.idleProbeMs));
+    }
   }
+}
+
+/** STATUS INBOX (MESSAGES UIDNEXT); a server that leaves either out fails the probe rather than fooling it. */
+async function inboxStatus(client: ImapFlow): Promise<InboxStatus> {
+  const st = await client.status('INBOX', { messages: true, uidNext: true });
+  if (!st || typeof st.messages !== 'number' || typeof st.uidNext !== 'number') {
+    throw new Error('STATUS INBOX answered without MESSAGES or UIDNEXT');
+  }
+  return { messages: st.messages, uidNext: st.uidNext };
+}
+
+function mailboxPath(client: ImapFlow): string | null {
+  const box = client.mailbox;
+  return box ? box.path : null;
+}
+
+function mailboxExists(client: ImapFlow): number {
+  const box = client.mailbox;
+  return box && typeof box.exists === 'number' ? box.exists : 0;
 }

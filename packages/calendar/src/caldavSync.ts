@@ -7,6 +7,7 @@
 // through a CalendarSyncStore (Kysely implementation in calendarStore.ts), and the module globals
 // (kept homes, accounts syncing, tombstones, the timer) belong to a CaldavSync instance.
 
+import { redactHref, scrubLogText } from '@plimail/core';
 import {
   bindCredentials,
   type CaldavClient,
@@ -99,6 +100,12 @@ export type CaldavSyncDeps = {
   allowPrivateHosts: () => Promise<boolean> | boolean;
   log?: { warn(obj: object, msg: string): void };
   clock?: () => number;
+  /**
+   * Runs the body of one account sync. The API passes a process-wide gate here so that only a few syncs
+   * (each buffering server answers) run at once, whoever started them; a waiting sync already counts as
+   * running. Default: no gate.
+   */
+  gate?: <T>(task: () => Promise<T>) => Promise<T>;
 };
 
 const gone = (err: unknown): boolean => {
@@ -147,6 +154,11 @@ export class CaldavSync {
       password: this.#deps.decrypt(account.password),
       allowPrivate: await this.#deps.allowPrivateHosts(),
     });
+  }
+
+  /** The account's calendar home: the one kept from the last listing, else discovered again. */
+  async calendarHome(account: CaldavAccountRow, creds: CaldavCredentials): Promise<string> {
+    return (await this.#remoteCalendars(account, creds, false)).home;
   }
 
   async #remoteCalendars(
@@ -238,7 +250,7 @@ export class CaldavSync {
       await pause();
       if (ev.error) {
         unreadable++;
-        log?.warn({ calendarId: calendar.id }, `calendar: skipped an event: ${ev.error}`);
+        log?.warn({ calendarId: calendar.id }, `calendar: skipped an event: ${scrubLogText(ev.error)}`);
         continue;
       }
       if (!ev.ical) continue;
@@ -247,7 +259,10 @@ export class CaldavSync {
       } catch (err) {
         if (err instanceof StoreError) throw err; // database error, not a bad event
         unreadable++;
-        log?.warn({ calendarId: calendar.id, err }, `calendar: skipped an unreadable event at ${ev.url}`);
+        log?.warn(
+          { calendarId: calendar.id, err: scrubLogText(messageOf(err)) },
+          `calendar: skipped an unreadable event at ${redactHref(ev.url)}`,
+        );
       }
     }
     if (unreadable) throw new Error(`${unreadable} event(s) in "${remote.name}" could not be read`);
@@ -296,54 +311,60 @@ export class CaldavSync {
     if (this.#syncing.has(accountId))
       return { ok: false, error: 'A sync is already in progress', busy: true };
     this.#syncing.add(accountId);
-    const { store, log } = this.#deps;
     try {
-      const account = await store.account(accountId);
-      if (!account) return { ok: false, error: 'Account not found' };
-      const startedAt = await store.now();
-      const errors: string[] = [];
-      try {
-        const creds = await this.credentialsFor(account);
-        const listed = await this.#remoteCalendars(account, creds, discover);
-        const remotes = requireCalendars(listed, creds);
-        for (const other of listed.elsewhere) {
-          errors.push(
-            `${other.name}: it is at ${other.url}, on another server, which this account's password is not sent to; add it as its own account`,
-          );
-        }
-        const existing = await store.calendarsOf(account.id);
-        const spelledAs = new Map(existing.map((row) => [hrefKey(row.url), row.url]));
-        for (const remote of remotes) {
-          // A row keeps the spelling of its URL, so the same calendar spelled another way updates it.
-          const url = spelledAs.get(hrefKey(remote.url)) ?? remote.url;
-          const calendar = await store.upsertCalendar(account, url, remote);
-          if (calendar.ignored) continue;
-          if (remote.ctag && calendar.ctag === remote.ctag) continue;
-          try {
-            await this.#syncCalendar(calendar, remote, creds, startedAt);
-          } catch (err) {
-            if (is401(err)) throw err;
-            if (gone(err)) this.forgetDiscovery(account.id);
-            errors.push(`${remote.name}: ${messageOf(err)}`);
-          }
-        }
-        await this.#dropGoneCalendars(
-          account,
-          existing,
-          new Set(remotes.map((c) => hrefKey(c.url))),
-          creds,
-          errors,
-        );
-      } catch (err) {
-        errors.push(messageOf(err));
-      }
-      const error = errors.join('; ') || null;
-      await store.finishSync(account.id, error);
-      if (error) log?.warn({ accountId }, `calendar: sync failed: ${error}`);
-      return error ? { ok: false, error } : { ok: true };
+      const { gate } = this.#deps;
+      const run = () => this.#syncNow(accountId, discover);
+      return await (gate ? gate(run) : run());
     } finally {
       this.#syncing.delete(accountId);
     }
+  }
+
+  async #syncNow(accountId: string, discover: boolean): Promise<SyncResult> {
+    const { store, log } = this.#deps;
+    const account = await store.account(accountId);
+    if (!account) return { ok: false, error: 'Account not found' };
+    const startedAt = await store.now();
+    const errors: string[] = [];
+    try {
+      const creds = await this.credentialsFor(account);
+      const listed = await this.#remoteCalendars(account, creds, discover);
+      const remotes = requireCalendars(listed, creds);
+      for (const other of listed.elsewhere) {
+        errors.push(
+          `${other.name}: it is at ${other.url}, on another server, which this account's password is not sent to; add it as its own account`,
+        );
+      }
+      const existing = await store.calendarsOf(account.id);
+      const spelledAs = new Map(existing.map((row) => [hrefKey(row.url), row.url]));
+      for (const remote of remotes) {
+        // A row keeps the spelling of its URL, so the same calendar spelled another way updates it.
+        const url = spelledAs.get(hrefKey(remote.url)) ?? remote.url;
+        const calendar = await store.upsertCalendar(account, url, remote);
+        if (calendar.ignored) continue;
+        if (remote.ctag && calendar.ctag === remote.ctag) continue;
+        try {
+          await this.#syncCalendar(calendar, remote, creds, startedAt);
+        } catch (err) {
+          if (is401(err)) throw err;
+          if (gone(err)) this.forgetDiscovery(account.id);
+          errors.push(`${remote.name}: ${messageOf(err)}`);
+        }
+      }
+      await this.#dropGoneCalendars(
+        account,
+        existing,
+        new Set(remotes.map((c) => hrefKey(c.url))),
+        creds,
+        errors,
+      );
+    } catch (err) {
+      errors.push(messageOf(err));
+    }
+    const error = errors.join('; ') || null;
+    await store.finishSync(account.id, error);
+    if (error) log?.warn({ accountId }, `calendar: sync failed: ${scrubLogText(error)}`);
+    return error ? { ok: false, error } : { ok: true };
   }
 
   /** One scheduler tick: every due account, SYNC_CONCURRENCY at a time. Never throws. */

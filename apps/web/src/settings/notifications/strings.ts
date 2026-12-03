@@ -1,0 +1,79 @@
+export const n = {
+  browserTitle: 'Ce navigateur',
+  browserHint: 'Une notification quand du courrier arrive dans une boîte de réception, même onglet fermé.',
+  pushLabel: 'Notifications push',
+  pushHint: 'Reçois les nouveaux messages sur cet appareil.',
+  states: {
+    on: 'Activées',
+    off: 'Désactivées',
+    ask: 'Pas encore demandées',
+    denied: 'Refusées',
+    unsupported: 'Indisponibles',
+  },
+  enable: 'Activer',
+  disable: 'Désactiver',
+  deniedHelp:
+    "Ce navigateur bloque les notifications de Plimail. Autorise-les dans les réglages du site (l'icône à gauche de l'adresse), puis recharge la page.",
+  unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',
+  notConfigured:
+    "Le push n'est pas configuré sur ce serveur : demande à son administrateur de définir les clés VAPID.",
+  enableError: "Impossible d'activer les notifications. Réessaie dans un instant.",
+  disableError: 'Impossible de désactiver les notifications. Réessaie dans un instant.',
+  accountsTitle: 'Par compte',
+  accountsHint: "Coupe les notifications d'un compte sans le désactiver.",
+  accountsLabel: 'Comptes mail',
+  accountsEmpty: "Aucun compte mail pour l'instant.",
+  muted: (name: string) => `Notifications de ${name}`,
+  mutedHint: 'Réglage valable pour tous tes appareils.',
+  // Folders of each account
+  foldersToggle: (name: string) => `Dossiers qui notifient pour ${name}`,
+  foldersSummary: (labels: string[]) =>
+    labels.length === 0
+      ? 'Aucun dossier'
+      : labels.length <= 2
+        ? labels.join(', ')
+        : `${labels.length} dossiers`,
+  foldersLabel: (name: string) => `Dossiers de ${name}`,
+  foldersHint: 'Un nouveau mail dans un dossier coché envoie une notification.',
+  foldersError: 'Impossible de charger les dossiers.',
+  // Important senders
+  vipsTitle: 'Expéditeurs importants',
+  vipsHint: 'Leurs mails notifient toujours, même pendant les heures calmes et hors des dossiers cochés.',
+  vipsLabel: 'Expéditeurs importants',
+  vipsEmpty: "Aucun pour l'instant.",
+  vipAddress: 'Adresse',
+  vipPlaceholder: 'nom@exemple.org',
+  vipInvalid: "Ce n'est pas une adresse mail.",
+  vipRemoveShort: 'Retirer',
+  vipRemove: (address: string) => `Retirer ${address}`,
+  // Muted threads
+  threadsTitle: 'Fils en sourdine',
+  threadsHint: "Les nouveaux mails de ces fils arrivent sans notification, même d'un expéditeur important.",
+  threadsLabel: 'Fils en sourdine',
+  threadsEmpty: 'Aucun fil en sourdine. Dans un mail, menu « … » › Couper les notifications du fil.',
+  threadUnmute: 'Réactiver',
+  threadUnmuteLabel: (subject: string) => `Réactiver les notifications de « ${subject} »`,
+  noSubject: '(sans objet)',
+  // Quiet hours
+  quietTitle: 'Heures calmes',
+  quietHint: (zone: string) =>
+    `Pas de notification pendant ces heures, sauf des expéditeurs importants. Fuseau : ${zone}.`,
+  quietRow: 'Heures calmes',
+  quietFrom: 'De',
+  quietTo: 'À',
+  quietDays: 'Jours',
+  quietDaysHint: 'Une nuit compte pour le jour où elle commence.',
+  quietNow: 'En ce moment : calme',
+  quietNotNow: 'En ce moment : notifications actives',
+  days: ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],
+  // From the reading pane
+  muteThread: 'Couper les notifications du fil',
+  unmuteThread: 'Réactiver les notifications du fil',
+  threadMuted: 'Ce fil ne notifiera plus.',
+  threadUnmuted: 'Ce fil notifie de nouveau.',
+  vipAdd: 'Toujours notifier pour cet expéditeur',
+  vipDrop: 'Ne plus toujours notifier pour cet expéditeur',
+  vipAdded: (address: string) => `Les mails de ${address} notifieront toujours.`,
+  saveFailed: "Le réglage de notification n'a pas pu être enregistré.",
+  vipRemoved: (address: string) => `${address} n'est plus un expéditeur important.`,
+};

@@ -1,0 +1,161 @@
+// The first-run page: address, automatic lookup, password, connection test, folders, first sync. The
+// detect, test and create steps are `useAccountForm`, the same logic as Réglages > Comptes; this file only
+// draws them as a page and adds the folder choice and the first sync.
+import { route } from '@plimail/client';
+import { Button } from '@plimail/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useState } from 'react';
+import { api } from '../app/api.ts';
+import { OauthChoice } from '../settings/accounts/AccountDialog.tsx';
+import { a } from '../settings/accounts/strings.ts';
+import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
+import { useOnline } from '../status/useOnline.ts';
+import { t } from '../strings.ts';
+import { FoldersStep } from './FoldersStep.tsx';
+import s from './Onboarding.module.css';
+import { ServerStep } from './ServerStep.tsx';
+import { SyncStep } from './SyncStep.tsx';
+
+type Step = 'address' | 'server' | 'folders' | 'sync';
+const order: readonly Step[] = ['address', 'server', 'folders', 'sync'];
+
+export function AddAccountFlow({ onDone }: { onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const online = useOnline();
+  const [step, setStep] = useState<Step>('address');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const form = useAccountForm(
+    null,
+    (acc) => {
+      setAccountId(acc.id);
+      void queryClient.invalidateQueries({ queryKey: ['accounts.list'] });
+      setStep('folders');
+    },
+    { addAnyway: false },
+  );
+  const { draft, set, detect, discovered, test, testRunning, save } = form;
+
+  const submitAddress = (e: FormEvent) => {
+    e.preventDefault();
+    const email = draft.email.trim();
+    detect.mutate(email, {
+      onSuccess: () => {
+        setManual(false);
+        setStep('server');
+      },
+      onError: (err) => {
+        // A bad address or a rate limit is said on this step; anything else leaves the servers to type.
+        const status = (err as { status?: number }).status;
+        if (status === 400 || status === 429) return;
+        setManual(true);
+        setStep('server');
+      },
+    });
+  };
+
+  /** Back from the sync step after an error: the account does not work, so it goes and the form returns. */
+  const restart = () => {
+    if (accountId)
+      void api.call(route('accounts.delete'), { params: { id: accountId } }).catch(() => undefined);
+    setAccountId(null);
+    void queryClient.invalidateQueries({ queryKey: ['accounts.list'] });
+    setStep('server');
+  };
+
+  const index = order.indexOf(step);
+  const oauthKind = discovered?.oauth ?? null;
+  return (
+    <div className={s.page}>
+      <aside className={s.rail}>
+        <span className={s.brand}>Plimail</span>
+        <ol className={s.steps} aria-label={t.onboarding.stepsLabel}>
+          {order.map((id, i) => (
+            <li
+              key={id}
+              className={s.step}
+              aria-current={i === index ? 'step' : undefined}
+              data-done={i < index ? '' : undefined}
+            >
+              <span className={s.num} aria-hidden="true">
+                {i + 1}
+              </span>
+              {t.onboarding.steps[i]}
+            </li>
+          ))}
+        </ol>
+      </aside>
+      <main id="main" className={s.scroll} tabIndex={-1}>
+        <h1 className={s.title}>{step === 'sync' ? t.onboarding.syncTitle : t.onboarding.title}</h1>
+        <p className={s.sub}>
+          {step === 'address' ? t.onboarding.sub : step === 'folders' ? t.onboarding.folders : draft.email}
+        </p>
+        {step === 'address' && (
+          <form className={s.form} onSubmit={submitAddress} aria-label={t.onboarding.steps[0]}>
+            <div className={s.row}>
+              <span className={s.lbl}>
+                {t.onboarding.address}
+                <span className={s.hint}>{t.onboarding.addressHint}</span>
+              </span>
+              <input
+                className={s.input}
+                type="email"
+                autoComplete="email"
+                required
+                aria-label={t.onboarding.address}
+                aria-invalid={form.detectError ? true : undefined}
+                placeholder={t.onboarding.addressPlaceholder}
+                value={draft.email}
+                onChange={(e) => set('email', e.target.value)}
+              />
+            </div>
+            {form.detectError && (
+              <p role="alert" className={s.error}>
+                {form.detectError}
+              </p>
+            )}
+            {!online && <p className={s.error}>{t.offline.banner}</p>}
+            <div className={s.actions}>
+              <Button variant="primary" type="submit" isDisabled={detect.isPending || !online}>
+                {detect.isPending ? t.onboarding.searching : t.onboarding.next}
+              </Button>
+            </div>
+          </form>
+        )}
+        {step === 'server' && (
+          <ServerStep
+            draft={draft}
+            set={set}
+            email={draft.email.trim()}
+            test={test}
+            busy={testRunning || save.isPending}
+            manual={manual}
+            source={discovered ? (a.form.sources[discovered.source] ?? discovered.source) : null}
+            oauth={
+              oauthKind && (
+                <OauthChoice
+                  kind={oauthKind}
+                  name={a.mail.oauth(oauthKind)}
+                  loading={form.integrations.isPending}
+                  configured={form.integrations.data ? form.integrations.data[oauthKind].configured : false}
+                />
+              )
+            }
+            onSubmit={() => {
+              // A name is needed to save; the address is the default one.
+              if (!draft.name.trim()) set('name', draft.email.trim());
+              void form.submit();
+            }}
+            onBack={() => setStep('address')}
+          />
+        )}
+        {step === 'folders' && accountId && (
+          <FoldersStep accountId={accountId} onDone={() => setStep('sync')} />
+        )}
+        {step === 'sync' && accountId && (
+          <SyncStep accountId={accountId} onOpen={onDone} onRestart={restart} />
+        )}
+      </main>
+    </div>
+  );
+}

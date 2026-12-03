@@ -20,6 +20,7 @@
 
 import type { Database, Logger } from '@plimail/core';
 import { decrypt, encrypt, scrubEmails } from '@plimail/core';
+import { readBounded } from '../boundedBody.ts';
 import { envFlag } from '../config.ts';
 
 /** Same shape as packages/imap's TokenProvider (#130) and packages/smtp's OAuthTokenSource. */
@@ -44,6 +45,8 @@ export const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** No second call to the token endpoint for an account within this time after a transient failure. */
 export const TRANSIENT_COOLDOWN_MS = 30 * 1000;
 export const TOKEN_TIMEOUT_MS = 10 * 1000;
+/** The most a token server's answer may hold; a real one is well under 10 KB. */
+export const MAX_TOKEN_ANSWER_BYTES = 64 * 1024;
 const DEFAULT_LIFETIME_S = 3600;
 const TENANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
 
@@ -348,9 +351,9 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
     });
     let body: TokenAnswer = {};
     try {
-      body = (await res.json()) as TokenAnswer;
+      body = JSON.parse((await readBounded(res, MAX_TOKEN_ANSWER_BYTES)).toString('utf8')) as TokenAnswer;
     } catch {
-      // an HTML error page: transient unless the status says otherwise
+      // an HTML error page or an answer over the cap: no usable body, so the status decides
     }
     return { status: res.status, body: body && typeof body === 'object' ? body : {} };
   }

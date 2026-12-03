@@ -16,7 +16,16 @@ type Lookup = (
   cb: (err: Error | null, address?: string | dns.LookupAddress[], family?: number) => void,
 ) => void;
 
-export type Policy = { allowPrivate: boolean; plaintextPrivateOnly: boolean; maxBytes?: number };
+export type Policy = {
+  allowPrivate: boolean;
+  plaintextPrivateOnly: boolean;
+  maxBytes?: number;
+  /** Deadline for a request whose caller passed no signal (default DEFAULT_TIMEOUT_MS). */
+  timeoutMs?: number;
+};
+
+/** A request whose caller names no signal still ends: a silent server cannot hold the socket forever. */
+export const DEFAULT_TIMEOUT_MS = 60 * 1000;
 
 /** The most a remote answer may hold when the caller names no cap (the CalDAV listing cap). */
 export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
@@ -169,7 +178,9 @@ function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<
       },
     );
     req.on('error', reject);
-    init.signal?.addEventListener('abort', () => req.destroy(new Error('The CalDAV request timed out')));
+    const signal = init.signal ?? AbortSignal.timeout(policy.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    if (signal.aborted) req.destroy(new Error('The CalDAV request timed out'));
+    else signal.addEventListener('abort', () => req.destroy(new Error('The CalDAV request timed out')));
     req.end(body);
   });
 }

@@ -1,0 +1,67 @@
+# Scale soak stack: the soak stack with 50 proxies, its own ports and Postgres with pg_stat_statements, so it
+# can run next to the default soak (compose.yml) on the same machine. See SCALE.md.
+#   PLIMAIL_SCHEMA_SQL=$PWD/packages/core/test/schema.sql pnpm lab:soak:scale:up
+#   pnpm lab:soak --profile=scale
+#   pnpm lab:soak:scale:down
+# Ports: IMAP 2153, Toxiproxy API 9484, one proxy per account on 12601..12650 (created by the soak), Postgres 6444.
+# Logins: soak01..soak50 / test (any login works, see lab/dovecot/dovecot.conf).
+name: plimail-soak-scale
+
+services:
+  dovecot:
+    image: dovecot/dovecot:latest
+    ports:
+      - "2153:143"
+    volumes:
+      - ../dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ../dovecot/users:/etc/dovecot/users:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000,mode=0770,size=4g
+    healthcheck:
+      test: ["CMD-SHELL", "doveadm service status >/dev/null 2>&1 || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:latest
+    depends_on:
+      dovecot:
+        condition: service_healthy
+    command: ["-host=0.0.0.0"]
+    ports:
+      - "9484:8474"
+      - "12601-12650:12601-12650"
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  postgres:
+    image: postgres:16
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=top
+      - -c
+      - max_connections=200
+      - -c
+      - log_min_duration_statement=250
+    environment:
+      POSTGRES_USER: plimail
+      POSTGRES_PASSWORD: plimail
+      POSTGRES_DB: plimail
+    ports:
+      - "6444:5432"
+    volumes:
+      - ${PLIMAIL_SCHEMA_SQL:?set PLIMAIL_SCHEMA_SQL to the production schema (pg_dump -s)}:/docker-entrypoint-initdb.d/schema.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data:size=4g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U plimail -d plimail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

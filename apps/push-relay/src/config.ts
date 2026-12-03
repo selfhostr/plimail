@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { DEFAULT_MAX_REGISTRATIONS } from './app.ts';
 import { InstanceAuth } from './instances.ts';
 import { APNS_PRODUCTION, APNS_SANDBOX, type ApnsConfig } from './providers/apns.ts';
 import { type FcmConfig, fcmConfigFromServiceAccount } from './providers/fcm.ts';
@@ -8,6 +9,10 @@ export type RelayConfig = {
   publicUrl: string;
   dbPath: string;
   trustProxy: boolean;
+  /** Registrations held at most (RELAY_MAX_REGISTRATIONS). */
+  maxRegistrations: number;
+  /** Days without a delivery or a new registration after which a device is deleted (RELAY_INACTIVE_DAYS). */
+  inactiveDays: number;
   instances: InstanceAuth;
   apns: ApnsConfig | null;
   fcm: FcmConfig | null;
@@ -15,6 +20,13 @@ export type RelayConfig = {
 
 type Env = Record<string, string | undefined>;
 type Read = (path: string) => string;
+
+function positiveInt(env: Env, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  if (!/^\d+$/.test(raw) || Number(raw) < 1) throw new Error(`${name} must be a whole number above 0`);
+  return Number(raw);
+}
 
 /** See README.md for the variables. At least one of APNs or FCM must be configured. */
 export function relayConfigFromEnv(env: Env, read: Read = (p) => readFileSync(p, 'utf8')): RelayConfig {
@@ -53,6 +65,8 @@ export function relayConfigFromEnv(env: Env, read: Read = (p) => readFileSync(p,
     publicUrl: url.origin,
     dbPath: env.RELAY_DB?.trim() || './relay.sqlite',
     trustProxy: env.TRUST_PROXY === 'true' || env.TRUST_PROXY === '1',
+    maxRegistrations: positiveInt(env, 'RELAY_MAX_REGISTRATIONS', DEFAULT_MAX_REGISTRATIONS),
+    inactiveDays: positiveInt(env, 'RELAY_INACTIVE_DAYS', 180),
     instances,
     apns,
     fcm,

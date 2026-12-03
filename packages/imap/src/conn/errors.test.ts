@@ -8,6 +8,9 @@ import {
   isAuthFailure,
   isConnectionRefusal,
   isServerLimitFailure,
+  isServerUnreachable,
+  normalizeUnreachable,
+  ServerUnreachableError,
 } from './errors.ts';
 
 describe('extractImapError', () => {
@@ -137,6 +140,52 @@ describe('classifyAccountError', () => {
     expect(classifyTokenRefreshError('invalid_grant')).toBe('oauth_reauth');
     expect(classifyTokenRefreshError('unauthorized_client')).toBe('oauth_app_config');
     expect(classifyTokenRefreshError('503 Service Unavailable')).toBeNull();
+  });
+});
+
+describe('unreachable servers', () => {
+  const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+
+  it.each([
+    ['socket timeout', coded('Socket timeout', 'ETIMEOUT')],
+    ['greeting timeout', coded('Greeting not received', 'GREETING_TIMEOUT')],
+    ['connect timeout', coded('Connection timeout', 'CONNECT_TIMEOUT')],
+    ['closed before the greeting', coded('Unexpected close', 'ClosedAfterConnectText')],
+    ['reset', coded('read ECONNRESET', 'ECONNRESET')],
+    ['refused', coded('connect ECONNREFUSED 1.2.3.4:993', 'ECONNREFUSED')],
+    ['unknown host', coded('getaddrinfo ENOTFOUND imap.nope', 'ENOTFOUND')],
+    ['dns hiccup', coded('getaddrinfo EAI_AGAIN imap.nope', 'EAI_AGAIN')],
+    ['tls certificate', coded('certificate has expired', 'CERT_HAS_EXPIRED')],
+    ['tls protocol', coded('wrong version number', 'ERR_SSL_WRONG_VERSION_NUMBER')],
+    ['tls alt name', coded('Hostname/IP does not match', 'ERR_TLS_CERT_ALTNAME_INVALID')],
+    ['a wrapped cause', Object.assign(new Error('x'), { cause: coded('y', 'ECONNRESET') })],
+    ['every address failed', new AggregateError([coded('a', 'ECONNREFUSED'), coded('b', 'ETIMEDOUT')], '')],
+  ])('%s is unreachable, typed with the cause kept', (_n, err) => {
+    expect(isServerUnreachable(err)).toBe(true);
+    const out = normalizeUnreachable(err);
+    expect(out).toBeInstanceOf(ServerUnreachableError);
+    expect(out).toMatchObject({ unreachable: true, name: 'ServerUnreachableError' });
+    expect((out as ServerUnreachableError).cause).toBe(err);
+    expect(extractImapError(out)).toBe(extractImapError(err));
+  });
+
+  it('keeps the code and does not wrap twice', () => {
+    const typed = normalizeUnreachable(coded('Socket timeout', 'ETIMEOUT')) as ServerUnreachableError;
+    expect(typed.code).toBe('ETIMEOUT');
+    expect(normalizeUnreachable(typed)).toBe(typed);
+  });
+
+  it('leaves server answers, refusals and plain errors alone', () => {
+    for (const e of [
+      Object.assign(new Error('Command failed'), { responseText: '[LIMIT] too many' }),
+      new Error('boom'),
+      coded('No mailbox', 'NoMailboxSelected'),
+      'text',
+      null,
+    ]) {
+      expect(isServerUnreachable(e)).toBe(false);
+      expect(normalizeUnreachable(e)).toBe(e);
+    }
   });
 });
 

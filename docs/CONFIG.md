@@ -122,6 +122,7 @@ collected and reported together; an invalid value is a fatal start-up error, nev
 | `PG_STATEMENT_TIMEOUT_MS` | Longest a query may run (ms); `0` for no limit. Migrations are exempt.            | `30000`    | integer 0 to 86400000                                             | no                       |
 | `SESSION_SECRET`          | Signs session cookies. Required.                                                  | none       | at least 32 characters                                            | yes                      |
 | `ENCRYPTION_KEY`          | AES-256-GCM key for stored mail passwords, OAuth tokens, SMTP settings. Required. | none       | exactly 64 hexadecimal characters (either case, stored lowercase) | yes                      |
+| `ENCRYPTION_KEY_PREVIOUS` | During a key rotation only: the key being replaced. Read, never written with.     | none       | exactly 64 hexadecimal characters                                 | yes                      |
 
 A request waits at most 10 seconds for a free pool connection, then fails instead of queueing without bound.
 
@@ -137,7 +138,41 @@ Notes:
   values are stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, per-purpose keys derived with HKDF-SHA256
   and the `mailflow:<purpose>` info string, kept on purpose). Use the same key as the old backend and
   every stored account password and token stays readable. Values without the `enc:v1:` prefix are legacy
-  plaintext and are returned unchanged. If the key is lost or changed, accounts must be signed in again.
+  plaintext and are returned unchanged. If the key is lost, accounts must be signed in again; to change it,
+  follow the rotation below.
+
+### Rotating `ENCRYPTION_KEY`
+
+`apps/api` hands every encrypt and decrypt the keyring of `encryptionKeyring(config)`: the current
+`ENCRYPTION_KEY` seals every new value, and `ENCRYPTION_KEY_PREVIOUS`, when set, still opens what the old key
+sealed. The rotation script ships in the image as `dist/rotate-encryption-key.mjs` (source
+`packages/core/scripts/rotate-encryption-key.ts`, `pnpm --filter @plimail/core rotate-encryption-key` from a
+checkout). It rewrites, under the current key, every encrypted column it knows: `email_accounts` (IMAP and
+SMTP passwords, OAuth tokens), `users.totp_secret`, `oidc_providers.client_secret`, `caldav_accounts.password`,
+`carddav_accounts.password`, `user_ai_settings.api_key`, `instance_keys.value` (the key of the TOTP recovery
+codes), `ai_codex_credentials`, and the secrets inside `integration_config.config` and `system_settings.value` (the
+system email password). It is idempotent, works in batches, and never overwrites a value changed meanwhile.
+
+1. Back up the database and the current key. Generate the new key (`openssl rand -hex 32`).
+2. Restart with `ENCRYPTION_KEY=<new>` and `ENCRYPTION_KEY_PREVIOUS=<old>`. Sign-in, sending and CalDAV keep
+   working: old values open with the previous key, new ones are sealed with the new key.
+3. With the same environment, in the container:
+   `docker compose exec plimail node dist/rotate-encryption-key.mjs --dry-run`, then without `--dry-run`.
+   Run it again until it reports nothing to rewrite. Exit code 1 lists values no key opens (table, column
+   and row id, never the value): those accounts must be signed in again.
+4. Remove `ENCRYPTION_KEY_PREVIOUS` and restart, once no scheduled message created before step 2 is still
+   waiting: scheduled messages are sealed with a key derived from the key of the moment, are not rewritten
+   by the script, and open only while that key is listed.
+
+Options: `--dry-run`, `--batch-size=N` (500 by default), `--format=v1|v2` (v1 by default). Leave the format
+at v1: `enc:v2` binds each value to its row and column, but nothing in `apps/api` passes that context yet
+and the old backend reads only `enc:v1`. A run with `--format=v2` is undone by a run with `--format=v1`.
+
+The old backend knows one key only. After a rotation it reads everything once `ENCRYPTION_KEY` is the new key
+and the script reported nothing to rewrite; in the middle of a rotation (step 2 or 3) it cannot read what
+the other key sealed. The rule-forward loop token is derived from the current key, so mail forwarded before
+the rotation is no longer recognised as Plimail's own forward (same in both backends).
+
 - `SESSION_SECRET` may differ from the old one: the only effect is that existing sessions are dropped.
 
 ## HTTP, proxy and URLs

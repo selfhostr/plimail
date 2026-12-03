@@ -1,4 +1,11 @@
-import type { Config, Database, EventBus, Logger } from '@plimail/core';
+import {
+  type Config,
+  type Database,
+  type EventBus,
+  encryptionKeyring,
+  type KeyInput,
+  type Logger,
+} from '@plimail/core';
 import { defaultTimings, type Timings } from '../conn/constants.ts';
 import { parseIdleProbeSeconds } from '../conn/idleProbe.ts';
 import { ConnectionManager, parseMaxPersistentPerHost } from '../conn/manager.ts';
@@ -40,7 +47,11 @@ export { createSyncSelectionStore, type SyncSelectionStore } from './syncSelecti
 
 export type CreateMailEngineOptions = {
   db: Database;
-  config: Pick<Config, 'encryptionKey'>;
+  /**
+   * Core's `Config` as is (`ENCRYPTION_KEY` and `ENCRYPTION_KEY_PREVIOUS`), or an explicit keyring in
+   * `encryptionKey`: either way rows sealed before a rotation still decrypt.
+   */
+  config: EngineKeyConfig;
   log: Logger;
   /** When given, the engine publishes every event for the account's owner (then do not bridge it again). */
   bus?: EventBus;
@@ -73,6 +84,25 @@ export type CreateMailEngineOptions = {
   tokens?: TokenProvider;
 };
 
+/** `Pick<Config, 'encryptionKey' | 'encryptionKeyPrevious'>`, or `{ encryptionKey: Keyring }`. */
+export type EngineKeyConfig =
+  | Pick<Config, 'encryptionKey' | 'encryptionKeyPrevious'>
+  | { encryptionKey: KeyInput; encryptionKeyPrevious?: undefined };
+
+/**
+ * The keys the engine decrypts with. A bare key goes through core's `encryptionKeyring`, so passing the
+ * whole `Config` keeps `ENCRYPTION_KEY_PREVIOUS` instead of silently dropping it; a keyring is kept as is.
+ * Encryption (none in the engine today) would use the current key only.
+ */
+export function engineKeyring(config: EngineKeyConfig): KeyInput {
+  const key = config.encryptionKey;
+  if (typeof key !== 'string') return key;
+  return encryptionKeyring({
+    encryptionKey: key,
+    ...(config.encryptionKeyPrevious ? { encryptionKeyPrevious: config.encryptionKeyPrevious } : {}),
+  });
+}
+
 /** Logged at boot when IMAP_READ_ONLY is on; deploy/shadow/start.sh refuses to run without it. */
 export const IMAP_READ_ONLY_BOOT_LINE = 'IMAP_READ_ONLY: the mail engine will not change any mailbox';
 
@@ -94,7 +124,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
   return new ImapMailEngine({
     db: opts.db,
     log: opts.log,
-    store: createEngineStore(opts.db, opts.config.encryptionKey, opts.log),
+    store: createEngineStore(opts.db, engineKeyring(opts.config), opts.log),
     pending: createPendingPushStore(opts.db, { log: opts.log }),
     readOnly,
     ...(opts.bus ? { bus: opts.bus } : {}),

@@ -34,13 +34,18 @@ const instances = new InstanceAuth([
 ]);
 const log: Log = (level, msg, fields) => void logs.push({ level, msg, ...(fields ? { fields } : {}) });
 
-function relay(limits: Limits = DEFAULT_LIMITS, providers: Record<string, Provider> = { fcm }) {
+function relay(
+  limits: Limits = DEFAULT_LIMITS,
+  providers: Record<string, Provider> = { fcm },
+  maxRegistrations?: number,
+) {
   return createRelay({
     store,
     providers,
     instances,
     publicUrl: ORIGIN,
     limits,
+    ...(maxRegistrations ? { maxRegistrations } : {}),
     now: () => now,
     // Waits pass on the fake clock, so the budget is measured without sleeping.
     sleep: async (ms) => {
@@ -145,6 +150,17 @@ describe('POST /register', () => {
     now += 60_000;
     expect((await register(app)).res.status).toBe(201);
   });
+
+  it('answers 503 to a new device once the relay holds its maximum, and still to a known one', async () => {
+    const app = relay(DEFAULT_LIMITS, { fcm }, 1);
+    const first = await register(app);
+    expect(first.res.status).toBe(201);
+    const full = await register(app, { deviceToken: 'another-device-token-0123456789' });
+    expect(full.res.status).toBe(503);
+    expect(full.json.error).toBe('relay is full');
+    expect(logs.map((l) => l.msg)).toContain('registration refused, the relay is full');
+    expect((await register(app)).json.token).toBe(first.json.token);
+  });
 });
 
 describe('DELETE /register/:token', () => {
@@ -169,6 +185,15 @@ describe('POST /push/:token', () => {
     expect(fcm.sent).toHaveLength(1);
     expect(fcm.sent[0]?.delivery).toEqual({ ciphertext: body, ttl: 60, urgency: 'high', topic: 'inbox' });
     expect(fcm.sent[0]?.reg.deviceToken).toBe(FCM_TOKEN);
+  });
+
+  it('counts a delivery as activity, so a device that receives pushes does not expire', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    now += 100 * 86_400_000;
+    expect((await push(app, json.token)).status).toBe(201);
+    expect(store.expireInactive(now - 1)).toBe(0);
+    expect(store.get(json.token)).not.toBeNull();
   });
 
   it('defaults Urgency to normal', async () => {

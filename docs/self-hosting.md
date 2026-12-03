@@ -127,8 +127,10 @@ table fails with `could not resize shared memory segment ... No space left on de
 it more. An existing deployment only needs the line added and the `postgres` service recreated
 (`docker compose up -d postgres`).
 
-Keep `ENCRYPTION_KEY` safe and never change it: it encrypts the stored mail passwords and tokens. Lose it
-and every account has to be signed in again (see [`security.md`](security.md)).
+Keep `ENCRYPTION_KEY` safe: it encrypts the stored mail passwords and tokens. Lose it and every account has
+to be signed in again (see [`security.md`](security.md)). To change it, do not just replace it: follow the
+rotation of [`CONFIG.md`](CONFIG.md#rotating-encryption_key) (`ENCRYPTION_KEY_PREVIOUS`, then
+`node dist/rotate-encryption-key.mjs` in the container).
 
 ## Environment variables
 
@@ -140,6 +142,7 @@ process at start with a message on stderr; values are never printed.
 | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `SESSION_SECRET`                                                                          | Signs session cookies. At least 32 characters.                                                                                                       | required                                                            |
 | `ENCRYPTION_KEY`                                                                          | AES-256-GCM key for stored passwords, tokens and SMTP settings. Exactly 64 hex characters.                                                           | required                                                            |
+| `ENCRYPTION_KEY_PREVIOUS`                                                                 | During a key rotation only: the key being replaced, still used to read (see `CONFIG.md`).                                                            | none                                                                |
 | `DATABASE_URL`                                                                            | Full PostgreSQL URL. Wins over the `DB_*` variables.                                                                                                 | none                                                                |
 | `DB_HOST`, `DB_PORT`                                                                      | PostgreSQL address.                                                                                                                                  | `postgres`, `5432`                                                  |
 | `DB_USER`, `DB_NAME`                                                                      | PostgreSQL user and database.                                                                                                                        | `mailflow`, `mailflow`                                              |

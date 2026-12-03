@@ -1,3 +1,4 @@
+import type { KeyInput } from '@plimail/core';
 import type { ApiConfig } from './env.ts';
 
 /**
@@ -48,7 +49,7 @@ export function envFlag(raw: string | undefined, rule: EnvFlagRule = 'strict'): 
 export function apiConfigFromEnv(
   env: Record<string, string | undefined>,
   sessionSecret: string,
-  encryptionKey = '',
+  encryptionKey: KeyInput = '',
 ): ApiConfig {
   const appUrl = env.APP_URL || null;
   const trustProxyHops = parseTrustProxyHops(env.TRUST_PROXY_HOPS);

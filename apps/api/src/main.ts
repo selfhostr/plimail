@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, EventBus } from '@plimail/core';
+import { createDb, createLogger, EventBus, encryptionKeyring } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
@@ -28,7 +28,6 @@ import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
-import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { applyMigrations, buildIndexesInBackground, logDisplacedRecoveryEmails } from './migrations.ts';
@@ -85,7 +84,10 @@ try {
   process.exit(1);
 }
 const { config, api, system } = boot;
-const log = createApiLogger(config);
+const log = createLogger(config);
+// Every encrypt and decrypt gets the keyring: the current key seals, and during a rotation
+// (ENCRYPTION_KEY_PREVIOUS set) what the previous key sealed still opens. See docs/CONFIG.md.
+const encryptionKey = encryptionKeyring(config);
 // Before any await: a crash logs, then runs the graceful stop (held and scheduled sends go out) once it
 // is installed below, and exits 1. Earlier, nothing is held yet: exit 1 at once.
 let shutdown: ((code?: number) => void) | undefined;
@@ -130,14 +132,14 @@ if (vapid) {
 // OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
 let tokens: Awaited<ReturnType<typeof createOAuthTokens>>;
 try {
-  tokens = await createOAuthTokens({ db, env: process.env, encryptionKey: config.encryptionKey, log });
+  tokens = await createOAuthTokens({ db, env: process.env, encryptionKey, log });
 } catch (err) {
   log.fatal({ err }, `OAuth clients not loaded: ${(err as Error).message}`);
   process.exit(1);
 }
 const mailAccounts = createAccountsDeps({
   store: new PgAccountStore(db),
-  encryptionKey: config.encryptionKey,
+  encryptionKey,
   allowAnyPort: envFlag(process.env.ALLOW_PRIVATE_IMAP_HOSTS),
 });
 // The engine publishes its events on the bus for each account's owner: bridgeEngineToBus on top
@@ -155,7 +157,7 @@ const { engine, bindHooks } = createEngineWithHooks(createMailEngine, {
 for (const line of boot.shadowGuards) log.warn(line);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(
-  new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
+  new SettingsMailer(db, encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),
 );
 const users = new PgUserDirectory(db, log);
@@ -172,12 +174,12 @@ const hub = createWsHub({
 hub.relay(bus);
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 // One SMTP connector for every session opened with a user's account: sends and calendar invitations.
-const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
+const smtp = smtpConnector(sendStore, encryptionKey, process.env, log, { tokens });
 const send = createSendServices({
   store: sendStore,
   mailbox: engineMailbox(engine),
   smtp,
-  key: config.encryptionKey,
+  key: encryptionKey,
   push: (userId, event) => hub.send(userId, event),
   log,
   db,
@@ -186,7 +188,7 @@ const send = createSendServices({
 send.scheduler = new ScheduledSender({
   ...send.deliver,
   db,
-  key: config.encryptionKey,
+  key: encryptionKey,
   mailer: scheduledMailer(send, log),
   changed: (userId, id, status) => hub.send(userId, { type: 'scheduled_changed', id, status } as never),
   push: scheduledPush({
@@ -239,7 +241,7 @@ bindHooks({
     ownerOf: pgAccountOwner(db),
     mailbox: engineMailbox(engine),
     smtp,
-    key: config.encryptionKey,
+    key: encryptionKey,
     log,
   }),
   onNewMessages: calendar.newMessagesHook(),

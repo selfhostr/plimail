@@ -1,7 +1,7 @@
 // TOTP as the old backend used it (otplib 12 `authenticator`): base32 secret of 20 random bytes,
 // SHA-1, 6 digits, 30 s steps, no tolerance window. The secret is stored in `users.totp_secret`
 // encrypted with @plimail/core's `encrypt` (`enc:v1:...`); legacy plaintext values still read.
-import { decrypt, encrypt } from '@plimail/core';
+import { decrypt, encrypt, type KeyInput } from '@plimail/core';
 import { createGuardrails, generateSecret, verify } from 'otplib';
 import QRCode from 'qrcode';
 
@@ -44,14 +44,14 @@ export async function verifyTotp(secret: string, code: string, nowMs = Date.now(
   }
 }
 
-export function encryptTotpSecret(secret: string, key: string): string {
+export function encryptTotpSecret(secret: string, key: KeyInput): string {
   return encrypt(secret, key);
 }
 
 /** The base32 secret of a stored value, or null when it cannot be read. */
 export function decryptTotpSecret(
   stored: string | null,
-  key: string,
+  key: KeyInput,
   log: { error(obj: object, msg: string): void },
 ): string | null {
   if (!stored) return null;

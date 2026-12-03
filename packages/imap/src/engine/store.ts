@@ -1,7 +1,7 @@
 // What the engine reads from and writes to Postgres outside the sync itself: the account row behind the
 // credentials, the account error shown to the user, and the rows the reads and the flag queue start from.
 import type { MessageRef } from '@plimail/contract';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, type KeyInput, type Logger } from '@plimail/core';
 import { sql } from 'kysely';
 import { parseSyncIntervalSeconds } from '../conn/index.ts';
 import type { ImapCredentials } from '../conn/types.ts';
@@ -65,7 +65,7 @@ const OAUTH_PROVIDERS = new Set(['google', 'microsoft']);
  */
 export function credentialsFromRow(
   row: AccountRow,
-  encryptionKey: string,
+  encryptionKey: KeyInput,
   log: { error(obj: object, msg: string): void },
 ): ImapCredentials | null {
   if (row.enabled === false || row.protocol !== 'imap' || !row.imap_host) return null;
@@ -99,7 +99,7 @@ export function credentialsFromRow(
   return creds;
 }
 
-export function createEngineStore(db: Database, encryptionKey: string, log: Logger): EngineStore {
+export function createEngineStore(db: Database, encryptionKey: KeyInput, log: Logger): EngineStore {
   return {
     async account(accountId) {
       const row = await db

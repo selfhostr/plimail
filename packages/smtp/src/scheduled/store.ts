@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DB } from '@plimail/core';
+import type { DB, KeyInput } from '@plimail/core';
 import { type Kysely, sql } from 'kysely';
 import {
   aad,
@@ -51,7 +51,7 @@ export type NewScheduled = {
  */
 export async function storeScheduled(
   db: Db,
-  key: string,
+  key: KeyInput,
   m: NewScheduled,
 ): Promise<{ id: string; created: boolean }> {
   const id = m.id ?? randomUUID();
@@ -109,7 +109,7 @@ async function insertChunks(db: Db, id: string, rows: ChunkRow[]): Promise<void>
  */
 export async function replaceContent(
   db: Db,
-  key: string,
+  key: KeyInput,
   row: RowKey,
   content: { payload: ScheduledPayload; summary: ScheduledSummary; attachments: StoredAttachment[] },
 ): Promise<number> {
@@ -133,7 +133,7 @@ export async function replaceContent(
 }
 
 /** The attachments of a row, decrypted (all, or only index `only`). Throws DecryptFailed. */
-export async function readAttachments(db: Db, key: string, row: RowKey, only?: number) {
+export async function readAttachments(db: Db, key: KeyInput, row: RowKey, only?: number) {
   let q = db
     .selectFrom('scheduled_message_attachments')
     .select(['attachment_index', 'chunk_index', 'meta_enc', 'data_enc'])
@@ -144,7 +144,7 @@ export async function readAttachments(db: Db, key: string, row: RowKey, only?: n
 }
 
 /** The stored meta of each attachment, without decrypting the data. */
-export async function attachmentMetas(db: Db, key: string, row: RowKey) {
+export async function attachmentMetas(db: Db, key: KeyInput, row: RowKey) {
   const rows = await db
     .selectFrom('scheduled_message_attachments')
     .select(['attachment_index', 'meta_enc'])

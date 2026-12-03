@@ -25,5 +25,21 @@ describe('relayConfigFromEnv', () => {
     expect(c.instances.check('a'.repeat(40))).toBe('home');
     expect(c.fcm?.projectId).toBe('test-project');
     expect(c.apns).toBeNull();
+    expect(c.maxRegistrations).toBe(100_000);
+    expect(c.inactiveDays).toBe(180);
+  });
+
+  it('reads the registration cap and the inactivity delay, and refuses nonsense', () => {
+    const c = relayConfigFromEnv(
+      { ...base, RELAY_MAX_REGISTRATIONS: '500', RELAY_INACTIVE_DAYS: '30' },
+      read,
+    );
+    expect([c.maxRegistrations, c.inactiveDays]).toEqual([500, 30]);
+    expect(() => relayConfigFromEnv({ ...base, RELAY_MAX_REGISTRATIONS: '0' }, read)).toThrow(
+      /RELAY_MAX_REGISTRATIONS/,
+    );
+    expect(() => relayConfigFromEnv({ ...base, RELAY_INACTIVE_DAYS: '1e3' }, read)).toThrow(
+      /RELAY_INACTIVE_DAYS/,
+    );
   });
 });

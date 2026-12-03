@@ -23,13 +23,49 @@ export function message(user: string, subject: string): string {
   ].join('\r\n');
 }
 
-/** Empties the soak folders and puts a known starting set in place. */
-export async function resetMailbox(client: ImapFlow, user: string, perFolder: Record<Folder, number>) {
-  const keep = [...FOLDERS, 'Drafts', 'Sent', 'Junk'];
+/** A folder at least this big is seeded once and kept across runs, as long as it is still about that size. */
+export const BIG_FOLDER = 1000;
+
+/** Message `i` of a big folder: small, unique Message-ID, dated one minute apart back from 2026. */
+export function bulkMessage(user: string, folder: string, i: number): string {
+  const day = new Date(Date.UTC(2026, 0, 1) - i * 60_000).toUTCString().replace('GMT', '+0000');
+  return [
+    `Message-ID: <bulk-${folder}-${i}@${user}.soak.test>`,
+    `From: Sender ${i % 97} <s${i % 97}@soak.test>`,
+    `To: ${user}@soak.test`,
+    `Subject: ${folder} bulk ${i}`,
+    `Date: ${day}`,
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    `bulk message ${i} of ${folder}`,
+    '',
+  ].join('\r\n');
+}
+
+/**
+ * Empties the soak folders and puts a known starting set in place. A folder of BIG_FOLDER or more is filled
+ * with `bulkMessage` over `connect()`ed sessions in parallel, and left alone when it already holds at least
+ * 90 % of its size (a rerun on the same stack skips minutes of APPEND).
+ */
+export async function resetMailbox(
+  client: ImapFlow,
+  user: string,
+  perFolder: Record<string, number>,
+  connect?: () => Promise<ImapFlow>,
+): Promise<void> {
+  const keep = [...new Set([...Object.keys(perFolder), 'Drafts', 'Sent', 'Junk'])];
   const existing = (await client.list()).map((b) => b.path);
   for (const path of existing) if (!keep.includes(path)) await client.mailboxDelete(path);
-  if (!existing.includes('Work')) await client.mailboxCreate('Work');
+  for (const path of keep) if (!existing.includes(path)) await client.mailboxCreate(path);
+  const big: [string, number][] = [];
   for (const path of keep) {
+    const target = perFolder[path] ?? 0;
+    if (target >= BIG_FOLDER) {
+      const st = await client.status(path, { messages: true });
+      const n = st ? (st.messages ?? 0) : 0;
+      if (n >= 0.9 * target) continue;
+      big.push([path, target]);
+    }
     const lock = await client.getMailboxLock(path);
     try {
       if (client.mailbox && client.mailbox.exists > 0) await client.messageDelete('1:*');
@@ -37,11 +73,32 @@ export async function resetMailbox(client: ImapFlow, user: string, perFolder: Re
       lock.release();
     }
   }
-  for (const f of FOLDERS) {
-    for (let i = 0; i < perFolder[f]; i++) {
+  for (const [f, n] of Object.entries(perFolder)) {
+    if (n >= BIG_FOLDER) continue;
+    for (let i = 0; i < n; i++) {
       await client.append(f, message(user, `seed ${f} ${i}`), i % 3 === 0 ? ['\\Seen'] : []);
     }
   }
+  for (const [f, n] of big) await fillBig(user, f, n, connect);
+}
+
+/** APPENDs `count` bulk messages over four sessions; one in three is \Seen, one in fifty \Flagged. */
+async function fillBig(user: string, folder: string, count: number, connect?: () => Promise<ImapFlow>) {
+  if (!connect) throw new Error(`resetMailbox: ${folder} needs a connect() to be filled`);
+  const lanes = 4;
+  await Promise.all(
+    Array.from({ length: lanes }, async (_, lane) => {
+      const c = await connect();
+      try {
+        for (let i = lane; i < count; i += lanes) {
+          const flags = [...(i % 3 === 0 ? ['\\Seen'] : []), ...(i % 50 === 0 ? ['\\Flagged'] : [])];
+          await c.append(folder, bulkMessage(user, folder, i), flags);
+        }
+      } finally {
+        await c.logout().catch(() => {});
+      }
+    }),
+  );
 }
 
 export type OpKind = 'append' | 'flag' | 'move' | 'expunge';

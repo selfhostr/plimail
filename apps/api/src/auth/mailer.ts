@@ -3,7 +3,7 @@
 // the SystemMailer for a recorder, or give SettingsMailer a fake transport; nothing here is ever
 // pointed at a real server from the tests.
 import { isIP } from 'node:net';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, type KeyInput, type Logger } from '@plimail/core';
 import {
   accountTransportOptions,
   createSmtpTransport,
@@ -72,7 +72,7 @@ const PRIVATE_HOST = 'Host resolves to a private or reserved IP address';
 /** Reads the configuration at each use, so an admin change applies at once. */
 export class SettingsMailer implements SystemMailer {
   private readonly db: Database;
-  private readonly encryptionKey: string;
+  private readonly encryptionKey: KeyInput;
   private readonly log: Logger;
   private readonly createTransport: CreateTransport;
   private readonly resolve: Resolver | undefined;
@@ -80,7 +80,7 @@ export class SettingsMailer implements SystemMailer {
 
   constructor(
     db: Database,
-    encryptionKey: string,
+    encryptionKey: KeyInput,
     log: Logger,
     opts: {
       createTransport?: CreateTransport;

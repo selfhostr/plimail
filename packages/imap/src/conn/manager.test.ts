@@ -479,6 +479,18 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('a fresh login that cannot reach the server throws ServerUnreachableError with the cause', async () => {
+    const reset = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    const { m } = setup({ plan: ['ok', reset] });
+    await m.start('a1');
+    await expect(m.withFreshLogin('a1', async () => 1)).rejects.toMatchObject({
+      unreachable: true,
+      name: 'ServerUnreachableError',
+      cause: reset,
+    });
+    await m.shutdown();
+  });
+
   it('a disabled account is stopped', async () => {
     const { m, accounts, created } = setup();
     await m.start('a1');

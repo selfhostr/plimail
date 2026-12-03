@@ -26,6 +26,9 @@ export const DEFAULT_LIMITS: Limits = {
   pushPerDevicePerMinute: 120,
 };
 
+/** Registrations the relay holds at most: past it, a new device is refused with 503 until old ones expire. */
+export const DEFAULT_MAX_REGISTRATIONS = 100_000;
+
 export type Log = (level: 'info' | 'warn' | 'error', msg: string, fields?: Record<string, unknown>) => void;
 
 export type RelayDeps = {
@@ -36,6 +39,7 @@ export type RelayDeps = {
   /** The relay's public origin, e.g. https://push.example.org: endpoints are built on it and VAPID `aud` must equal it. */
   publicUrl: string;
   limits?: Limits;
+  maxRegistrations?: number;
   backoff?: Backoff;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -65,6 +69,7 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 export function createRelay(deps: RelayDeps): Hono {
   const now = deps.now ?? Date.now;
   const limits = deps.limits ?? DEFAULT_LIMITS;
+  const maxRegistrations = deps.maxRegistrations ?? DEFAULT_MAX_REGISTRATIONS;
   const log: Log = deps.log ?? (() => {});
   const clientAddress = deps.clientAddress ?? (() => 'unknown');
   const audience = new URL(deps.publicUrl).origin;
@@ -110,7 +115,12 @@ export function createRelay(deps: RelayDeps): Hono {
     }
     const sandbox = body?.sandbox === true;
     if (sandbox && platform !== 'apns') return c.json({ error: 'sandbox applies to apns only' }, 400);
-    const reg = deps.store.register({ platform, deviceToken, serverKey, sandbox }, now());
+    const reg = deps.store.register({ platform, deviceToken, serverKey, sandbox }, now(), maxRegistrations);
+    if (!reg) {
+      log('error', 'registration refused, the relay is full', { max: maxRegistrations });
+      c.header('Retry-After', '3600');
+      return c.json({ error: 'relay is full' }, 503);
+    }
     return c.json({ endpoint: `${audience}/push/${reg.token}`, token: reg.token }, 201);
   });
 
@@ -194,7 +204,10 @@ export function createRelay(deps: RelayDeps): Hono {
     if (!provider) return c.json({ error: `${reg.platform} is not enabled on this relay` }, 503);
     const delivery: Delivery = { ciphertext, ttl, urgency, ...(topic ? { topic } : {}) };
     const result = await sendWithBackoff(provider, reg, delivery, backoff);
-    if (result.ok) return c.body(null, 201);
+    if (result.ok) {
+      deps.store.touch(token, now());
+      return c.body(null, 201);
+    }
     if (result.gone) {
       deps.store.delete(token);
       log('info', 'device gone, registration deleted', { ...ids, reason: result.reason });

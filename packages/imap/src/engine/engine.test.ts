@@ -16,6 +16,7 @@ import type { FolderSyncOptions, FolderSyncResult, SyncDeps } from '../sync/inde
 import { type ConnLike, ImapMailEngine, type ImapMailEngineDeps, type SyncOps } from './engine.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import type { EngineStore, MessageAt } from './store.ts';
+import { INBOX_STALL_MS, InboxStalledError, TICK_SYNC_BUDGET_MS } from './tickBudget.ts';
 
 const silent = {
   debug() {},
@@ -1642,6 +1643,94 @@ describe('ImapMailEngine and a deleted account', () => {
     await t.engine.start('a');
     await expect(t.tick('a', 'interval')).rejects.toThrow(/UNAVAILABLE/);
     expect(t.conn.calls).not.toContain('stop a');
+    await t.engine.shutdown();
+  });
+});
+
+describe('ImapMailEngine tick budget', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a first INBOX fill longer than the tick budget goes on without the tick, and later ticks leave INBOX to it', async () => {
+    vi.useFakeTimers({ now: 0 });
+    let finish = () => {};
+    let progress = () => {};
+    const t = setup({
+      folders: [{ path: 'INBOX' }, { path: 'Archive' }],
+      syncResult: (folder) => (folder === 'INBOX' ? { mode: 'initial' } : {}),
+      onSync: (_deps, _id, folder, options) => {
+        if (folder !== 'INBOX' || options?.reportBackfill) return;
+        progress = () => options?.onBatch?.();
+        return new Promise<void>((r) => {
+          finish = r;
+        });
+      },
+    });
+    t.listen('backfill_all_start');
+    await t.engine.start('a');
+    let ticked = false;
+    const first = t.tick('a', 'initial').then(() => {
+      ticked = true;
+    });
+    await vi.advanceTimersByTimeAsync(TICK_SYNC_BUDGET_MS);
+    await first;
+    // the tick returned at its budget, under the manager's 60 s wall clock, with INBOX still filling
+    expect(ticked).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      progress();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await t.tick('a', 'interval');
+    }
+    expect(t.syncs.filter((s) => s === 'a:INBOX')).toHaveLength(1);
+    expect(t.events).toEqual([]);
+    // the fill ends: the walk of the other folders starts then
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.events.map((e) => e.type)).toEqual(['backfill_all_start']);
+    await t.engine.shutdown();
+  });
+
+  it('an INBOX run that wrote nothing for INBOX_STALL_MS is aborted and fails the tick', async () => {
+    vi.useFakeTimers({ now: 0 });
+    let signal: AbortSignal | undefined;
+    const t = setup({
+      onSync: (_deps, _id, folder, options) => {
+        if (folder !== 'INBOX') return;
+        signal = options?.signal;
+        return new Promise<void>(() => {});
+      },
+    });
+    await t.engine.start('a');
+    const first = t.tick('a', 'interval');
+    await vi.advanceTimersByTimeAsync(TICK_SYNC_BUDGET_MS);
+    await first;
+    await vi.advanceTimersByTimeAsync(INBOX_STALL_MS);
+    await expect(t.tick('a', 'interval')).rejects.toThrow(InboxStalledError);
+    expect(signal?.aborted).toBe(true);
+    await t.engine.shutdown();
+  });
+
+  it('a poll-only tick hands its folder syncs a signal that ends them inside the budget', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const t = setup({
+      // a fill that only stops when told to, as folderSync does at a batch boundary
+      onSync: (_deps, _id, folder, options) => {
+        if (folder !== 'INBOX') return;
+        return new Promise<void>((r) => options?.signal?.addEventListener('abort', () => r()));
+      },
+    });
+    await t.engine.start('a');
+    let ticked = false;
+    const tick = t.tick('a', 'poll', 'poll-only').then(() => {
+      ticked = true;
+    });
+    await vi.advanceTimersByTimeAsync(TICK_SYNC_BUDGET_MS - 1);
+    expect(ticked).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await tick;
+    // done before the 60 s poll wall clock closes the client under it
+    expect(ticked).toBe(true);
     await t.engine.shutdown();
   });
 });

@@ -4,7 +4,7 @@
 // that says what the message is doing. Every change reaches the user's tabs as `scheduled_changed`
 // and nudges the sender.
 import { randomUUID } from 'node:crypto';
-import type { Database, DB, Logger } from '@plimail/core';
+import type { Database, DB, KeyInput, Logger } from '@plimail/core';
 import {
   aad,
   attachmentMetas,
@@ -138,7 +138,7 @@ function failureDetail(status: string, result: StoredResult | null): string | nu
   return error;
 }
 
-function present(key: string, row: Row & { sending_now?: boolean | null }) {
+function present(key: KeyInput, row: Row & { sending_now?: boolean | null }) {
   const summary = open<ScheduledSummary>(row.summary_enc, key, aad.summary(rowKey(row)));
   const result = open<StoredResult>(row.result_enc, key, aad.result(row));
   return {
@@ -696,7 +696,7 @@ type Previous = Pick<
   'status' | 'send_at' | 'due_at' | 'attempts' | 'failure_code' | 'pause_reason' | 'smtp_started_at'
 >;
 
-function sendNowAnswer(key: string, previous: Previous, updated: Row) {
+function sendNowAnswer(key: KeyInput, previous: Previous, updated: Row) {
   const until = new Date(updated.send_at).getTime();
   const undoToken = seal(
     {

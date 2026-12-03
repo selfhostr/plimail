@@ -1,7 +1,7 @@
 // Every configuration rule the server enforces before it starts, in one place: `main.ts` runs it at boot
 // and `--check-config` runs it alone, so the two cannot drift. Nothing here opens the database, the
 // network or the mail engine.
-import { type Config, ConfigError, parseConfig } from '@plimail/core';
+import { type Config, ConfigError, encryptionKeyring, parseConfig } from '@plimail/core';
 import { loadPushRelay, loadVapid, type PushRelay } from '@plimail/push';
 import { type AiConfig, aiConfigFromEnv } from './ai/config.ts';
 import { shadowGuardLines } from './bootGuards.ts';
@@ -59,7 +59,7 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   }
   let api: ApiConfig | undefined;
   try {
-    api = apiConfigFromEnv(env, config?.sessionSecret ?? '', config?.encryptionKey ?? '');
+    api = apiConfigFromEnv(env, config?.sessionSecret ?? '', config ? encryptionKeyring(config) : '');
   } catch (err) {
     issues.push(message(err));
   }

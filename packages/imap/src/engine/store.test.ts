@@ -61,3 +61,21 @@ describe('credentialsFromRow', () => {
     ).toBeUndefined();
   });
 });
+
+describe('credentialsFromRow with a keyring', () => {
+  const OLD = 'c'.repeat(64);
+  const NEW = 'd'.repeat(64);
+  const log = { error: () => {} };
+
+  it('decrypts a secret sealed with a previous key', () => {
+    const sealed = encrypt('old-secret', OLD) as string;
+    const creds = credentialsFromRow(row({ auth_pass: sealed }), { current: NEW, previous: [OLD] }, log);
+    expect(creds?.pass).toBe('old-secret');
+  });
+
+  it('seals new values with the current key, which then decrypts alone', () => {
+    const sealed = encrypt('fresh', { current: NEW, previous: [OLD] }) as string;
+    expect(credentialsFromRow(row({ auth_pass: sealed }), NEW, log)?.pass).toBe('fresh');
+    expect(credentialsFromRow(row({ auth_pass: sealed }), OLD, log)?.pass).toBeUndefined();
+  });
+});

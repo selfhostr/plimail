@@ -10,7 +10,7 @@ import {
   type FetchedCard,
   type SyncState,
 } from '@plimail/carddav';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, type KeyInput, type Logger } from '@plimail/core';
 import { UserLimiter } from '../mail/imageProxy.ts';
 import type { CarddavApi } from './clients.ts';
 import { type AccountRow, type CardWrite, cardKey, INVALID_SUMMARY, tables, upsertCards } from './store.ts';
@@ -75,7 +75,7 @@ export const MAX_PARALLEL_SYNCS = 2;
 export type AddressBookSyncDeps = {
   db: Database;
   client: CarddavApi;
-  encryptionKey: string;
+  encryptionKey: KeyInput;
   allowPrivateHosts(): Promise<boolean>;
   log: Logger;
   limits?: typeof SYNC_LIMITS;

@@ -65,14 +65,15 @@ also makes the keys saved for the previous address unreadable: those users enter
 - Generate it with `openssl rand -hex 32` and keep a copy outside the server. Back it up together with, but
   not inside, your database dumps.
 - Changing or losing it does not corrupt anything but makes every stored credential unreadable: each account
-  must be signed in again, and each user of the AI assistant must enter their provider key again. There is
-  no key rotation command in this repository.
+  must be signed in again, and each user of the AI assistant must enter their provider key again. To change
+  it, rotate it: `ENCRYPTION_KEY_PREVIOUS` plus the `rotate-encryption-key` script shipped in the image
+  ([`CONFIG.md`](CONFIG.md#rotating-encryption_key)).
 - TOTP recovery codes are hashed under a random instance key stored encrypted in `instance_keys` (row
   `totp_recovery_codes`). The clear text is `totp-recovery-key:v1:<64 hex>`, so an encrypted value copied from
-  another column is refused, never taken as the key. A key rotation must re-encrypt that row like the other
-  encrypted columns (keeping the clear text as is); then the codes keep working. If the key is changed
-  without it, or the row holds anything else, generating or using a code answers 500 (logged) until an admin
-  deletes that row; users then generate new codes.
+  another column is refused, never taken as the key. The rotation script re-encrypts that row like the other
+  encrypted columns (keeping the clear text as is), so the codes keep working. If the key is changed without
+  it, or the row holds anything else, generating or using a code answers 500 (logged) until an admin deletes
+  that row; users then generate new codes.
 - Values without the `enc:v1:` prefix are legacy plaintext and are returned unchanged.
 - `SESSION_SECRET` (32 characters or more) only signs session cookies. Changing it signs everyone out.
 - Logs are JSON on stdout; secrets and passwords are not logged. Email addresses are masked (`[email]`) in

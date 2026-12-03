@@ -13,6 +13,7 @@ import {
   failureClass,
   imapErrorForLog,
   isThrottled,
+  normalizeUnreachable,
   ProviderRefusingError,
 } from './errors.ts';
 import {
@@ -187,13 +188,15 @@ export class ConnectionManager {
       a = this.newAccount(accountId, creds);
       this.accounts.set(accountId, a);
     }
-    let result = true;
+    // The plan is applied to every other account before this one's connect is awaited: that await lasts
+    // the whole first sync, and a plan applied after it would undo the demotions newer starts made.
+    let own: Mode = 'persistent';
     for (const [other, mode] of this.plan(a.host)) {
-      // idempotent: a live account in the right mode is left alone
-      if (other === a) result = a.mode === mode && this.live(a) ? true : await this.enter(a, mode);
+      if (other === a) own = mode;
       else if (other.mode !== mode) void this.enter(other, mode);
     }
-    return result;
+    // idempotent: a live account in the right mode is left alone
+    return a.mode === own && this.live(a) ? true : await this.enter(a, own);
   }
 
   /** Connects several accounts with the provider's stagger, so a restart does not storm a host. */
@@ -898,7 +901,7 @@ export class ConnectionManager {
       return client;
     } catch (err) {
       if (background) this.secondaryFailed(a, err);
-      throw err;
+      throw normalizeUnreachable(err);
     }
   }
 

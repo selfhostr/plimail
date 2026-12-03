@@ -93,6 +93,44 @@ const newRoutesRun11 = [
 const newRoutesRun11Reason =
   'new routes (#283 TOTP recovery codes, specs/api/auth.md#totprecoverycodes; #374 and #375 event reminders and default reminders, specs/api/calendar.md; #260 synced folders, specs/api/accounts.md#accountssetsyncedfolders): the old backend has none and answers its HTML 404 page';
 
+/** New routes the contract run reaches on both backends since G2 run 12: the old one answers its 404. */
+const newRoutesRun12 = [
+  'ai.getSettings*',
+  'ai.updateSettings*',
+  'ai.run*',
+  'notifications.list*',
+  'notifications.markRead*',
+  'notifications.clear*',
+  'accounts.updateNotificationFolders*',
+];
+const newRoutesRun12Reason =
+  'new routes (#244 per-user AI settings and runs, specs/api/ai.md; #310 server notifications, specs/api/notifications.md; #275 notification folders, specs/api/accounts.md#accountsupdatenotificationfolders): the old backend has none and answers its HTML 404 page, also without a session where the new one answers 401';
+
+/** New routes the contract run reaches on both backends since G2 run 13: the old one answers its 404. */
+const newRoutesRun13 = [
+  'calendar.listShares*',
+  'calendar.addShare*',
+  'calendar.updateShare*',
+  'calendar.removeShare*',
+  'calendar.createPublicLink*',
+  'calendar.revokePublicLink*',
+  'calendar.publicFeed*',
+  'calendar.listSharedWithMe*',
+  'calendar.answerShare*',
+  'calendar.leaveShare*',
+  'calendar.shareTargets*',
+  'mailSend.uploadAttachment*',
+  'mailSend.deleteAttachment*',
+];
+const newRoutesRun13Reason =
+  'new routes (#409 calendar sharing, public ICS link and share targets, specs/api/calendar.md#calendarlistshares to #calendarsharetargets; #410 attachments uploaded once, specs/api/mail-send.md#mailsenduploadattachment, #mailsenddeleteattachment): the old backend has none and answers its HTML 404 page; a case that needs an id the old side never made (the share, the public token, the upload) does not run there (status 0)';
+
+/** The minute budgets of #380 and #381, reached by a contract case after exactly the budget's calls. */
+const overBudget = [
+  'mail.unsubscribe [over the minute budget]',
+  'accounts.reconnect [over the minute budget]',
+];
+
 const loginPageCalls = [
   'passkeys.status',
   'auth.registrationStatus',
@@ -105,7 +143,7 @@ export const explained: readonly Rule[] = [
   {
     route: v11,
     reason:
-      'V1.1-empty: categories, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
+      'V1.1-empty: AI categorization, PGP, contact groups, API tokens, integrations, OAuth answer empty (never 500); ai, secure messages, diagnostics are removed',
   },
   {
     route: 'rules.run',
@@ -117,12 +155,6 @@ export const explained: readonly Rule[] = [
     route: 'WS receive rules_run_complete',
     kind: 'missing-call',
     reason: 'no rules run until the rules engine of #87 is wired (see rules.run)',
-  },
-  {
-    route: '*',
-    path: ['response.**.category', 'response.**.category_*'],
-    new: (v) => v === null || v === undefined,
-    reason: 'V1.1-empty: no categories in V1, a message has `category: null`',
   },
 
   {
@@ -176,13 +208,6 @@ export const explained: readonly Rule[] = [
     kind: 'extra-key',
     reason:
       'the new health check also lists each account (connected, IDLE running, mode): AGENTS.md asks that IDLE be asserted; extra keys do not bother the frontend',
-  },
-  {
-    route: 'mail.categoryCounts*',
-    path: ['response.counts.*', 'response.totals.*'],
-    kind: 'missing-key',
-    reason:
-      'V1.1-empty: no categories in V1, the category tabs get `{ counts: {}, totals: {} }` (specs/api/mail-read.md)',
   },
   {
     route: ['addressBooks.*', 'tasks.*'],
@@ -837,6 +862,40 @@ export const explained: readonly Rule[] = [
       'specs/api/mail-read.md, Known differences, Search (#358): a free word is a substring of the folded text, where the old backend matched the body by full-text words, so `re` finds the invitation\'s "You are invited" on the new side only. Only an extra message is explained: one the new search misses is still reported',
   },
 
+  // ---- G2 run 12 ------------------------------------------------------------------------------
+  {
+    route: newRoutesRun12,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newRoutesRun12Reason,
+  },
+  {
+    route: newRoutesRun12,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newRoutesRun12Reason}. The new one answers \`{ error }\``,
+  },
+  {
+    route: ['accounts.list*', 'accounts.create*', 'accounts.update*', 'POST /api/accounts'],
+    path: ['response.notificationFolders', 'response[].notificationFolders'],
+    kind: 'extra-key',
+    new: (v) => Array.isArray(v) && v.every((f) => typeof f === 'string'),
+    reason:
+      'a new account field (#275, specs/api/accounts.md): the folders whose new mail sends a Web Push, `["INBOX"]` by default; the old backend pushed INBOX only and has no such key',
+  },
+  {
+    route: overBudget,
+    source: 'contract',
+    kind: 'status',
+    legacy: 404,
+    new: 429,
+    reason:
+      'new per-user minute budgets (#381, specs/api/mail-actions.md#mailunsubscribe, specs/api/accounts.md#accountsreconnect): the case spends exactly the budget (20 calls, none a 429) with a fresh user, then calls once more; the old backend has no limit and answers 404 for the unknown id every time',
+  },
+
   // ---- Errors ---------------------------------------------------------------------------------
   {
     route: '*',
@@ -846,12 +905,37 @@ export const explained: readonly Rule[] = [
     reason:
       'bad input is a 400 in the new backend; the old one let it reach the database and answered 500. This includes a malformed JSON body: 400 `Invalid JSON body` where the old error handler answered 500 `Internal server error` (specs/api.md, Malformed JSON)',
   },
+  // ---- G2 run 13 ------------------------------------------------------------------------------
+  {
+    route: newRoutesRun13,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newRoutesRun13Reason,
+  },
+  {
+    route: newRoutesRun13,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newRoutesRun13Reason}. The new one answers \`{ error }\``,
+  },
+  {
+    route: 'calendar.publicFeed [unknown token]',
+    source: 'contract',
+    kind: 'status',
+    legacy: 401,
+    new: 404,
+    reason:
+      'specs/api/calendar.md#calendarpublicfeed (#409): the public feed needs no session and answers 404 for a token it does not know; the old backend has no such route and, without a session, its auth middleware answers 401 before any 404',
+  },
 ];
 
 // ---- Render differential (`pnpm diff:render`, src/render.ts) -------------------------------------
 // Matched on the cases `<message> <part>` (`lab/latin1-body body:default`) and on paths under
 // `response.`; the HTML is compared by its features (`response.html.text`, `.images`, `.unsafe`...).
-// The G2 rules above apply too (V1.1 `category` is null in the new backend; `pgp` is filled and compared).
+// The G2 rules above apply too (`category` and `pgp` are filled and compared).
 /** The SVG part of the render corpus's `cid-related` message, as the new backend lists it. */
 const SVG_PART = { part: '4', filename: 'vector.svg', type: 'image/svg+xml', encoding: '7bit', size: 92 };
 const svgListed =
@@ -888,6 +972,15 @@ export const renderExplained: readonly Rule[] = [
     new: (v) => typeof v === 'string' && !v.includes('�'),
     reason:
       'INV-13: a body part with no charset, us-ascii or an unknown label is read as UTF-8 when its bytes are UTF-8, else as windows-1252 (Café, “Quoted” – €5); the old backend, like imapflow alone, read it as UTF-8 and showed U+FFFD',
+  },
+  {
+    route: 'us-ascii-c1-8bit *',
+    path: ['response.snippet', 'response.text'],
+    kind: 'value',
+    legacy: (v) => typeof v === 'string' && v.includes('\uFFFD'),
+    new: (v) => typeof v === 'string' && v.includes('\u2019') && !/[\uFFFD\u0080-\u009F]/.test(v),
+    reason:
+      '#406 and INV-13: a text part labelled us-ascii that carries 8-bit windows-1252 bytes (0x92, 0x93...) is read as windows-1252 as WHATWG and browsers read that label (It\u2019s \u201cfine\u201d), in the list preview and the reader alike; the old backend showed U+FFFD. The same bytes labelled iso-8859-1 (iso-8859-1-c1-qp, iso-8859-1-c1-8bit) read the same on both sides',
   },
   {
     route: 'html-trap body:*',

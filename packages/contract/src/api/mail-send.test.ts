@@ -248,6 +248,15 @@ const examples: Record<string, Array<[number, unknown]>> = {
     ],
   ],
   'mailSend.getSignatureImage': [[404, undefined]],
+  'mailSend.uploadAttachment': [
+    [201, { id: id1, filename: 'Plan.pdf', contentType: 'application/pdf', size: 1024, expiresAt: sentAt }],
+    [413, { error: 'Attachment too large', maxBytes: 26_214_400 }],
+    [429, { error: 'Too many uploads. Try again in a minute.', code: 'rate_limited' }],
+  ],
+  'mailSend.deleteAttachment': [
+    [200, { ok: true }],
+    [404, { error: 'Attachment not found' }],
+  ],
 };
 
 describe('mailSendRoutes', () => {

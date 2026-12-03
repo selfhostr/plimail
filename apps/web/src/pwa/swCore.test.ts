@@ -82,7 +82,21 @@ describe('the notification', () => {
     const many = { title: 'Bob', body: '3 new messages', url: '/' };
     expect(cardFor(many, { hideContent: false }).options.body).toBe('3 nouveaux messages');
     expect(cardFor(many, { hideContent: true }).title).toBe('Plimail');
-    expect(cardFor(many, { hideContent: false }).options.tag).toBeUndefined();
+    expect(cardFor(many, { hideContent: false }).options.tag).toBe('new-mail');
+  });
+
+  it('reads the count the server sends, and keeps one card for a batch', () => {
+    const batch = { title: 'Plimail', body: 'Alice: Facture', url: '/', count: 4, messageId: 'm-9' };
+    const card = cardFor(batch, { hideContent: false });
+    expect(card.options.body).toBe('4 nouveaux messages');
+    expect(card.options.tag).toBe('new-mail');
+    expect(cardFor({ ...batch, count: 1 }, { hideContent: false }).options).toMatchObject({
+      body: 'Alice: Facture',
+      tag: 'msg:m-9',
+    });
+    // A count that is not a positive integer is not one.
+    expect(cardFor({ ...batch, count: '4' }, { hideContent: false }).options.body).toBe('Alice: Facture');
+    expect(cardFor({ ...batch, count: 0 }, { hideContent: false }).options.body).toBe('Alice: Facture');
   });
 
   it('only follows a path on this site', () => {
@@ -120,5 +134,45 @@ describe('when to stay quiet', () => {
     expect(parsePrefs('{"hideContent":true}')).toEqual({ hideContent: true });
     expect(parsePrefs('{')).toEqual({ hideContent: false });
     expect(parsePrefs(null)).toEqual({ hideContent: false });
+  });
+});
+
+describe('offline body documents', () => {
+  const origin = 'https://mail.example';
+  const id = '0a1b2c3d-0000-4000-8000-00000000abcd';
+  const at = (path: string) => new URL(path, origin);
+
+  it('falls back only for the render route, by message and theme', async () => {
+    const { offlineRenderKey } = await import('./swCore.ts');
+    expect(
+      offlineRenderKey({ method: 'GET' }, at(`/api/mail/messages/${id}/render?theme=light`), origin),
+    ).toBe(`${id}:light`);
+    expect(
+      offlineRenderKey(
+        { method: 'GET' },
+        at(`/api/mail/messages/${id}/render?theme=dark&remoteImages=1`),
+        origin,
+      ),
+    ).toBe(`${id}:dark`);
+    expect(offlineRenderKey({ method: 'GET' }, at(`/api/mail/messages/${id}/body`), origin)).toBeNull();
+    expect(offlineRenderKey({ method: 'POST' }, at(`/api/mail/messages/${id}/render`), origin)).toBeNull();
+    expect(
+      offlineRenderKey(
+        { method: 'GET' },
+        new URL(`/api/mail/messages/${id}/render`, 'https://evil.example'),
+        origin,
+      ),
+    ).toBeNull();
+  });
+
+  it('serves a saved document with the render route’s CSP, never sniffed nor cached', async () => {
+    const { offlineRenderHeaders } = await import('./swCore.ts');
+    expect(offlineRenderHeaders("sandbox allow-same-origin; script-src 'none'")).toEqual({
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "sandbox allow-same-origin; script-src 'none'",
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    expect(offlineRenderHeaders(undefined)['Content-Security-Policy']).toBe("sandbox; default-src 'none'");
   });
 });

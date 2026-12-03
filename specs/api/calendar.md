@@ -810,3 +810,102 @@ answer the invitation" }`; for calendar source also the write errors (`conflict`
 
 Front: `afterAnswer` moves the entry into `answered` locally, so the response body is not read beyond errors.
 Source: `routes/calendar.js` 872-980 (`writeInvite` 882, `answerMail` 914); `services/calendarInvites.js`; `services/icalEvents.js` 1106-1236.
+
+## Sharing
+
+New in the rewrite (asked on issue #49). CalDAV has no sharing standard, so shares and public links are kept
+in Postgres (`calendar_shares`, `calendar_public_links`, migration `0016_calendar_shares`); nothing is written
+to the CalDAV server. A shared calendar is **read-only** for the person it is shared with: the events are the
+owner's rows, read as they were last synced. A share with `permission: 'write'` is refused with
+`400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
+`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed.
+
+A share names an address (lower case). Its recipient is whoever has a mail account with that address; an
+address that a CalDAV server merely lists for someone grants nothing. `kind` is `user` when an account of the
+instance has the address, `email` otherwise. A share starts `pending`; the recipient accepts it
+(`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
+(`readOnly: true`, `accountId` = the share id, `accountName` = the owner) and its events to
+`calendar.listEvents`. Removing the share, or the calendar, takes it away at once.
+
+## calendar.listShares
+
+`GET /api/calendar/calendars/:id/shares`. The owner's shares and public link. 404 for a calendar that is not
+the user's.
+
+## calendar.addShare
+
+`POST /api/calendar/calendars/:id/shares` `{ email, permission }`. 400 `invalid_email`, `own_address`,
+`write_unavailable`; 409 `already_shared`; 404.
+
+## calendar.updateShare
+
+`PATCH .../shares/:shareId` `{ permission }`. Only `read` is accepted today (400 `write_unavailable`).
+
+## calendar.removeShare
+
+`DELETE .../shares/:shareId`.
+
+## calendar.createPublicLink
+
+`PUT /api/calendar/calendars/:id/public-link` creates, or returns the existing, read-only ICS link. The token is
+32 random bytes (base64url) and is the only credential.
+
+## calendar.revokePublicLink
+
+`DELETE /api/calendar/calendars/:id/public-link` deletes the link: the old address answers 404 at once, and a
+new `PUT` makes a different token.
+
+## calendar.publicFeed
+
+`GET /api/calendar/public/:token` (the link ends in `.ics`, accepted with or without). No session. `text/calendar`,
+`Cache-Control: no-store`, one VCALENDAR with the calendar's events and their time zones. 404 for an unknown or
+revoked token.
+
+## calendar.listSharedWithMe
+
+`GET /api/calendar/shared-with-me`: the shares addressed to the user's mail addresses, pending and active.
+
+## calendar.answerShare
+
+`POST /api/calendar/shared-with-me/:id` `{ accept }`. Accepting activates the share; refusing deletes it. 404 for
+a share not addressed to the user.
+
+## calendar.leaveShare
+
+`DELETE /api/calendar/shared-with-me/:id`: stop following. 404 as above.
+
+## calendar.shareTargets
+
+`GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
+address or name contains `q`, never the asker, at most 8.
+
+## calendar.recurrenceSupport
+
+`GET /api/calendar/recurrence-support`, session required. What the server writes of the recurrence the web can
+edit: `{ rules: true, following: false, exceptions: true }`. `following` is false: "this event and the ones
+after it" is not implemented, so a client must not send `scope: 'following'` (`calendar.updateEvent` and
+`calendar.deleteEvent` read any scope other than `this` as the whole series). A 404 reads as nothing.
+
+## calendar.getEventRecurrence
+
+`GET /api/calendar/events/:eventId/recurrence`. **200** `{ rule, exceptions }`. `rule` is the RRULE of the series
+as the web edits it (`freq`, `interval`, `byDay: [{ n, day }]` with `n` the rank in the month 1 to 4 or -1,
+`byMonthDay`, `count`, `until` as `YYYY-MM-DD`), or `null` when there is none or it cannot be written back
+without changing it (several rules, RDATE, BYSETPOS, BYMONTH...: the event opens as custom and is not
+rewritten). `exceptions` lists the EXDATEs (`cancelled`) and the overrides (`moved` when the occurrence starts
+elsewhere than its RECURRENCE-ID, else `edited`) with the original slot in `start` and `end`, and `newStart` for a
+moved one. **404** `Event not found`.
+
+## calendar.setEventRecurrence
+
+`PUT /api/calendar/events/:eventId/recurrence` `{ rule, scope?, recurrenceId? }`. Replaces the RRULE of the
+series (`rule: null` removes it) and writes the event to the CalDAV server with an `If-Match` on its version,
+like `calendar.updateEvent`. SEQUENCE and DTSTAMP are bumped. Checked before anything is written (**400**
+`Invalid recurrence`): freq, interval 1 to 1000, count 1 to 10000 or `until` but not both, a rank only on a
+monthly or yearly rule and only 1 to 4 or -1, days of the month 1 to 31 on a monthly rule and not together with
+weekdays.
+
+- **400** `scope_unsupported` for `scope` `this` or `following`: only the whole series is written.
+- **409** `has_attendees` for an event with guests: this route sends no mail, and a guest must hear that the
+  dates changed, so the recurrence of such an event is changed from `calendar.updateEvent`.
+- **403** `read_only`, **404** `Event not found`, **502** and **503** (`CALDAV_READ_ONLY`) as for `updateEvent`.

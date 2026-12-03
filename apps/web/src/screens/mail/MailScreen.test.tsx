@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { accounts, id } from '../../mocks/fixtures.ts';
+import { accounts, id, preferences } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -110,6 +110,29 @@ describe('message list', () => {
     expect(calls).toContain('GET /api/mail/thread');
   });
 
+  it('lists one row per message when « Regrouper en fils de discussion » is off, and opens that message', async () => {
+    const asked: URLSearchParams[] = [];
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/api/mail/messages') asked.push(url.searchParams);
+    });
+    server.use(
+      http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, threadedView: false })),
+    );
+    await renderApp('/mail');
+    const newest = await link(/^Mathieu, Re: shadow run G3, 09:52/);
+    expect(await link(/^Mathieu, shadow run G3, /)).toBeTruthy(); // the opener, on its own row
+    expect(within(list()).queryByRole('button', { name: 'Afficher les mails du fil' })).toBeNull();
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((q) => !q.has('threaded'))).toBe(true);
+    await userEvent.click(newest);
+    expect(
+      await within(reading()).findByRole('heading', { level: 2, name: 'Re: shadow run G3' }),
+    ).toBeTruthy();
+    expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain(thread);
+    expect(calls).not.toContain('GET /api/mail/thread');
+  });
+
   it('says when the list cannot be loaded, and loads it again on demand', async () => {
     let fail = true;
     server.use(
@@ -135,7 +158,8 @@ describe('reading', () => {
     expect(router.state.location.search).toEqual({ m: thread });
     const pane = reading();
     expect(await within(pane).findByRole('heading', { level: 2, name: 'Re: shadow run G3' })).toBeTruthy();
-    expect(within(pane).getByText('Mathieu')).toBeTruthy();
+    // The open message's sender; the thread's other message from Mathieu may be folded under it too.
+    expect(within(pane).getAllByText('Mathieu')[0]).toBeTruthy();
     expect(within(pane).getByText('à noe@selfhostr.ch, 3 messages')).toBeTruthy();
     expect(within(pane).getByText('09:52')).toBeTruthy();
 

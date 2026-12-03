@@ -25,12 +25,24 @@ type Preset = 'NONE' | Freq | 'custom';
 const FREQS: Freq[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
 const LETTER: Record<Weekday, string> = { MO: 'L', TU: 'M', WE: 'M', TH: 'J', FR: 'V', SA: 'S', SU: 'D' };
 
-function presetOf(rule: Rule | null, start: Date): Preset {
+/** The ways a monthly rule may follow `start`: a lenient editor also offers the 29th to the 31st. */
+function modesOf(start: Date, lenient: boolean): Monthly[] {
+  const modes = monthlyModes(start);
+  return lenient && !modes.includes('day') ? ['day', ...modes] : modes;
+}
+
+/** A new rule of `freq`; a lenient editor starts a monthly rule on the start's day of the month. */
+function freshRule(freq: Freq, start: Date, lenient: boolean): Rule {
+  const rule = newRule(freq, start);
+  return lenient && freq === 'MONTHLY' ? { ...rule, monthly: 'day' } : rule;
+}
+
+function presetOf(rule: Rule | null, start: Date, lenient: boolean): Preset {
   if (!rule) return 'NONE';
   const plain =
     rule.interval === 1 &&
     (rule.freq !== 'WEEKLY' || effectiveDays(rule, start).length === 1) &&
-    (rule.freq !== 'MONTHLY' || rule.monthly === (monthlyModes(start)[0] ?? 'last'));
+    (rule.freq !== 'MONTHLY' || rule.monthly === (modesOf(start, lenient)[0] ?? 'last'));
   return plain ? rule.freq : 'custom';
 }
 
@@ -40,6 +52,7 @@ export function RecurrenceEditor({
   onChange,
   start,
   rulesSupported,
+  lenient = false,
   disabled,
   describedBy,
 }: {
@@ -49,12 +62,14 @@ export function RecurrenceEditor({
   start: Date;
   /** The server can hold several weekdays and "the Nth weekday". */
   rulesSupported: boolean;
+  /** The server takes a monthly rule on the 29th to the 31st and a yearly one on 29 February (tasks). */
+  lenient?: boolean;
   disabled: boolean;
   describedBy?: string | undefined;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const preset = presetOf(value, start);
+  const preset = presetOf(value, start, lenient);
   const showDetails = !!value && (preset === 'custom' || open);
 
   const patch = (p: Partial<Rule>) => value && onChange({ ...value, ...p });
@@ -66,13 +81,13 @@ export function RecurrenceEditor({
     const end = value?.end ?? { kind: 'never' as const };
     if (next === 'custom') {
       setOpen(true);
-      return onChange(value ?? { ...newRule('WEEKLY', start), end });
+      return onChange(value ?? { ...freshRule('WEEKLY', start, lenient), end });
     }
     setOpen(false);
-    onChange({ ...newRule(next, start), end });
+    onChange({ ...freshRule(next, start, lenient), end });
   };
 
-  const modes = monthlyModes(start).filter((m) => m === 'day' || rulesSupported);
+  const modes = modesOf(start, lenient).filter((m) => m === 'day' || rulesSupported);
   const nth = ordinals[nthOf(start)] ?? '';
   const monthlyLabel = (m: Monthly): string =>
     m === 'day'
@@ -128,7 +143,7 @@ export function RecurrenceEditor({
               value={value.freq}
               onChange={(e) => {
                 const freq = e.currentTarget.value as Freq;
-                onChange({ ...newRule(freq, start), interval: value.interval, end: value.end });
+                onChange({ ...freshRule(freq, start, lenient), interval: value.interval, end: value.end });
               }}
             >
               {FREQS.map((f) => (

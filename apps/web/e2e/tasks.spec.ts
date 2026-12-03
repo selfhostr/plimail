@@ -88,7 +88,7 @@ test('the detail of a task opens beside the list, and axe finds nothing in it', 
   expect(list && side && list.x + list.width < side.x).toBe(true);
   expect(side?.height).toBeGreaterThan(800);
   await panel.getByLabel('Rappel').selectOption({ label: '15 min avant' });
-  await panel.getByLabel('Répétition').selectOption({ label: 'Chaque semaine' });
+  await panel.getByLabel('Répétition').selectOption({ label: 'Toutes les semaines' });
   await panel.getByRole('textbox', { name: 'Notes' }).fill('Voir avec Mathieu le périmètre du shadow run.');
   await panel.getByRole('textbox', { name: 'Ajouter une sous-tâche' }).fill('Préparer les chiffres');
   await panel.getByRole('textbox', { name: 'Ajouter une sous-tâche' }).press('Enter');

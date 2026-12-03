@@ -61,6 +61,8 @@ export const SendInput = z.object({
   readReceipt: z.boolean().optional(),
   attachments: z.array(UploadedAttachment).max(100).optional(),
   forwardedAttachments: z.array(ForwardedAttachment).max(100).optional(),
+  /** Ids from `mailSend.uploadAttachment`: counted in the 25 MB with the other files; 404 `Attachment not found`. */
+  uploadedAttachments: z.array(uuid).max(100).optional(),
   forwardedMessages: z.array(uuid).max(20).optional(),
   pgp: PgpField,
 });
@@ -152,6 +154,15 @@ export const DraftBodyContent = z.object({
     .optional(),
 });
 
+/** A file kept by `mailSend.uploadAttachment` until a send or a draft uses it. */
+export const AttachmentUpload = z.object({
+  id: uuid,
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.number().int(),
+  expiresAt: z.string(),
+});
+
 export const DraftAttachment = z.object({
   filename: z.string(),
   contentBase64: z.string(),
@@ -175,7 +186,12 @@ export const SaveDraftBody = z.object({
   existingUid: z.union([z.number(), z.string()]).optional(),
   existingFolder: z.string().optional(),
   existingAccountId: z.string().optional(),
-  attachments: z.array(DraftAttachment).max(5).optional(),
+  /** Up to 5 files and 15 MB, unless `uploadedAttachments` is used: then 100 files and 25 MB together. */
+  attachments: z.array(DraftAttachment).max(100).optional(),
+  /** Ids from `mailSend.uploadAttachment`. */
+  uploadedAttachments: z.array(uuid).max(100).optional(),
+  /** Parts of other messages, as in `SendInput`: a forward saved as a draft keeps them. */
+  forwardedAttachments: z.array(ForwardedAttachment).max(100).optional(),
   includeIdentity: z.boolean().optional(),
   fromScheduled: z.object({ id: z.string(), editToken: z.string() }).optional(),
   pgp: PgpField,
@@ -714,6 +730,32 @@ export const mailSendRoutes = defineRoutes([
     params: IdParams,
     responses: { 204: NoBody, 404: ErrorBody, 409: SendErrorBody },
     spec: `${SPEC}#mailsenddeletescheduled`,
+  },
+  {
+    // New: the file is sent once, raw, and the compose form then names it by id (`uploadedAttachments`) in every
+    // autosave and in the send. Kept 24 hours after its last use, owner only.
+    id: 'mailSend.uploadAttachment',
+    method: 'POST',
+    path: '/api/mail/attachments',
+    auth: 'session',
+    body: BinaryBody,
+    responses: {
+      201: AttachmentUpload,
+      400: ErrorBody,
+      413: ErrorBody.extend({ maxBytes: z.number().int(), code: z.string().optional() }),
+      415: ErrorBody,
+      429: SendErrorBody,
+    },
+    spec: `${SPEC}#mailsenduploadattachment`,
+  },
+  {
+    id: 'mailSend.deleteAttachment',
+    method: 'DELETE',
+    path: '/api/mail/attachments/:id',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.object({ ok: z.literal(true) }), 404: ErrorBody },
+    spec: `${SPEC}#mailsenddeleteattachment`,
   },
   {
     id: 'mailSend.uploadSignatureImage',

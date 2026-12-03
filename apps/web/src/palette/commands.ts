@@ -61,8 +61,6 @@ export function buildCommands(
       keywords: 'nouveau mail message rédiger',
       run: 'compose',
       to: '/mail',
-      // Nothing listens to `compose` until the compose screen lands (#224), which drops this.
-      soon: true,
     },
     { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
     {
@@ -72,6 +70,22 @@ export function buildCommands(
       keywords: 'tâches liste todo ajouter',
       run: 'newList',
       to: '/tasks',
+    },
+    {
+      id: 'newContact',
+      group: 'actions',
+      label: p.newContact,
+      keywords: 'carnet adresses fiche ajouter',
+      run: 'newContact',
+      to: '/contacts',
+    },
+    {
+      id: 'importContacts',
+      group: 'actions',
+      label: p.importContacts,
+      keywords: 'carnet adresses vcard vcf fichier',
+      run: 'importContacts',
+      to: '/contacts',
     },
     {
       id: 'newEvent',

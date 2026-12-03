@@ -52,6 +52,10 @@ services:
       # No ManageSieve script write and no CardDAV write.
       SIEVE_READ_ONLY: "1"
       CARDDAV_READ_ONLY: "1"
+      # Gentle on the real servers, which also carry prod's connections (a provider already blocked the host
+      # for too many): one IDLE account per host, the others poll, and no account syncs more than every 5 min.
+      IMAP_MAX_PERSISTENT_PER_HOST: ${SHADOW_IMAP_MAX_PERSISTENT_PER_HOST:-1}
+      IMAP_SYNC_INTERVAL_FLOOR_SECONDS: ${SHADOW_SYNC_INTERVAL_FLOOR_SECONDS:-300}
     restart: unless-stopped
 
   compare: &compare

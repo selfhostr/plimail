@@ -1,10 +1,10 @@
 import { PGlite } from '@electric-sql/pglite';
-import { CORE_MIGRATIONS, type DB, searchSetupGaps } from '@plimail/core';
+import { CORE_MIGRATIONS, type DB, IndexBuildStopped, searchSetupGaps } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema } from './baseline.ts';
-import { applyMigrations, buildIndexesInBackground, MIGRATIONS } from './migrations.ts';
+import { applyMigrations, buildIndexesInBackground, MIGRATIONS, startIndexBuild } from './migrations.ts';
 import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
 
 /**
@@ -95,6 +95,41 @@ describe('recovery_email_changes', () => {
       'token_hash',
       'user_id',
     ]);
+  });
+});
+
+describe('calendar_shares', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('keeps one share per address and calendar, and goes with its calendar', async () => {
+    t = await createTestDb();
+    await applyMigrations(t.db);
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('own') RETURNING id")).rows[0]?.id;
+    const acc = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+        [user],
+      )
+    ).rows[0]?.id;
+    const cal = (
+      await q(
+        "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+        [acc, user],
+      )
+    ).rows[0]?.id;
+    await q("INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, 'a@example.org')", [cal]);
+    await expect(
+      q("INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, 'a@example.org')", [cal]),
+    ).rejects.toThrow();
+    await expect(
+      q("INSERT INTO calendar_shares (calendar_id, email) VALUES ($1, 'B@example.org')", [cal]),
+    ).rejects.toThrow();
+    await q("INSERT INTO calendar_public_links (calendar_id, token) VALUES ($1, 't')", [cal]);
+    await q('DELETE FROM calendars WHERE id = $1', [cal]);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_shares')).rows).toEqual([{ n: 0 }]);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_public_links')).rows).toEqual([{ n: 0 }]);
   });
 });
 
@@ -323,11 +358,14 @@ describe('applying to a database in each state', () => {
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
       'account_notification_folders',
+      'calendar_public_links',
+      'calendar_shares',
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
       'folder_sync_exclusions',
       'instance_keys',
+      'mail_attachment_uploads',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',
@@ -459,6 +497,28 @@ describe('buildIndexesInBackground', () => {
       notOwned: [],
       sql: 'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
     });
+  });
+
+  it('stop() cancels the build through its signal and settles once the build let go, logging a warning', async () => {
+    const { lines, log } = logs();
+    let seen: AbortSignal | undefined;
+    const build = (_db: unknown, signal?: AbortSignal) =>
+      new Promise<string[]>((_, reject) => {
+        seen = signal;
+        signal?.addEventListener('abort', () => reject(new IndexBuildStopped(['idx_messages_search_order'])));
+      });
+    const handle = startIndexBuild(db, log, build, none);
+    await vi.waitFor(() => expect(seen).toBeDefined());
+    await expect(handle.stop()).resolves.toBeUndefined();
+    expect(seen?.aborted).toBe(true);
+    expect(lines.map(([level, , msg]) => [level, msg])).toEqual([
+      ['warn', 'search index build stopped: the next start resumes it'],
+    ]);
+    expect((lines[0]?.[1] as { built?: string[] } | undefined)?.built).toEqual(['idx_messages_search_order']);
+    // A build already over: stop() resolves at once.
+    const over = startIndexBuild(db, log, async () => [], none);
+    await over.done;
+    await expect(over.stop()).resolves.toBeUndefined();
   });
 
   it('on the real search setup of a fresh database, finds nothing missing', async () => {

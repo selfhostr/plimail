@@ -1,6 +1,20 @@
 // Calendar routes that are not in the contract yet, asked of Theroxat on issue #49 ([noe] DEMANDE, agenda 2e tour).
 // Same style as `screens/contacts/routes.ts`: once they exist in `@plimail/contract`, delete this file.
-import { Calendar, defineRoutes, ErrorBody, Invitation, InvitationConflict } from '@plimail/contract';
+import {
+  Calendar,
+  calendarRoutes,
+  defineRoutes,
+  ErrorBody,
+  Invitation,
+  InvitationConflict,
+  PublicLink,
+  type RecurrenceSupport,
+  SeriesException,
+  Share,
+  SharedWithMe,
+  SharePermission,
+  WireRule,
+} from '@plimail/contract';
 import { z } from 'zod';
 
 const SPEC = 'specs/api/calendar.md';
@@ -86,153 +100,53 @@ export const localCalendarRoutes = defineRoutes([
   },
 ]);
 
-/** Calendar sharing, asked of Theroxat on issue #49 ([noe] DEMANDE, partage d'agenda). */
-export const Permission = z.enum(['read', 'write']);
-export const Share = z.object({
-  id: z.string(),
-  /** An account of this instance, or just an address (an invitation by mail). */
-  kind: z.enum(['user', 'email']),
-  email: z.string(),
-  name: z.string().nullable(),
-  permission: Permission,
-  /** `pending`: the person has not accepted yet. */
-  status: z.enum(['active', 'pending']),
-});
-export const PublicLink = z.object({ url: z.string(), createdAt: z.string() });
-export const SharedWithMe = z.object({
-  /** The id of the share. */
-  id: z.string(),
-  calendarId: z.string(),
-  name: z.string(),
-  color: z.string(),
-  ownerName: z.string().nullable(),
-  ownerEmail: z.string(),
-  permission: Permission,
-  status: z.enum(['active', 'pending']),
-});
+/** Calendar sharing: in the contract since the API implemented it (`calendar.listShares` and the routes after it). */
+export const Permission = SharePermission;
+export { PublicLink, Share, SharedWithMe };
 
-export const shareRoutes = defineRoutes([
-  {
-    id: 'calendar.listShares',
-    method: 'GET',
-    path: '/api/calendar/calendars/:id/shares',
-    auth: 'session',
-    params: IdParams,
-    responses: {
-      200: z.object({ shares: z.array(Share), publicLink: PublicLink.nullable() }),
-      401: ErrorBody,
-      403: Coded,
-      404: ErrorBody,
-    },
-    spec: `${SPEC}#calendarlistshares`,
-  },
-  {
-    id: 'calendar.addShare',
-    method: 'POST',
-    path: '/api/calendar/calendars/:id/shares',
-    auth: 'session',
-    params: IdParams,
-    body: z.object({ email: z.string(), permission: Permission }),
-    responses: {
-      200: Share,
-      400: Coded,
-      401: ErrorBody,
-      403: Coded,
-      404: ErrorBody,
-      409: Coded,
-      502: ErrorBody,
-    },
-    spec: `${SPEC}#calendaraddshare`,
-  },
-  {
-    id: 'calendar.updateShare',
-    method: 'PATCH',
-    path: '/api/calendar/calendars/:id/shares/:shareId',
-    auth: 'session',
-    params: z.object({ id: z.string(), shareId: z.string() }),
-    body: z.object({ permission: Permission }),
-    responses: { 200: Share, 401: ErrorBody, 403: Coded, 404: ErrorBody, 502: ErrorBody },
-    spec: `${SPEC}#calendarupdateshare`,
-  },
-  {
-    id: 'calendar.removeShare',
-    method: 'DELETE',
-    path: '/api/calendar/calendars/:id/shares/:shareId',
-    auth: 'session',
-    params: z.object({ id: z.string(), shareId: z.string() }),
-    responses: { 200: Ok, 401: ErrorBody, 403: Coded, 404: ErrorBody, 502: ErrorBody },
-    spec: `${SPEC}#calendarremoveshare`,
-  },
-  {
-    id: 'calendar.createPublicLink',
-    method: 'PUT',
-    path: '/api/calendar/calendars/:id/public-link',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: PublicLink, 401: ErrorBody, 403: Coded, 404: ErrorBody },
-    spec: `${SPEC}#calendarcreatepubliclink`,
-  },
-  {
-    id: 'calendar.revokePublicLink',
-    method: 'DELETE',
-    path: '/api/calendar/calendars/:id/public-link',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: Ok, 401: ErrorBody, 403: Coded, 404: ErrorBody },
-    spec: `${SPEC}#calendarrevokepubliclink`,
-  },
-  {
-    id: 'calendar.listSharedWithMe',
-    method: 'GET',
-    path: '/api/calendar/shared-with-me',
-    auth: 'session',
-    responses: { 200: z.object({ calendars: z.array(SharedWithMe) }), 401: ErrorBody },
-    spec: `${SPEC}#calendarlistsharedwithme`,
-  },
-  {
-    id: 'calendar.answerShare',
-    method: 'POST',
-    path: '/api/calendar/shared-with-me/:id',
-    auth: 'session',
-    params: IdParams,
-    body: z.object({ accept: z.boolean() }),
-    responses: { 200: Ok, 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#calendaranswershare`,
-  },
-  {
-    id: 'calendar.leaveShare',
-    method: 'DELETE',
-    path: '/api/calendar/shared-with-me/:id',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: Ok, 401: ErrorBody, 404: ErrorBody },
-    spec: `${SPEC}#calendarleaveshare`,
-  },
-  {
-    id: 'calendar.shareTargets',
-    method: 'GET',
-    path: '/api/calendar/share-targets',
-    auth: 'session',
-    query: z.object({ q: z.string() }),
-    responses: {
-      200: z.object({ users: z.array(z.object({ name: z.string().nullable(), email: z.string() })) }),
-      401: ErrorBody,
-    },
-    spec: `${SPEC}#calendarsharetargets`,
-  },
-]);
-
+const sharing = (id: string) => {
+  const route = calendarRoutes.find((r) => r.id === id);
+  if (!route) throw new Error(`calendar route ${id} is missing from the contract`);
+  return route;
+};
 export const shRoutes = {
-  list: shareRoutes[0],
-  add: shareRoutes[1],
-  update: shareRoutes[2],
-  remove: shareRoutes[3],
-  createLink: shareRoutes[4],
-  revokeLink: shareRoutes[5],
-  sharedWithMe: shareRoutes[6],
-  answer: shareRoutes[7],
-  leave: shareRoutes[8],
-  targets: shareRoutes[9],
+  list: sharing('calendar.listShares') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.listShares' }
+  >,
+  add: sharing('calendar.addShare') as Extract<(typeof calendarRoutes)[number], { id: 'calendar.addShare' }>,
+  update: sharing('calendar.updateShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.updateShare' }
+  >,
+  remove: sharing('calendar.removeShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.removeShare' }
+  >,
+  createLink: sharing('calendar.createPublicLink') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.createPublicLink' }
+  >,
+  revokeLink: sharing('calendar.revokePublicLink') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.revokePublicLink' }
+  >,
+  sharedWithMe: sharing('calendar.listSharedWithMe') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.listSharedWithMe' }
+  >,
+  answer: sharing('calendar.answerShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.answerShare' }
+  >,
+  leave: sharing('calendar.leaveShare') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.leaveShare' }
+  >,
+  targets: sharing('calendar.shareTargets') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.shareTargets' }
+  >,
 };
 export type ShareT = z.output<typeof Share>;
 export type PublicLinkT = z.output<typeof PublicLink>;
@@ -248,83 +162,86 @@ export const calRoutes = {
 
 export type MessageInvitationT = z.output<typeof MessageInvitation>;
 
-/** Recurrence beyond the contract's `{freq, interval, until, count}`, asked of Theroxat on issue #49 ([noe] DEMANDE, récurrence). */
-const RecurDay = z.enum(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']);
-export const WireRuleT = z.object({
-  freq: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']),
-  interval: z.number().int().min(1).max(1000),
-  /** `n` is the Nth weekday of the month (1 to 4, or -1 for the last), null for a plain weekday. */
-  byDay: z.array(z.object({ n: z.number().int().nullable(), day: RecurDay })).optional(),
-  byMonthDay: z.array(z.number().int()).optional(),
-  count: z.number().int().min(1).max(10000).nullish(),
-  until: z.string().nullish(),
-});
-export const SeriesException = z.object({
-  recurrenceId: z.string(),
-  kind: z.enum(['cancelled', 'moved', 'edited']),
+/** Recurrence beyond `{freq, interval, until, count}`: in the contract since the API implemented it. */
+export const WireRuleT = WireRule;
+export { SeriesException };
+
+const recurrence = (id: string) => {
+  const route = calendarRoutes.find((r) => r.id === id);
+  if (!route) throw new Error(`calendar route ${id} is missing from the contract`);
+  return route;
+};
+export const recRoutes = {
+  support: recurrence('calendar.recurrenceSupport') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.recurrenceSupport' }
+  >,
+  get: recurrence('calendar.getEventRecurrence') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.getEventRecurrence' }
+  >,
+  set: recurrence('calendar.setEventRecurrence') as Extract<
+    (typeof calendarRoutes)[number],
+    { id: 'calendar.setEventRecurrence' }
+  >,
+};
+export type SeriesExceptionT = z.output<typeof SeriesException>;
+export type SupportT = z.output<typeof RecurrenceSupport>;
+
+/** Importing and exporting an agenda as .ics, asked of Theroxat on issue #49 ([noe] DEMANDE, import et export ICS). */
+export const ImportItem = z.object({
+  uid: z.string(),
   summary: z.string(),
-  /** The slot the occurrence had in the series (instants, or `YYYY-MM-DD` when all-day). */
+  /** An instant, or `YYYY-MM-DD` for an all-day event. */
   start: z.string(),
-  end: z.string(),
   allDay: z.boolean(),
-  /** Where a moved or edited occurrence is now. */
-  newStart: z.string().nullable(),
+  recurring: z.boolean(),
+  /** An event with this UID is already in the calendar. */
+  duplicate: z.boolean(),
+});
+export const ImportReport = z.object({
+  /** True for the preview: nothing was written, `created` is what the import would create. */
+  dryRun: z.boolean(),
+  /** The events of the file (a series counts once). */
+  total: z.number().int(),
+  created: z.number().int(),
+  /** Skipped because an event with the same UID is already there. */
+  skipped: z.number().int(),
+  failed: z.array(z.object({ summary: z.string(), reason: z.string() })),
+  /** At most the first 50 events of the file. */
+  items: z.array(ImportItem),
 });
 
-export const recurrenceRoutes = defineRoutes([
+export const icsRoutes = defineRoutes([
   {
-    id: 'calendar.recurrenceSupport',
-    method: 'GET',
-    path: '/api/calendar/recurrence-support',
+    id: 'calendar.importIcs',
+    method: 'POST',
+    path: '/api/calendar/calendars/:id/import',
     auth: 'session',
+    params: IdParams,
+    body: z.object({ ics: z.string().max(5_000_000), dryRun: z.boolean() }),
     responses: {
-      200: z.object({ rules: z.boolean(), following: z.boolean(), exceptions: z.boolean() }),
-      401: ErrorBody,
-    },
-    spec: `${SPEC}#calendarrecurrencesupport`,
-  },
-  {
-    id: 'calendar.getEventRecurrence',
-    method: 'GET',
-    path: '/api/calendar/events/:eventId/recurrence',
-    auth: 'session',
-    params: z.object({ eventId: z.string() }),
-    responses: {
-      200: z.object({ rule: WireRuleT.nullable(), exceptions: z.array(SeriesException) }),
-      401: ErrorBody,
-      404: ErrorBody,
-    },
-    spec: `${SPEC}#calendargeteventrecurrence`,
-  },
-  {
-    id: 'calendar.setEventRecurrence',
-    method: 'PUT',
-    path: '/api/calendar/events/:eventId/recurrence',
-    auth: 'session',
-    params: z.object({ eventId: z.string() }),
-    body: z.object({
-      rule: WireRuleT.nullable(),
-      scope: z.string().optional(),
-      recurrenceId: z.string().nullish(),
-    }),
-    responses: {
-      200: Ok,
+      200: ImportReport,
       400: Coded,
       401: ErrorBody,
       403: Coded,
       404: ErrorBody,
-      409: Coded,
+      413: ErrorBody,
       502: ErrorBody,
       503: Coded,
     },
-    spec: `${SPEC}#calendarseteventrecurrence`,
+    spec: `${SPEC}#calendarimportics`,
+  },
+  {
+    id: 'calendar.exportIcs',
+    method: 'GET',
+    path: '/api/calendar/calendars/:id/export',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.string(), 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#calendarexportics`,
   },
 ]);
 
-export const recRoutes = {
-  support: recurrenceRoutes[0],
-  get: recurrenceRoutes[1],
-  set: recurrenceRoutes[2],
-};
-export type SeriesExceptionT = z.output<typeof SeriesException>;
-export type SupportT = z.output<(typeof recurrenceRoutes)[0]['responses'][200]>;
+export const icsRoute = { import: icsRoutes[0], export: icsRoutes[1] };
+export type ImportReportT = z.output<typeof ImportReport>;

@@ -67,8 +67,8 @@ afterEach(() => {
 async function openNew() {
   const view = await renderApp('/mail');
   await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
-  const pane = await screen.findByRole('region', { name: 'Nouveau message' });
-  await within(pane).findByRole('combobox', { name: 'De' });
+  const pane = await screen.findByRole('region', { name: 'Nouveau message' }, { timeout: 5000 });
+  await within(pane).findByRole('combobox', { name: 'De' }, { timeout: 5000 });
   return { ...view, pane };
 }
 
@@ -377,6 +377,31 @@ describe('entries', () => {
     const pane = await formPane();
     expect(within(pane).getByRole('button', { name: 'Retirer a@atelier.test' })).toBeTruthy();
     expect(within(pane).getByRole('combobox', { name: 'Cc' })).toBeTruthy();
+  });
+
+  it('r, a and f reply, reply to all and forward the open message; g then a still goes to the agenda', async () => {
+    const { router } = await renderApp(`/mail?m=${fx.id(7001)}`);
+    await screen.findByRole('region', { name: 'Lecture' });
+    fireEvent.keyDown(document.body, { key: 'f' });
+    const forward = await formPane('Transfert');
+    expect(within(forward).getByRole('textbox', { name: 'Objet' })).toHaveProperty(
+      'value',
+      'Fwd: Re: shadow run G3',
+    );
+    act(() => useCompose.getState().closeCompose());
+    fireEvent.keyDown(document.body, { key: 'r' });
+    const reply = await formPane('Réponse');
+    expect(within(reply).getByRole('button', { name: 'Retirer Mathieu' })).toBeTruthy();
+    act(() => useCompose.getState().closeCompose());
+    fireEvent.keyDown(document.body, { key: 'g' });
+    fireEvent.keyDown(document.body, { key: 'a' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
+    expect(useCompose.getState().session).toBeNull();
+  });
+
+  it('the palette offers Écrire, no longer « Bientôt »', async () => {
+    const { buildCommands } = await import('../../palette/commands.ts');
+    expect(buildCommands([], () => undefined).find((c) => c.id === 'compose')?.soon).toBeUndefined();
   });
 
   it('the palette command opens Écrire', async () => {

@@ -258,8 +258,9 @@ describe('allowlist', () => {
 
   it('the shipped allowlist explains V1 nulls and V1.1-empty routes, not a lost key', () => {
     const result = diffRecordings(legacy, neu, { rules: explained, matcher });
-    // `category` is explained, `pgp` is not: the new backend fills it, so it must match.
+    // Categories and PGP are implemented: a `category` or `pgp` the new backend lost is reported.
     expect(result.differences.filter((d) => d.explainedBy === undefined).map((d) => d.path)).toEqual([
+      'response[].category',
       'response[].pgp',
     ]);
     const lost = diffRecordings([get('/api/accounts', [{ name: 'a' }])], [get('/api/accounts', [{}])], {
@@ -923,5 +924,93 @@ describe('shipped allowlist, G2 run 11: new routes, synced folders, engine searc
     expect(unexplained([d('search.messages [stop word]', 'extra-item')])).toBe(1);
     expect(unexplained([d('search.messages [two-letter word]', 'missing-item')])).toBe(1);
     expect(unexplained([d('search.messages [subject operator]', 'extra-item')])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 12: AI, notifications, notification folders, minute budgets', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, with or without a session', () => {
+    expect(unexplained([contract('notifications.list [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('ai.run [no session]', 'status', 'status', 404, 401)])).toBe(0);
+    expect(unexplained([contract('notifications.list [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    expect(unexplained([contract('accounts.list', 'status', 'status', 404, 200)])).toBe(1);
+  });
+
+  it('notificationFolders, a list of paths only', () => {
+    expect(
+      unexplained([
+        contract('accounts.create', 'response.notificationFolders', 'extra-key', undefined, ['INBOX']),
+      ]),
+    ).toBe(0);
+    expect(
+      unexplained([
+        contract('accounts.create', 'response.notificationFolders', 'extra-key', undefined, 'INBOX'),
+      ]),
+    ).toBe(1);
+  });
+
+  it('a 429 only on the call past the budget, never on another case', () => {
+    const over = 'mail.unsubscribe [over the minute budget]';
+    expect(unexplained([contract(over, 'status', 'status', 404, 429)])).toBe(0);
+    expect(unexplained([contract('mail.unsubscribe [html]', 'status', 'status', 200, 429)])).toBe(1);
+    expect(unexplained([contract(over, 'status', 'status', 200, 429)])).toBe(1);
+  });
+});
+
+describe('shipped allowlist, G2 run 13: calendar sharing, uploaded attachments', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, or a case that could not run there', () => {
+    expect(unexplained([contract('calendar.addShare [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('calendar.updateShare [ok]', 'status', 'status', 0, 200)])).toBe(0);
+    expect(unexplained([contract('mailSend.uploadAttachment [ok]', 'status', 'status', 404, 201)])).toBe(0);
+    expect(
+      unexplained([
+        contract('mailSend.deleteAttachment [unknown]', 'response', 'type', '<!DOCTYPE html>\n<html>', {
+          error: 'Attachment not found',
+        }),
+      ]),
+    ).toBe(0);
+    expect(unexplained([contract('calendar.addShare [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    expect(unexplained([contract('calendar.listCalendars', 'status', 'status', 404, 200)])).toBe(1);
+  });
+
+  it('the public feed: 404 for an unknown token where the old auth middleware said 401', () => {
+    const c = 'calendar.publicFeed [unknown token]';
+    expect(unexplained([contract(c, 'status', 'status', 401, 404)])).toBe(0);
+    expect(unexplained([contract(c, 'status', 'status', 401, 200)])).toBe(1);
   });
 });

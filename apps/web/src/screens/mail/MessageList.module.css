@@ -175,6 +175,18 @@
   font-weight: var(--fw-semibold);
 }
 
+.marks {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--c-ink-3);
+}
+
+.marks > span {
+  display: flex;
+  align-items: center;
+}
+
 .time {
   font-size: var(--fs-sm);
   white-space: nowrap;

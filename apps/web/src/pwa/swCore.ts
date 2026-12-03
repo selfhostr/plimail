@@ -27,6 +27,44 @@ const SHELL_FILES = new Set([
 
 export type Strategy = 'immutable' | 'shell-page' | 'shell-file' | 'network';
 
+/**
+ * The page's offline database (`offline/store.ts`), named here again because the worker must not import page
+ * modules: a module both import becomes a shared chunk, and a classic service worker cannot load one.
+ * A test checks the two agree.
+ */
+export const OFFLINE_DB = { name: 'plimail-offline', version: 1, renders: 'renders' } as const;
+
+const RENDER_PATH =
+  /^\/api\/mail\/messages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/render$/i;
+
+/**
+ * The offline copy a failed render request may fall back to: the key under which the page saved that body's
+ * document (`offline/persist.ts`, store `renders`), or null for anything else. The worker still asks the
+ * network first and uses the copy only when the network fails; the copy lives in IndexedDB, written by the
+ * page, never in Cache Storage.
+ */
+export function offlineRenderKey(
+  request: { method: string },
+  url: { origin: string; pathname: string; searchParams: URLSearchParams },
+  origin: string,
+): string | null {
+  if (request.method !== 'GET' || url.origin !== origin) return null;
+  const id = RENDER_PATH.exec(url.pathname)?.[1];
+  if (!id) return null;
+  const theme = url.searchParams.get('theme') === 'light' ? 'light' : 'dark';
+  return `${id.toLowerCase()}:${theme}`;
+}
+
+/** Headers of an offline body: the stored CSP (the render route's own), never sniffed, never cached. */
+export function offlineRenderHeaders(csp: string | undefined): Record<string, string> {
+  return {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': csp || "sandbox; default-src 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store',
+  };
+}
+
 export function strategyFor(
   request: { method: string; mode: string },
   url: { origin: string; pathname: string },
@@ -49,6 +87,8 @@ export type PushData = {
   url?: unknown;
   messageId?: unknown;
   unreadCount?: unknown;
+  /** Messages the push is about (#275); older servers only said it in `body` ("3 new messages"). */
+  count?: unknown;
 };
 
 export function parsePush(text: string | null): PushData {
@@ -92,8 +132,14 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
 export function cardFor(data: PushData, prefs: NotifyPrefs): Card {
   const messageId = str(data.messageId);
   const body = str(data.body) ?? '';
-  const several = /^(\d+) new messages?$/.exec(body);
-  const count = several ? Number(several[1]) : 1;
+  const said = /^(\d+) new messages?$/.exec(body);
+  const count =
+    typeof data.count === 'number' && Number.isInteger(data.count) && data.count > 0
+      ? data.count
+      : said
+        ? Number(said[1])
+        : 1;
+  const several = count > 1;
   const manyText = `${count} nouveaux messages`;
   const hidden = prefs.hideContent;
   return {
@@ -102,7 +148,8 @@ export function cardFor(data: PushData, prefs: NotifyPrefs): Card {
       body: hidden ? (messageId ? 'Nouveau message' : manyText) : several ? manyText : body,
       icon: str(data.icon),
       badge: str(data.badge),
-      ...(messageId ? { tag: `msg:${messageId}` } : {}),
+      // One message: never shown twice. Several: the newest batch replaces the last one instead of piling up.
+      ...(messageId && !several ? { tag: `msg:${messageId}` } : several ? { tag: 'new-mail' } : {}),
       data: { path: targetPath(data.url), ...(messageId ? { messageId } : {}) },
     },
   };

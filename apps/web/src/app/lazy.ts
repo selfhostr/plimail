@@ -34,6 +34,10 @@ export const ScheduledScreen = lazyRouteComponent(
   () => import('../screens/mail/ScheduledScreen.tsx'),
   'ScheduledScreen',
 );
+export const AttachmentsScreen = lazyRouteComponent(
+  () => import('../screens/mail/actions/AttachmentsScreen.tsx'),
+  'AttachmentsScreen',
+);
 export const InvitationCard = lazyRouteComponent(
   () => import('../screens/calendar/InvitationCard.tsx'),
   'InvitationCard',
@@ -76,6 +80,7 @@ const all = [
   HelpPage,
   AboutPage,
   ScheduledScreen,
+  AttachmentsScreen,
   InvitationCard,
   AddAccountFlow,
 ];

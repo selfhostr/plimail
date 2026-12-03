@@ -64,6 +64,9 @@ export const TOO_LARGE = 'Request too large. Total attachment size must not exce
 /** Paths whose JSON may carry attachments (25 MB once decoded, about 34 MB of base64). */
 const LARGE_BODY = /^\/api\/mail\/(?:send|draft|scheduled)(?:\/|$)/;
 export const LARGE_BODY_BYTES = 35 * MB;
+/** An attachment upload (`mailSend.uploadAttachment`) is a raw file of at most 25 MB (its route answers its own 413). */
+const ATTACHMENT_UPLOAD = /^\/api\/mail\/attachments\/?$/;
+export const ATTACHMENT_UPLOAD_BYTES = 26_214_400;
 /** The signature image upload is a raw image body of at most 5 MB (its route answers its own 413). */
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
 export const IMAGE_UPLOAD_BYTES = 5 * MB;
@@ -89,6 +92,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: IMAGE_UPLOAD_BYTES,
     onError: (c) => c.json({ error: 'The image may be at most 5 MB' }, 413),
   });
+  const attachment = bodyLimit({
+    maxSize: ATTACHMENT_UPLOAD_BYTES,
+    onError: (c) => c.json({ error: 'Attachment too large', maxBytes: ATTACHMENT_UPLOAD_BYTES }, 413),
+  });
   const vcf = bodyLimit({
     maxSize: VCF_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
@@ -102,6 +109,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     if (LARGE_BODY.test(c.req.path)) {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return large(c, next);
+    }
+    if (ATTACHMENT_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return attachment(c, next);
     }
     if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
     if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();

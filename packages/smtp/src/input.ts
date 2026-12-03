@@ -142,7 +142,7 @@ function uploads(value: unknown): Upload[] {
   });
 }
 
-function forwardedParts(value: unknown): ForwardedPartRef[] {
+export function forwardedParts(value: unknown): ForwardedPartRef[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new SendError(400, 'forwardedAttachments must be an array');
   if (value.length > 100) throw new SendError(400, 'Too many forwarded attachments (max 100)');

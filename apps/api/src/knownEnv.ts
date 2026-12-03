@@ -11,6 +11,8 @@ export const KNOWN_ENV = [
   'DB_USER',
   'DB_PASSWORD',
   'DB_NAME',
+  'PG_POOL_MAX',
+  'PG_STATEMENT_TIMEOUT_MS',
   'APP_URL',
   'FRONTEND_URL',
   'PORT',

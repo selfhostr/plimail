@@ -297,6 +297,9 @@ const LOCK_KEY = 7_361_204_919;
  */
 export async function applyMigrations(db: Database): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
+    // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
+    await sql`SET LOCAL statement_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
     for (const m of MIGRATIONS) {
       for (const statement of m.statements) await sql.raw(statement).execute(trx);

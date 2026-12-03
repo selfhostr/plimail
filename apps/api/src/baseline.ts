@@ -179,6 +179,9 @@ export async function ensureBaseSchema(
   if (tables.length > 0) refuse(tables);
   const schema = load();
   const applied = await db.transaction().execute(async (trx) => {
+    // The pool's statement_timeout (PG_STATEMENT_TIMEOUT_MS) is for requests: a long migration (an index on
+    // a large table, a backfill) must not be cancelled half way. Lifted for this transaction only.
+    await sql`SET LOCAL statement_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
     const now = await publicTables(trx);
     if (now.includes('users')) return false; // another process did it while we waited

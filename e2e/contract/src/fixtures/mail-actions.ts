@@ -1,6 +1,6 @@
 import { connect } from '@plimail/lab';
 import { type SeedKey, seedMessageId } from '../seed.ts';
-import { listFolder, seeded, stored } from './helpers.ts';
+import { asInvited, listFolder, NO_ID, seeded, spendBudget, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
@@ -88,7 +88,18 @@ export default defineFixtures({
   },
   'mail.setCategory': { params: id('plain'), body: { category: 'newsletter' } },
   // The html message has a mailto List-Unsubscribe: the backend only hands it back, nothing is sent.
-  'mail.unsubscribe': { params: id('html') },
+  'mail.unsubscribe': [
+    { name: 'html', params: id('html') },
+    {
+      // 20 a minute per user, counted before the message lookup (specs/api/mail-actions.md#mailunsubscribe).
+      name: 'over the minute budget',
+      params: { id: NO_ID },
+      before: (ctx) => spendBudget(ctx, 'unsub', 'POST', `/api/mail/messages/${NO_ID}/unsubscribe`, 20),
+      client: asInvited('unsub'),
+      expectStatus: 429,
+      legacySkip: 'new limit (#381): the old backend has none and answers 404 for the unknown message',
+    },
+  ],
   'mail.syncNow': [
     { name: 'sync', body: (ctx) => ({ accountId: ctx.account.id }) },
     {

@@ -81,6 +81,7 @@ import {
   type RulesOutcome,
 } from '../rules/index.ts';
 import { createStatusStore, StatusScheduler, type StatusStore, type WithClient } from '../status/index.ts';
+import { RecentlyGone } from '../sync/exec/gone.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import {
   type FolderSyncOptions,
@@ -298,6 +299,7 @@ export class ImapMailEngine implements MailEngine {
   private readonly categorySettings: CategorySettingsCache;
   /** What only Plimail knew about rows a move dropped, until the destination's sync files them again. */
   private readonly carry = new MovedRowCarry();
+  private readonly gone = new RecentlyGone();
 
   private readonly started = new Set<string>();
   private readonly owners = new Map<string, string>();
@@ -1183,6 +1185,7 @@ export class ImapMailEngine implements MailEngine {
       log: this.log,
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
       moveGuard: this.moveGuards,
+      gone: this.gone,
       categories: {
         classifier: (accountId) => this.categorySettings.classifier(accountId),
         take: (accountId, folder, messageId, date) => this.carry.take(accountId, folder, messageId, date),

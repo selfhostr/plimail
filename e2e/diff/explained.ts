@@ -93,6 +93,25 @@ const newRoutesRun11 = [
 const newRoutesRun11Reason =
   'new routes (#283 TOTP recovery codes, specs/api/auth.md#totprecoverycodes; #374 and #375 event reminders and default reminders, specs/api/calendar.md; #260 synced folders, specs/api/accounts.md#accountssetsyncedfolders): the old backend has none and answers its HTML 404 page';
 
+/** New routes the contract run reaches on both backends since G2 run 12: the old one answers its 404. */
+const newRoutesRun12 = [
+  'ai.getSettings*',
+  'ai.updateSettings*',
+  'ai.run*',
+  'notifications.list*',
+  'notifications.markRead*',
+  'notifications.clear*',
+  'accounts.updateNotificationFolders*',
+];
+const newRoutesRun12Reason =
+  'new routes (#244 per-user AI settings and runs, specs/api/ai.md; #310 server notifications, specs/api/notifications.md; #275 notification folders, specs/api/accounts.md#accountsupdatenotificationfolders): the old backend has none and answers its HTML 404 page, also without a session where the new one answers 401';
+
+/** The minute budgets of #380 and #381, reached by a contract case after exactly the budget's calls. */
+const overBudget = [
+  'mail.unsubscribe [over the minute budget]',
+  'accounts.reconnect [over the minute budget]',
+];
+
 const loginPageCalls = [
   'passkeys.status',
   'auth.registrationStatus',
@@ -835,6 +854,40 @@ export const explained: readonly Rule[] = [
     kind: 'extra-item',
     reason:
       'specs/api/mail-read.md, Known differences, Search (#358): a free word is a substring of the folded text, where the old backend matched the body by full-text words, so `re` finds the invitation\'s "You are invited" on the new side only. Only an extra message is explained: one the new search misses is still reported',
+  },
+
+  // ---- G2 run 12 ------------------------------------------------------------------------------
+  {
+    route: newRoutesRun12,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newRoutesRun12Reason,
+  },
+  {
+    route: newRoutesRun12,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newRoutesRun12Reason}. The new one answers \`{ error }\``,
+  },
+  {
+    route: ['accounts.list*', 'accounts.create*', 'accounts.update*', 'POST /api/accounts'],
+    path: ['response.notificationFolders', 'response[].notificationFolders'],
+    kind: 'extra-key',
+    new: (v) => Array.isArray(v) && v.every((f) => typeof f === 'string'),
+    reason:
+      'a new account field (#275, specs/api/accounts.md): the folders whose new mail sends a Web Push, `["INBOX"]` by default; the old backend pushed INBOX only and has no such key',
+  },
+  {
+    route: overBudget,
+    source: 'contract',
+    kind: 'status',
+    legacy: 404,
+    new: 429,
+    reason:
+      'new per-user minute budgets (#381, specs/api/mail-actions.md#mailunsubscribe, specs/api/accounts.md#accountsreconnect): the case spends exactly the budget (20 calls, none a 429) with a fresh user, then calls once more; the old backend has no limit and answers 404 for the unknown id every time',
   },
 
   // ---- Errors ---------------------------------------------------------------------------------

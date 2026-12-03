@@ -139,6 +139,29 @@ describe('vcf helpers', () => {
     expect(splitCards(`${one}\r\n${one.toLowerCase()}garbage`)).toHaveLength(2);
     expect(splitCards('hello')).toEqual([]);
   });
+  it('keeps each block as written and ignores an unfinished one', () => {
+    const a = 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:A\r\nEND:VCARD\r\n';
+    const b = 'begin:vcard \nFN:B\nBEGIN:VCARD\nend:vcard\t\n';
+    expect(splitCards(`x\n${a}${b}BEGIN:VCARD\nFN:C\n`)).toEqual([
+      'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:A\r\nEND:VCARD\r',
+      'begin:vcard \nFN:B\nBEGIN:VCARD\nend:vcard\t',
+    ]);
+    expect(splitCards('BEGIN:VCARD\rFN:D\rEND:VCARD')).toEqual(['BEGIN:VCARD\rFN:D\rEND:VCARD']);
+    expect(splitCards('XBEGIN:VCARD\nEND:VCARD\n')).toEqual([]);
+  });
+  it('stops at the limit', () => {
+    expect(splitCards('BEGIN:VCARD\nEND:VCARD\n'.repeat(5), 2)).toHaveLength(2);
+  });
+  it('splits a large malformed file in linear time', () => {
+    const open = 'BEGIN:VCARD\r\n'.repeat(400_000);
+    let t = performance.now();
+    expect(splitCards(open)).toEqual([]);
+    expect(performance.now() - t).toBeLessThan(100);
+    const many = 'BEGIN:VCARD\nEND:VCARD\n'.repeat(200_000);
+    t = performance.now();
+    expect(splitCards(many, 1001)).toHaveLength(1001);
+    expect(performance.now() - t).toBeLessThan(100);
+  });
   it('makes a safe file name', () => {
     expect(exportFilename('Amis / Été')).toEqual({ ascii: 'Amis Ete.vcf', utf8: 'Amis Été.vcf' });
     expect(exportFilename('Köln 日本').ascii).toBe('Koln _.vcf');

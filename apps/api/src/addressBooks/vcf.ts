@@ -91,11 +91,38 @@ export function stableUid(bookId: string, block: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-/** The `BEGIN:VCARD` ... `END:VCARD` blocks of a file, each as its own text. */
-export function splitCards(vcf: string): string[] {
+const BEGIN_LINE = /^BEGIN:VCARD[ \t]*$/i;
+const END_LINE = /^END:VCARD[ \t]*$/i;
+
+/**
+ * The `BEGIN:VCARD` ... `END:VCARD` blocks of a file, each as its own text, in one pass over the lines (a
+ * `BEGIN` inside an open block is part of it). Stops after `limit` blocks, so a caller that refuses more than
+ * N cards passes N + 1 and never walks the rest of a large file.
+ */
+export function splitCards(vcf: string, limit = Number.POSITIVE_INFINITY): string[] {
   const out: string[] = [];
-  const re = /^BEGIN:VCARD[ \t]*\r?$[\s\S]*?^END:VCARD[ \t]*\r?$/gim;
-  for (const m of vcf.matchAll(re)) out.push(m[0]);
+  let start = -1;
+  let pos = 0;
+  // The next `\n` and `\r` at or after `pos`, searched again only once passed: each is found once.
+  let nextLf = -2;
+  let nextCr = -2;
+  while (out.length < limit) {
+    if (nextLf !== -1 && nextLf < pos) nextLf = vcf.indexOf('\n', pos);
+    if (nextCr !== -1 && nextCr < pos) nextCr = vcf.indexOf('\r', pos);
+    const end = Math.min(nextLf < 0 ? vcf.length : nextLf, nextCr < 0 ? vcf.length : nextCr);
+    // Only a short line can be a delimiter: a long one (a photo) is walked past, never copied.
+    if (end - pos < 32) {
+      const line = vcf.slice(pos, end);
+      if (start < 0) {
+        if (BEGIN_LINE.test(line)) start = pos;
+      } else if (END_LINE.test(line)) {
+        out.push(vcf.slice(start, end === nextCr && nextLf === end + 1 ? end + 1 : end));
+        start = -1;
+      }
+    }
+    if (end >= vcf.length) break;
+    pos = end === nextCr && nextLf === end + 1 ? end + 2 : end + 1;
+  }
   return out;
 }
 
@@ -119,7 +146,7 @@ type ImportDeps = {
  * model (unknown properties kept verbatim), at its own version.
  */
 export async function importCards(deps: ImportDeps, vcf: string): Promise<ImportResult> {
-  const blocks = splitCards(vcf);
+  const blocks = splitCards(vcf, IMPORT_MAX_CARDS + 1);
   if (!blocks.length) return { error: 'This file has no vCard' };
   if (blocks.length > IMPORT_MAX_CARDS) return { error: `At most ${IMPORT_MAX_CARDS} contacts per import` };
 

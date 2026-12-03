@@ -69,6 +69,7 @@ export function Shell() {
               variant="primary"
               icon={<IconPlus />}
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+              data-create
               onPress={() => {
                 // The agenda opens its form when it sees `new` in its search.
                 if (app === 'calendar')

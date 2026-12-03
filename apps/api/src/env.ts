@@ -6,6 +6,7 @@ import type { RemoteDavClients } from './addressBooks/clients.ts';
 import type { AiServices } from './ai/services.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
+import type { CategoryListDeps } from './categories/sources.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
@@ -65,6 +66,8 @@ export type AppDeps = {
   /** What the calendar and contacts routes reach outside the database (CalDAV, SMTP, IMAP, Gravatar). */
   calendar: CalendarServices;
   mailAccounts: AccountsDeps;
+  /** The fetch of a category source's URL list, and the DNS check of its host (routes/categories.ts). */
+  categoryLists: CategoryListDeps;
   signatures: SignatureStore;
   pgp: PgpDirectory;
   passwords: PasswordVerifier;

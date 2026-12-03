@@ -23,6 +23,7 @@ import {
 } from './bootConfig.ts';
 import { calendarRuntime } from './calendar/runtime.ts';
 import { createCalendarServices } from './calendar/wire.ts';
+import { systemCategoryListDeps } from './categories/sources.ts';
 import { envFlag } from './config.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
@@ -209,6 +210,7 @@ const deps: AppDeps = {
   engine,
   send,
   mailAccounts,
+  categoryLists: systemCategoryListDeps(),
   signatures: new PgSignatureStore(db, sanitizeSignatureHtml),
   pgp: new PgPgpDirectory(db),
   passwords: new AuthPasswordVerifier(db, auth.limiter, log),

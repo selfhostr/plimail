@@ -43,6 +43,9 @@ export const defs: readonly Def[] = [
   { id: 'mail.archive', scope: 'mail', keys: [['e']], label: k.archive, by: 'screen' },
   { id: 'mail.delete', scope: 'mail', keys: [['#']], label: k.delete, by: 'screen' },
   { id: 'mail.star', scope: 'mail', keys: [['s']], label: k.star, by: 'screen' },
+  { id: 'mail.reply', scope: 'mail', keys: [['r']], label: k.reply, by: 'screen' },
+  { id: 'mail.replyAll', scope: 'mail', keys: [['a']], label: k.replyAll, by: 'screen' },
+  { id: 'mail.forward', scope: 'mail', keys: [['f']], label: k.forward, by: 'screen' },
   // Agenda (screens/calendar/keys.ts)
   { id: 'calendar.today', scope: 'calendar', keys: [['t']], label: k.today, by: 'screen' },
   { id: 'calendar.next', scope: 'calendar', keys: [['j']], label: k.nextPeriod, by: 'screen' },

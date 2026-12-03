@@ -61,8 +61,6 @@ export function buildCommands(
       keywords: 'nouveau mail message rédiger',
       run: 'compose',
       to: '/mail',
-      // Nothing listens to `compose` until the compose screen lands (#224), which drops this.
-      soon: true,
     },
     { id: 'newTask', group: 'actions', label: p.newTask, keywords: 'todo tâche ajouter', to: '/tasks' },
     {

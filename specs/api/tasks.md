@@ -109,10 +109,16 @@ or empty clears), `start`, `due` (`{ value, dateOnly, tzid? }` or null), `status
   `A <freq> rule cannot use <PART>`.
 - `UNTIL` has the value type of the start (else due) date (RFC 5545 3.3.10): a date (`20261231`) for an
   all-day task, a date-time (`20261231T090000Z`) otherwise; the other kind is
-  `400 { "error": "UNTIL must be a date, like the start or due date" }` (or `... a date and time ...`). Also
-  checked when an update turns the date into a date-time or the reverse under a kept rule.
+  `400 { "error": "UNTIL must be a date, like the start or due date" }` (or `... a date and time ...`). A
+  date-time in UTC or with a `tzid` takes an `UNTIL` in UTC (`20261231T080000Z`), a floating one a floating
+  `UNTIL` (`20261231T090000`); else `400 { "error": "UNTIL must be in UTC (ending in Z), as the start or due
+  date has a time zone" }` or `... must be a floating time (no Z), like the start or due date`. Also checked
+  when an update changes that kind of the date (date to date-time, floating to zoned, or the reverse) under
+  a kept rule.
 - Completing a repeating task that moves to its next instance removes the `ACKNOWLEDGED` of its `VALARM`s
-  (RFC 9074): the reminder has not rung for the new instance.
+  whose `TRIGGER` is a duration (RFC 9074): they move with the task and have not rung for the new instance.
+  An absolute alarm (`TRIGGER;VALUE=DATE-TIME`, another client's) keeps its `ACKNOWLEDGED`: its time does not
+  move, and clearing it would ring a past alarm again at once.
 - A rule that never gives a date is refused: a `BYMONTHDAY` none of the `BYMONTH` months has (31 February),
   or, walked from the task's start (else due) date, no instance (`FREQ=DAILY;INTERVAL=7;BYDAY=MO` from a
   Tuesday, the first Monday of April between the 15th and the 21st):

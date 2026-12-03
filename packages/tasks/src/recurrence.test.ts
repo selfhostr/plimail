@@ -99,6 +99,23 @@ describe('completeTask', () => {
     expect(done.ical).toContain('ACKNOWLEDGED');
   });
 
+  it('keeps the ACKNOWLEDGED of an absolute alarm, which does not move with the task', () => {
+    const alarm = [
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Other client',
+      'TRIGGER;VALUE=DATE-TIME:20261201T080000Z',
+      'ACKNOWLEDGED:20261201T080100Z',
+      'END:VALARM',
+    ];
+    const advanced = completeTask(todo('DUE:20261201T080000Z', 'RRULE:FREQ=DAILY', ...alarm), NOW);
+    expect(advanced.advanced).toBe(true);
+    expect(advanced.task.due?.value).toBe('2026-12-02T08:00:00Z');
+    // still in the past and already rung: clearing it would ring it again at once
+    expect(advanced.ical).toContain('TRIGGER;VALUE=DATE-TIME:20261201T080000Z');
+    expect(advanced.ical).toContain('ACKNOWLEDGED:20261201T080100Z');
+  });
+
   it('keeps the rest of the object', () => {
     const { ical } = completeTask(
       todo('DUE;VALUE=DATE:20261201', 'RRULE:FREQ=DAILY', 'X-KEEP-ME;A=b:yes'),

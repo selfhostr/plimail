@@ -21,6 +21,7 @@ import {
   syncStatusRoute,
 } from '../syncstatus/routes.ts';
 import * as fx from './fixtures.ts';
+import { listAccounts } from './onboardingMock.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 type StatusBody = z.input<(typeof syncRoutes)[0]['responses'][200]>;
@@ -62,7 +63,8 @@ function freshSync(now: Date): string {
 export function accountsAt(now: Date): In<typeof AccountWithAliases>[] {
   const trouble = scenario() === 'trouble';
   const last = freshSync(now);
-  return fx.accounts.map((a) => {
+  // On the onboarding mock's list, so that "no account yet" and "an account in error" still hold.
+  return (listAccounts() as typeof fx.accounts).map((a) => {
     const fresh = { ...a, last_sync: last };
     if (!trouble) return fresh;
     if (a.id === GMAIL) {

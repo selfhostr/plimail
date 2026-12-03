@@ -15,10 +15,10 @@ import { keys } from './cache.ts';
 import { ConfirmDialog, NameDialog } from './Dialogs.tsx';
 import { useFolderDrop } from './dnd.ts';
 import f from './FolderNav.module.css';
+import { useHiddenFolders } from './hiddenFolders.ts';
 import { IconClock, IconMore, IconScheduled } from './icons.tsx';
 import { notify } from './Notices.tsx';
 import menu from './Popover.module.css';
-import { useHiddenFolders } from './hiddenFolders.ts';
 import { requireNetwork } from './queries.ts';
 
 type Pending =

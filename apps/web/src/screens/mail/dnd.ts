@@ -102,7 +102,7 @@ export function setRowDragImage(e: DragEvent, count: number) {
     ghost.append(badge);
   }
   document.body.append(ghost);
-  e.dataTransfer.setDragImage(ghost, e.clientX - box.left, e.clientY - box.top);
+  e.dataTransfer.setDragImage?.(ghost, e.clientX - box.left, e.clientY - box.top);
   // The browser has taken its snapshot by the next task.
   setTimeout(() => ghost.remove(), 0);
 }

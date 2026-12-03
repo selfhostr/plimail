@@ -164,7 +164,13 @@ export function ReadingPane(props: Props) {
           <Skeleton width="90%" />
         </div>
       ) : (
-        <Conversation key={detail.id} detail={detail} ai={assistant.panel} aiMenu={assistant.menu} {...props} />
+        <Conversation
+          key={detail.id}
+          detail={detail}
+          ai={assistant.panel}
+          aiMenu={assistant.menu}
+          {...props}
+        />
       )}
     </section>
   );

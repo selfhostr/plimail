@@ -17,9 +17,9 @@ import {
 import { Dialog, Heading, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
 import { createPortal } from 'react-dom';
 import { useFolders } from '../../../app/api.ts';
-import { openCompose } from '../../compose/store.ts';
 import { folderRole } from '../../../shell/folders.ts';
 import { t } from '../../../strings.ts';
+import { openCompose } from '../../compose/store.ts';
 import { BodyFrame } from '../BodyFrame.tsx';
 import { ConfirmDialog, Frame } from '../Dialogs.tsx';
 import { fullDate } from '../format.ts';

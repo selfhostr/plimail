@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDb } from './db.ts';
-import { buildConcurrentIndexes, CORE_MIGRATIONS, searchSetupGaps } from './migrations.ts';
+import { buildConcurrentIndexes, CORE_MIGRATIONS, IndexBuildStopped, searchSetupGaps } from './migrations.ts';
 
 // Each case gets a database of its own: what it checks (where extensions live, who owns the database)
 // is set per database, and the shared test database already has pg_trgm in public.
@@ -60,7 +60,8 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     for (const name of databases) await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     for (const name of roles) await admin.query(`DROP ROLE IF EXISTS ${name}`);
     await admin.end();
-  });
+    // DROP DATABASE waits for a checkpoint each: past the default 10 s hook timeout on a busy runner.
+  }, 60_000);
 
   it('creates the extensions in public when another schema comes first in the search_path', async () => {
     await (await database('path')).pool.query('CREATE SCHEMA first');
@@ -287,6 +288,120 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(await building()).toBe(0);
   }, 60_000);
+
+  it('cancels a build in progress on its signal, releases the lock, and the next build finishes it', async () => {
+    const { db, pool } = await database('cancel');
+    await pool.query(MESSAGES);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
+    );
+    // 10 ms a row: a build of 30 s at least
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
+      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    const slow = [
+      { name: 'idx_messages_slow', table: 'messages', definition: '(public.slow_fold(subject))' },
+    ];
+    const building = async () =>
+      (
+        await pool.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND query LIKE 'CREATE INDEX CONCURRENTLY%'`,
+        )
+      ).rows[0].n as number;
+    const stop = new AbortController();
+    const started = Date.now();
+    const run = buildConcurrentIndexes(db, slow, stop.signal).catch((err: unknown) => err);
+    for (let i = 0; i < 100 && (await building()) === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await building()).toBe(1);
+    stop.abort();
+    const err = await run;
+    expect(err).toBeInstanceOf(IndexBuildStopped);
+    expect((err as IndexBuildStopped).built).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(await building()).toBe(0);
+    // The lock is free: another process could take it now.
+    const lock = await pool.query(
+      'SELECT pg_try_advisory_lock(7361204920) AS ok, pg_advisory_unlock(7361204920)',
+    );
+    expect(lock.rows[0].ok).toBe(true);
+    // A signal already aborted starts nothing.
+    await expect(buildConcurrentIndexes(db, slow, AbortSignal.abort())).rejects.toBeInstanceOf(
+      IndexBuildStopped,
+    );
+    // The index the cancel left INVALID is dropped and built anew by the next start.
+    await pool.query(`CREATE OR REPLACE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE sql IMMUTABLE
+      AS $$ SELECT t $$`);
+    expect(await buildConcurrentIndexes(db, slow)).toEqual(['idx_messages_slow']);
+  }, 60_000);
+
+  it('a stop during a short statement cancels nothing and starts no CREATE INDEX after it', async () => {
+    const { db, pool } = await database('idle');
+    await pool.query(MESSAGES);
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
+      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
+    );
+    // Left by a stopped rebuild: the build drops it first, and that DROP waits for the open transaction.
+    await pool.query('CREATE INDEX idx_messages_slow_new ON messages (subject)');
+    const blocker = await pool.connect();
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT count(*) FROM messages');
+    const slow = [
+      { name: 'idx_messages_slow', table: 'messages', definition: '(public.slow_fold(subject))' },
+    ];
+    const active = async (prefix: string) =>
+      (
+        await pool.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND state = 'active' AND query LIKE $1`,
+          [`${prefix}%`],
+        )
+      ).rows[0].n as number;
+    const stop = new AbortController();
+    const run = buildConcurrentIndexes(db, slow, stop.signal).catch((err: unknown) => err);
+    for (let i = 0; i < 100 && (await active('DROP INDEX CONCURRENTLY')) === 0; i++)
+      await new Promise((r) => setTimeout(r, 50));
+    expect(await active('DROP INDEX CONCURRENTLY')).toBe(1);
+    stop.abort();
+    await new Promise((r) => setTimeout(r, 300));
+    await blocker.query('COMMIT');
+    blocker.release();
+    const started = Date.now();
+    expect(await run).toBeInstanceOf(IndexBuildStopped);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    // The DROP was not cancelled, and no build of the slow index began.
+    const left = await pool.query(
+      `SELECT relname FROM pg_class WHERE relname IN ('idx_messages_slow', 'idx_messages_slow_new')`,
+    );
+    expect(left.rows).toEqual([]);
+    expect(await active('CREATE INDEX')).toBe(0);
+  }, 60_000);
+
+  it('analyzes a table whose expression index was built but never analyzed (a stop before ANALYZE)', async () => {
+    const { db, pool } = await database('catchup');
+    await pool.query(MESSAGES);
+    await pool.query(`CREATE FUNCTION public.plain_fold(t text) RETURNS text LANGUAGE sql IMMUTABLE
+      AS $$ SELECT lower(t) $$`);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'M' || n, now() FROM generate_series(1, 600) n`,
+    );
+    const ix = [
+      { name: 'idx_messages_plain', table: 'messages', definition: '(public.plain_fold(subject))' },
+    ];
+    // What a build stopped right after its COMMENT leaves: the index valid and stamped, no statistics.
+    await pool.query('CREATE INDEX idx_messages_plain ON messages (public.plain_fold(subject))');
+    const { rows } = await pool.query(
+      `SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS s`,
+    );
+    await pool.query(`COMMENT ON INDEX idx_messages_plain IS '${rows[0].s}'`);
+    const stats = async () =>
+      (await pool.query(`SELECT count(*)::int AS n FROM pg_stats WHERE tablename = 'idx_messages_plain'`))
+        .rows[0].n as number;
+    expect(await stats()).toBe(0);
+    expect(await buildConcurrentIndexes(db, ix)).toEqual([]);
+    expect(await stats()).toBeGreaterThan(0);
+  });
 
   it('rebuilds a stale index beside the old one, and drops one left by a stopped rebuild', async () => {
     const { db, pool } = await database('temp');

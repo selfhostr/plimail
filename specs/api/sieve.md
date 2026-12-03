@@ -132,6 +132,27 @@ them read only.
 
 Source: new (the old backend had no shadow run); same pattern as `CALDAV_READ_ONLY` (`specs/api/calendar.md`).
 
+## Forwarding to a new address
+
+Mail sent on to an address outside the user's mailboxes is how a stolen session becomes a lasting leak. So a
+save that adds a NEW external forward target needs a fresh re-authentication, on every path that can add one:
+`sieve.saveFilters`, `sieve.saveRules` (`redirect` rules), `sieve.saveScript` (the targets are read from the raw
+text: the arguments of `redirect` and the `mailto:` of `notify`, never words inside strings or comments) and the
+inbox rules (`rules.create`, `rules.update`, `forward` actions; specs/api/rules.md).
+
+- New: a target of the new script (or rules) that the script being replaced did not have (for inbox rules: no
+  rule of the user had), compared without case and without a `+tag`. The addresses of the user's mail accounts
+  and their aliases, and the account's login, are never external.
+- The check is `requireReauth` (as for the recovery email): `currentPassword` in the body, or a sign-in or
+  password check of the last 10 minutes. Otherwise `403 { code: "reauth_required" }`; a wrong password `403
+  wrong_password`; too many attempts `429 rate_limited`. Nothing is written then. A correct password counts as a
+  re-authentication for 10 minutes.
+- Each new target, once saved, writes an `auth_events` row `mail_forward_added` (user, IP, success) and logs its
+  domain (never the whole address) with the path it came from. `auth_events` has no detail column; adding one is
+  a migration left for later.
+
+Source: new.
+
 ## sieve.status
 
 `GET /api/sieve/:accountId`. Session.
@@ -244,21 +265,24 @@ Action[] (1 to 10), "stop": boolean, "enabled"?: false }`, at most 100 of them:
 - Action: `{ "type": "fileinto", "folder" }` (a folder of the account in the database), `{ "type": "addflag",
   "flag" }` (`\Seen` marks read, `\Flagged` flags; a keyword atom is kept), `{ "type": "discard" }`, `{ "type":
   "redirect", "address", "copy" }` (`copy: true` keeps the message in the mailbox too, Sieve `:copy`).
-- Within a filter the `addflag` actions are moved before the others (otherwise kept in order): Sieve files a
-  copy with the flags set so far, so "move and mark read" must set the flag first.
+- A filter that files and flags writes its flags on each filed copy only (`fileinto :flags [...]`, RFC 5232): a
+  global `addflag` would also flag what later filters file and the message kept in INBOX. Its `addflag` actions
+  are then listed first when read back. A filter that flags without filing uses `addflag` (the kept message).
 - `stop`: no later filter runs on a message this one matched. `enabled: false` keeps the filter in the script
   behind `if allof (false, ...)`, so it never matches and its text survives.
 
 Order: `503 sieve_read_only` when writes are off; `404` for an `:accountId` that is not a UUID; the filters are
 checked (`400 { error, code: "invalid_rule", index? }`; `filters` not a list: `Filters must be a list`); the
 account (`404` for another user's, a POP3 one or an unknown id; `429`); then the redirect safety, before any
-connection: a `redirect` to the account's own address or login (`400 redirect_loop`, with `index`), more than 4
-redirects in one filter (`400 too_many_redirects`; Dovecot runs at most 4 per message by default); every
-`fileinto` folder must be a folder of the account (`400 unknown_folder`, with `index`). Then in one session:
+connection: a `redirect` to the account's own address, login or one of its aliases, with or without a `+tag`
+(`400 redirect_loop`, with `index`), more than 4 redirects in one filter (`400 too_many_redirects`; Dovecot runs
+at most 4 per message by default); every `fileinto` folder of a filter that is on must be a folder of the
+account (`400 unknown_folder`, with `index`; a filter that is off may keep a folder that is gone). Then in one session:
 LISTSCRIPTS, GETSCRIPT `plimail`; a script edited by hand answers `409 plimail_edited` and is never rewritten from
 here (there is no `overwrite`: the raw editor of `sieve.saveScript` is the only way to replace it); a `revision`
 that is not the one of the filters stored now answers `409 { code: "stale" }` (another tab or device saved in
-between; the out-of-office reply is not part of it, so saving the reply does not make the filters stale). The
+between; the out-of-office reply is not part of it, so saving the reply does not make the filters stale); a new
+external forward target answers `403 reauth_required` (see "Forwarding to a new address"). The
 script is generated with these filters and the reply already stored, which stays as the Répondeur page wrote it
 (`400 extension_missing` when the server lacks `fileinto`, `imap4flags` or `copy` for them), then placed as in
 "Plimail's script" (`409 other_active` unless `replaceActive` or `activate: false`), with CHECKSCRIPT (`422`)
@@ -266,8 +290,10 @@ before each PUTSCRIPT.
 
 `200` as `sieve.saveRules`.
 
-Front: Réglages > Règles et filtres > Filtres du serveur, "Enregistrer les filtres", with the revision of the
-status it shows, then reloads the status. On `stale` it reloads and says the filters changed elsewhere.
+Front: Réglages > Règles et filtres > Filtres du serveur, "Enregistrer les filtres", with the revision the
+editor started from, then reloads the status. On `stale` it reloads the filters from the server, drops the
+changes made here and says so. On `reauth_required` it asks for the password and sends the save again with
+`currentPassword`.
 
 Source: new; the rule model is `packages/sieve` (`validateFilters`, `generateScript`, `readScript`).
 

@@ -49,6 +49,8 @@ export const RuleBody = z.object({
   actions: z.array(z.unknown()),
   enabled: z.unknown().optional(),
   stopProcessing: z.unknown().optional(),
+  /** The account password, when the rule adds a new external forward target and no sign-in is recent. */
+  currentPassword: z.unknown().optional(),
 });
 
 /** Longest rule name (the column is `varchar(255)`). */
@@ -143,7 +145,14 @@ export const rulesRoutes = defineRoutes([
     path: '/api/rules',
     auth: 'session',
     body: RuleBody,
-    responses: { 201: InboxRuleRow, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody },
+    responses: {
+      201: InboxRuleRow,
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      429: ErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#rulescreate`,
   },
   {
@@ -158,6 +167,7 @@ export const rulesRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       403: ErrorBody,
+      429: ErrorBody,
       404: ErrorBody,
       500: ErrorBody,
     },

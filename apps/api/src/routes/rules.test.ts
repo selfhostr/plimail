@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { addAccount, createRulesKit, type RulesKit } from '../rules/testKit.ts';
+import { loginCookie } from '../testing.ts';
 import { RUN_BATCH } from './rules.ts';
 
 let kit: RulesKit;
@@ -60,6 +61,48 @@ async function addMessage(values: Record<string, unknown> = {}): Promise<string>
   return row.id;
 }
 
+describe('forwarding to a new address (re-authentication)', () => {
+  const forward = (value: string) => rule({ actions: [{ type: 'forward', value }] });
+  const events = () =>
+    kit.pg.db
+      .selectFrom('auth_events')
+      .select('event_type')
+      .where('user_id', '=', kit.userId)
+      .where('event_type', '=', 'mail_forward_added')
+      .execute();
+
+  test('asks for the password on create and update for a new target only, and logs it', async () => {
+    const before = (await events()).length;
+    const refused = await send('POST', '/api/rules', forward('out@else.example'));
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { code: string }).code).toBe('reauth_required');
+    expect(await (await call('/api/rules')).json()).toEqual([]);
+    const wrong = await send('POST', '/api/rules', { ...forward('out@else.example'), currentPassword: 'x' });
+    expect(((await wrong.json()) as { code: string }).code).toBe('wrong_password');
+    const made = await send('POST', '/api/rules', {
+      ...forward('out@else.example'),
+      currentPassword: 'ann password',
+    });
+    expect(made.status).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    for (let i = 0; i < 50 && (await events()).length <= before; i++)
+      await new Promise((r) => setTimeout(r, 20));
+    expect((await events()).length).toBe(before + 1);
+    // the password counts as a re-authentication of this session for 10 minutes: another session from here on
+    const stale = await loginCookie(kit.deps, { userId: kit.userId });
+    // the same target again (another rule, an update, with a tag) needs nothing; a new one does
+    expect((await send('POST', '/api/rules', forward('OUT+x@else.example'), stale)).status).toBe(201);
+    expect(
+      (await send('PUT', `/api/rules/${id}`, { ...forward('out@else.example'), enabled: false }, stale))
+        .status,
+    ).toBe(200);
+    expect((await send('PUT', `/api/rules/${id}`, forward('new@else.example'), stale)).status).toBe(403);
+    // a sign-in of the last minutes is enough
+    const fresh = await loginCookie(kit.deps, { userId: kit.userId, reauthAt: Date.now() });
+    expect((await send('PUT', `/api/rules/${id}`, forward('new@else.example'), fresh)).status).toBe(200);
+  });
+});
+
 describe('without a session', () => {
   test('every route answers 401', async () => {
     for (const [method, path] of [
@@ -109,6 +152,8 @@ describe('rules CRUD', () => {
     expect(await (await call('/api/rules')).json()).toEqual([]);
     const a = await createRule({ name: 'A' });
     const b = await createRule({
+      // a new forward target: the password (specs/api/rules.md#forwarding-to-a-new-address)
+      currentPassword: 'ann password',
       name: 'B',
       conditionLogic: 'or',
       enabled: undefined,

@@ -16,6 +16,13 @@ import type { Api, InputPart } from '../route.ts';
 import type { RunnerRule } from '../rules/runner.ts';
 import { createRulesStore, isUuid, type RuleFields } from '../rules/store.ts';
 import { checkRule, regexPatterns } from '../rules/validate.ts';
+import {
+  forwardUser,
+  logForwardsAdded,
+  newTargets,
+  reauthForForwards,
+  userAddressKeys,
+} from '../security/forwards.ts';
 import { loose } from './helpers.ts';
 
 const [list, create, update, remove, reorder, run, test, senderCategory] = rulesRoutes;
@@ -48,6 +55,29 @@ export function registerRulesRoutes(api: Api): void {
   const running = new Set<string>();
   // Without the engine wired, its own guard still refuses a pattern that could backtrack exponentially.
   const unsafe = (p: string) => (api.deps.rules ? api.deps.rules.isUnsafePattern(p) : isUnsafePattern(p));
+
+  /** Forward targets of rule actions. */
+  const forwardsOf = (actions: readonly unknown[]) =>
+    actions.flatMap((a) => {
+      const x = a as { type?: unknown; value?: unknown } | null;
+      return x?.type === 'forward' && typeof x.value === 'string' && x.value.trim() ? [x.value.trim()] : [];
+    });
+
+  /**
+   * A NEW external forward target (one no rule of the user has, not one of the user's own addresses) needs a
+   * fresh re-authentication (specs/api/rules.md#forwarding-to-a-new-address). The refusal, or the new targets.
+   */
+  async function forwardCheck(
+    c: Context<AppEnv>,
+    fields: RuleFields,
+    given: unknown,
+  ): Promise<{ refusal: Response } | { added: string[] }> {
+    const userId = c.get('userId');
+    const before = (await store.listRules(userId)).flatMap((r) => forwardsOf(r.actions as unknown[]));
+    const added = newTargets(before, forwardsOf(fields.actions), await userAddressKeys(db, userId));
+    const refusal = added.length ? await reauthForForwards(c, await forwardUser(c), added, given) : null;
+    return refusal ? { refusal } : { added };
+  }
 
   const failed = (c: Context<AppEnv>, err: unknown, what: string, message: string) => {
     log.error({ err }, `rules: ${what} failed`);
@@ -124,7 +154,11 @@ export function registerRulesRoutes(api: Api): void {
       try {
         const checked = await fieldsOf(c, body, null);
         if ('refusal' in checked) return checked.refusal;
-        return c.json(await store.insertRule(c.get('userId'), checked.fields), 201);
+        const fwd = await forwardCheck(c, checked.fields, body.currentPassword);
+        if ('refusal' in fwd) return fwd.refusal;
+        const row = await store.insertRule(c.get('userId'), checked.fields);
+        await logForwardsAdded(c, fwd.added, 'rules.create');
+        return c.json(row, 201);
       } catch (err) {
         return failed(c, err, 'create', 'Failed to create rule');
       }
@@ -138,8 +172,11 @@ export function registerRulesRoutes(api: Api): void {
       try {
         const checked = await fieldsOf(c, body, params.id);
         if ('refusal' in checked) return checked.refusal;
+        const fwd = await forwardCheck(c, checked.fields, body.currentPassword);
+        if ('refusal' in fwd) return fwd.refusal;
         const row = await store.updateRule(c.get('userId'), params.id, checked.fields);
         if (!row) return c.json({ error: 'Rule not found' }, 404);
+        await logForwardsAdded(c, fwd.added, 'rules.update');
         return c.json(row, 200);
       } catch (err) {
         return failed(c, err, 'update', 'Failed to update rule');

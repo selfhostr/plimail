@@ -290,3 +290,14 @@ Source: `backend/src/routes/blockList.js` l. 21-43.
 Front: Settings (l. 6397) drops the row on success, swallows an error.
 
 Source: `backend/src/routes/blockList.js` l. 45-57.
+
+## Forwarding to a new address
+
+`rules.create` and `rules.update` with a `forward` action to an address that no rule of the user has yet (without
+case or `+tag`), and that is not one of the user's own account or alias addresses, need a fresh
+re-authentication: `currentPassword` in the body, or a sign-in of the last 10 minutes. Otherwise `403 {
+"code": "reauth_required" }` (or `wrong_password`, `429 rate_limited`), and nothing is stored. Each new target
+stored writes an `auth_events` row `mail_forward_added`. Same rule as for server filters:
+specs/api/sieve.md#forwarding-to-a-new-address.
+
+Source: new.

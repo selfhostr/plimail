@@ -54,6 +54,25 @@ const justified: readonly Exemption[] = [
     reason: 'media type refusals need a crafted upstream or upload; covered by the unit tests of apps/api',
   },
 
+  {
+    route: 'sieve.saveRules',
+    want: 403,
+    reason:
+      'reauth_required for a new forward target: the run signs in right before, so its session is fresh (the unit tests of apps/api cover it)',
+  },
+  {
+    route: 'sieve.saveScript',
+    want: 403,
+    reason:
+      'reauth_required for a new forward target: the run signs in right before, so its session is fresh (the unit tests of apps/api cover it)',
+  },
+  {
+    route: 'sieve.saveFilters',
+    want: 403,
+    reason:
+      'reauth_required for a new forward target: the run signs in right before, so its session is fresh (the unit tests of apps/api cover it)',
+  },
+
   // Success cases that need the outside world or a state the run cannot reach.
   {
     route: 'accounts.autodiscover',

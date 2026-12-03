@@ -19,6 +19,7 @@ const run = box.user.split('-').at(-1) ?? 'x';
 const FILED = 'Filtered';
 const BIG = 'Big';
 const MINE = 'Mine';
+const COPIES = 'Copies';
 const MINE_SCRIPT = [
   'require ["fileinto"];',
   '# hand written',
@@ -93,6 +94,9 @@ const call = (method: string, path: string, body?: unknown) =>
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
+// biome-ignore lint/suspicious/noExplicitAny: test helper
+const json = async (res: Response): Promise<any> => res.json();
+
 const mail = (subject: string, padding = '') =>
   `From: someone@ext.test\r\nTo: ${box.user}@lab.test\r\nSubject: ${subject}\r\nMessage-ID: <${Math.random().toString(36).slice(2)}@ext.test>\r\n\r\nHello.\r\n${padding}`;
 
@@ -114,7 +118,7 @@ beforeAll(async () => {
     .insertInto('email_accounts')
     .values({ id: ACCOUNT, user_id: userId, name: 'Lab', email_address: `${box.user}@lab.test` } as never)
     .execute();
-  for (const path of ['INBOX', FILED, BIG, MINE]) {
+  for (const path of ['INBOX', FILED, BIG, MINE, COPIES]) {
     await pg.db
       .insertInto('folders')
       .values({ account_id: ACCOUNT, path, name: path, delimiter: '/', special_use: null } as never)
@@ -134,7 +138,7 @@ beforeAll(async () => {
   cookie = await loginCookie(deps, { userId });
 
   imap = await connect({ user: box.user });
-  for (const path of [FILED, BIG, MINE]) await imap.mailboxCreate(path);
+  for (const path of [FILED, BIG, MINE, COPIES]) await imap.mailboxCreate(path);
   // the user's own script, active before Plimail writes anything
   await withManageSieve(sieveOpts, async (s) => {
     await s.putScript('mine', MINE_SCRIPT);
@@ -154,7 +158,7 @@ afterAll(async () => {
 
 describe('server filters through the API (lab)', () => {
   it('writes the filters, includes them in the user script, and Dovecot files delivered mail by them', async () => {
-    const status = await (await call('GET', '')).json();
+    const status = await json(await call('GET', ''));
     expect(status).toMatchObject({ supported: true, active: 'mine', writable: true, canInclude: true });
     expect(status.plimail).toMatchObject({ exists: false, filters: [] });
 
@@ -187,9 +191,9 @@ describe('server filters through the API (lab)', () => {
     ];
     const res = await call('PUT', '/filters', { filters, revision: status.plimail.revision });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, active: 'mine', placement: 'included' });
+    expect(await json(res)).toMatchObject({ ok: true, active: 'mine', placement: 'included' });
 
-    const after = await (await call('GET', '')).json();
+    const after = await json(await call('GET', ''));
     // the flag goes before fileinto, so the filed copy is marked read
     const [first, ...rest] = filters;
     expect(after.plimail.filters).toEqual([
@@ -237,14 +241,14 @@ describe('server filters through the API (lab)', () => {
       addresses: [],
     };
     expect((await call('PUT', '/vacation', { vacation: reply })).status).toBe(200);
-    const status = await (await call('GET', '')).json();
+    const status = await json(await call('GET', ''));
     const [lab0, off, big] = status.plimail.filters;
     const res = await call('PUT', '/filters', {
       filters: [big, { ...lab0, enabled: false }, off],
       revision: status.plimail.revision,
     });
     expect(res.status).toBe(200);
-    const after = await (await call('GET', '')).json();
+    const after = await json(await call('GET', ''));
     expect(after.plimail.filters.map((f: { name: string }) => f.name)).toEqual(['Big', 'Lab', 'Off']);
     expect(after.plimail.vacation).toMatchObject({ enabled: true, body: 'Back soon.', start: '2030-01-01' });
     const inbox = await messageCount(imap, 'INBOX');
@@ -254,7 +258,42 @@ describe('server filters through the API (lab)', () => {
 
     const stale = await call('PUT', '/filters', { filters: [], revision: status.plimail.revision });
     expect(stale.status).toBe(409);
-    expect((await stale.json()).code).toBe('stale');
+    expect((await json(stale)).code).toBe('stale');
+  });
+
+  it('flags only the copy a filter files: a later filter files an unread copy', async () => {
+    const status = await json(await call('GET', ''));
+    const tag = `[leak-${run}]`;
+    const filters = [
+      {
+        name: 'Read copy',
+        logic: 'all',
+        conditions: [{ field: 'subject', operator: 'contains', value: tag }],
+        actions: [
+          { type: 'fileinto', folder: FILED },
+          { type: 'addflag', flag: '\\Seen' },
+        ],
+        stop: false,
+      },
+      {
+        name: 'Plain copy',
+        logic: 'all',
+        conditions: [{ field: 'subject', operator: 'contains', value: tag }],
+        actions: [{ type: 'fileinto', folder: COPIES }],
+        stop: true,
+      },
+    ];
+    const res = await call('PUT', '/filters', { filters, revision: status.plimail.revision });
+    expect(res.status).toBe(200);
+    await withManageSieve(sieveOpts, async (s) => {
+      expect(await s.getScript('plimail')).toContain(`fileinto :flags ["\\\\Seen"] "${FILED}";`);
+    });
+    const filed = await messageCount(imap, FILED);
+    await deliver(box.user, mail(`${tag} twice`));
+    expect(await messageCount(imap, FILED)).toBe(filed + 1);
+    expect(await seenInLast(FILED)).toBe(true);
+    expect(await messageCount(imap, COPIES)).toBe(1);
+    expect(await seenInLast(COPIES)).toBe(false);
   });
 
   it('shows a Plimail script edited by hand read only and never rewrites it', async () => {
@@ -263,11 +302,11 @@ describe('server filters through the API (lab)', () => {
       edited = `${await s.getScript('plimail')}# my note\r\n`;
       await s.putScript('plimail', edited);
     });
-    const status = await (await call('GET', '')).json();
+    const status = await json(await call('GET', ''));
     expect(status.plimail).toMatchObject({ exists: true, filters: null, content: edited });
     const res = await call('PUT', '/filters', { filters: [] });
     expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('plimail_edited');
+    expect((await json(res)).code).toBe('plimail_edited');
     await withManageSieve(sieveOpts, async (s) => {
       expect(await s.getScript('plimail')).toBe(edited);
     });

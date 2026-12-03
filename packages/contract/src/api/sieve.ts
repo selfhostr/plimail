@@ -132,6 +132,8 @@ const flag = z
 export const SieveCheckBody = z.object({ content: z.string() });
 export const SieveRulesBody = z.object({
   rules: z.array(z.unknown()),
+  /** The account password, when the save adds a new external forward target and no sign-in is recent. */
+  currentPassword: z.unknown().optional(),
   activate: flag,
   replaceActive: flag,
   overwrite: flag,
@@ -144,6 +146,8 @@ export const SieveVacationBody = z.object({
 });
 export const SieveSaveScriptBody = z.object({
   content: z.string(),
+  /** The account password, when the save adds a new external forward target and no sign-in is recent. */
+  currentPassword: z.unknown().optional(),
   activate: flag,
   replaceActive: flag,
   overwrite: flag,
@@ -152,6 +156,8 @@ export const SieveFiltersBody = z.object({
   filters: z.array(z.unknown()),
   /** `plimail.revision` of the status the screen edited; another one answers `409 stale`. */
   revision: z.string().optional(),
+  /** The account password, when the save adds a new external forward target and no sign-in is recent. */
+  currentPassword: z.unknown().optional(),
   activate: flag,
   replaceActive: flag,
 });
@@ -191,6 +197,12 @@ export const SieveRejected = ErrorBody.extend({
 });
 
 export const SieveRateLimited = ErrorBody.extend({ code: z.literal('rate_limited') });
+
+/**
+ * A save that adds a new external forward target needs a fresh re-authentication: `reauth_required` (send
+ * `currentPassword`) or `wrong_password`.
+ */
+export const SieveReauth = ErrorBody.extend({ code: z.enum(['reauth_required', 'wrong_password']) });
 
 export const SieveUpstreamFailure = ErrorBody.extend({
   code: z.enum(['sieve_auth_failed', 'sieve_unavailable', 'sieve_failed']),
@@ -243,7 +255,14 @@ export const sieveRoutes = defineRoutes([
     auth: 'session',
     params: SieveAccountParams,
     body: SieveRulesBody,
-    responses: { 200: SieveSaved, ...failures, 409: SieveConflict, 422: SieveRejected, 503: SieveReadOnly },
+    responses: {
+      200: SieveSaved,
+      ...failures,
+      409: SieveConflict,
+      422: SieveRejected,
+      403: SieveReauth,
+      503: SieveReadOnly,
+    },
     spec: `${SPEC}#sievesaverules`,
   },
   {
@@ -263,7 +282,14 @@ export const sieveRoutes = defineRoutes([
     auth: 'session',
     params: SieveScriptParams,
     body: SieveSaveScriptBody,
-    responses: { 200: SieveSaved, ...failures, 409: SieveConflict, 422: SieveRejected, 503: SieveReadOnly },
+    responses: {
+      200: SieveSaved,
+      ...failures,
+      409: SieveConflict,
+      422: SieveRejected,
+      403: SieveReauth,
+      503: SieveReadOnly,
+    },
     spec: `${SPEC}#sievesavescript`,
   },
   {
@@ -289,7 +315,14 @@ export const sieveRoutes = defineRoutes([
     auth: 'session',
     params: SieveAccountParams,
     body: SieveFiltersBody,
-    responses: { 200: SieveSaved, ...failures, 409: SieveConflict, 422: SieveRejected, 503: SieveReadOnly },
+    responses: {
+      200: SieveSaved,
+      ...failures,
+      409: SieveConflict,
+      422: SieveRejected,
+      403: SieveReauth,
+      503: SieveReadOnly,
+    },
     spec: `${SPEC}#sievesavefilters`,
   },
 ]);

@@ -3,6 +3,7 @@ import { generateScript, readScript } from '@plimail/sieve';
 import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountRow } from '../accounts/store.ts';
+import { hashPassword } from '../auth/password.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import type { AppEnv } from '../env.ts';
 import { createAccountSieve } from '../sieve/accountSieve.ts';
@@ -22,6 +23,7 @@ import {
 } from './sieve.ts';
 
 const ACCOUNT = '11111111-2222-4333-8444-555555555555';
+const PASSWORD = 'correct horse battery';
 const OAUTH = '11111111-2222-4333-8444-666666666666';
 const POP = '11111111-2222-4333-8444-777777777777';
 
@@ -79,7 +81,7 @@ function accountRow(id: string, over: Partial<AccountRow> = {}): AccountRow {
 
 beforeAll(async () => {
   pg = await createPgliteDb();
-  userId = await addUser(pg.db, 'ann');
+  userId = await addUser(pg.db, 'ann', { password_hash: await hashPassword(PASSWORD, 4) });
   await pg.db
     .insertInto('email_accounts')
     .values({ id: ACCOUNT, user_id: userId, name: 'Ann', email_address: 'ann@example.org' } as never)
@@ -362,7 +364,7 @@ describe('PUT /api/sieve/:accountId/filters', () => {
     stop: false,
     enabled: false,
   };
-  const canonical = (r: Record<string, unknown>) => ({
+  const canonical = (r: Record<string, unknown>): Record<string, unknown> => ({
     ...r,
     conditions: (r.conditions as Array<Record<string, unknown>>).map((c) =>
       c.field === 'size'
@@ -375,7 +377,10 @@ describe('PUT /api/sieve/:accountId/filters', () => {
 
   it('writes every filter, in order, on or off, and reads them back with a revision', async () => {
     const s = await boot({ extensions: ['fileinto', 'imap4flags', 'copy'] });
-    const res = await call('PUT', `/${ACCOUNT}/filters`, { filters: [invoices, lists] });
+    const res = await call('PUT', `/${ACCOUNT}/filters`, {
+      filters: [invoices, lists],
+      currentPassword: PASSWORD,
+    });
     expect(res.status).toBe(200);
     expect(await json(res)).toEqual({ ok: true, warnings: null, active: 'plimail', placement: 'active' });
     const stored = s.scripts.get('plimail') ?? '';
@@ -459,6 +464,10 @@ describe('PUT /api/sieve/:accountId/filters', () => {
   });
 
   it('refuses invalid filters, a redirect back to the mailbox and unknown folders, without connecting', async () => {
+    await pg.db
+      .insertInto('account_aliases')
+      .values({ account_id: ACCOUNT, name: 'Ann', email: 'Hello@Ann.example' } as never)
+      .execute();
     const s = await boot();
     const cases: Array<[unknown, string, number | undefined]> = [
       [{ filters: 'x' }, 'invalid_rule', undefined],
@@ -471,6 +480,24 @@ describe('PUT /api/sieve/:accountId/filters', () => {
       [
         {
           filters: [{ ...lists, actions: [{ type: 'redirect', address: 'ANN@example.org', copy: false }] }],
+        },
+        'redirect_loop',
+        0,
+      ],
+      [
+        {
+          filters: [
+            { ...lists, actions: [{ type: 'redirect', address: 'ann+lists@example.org', copy: true }] },
+          ],
+        },
+        'redirect_loop',
+        0,
+      ],
+      [
+        {
+          filters: [
+            { ...lists, actions: [{ type: 'redirect', address: 'hello+x@ann.example', copy: true }] },
+          ],
         },
         'redirect_loop',
         0,
@@ -531,6 +558,113 @@ describe('PUT /api/sieve/:accountId/filters', () => {
     expect((await json(res)).code).toBe('sieve_oauth_unsupported');
   });
 });
+
+describe('forwarding to a new address (re-authentication)', () => {
+  const forward = (address: string) => ({
+    name: 'Fwd',
+    logic: 'all',
+    conditions: [{ field: 'subject', operator: 'contains', value: 'x' }],
+    actions: [{ type: 'redirect', address, copy: true }],
+    stop: false,
+  });
+  const events = () =>
+    pg.db
+      .selectFrom('auth_events')
+      .select(['event_type', 'success'])
+      .where('user_id', '=', userId)
+      .where('event_type', '=', 'mail_forward_added')
+      .execute();
+  async function eventCount(n: number) {
+    for (let i = 0; i < 50 && (await events()).length < n; i++) await new Promise((r) => setTimeout(r, 20));
+    return (await events()).length;
+  }
+
+  it('asks for the password before a new target, on filters, rules and raw scripts, writing nothing', async () => {
+    const s = await boot({ extensions: ['fileinto', 'imap4flags', 'copy'] });
+    const before = (await events()).length;
+    const filters = await call('PUT', `/${ACCOUNT}/filters`, { filters: [forward('x@evil.example')] });
+    expect(filters.status).toBe(403);
+    expect((await json(filters)).code).toBe('reauth_required');
+    const rules = await call('PUT', `/${ACCOUNT}/rules`, {
+      rules: [{ field: 'from', contains: 'x', action: 'redirect', address: 'x@evil.example' }],
+    });
+    expect([rules.status, (await json(rules)).code]).toEqual([403, 'reauth_required']);
+    const raw = await call('PUT', `/${ACCOUNT}/scripts/mine`, {
+      content: 'require "copy";\n# redirect "no@comment.example";\nredirect :copy "x@evil.example";\n',
+    });
+    expect([raw.status, (await json(raw)).code]).toEqual([403, 'reauth_required']);
+    const wrong = await call('PUT', `/${ACCOUNT}/filters`, {
+      filters: [forward('x@evil.example')],
+      currentPassword: 'nope',
+    });
+    expect([wrong.status, (await json(wrong)).code]).toEqual([403, 'wrong_password']);
+    expect(writes(s)).toEqual([]);
+    expect(await eventCount(before)).toBe(before);
+  });
+
+  it('takes the password once, logs the target, and does not ask again for a target already there', async () => {
+    const s = await boot({ extensions: ['fileinto', 'imap4flags', 'copy'] });
+    const before = (await events()).length;
+    const ok = await call('PUT', `/${ACCOUNT}/filters`, {
+      filters: [forward('x@out.example')],
+      currentPassword: PASSWORD,
+    });
+    expect(ok.status).toBe(200);
+    expect(await eventCount(before + 1)).toBe(before + 1);
+    // a new session without a recent sign-in: the same target needs nothing, a new one does
+    cookie = await loginCookie(deps, { userId });
+    const same = await call('PUT', `/${ACCOUNT}/filters`, {
+      filters: [forward('X+tag@out.example'), invoicesLike],
+    });
+    expect(same.status).toBe(200);
+    const other = await call('PUT', `/${ACCOUNT}/filters`, { filters: [forward('y@out.example')] });
+    expect(other.status).toBe(403);
+    // a raw script that keeps the same redirect needs nothing either
+    s.scripts.set('mine', 'redirect "z@out.example";');
+    const raw = await call('PUT', `/${ACCOUNT}/scripts/mine`, {
+      content: 'redirect "z@out.example";\nkeep;\n',
+      overwrite: true,
+    });
+    expect(raw.status).toBe(200);
+    expect(await eventCount(before + 1)).toBe(before + 1);
+  });
+
+  it('needs no password for the own address of another account of the user, nor after a recent sign-in', async () => {
+    await boot({ extensions: ['fileinto', 'imap4flags', 'copy'] });
+    await pg.db
+      .insertInto('email_accounts')
+      .values({
+        id: '11111111-2222-4333-8444-888888888888',
+        user_id: userId,
+        name: 'Other',
+        email_address: 'ann@other.example',
+      } as never)
+      .execute();
+    expect(
+      (await call('PUT', `/${ACCOUNT}/filters`, { filters: [forward('ann+in@other.example')] })).status,
+    ).toBe(200);
+    cookie = await loginCookie(deps, { userId, reauthAt: Date.now() });
+    expect((await call('PUT', `/${ACCOUNT}/filters`, { filters: [forward('new@out.example')] })).status).toBe(
+      200,
+    );
+  });
+
+  it('lets a filter that is off point at a folder that is gone', async () => {
+    await boot({ extensions: ['fileinto', 'imap4flags', 'copy'] });
+    const off = { ...invoicesLike, actions: [{ type: 'fileinto', folder: 'Gone' }], enabled: false };
+    expect((await call('PUT', `/${ACCOUNT}/filters`, { filters: [off] })).status).toBe(200);
+    const on = await call('PUT', `/${ACCOUNT}/filters`, { filters: [{ ...off, enabled: true }] });
+    expect((await json(on)).code).toBe('unknown_folder');
+  });
+});
+
+const invoicesLike = {
+  name: 'Invoices',
+  logic: 'all',
+  conditions: [{ field: 'subject', operator: 'contains', value: 'invoice' }],
+  actions: [{ type: 'fileinto', folder: 'Invoices' }],
+  stop: true,
+};
 
 describe('PUT /api/sieve/:accountId/vacation', () => {
   it('writes the reply next to the rules already stored, and turns it off without losing its text', async () => {

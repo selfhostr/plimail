@@ -123,7 +123,8 @@ fails the request). Rows older than 90 days are deleted every hour. Event types 
 `password_change_fail`, `passkey_added`, `passkey_removed`, `identity_unlinked`.
 (Source: `backend/src/services/authEvents.js`)
 New: `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
-[totp.recoveryCodes](#totprecoverycodes)).
+[totp.recoveryCodes](#totprecoverycodes)). New: `mail_forward_added`, written by the server filters and inbox
+rules routes for each new external forward target (specs/api/sieve.md#forwarding-to-a-new-address).
 
 ## Session
 

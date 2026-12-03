@@ -2,6 +2,7 @@
 import type { Database } from '@plimail/core';
 import type { Hono } from 'hono';
 import { sql } from 'kysely';
+import { hashPassword } from '../auth/password.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import type { AppEnv } from '../env.ts';
 import { registerRulesRoutes } from '../routes/rules.ts';
@@ -81,7 +82,8 @@ export async function createRulesKit(withRunner = true): Promise<RulesKit> {
   const runner = new FakeRulesRunner();
   if (withRunner) deps.rules = runner;
   const { app } = createTestApp(deps, { routes: [registerRulesRoutes] });
-  const userId = await addUser(pg.db, 'ann');
+  // a password, for the re-authentication a new forward target needs
+  const userId = await addUser(pg.db, 'ann', { password_hash: await hashPassword('ann password', 4) });
   deps.users.add(userId);
   const cookie = await loginCookie(deps, { userId });
   const otherId = await addUser(pg.db, 'bob');

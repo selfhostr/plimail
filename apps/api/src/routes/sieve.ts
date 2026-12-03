@@ -18,6 +18,7 @@ import {
   type SieveRule,
   SieveScriptError,
   saveFilters,
+  scriptForwardTargets,
   toFilterRules,
   UNAVAILABLE_CODES,
   validateFilterRules,
@@ -27,10 +28,18 @@ import {
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import type { AccountRow } from '../accounts/store.ts';
-import { recordSieveVacation } from '../autoreply/store.ts';
+import { ownAddresses, recordSieveVacation } from '../autoreply/store.ts';
 import type { AppEnv } from '../env.ts';
 import { mappingsOf, roleFolder } from '../mail/store.ts';
 import type { Api, InputPart } from '../route.ts';
+import {
+  addressKey,
+  forwardUser,
+  logForwardsAdded,
+  newTargets,
+  reauthForForwards,
+  userAddressKeys,
+} from '../security/forwards.ts';
 import { appSieve, SieveAccountError, type SieveSession } from '../sieve/accountSieve.ts';
 import {
   SIEVE_READ_ONLY_CODE,
@@ -64,20 +73,18 @@ export function filtersRevision(rules: readonly SieveRule[]): string {
   return createHash('sha256').update(JSON.stringify(rules)).digest('hex').slice(0, 16);
 }
 
-const lower = (s: string | null | undefined) => (s ?? '').trim().toLowerCase();
-
 /**
- * What the model does not check on redirects: the account's own address (the server would send the message
- * back to the same mailbox, again and again) and too many targets in one filter. Null when the filters are fine.
+ * What the model does not check on redirects: the account's own addresses (its address, its login, its
+ * aliases, each with any `+tag`: the server would send the message back to the same mailbox, again and again)
+ * and too many targets in one filter. `own` holds `addressKey`s. Null when the filters are fine.
  */
 function redirectProblem(
   rules: readonly SieveRule[],
-  row: Pick<AccountRow, 'email_address' | 'auth_user'>,
+  own: ReadonlySet<string>,
 ): { error: string; code: string; index: number } | null {
-  const own = new Set([lower(row.email_address), lower(row.auth_user)].filter((a) => a.includes('@')));
   for (const [index, rule] of rules.entries()) {
     const targets = rule.actions.flatMap((a) => (a.type === 'redirect' ? [a.address] : []));
-    if (targets.some((t) => own.has(lower(t)))) {
+    if (targets.some((t) => own.has(addressKey(t)))) {
       return { error: 'A filter cannot redirect to this same mailbox', code: 'redirect_loop', index };
     }
     if (targets.length > MAX_REDIRECTS_PER_FILTER) {
@@ -99,7 +106,18 @@ const validName = (name: string) =>
 /** Script text as the editor sends it: line ends become CRLF, as Sieve wants them. */
 const crlf = (content: string) => content.replace(/\r?\n/g, '\r\n');
 
-type Answer = { status: 200 | 400 | 404 | 409; body: Record<string, unknown> };
+type Answer = { status: 200 | 400 | 401 | 403 | 404 | 409 | 429; body: Record<string, unknown> };
+
+/** Every redirect target of a set of rules. */
+const redirectsOf = (rules: readonly SieveRule[]) =>
+  rules.flatMap((r) => r.actions.flatMap((a) => (a.type === 'redirect' ? [a.address] : [])));
+
+type Gate = (before: readonly string[], after: readonly string[]) => Promise<Answer | null>;
+
+/** A refusal built by another module (reauth), as an answer from inside a session. */
+async function asAnswer(res: Response): Promise<Answer> {
+  return { status: res.status as Answer['status'], body: (await res.json()) as Record<string, unknown> };
+}
 
 /** What Plimail's script holds now, as rules and reply to keep: nothing when absent or unreadable. */
 function storedFilters(read: ScriptRead, trashFolder: string | null): SieveFilters {
@@ -204,13 +222,39 @@ export function registerSieveRoutes(api: Api): void {
     return c.json({ error: err.message, code }, 502);
   }
 
+  /**
+   * The re-authentication a NEW external forward target needs (specs/api/sieve.md#forwarding-to-a-new-address):
+   * `gate` decides inside the session, from the script as it is, and `done` logs the targets once saved.
+   */
+  async function forwardGate(c: Context<AppEnv>, row: AccountRow, given: unknown) {
+    // read before the session: its advisory lock holds a pooled connection
+    const own = await userAddressKeys(deps.db, c.get('userId'));
+    if (row.auth_user) own.add(addressKey(row.auth_user));
+    const user = await forwardUser(c);
+    let added: string[] = [];
+    const gate: Gate = async (before, after) => {
+      added = newTargets(before, after, own);
+      const refused = await reauthForForwards(c, user, added, given);
+      return refused ? asAnswer(refused) : null;
+    };
+    return { gate, done: (via: string) => logForwardsAdded(c, added, via) };
+  }
+
   /** The Trash folder `delete` rules file into, or null when the account has none. */
   const trashOf = (row: AccountRow) => roleFolder(deps.db, row.id, mappingsOf(row.folder_mappings), 'trash');
 
   /** A raw script from the editor: stored as given, after the checks of specs/api/sieve.md#sievesavescript. */
   async function storeRaw(
     session: SieveSession,
-    opts: { name: string; content: string; activate: boolean; overwrite: boolean; replaceActive: boolean },
+    opts: {
+      name: string;
+      content: string;
+      activate: boolean;
+      overwrite: boolean;
+      replaceActive: boolean;
+      /** Sees the forward targets of the script before and after; an answer refuses the save. */
+      gate: Gate;
+    },
   ): Promise<Answer> {
     const scripts = await session.listScripts();
     const exists = scripts.some((s) => s.name === opts.name);
@@ -231,6 +275,9 @@ export function registerSieveRoutes(api: Api): void {
         body: { error: `"${active}" is the active script`, code: 'other_active', active },
       };
     }
+    const before = exists ? scriptForwardTargets(await session.getScript(opts.name)) : [];
+    const refused = await opts.gate(before, scriptForwardTargets(opts.content));
+    if (refused) return refused;
     const { warnings } = await session.checkScript(opts.content);
     await session.putScript(opts.name, opts.content);
     if (opts.activate && active !== opts.name) await session.setActive(opts.name);
@@ -252,6 +299,8 @@ export function registerSieveRoutes(api: Api): void {
       replaceActive: boolean;
       /** The `revision` the client edited: the save is refused (`409 stale`) when the rules changed since. */
       revision?: string | undefined;
+      /** Sees the forward targets of the script before and after; an answer refuses the save. */
+      gate?: Gate;
     },
   ): Promise<Answer> {
     const scripts = await session.listScripts();
@@ -274,6 +323,8 @@ export function registerSieveRoutes(api: Api): void {
       };
     }
     const filters = opts.update(current);
+    const refused = await opts.gate?.(scriptForwardTargets(own ?? ''), redirectsOf(filters.rules));
+    if (refused) return refused;
     if (opts.activate && !opts.replaceActive) {
       const placed = await saveFilters(session, filters, { force: opts.overwrite });
       return {
@@ -416,6 +467,7 @@ export function registerSieveRoutes(api: Api): void {
         if (unknown) return c.json({ error: `No folder named "${unknown}"`, code: 'unknown_folder' }, 400);
       }
       const trashFolder = await trashOf(row);
+      const forwards = await forwardGate(c, row, body.currentPassword);
       try {
         const answer = await sieve.run(row, (session) =>
           storeManaged(session, {
@@ -427,8 +479,10 @@ export function registerSieveRoutes(api: Api): void {
             activate: body.activate !== false,
             overwrite: body.overwrite === true,
             replaceActive: body.replaceActive === true,
+            gate: forwards.gate,
           }),
         );
+        if (answer.status === 200) await forwards.done('sieve.saveRules');
         return c.json(answer.body as never, answer.status);
       } catch (err) {
         return failure(c, err, row.id);
@@ -497,6 +551,7 @@ export function registerSieveRoutes(api: Api): void {
       }
       const row = await account(c, params.accountId);
       if (row instanceof Response) return row;
+      const forwards = await forwardGate(c, row, body.currentPassword);
       try {
         const answer = await sieve.run(row, (session) =>
           storeRaw(session, {
@@ -505,8 +560,10 @@ export function registerSieveRoutes(api: Api): void {
             activate: body.activate === true,
             overwrite: body.overwrite === true,
             replaceActive: body.replaceActive === true,
+            gate: forwards.gate,
           }),
         );
+        if (answer.status === 200) await forwards.done('sieve.saveScript');
         return c.json(answer.body as never, answer.status);
       } catch (err) {
         return failure(c, err, row.id);
@@ -567,18 +624,17 @@ export function registerSieveRoutes(api: Api): void {
           400,
         );
       }
-      // Flags first: Sieve files a copy with the flags set so far (RFC 5232 3), so "file and mark read" must
-      // add the flag before `fileinto` to mark the filed message. Stable otherwise.
-      const rules = checked.value.rules.map((r) => ({
-        ...r,
-        actions: [...r.actions].sort((a, b) => Number(b.type === 'addflag') - Number(a.type === 'addflag')),
-      }));
+      const rules = checked.value.rules;
       const row = await account(c, params.accountId);
       if (row instanceof Response) return row;
-      const unsafe = redirectProblem(rules, row);
+      const own = new Set((await ownAddresses(deps.db, row.id)).map(addressKey));
+      for (const a of [row.email_address, row.auth_user]) if (a) own.add(addressKey(a));
+      const unsafe = redirectProblem(rules, own);
       if (unsafe) return c.json(unsafe, 400);
+      // A filter that is off never files anything: its folder may be gone (renamed, deleted) without blocking a save.
+      const live = rules.filter((r) => r.enabled !== false);
       const folders = [
-        ...new Set(rules.flatMap((r) => r.actions.flatMap((a) => (a.type === 'fileinto' ? [a.folder] : [])))),
+        ...new Set(live.flatMap((r) => r.actions.flatMap((a) => (a.type === 'fileinto' ? [a.folder] : [])))),
       ];
       if (folders.length) {
         const known = await deps.db
@@ -590,14 +646,16 @@ export function registerSieveRoutes(api: Api): void {
         const have = new Set(known.map((f) => f.path));
         const unknown = folders.find((f) => !have.has(f));
         if (unknown) {
-          const index = rules.findIndex((r) =>
-            r.actions.some((a) => a.type === 'fileinto' && a.folder === unknown),
+          const index = rules.findIndex(
+            (r) =>
+              r.enabled !== false && r.actions.some((a) => a.type === 'fileinto' && a.folder === unknown),
           );
           return c.json({ error: `No folder named "${unknown}"`, code: 'unknown_folder', index }, 400);
         }
       }
       // Stored legacy `delete` rules read back through the Trash folder.
       const trashFolder = await trashOf(row);
+      const forwards = await forwardGate(c, row, body.currentPassword);
       try {
         const answer = await sieve.run(row, (session) =>
           storeManaged(session, {
@@ -609,8 +667,10 @@ export function registerSieveRoutes(api: Api): void {
             overwrite: false,
             replaceActive: body.replaceActive === true,
             revision: body.revision,
+            gate: forwards.gate,
           }),
         );
+        if (answer.status === 200) await forwards.done('sieve.saveFilters');
         return c.json(answer.body as never, answer.status);
       } catch (err) {
         return failure(c, err, row.id);

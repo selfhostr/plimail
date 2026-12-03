@@ -873,6 +873,14 @@ export const t = {
       title: 'Serveur introuvable',
       hint: 'Ce nom de serveur n’existe pas. Vérifie son orthographe dans les réglages du serveur.',
     },
+    port_closed: {
+      title: 'Port fermé',
+      hint: 'Le serveur est là mais refuse ce port. Les ports usuels : 993 avec SSL, 143 avec STARTTLS. Sur Proton Bridge, c’est 1143 avec STARTTLS et Bridge doit tourner.',
+    },
+    tls_mismatch: {
+      title: 'Port et chiffrement incompatibles',
+      hint: 'Le serveur n’a pas compris la connexion sécurisée. Le port 993 va avec SSL, le port 143 avec STARTTLS : change l’un des deux dans les réglages du serveur.',
+    },
     unreachable: {
       title: 'Le serveur ne répond pas',
       hint: 'Vérifie l’adresse et le port du serveur. Un pare-feu ou un réseau coupé donne le même symptôme.',
@@ -906,6 +914,65 @@ export const t = {
       hint: 'Le serveur n’a pas accepté la connexion.',
     },
   },
+  providerHelp: {
+    title: (name: string) => `Aide pour ${name}`,
+    google: {
+      name: 'Gmail',
+      intro:
+        'Gmail n’accepte pas ton mot de passe habituel. Il faut activer IMAP, puis créer un mot de passe d’application (la validation en deux étapes doit être active).',
+      links: [
+        ['Activer IMAP dans Gmail', 'https://support.google.com/mail/answer/7126229'],
+        ['Créer un mot de passe d’application', 'https://myaccount.google.com/apppasswords'],
+      ],
+    },
+    microsoft: {
+      name: 'Outlook',
+      intro:
+        'Outlook, Hotmail et Microsoft 365 refusent souvent le mot de passe habituel. Active IMAP, et crée un mot de passe d’application si la validation en deux étapes est active. Un compte professionnel peut être bloqué par son administrateur.',
+      links: [
+        [
+          'Activer IMAP dans Outlook',
+          'https://support.microsoft.com/fr-fr/office/pop-imap-et-smtp-d-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040',
+        ],
+        [
+          'Mot de passe d’application Microsoft',
+          'https://support.microsoft.com/fr-fr/account-billing/gérer-les-mots-de-passe-d-application-pour-la-vérification-en-deux-étapes-d6dc8c6d-4bf7-4851-ad95-6d07799387e9',
+        ],
+      ],
+    },
+    icloud: {
+      name: 'iCloud',
+      intro:
+        'iCloud demande un mot de passe d’application, jamais le mot de passe Apple. Crée-le dans les réglages de ton identifiant Apple, rubrique Connexion et sécurité.',
+      links: [
+        ['Créer un mot de passe d’application Apple', 'https://support.apple.com/fr-fr/102654'],
+        ['Réglages IMAP d’iCloud', 'https://support.apple.com/fr-fr/102525'],
+      ],
+    },
+    proton: {
+      name: 'Proton Mail',
+      intro:
+        'Proton Mail ne s’ouvre qu’à travers Proton Bridge, une app à lancer sur ton ordinateur. Dans Plimail : serveur 127.0.0.1, port 1143 (IMAP, STARTTLS), port 1025 (SMTP, STARTTLS), et le mot de passe que Bridge affiche, pas celui de ton compte Proton. Le certificat de Bridge est auto-signé.',
+      links: [
+        ['Installer Proton Mail Bridge', 'https://proton.me/support/protonmail-bridge-install'],
+        [
+          'Réglages de Bridge dans un client',
+          'https://proton.me/support/protonmail-bridge-clients-apple-mail',
+        ],
+      ],
+    },
+    yahoo: {
+      name: 'Yahoo',
+      intro: 'Yahoo demande un mot de passe d’application. Crée-le dans la sécurité de ton compte.',
+      links: [['Mot de passe d’application Yahoo', 'https://help.yahoo.com/kb/SLN15241.html']],
+    },
+  },
+  portHint: {
+    sslOn143: 'Le port 143 s’utilise avec STARTTLS, pas avec SSL.',
+    starttlsOn993: 'Le port 993 s’utilise avec SSL, pas avec STARTTLS.',
+    smtpSslOn587: 'Le port 587 s’utilise avec STARTTLS, pas avec SSL.',
+    smtpStarttlsOn465: 'Le port 465 s’utilise avec SSL, pas avec STARTTLS.',
+  },
   appPasswordHint: {
     google:
       'Gmail demande un mot de passe d’application (validation en deux étapes requise). Crée-le sur myaccount.google.com/apppasswords.',
@@ -936,20 +1003,22 @@ export const t = {
     foundVia: (source: string) => `Réglages trouvés (${source}).`,
     password: 'Mot de passe',
     passwordHint: 'Chiffré sur le serveur, jamais renvoyé au navigateur.',
-    server: 'Réglages du serveur',
+    server: 'Réglages du serveur (avancé)',
     username: 'Nom d’utilisateur',
     imapHost: 'Serveur IMAP',
     imapPort: 'Port IMAP',
     smtpHost: 'Serveur SMTP',
     smtpPort: 'Port SMTP',
     smtpSecurity: 'Sécurité SMTP',
+    imapSecurity: 'Sécurité IMAP',
+    serverExplain:
+      'Plimail les a trouvés pour toi : ne les change que si la connexion échoue ou si ton fournisseur t’a donné d’autres valeurs. IMAP sert à lire les mails, SMTP à les envoyer.',
     connect: 'Se connecter',
     connecting: 'Connexion à la boîte…',
     testing: 'Test de la connexion',
     trust: 'Accepter ce certificat',
     trustWarn:
       'Le trafic ne sera plus vérifié contre une usurpation de ce serveur. À réserver à un serveur à toi.',
-    appPasswordLink: 'Créer un mot de passe d’application',
     folders: 'Dossiers à synchroniser',
     foldersHint: 'Décoche ceux dont tu n’as pas besoin ici. Tu pourras les changer dans les réglages.',
     foldersSearching: 'Recherche des dossiers…',
@@ -957,7 +1026,6 @@ export const t = {
     foldersError: 'Impossible de lister les dossiers.',
     foldersNone: 'Choisis au moins un dossier.',
     foldersSaveError: 'Impossible d’enregistrer ce choix.',
-    foldersUnsupported: 'Ce serveur ne sait pas encore limiter les dossiers : tous sont synchronisés.',
     skipChoice: 'Continuer sans choisir',
     syncTitle: 'Première synchronisation',
     syncWaiting: 'Connexion à la boîte, les premiers mails arrivent…',

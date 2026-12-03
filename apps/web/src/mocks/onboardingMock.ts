@@ -5,7 +5,6 @@
 // `__mockBrokenAccount = true` puts the second one in an `auth_failed` error.
 import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
-import { onboardingPaths } from '../onboarding/contract.ts';
 import * as fx from './fixtures.ts';
 import { createdMailAccounts, resetAccountsMocks } from './settings/accounts.ts';
 
@@ -60,7 +59,7 @@ function simulateSync(accountId: string) {
 }
 
 export const onboardingHandlers = [
-  http.put(`*${onboardingPaths.setSyncedFolders}`, async ({ request, params }) => {
+  http.put(p('accounts.setSyncedFolders'), async ({ request, params }) => {
     if (!createdMailAccounts().some((a) => a.id === params.id)) {
       return HttpResponse.json({ error: 'Account not found' }, { status: 404 });
     }

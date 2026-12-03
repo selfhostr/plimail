@@ -255,3 +255,35 @@
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }
+
+.help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-8);
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+}
+
+.helpTitle {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.helpText {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.helpLinks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

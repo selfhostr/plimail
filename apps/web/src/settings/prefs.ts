@@ -15,6 +15,7 @@ export type Language = 'fr' | 'en' | 'de';
 export type ImagesMode = 'ask' | 'always' | 'never';
 /** The contract's `markReadBehavior`: on opening, after `markReadDelay` seconds, or never by itself. */
 export type MarkRead = 'immediate' | 'delay' | 'manual';
+export type ReceiptMode = 'ask' | 'always' | 'never';
 export type UndoDelay = 0 | 5 | 10 | 30;
 export type ReplyDefault = 'reply' | 'replyAll';
 
@@ -83,6 +84,7 @@ export type General = {
   replyDefault: ReplyDefault;
   shortcuts: boolean;
   undoNotices: boolean;
+  receipts: ReceiptMode;
 };
 
 /** The effective value of `remoteImages`: the new key, or the old `blockRemoteImages` when only that is stored. */
@@ -112,6 +114,7 @@ export function useGeneral() {
     replyDefault: p?.replyDefault ?? 'reply',
     shortcuts: p?.shortcutsEnabled ?? true,
     undoNotices: p?.undoNotices ?? true,
+    receipts: p?.readReceiptReply ?? 'ask',
   };
   return {
     query,

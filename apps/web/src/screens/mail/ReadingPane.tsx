@@ -61,6 +61,7 @@ import {
   useThread,
 } from './queries.ts';
 import s from './ReadingPane.module.css';
+import { ReadReceipt } from './Receipt.tsx';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
 import { IconAlert } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
@@ -602,6 +603,7 @@ function MessageView({
         {toolbar ? <div className={s.actions}>{toolbar}</div> : null}
       </div>
       <SenderNotice notice={safe.notice} />
+      <ReadReceipt messageId={m.id} />
       {askImages ? (
         <section className={s.images} aria-label={t.images.blocked}>
           <IconImage size="sm" />

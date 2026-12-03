@@ -31,11 +31,20 @@ Do not run both on the same soak mailboxes at the same time.
    - every `--uid-check-minutes`: UIDs, `\Seen` and `\Flagged` of every folder in Postgres
      (`is_deleted = false`, read-only session) against Dovecot, like `scripts/shadow-compare.ts`. A difference
      is read again 60 s later: what is still there is persistent, the rest was mail in flight.
+   - with `--search-ms`: each user searches (`/api/search`) that often on average: two-letter words, stop words,
+     negations, accents, a phrase and operators, every result in `searches.jsonl` (with whether the search
+     indexes were being built);
+   - with `--restart-at-minutes`: `--held-sends` sends with a 30 s undo window (needs `--smtp`), then a SIGTERM
+     under load. The exit code and time, every held send in Mailpit and its Sent row, then the search indexes
+     are dropped and the API starts again with the same secrets, so their background build runs over the
+     synced table under a burst of searches; the boot time, the old session and the time until every account
+     is healthy again.
 6. A quiet phase of 90 s, a last comparison, a summary, and the clean-up.
 
 Exit code 0 when the verdict passes: heap slope after warm-up under `--max-heap-mb-per-hour`, no persistent
 UID or flag difference, every account idling at the end, every fault recovered within 5 minutes, the API
-alive. 1 otherwise, 2 when it could not run.
+alive, and with a restart: exit code 0 without a SIGKILL, no held send lost, the API back and healthy, the
+session kept. With a restart the memory slopes span two processes: read them per segment in `samples.jsonl`. 1 otherwise, 2 when it could not run.
 
 ## Run
 
@@ -66,13 +75,18 @@ Without Toxiproxy, `--no-faults` points the accounts straight at Dovecot.
 | `--warmup-minutes`             | 10 (left out of the memory slope)                   |
 | `--max-heap-mb-per-hour`       | 10                                                  |
 | `--seed`                       | random; the same seed replays the same choices      |
+| `--search-ms`                  | 0 (no search load)                                  |
+| `--smtp`                       | off (`SMTP_DISABLED`); on: the lab Mailpit, 1025    |
+| `--mailpit`                    | `http://127.0.0.1:8025` (the lab Mailpit)           |
+| `--restart-at-minutes`         | 0 (no restart)                                      |
+| `--held-sends`                 | 4                                                   |
 | `--out`                        | `$TMPDIR/plimail-api-soak/<date>`                   |
 
 `--api-entry` runs another checkout's API, for example a temporary worktree with an unmerged branch.
 
 ## Output
 
-In `--out`: `samples.jsonl` (one line a minute), `events.jsonl` (`event`: faults, UID checks, errors, WebSocket
+In `--out`: `samples.jsonl` (one line a minute), `searches.jsonl` (with `--search-ms`), `events.jsonl` (`event`: faults, UID checks, errors, WebSocket
 closes), `api.log` (the API's own log), `summary.txt` and `summary.json`. The summary gives RSS and heap at
 the start, after warm-up and at the end with their slope in MB/h, the IMAP sockets, the event loop lag of
 the API per sample window (a `monitorEventLoopDelay` histogram started through the inspector, 10 ms

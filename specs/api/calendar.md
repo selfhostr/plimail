@@ -878,3 +878,34 @@ a share not addressed to the user.
 
 `GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
 address or name contains `q`, never the asker, at most 8.
+
+## calendar.recurrenceSupport
+
+`GET /api/calendar/recurrence-support`, session required. What the server writes of the recurrence the web can
+edit: `{ rules: true, following: false, exceptions: true }`. `following` is false: "this event and the ones
+after it" is not implemented, so a client must not send `scope: 'following'` (`calendar.updateEvent` and
+`calendar.deleteEvent` read any scope other than `this` as the whole series). A 404 reads as nothing.
+
+## calendar.getEventRecurrence
+
+`GET /api/calendar/events/:eventId/recurrence`. **200** `{ rule, exceptions }`. `rule` is the RRULE of the series
+as the web edits it (`freq`, `interval`, `byDay: [{ n, day }]` with `n` the rank in the month 1 to 4 or -1,
+`byMonthDay`, `count`, `until` as `YYYY-MM-DD`), or `null` when there is none or it cannot be written back
+without changing it (several rules, RDATE, BYSETPOS, BYMONTH...: the event opens as custom and is not
+rewritten). `exceptions` lists the EXDATEs (`cancelled`) and the overrides (`moved` when the occurrence starts
+elsewhere than its RECURRENCE-ID, else `edited`) with the original slot in `start` and `end`, and `newStart` for a
+moved one. **404** `Event not found`.
+
+## calendar.setEventRecurrence
+
+`PUT /api/calendar/events/:eventId/recurrence` `{ rule, scope?, recurrenceId? }`. Replaces the RRULE of the
+series (`rule: null` removes it) and writes the event to the CalDAV server with an `If-Match` on its version,
+like `calendar.updateEvent`. SEQUENCE and DTSTAMP are bumped. Checked before anything is written (**400**
+`Invalid recurrence`): freq, interval 1 to 1000, count 1 to 10000 or `until` but not both, a rank only on a
+monthly or yearly rule and only 1 to 4 or -1, days of the month 1 to 31 on a monthly rule and not together with
+weekdays.
+
+- **400** `scope_unsupported` for `scope` `this` or `following`: only the whole series is written.
+- **409** `has_attendees` for an event with guests: this route sends no mail, and a guest must hear that the
+  dates changed, so the recurrence of such an event is changed from `calendar.updateEvent`.
+- **403** `read_only`, **404** `Event not found`, **502** and **503** (`CALDAV_READ_ONLY`) as for `updateEvent`.

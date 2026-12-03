@@ -260,6 +260,9 @@ importers:
       nodemailer:
         specifier: ^10.6.2
         version: 10.6.2
+      openpgp:
+        specifier: ^6.3.2
+        version: 6.3.3
       otplib:
         specifier: ^13.6.0
         version: 13.6.0
@@ -388,6 +391,15 @@ importers:
       emoji-mart:
         specifier: ^5.6.0
         version: 5.6.0
+      openpgp:
+        specifier: ^6.3.2
+        version: 6.3.3
+      postal-mime:
+        specifier: ^4.2.1
+        version: 4.2.1
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -428,6 +440,9 @@ importers:
       '@types/pngjs':
         specifier: ^6.0.5
         version: 6.0.5
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -2286,6 +2301,9 @@ packages:
   ecdsa-sig-formatter@1.0.11:
     resolution: {integrity: sha512-nagl3RYrbNv6kQkeJIpt6NJZy8twLB/2vtz6yN9Z4vRKHN4/QZJIEbqohALSgwKdnksuY3k5Addp5lg8sVoVcQ==}
 
+  eckey-utils@0.7.14:
+    resolution: {integrity: sha512-s/mENS+mMnJjDSydy0muBQQHMTWJ1nPe8EiphANZrf+lv/1u35aP9WvWHTWqCBJ21blNIurGF7UoLjtaOpoCFw==}
+
   electron-to-chromium@1.5.496:
     resolution: {integrity: sha512-4sf4mO47X5zvV2sdcuxiI2JCk7isjijaim3YGhl3bleY+fOf7dvua8Ucg889v3htWk8bP3T2+eYVxx9bUGTvPQ==}
 
@@ -2752,6 +2770,15 @@ packages:
   on-exit-leak-free@2.1.2:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
+
+  openpgp@6.3.3:
+    resolution: {integrity: sha512-W0foQI+Zb7/TCy7Z50gqZejYe3oJkiZJ9OSV4ImuRT8MmoKOJhtAMvRm6w9STlyYluLiuezG7+0Qdqbcmmx7ig==}
+    engines: {node: '>= 18.0.0', typescript: '>= 5.0.0'}
+    peerDependencies:
+      '@openpgp/web-stream-tools': ~0.3.0
+    peerDependenciesMeta:
+      '@openpgp/web-stream-tools':
+        optional: true
 
   orderedmap@2.1.1:
     resolution: {integrity: sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==}
@@ -4670,6 +4697,8 @@ snapshots:
     dependencies:
       safe-buffer: 5.2.1
 
+  eckey-utils@0.7.14: {}
+
   electron-to-chromium@1.5.496: {}
 
   emoji-mart@5.6.0: {}
@@ -5056,6 +5085,10 @@ snapshots:
   obug@3.0.0: {}
 
   on-exit-leak-free@2.1.2: {}
+
+  openpgp@6.3.3:
+    dependencies:
+      eckey-utils: 0.7.14
 
   orderedmap@2.1.1: {}
 

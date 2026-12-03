@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, EventBus } from '@plimail/core';
+import { createDb, EventBus, netMeter } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { createNewMailNotifier, loadVapid, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
@@ -37,7 +37,9 @@ import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { mappingsOf, roleFolder } from './mail/store.ts';
 import { applyMigrations, logDisplacedRecoveryEmails, startIndexBuild } from './migrations.ts';
 import { ruleProblemNotifier } from './notifications/store.ts';
-import { createOAuthTokens } from './oauth/tokens.ts';
+import { createOAuthSignIn, PgOAuthLinkStore } from './oauth/service.ts';
+import { signInConfig } from './oauth/signin.ts';
+import { createOAuthTokens, loadOAuthClients, type OAuthClients } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
@@ -91,6 +93,7 @@ try {
 }
 const { config, api, system } = boot;
 const log = createApiLogger(config);
+const NET_METER_LOG_MS = 10 * 60_000;
 // Before any await: a crash logs, then runs the graceful stop (held and scheduled sends go out) once it
 // is installed below, and exits 1. Earlier, nothing is held yet: exit 1 at once.
 let shutdown: ((code?: number) => void) | undefined;
@@ -134,8 +137,16 @@ if (vapid) {
 // Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.
 // OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
 let tokens: Awaited<ReturnType<typeof createOAuthTokens>>;
+let oauthClients: OAuthClients;
 try {
-  tokens = await createOAuthTokens({ db, env: process.env, encryptionKey: config.encryptionKey, log });
+  oauthClients = await loadOAuthClients(db, process.env, config.encryptionKey, log);
+  tokens = await createOAuthTokens({
+    db,
+    env: process.env,
+    encryptionKey: config.encryptionKey,
+    log,
+    clients: oauthClients,
+  });
 } catch (err) {
   log.fatal({ err }, `OAuth clients not loaded: ${(err as Error).message}`);
   process.exit(1);
@@ -231,9 +242,24 @@ const deps: AppDeps = {
   system,
   db,
   ai: createAiServices(boot.ai),
+  // Linking new Google and Microsoft accounts: offered for each provider whose client is configured, on APP_URL.
+  oauth: createOAuthSignIn({
+    config: signInConfig(oauthClients, api.appUrl),
+    store: new PgOAuthLinkStore(db, config.encryptionKey),
+    encryptionKey: config.encryptionKey,
+    log,
+  }),
   // The rules routes run through the engine (block list, rules, move guards); the dry runs use its planner.
   rules: createEngineRulesRunner(engine),
 };
+{
+  const offered = Object.keys(deps.oauth?.config ?? {});
+  if (offered.length > 0) log.info({ providers: offered }, 'OAuth account sign-in offered');
+  else if (oauthClients.google.clientId || oauthClients.microsoft.clientId)
+    log.warn(
+      'OAuth clients are set but no sign-in is offered: APP_URL must be https (or http on localhost), and Google also needs GOOGLE_CLIENT_SECRET',
+    );
+}
 if (boot.ai.providers.length > 0) {
   log.info({ providers: boot.ai.providers.map((p) => p.id) }, 'AI assistant offered (each user turns it on)');
 }
@@ -278,6 +304,10 @@ const autoreply = startAutoreplyResponder({
 });
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
+
+// What the process asked of mail, DAV and web servers in the last window (a server that blocks an address for
+// too many connections is only understood with numbers).
+netMeter.start(log, NET_METER_LOG_MS);
 
 const housekeeping = [
   setInterval(

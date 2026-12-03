@@ -65,6 +65,7 @@ import {
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import {
+  cadenceOf,
   getMessage,
   getReactions,
   getThread,
@@ -296,15 +297,16 @@ function registerReads(api: Api, ctx: MailContext) {
   /** Users with a message source being fetched: it is buffered whole, so one at a time per user. */
   const rawsInProgress = new Set<string>();
   const { db } = ctx;
+  const cadence = cadenceOf(api.deps.engine);
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
-    const folders = await listFolders(db, c.get('userId'), params.id);
+    const folders = await listFolders(db, c.get('userId'), params.id, Date.now(), cadence);
     return folders ? c.json(folders) : fail(c, 404, 'Account not found');
   });
 
   api.route(readRoute('mail.unreadCounts'), async (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json(await unreadCounts(db, c.get('userId')));
+    return c.json(await unreadCounts(db, c.get('userId'), Date.now(), cadence));
   });
 
   api.route(

@@ -7,7 +7,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { assertCaldavMethodAllowed, type CaldavTransport, ResponseTooLargeError } from '@plimail/calendar';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, netMeter } from '@plimail/core';
 import { type HostResolver, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 import {
   davTargetRefusal,
@@ -29,7 +29,13 @@ export type Policy = {
   maxBytes?: number;
   /** Ports and never-reachable addresses beyond the switch (privateTargets.ts); the production rule by default. */
   targets?: TargetRule;
+
+  /** Deadline for a request whose caller passed no signal (default DEFAULT_TIMEOUT_MS). */
+  timeoutMs?: number;
 };
+
+/** A request whose caller names no signal still ends: a silent server cannot hold the socket forever. */
+export const DEFAULT_TIMEOUT_MS = 60 * 1000;
 
 /** The most a remote answer may hold when the caller names no cap (the CalDAV listing cap). */
 export const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
@@ -145,6 +151,7 @@ function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<
     const refusal = checkAddresses([host], policy, plain, port);
     if (refusal) return Promise.reject(new Error(refusal));
   }
+  netMeter.count('dav', host, init.method ?? 'GET');
   return new Promise((resolve, reject) => {
     const mod = plain ? http : https;
     const headers: Record<string, string> = {};
@@ -199,7 +206,9 @@ function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<
       },
     );
     req.on('error', reject);
-    init.signal?.addEventListener('abort', () => req.destroy(new Error('The CalDAV request timed out')));
+    const signal = init.signal ?? AbortSignal.timeout(policy.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    if (signal.aborted) req.destroy(new Error('The CalDAV request timed out'));
+    else signal.addEventListener('abort', () => req.destroy(new Error('The CalDAV request timed out')));
     req.end(body);
   });
 }

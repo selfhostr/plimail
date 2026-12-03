@@ -178,3 +178,19 @@ describe('pinnedFetch response cap', () => {
     await s.close();
   });
 });
+
+describe('pinnedFetch default deadline', () => {
+  it('gives up on a silent server when the caller passes no signal', async () => {
+    const server = http.createServer(() => {});
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    try {
+      await expect(
+        pinnedFetch(`http://127.0.0.1:${port}/`, { method: 'GET' }, { ...policy, timeoutMs: 150 }),
+      ).rejects.toThrow(/timed out/);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+});

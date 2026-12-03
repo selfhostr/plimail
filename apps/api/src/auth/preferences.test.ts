@@ -343,6 +343,44 @@ describe('saved searches', () => {
   });
 });
 
+describe('reply templates', () => {
+  const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
+  const ERROR = { error: 'replyTemplates must be an array of { id, name, html }' };
+
+  it('stores trimmed names and sanitized html, with lower-case ids', () => {
+    const out = normalizePreferencesPatch({
+      replyTemplates: [{ id, name: ' Merci ', html: '<p>Bonjour</p><script>alert(1)</script>', x: 1 }],
+    });
+    expect(out).toEqual({
+      set: { replyTemplates: [{ id: id.toLowerCase(), name: 'Merci', html: '<p>Bonjour</p>' }] },
+    });
+    expect(normalizePreferencesPatch({ replyTemplates: [] })).toEqual({ set: { replyTemplates: [] } });
+  });
+
+  it('refuses a malformed list', () => {
+    const ok = { id, name: 'n', html: '<p>x</p>' };
+    const bad: unknown[] = [
+      'x',
+      [{ ...ok, id: 'nope' }],
+      [ok, { ...ok, id: id.toLowerCase() }],
+      [{ ...ok, name: ' ' }],
+      [{ ...ok, name: 'n'.repeat(81) }],
+      [{ ...ok, html: 3 }],
+      [{ ...ok, html: 'x'.repeat(20_001) }],
+      Array.from({ length: 51 }, (_, i) => ({
+        ...ok,
+        id: `${id.slice(0, -3)}${String(i).padStart(3, '0')}`,
+      })),
+    ];
+    for (const replyTemplates of bad) {
+      expect(
+        normalizePreferencesPatch({ replyTemplates }),
+        JSON.stringify(replyTemplates).slice(0, 60),
+      ).toEqual(ERROR);
+    }
+  });
+});
+
 describe('hiddenFolders', () => {
   it('is kept as given and returned as stored', () => {
     const hiddenFolders = ['4b0f0d0e-0000-4000-8000-000000000001:Junk'];

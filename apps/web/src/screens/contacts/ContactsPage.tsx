@@ -236,7 +236,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
           <Button onPress={() => void runExport()} isDisabled={!books?.length}>
             {c.export}
           </Button>
-          <SyncButton kind="contacts" />
+          <SyncButton kind="contacts" className={s.sync} />
         </div>
         <div className={`${s.row} ${s.head}`} aria-hidden="true">
           <span />

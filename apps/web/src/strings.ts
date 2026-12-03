@@ -582,6 +582,26 @@ export const t = {
   thread: {
     others: 'Autres messages du fil',
   },
+  find: {
+    label: 'Rechercher dans le mail',
+    placeholder: 'Rechercher dans le mail',
+    none: 'Aucun résultat',
+    position: (i: number, n: number) => `${i} sur ${n}`,
+    previous: 'Résultat précédent',
+    next: 'Résultat suivant',
+    close: 'Fermer la recherche',
+  },
+  receipt: {
+    asked: 'Accusé de lecture demandé',
+    text: (address: string, doubtful: boolean) =>
+      doubtful
+        ? `L’expéditeur demande un accusé de lecture envoyé à ${address}, une adresse qui ne correspond pas à l’expéditeur réel.`
+        : `L’expéditeur demande un accusé de lecture, envoyé à ${address}.`,
+    send: 'Envoyer',
+    ignore: 'Ne pas envoyer',
+    sent: 'Accusé de lecture envoyé.',
+    error: 'L’accusé de lecture n’a pas pu être envoyé.',
+  },
   images: {
     blocked: 'Images masquées pour protéger votre vie privée',
     show: 'Afficher les images',
@@ -912,6 +932,14 @@ export const t = {
     themeSystem: 'Système',
     language: 'Langue',
     languages: { fr: 'Français', en: 'English', de: 'Deutsch' },
+    textSize: 'Taille du texte',
+    sizeSmall: 'Petite',
+    sizeNormal: 'Normale',
+    sizeLarge: 'Grande',
+    density: 'Densité de la liste',
+    densityCompact: 'Compacte',
+    densityNormal: 'Normale',
+    densityAiry: 'Aérée',
     threads: 'Regrouper en fils de discussion',
     markRead: 'Marquer comme lu',
     markReadOptions: {
@@ -924,6 +952,10 @@ export const t = {
     imagesAsk: 'Demander',
     imagesAlways: 'Toujours afficher',
     imagesNever: 'Ne jamais afficher',
+    receipt: 'Accusés de lecture reçus',
+    receiptAsk: 'Demander',
+    receiptAlways: 'Toujours envoyer',
+    receiptNever: 'Ne jamais envoyer',
     undo: "Annuler l'envoi",
     undoDelays: { 10: '10 secondes', 5: '5 secondes', 30: '30 secondes', 0: 'Désactivé' },
     reply: 'Répondre par défaut',
@@ -953,6 +985,8 @@ export const t = {
     addLabel: 'Ajouter une tâche',
     addPlaceholder: 'Ajouter une tâche, par ex. « Rappeler Marc demain 10h »',
     overdue: 'En retard',
+    // The Today view's own section: its page title already says « Aujourd'hui ».
+    dueToday: 'À faire',
     later: 'Plus tard',
     done: (n: number) => `Terminées (${n})`,
     complete: (title: string) => `Terminer : ${title}`,

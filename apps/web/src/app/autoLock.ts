@@ -2,6 +2,7 @@
 // The lock itself is the server's (`auth.lock`, then 423 on every call): this only decides when to ask for it.
 import { route } from '@plimail/client';
 import { useEffect } from 'react';
+import { forgetUnlockedKeys } from '../pgp/session.ts';
 import { api } from './api.ts';
 
 /** `autoLockMinutes` is stored as text by the old backend and sent as a number by newer clients. */
@@ -42,5 +43,6 @@ export function useAutoLock(opts: { enabled: boolean; ms: number; onLock: () => 
 }
 
 export function lockNow(): Promise<unknown> {
+  forgetUnlockedKeys();
   return api.call(route('auth.lock'), {});
 }

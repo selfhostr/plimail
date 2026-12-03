@@ -1,6 +1,7 @@
 // Reads served from Postgres (specs/api/mail-read.md): folders and counts, a thread, one message,
 // resolve, reactions. Lists are in lists.ts, search in search.ts.
 import type { Database } from '@plimail/core';
+import { folderAllowanceMs, type StatusCadence } from '@plimail/imap';
 import { sql } from 'kysely';
 import { excludedPaths, isInbox } from '../accounts/syncedFolders.ts';
 import { LIST_EXTRA, ROW_COLUMNS } from './lists.ts';
@@ -11,13 +12,48 @@ export const STATUS_STALE_MS = 180_000;
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-/** How old the counts of a non-INBOX folder may be: the STATUS monitor visits 5 folders a minute. */
-export function staleAllowanceMs(path: string, selectableFolders: number): number {
-  if (path === 'INBOX') return STATUS_STALE_MS;
-  return Math.max(STATUS_STALE_MS, Math.ceil((selectableFolders - 1) / 5) * 60_000 * 1.5);
+/** The STATUS cadence the engine measured for an account, or null (not measured yet, or no real engine). */
+export type CadenceOf = (accountId: string) => StatusCadence | null;
+
+const noCadence: CadenceOf = () => null;
+
+/**
+ * The measured cadence of the real engine (`ImapMailEngine.statusCadence`), which is not part of the
+ * `MailEngine` contract: another engine (the fake one of the tests) gives none, and the fixed allowances apply.
+ */
+export function cadenceOf(engine: unknown): CadenceOf {
+  const read = (engine as { statusCadence?: unknown } | null)?.statusCadence;
+  if (typeof read !== 'function') return noCadence;
+  return (accountId) => {
+    try {
+      return (read as CadenceOf).call(engine, accountId) ?? null;
+    } catch {
+      return null;
+    }
+  };
 }
 
-export async function listFolders(db: Database, userId: string, accountId: string, now = Date.now()) {
+/**
+ * How old the counts of a folder may be (packages/imap SPEC rule 76): INBOX is asked every cycle, the other
+ * folders once per rotation, so their allowance follows the cadence the engine measured for the account
+ * (a poll-only account with 24 folders takes minutes per rotation), and shrinks again when it stalls.
+ */
+export function staleAllowanceMs(
+  path: string,
+  selectableFolders: number,
+  cadence: StatusCadence | null = null,
+  now = Date.now(),
+): number {
+  return folderAllowanceMs(path, selectableFolders, cadence, now);
+}
+
+export async function listFolders(
+  db: Database,
+  userId: string,
+  accountId: string,
+  now = Date.now(),
+  cadence: CadenceOf = noCadence,
+) {
   const account = await db
     .selectFrom('email_accounts')
     .select('id')
@@ -33,6 +69,7 @@ export async function listFolders(db: Database, userId: string, accountId: strin
     .orderBy('path')
     .execute();
   const selectable = rows.filter((r) => !r.no_select).length;
+  const measured = cadence(account.id);
   const excluded = await excludedPaths(db, account.id);
   return rows.map((r) => {
     const known =
@@ -51,7 +88,8 @@ export async function listFolders(db: Database, userId: string, accountId: strin
       cached_total_count: r.total_count ?? 0,
       cached_unread_count: r.unread_count ?? 0,
       counts_known: known,
-      counts_stale: !known || r.status_error !== null || age > staleAllowanceMs(r.path, selectable),
+      counts_stale:
+        !known || r.status_error !== null || age > staleAllowanceMs(r.path, selectable, measured, now),
       server_counts_at: r.server_counts_at,
       status_attempt_revision: r.status_attempt_revision,
       synced: isInbox(r.path) || !excluded.has(r.path),
@@ -59,7 +97,12 @@ export async function listFolders(db: Database, userId: string, accountId: strin
   });
 }
 
-export async function unreadCounts(db: Database, userId: string, now = Date.now()) {
+export async function unreadCounts(
+  db: Database,
+  userId: string,
+  now = Date.now(),
+  cadence: CadenceOf = noCadence,
+) {
   const rows = await db
     .selectFrom('email_accounts as a')
     .leftJoin('folders as f', (j) => j.onRef('f.account_id', '=', 'a.id').on('f.path', '=', 'INBOX'))
@@ -86,7 +129,8 @@ export async function unreadCounts(db: Database, userId: string, now = Date.now(
     const stale =
       !known ||
       r.status_error !== null ||
-      now - new Date(r.server_counts_at as Date).getTime() > STATUS_STALE_MS;
+      now - new Date(r.server_counts_at as Date).getTime() >
+        staleAllowanceMs('INBOX', 1, cadence(r.account_id), now);
     byAccount[r.account_id] = count;
     snapshots[r.account_id] = {
       totalCount: known ? num(r.server_total_count) : null,

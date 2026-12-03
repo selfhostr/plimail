@@ -120,6 +120,16 @@ export type ConnectionSettings = {
   allowNonstandardPorts: boolean;
 };
 
+/** Thrown by `AccountStore.insert` when the user already has `max` accounts. */
+export class AccountLimitError extends Error {
+  readonly max: number;
+  constructor(max: number) {
+    super(`account limit reached (${max})`);
+    this.name = 'AccountLimitError';
+    this.max = max;
+  }
+}
+
 /** The proof that the user receives mail at an account's address (specs/api/accounts.md#address-verification). */
 export type AddressVerificationRow = {
   account_id: string;
@@ -153,8 +163,12 @@ export interface AccountStore {
   aliasesOf(accountIds: string[]): Promise<AliasRow[]>;
   /** The account when it exists and belongs to the user. */
   find(userId: string, id: string): Promise<AccountRow | null>;
-  /** Inserts at the end of the user's sidebar (`sort_order` = highest + 1). */
-  insert(userId: string, values: NewAccount): Promise<AccountRow>;
+  /**
+   * Inserts at the end of the user's sidebar (`sort_order` = highest + 1). With `max`, the count and the insert
+   * are atomic per user (concurrent inserts never pass it together) and a user already at `max` accounts gets
+   * an `AccountLimitError`, nothing inserted.
+   */
+  insert(userId: string, values: NewAccount, opts?: { max?: number }): Promise<AccountRow>;
   update(userId: string, id: string, patch: AccountPatch): Promise<AccountRow | null>;
   /** Deletes the row; messages, folders, aliases and scheduled sends go with it. False when not found. */
   delete(userId: string, id: string): Promise<boolean>;

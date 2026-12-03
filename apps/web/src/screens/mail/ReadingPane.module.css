@@ -344,3 +344,36 @@
   outline: 2px solid var(--c-ink);
   outline-offset: 1px;
 }
+
+.find {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-6) 0 auto;
+  width: fit-content;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+}
+
+.findInput {
+  width: 200px;
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+}
+
+.findCount {
+  min-width: 64px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}

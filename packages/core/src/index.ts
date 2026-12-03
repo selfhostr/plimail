@@ -17,4 +17,5 @@ export {
   searchSetupGaps,
 } from './migrations.ts';
 export { ipv4CarriedBy, isBlockedAddress } from './net/blockedRanges.ts';
+export { type NetKind, NetMeter, type NetSummary, netMeter } from './netMeter.ts';
 export { redactHref, scrubEmails, scrubLogText } from './redact.ts';

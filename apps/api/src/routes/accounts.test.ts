@@ -581,6 +581,25 @@ describe('accounts', () => {
     expect([full.status, full.json]).toEqual([400, { error: 'Too many accounts (max 50)' }]);
   });
 
+  it('lets parallel creates take only the free slots under the cap', async () => {
+    const { deps, call, add } = await setup();
+    const first = await add();
+    const row = deps.mailAccounts.store.accounts.get(first.id);
+    if (!row) throw new Error('no stored account');
+    for (let i = 1; i < 48; i++)
+      deps.mailAccounts.store.accounts.set(`extra-${i}`, { ...row, id: `extra-${i}` });
+    // 48 accounts, 6 creates at once: they all pass the early check, the store lets 2 through.
+    const all = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        call('POST', '/api/accounts', { name: `P${i}`, email_address: `p${i}@example.org` }),
+      ),
+    );
+    expect(all.filter((r) => r.status === 200)).toHaveLength(2);
+    for (const r of all.filter((x) => x.status !== 200))
+      expect([r.status, r.json]).toEqual([400, { error: 'Too many accounts (max 50)' }]);
+    expect(deps.mailAccounts.store.accounts.size).toBe(50);
+  });
+
   describe('reconnect', () => {
     it('is limited to 20 a minute per user', async () => {
       const { call, add } = await setup();

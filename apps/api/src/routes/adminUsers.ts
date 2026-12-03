@@ -188,10 +188,16 @@ export function registerAdminUserRoutes(api: Api): void {
       if (id === c.get('userId')) return c.json({ error: 'Cannot delete your own account' }, 400);
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      // The Google grants are read before the cascade removes the accounts, and revoked after (oauth/service.ts).
+      const revoke = await deps.oauth?.prepareRevokeUser(id).catch((err) => {
+        deps.log.warn({ err, userId: id }, 'OAuth grants not read before the user delete');
+        return null;
+      });
       // Accounts first: stopping them looks them up. The cascade then removes sessions and the rest.
       await deps.auth.mail.disconnectUser(id);
       await deps.db.deleteFrom('users').where('id', '=', id).execute();
       deps.hub.closeUser(id);
+      if (revoke) void revoke();
       await logAdminChange(c, 'admin_user_delete', { id: null, username: before.username });
       return c.json({ ok: true as const });
     },

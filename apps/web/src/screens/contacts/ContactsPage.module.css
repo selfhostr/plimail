@@ -161,3 +161,8 @@ a.row[data-selected] {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* 16 px from the list pane's edge, like the other screens (the pane pads 24). */
+.sync {
+  margin-right: -8px;
+}

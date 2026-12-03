@@ -72,12 +72,24 @@ describe('the registry and the screens that bind their own keys agree', () => {
       'mail.reply': 'reply',
       'mail.replyAll': 'replyAll',
       'mail.forward': 'forward',
+      'mail.back': 'back',
+      'mail.markRead': 'markRead',
+      'mail.markUnread': 'markUnread',
+      'mail.junk': 'junk',
+      'mail.move': 'move',
     };
     const mail = defs.filter((d) => d.scope === 'mail');
     expect(mail.map((d) => d.id).sort()).toEqual(Object.keys(answers).sort());
     for (const d of mail) {
       for (const seq of d.keys) {
-        const pressed = seq[0] === 'Entrée' ? 'Enter' : (seq[0] as string);
+        const pressed =
+          seq[0] === 'Entrée'
+            ? 'Enter'
+            : seq[0] === 'Suppr'
+              ? 'Delete'
+              : seq[0] === 'Maj'
+                ? (seq[1] as string)
+                : (seq[0] as string);
         expect(shortcutOf(key(pressed)), d.id).toBe(answers[d.id]);
       }
     }

@@ -401,6 +401,19 @@ describe('keyboard', () => {
     await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
   });
 
+  it('sends the message under the cursor to the trash with Delete, and marks it read with Shift+I', async () => {
+    await renderApp('/mail');
+    await link(threadRow);
+    const user = userEvent.setup();
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
+    await user.keyboard('{Shift>}I{/Shift}');
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
+    await user.keyboard('{Delete}');
+    send();
+    await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${thread}`));
+  });
+
   it('ignores the shortcuts while typing in the search field', async () => {
     await renderApp('/mail');
     await link(threadRow);

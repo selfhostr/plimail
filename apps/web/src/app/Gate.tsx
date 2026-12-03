@@ -4,10 +4,33 @@ import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
 import { LockScreen } from '../screens/auth/LockScreen.tsx';
+import { usePreferencesQuery } from '../settings/prefs.ts';
 import { listenForSwitch, setExpectedUser } from './activeUser.ts';
-import { useMe } from './api.ts';
+import { type Me, useMe } from './api.ts';
+import { autoLockMs, lockNow, useAutoLock } from './autoLock.ts';
 import s from './Gate.module.css';
 import { useLiveUpdates } from './live.ts';
+
+/** Locks the session after the idle time of Réglages > Sécurité; mounted only while unlocked and a PIN exists. */
+function AutoLock() {
+  const queryClient = useQueryClient();
+  const prefs = usePreferencesQuery();
+  const ms = autoLockMs(prefs.data?.autoLockMinutes);
+  useAutoLock({
+    enabled: true,
+    ms,
+    onLock: () => {
+      void lockNow().then(
+        () =>
+          queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) =>
+            old ? { user: { ...old.user, locked: true } } : old,
+          ),
+        () => undefined,
+      );
+    },
+  });
+  return null;
+}
 
 /**
  * Shows the app once `auth.me` answers. No session: the sign-in page, which comes back here. A locked
@@ -48,6 +71,7 @@ export function Gate({ children }: { children: ReactNode }) {
   const showApp = ready || opened || (me.isError && !locked);
   return (
     <>
+      {ready && me.data?.user.hasLockPin ? <AutoLock /> : null}
       {locked ? <LockScreen user={me.data?.user} /> : null}
       {showApp ? (
         // Keyed by user: a switch to another user mounts the app afresh, with no state of the previous one.

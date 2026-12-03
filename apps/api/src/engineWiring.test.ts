@@ -116,6 +116,7 @@ describe('createEngineWithHooks', () => {
     expect(seen[0]).toMatchObject(base);
     expect(seen[0]?.ruleForwarder).toBeTypeOf('function');
     expect(seen[0]?.onNewMessages).toBeTypeOf('function');
+    expect(seen[0]?.onRuleProblem).toBeTypeOf('function');
   });
 
   it('calls the hooks bound after the engine was built', async () => {
@@ -125,7 +126,11 @@ describe('createEngineWithHooks', () => {
     }, base);
     const forwards: unknown[] = [];
     const events: unknown[] = [];
+    const problems: unknown[] = [];
     bindHooks({
+      onRuleProblem: (p) => {
+        problems.push(p);
+      },
       ruleForwarder: async (req) => {
         forwards.push(req);
         return 'loop';
@@ -136,8 +141,11 @@ describe('createEngineWithHooks', () => {
     });
     expect(await opts?.ruleForwarder?.(forward)).toBe('loop');
     await opts?.onNewMessages?.(event);
+    const problem = { accountId: 'a1', ruleId: 'r1', kind: 'move_failed' as const, detail: 'X' };
+    opts?.onRuleProblem?.(problem);
     expect(forwards).toEqual([forward]);
     expect(events).toEqual([event]);
+    expect(problems).toEqual([problem]);
   });
 
   it('fails a forward and skips new messages until the hooks are bound', async () => {
@@ -147,5 +155,8 @@ describe('createEngineWithHooks', () => {
     }, base);
     await expect(opts?.ruleForwarder?.(forward)).rejects.toThrow('not bound');
     await expect(opts?.onNewMessages?.(event)).resolves.toBeUndefined();
+    expect(() =>
+      opts?.onRuleProblem?.({ accountId: 'a1', ruleId: 'r1', kind: 'move_failed', detail: null }),
+    ).not.toThrow();
   });
 });

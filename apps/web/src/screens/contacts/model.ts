@@ -63,3 +63,13 @@ export function groupsOf(list: Contact[], extra: readonly string[] = []): Group[
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => collator.compare(a.name, b.name));
 }
+
+/** The reserved group that holds the favourites: a vCard has no flag for it, so a card is one by its category. */
+export const FAVORITES = 'Favoris';
+
+export const isFavorite = (c: Contact): boolean => c.categories.includes(FAVORITES);
+
+/** The groups the user manages: the favourites have their own entry in the column. */
+export function userGroups(groups: Group[]): Group[] {
+  return groups.filter((g) => g.name !== FAVORITES);
+}

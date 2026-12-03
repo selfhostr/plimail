@@ -17,9 +17,10 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 
 /**
  * Largest share of differing pixels. What the app leaves out on purpose (Favoris and Récents, the selection
- * bar, Anniversaire and Derniers échanges: no data behind them in the contract) is most of the difference.
+ * bar, Derniers échanges: no data behind them) and the card's address, notes and edit buttons, which the mockup does
+ * not show, are most of the difference.
  */
-const MAX_DIFF_RATIO = Number(process.env.CONTACTS_MAX_DIFF_RATIO ?? 0.02);
+const MAX_DIFF_RATIO = Number(process.env.CONTACTS_MAX_DIFF_RATIO ?? 0.03);
 const sophie = contacts[4]?.id as string;
 
 async function openMockup(page: Page) {

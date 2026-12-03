@@ -1,0 +1,123 @@
+name: iOS
+# apps/ios: PlimailKit's tests under Linux, then on macOS the app build, PlimailKit's tests on the simulator
+# and the UI test against MockServer (fixtures), with its screenshots as the `ios-screenshots` artifact.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/ios/**
+      - packages/contract/openapi.json
+      - packages/tokens/src/tokens.ts
+      - .github/workflows/ios.yml
+  pull_request:
+    paths:
+      - apps/ios/**
+      - packages/contract/openapi.json
+      - packages/tokens/src/tokens.ts
+      - .github/workflows/ios.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit-linux:
+    runs-on: ubuntu-latest
+    container: swift:6.4.3
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test
+        working-directory: apps/ios/PlimailKit
+
+  app:
+    # The arm64 pool behind macos-latest refused this job four times on 2026-12-03 ("not acquired ... capacity
+    # constraints"); the Intel image has the same Xcode and simulators. Back to macos-latest once it is reliable.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v5
+      # The newest Xcode of the image: the default one can be older than the Swift tools the packages need.
+      - name: Select the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version && swift --version && node --version
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Pick the newest iPhone simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          version = lambda runtime: [int(n) for n in re.findall(r"\d+", runtime.split("iOS")[-1])]
+          phones = [(version(r), d["udid"]) for r, ds in devices.items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone")]
+          print(max(phones)[1])')
+          echo "SIMULATOR=id=$udid" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$udid"
+          # The mockups (docs/design/mobile) draw the dark theme: the screenshots use it.
+          xcrun simctl boot "$udid"
+          xcrun simctl ui "$udid" appearance dark
+      - name: PlimailKit tests on the simulator
+        working-directory: apps/ios/PlimailKit
+        run: |
+          xcodebuild test -scheme PlimailKit-Package -destination "$SIMULATOR" \
+            -skipPackagePluginValidation -skipMacroValidation -resultBundlePath ../build/kit.xcresult -quiet
+      - name: Build the app and its UI tests
+        run: |
+          xcodebuild build-for-testing -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" \
+            -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation -quiet
+      - name: Start the mock API
+        run: |
+          nohup node MockServer/server.mjs > build/mock.log 2>&1 &
+          for _ in $(seq 30); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8787/api/auth/me)" = 401 ] && exit 0
+            sleep 1
+          done
+          cat build/mock.log
+          exit 1
+      - name: UI tests
+        run: |
+          xcodebuild test-without-building -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" \
+            -derivedDataPath build/dd -resultBundlePath build/ui.xcresult -quiet || {
+            xcrun xcresulttool get test-results tests --path build/ui.xcresult --compact | head -c 20000
+            exit 1
+          }
+      - name: Export the screenshots
+        if: always()
+        run: |
+          [ -d build/ui.xcresult ] || exit 0
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/attachments
+          mkdir -p build/screenshots
+          python3 - <<'EOF'
+          import json, re, shutil
+          for test in json.load(open("build/attachments/manifest.json")):
+              for a in test["attachments"]:
+                  if not a["exportedFileName"].endswith(".png"):
+                      continue
+                  name = re.sub(r"_\d+_[0-9A-F-]{36}", "", a["suggestedHumanReadableName"])
+                  name = re.sub(r"[^\w.-]", "_", name)
+                  shutil.copy(f"build/attachments/{a['exportedFileName']}", f"build/screenshots/{name}")
+          EOF
+          ls build/screenshots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: apps/ios/build/screenshots
+          if-no-files-found: ignore
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-results
+          path: |
+            apps/ios/build/*.xcresult
+            apps/ios/build/mock.log
+          if-no-files-found: ignore

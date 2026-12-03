@@ -11,6 +11,7 @@ import type {
   UnreadCounts,
 } from '@plimail/contract';
 import type { z } from 'zod';
+import { ACCOUNT_COLORS } from '../accounts/palette.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -34,7 +35,7 @@ function account(n: number, name: string, email: string): In<typeof AccountWithA
     name,
     sender_name: 'Noé',
     email_address: email,
-    color: '#8a919c',
+    color: ACCOUNT_COLORS[(n - 1) % ACCOUNT_COLORS.length] ?? '#8a919c',
     icon: null,
     protocol: 'imap',
     imap_host: 'imap.example.test',
@@ -113,6 +114,13 @@ function folder(
   };
 }
 
+/** A parent that cannot be opened, with two sub-folders: the Association account shows them as a tree. */
+const projectFolders: In<typeof MailFolder>[] = [
+  { ...folder(4, 6, 'Projets', null, 0), no_select: true },
+  folder(4, 7, 'Projets/Copropriété', null, 2),
+  folder(4, 8, 'Projets/Rénovation', null, 0),
+];
+
 /** Folders by account id. Listed in server order, which is not the display order. */
 export const folders: Record<string, In<typeof MailFolder>[]> = Object.fromEntries(
   accounts.map((a, i) => [
@@ -123,6 +131,7 @@ export const folders: Record<string, In<typeof MailFolder>[]> = Object.fromEntri
       folder(i, 3, 'Drafts', '\\Drafts', 0),
       folder(i, 2, 'Sent', '\\Sent', 0),
       folder(i, 4, 'Archive', '\\Archive', 0),
+      ...(i === 4 ? projectFolders : []),
     ],
   ]),
 );

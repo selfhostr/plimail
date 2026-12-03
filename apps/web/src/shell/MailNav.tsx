@@ -31,6 +31,7 @@ import {
 } from '../accounts/unread.ts';
 import { useReorderAccounts } from '../accounts/useOrder.ts';
 import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { AccountRow, FolderNavItem, MailViewsNav } from '../screens/mail/FolderNav.tsx';
 import { SmartFolders } from '../search/SmartFolders.tsx';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
@@ -96,6 +97,7 @@ export function MailNav() {
         >
           {t.allInboxes}
         </NavItem>
+        <MailViewsNav />
         <div className={s.spacer} />
         {accounts.isPending ? (
           <AccountsSkeleton />
@@ -183,26 +185,28 @@ function AccountFolders(props: {
       onDragLeave={() => setDrag((d) => (d === 'dragging' ? d : null))}
       onDrop={onDrop}
     >
-      <AriaButton
-        className={s.account}
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? panelId : undefined}
-        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-        aria-description={count > 1 ? m.reorder.hint : undefined}
-        onPress={onToggle}
-        onKeyDown={onKey}
-      >
-        <span aria-hidden="true" className={s.chevron}>
-          {isOpen ? '▾' : '▸'}
-        </span>
-        <AccountDot color={account.color} />
-        <span className={s.accountName}>{account.name}</span>
-        {badge ? (
-          <Badge className={s.accountCount} label={unreadSpoken(unread)}>
-            {badge}
-          </Badge>
-        ) : null}
-      </AriaButton>
+      <AccountRow accountId={account.id} accountName={account.name}>
+        <AriaButton
+          className={s.account}
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? panelId : undefined}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          aria-description={count > 1 ? m.reorder.hint : undefined}
+          onPress={onToggle}
+          onKeyDown={onKey}
+        >
+          <span aria-hidden="true" className={s.chevron}>
+            {isOpen ? '▾' : '▸'}
+          </span>
+          <AccountDot color={account.color} />
+          <span className={s.accountName}>{account.name}</span>
+          {badge ? (
+            <Badge className={s.accountCount} label={unreadSpoken(unread)}>
+              {badge}
+            </Badge>
+          ) : null}
+        </AriaButton>
+      </AccountRow>
       {isOpen && (
         <div id={panelId} className={s.folders}>
           {folders.isPending ? (
@@ -252,16 +256,15 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             <span className={s.noselectLabel}>{folderLabel(f)}</span>
           </AriaButton>
         ) : (
-          <NavItem
+          <FolderNavItem
+            folder={f}
             href={folderHref(accountId, f.path)}
             icon={roleIcon[folderRole(f)]}
             count={folderCount(f)}
             countLabel={t.unread}
             isActive={activeFolder === f.path}
             className={s.folderLink}
-          >
-            {folderLabel(f)}
-          </NavItem>
+          />
         )}
       </div>
     );

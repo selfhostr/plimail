@@ -17,7 +17,8 @@ afterAll(() => {
 
 const nav = () => screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
 const names = () =>
-  [...nav().querySelectorAll('[data-account-row] > button')].map((b) =>
+  // The account's own button: its row also holds the folder menu (screens/mail/FolderNav.tsx).
+  [...nav().querySelectorAll('[data-account-row] > div > button:first-child')].map((b) =>
     b.textContent?.replace(/^[▾▸]/, '').replace(/[\d~].*$/, ''),
   );
 

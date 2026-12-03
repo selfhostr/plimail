@@ -1,0 +1,118 @@
+/* Scheduled sends, full width: the list rows of docs/design/Main.dc.html, with their actions at the end. */
+
+.screen {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 56px;
+  padding: 0 var(--space-12);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 61px;
+  padding: var(--space-6) var(--space-7);
+  border-radius: var(--radius-block);
+  color: var(--c-ink-2);
+}
+
+.row:hover {
+  background: var(--c-surface);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.to,
+.subject,
+.status {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.to {
+  color: var(--c-ink);
+  font-size: var(--fs-base);
+}
+
+.account {
+  color: var(--c-ink-2);
+}
+
+.subject {
+  color: var(--c-ink-soft);
+  font-size: var(--fs-base);
+}
+
+.status {
+  font-size: var(--fs-sm);
+}
+
+.status[data-tone="warn"] {
+  color: var(--c-warning-ink);
+}
+
+.when {
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-12);
+}
+
+.error {
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}

@@ -13,7 +13,7 @@ const MAX_BYTES = 25 * 1024 * 1024;
 /** One import of a text file (iCalendar or vCard) into a destination. */
 function DavImport({
   label,
-  hint,
+  info,
   destLabel,
   destinations,
   accept,
@@ -22,7 +22,7 @@ function DavImport({
   send,
 }: {
   label: string;
-  hint: string;
+  info: string;
   destLabel: string;
   destinations: readonly { value: string; label: string }[];
   accept: string;
@@ -54,7 +54,7 @@ function DavImport({
   const r = run.data;
   return (
     <>
-      <Row label={label} hint={hint}>
+      <Row label={label} info={info}>
         <Controls>
           <Select label={destLabel} value={id} onChange={setDest} options={destinations} />
         </Controls>
@@ -108,7 +108,7 @@ export function ImportIcs() {
   return (
     <DavImport
       label={d.icsImport}
-      hint={d.icsImportHint}
+      info={d.icsImportHint}
       destLabel={d.destCalendar}
       destinations={(calendars.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
       accept=".ics,text/calendar"
@@ -124,7 +124,7 @@ export function ImportVcf() {
   return (
     <DavImport
       label={d.vcfImport}
-      hint={d.vcfImportHint}
+      info={d.vcfImportHint}
       destLabel={d.destBook}
       destinations={(books.data ?? [])
         .filter((b) => !b.readOnly)

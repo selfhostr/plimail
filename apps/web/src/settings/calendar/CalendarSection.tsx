@@ -117,7 +117,7 @@ function Calendars() {
     );
   if (byAccount.length === 0)
     return (
-      <Group title={c.calendarsTitle} hint={c.calendarsHint} wide>
+      <Group title={c.calendarsTitle} wide>
         <Empty>{c.empty}</Empty>
       </Group>
     );
@@ -125,7 +125,7 @@ function Calendars() {
   return (
     <>
       {byAccount.map(([accountId, g], i) => (
-        <Group key={accountId} title={g.name} hint={i === 0 ? c.calendarsHint : undefined}>
+        <Group key={accountId} title={g.name}>
           <List label={c.listLabel(g.name)}>
             {g.items.map((cal) => (
               <li key={cal.id}>
@@ -152,7 +152,6 @@ function Calendars() {
                       {
                         id: 'ignore',
                         label: cal.ignored ? c.unignore : c.ignore,
-                        hint: cal.ignored ? undefined : c.ignoreHint,
                         onAction: () => update.mutate({ id: cal.id, patch: { ignored: !cal.ignored } }),
                       },
                     ]}
@@ -184,11 +183,11 @@ function Display() {
     return list.map((z) => ({ value: z, label: z }));
   }, [prefs.timezone]);
   return (
-    <Group title={c.prefsTitle} hint={c.prefsHint}>
-      <ControlRow label={c.timezone} hint={c.timezoneHint}>
+    <Group title={c.prefsTitle}>
+      <ControlRow label={c.timezone}>
         {(aria) => <Select {...aria} value={prefs.timezone} options={zones} onChange={save.setTimezone} />}
       </ControlRow>
-      <ControlRow label={c.weekStart} hint={c.weekStartHint}>
+      <ControlRow label={c.weekStart}>
         {(aria) => (
           <Select<WeekStart>
             {...aria}
@@ -202,7 +201,7 @@ function Display() {
           />
         )}
       </ControlRow>
-      <ControlRow label={c.defaultCalendar} hint={c.defaultCalendarHint}>
+      <ControlRow label={c.defaultCalendar} info={c.defaultCalendarHint}>
         {(aria) => (
           <Select
             {...aria}
@@ -214,6 +213,9 @@ function Display() {
             ]}
           />
         )}
+      </ControlRow>
+      <ControlRow label={c.tasks}>
+        {(aria) => <Toggle {...aria} checked={prefs.tasksEnabled} onChange={save.setTasks} />}
       </ControlRow>
       {save.error && <ErrorText>{k.saveError}</ErrorText>}
     </Group>

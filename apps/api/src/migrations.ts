@@ -411,7 +411,7 @@ const APP_MIGRATIONS: Migration[] = [
     // outlive an account that is removed and added again). Two new tables, nothing existing touched: the old
     // backend ignores them after a rollback. `address` is normalized by the API; `account_email` is the
     // account's address byte for byte when the code was sent: the proof holds only while it is unchanged.
-    name: '0020_account_address_verifications',
+    name: '0050_account_address_verifications',
     statements: [
       `CREATE TABLE IF NOT EXISTS email_account_verifications (
         account_id       UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,

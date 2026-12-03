@@ -66,9 +66,18 @@ and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONF
 
 Table `user_ai_settings` (migration `0014_user_ai_settings`, additive): `user_id` (primary key, cascades
 with the user), `enabled` (default false), `provider`, `model`, `base_url`, `api_key`, `translate_to`,
-`updated_at`. No row reads as everything off. `api_key` is encrypted with `ENCRYPTION_KEY` exactly like
-the IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`); it is decrypted only to build a provider
-request, and is never sent back, logged or put in an error.
+`updated_at`. No row reads as everything off. `api_key` is encrypted with `ENCRYPTION_KEY` like the
+IMAP passwords (`enc:v1:`, `@plimail/core` `encrypt`), but the clear text is `ai-key:v1:<user_id>:<key>`:
+the key is bound to its user. It is decrypted only to build a provider request, and is never sent back,
+logged or put in an error.
+
+- Why the binding: this is the only stored secret whose clear value goes to an address the user picks
+  (`baseUrl`, as a bearer token). Without it, anyone able to write the database but not holding
+  `ENCRYPTION_KEY` (SQL injection, an edited dump restored) could copy an `email_accounts.auth_pass`, or
+  another user's key, into their own `api_key` and have the server decrypt and send it to them.
+- A value that is not `enc:v1:`, does not decrypt, or does not carry `ai-key:v1:` and this user's id is
+  unreadable: an error is logged (without the value), it is never sent, `hasKey` reads false and `ai.run`
+  answers `409 ai_not_configured`. The user types the key again.
 
 ## ai.getSettings
 
@@ -112,7 +121,8 @@ request, and is never sent back, logged or put in an error.
 - `enabled`: the user's switch, reported false while `providers` is empty.
 - `provider`, `model`, `baseUrl`: as stored, even when the operator no longer offers that provider (then
   `ai.run` answers `409 ai_not_configured`).
-- `hasKey`: a key is stored. **The key is never returned.**
+- `hasKey`: a key this user can use is stored (an unreadable one reads false, see Storage). **The key is
+  never returned.**
 - `translateTo`: the stored tag, else the user's `preferences.language` when it is a language tag, else
   `en`.
 
@@ -232,7 +242,7 @@ before anything else; then, in this order:
 | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 403    | `ai_disabled`       | no provider offered to the user, or the user has not turned it on: **nothing was sent**                                                                                   |
 | 400    | `invalid_request`   | body against the contract (unknown action, `text` over 50 000), a missing `messageId`, `text` or `prompt`, a bad `language` or `timeZone`                                 |
-| 409    | `ai_not_configured` | turned on, but the provider is no longer offered, or no address, model or (needed) key; a key that no longer decrypts counts as none                                      |
+| 409    | `ai_not_configured` | turned on, but the provider is no longer offered, or no address, model or (needed) key; a key that is unreadable (see Storage) counts as none                             |
 | 429    | `ai_quota`          | the instance's quota (`retryAfter`: seconds to the end of the hour window), a third run at once (`retryAfter: null`), or the provider's 429 (its `Retry-After`, or null)  |
 | 404    | none                | the message is not the user's (`{ "error": "Message not found" }`)                                                                                                        |
 | 502    | `ai_unreachable`    | DNS failure, connection refused, timeout, the address refused by the outbound guard, a stream cut                                                                         |

@@ -55,7 +55,9 @@ The sanitizer is a maintainer-reviewed boundary: a change to it needs a test tha
 
 `ENCRYPTION_KEY` is 64 hexadecimal characters (32 bytes). Mail passwords, OAuth tokens, SMTP settings and
 the users' AI assistant keys (`user_ai_settings.api_key`) are stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, a separate key per purpose derived with
-HKDF-SHA256). The format is the old backend's, so the same key reads data written by either.
+HKDF-SHA256). The format is the old backend's, so the same key reads data written by either. An AI key is
+also bound to its user inside the ciphertext (`ai-key:v1:<user id>:`), so a ciphertext copied from another
+column or another user's row is refused instead of being sent to a provider address (specs/api/ai.md).
 
 - Generate it with `openssl rand -hex 32` and keep a copy outside the server. Back it up together with, but
   not inside, your database dumps.

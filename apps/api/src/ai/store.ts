@@ -1,5 +1,5 @@
 // Per-user settings of the assistant, in `user_ai_settings` (migrations.ts, 0014_user_ai_settings). The key
-// is stored encrypted like the IMAP passwords (`enc:v1`, @plimail/core) and leaves this module only to
+// is stored encrypted and bound to its user (ai/key.ts, `enc:v1` of @plimail/core) and leaves this module only to
 // build a provider request. `users.ai_enabled` (the old backend's per-user admin switch, still written by
 // the admin user toggle) is honoured: false hides the assistant from that user.
 import type { Database } from '@plimail/core';
@@ -11,7 +11,7 @@ type UserAiSettingsTable = {
   provider: string | null;
   model: string | null;
   base_url: string | null;
-  /** `enc:v1:...`, or null. */
+  /** `enc:v1:...` of `ai-key:v1:<user_id>:<key>` (ai/key.ts), or null. */
   api_key: string | null;
   translate_to: string | null;
   updated_at: Generated<Date>;

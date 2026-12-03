@@ -2,12 +2,12 @@
 // provider (`AI_PROVIDERS`) and the user turns it on; until then nothing leaves the server. Neither the key
 // nor any mail text is logged or sent back.
 import { type AiProvider, type AiResult, type AiSettingsData, ai, ReadAction } from '@plimail/contract';
-import { decrypt, encrypt } from '@plimail/core';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { validateHostLiteral } from '../accounts/hosts.ts';
 import { AI_OFF, type AiConfig, type AiProviderConfig } from '../ai/config.ts';
 import { AiFailure } from '../ai/errors.ts';
+import { openAiKey, sealAiKey } from '../ai/key.ts';
 import { threadText } from '../ai/mailText.ts';
 import { buildChat, isTimeZone, LANGUAGE_TAG, parseEvent, parseTasks } from '../ai/prompts.ts';
 import { complete, deltas, open, type Target } from '../ai/providers.ts';
@@ -23,7 +23,8 @@ function available(config: AiConfig, state: UserAiState): AiProviderConfig[] {
   return state.allowed ? config.providers : [];
 }
 
-function view(config: AiConfig, state: UserAiState): AiSettingsData {
+/** `hasKey` is whether a key this user can use is stored (see ai/key.ts), not whether the column is set. */
+function view(config: AiConfig, state: UserAiState, hasKey: boolean): AiSettingsData {
   const providers: AiProvider[] = available(config, state).map((p) => ({
     id: p.id,
     label: p.label,
@@ -39,7 +40,7 @@ function view(config: AiConfig, state: UserAiState): AiSettingsData {
     provider: s.provider,
     model: s.model,
     baseUrl: s.baseUrl,
-    hasKey: Boolean(s.apiKey),
+    hasKey,
     translateTo: s.translateTo ?? fallback,
     providers,
   };
@@ -72,10 +73,14 @@ export function registerAiRoutes(api: Api): void {
   const { deps } = api;
   const config = () => deps.ai?.config ?? AI_OFF;
   const invalidRequest = (c: Context<AppEnv>) => bad(c, 'invalid_request', 'Invalid request');
+  const keyOf = (userId: string, s: StoredAiSettings) =>
+    openAiKey(userId, s.apiKey, deps.config.encryptionKey, deps.log);
 
   api.route(ai.getSettings, async (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json(view(config(), await loadAiState(deps.db, c.get('userId'))), 200);
+    const userId = c.get('userId');
+    const state = await loadAiState(deps.db, userId);
+    return c.json(view(config(), state, keyOf(userId, state.settings) !== null), 200);
   });
 
   api.route(
@@ -113,7 +118,7 @@ export function registerAiRoutes(api: Api): void {
       if (next.provider !== before.provider || next.baseUrl !== before.baseUrl) next.apiKey = null;
       if (body.apiKey !== undefined) {
         const key = body.apiKey?.trim();
-        next.apiKey = key ? encrypt(key, deps.config.encryptionKey) : null;
+        next.apiKey = key ? sealAiKey(userId, key, deps.config.encryptionKey) : null;
       }
       if (body.translateTo !== undefined) {
         if (!LANGUAGE_TAG.test(body.translateTo)) {
@@ -128,7 +133,7 @@ export function registerAiRoutes(api: Api): void {
         next.enabled = body.enabled;
       }
       await saveAiSettings(deps.db, userId, next);
-      return c.json(view(config(), { ...state, settings: next }), 200);
+      return c.json(view(config(), { ...state, settings: next }, keyOf(userId, next) !== null), 200);
     },
     { onInvalid: invalidRequest },
   );
@@ -157,7 +162,7 @@ export function registerAiRoutes(api: Api): void {
       if (!isRead && body.action !== 'draft' && !text) return bad(c, 'invalid_request', 'text is required');
       if (body.action === 'draft' && !text && !prompt) return bad(c, 'invalid_request', 'prompt is required');
       if (body.action === 'ask' && !prompt) return bad(c, 'invalid_request', 'prompt is required');
-      const language = options.language ?? view(services.config, state).translateTo;
+      const language = options.language ?? view(services.config, state, false).translateTo;
       if (!LANGUAGE_TAG.test(language)) return bad(c, 'invalid_request', 'language is not a language tag');
       const timeZone = options.timeZone ?? 'UTC';
       if (!isTimeZone(timeZone)) return bad(c, 'invalid_request', 'timeZone is not a known time zone');
@@ -166,7 +171,7 @@ export function registerAiRoutes(api: Api): void {
       const s = state.settings;
       const provider = providers.find((p) => p.id === s.provider);
       const baseUrl = provider?.baseUrl ?? s.baseUrl;
-      const apiKey = s.apiKey ? decrypt(s.apiKey, deps.config.encryptionKey, deps.log) || null : null;
+      const apiKey = keyOf(userId, s);
       const model = s.model ?? provider?.defaultModel ?? null;
       if (!provider || !baseUrl || !model || (provider.needsKey && !apiKey)) {
         return c.json(

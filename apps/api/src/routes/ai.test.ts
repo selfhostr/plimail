@@ -2,7 +2,7 @@
 // disabled path (nothing sent), each protocol streamed and not, structured answers, failures, limits, and
 // the key and the mail never showing up in an answer or a log line.
 import { randomUUID } from 'node:crypto';
-import { createLogger } from '@plimail/core';
+import { createLogger, encrypt } from '@plimail/core';
 import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type AiConfig, aiConfigFromEnv } from '../ai/config.ts';
@@ -18,7 +18,14 @@ import {
 import { createAiServices } from '../ai/services.ts';
 import type { AppEnv } from '../env.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
-import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
+import {
+  createTestApp,
+  createTestDeps,
+  jsonOf,
+  loginCookie,
+  TEST_ENCRYPTION_KEY,
+  type TestDeps,
+} from '../testing.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
 const KEY = 'sk-test-secret-key-0123456789';
@@ -280,6 +287,65 @@ describe('ai.updateSettings', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'ai_unavailable' });
     expect(await (await settings(w, { translateTo: 'de' })).json()).toMatchObject({ translateTo: 'de' });
+  });
+});
+
+describe('ai.run: the stored key is bound to its user', () => {
+  // A write to the database without ENCRYPTION_KEY (SQL injection, an edited dump restored) must not turn
+  // `api_key` into a decryption oracle: a ciphertext moved in from another column or another user is
+  // never decrypted into a provider request.
+  const storedKey = async (userId: string) =>
+    (await t.pool.query('SELECT api_key FROM user_ai_settings WHERE user_id = $1', [userId])).rows[0]
+      .api_key as string;
+  const plant = (userId: string, value: string) =>
+    t.pool.query('UPDATE user_ai_settings SET api_key = $2 WHERE user_id = $1', [userId, value]);
+
+  it('an IMAP password ciphertext copied into api_key is never sent', async () => {
+    const victim = await world({ AI_PROVIDERS: 'mistral' });
+    const password = 'imap-password-of-the-victim';
+    const { rows } = await t.pool.query(
+      "INSERT INTO email_accounts (user_id, name, email_address, auth_pass) VALUES ($1, 'v', 'v@example.org', $2) RETURNING auth_pass",
+      [victim.userId, encrypt(password, TEST_ENCRYPTION_KEY)],
+    );
+    const attacker = await world({ AI_PROVIDERS: 'mistral' });
+    await enableMistral(attacker);
+    await plant(attacker.userId, rows[0].auth_pass);
+    fake.handler = (_req, res) => sendJson(res, 200, openaiAnswer('ok'));
+
+    const res = await run(attacker, { action: 'improve', text: 'x' });
+    const text = await res.text();
+    expect(res.status).toBe(409);
+    expect(JSON.parse(text)).toMatchObject({ code: 'ai_not_configured' });
+    expect(fake.requests).toHaveLength(0);
+    expect(text).not.toContain(password);
+    expect(attacker.logs.join('')).not.toContain(password);
+    expect(attacker.logs.some((l) => l.includes('"level":50') || l.includes('"level":"error"'))).toBe(true);
+    expect((await jsonOf(await call(attacker, 'GET', '/api/ai/settings'))).hasKey).toBe(false);
+  });
+
+  it("another user's key ciphertext is never sent", async () => {
+    const owner = await world({ AI_PROVIDERS: 'mistral' });
+    await enableMistral(owner);
+    const attacker = await world({ AI_PROVIDERS: 'mistral' });
+    await settings(attacker, { enabled: true, provider: 'mistral', apiKey: 'sk-attacker' });
+    await plant(attacker.userId, await storedKey(owner.userId));
+    fake.handler = (_req, res) => sendJson(res, 200, openaiAnswer('ok'));
+
+    const res = await run(attacker, { action: 'improve', text: 'x' });
+    expect(res.status).toBe(409);
+    expect(fake.requests).toHaveLength(0);
+    expect((await jsonOf(await call(attacker, 'GET', '/api/ai/settings'))).hasKey).toBe(false);
+    // The owner's own key still works.
+    expect((await run(owner, { action: 'improve', text: 'x' })).status).toBe(200);
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  it('a bare enc:v1 value without the binding is never sent', async () => {
+    const w = await world({ AI_PROVIDERS: 'mistral' });
+    await enableMistral(w);
+    await plant(w.userId, encrypt(KEY, TEST_ENCRYPTION_KEY));
+    expect((await run(w, { action: 'improve', text: 'x' })).status).toBe(409);
+    expect(fake.requests).toHaveLength(0);
   });
 });
 

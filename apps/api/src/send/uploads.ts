@@ -69,27 +69,32 @@ export async function storeUpload(
   file: { filename: string; contentType: string; data: Buffer },
   now: Date,
 ): Promise<StoredUpload | 'full'> {
-  const t = tables(db);
-  await t.deleteFrom('mail_attachment_uploads').where('expires_at', '<', now).execute();
-  const live = await t
-    .selectFrom('mail_attachment_uploads')
-    .select(sql<string>`COALESCE(SUM(size), 0)`.as('bytes'))
-    .where('user_id', '=', userId)
-    .executeTakeFirst();
-  if (Number(live?.bytes ?? 0) + file.data.length > MAX_LIVE_BYTES) return 'full';
-  const row = await t
-    .insertInto('mail_attachment_uploads')
-    .values({
-      user_id: userId,
-      filename: file.filename,
-      content_type: file.contentType,
-      size: file.data.length,
-      data: file.data,
-      expires_at: new Date(now.getTime() + UPLOAD_TTL_MS),
-    })
-    .returning(['id', 'filename', 'content_type', 'size', 'expires_at'])
-    .executeTakeFirstOrThrow();
-  return view(row);
+  await tables(db).deleteFrom('mail_attachment_uploads').where('expires_at', '<', now).execute();
+  // The user's row is locked while the total is read and the file added: uploads in parallel wait their turn
+  // instead of all passing the same check.
+  return db.transaction().execute(async (trx) => {
+    await trx.selectFrom('users').select('id').where('id', '=', userId).forUpdate().execute();
+    const t = tables(trx);
+    const live = await t
+      .selectFrom('mail_attachment_uploads')
+      .select(sql<string>`COALESCE(SUM(size), 0)`.as('bytes'))
+      .where('user_id', '=', userId)
+      .executeTakeFirst();
+    if (Number(live?.bytes ?? 0) + file.data.length > MAX_LIVE_BYTES) return 'full' as const;
+    const row = await t
+      .insertInto('mail_attachment_uploads')
+      .values({
+        user_id: userId,
+        filename: file.filename,
+        content_type: file.contentType,
+        size: file.data.length,
+        data: file.data,
+        expires_at: new Date(now.getTime() + UPLOAD_TTL_MS),
+      })
+      .returning(['id', 'filename', 'content_type', 'size', 'expires_at'])
+      .executeTakeFirstOrThrow();
+    return view(row);
+  });
 }
 
 export async function deleteUpload(db: Database, userId: string, id: string): Promise<boolean> {

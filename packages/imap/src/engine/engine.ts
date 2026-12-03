@@ -95,13 +95,13 @@ import { EngineEmitter, toEngineEvent } from './events.ts';
 import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
-import { budgetSignal, InboxRuns, settleBy, TICK_SYNC_BUDGET_MS } from './tickBudget.ts';
 import {
   createSyncSelectionStore,
   isInboxPath,
   isMissingTable,
   type SyncSelectionStore,
 } from './syncSelection.ts';
+import { budgetSignal, InboxRuns, settleBy, TICK_SYNC_BUDGET_MS } from './tickBudget.ts';
 
 /**
  * The contract's health, plus what the INBOX staleness probe (rule 37) last saw and the connection

@@ -39,7 +39,7 @@ out(`current key ${keyId(keyring.current)}, previous ${keyring.previous?.map(key
 out(`format ${args.format}${args.dryRun ? ', dry run: nothing is written' : ''}`);
 
 const log = createLogger({ logLevel: 'warn' });
-const pool = createPool(config, log, 2);
+const pool = createPool({ ...config, dbPoolMax: 2 }, log);
 const line = (r: ColumnReport) =>
   r.missing
     ? `${r.table}.${r.column}: no such column, skipped`

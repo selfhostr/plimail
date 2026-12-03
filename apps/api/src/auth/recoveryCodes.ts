@@ -18,7 +18,7 @@
 // counts while that secret is still the user's: codes of an earlier secret (left behind by the old backend
 // after a rollback, which neither knows nor deletes this table) never work with a new one.
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
-import { type Database, decrypt, encrypt } from '@plimail/core';
+import { type Database, decrypt, encrypt, type KeyInput } from '@plimail/core';
 import { type Generated, sql } from 'kysely';
 
 export const RECOVERY_CODE_COUNT = 10;
@@ -78,7 +78,7 @@ export class RecoveryKeyUnreadableError extends Error {
  */
 export async function recoveryKey(
   db: Database,
-  encryptionKey: string,
+  encryptionKey: KeyInput,
   log: DecryptLog,
   opts: { create?: boolean } = {},
 ): Promise<Buffer | null> {
@@ -181,7 +181,7 @@ export async function deleteRecoveryCodes(db: Database, userId: string): Promise
  */
 export async function useRecoveryCode(
   db: Database,
-  encryptionKey: string,
+  encryptionKey: KeyInput,
   log: DecryptLog,
   userId: string,
   secret: string,
@@ -206,7 +206,7 @@ export type RecoveryCodesStatus = { remaining: number; used: number; generatedAt
 /** Counts the user's codes made for `secret` (none when it is null: TOTP off or unreadable). */
 export async function recoveryCodesStatus(
   db: Database,
-  encryptionKey: string,
+  encryptionKey: KeyInput,
   log: DecryptLog,
   userId: string,
   secret: string | null,

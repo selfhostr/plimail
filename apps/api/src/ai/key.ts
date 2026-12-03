@@ -8,7 +8,7 @@
 // `AI_OPENAI_COMPATIBLE_URL`) set after the key was saved for another one. A value without the exact
 // binding is unreadable: logged, never sent, and reported as no key.
 import { createHash } from 'node:crypto';
-import { decrypt, encrypt, type Logger } from '@plimail/core';
+import { decrypt, encrypt, type KeyInput, type Logger } from '@plimail/core';
 
 const BINDING = 'ai-key:v2:';
 
@@ -21,7 +21,7 @@ const normalizedUrl = (url: string | null) => (url ?? '').trim().replace(/\/+$/,
 const bindingOf = (t: AiKeyTarget) =>
   `${BINDING}${t.userId}:${t.provider ?? ''}:${createHash('sha256').update(normalizedUrl(t.baseUrl)).digest('hex')}:`;
 
-export function sealAiKey(target: AiKeyTarget, key: string, encryptionKey: string): string {
+export function sealAiKey(target: AiKeyTarget, key: string, encryptionKey: KeyInput): string {
   return encrypt(`${bindingOf(target)}${key}`, encryptionKey);
 }
 
@@ -29,7 +29,7 @@ export function sealAiKey(target: AiKeyTarget, key: string, encryptionKey: strin
 export function openAiKey(
   target: AiKeyTarget,
   stored: string | null,
-  encryptionKey: string,
+  encryptionKey: KeyInput,
   log: Pick<Logger, 'error'>,
 ): string | null {
   if (!stored) return null;

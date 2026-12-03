@@ -74,6 +74,8 @@ describe('engineKeyring', () => {
       encryptionKeyPrevious: OLD,
       port: 3000,
       logLevel: 'info',
+      dbPoolMax: 10,
+      dbStatementTimeoutMs: 30_000,
     };
     expect(engineKeyring(config)).toEqual({ current: NEW, previous: [OLD] });
     expect(await passOpenedWith(engineKeyring(config))).toBe('sealed-before-rotation');

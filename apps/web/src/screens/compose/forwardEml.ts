@@ -45,10 +45,11 @@ export function useForwardAsAttachment() {
           size: blob.size,
           content: base64Of(await readDataUrl(blob, () => {})),
         };
-        const identities = identitiesOf(accounts.data);
+        const list = accounts.data ?? [];
+        const identities = identitiesOf(list);
         const fallback = defaultIdentity(identities, prefs.data?.defaultSender)?.value ?? 'account:';
         // The address the mail was sent to wins; a mail in an account that cannot send uses the default.
-        const received = replyIdentity(message, accounts.data);
+        const received = replyIdentity(message, list);
         const from = identities.some((i) => i.value === received) ? (received ?? fallback) : fallback;
         useCompose.getState().reopen({
           ...emptyDraft(from),

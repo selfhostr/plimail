@@ -138,5 +138,32 @@ export default defineFixtures({
       }
     },
   },
+  'accounts.setSyncedFolders': [
+    {
+      name: 'every folder',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: async (ctx) => {
+        // INBOX is always accepted: the list may still be empty when the folder list sync has not run yet
+        const listed = (await ctx.http.get(`/api/accounts/${ctx.account.id}/folders`)).body;
+        const folders = Array.isArray(listed) ? (listed as Array<{ path: string }>) : [];
+        return { paths: [...new Set(['INBOX', ...folders.map((f) => f.path)])] };
+      },
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'not found',
+      params: { id: NO_ID },
+      body: { paths: ['INBOX'] },
+      expectStatus: 404,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+    {
+      name: 'unknown folder',
+      params: (ctx) => ({ id: ctx.account.id }),
+      body: { paths: ['INBOX', 'No such folder, contract'] },
+      expectStatus: 400,
+      legacySkip: 'new route (#49): the old backend has none',
+    },
+  ],
   'accounts.delete': { params: account2 },
 });

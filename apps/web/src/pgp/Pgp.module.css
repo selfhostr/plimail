@@ -52,3 +52,85 @@
 .select {
   width: 100%;
 }
+
+.pgpBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.locked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+}
+
+.lockIcon {
+  display: inline-flex;
+  color: var(--c-ink-2);
+}
+
+.lockText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.lockTitle {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.lockNote {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.plain {
+  margin: 0;
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-lg, 15px);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 26px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-chip);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+
+.file:hover {
+  background: var(--c-line);
+  color: var(--c-ink-bright);
+}
+
+.fileSize {
+  color: var(--c-ink-3);
+}

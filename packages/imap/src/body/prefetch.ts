@@ -105,8 +105,8 @@ export const BACKFILL_MAX_RETRIES = 2;
 export const BACKFILL_BATCH = 50;
 
 /**
- * Messages without any stored body, newest first: not drafts (`\Draft`, or in the account's Drafts folder),
- * not deleted, and not one of `skip` (already tried in this run, so an empty answer cannot loop).
+ * Messages without any stored body, newest first: not drafts (`\Draft`, or in the account's Drafts folder), not
+ * in Trash or Junk (by special-use or the usual names), not deleted, and not one of `skip` (already tried in this run, so an empty answer cannot loop).
  */
 export async function missingBodies(
   db: Database,
@@ -123,7 +123,10 @@ export async function missingBodies(
     .where(
       sql<boolean>`NOT (coalesce(flags ? '\\Draft', false) OR EXISTS (
         SELECT 1 FROM folders f WHERE f.account_id = messages.account_id AND f.path = messages.folder
-          AND (f.special_use = '\\Drafts' OR lower(f.name) IN ('drafts', 'draft'))))`,
+          AND (f.special_use IN ('\\Drafts', '\\Trash', '\\Junk')
+            OR lower(f.name) IN ('drafts', 'draft', 'trash', 'deleted', 'deleted items', 'deleted messages',
+              'corbeille', 'éléments supprimés', 'spam', 'junk', 'junk e-mail', 'bulk mail', 'courrier indésirable',
+              'indésirables', 'pourriel', 'pourriels'))))`,
     );
   if (skip.size > 0) q = q.where('id', 'not in', [...skip]);
   const rows = await q

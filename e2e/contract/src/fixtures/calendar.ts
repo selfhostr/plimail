@@ -250,8 +250,9 @@ export default defineFixtures({
   'calendar.getEventReminders': [
     { name: 'not found', params: { eventId: NO_ID }, expectStatus: 404, legacySkip: NEW_REMINDERS },
     {
-      // createEvent's event has a 15 minute reminder.
+      // createEvent's event (write phase) has a 15 minute reminder.
       name: 'ok',
+      phase: 'write',
       params: event,
       after: (_ctx, body) => {
         const reminders = (body as { reminders: { kind: string; minutes?: number }[] }).reminders;

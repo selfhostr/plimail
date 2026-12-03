@@ -114,6 +114,23 @@ const mails: Mail[] = [
       { part: '4', filename: 'capture.png', type: 'image/png', size: Math.round(1.2 * 1024 * 1024) },
     ],
   },
+  // A draft of the Drafts folder: Écrire reopens it (screens/compose/savedDraft.ts).
+  {
+    id: id(7801),
+    rank: 0,
+    account: selfhostr,
+    folder: 'Drafts',
+    threadId: '<draft-devis@selfhostr.test>',
+    fromName: 'Noé',
+    fromEmail: 'noe@selfhostr.test',
+    to: [{ name: 'Sophie Martin', email: 'sophie.martin@perso.test' }],
+    subject: 'Devis atelier',
+    when: [0, 7, 40],
+    read: true,
+    snippet: "Voici le devis de l'atelier.",
+    paragraphs: ['Bonjour Sophie,', "Voici le devis de l'atelier."],
+    attachments: [{ part: '2', filename: 'devis.pdf', type: 'application/pdf', size: 12 }],
+  },
   single(
     7101,
     1,

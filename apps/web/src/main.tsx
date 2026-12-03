@@ -3,6 +3,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createQueryClient } from './app/api.ts';
+import { installPageErrors } from './app/pageErrors.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
 import { prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
@@ -11,6 +12,7 @@ import { registerAppWorker, workerWanted } from './pwa/register.ts';
 import './styles/global.css';
 
 async function main() {
+  installPageErrors();
   listenEarlyPaletteKey();
   if (import.meta.env.MODE === 'mock') {
     const { startMockApi } = await import('./mocks/browser.ts');

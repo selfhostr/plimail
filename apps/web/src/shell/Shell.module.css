@@ -18,6 +18,16 @@
   border-right: 1px solid var(--c-line);
 }
 
+.sidebar[data-gliding] {
+  transition: width var(--motion-slow) var(--motion-standard);
+}
+
+/* While it glides, the labels stay on one line (the column clips them) instead of wrapping as it narrows. */
+.sidebar[data-gliding] .top {
+  overflow-x: hidden;
+  white-space: nowrap;
+}
+
 .handle {
   position: absolute;
   top: 0;

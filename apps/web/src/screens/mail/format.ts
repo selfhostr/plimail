@@ -70,9 +70,18 @@ export function readingDate(iso: string | null, now: Date): string {
 }
 
 /** The full date and time, for the tooltip of a shortened one. */
+const fullDates = new Map<string, string>();
+
+/** The `title` of every row: the long date format is the dearest one, and a scroll draws each row again. */
 export function fullDate(iso: string | null): string | undefined {
   if (!iso) return undefined;
-  return format(new Date(iso), 'full');
+  let text = fullDates.get(iso);
+  if (text === undefined) {
+    if (fullDates.size >= 5000) fullDates.clear();
+    text = format(new Date(iso), 'full');
+    fullDates.set(iso, text);
+  }
+  return text;
 }
 
 export type Sender = { name: string | null; email: string | null };

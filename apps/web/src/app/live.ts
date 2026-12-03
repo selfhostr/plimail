@@ -5,6 +5,7 @@ import { createWsManager, type WsManager } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { closeForEvent } from '../pwa/closeRead.ts';
+import { soundForEvent } from '../sounds/useSound.ts';
 import { createEventBatcher } from './eventBatch.ts';
 import { syncStoreFor } from './sync.ts';
 
@@ -25,6 +26,7 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       url: wsUrl(window.location, userId),
       onEvent: (event) => {
         closeForEvent(event);
+        soundForEvent(queryClient, event);
         batcher.push(event);
       },
       invalidateAll: () => {

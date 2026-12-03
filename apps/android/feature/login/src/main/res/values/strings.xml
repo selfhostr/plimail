@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- French copy of the sign-in, worded like the web app (apps/web/src/screens/auth/strings.ts). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="login_title">Connexion</string>
+    <string name="login_hint">Connecte-toi pour lire ton courrier.</string>
+    <string name="login_server">Adresse du serveur</string>
+    <string name="login_server_placeholder">mail.exemple.ch</string>
+    <string name="login_username">Nom d\'utilisateur</string>
+    <string name="login_password">Mot de passe</string>
+    <string name="login_show_password">Afficher le mot de passe</string>
+    <string name="login_hide_password">Masquer le mot de passe</string>
+    <string name="login_show">Afficher</string>
+    <string name="login_hide">Masquer</string>
+    <string name="login_submit">Se connecter</string>
+    <string name="login_or">ou</string>
+    <string name="login_scan_qr">Scanner un QR code</string>
+
+    <string name="second_title">Vérification en deux étapes</string>
+    <string name="second_totp_hint">Saisis le code à 6 chiffres affiché par ton application d\'authentification.</string>
+    <string name="second_recovery_hint">Saisis un de tes codes de récupération. Chaque code ne sert qu\'une fois.</string>
+    <string name="second_email_hint">Un code à 6 chiffres vient d\'être envoyé à %1$s.</string>
+    <string name="second_resent">Nouveau code envoyé à %1$s.</string>
+    <string name="second_code">Code</string>
+    <string name="second_recovery_code">Code de récupération</string>
+    <string name="second_submit">Vérifier</string>
+    <string name="second_resend">Renvoyer le code</string>
+    <string name="second_use_recovery">Utiliser un code de récupération</string>
+    <string name="second_use_totp">Utiliser l\'application d\'authentification</string>
+    <string name="second_back">Utiliser un autre compte</string>
+    <string name="enroll_title">Active la vérification en deux étapes</string>
+    <string name="enroll_hint">Ce serveur l\'exige. Active-la dans l\'application web (Réglages &gt; Sécurité), puis connecte ce téléphone.</string>
+
+    <string name="qr_title">Scanner un QR code</string>
+    <string name="qr_hint">Bientôt : scanne le code affiché dans Réglages &gt; Sécurité de l\'application web pour connecter ce téléphone sans mot de passe.</string>
+    <string name="back_to_login">Retour à la connexion</string>
+
+    <string name="error_required">Remplis ce champ.</string>
+    <string name="error_server_url">Cette adresse n\'est pas valable. Exemple : mail.exemple.ch</string>
+    <string name="error_credentials">Nom d\'utilisateur ou mot de passe incorrect.</string>
+    <string name="error_too_many">Trop d\'essais. La connexion est bloquée quelques minutes : réessaie plus tard.</string>
+    <string name="error_timed_out">Le délai est dépassé. Reconnecte-toi.</string>
+    <string name="error_code">Code incorrect. Vérifie que l\'heure de ton appareil est juste, puis réessaie.</string>
+    <string name="error_email_code">Code incorrect ou expiré.</string>
+    <string name="error_resend_wait">Attends quelques minutes avant de demander un nouveau code.</string>
+    <string name="error_smtp_off">L\'envoi de mails est désactivé sur ce serveur.</string>
+    <string name="error_password_off">La connexion par mot de passe est désactivée sur ce serveur.</string>
+    <string name="error_too_many_devices">Trop d\'appareils sont connectés. Déconnectes-en un dans Réglages &gt; Sécurité.</string>
+    <string name="error_not_plimail">Ce serveur ne répond pas comme un serveur Plimail. Vérifie l\'adresse.</string>
+    <string name="error_unreachable">Le serveur ne répond pas. Vérifie l\'adresse et ta connexion, puis réessaie.</string>
+    <string name="error_server">Le serveur a rencontré une erreur. Réessaie dans un instant.</string>
+</resources>

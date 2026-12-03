@@ -22,6 +22,7 @@ import { ForgotPage, ResetPage } from '../screens/auth/RecoveryPages.tsx';
 import { RegisterPage } from '../screens/auth/RegisterPage.tsx';
 import { validateLoginSearch } from '../screens/auth/session.ts';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
+import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { ScheduledScreen } from '../screens/mail/ScheduledScreen.tsx';
@@ -36,6 +37,10 @@ import { Gate } from './Gate.tsx';
 const CalendarScreen = lazyRouteComponent(() => import('../screens/calendar/Calendar.tsx'), 'CalendarScreen');
 const ContactsPage = lazyRouteComponent(() => import('../screens/contacts/ContactsPage.tsx'), 'ContactsPage');
 const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
+const AttachmentsScreen = lazyRouteComponent(
+  () => import('../screens/mail/actions/AttachmentsScreen.tsx'),
+  'AttachmentsScreen',
+);
 const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
 const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');
 const screens = [CalendarScreen, ContactsPage, TasksPage, SettingsPage, AdminPage];
@@ -122,13 +127,17 @@ const forgot = createRoute({ getParentRoute: () => top, path: '/forgot', compone
 const reset = createRoute({ getParentRoute: () => top, path: '/reset', component: () => <ResetPage /> });
 
 /** `?m=<id>`: the open message. `?q=<text>`: the search shown in the list. Anything else is dropped. */
-function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; acc?: string } {
+function mailSearch(search: Record<string, unknown>): { m?: string; q?: string; acc?: string; cat?: string } {
   const q = typeof search.q === 'string' ? search.q.trim() : '';
   return {
     ...(typeof search.m === 'string' && search.m ? { m: search.m } : {}),
     ...(q ? { q } : {}),
     // `?acc=` is the account a search is limited to; it means nothing without a search.
     ...(q && typeof search.acc === 'string' && search.acc ? { acc: search.acc } : {}),
+    // `?cat=`: one of the five categories, whatever the server stored.
+    ...(typeof search.cat === 'string' && CATEGORY_IDS.includes(search.cat as never)
+      ? { cat: search.cat }
+      : {}),
   };
 }
 
@@ -146,9 +155,9 @@ const mail = createRoute({
   path: '/mail',
   validateSearch: unifiedSearch,
   component: function UnifiedMail() {
-    const { m, q, acc, messageId } = mail.useSearch();
+    const { m, q, acc, cat, messageId } = mail.useSearch();
     useOpenByMessageId(messageId);
-    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} acc={acc} />;
+    return <MailScreen key="unified" scope={{ folder: 'INBOX' }} openId={m} q={q} acc={acc} cat={cat} />;
   },
 });
 
@@ -169,13 +178,19 @@ const mailScheduled = createRoute({
   component: ScheduledScreen,
 });
 
+const mailAttachments = createRoute({
+  getParentRoute: () => root,
+  path: '/mail/attachments',
+  component: AttachmentsScreen,
+});
+
 const mailFolder = createRoute({
   getParentRoute: () => root,
   path: '/mail/$account/$folder',
   validateSearch: mailSearch,
   component: function MailFolder() {
     const { account, folder } = mailFolder.useParams();
-    const { m, q, acc } = mailFolder.useSearch();
+    const { m, q, acc, cat } = mailFolder.useSearch();
     // A new folder starts afresh: no open thread, no cursor from the previous one.
     return (
       <MailScreen
@@ -184,6 +199,7 @@ const mailFolder = createRoute({
         openId={m}
         q={q}
         acc={acc}
+        cat={cat}
       />
     );
   },
@@ -307,6 +323,7 @@ export const routeTree = top.addChildren([
     mail,
     mailSnoozed,
     mailScheduled,
+    mailAttachments,
     mailFolder,
     calendar,
     contacts,

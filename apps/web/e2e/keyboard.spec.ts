@@ -85,6 +85,8 @@ test('g, c, / and ? from the keyboard alone', async ({ page }) => {
   await page.keyboard.press('g');
   await page.keyboard.press('a');
   await expect(page).toHaveURL(/\/calendar/);
+  // The URL changes before the screen is drawn: a key pressed in between lands on the screen that leaves.
+  await expect(page.getByRole('main').getByRole('button', { name: 'Semaine suivante' })).toBeVisible();
   await page.keyboard.press('?');
   const help = page.getByRole('dialog', { name: 'Raccourcis clavier' });
   await expect(help.getByRole('region', { name: 'Agenda' })).toBeVisible();
@@ -104,8 +106,10 @@ test('g, c, / and ? from the keyboard alone', async ({ page }) => {
   await page.keyboard.press('g');
   await page.keyboard.press('c');
   await expect(page).toHaveURL(/\/contacts/);
-  await expect(page.locator('main [data-kb-item]').first()).toBeVisible();
+  // The task rows are `data-kb-item` too: wait for the contact rows, not for the list that leaves.
+  const firstContact = page.locator('main a[data-kb-item][href^="/contacts"]').first();
+  await expect(firstContact).toBeVisible();
   await page.keyboard.press('j');
-  await expect(page.locator('main [data-kb-item]').first()).toBeFocused();
+  await expect(firstContact).toBeFocused();
   await page.screenshot({ path: join(outDir, 'focus-contacts.png') });
 });

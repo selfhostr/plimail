@@ -41,6 +41,8 @@ for (const theme of ['dark', 'light'] as const) {
   test(`${theme}: the rules, then the message menu`, async ({ page }) => {
     await page.clock.setFixedTime(NOW);
     await page.goto('/settings/general');
+    // The app is up (and has read the preferences) before anything is clicked or the route changes.
+    await expect(page.getByRole('heading', { level: 1, name: 'Général' })).toBeVisible({ timeout: 15_000 });
     if (theme === 'light') await page.getByText('Clair', { exact: true }).click();
     await go(page, '/settings/notifications');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);

@@ -22,7 +22,8 @@ import {
 } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
-import { attachmentSafetyHeaders, servedAttachmentType } from '../mail/body.ts';
+import { attachmentSafetyHeaders, imageProxyPath, servedAttachmentType } from '../mail/body.ts';
+import { imageToken, imageTokenKey } from '../mail/imageProxy.ts';
 import type { Api } from '../route.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
 import * as scheduled from '../send/scheduled.ts';
@@ -529,8 +530,9 @@ export function registerMailSendRoutes(api: Api): void {
       ) {
         return answer(c, 409, { error: 'This reply draft changed on the mail server. Try again.' });
       }
+      const tokenKey = imageTokenKey(c.get('deps').config.sessionSecret);
       const proxied = (raw: string, width: number | null) =>
-        `/api/mail/messages/${draft.id}/image?u=${encodeURIComponent(raw)}${width ? `&w=${width}` : ''}`;
+        imageProxyPath(draft.id, raw, width, (ref) => imageToken(tokenKey, userId, draft.id, ref));
       const html = body.html
         ? proxyRemoteImages(
             sanitizeEmail(body.html, { preserveDraftSignature: true, onWarning: () => {} }),

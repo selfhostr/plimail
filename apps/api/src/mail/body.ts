@@ -203,7 +203,12 @@ export function imagesBlocked(prefs: ImagePrefs, sender: string | null, forceSho
   return true;
 }
 
-export type BodyOptions = { remoteImages: boolean; original: boolean };
+export type BodyOptions = {
+  remoteImages: boolean;
+  original: boolean;
+  /** The proxy token of a reference (see imageProxy.ts), added to each proxied URL. */
+  imageToken: (ref: string) => string;
+};
 
 export const BODY_REPAIR_TIMEOUT_MS = 8_000;
 export const REPAIR_RETRY_MS = 10 * 60_000;
@@ -413,7 +418,12 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
  * The proxy URL of a reference as written. Encoded beyond encodeURIComponent (which keeps ! ' ( ) *)
  * so it is safe in an attribute, an inline style or a <style> block.
  */
-export function imageProxyPath(messageId: string, raw: string, width: number | null): string {
+export function imageProxyPath(
+  messageId: string,
+  raw: string,
+  width: number | null,
+  token: (ref: string) => string,
+): string {
   // A lone surrogate would make encodeURIComponent throw (and the body answer 500): it becomes
   // U+FFFD, so that reference matches nothing and its image is simply not served.
   const wellFormed = raw.replace(LONE_SURROGATE, '\uFFFD');
@@ -422,7 +432,7 @@ export function imageProxyPath(messageId: string, raw: string, width: number | n
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
   const w = width !== null && Number.isInteger(width) && width >= 1 && width <= 4000 ? `&w=${width}` : '';
-  return `/api/mail/messages/${messageId}/image?u=${u}${w}`;
+  return `/api/mail/messages/${messageId}/image?u=${u}${w}&t=${token(wellFormed)}`;
 }
 
 /**
@@ -460,7 +470,11 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
       shown = blockRemoteImages(local);
     } else {
       const stats: { trackers?: number } = {};
-      shown = proxyRemoteImages(local, (raw, width) => imageProxyPath(row.id, raw, width), stats);
+      shown = proxyRemoteImages(
+        local,
+        (raw, width) => imageProxyPath(row.id, raw, width, opts.imageToken),
+        stats,
+      );
       trackers = stats.trackers ?? 0;
     }
     const parts = splitDarkScheme(shown);

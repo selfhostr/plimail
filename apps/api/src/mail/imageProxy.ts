@@ -2,8 +2,10 @@
 // images a reader allowed to /api/mail/messages/<id>/image?u=<reference>, so the sender's server sees
 // Plimail, never the reader.
 //
-// It is not an open proxy: a reference is fetched only when that message of the user's holds it, as
-// written, among its remote image references (trackers excluded). The fetch goes through the outbound
+// It is not an open proxy: a reference is fetched only when the URL carries the token the body route
+// issued for it (an HMAC of the user, the message and the reference, minted only when that response
+// shows remote images), and that message of the user's holds it, as written, among its remote image
+// references (trackers excluded). The fetch goes through the outbound
 // guard (outbound.ts: https only, public addresses only on every hop, socket pinned to the checked
 // address), sends no cookie and no referrer, must start answering within 8 s and end within 15 s, and
 // reads at most 10 MiB. At most 6 fetches run at once per user; the rest wait. Only raster images
@@ -11,7 +13,7 @@
 //
 // Images are not resized: `w` only takes part in the cache key and the ETag (no image library in the
 // workspace). A small in-memory cache keeps recent images; failures are remembered for 10 minutes.
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { remoteImageRefs, splitDarkScheme, withoutCidMarker } from '@plimail/mime';
 import { guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 
@@ -58,6 +60,33 @@ export function sniffImageType(b: Uint8Array): string | null {
   if (b.length >= 2 && ascii(0, 2) === 'BM') return 'image/bmp';
   if (b.length >= 4 && b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return 'image/x-icon';
   return null;
+}
+
+/** The key of the proxy tokens, derived from the session secret. */
+export const imageTokenKey = (sessionSecret: string): Buffer =>
+  createHmac('sha256', sessionSecret).update('plimail:image-proxy-token').digest();
+
+/** The token of one proxied reference: 128 bits of an HMAC of the user, the message and the reference. */
+export function imageToken(key: Buffer, userId: string, messageId: string, ref: string): string {
+  return createHmac('sha256', key)
+    .update(`${userId}\u0000${messageId}\u0000${ref}`)
+    .digest()
+    .subarray(0, 16)
+    .toString('base64url');
+}
+
+/** Whether `token` is the token of that reference, compared in constant time. */
+export function imageTokenValid(
+  key: Buffer,
+  userId: string,
+  messageId: string,
+  ref: string,
+  token: string | undefined,
+): boolean {
+  if (!token) return false;
+  const want = Buffer.from(imageToken(key, userId, messageId, ref));
+  const got = Buffer.from(token);
+  return got.length === want.length && timingSafeEqual(got, want);
 }
 
 /** The remote image references of a stored body, as served (dark CSS split out) and as stored. */

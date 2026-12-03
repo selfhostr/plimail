@@ -60,6 +60,9 @@ import {
   imageHeaders,
   imageKey,
   imageRefsOf,
+  imageToken,
+  imageTokenKey,
+  imageTokenValid,
   proxyWidth,
 } from '../mail/imageProxy.ts';
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
@@ -296,6 +299,9 @@ function registerReads(api: Api, ctx: MailContext) {
   /** Users with a message source being fetched: it is buffered whole, so one at a time per user. */
   const rawsInProgress = new Set<string>();
   const { db } = ctx;
+  const tokenKey = imageTokenKey(api.deps.config.sessionSecret);
+  const signer = (userId: string, messageId: string) => (ref: string) =>
+    imageToken(tokenKey, userId, messageId, ref);
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
     const folders = await listFolders(db, c.get('userId'), params.id);
@@ -477,6 +483,7 @@ function registerReads(api: Api, ctx: MailContext) {
         serveBody(loaded.row, await imagePrefs(db, userId), {
           remoteImages: query.remoteImages === '1',
           original: query.original === '1',
+          imageToken: signer(userId, loaded.row.id),
         }),
       );
     },
@@ -495,6 +502,7 @@ function registerReads(api: Api, ctx: MailContext) {
       const served = serveBody(loaded.row, await imagePrefs(db, userId), {
         remoteImages: query.remoteImages === '1',
         original: false,
+        imageToken: signer(userId, loaded.row.id),
       });
       return c.body(renderDocument(served, query.theme ?? 'dark'), 200, RENDER_HEADERS);
     },
@@ -588,6 +596,8 @@ function registerReads(api: Api, ctx: MailContext) {
       const userId = c.get('userId');
       // remoteImages 'never': the proxy loads nothing, whatever the reference.
       if ((await imagePrefs(db, userId)).never) return noBody(c, 404);
+      // Only a URL the body route issued, with images shown, is served.
+      if (!imageTokenValid(tokenKey, userId, params.id, query.u, query.t)) return noBody(c, 404);
       const width = proxyWidth(query.w);
       const images = ctx.runtime.images;
       const refsKey = `${userId}:${params.id}`;
@@ -810,7 +820,7 @@ function registerReads(api: Api, ctx: MailContext) {
   });
 }
 
-const noOpts = { remoteImages: false, original: false };
+const noOpts = { remoteImages: false, original: false, imageToken: () => '' };
 
 function registerActions(api: Api, ctx: MailContext) {
   const { db } = ctx;

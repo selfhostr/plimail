@@ -10,6 +10,7 @@ import { bridgeEngineToBus } from '../src/engineBridge.ts';
 import { MessageMismatchError } from '../src/fakeEngine.ts';
 import { MailRuntime } from '../src/mail/context.ts';
 import { type FakeNet, fakeOutbound, PNG } from '../src/mail/fakeOutbound.ts';
+import { imageToken, imageTokenKey } from '../src/mail/imageProxy.ts';
 import { SEARCH_TIMEOUT_MS, searchMessages } from '../src/mail/search.ts';
 import { mailRoutes } from '../src/routes/mail.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
@@ -2302,8 +2303,11 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       }
     });
 
-    const imageUrl = (id: string, u: string, w?: number) =>
-      `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}`;
+    // The URL the body route issues: with the token of this user, message and reference.
+    const imageUrl = (id: string, u: string, w?: number, t = token(id, u)) =>
+      `/api/mail/messages/${id}/image?u=${encodeURIComponent(u)}${w ? `&w=${w}` : ''}${t ? `&t=${t}` : ''}`;
+    const token = (id: string, u: string, user = userId) =>
+      imageToken(imageTokenKey(deps.config.sessionSecret), user, id, u);
 
     it('proxies a remote image the message holds, with cache headers, ETag and 304', async () => {
       const m = await msg('INBOX', {
@@ -2336,6 +2340,19 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
       // Not in the message: never fetched.
       expect((await call('GET', imageUrl(m.id, 'https://cdn.example/other.png'))).status).toBe(404);
+      // In the message, but without the token the body route issued (or with another one): never fetched.
+      net.replies.set('https://cdn.example/c.png', { status: 200, body: PNG });
+      const c = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/c.png"></p>' });
+      for (const t of [
+        '',
+        'x',
+        token(m.id, 'https://cdn.example/c.png'),
+        token(c.id, 'https://cdn.example/a.png'),
+      ]) {
+        const res = await call('GET', imageUrl(c.id, 'https://cdn.example/c.png', undefined, t));
+        expect([t, res.status]).toEqual([t, 404]);
+      }
+      expect(net.requests).toHaveLength(1);
       // In the message but on a private address: 502, remembered with a short cache.
       const blocked = await call('GET', imageUrl(m.id, 'https://inside.example/b.png'));
       expect(blocked.status).toBe(502);
@@ -2358,7 +2375,9 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const m = await msg('INBOX', { body_html: '<p><img src="https://cdn.example/a(1).png"></p>' });
       const body = await get(`/api/mail/messages/${m.id}/body?remoteImages=1`);
       const src = /src="([^"]+)"/.exec(body.data.html as string)?.[1] as string;
-      expect(src).toBe(`/api/mail/messages/${m.id}/image?u=https%3A%2F%2Fcdn.example%2Fa%281%29.png`);
+      expect(src).toBe(
+        `/api/mail/messages/${m.id}/image?u=https%3A%2F%2Fcdn.example%2Fa%281%29.png&t=${token(m.id, 'https://cdn.example/a(1).png')}`,
+      );
       net.dns.set('cdn.example', ['93.184.216.34']);
       net.replies.set('https://cdn.example/a(1).png', { status: 200, body: PNG });
       expect((await call('GET', src.replace(/&amp;/g, '&'))).status).toBe(200);

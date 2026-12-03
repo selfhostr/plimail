@@ -10,6 +10,9 @@ import {
   ImageFailure,
   ImageProxyState,
   imageRefsOf,
+  imageToken,
+  imageTokenKey,
+  imageTokenValid,
   proxyWidth,
   sniffImageType,
   UserLimiter,
@@ -61,15 +64,34 @@ describe('image proxy', () => {
   });
 
   it('builds proxy URLs that survive a CSS url() (parentheses and quotes encoded)', () => {
-    expect(imageProxyPath('id', "https://x.example/a(1)'.png", 300)).toBe(
-      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa%281%29%27.png&w=300',
+    // The token is computed on the reference as the proxy will read it back from `u`.
+    const tok = (ref: string) => (ref.includes('\uD800') ? 'bad' : 'T21');
+    expect(imageProxyPath('id', "https://x.example/a(1)'.png", 300, tok)).toBe(
+      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa%281%29%27.png&w=300&t=T21',
     );
-    expect(imageProxyPath('id', 'https://x.example/\uD800a.png', null)).toBe(
-      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2F%EF%BF%BDa.png',
+    expect(imageProxyPath('id', 'https://x.example/\uD800a.png', null, tok)).toBe(
+      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2F%EF%BF%BDa.png&t=T21',
     );
-    expect(imageProxyPath('id', 'https://x.example/a.png', null)).toBe(
-      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa.png',
+    expect(imageProxyPath('id', 'https://x.example/a.png', null, tok)).toBe(
+      '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa.png&t=T21',
     );
+  });
+
+  it('signs a reference for one user and one message', () => {
+    const key = imageTokenKey('secret');
+    const t = imageToken(key, 'u1', 'm1', 'https://x.example/a.png');
+    expect(t).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(imageTokenValid(key, 'u1', 'm1', 'https://x.example/a.png', t)).toBe(true);
+    for (const [user, msg, ref, token] of [
+      ['u2', 'm1', 'https://x.example/a.png', t],
+      ['u1', 'm2', 'https://x.example/a.png', t],
+      ['u1', 'm1', 'https://x.example/b.png', t],
+      ['u1', 'm1', 'https://x.example/a.png', undefined],
+      ['u1', 'm1', 'https://x.example/a.png', `${t}x`],
+    ] as const) {
+      expect(imageTokenValid(key, user, msg, ref, token)).toBe(false);
+    }
+    expect(imageTokenValid(imageTokenKey('other'), 'u1', 'm1', 'https://x.example/a.png', t)).toBe(false);
   });
 
   it('answers 404 for upstream 404/410, 502 otherwise, 415 for SVG or non-images, 413 when too large', async () => {

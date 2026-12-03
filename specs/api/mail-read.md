@@ -695,14 +695,16 @@ Source: `backend/src/routes/mail.js:836-910`.
 
 ## mail.getImage
 
-`GET /api/mail/messages/:id/image?u=<reference>&w=<width>`
+`GET /api/mail/messages/:id/image?u=<reference>&w=<width>&t=<token>`
 
 The remote image proxy. The body route rewrites allowed remote images to this URL so the sender's
 server never sees the reader.
 
 - **Query.** `u` (required, at most 8192 chars): the image reference exactly as the message's HTML
-  writes it. `w` (optional): shown width, used only when an integer 1..4000.
-- **Rules.** Only a reference present in that message's stored HTML (or in the HTML as served) is
+  writes it. `w` (optional): shown width, used only when an integer 1..4000. `t`: the token the body
+  routes (`mail.getBody`, `mail.renderBody`, a reopened draft) add to each URL they proxy, only in a
+  response that shows remote images: a keyed HMAC of the user, the message and `u` (new backend).
+- **Rules.** A URL without the right `t` answers `404` and fetches nothing. Only a reference present in that message's stored HTML (or in the HTML as served) is
   fetched; it is not an open proxy. The fetch refuses private and reserved addresses on every redirect
   and plain HTTP, sends no cookie and no referrer, must start answering within 8 s and finish within
   15 s, at most 10 MiB, at most 6 fetches at once per user. Only raster images recognized by their

@@ -325,6 +325,8 @@ export const ReactionsResponse = z.object({ reactions: z.array(Reaction) });
 export const ImageQuery = z.object({
   u: z.string().min(1).max(8192),
   w: z.string().optional(),
+  /** The token the body route issued with the URL; without the right one the answer is 404. */
+  t: z.string().max(64).optional(),
 });
 
 // ── Search ──────────────────────────────────────────────────────────────────

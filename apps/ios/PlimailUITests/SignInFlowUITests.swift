@@ -50,10 +50,9 @@ final class SignInFlowUITests: XCTestCase {
         code.typeText("123456")
         screenshot("3-double-authentification")
         app.buttons["verifyButton"].tap()
-        dismissSavePasswordPrompt(app)
 
         // Every account's inbox, newest first, split into today and older.
-        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForExistence(timeout: 15))
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
         XCTAssertTrue(app.staticTexts["Aujourd'hui"].exists)
         XCTAssertTrue(app.staticTexts["Plus anciens"].exists)
@@ -98,16 +97,24 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("7-erreur-connexion")
     }
 
-    /// iOS offers to save the password after a sign-in; it is not part of the app.
+    /// Waits for `element` while closing the offer to save the password that iOS may show after a sign-in,
+    /// at any moment: the element must be there with no offer on screen for three checks in a row.
     @MainActor
-    private func dismissSavePasswordPrompt(_ app: XCUIApplication) {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Not Now", "Plus tard", "Pas maintenant"] {
-            for button in [app.buttons[label], springboard.buttons[label]] where button.waitForExistence(timeout: 2) {
-                button.tap()
-                return
+    private func waitPastSavePasswordPrompt(_ app: XCUIApplication, until element: XCUIElement) -> Bool {
+        let offers = ["Not Now", "Plus tard", "Pas maintenant"].map { app.buttons[$0] }
+        var calm = 0
+        for _ in 0..<40 {
+            if let offer = offers.first(where: \.exists) {
+                offer.tap()
+                calm = 0
+            } else if element.exists {
+                calm += 1
+                if calm == 3 { return true }
             }
+            sleep(1)
         }
+        screenshot("echec-attente")
+        return false
     }
 
     @MainActor

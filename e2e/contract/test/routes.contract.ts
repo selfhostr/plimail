@@ -34,6 +34,7 @@ beforeAll(async () => {
   ctx = await bootstrap(env, {
     beforeSeed: async (http) => {
       await ws.open(env.baseUrl, http.jar.header());
+      await ws.waitFor('connected');
       ws.ping();
     },
   });

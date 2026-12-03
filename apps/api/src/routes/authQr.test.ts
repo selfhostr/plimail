@@ -60,8 +60,14 @@ async function user(name: string, extra: Record<string, unknown> = {}): Promise<
 }
 
 /** A signed-in browser session of the user. */
-const browser = (userId: string, username: string) =>
-  loginCookie(deps, { userId, username, isAdmin: false, sessionEpoch: 0 });
+const browser = (userId: string, username: string, reauthAt: number | null = clock) =>
+  loginCookie(deps, {
+    userId,
+    username,
+    isAdmin: false,
+    sessionEpoch: 0,
+    ...(reauthAt === null ? {} : { reauthAt }),
+  });
 
 // biome-ignore lint/suspicious/noExplicitAny: answers read loosely
 type Answer = { status: number; body: any; res: Response };
@@ -302,6 +308,67 @@ describe('A: pairing a phone from a signed-in browser', () => {
     expect((await call('GET', `/api/auth/qr/pairings/${created.body.id}?wait=26`, { cookie })).status).toBe(
       400,
     );
+  });
+
+  it('needs the password, or a sign-in of the last 10 minutes, to create a pairing', async () => {
+    const ann = await user('ann');
+    const stale = await browser(ann, 'ann', null);
+    const refused = await call('POST', '/api/auth/qr/pairings', { cookie: stale });
+    expect(refused).toMatchObject({ status: 403, body: { code: 'reauth_required' } });
+    const wrong = await call('POST', '/api/auth/qr/pairings', {
+      cookie: stale,
+      body: { currentPassword: 'nope' },
+    });
+    expect(wrong).toMatchObject({ status: 403, body: { code: 'wrong_password' } });
+    const ok = await call('POST', '/api/auth/qr/pairings', {
+      cookie: stale,
+      body: { currentPassword: PASSWORD },
+    });
+    expect(ok.status).toBe(200);
+    const recent = await browser(ann, 'ann');
+    clock += 11 * 60_000;
+    expect((await call('POST', '/api/auth/qr/pairings', { cookie: recent })).body.code).toBe(
+      'reauth_required',
+    );
+  });
+
+  it('checks the policy again at approval', async () => {
+    const ann = await user('ann');
+    const cookie = await browser(ann, 'ann');
+    const p = await claimed(cookie);
+    await t.pool.query(
+      "INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required') ON CONFLICT (key) DO UPDATE SET value = 'required'",
+    );
+    const r = await call('POST', `/api/auth/qr/pairings/${p.id}/approve`, { cookie });
+    expect(r).toMatchObject({ status: 403, body: { code: 'mfa_required' } });
+    expect((await exchange(p.id, p.verifier)).body.status).toBe('claimed');
+  });
+
+  it('strips format and control characters from the device name the phone chose', async () => {
+    const ann = await user('ann');
+    const cookie = await browser(ann, 'ann');
+    const created = await call('POST', '/api/auth/qr/pairings', { cookie });
+    const claim = await call('POST', '/api/auth/qr/pairings/claim', {
+      body: {
+        code: created.body.code,
+        codeChallenge: pkce().challenge,
+        deviceName: '\u202Eenohpi ruoY\u200B\u0085x\u2066',
+        platform: 'ios',
+      },
+    });
+    expect(claim.status).toBe(200);
+    const status = await call('GET', `/api/auth/qr/pairings/${created.body.id}`, { cookie });
+    expect(status.body.device.name).toBe('enohpi ruoY x');
+    const only = await call('POST', '/api/auth/qr/pairings', { cookie });
+    const empty = await call('POST', '/api/auth/qr/pairings/claim', {
+      body: {
+        code: only.body.code,
+        codeChallenge: pkce().challenge,
+        deviceName: '\u202E\u200B',
+        platform: 'ios',
+      },
+    });
+    expect(empty.status).toBe(400);
   });
 
   it('replaces the open pairing of the same session, and refuses without a second factor when required', async () => {
@@ -552,6 +619,46 @@ describe('B: signing a browser in from a signed-in device', () => {
     await new Promise((r) => setTimeout(r, 20));
     await call('POST', `/api/auth/qr/logins/${req.id}/approve`, { token, body: {} });
     expect((await second).body.status).toBe('approved');
+  });
+
+  it('does not count as a fresh re-authentication: sensitive changes still ask for the password', async () => {
+    await user('ann');
+    const token = await phoneToken('ann');
+    const req = await request();
+    await call('POST', `/api/auth/qr/logins/${req.id}/scan`, { token });
+    await call('POST', `/api/auth/qr/logins/${req.id}/approve`, { token, body: {} });
+    const done = await poll(req.id, req.verifier);
+    const cookie = done.res.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('connect.sid='))
+      ?.split(';')[0];
+    expect(cookie).toBeTruthy();
+    const email = await call('PATCH', '/api/auth/profile/recovery-email', {
+      cookie,
+      body: { email: 'evil@example.org' },
+    });
+    expect(email).toMatchObject({ status: 403, body: { code: 'reauth_required' } });
+    const codes = await call('POST', '/api/totp/recovery-codes', { cookie, body: {} });
+    expect(codes).toMatchObject({ status: 403, body: { code: 'reauth_required' } });
+    const pair = await call('POST', '/api/auth/qr/pairings', { cookie });
+    expect(pair).toMatchObject({ status: 403, body: { code: 'reauth_required' } });
+  });
+
+  it('cleans the User-Agent it shows, and never claims the same network for private addresses', async () => {
+    await user('ann');
+    const token = await phoneToken('ann');
+    const b = pkce();
+    const created = await call('POST', '/api/auth/qr/logins', {
+      body: { codeChallenge: b.challenge },
+      ip: '10.0.0.5',
+      ua: `${FIREFOX}\u00ad\u0085`,
+    });
+    const scan = await call('POST', `/api/auth/qr/logins/${created.body.id}/scan`, { token, ip: '10.0.0.5' });
+    expect(scan.body.requester).toMatchObject({
+      userAgent: FIREFOX,
+      browser: 'Firefox 140',
+      sameNetwork: false,
+    });
   });
 
   it('is a cookie sign-in step: a device token cannot complete it', async () => {

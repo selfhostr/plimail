@@ -8,6 +8,7 @@ export const PAIR_DECIDE_MS = 120 * 1000;
 export const LOGIN_MS = 120 * 1000;
 export const LOGIN_COMPLETE_MS = 30 * 1000;
 export const ENDED_KEPT_MS = 30 * 1000;
+/** Open (and recently ended) requests per flow: flow B spam cannot block pairing, and the reverse. */
 export const MAX_OPEN = 10_000;
 export const MAX_VERIFIER_FAILURES = 5;
 export const MAX_WAIT_S = 25;
@@ -81,8 +82,10 @@ export const ownerKey = (sessionId: string): string => sha256(`owner:${sessionId
 export class QrStore {
   readonly #now: () => number;
   readonly #entries = new Map<string, Entry>();
-  /** sha256(code) -> sha256(pairing id). */
+  /** sha256(code) -> sha256(pairing id), and back. */
   readonly #codes = new Map<string, string>();
+  readonly #codeOf = new Map<string, string>();
+  readonly #count = { pair: 0, login: 0 };
   readonly #waiters = new Map<string, () => void>();
 
   constructor(now: () => number) {
@@ -93,10 +96,10 @@ export class QrStore {
     return this.#entries.size;
   }
 
-  /** Drops what was forgotten; true when there is room for one more. */
-  hasRoom(): boolean {
+  /** Drops what was forgotten; true when the flow has room for one more. */
+  hasRoom(kind: 'pair' | 'login'): boolean {
     this.prune();
-    return this.#entries.size < MAX_OPEN;
+    return this.#count[kind] < MAX_OPEN;
   }
 
   prune(): void {
@@ -105,14 +108,18 @@ export class QrStore {
 
   addPairing(p: Omit<Pairing, 'id'>, code: string, id: string): Pairing {
     const entry = { ...p, id } as Pairing;
-    this.#entries.set(sha256(`pair:${id}`), entry);
-    this.#codes.set(sha256(code), sha256(`pair:${id}`));
+    const key = sha256(`pair:${id}`);
+    this.#entries.set(key, entry);
+    this.#codes.set(sha256(code), key);
+    this.#codeOf.set(key, sha256(code));
+    this.#count.pair++;
     return entry;
   }
 
   addLogin(r: Omit<LoginRequest, 'id'>, id: string): LoginRequest {
     const entry = { ...r, id } as LoginRequest;
     this.#entries.set(sha256(`login:${id}`), entry);
+    this.#count.login++;
     return entry;
   }
 
@@ -213,8 +220,13 @@ export class QrStore {
 
   #drop(key: string, e: Entry): void {
     this.wake(e);
-    this.#entries.delete(key);
-    if (e.kind === 'pair') for (const [c, k] of this.#codes) if (k === key) this.#codes.delete(c);
+    if (!this.#entries.delete(key)) return;
+    this.#count[e.kind]--;
+    const code = this.#codeOf.get(key);
+    if (code !== undefined) {
+      this.#codes.delete(code);
+      this.#codeOf.delete(key);
+    }
   }
 }
 

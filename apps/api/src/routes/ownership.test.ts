@@ -170,7 +170,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   deps.users.add(userId);
   await q("INSERT INTO user_ai_settings (user_id, enabled, provider) VALUES ($1, true, 'ollama')", [userId]);
   const sessionId = `sess-${tag}`;
-  const cookie = await loginCookie(deps, { userId }, sessionId);
+  // A recent re-authentication: auth.qrPairCreate (a device token outlives the session) asks for one.
+  const cookie = await loginCookie(deps, { userId, reauthAt: Date.now() }, sessionId);
   const as = (method: string, path: string, body?: unknown) => call(app, cookie, method, path, body);
   const email = `${tag}@example.org`;
   const accountId = await insert('email_accounts', {

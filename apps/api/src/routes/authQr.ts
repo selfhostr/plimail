@@ -49,6 +49,7 @@ import { sessionEpochOf, sessionEpochSql } from '../auth/sessionEpoch.ts';
 import { readSetting } from '../auth/settings.ts';
 import { NotificationStore } from '../notifications/store.ts';
 import type { Api } from '../route.ts';
+import { requireReauth } from './auth.ts';
 import { byId, type Ctx, loose } from './helpers.ts';
 
 const PAIR_CREATE_LIMIT = { max: 10, windowMs: 15 * 60 * 1000 };
@@ -74,11 +75,36 @@ function waitSeconds(v: unknown): number | null {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_WAIT_S ? n : null;
 }
 
+/**
+ * Text the requester chose, made safe to show on an approval screen: format characters (bidi overrides and
+ * isolates, zero-width characters, BOM) dropped, control characters (C0, DEL, C1) turned into spaces.
+ */
+export function displayText(v: string): string {
+  return v
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\p{Cc}/gu, ' ')
+    .trim();
+}
+
 function deviceNameOf(v: unknown): string | null {
   if (typeof v !== 'string') return null;
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is removed
-  const name = v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  const name = displayText(v);
   return name && name.length <= DEVICE_NAME_MAX ? name : null;
+}
+
+/** Loopback, private and link-local addresses: behind a misconfigured proxy every client looks like one. */
+export function isPrivateAddress(ip: string): boolean {
+  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+  if (/^(10|127)\./.test(v4) || /^192\.168\./.test(v4) || /^169\.254\./.test(v4)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(v4)) return true;
+  const low = ip.toLowerCase();
+  return low === '::1' || /^f[cd][0-9a-f]{2}:/.test(low) || /^fe[89ab][0-9a-f]:/.test(low);
+}
+
+/** The key of the creation limit: an IPv4 address, or an IPv6 /48 (a site often holds a whole /48). */
+function creationKey(ip: string): string {
+  const a = rateLimitAddress(ip);
+  return a.endsWith('::/64') ? `${a.split(':').slice(0, 3).join(':')}::/48` : a;
 }
 
 const challengeProblem = (body: Record<string, unknown>): string | null => {
@@ -103,7 +129,7 @@ export function registerAuthQrRoutes(api: Api): void {
 
   const requesterOf = (c: Ctx): Requester => ({
     ip: clientIp(c).slice(0, 45) || null,
-    userAgent: c.req.header('user-agent')?.slice(0, SIGN_IN_UA_MAX) || null,
+    userAgent: displayText(c.req.header('user-agent') ?? '').slice(0, SIGN_IN_UA_MAX) || null,
   });
 
   /** What the approval screen shows of a requester, seen from the approver's address. */
@@ -113,7 +139,12 @@ export function registerAuthQrRoutes(api: Api): void {
       location: null,
       ...describeUserAgent(r.userAgent),
       userAgent: r.userAgent,
-      sameNetwork: !!r.ip && !!approverIp && rateLimitAddress(r.ip) === rateLimitAddress(approverIp),
+      // A hint only: never claimed for private addresses, which a wrong TRUST_PROXY_HOPS makes everyone share.
+      sameNetwork:
+        !!r.ip &&
+        !!approverIp &&
+        !isPrivateAddress(r.ip) &&
+        rateLimitAddress(r.ip) === rateLimitAddress(approverIp),
     };
   }
 
@@ -210,7 +241,7 @@ export function registerAuthQrRoutes(api: Api): void {
     return p && p.userId === c.get('userId') && p.owner === ownerOf(c) ? p : null;
   }
 
-  api.route(R['auth.qrPairCreate'], async (c) => {
+  api.route(loose(R['auth.qrPairCreate']), async (c, { body }) => {
     const userId = c.get('userId');
     const now = deps.auth.now();
     const r = deps.auth.limiter.consume(
@@ -219,13 +250,27 @@ export function registerAuthQrRoutes(api: Api): void {
       PAIR_CREATE_LIMIT.windowMs,
     );
     if (r.limited) return tooMany(c, r.resetMs, { error: TOO_MANY });
+    // A device token outlives this session: a stolen cookie alone must not mint one.
+    const account = await deps.db
+      .selectFrom('users')
+      .select(['username', 'password_hash'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!account) return c.json({ error: 'Not authenticated' }, 401);
+    const refused = await requireReauth(
+      c,
+      { username: account.username, hash: account.password_hash },
+      body.currentPassword,
+      { field: 'currentPassword', what: 'pair a device' },
+    );
+    if (refused) return refused;
     if (await mfaMissing(userId)) {
       return c.json(
         { error: 'Set up two-factor authentication before pairing a device', code: MFA_REQUIRED },
         403,
       );
     }
-    if (!store.hasRoom()) return c.json(BUSY, 503);
+    if (!store.hasRoom('pair')) return c.json(BUSY, 503);
     if ((await listActiveDevices(deps.db, userId, now)).length >= DEVICE_MAX_ACTIVE) {
       return c.json(
         {
@@ -332,6 +377,16 @@ export function registerAuthQrRoutes(api: Api): void {
     const p = ownPairing(c, params.id);
     if (!p || p.status === 'expired') return c.json({ error: PAIR_NOT_FOUND }, 404);
     if (p.status !== 'claimed') return c.json({ error: 'Nothing to approve', code: 'not_claimed' }, 409);
+    if (await mfaMissing(p.userId)) {
+      return c.json(
+        { error: 'Set up two-factor authentication before pairing a device', code: MFA_REQUIRED },
+        403,
+      );
+    }
+    // Re-read after the await: the pairing may have expired or been decided meanwhile.
+    if (p.status !== 'claimed' || deps.auth.now() >= p.expiresAt) {
+      return c.json({ error: 'Nothing to approve', code: 'not_claimed' }, 409);
+    }
     p.status = 'approved';
     p.epoch = sessionEpochOf(c.get('session').data);
     store.wake(p);
@@ -411,7 +466,7 @@ export function registerAuthQrRoutes(api: Api): void {
       .executeTakeFirst();
     if (!user || Number(user.session_epoch) !== epoch) {
       // A password changed (or the account went) since the approval: nothing is issued.
-      pairing.status = 'expired';
+      store.end(pairing, 'expired');
       announce(pairing);
       return gone();
     }
@@ -425,7 +480,7 @@ export function registerAuthQrRoutes(api: Api): void {
       now: deps.auth.now(),
     });
     if (!created) {
-      pairing.status = 'expired';
+      store.end(pairing, 'expired');
       announce(pairing);
       return c.json(
         {
@@ -463,12 +518,12 @@ export function registerAuthQrRoutes(api: Api): void {
   // ── B. Sign a browser in from a signed-in device ─────────────────────────────
 
   api.route(loose(R['auth.qrLoginCreate']), async (c, { body }) => {
-    const key = `qrlogin:${rateLimitAddress(clientIp(c))}`;
+    const key = `qrlogin:${creationKey(clientIp(c))}`;
     const r = deps.auth.limiter.consume(key, LOGIN_CREATE_LIMIT.max, LOGIN_CREATE_LIMIT.windowMs);
     if (r.limited) return tooMany(c, r.resetMs, { error: TOO_MANY });
     const problem = challengeProblem(body);
     if (problem) return c.json({ error: problem }, 400);
-    if (!store.hasRoom()) return c.json(BUSY, 503);
+    if (!store.hasRoom('login')) return c.json(BUSY, 503);
     const now = deps.auth.now();
     const id = qrRandom();
     const req = store.addLogin(
@@ -537,7 +592,8 @@ export function registerAuthQrRoutes(api: Api): void {
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user || Number(user.session_epoch) !== epoch) return gone();
-    const answer = await completeSignIn(c, user, null, epoch);
+    // Nobody typed a credential in this browser: not a fresh re-authentication (no `reauthAt`).
+    const answer = await completeSignIn(c, user, null, epoch, { reauthenticated: false });
     const ip = clientIp(c);
     log('qr_login_success', { userId: user.id, username: user.username, ip, success: true });
     const ua = describeUserAgent(request.requester.userAgent);

@@ -4,7 +4,7 @@
 // docs/web-dead-buttons.md has the audit this test came from.
 import { expect, test } from '@playwright/test';
 import { mailKeys, mailKeysScreen, screens } from './deadButtons.screens.ts';
-import { clipboardSpy, type Probe, probeKeys, probeScreen, verdict } from './deadButtons.ts';
+import { type Probe, probeKeys, probeScreen, spies, verdict } from './deadButtons.ts';
 
 /**
  * Dead on main, made to work by a pull request still open. Each entry names it, so that the list shrinks as
@@ -25,7 +25,7 @@ test.describe.configure({ mode: 'parallel' });
 for (const screen of screens) {
   test(`aucun bouton mort : ${screen.name}`, async ({ page, baseURL }) => {
     test.setTimeout(180_000);
-    await page.addInitScript(clipboardSpy);
+    await page.addInitScript(spies);
     const probes = await probeScreen(page, { sample: 2, ...screen }, baseURL ?? '', {
       placeholderText: /arrive à l'étape suivante/,
     });

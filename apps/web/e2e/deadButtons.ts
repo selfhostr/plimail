@@ -25,6 +25,7 @@ export type Effect =
   | 'popup'
   | 'download'
   | 'clipboard'
+  | 'print'
   | 'scroll';
 
 export type Probe = {
@@ -443,7 +444,9 @@ async function measure(
   page.on('popup', onPopup);
   page.on('download', onDownload);
   await page.evaluate(() => {
-    (window as unknown as { __dbClip: number }).__dbClip = 0;
+    const w = window as unknown as { __dbClip: number; __dbPrint: number };
+    w.__dbClip = 0;
+    w.__dbPrint = 0;
   });
   try {
     await action();
@@ -495,6 +498,10 @@ async function measure(
     .evaluate(() => (window as unknown as { __dbClip?: number }).__dbClip ?? 0)
     .catch(() => 0);
   if (clip) probe.effects.push('clipboard');
+  const printed = await page
+    .evaluate(() => (window as unknown as { __dbPrint?: number }).__dbPrint ?? 0)
+    .catch(() => 0);
+  if (printed) probe.effects.push('print');
   if ((await page.evaluate(scrolls).catch(() => scrollBefore)) !== scrollBefore) probe.effects.push('scroll');
   if (opts.placeholderText && probe.effects.includes('navigation')) {
     probe.placeholder = await page
@@ -509,10 +516,15 @@ function cssEscape(value: string): string {
   return value.replace(/["\\]/g, '\\$&');
 }
 
-/** Counts clipboard writes, which leave no other trace in the page. */
-export const clipboardSpy = () => {
-  const w = window as unknown as { __dbClip: number };
+/** Counts clipboard writes and print dialogs, which leave no other trace in the page. */
+export const spies = () => {
+  const w = window as unknown as { __dbClip: number; __dbPrint: number };
   w.__dbClip = 0;
+  w.__dbPrint = 0;
+  // The print dialog would block the page; counting the call is enough.
+  window.print = () => {
+    w.__dbPrint += 1;
+  };
   const clip = navigator.clipboard;
   if (clip) {
     const write = clip.writeText?.bind(clip);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Account } from '../app/api.ts';
-import { defaultIdentity, type Identity, identitiesOf, identityLabel } from './identities.ts';
+import { defaultIdentity, type Identity, identitiesOf, identityLabel, identityOption } from './identities.ts';
 import { JUMP_WINDOW_MS, type JumpKey, jumpStep } from './jump.ts';
 import { moveId, sortAccounts, withOrder } from './order.ts';
 import { ACCOUNT_COLORS, nextFreeColor, safeColor } from './palette.ts';
@@ -158,6 +158,32 @@ describe('the identity a reply goes out from', () => {
 });
 
 describe('identities', () => {
+  it('leaves out an account that is disabled, and words the menu line with the account name', () => {
+    const accs = [
+      {
+        id: 'x',
+        name: 'Off',
+        sender_name: null,
+        email_address: 'o@x.test',
+        sort_order: 0,
+        enabled: false,
+        aliases: [],
+      },
+      {
+        id: 'y',
+        name: 'Pro',
+        sender_name: 'Noé',
+        email_address: 'p@x.test',
+        sort_order: 1,
+        enabled: true,
+        aliases: [{ id: 'z', name: '', email: 'q@x.test', reply_to: null }],
+      },
+    ] as unknown as Account[];
+    const ids = identitiesOf(accs);
+    expect(ids.map((i) => i.value)).toEqual(['account:y', 'alias:z:y']);
+    expect(ids.map(identityOption)).toEqual(['Pro · p@x.test', 'Pro · q@x.test']);
+  });
+
   const accounts = [
     { id: 'b', name: 'Pro', sender_name: null, email_address: 'b@x.test', sort_order: 1, aliases: [] },
     {

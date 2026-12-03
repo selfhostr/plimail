@@ -34,6 +34,7 @@ import { senderLabel } from '../screens/mail/format.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { searchErrorText } from '../search/queries.ts';
 import { folderHref } from '../shell/MailNav.tsx';
+import { SoonTag } from '../soon/Soon.tsx';
 import { t } from '../strings.ts';
 import { emitCommand } from './bus.ts';
 import { buildCommands, type Command, type Group, matches } from './commands.ts';
@@ -157,12 +158,13 @@ function Body() {
               <MenuSection key={g} className={s.section}>
                 <Header className={s.heading}>{heading(g)}</Header>
                 {items.map((c) => (
-                  <MenuItem key={c.id} id={c.id} textValue={c.label} className={s.item}>
+                  <MenuItem key={c.id} id={c.id} textValue={c.label} className={s.item} isDisabled={c.soon}>
                     <span className={s.glyph}>{iconOf(c)}</span>
                     <span className={s.text}>
                       <span className={s.label}>{c.label}</span>
                       {c.hint && <span className={s.hint}>{c.hint}</span>}
                     </span>
+                    {c.soon && <SoonTag />}
                   </MenuItem>
                 ))}
               </MenuSection>

@@ -1,0 +1,126 @@
+package io.selfhostr.plimail.feature.login
+
+import app.cash.turbine.test
+import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.DeviceName
+import io.selfhostr.plimail.core.auth.DeviceSignIn
+import io.selfhostr.plimail.core.auth.InMemorySessionStore
+import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.SignInError
+import io.selfhostr.plimail.core.network.CurrentServer
+import io.selfhostr.plimail.core.testing.MainDispatcherExtension
+import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+
+class LoginViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val main = MainDispatcherExtension()
+
+    private val mock = MockServer()
+    // The view model points the client at the typed address: a fresh CurrentServer, as in the app.
+    private val current = CurrentServer()
+    private val retrofit = io.selfhostr.plimail.core.network.PlimailHttp.let { it.retrofit(it.client(current)) }
+    private val sessions = SessionRepository(InMemorySessionStore(), current)
+    private val vm = LoginViewModel(DeviceSignIn(retrofit.create(AuthApi::class.java), current, sessions), DeviceName { "Pixel 8" })
+    private val address = mock.server.url("/").toString()
+
+    @AfterEach
+    fun close() = mock.close()
+
+    private fun fill() {
+        vm.onServer(address)
+        vm.continueWithPassword()
+        vm.onUsername(" alice ")
+        vm.onPassword("secret")
+    }
+
+    @Test
+    fun `the server comes first, then empty fields are flagged without a call`() {
+        assertEquals(LoginStep.Server, vm.state.value.step)
+        vm.continueWithPassword()
+        assertEquals(FieldError.Required, vm.state.value.serverError)
+        vm.onServer("http://example.org")
+        vm.continueWithPassword()
+        assertEquals(FieldError.ServerUrl, vm.state.value.serverError)
+        assertEquals(LoginStep.Server, vm.state.value.step)
+
+        vm.onServer(address)
+        vm.continueWithPassword()
+        assertEquals(LoginStep.Credentials, vm.state.value.step)
+        vm.submitCredentials()
+        assertEquals(FieldError.Required, vm.state.value.usernameError)
+        assertEquals(FieldError.Required, vm.state.value.passwordError)
+        vm.changeServer()
+        assertEquals(LoginStep.Server, vm.state.value.step)
+        assertEquals(0, mock.server.requestCount)
+    }
+
+    @Test
+    fun `password, TOTP, then signed in`() = runTest {
+        fill()
+        mock.enqueueJson(200, """{"requiresTOTP":true,"challenge":"ch","expiresIn":300}""")
+        vm.state.test {
+            assertEquals(LoginStep.Credentials, awaitItem().step)
+            vm.submitCredentials()
+            assertTrue(awaitItem().loading)
+            val totp = awaitItem()
+            assertEquals(LoginStep.Totp("ch"), totp.step)
+            assertEquals("", totp.password)
+
+            vm.onCode("12345")
+            awaitItem()
+            mock.enqueueJson(401, """{"error":"Invalid code"}""")
+            vm.submitCode()
+            assertTrue(awaitItem().loading)
+            val wrong = awaitItem()
+            assertEquals(SignInError.InvalidCode, wrong.error)
+            assertEquals(LoginStep.Totp("ch"), wrong.step)
+
+            vm.toggleRecovery()
+            assertEquals(LoginStep.Totp("ch", recovery = true), awaitItem().step)
+            vm.onCode("abcd-efgh")
+            awaitItem()
+            mock.enqueueJson(
+                200,
+                """{"token":"plmd_x","device":{"id":"d1","name":"Pixel 8","platform":"android","createdAt":"2026-12-03T10:00:00Z","current":false},
+                "user":{"id":"u1","username":"alice","isAdmin":false,"totpEnabled":true},"recoveryCodesRemaining":7}""",
+            )
+            vm.submitCode()
+            assertTrue(awaitItem().loading)
+            assertEquals(LoginStep.Done, awaitItem().step)
+        }
+        assertTrue(sessions.state.value is AuthState.SignedIn)
+    }
+
+    @Test
+    fun `a timed out challenge goes back to the password`() = runTest {
+        fill()
+        mock.enqueueJson(200, """{"requiresEmailOTP":true,"emailHint":"a***@example.org","challenge":"ch","expiresIn":600}""")
+        vm.submitCredentials()
+        vm.state.test {
+            var s = awaitItem()
+            while (s.loading) s = awaitItem()
+            assertEquals(LoginStep.EmailCode("ch", "a***@example.org"), s.step)
+            mock.enqueueJson(200, """{"ok":true,"emailHint":"a***@example.org"}""")
+            vm.resend()
+            assertTrue(awaitItem().loading)
+            assertEquals(LoginStep.EmailCode("ch", "a***@example.org", resent = true), awaitItem().step)
+            vm.onCode("111111")
+            awaitItem()
+            mock.enqueueJson(400, """{"error":"Authentication timed out. Please log in again."}""")
+            vm.submitCode()
+            assertTrue(awaitItem().loading)
+            val back = awaitItem()
+            assertEquals(LoginStep.Credentials, back.step)
+            assertEquals(SignInError.TimedOut, back.error)
+            assertEquals("alice", back.username.trim())
+        }
+    }
+}

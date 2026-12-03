@@ -1,0 +1,33 @@
+package io.selfhostr.plimail.core.auth
+
+import android.content.Context
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AuthModule {
+    @Provides
+    @Singleton
+    fun sessionStore(@ApplicationContext context: Context): SessionStore = KeystoreSessionStore(context)
+}
+
+/** The name the device is listed under in Réglages > Sécurité ("Google Pixel 8"). */
+fun interface DeviceName {
+    fun get(): String
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DeviceNameModule {
+    @Provides
+    fun deviceName(): DeviceName = DeviceName {
+        val maker = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+        val model = android.os.Build.MODEL.orEmpty()
+        (if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model").trim().ifEmpty { "Android" }
+    }
+}

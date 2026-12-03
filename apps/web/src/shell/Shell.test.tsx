@@ -143,9 +143,6 @@ describe('mail sidebar', () => {
   it('opens the add-account flow instead of an empty sidebar when there is no account', async () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
     await renderApp('/mail');
-    // The first run starts with the welcome step, then goes on to the account form.
-    expect(await screen.findByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeTruthy();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Ajouter un compte mail' }));
     expect(await screen.findByRole('heading', { name: 'Ajoutez votre première boîte mail' })).toBeTruthy();
   });
 

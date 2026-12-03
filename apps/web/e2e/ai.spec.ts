@@ -182,7 +182,7 @@ for (const theme of ['dark', 'light'] as const) {
     await dialog.getByRole('textbox', { name: "Demander à l'IA" }).fill('quota');
     await page.keyboard.press('Enter');
     const panel = page.getByRole('region', { name: 'Réponse' });
-    await expect(panel.getByRole('alert')).toContainText('Quota atteint. Réessaie dans 1:');
+    await expect(panel.getByRole('alert')).toContainText('Quota atteint. Réessayez dans 1:');
     await expect(panel.getByRole('button', { name: 'Réessayer' })).toBeDisabled();
     await page.mouse.move(1400, 880);
     await page.screenshot({ path: join(outDir, `ai-quota-${theme}.png`) });
@@ -193,7 +193,7 @@ for (const theme of ['dark', 'light'] as const) {
     await again.getByRole('textbox', { name: "Demander à l'IA" }).fill('panne');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('region', { name: 'Réponse' }).getByRole('alert')).toHaveText(
-      'Le fournisseur est injoignable. Réessaie dans un moment.',
+      'Le fournisseur est injoignable. Réessayez dans un moment.',
     );
     await page.screenshot({ path: join(outDir, `ai-unreachable-${theme}.png`) });
     expect(await axe(page)).toEqual([]);

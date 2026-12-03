@@ -55,7 +55,7 @@ describe('Règles de Plimail', () => {
     expect(rows[0]?.textContent).toContain('Tous les comptes');
     expect(rows[1]?.textContent).toContain('Perso');
     expect(rows[1]?.textContent).toContain('Déplacer Archive');
-    expect(rows[1]?.textContent).toContain('Arrête les suivantes');
+    expect(rows[1]?.textContent).toContain('Arrêter les suivantes');
     expect(rows[2]?.textContent).toContain('a une pièce jointe');
     expect(rows[2]?.textContent).toContain(' ou ');
     expect(
@@ -170,7 +170,7 @@ describe('Règles de Plimail', () => {
     await user.selectOptions(type, 'Déplacer vers un dossier');
     await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('Choisis le dossier');
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Choisissez le dossier');
     const folder = within(dialog).getByRole('combobox', { name: "Valeur de l'action 1" });
     await waitFor(() => expect(within(folder).getByRole('option', { name: 'Archive' })).toBeTruthy());
     await user.selectOptions(folder, 'Archive');

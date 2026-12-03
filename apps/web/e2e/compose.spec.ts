@@ -269,7 +269,7 @@ test.describe('compose', () => {
       dt.items.add(new File(['x'], 'plan.pdf', { type: 'application/pdf' }));
       el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: dt }));
     });
-    await expect(page.getByText('Dépose les fichiers pour les joindre')).toBeVisible();
+    await expect(page.getByText('Déposez les fichiers pour les joindre')).toBeVisible();
     await shot(page, 'drop-zone');
   });
 

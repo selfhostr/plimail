@@ -206,6 +206,28 @@ function applyRule(r: Rule, b: Record<string, unknown>) {
   r.updated_at = T;
 }
 
+/** The account password of the mock user: a new forward target needs it (403 reauth_required otherwise). */
+export const MOCK_PASSWORD = 'mot de passe';
+
+/** The answer to a save that adds a new forward target without the right password, or null. */
+function reauthProblem(known: string[], targets: string[], given: unknown) {
+  const key = (a: string) =>
+    a
+      .trim()
+      .toLowerCase()
+      .replace(/\+[^@]*@/, '@');
+  const fresh = targets.filter((t) => !known.map(key).includes(key(t)));
+  if (fresh.length === 0 || given === MOCK_PASSWORD) return null;
+  return given
+    ? fail(403, 'The current password is wrong', { code: 'wrong_password' })
+    : fail(403, 'Enter your current password to forward mail to a new address.', { code: 'reauth_required' });
+}
+
+const ruleForwards = (actions: unknown[]) =>
+  (actions as { type?: string; value?: string }[]).flatMap((a) =>
+    a?.type === 'forward' && a.value ? [a.value] : [],
+  );
+
 function ruleProblem(b: Record<string, unknown>): string | null {
   for (const a of (b.actions as { type?: string; value?: string }[]) ?? []) {
     if (a.type === 'forward' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.value ?? '')) {
@@ -222,6 +244,9 @@ export const rulesHandlers: RequestHandler[] = [
     const b = await body(request);
     const bad = ruleProblem(b);
     if (bad) return fail(400, bad);
+    const known = rules.flatMap((x) => ruleForwards(x.actions));
+    const refused = reauthProblem(known, ruleForwards((b.actions as unknown[]) ?? []), b.currentPassword);
+    if (refused) return refused;
     const r: Rule = {
       id: fx.id(++nextId),
       user_id: fx.id(1),
@@ -257,6 +282,9 @@ export const rulesHandlers: RequestHandler[] = [
     const b = await body(request);
     const bad = ruleProblem(b);
     if (bad) return fail(400, bad);
+    const known = rules.flatMap((x) => ruleForwards(x.actions));
+    const refused = reauthProblem(known, ruleForwards((b.actions as unknown[]) ?? []), b.currentPassword);
+    if (refused) return refused;
     applyRule(r, b);
     return r;
   }),
@@ -325,9 +353,18 @@ export const rulesHandlers: RequestHandler[] = [
       revision?: string;
       replaceActive?: boolean;
       activate?: boolean;
+      currentPassword?: string;
     }>(request);
     sieveSaves.push({ route: 'saveFilters', accountId: String(params.accountId), body: b });
     const a = sieveOf(params.accountId);
+    const redirects = (list: SieveFilterT[] | null) =>
+      (list ?? []).flatMap((f) => f.actions.flatMap((x) => (x.type === 'redirect' ? [x.address] : [])));
+    const refused = reauthProblem(
+      a?.kind === 'ok' ? redirects(a.filters) : [],
+      redirects(b.filters),
+      b.currentPassword,
+    );
+    if (refused) return refused;
     if (a?.kind === 'ok' && a.filters === null) {
       return fail(409, 'edited', { code: 'plimail_edited' });
     }

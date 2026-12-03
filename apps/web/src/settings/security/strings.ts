@@ -158,6 +158,7 @@ export const sec = {
       identity_unlinked: 'Compte externe dissocié',
       session_switch: 'Bascule vers ce compte dans un navigateur partagé',
       session_parked: 'Autre utilisateur ajouté dans ce navigateur',
+      mail_forward_added: 'Transfert de courrier vers une nouvelle adresse',
       session_logout_other: 'Déconnecté depuis un autre compte du navigateur',
     } as Record<string, string>,
   },

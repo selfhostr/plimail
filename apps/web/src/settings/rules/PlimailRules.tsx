@@ -25,6 +25,7 @@ import {
   TextButton,
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
+import { ForwardReauthDialog, needsReauth } from './ForwardReauth.tsx';
 import s from './Rules.module.css';
 import {
   type Act,
@@ -273,11 +274,20 @@ function RuleForm({
   const [d, setD] = useState<Draft>(initial ?? emptyDraft());
   const [shown, setShown] = useState<string | null>(null);
   const folders = useFolders(d.accountId, d.accountId !== '');
+  // a new forward target: the server asks for the password (403 reauth_required), the save goes again with it
+  const [reauth, setReauth] = useState<{ wrong: boolean } | null>(null);
   const save = useMutation({
-    mutationFn: () =>
-      row
-        ? api.call(route('rules.update'), { params: { id: row.id }, body: toBody(d) })
-        : api.call(route('rules.create'), { body: toBody(d) }),
+    mutationFn: (currentPassword?: string) => {
+      const body = { ...toBody(d), ...(currentPassword ? { currentPassword } : {}) };
+      return row
+        ? api.call(route('rules.update'), { params: { id: row.id }, body })
+        : api.call(route('rules.create'), { body });
+    },
+    onMutate: () => setReauth(null),
+    onError: (err) => {
+      const auth = needsReauth(err);
+      if (auth) setReauth({ wrong: auth === 'wrong_password' });
+    },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['rules.list'] });
       onClose();
@@ -301,211 +311,221 @@ function RuleForm({
   const submit = () => {
     const p = problem(d);
     if (p) setShown(p);
-    else save.mutate();
+    else save.mutate(undefined);
   };
 
   return (
-    <FormDialog
-      open
-      title={row ? rt.editTitle : rt.createTitle}
-      submitLabel={row ? k.save : rt.create}
-      pending={save.isPending}
-      error={shown ?? (save.isError ? ruleError(save.error) : null)}
-      onSubmit={submit}
-      onClose={onClose}
-    >
-      <div className={`${f.page} ${s.dialogBody}`}>
-        <Field
-          label={rt.name}
-          value={d.name}
-          onChange={(name) => patch({ name })}
-          placeholder={rt.namePlaceholder}
-          autoFocus
-        />
-        <div className={s.plain}>
-          <span className={kit.fieldLabel}>{rt.account}</span>
-          <Select
-            aria-label={rt.account}
-            value={d.accountId}
-            options={[
-              { value: '', label: rt.allAccounts },
-              ...accounts.map((a) => ({ value: a.id, label: a.name })),
-            ]}
-            onChange={(accountId) =>
-              patch({
-                accountId,
-                actions: accountId ? d.actions : d.actions.filter((a) => a.type !== 'move'),
-              })
-            }
+    <>
+      <FormDialog
+        open
+        title={row ? rt.editTitle : rt.createTitle}
+        submitLabel={row ? k.save : rt.create}
+        pending={save.isPending}
+        error={shown ?? (save.isError && !needsReauth(save.error) ? ruleError(save.error) : null)}
+        onSubmit={submit}
+        onClose={onClose}
+      >
+        <div className={`${f.page} ${s.dialogBody}`}>
+          <Field
+            label={rt.name}
+            value={d.name}
+            onChange={(name) => patch({ name })}
+            placeholder={rt.namePlaceholder}
+            autoFocus
           />
-        </div>
-
-        <fieldset className={s.plain}>
-          <legend className={s.sub}>{rt.conditions}</legend>
-          <div className={s.line}>
+          <div className={s.plain}>
+            <span className={kit.fieldLabel}>{rt.account}</span>
             <Select
-              aria-label={rt.logic}
-              value={d.logic}
+              aria-label={rt.account}
+              value={d.accountId}
               options={[
-                { value: 'AND', label: rt.logicAll },
-                { value: 'OR', label: rt.logicAny },
+                { value: '', label: rt.allAccounts },
+                ...accounts.map((a) => ({ value: a.id, label: a.name })),
               ]}
-              onChange={(logic) => patch({ logic })}
-            />
-          </div>
-          {d.conditions.map((c, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: conditions have no id; rows are only added or removed
-            <div key={i} className={s.line}>
-              <Select
-                aria-label={rt.conditionField(i + 1)}
-                value={c.field}
-                options={FIELDS.map((x) => ({ value: x, label: rt.fields[x] }))}
-                onChange={(field: CondField) =>
-                  setCond(i, {
-                    field,
-                    operator: 'contains',
-                    value: field === 'read_status' ? 'unread' : '',
-                    headerName: '',
-                  })
-                }
-              />
-              {c.field === 'header' && (
-                <input
-                  className={`${kit.input} ${s.grow}`}
-                  aria-label={rt.conditionHeader(i + 1)}
-                  placeholder={rt.headerPlaceholder}
-                  value={c.headerName}
-                  onChange={(e) => setCond(i, { headerName: e.target.value })}
-                />
-              )}
-              {c.field !== 'has_attachment' && c.field !== 'read_status' && (
-                <>
-                  <Select
-                    aria-label={rt.conditionOperator(i + 1)}
-                    value={c.operator}
-                    options={OPERATORS.map((x) => ({ value: x, label: rt.operators[x] }))}
-                    onChange={(operator) => setCond(i, { operator })}
-                  />
-                  <input
-                    className={`${kit.input} ${s.grow}`}
-                    aria-label={rt.conditionValue(i + 1)}
-                    placeholder={rt.valuePlaceholder}
-                    value={c.value}
-                    onChange={(e) => setCond(i, { value: e.target.value })}
-                  />
-                </>
-              )}
-              {c.field === 'read_status' && (
-                <Select
-                  aria-label={rt.conditionValue(i + 1)}
-                  value={c.value === 'read' ? 'read' : 'unread'}
-                  options={[
-                    { value: 'unread', label: rt.readStates.unread },
-                    { value: 'read', label: rt.readStates.read },
-                  ]}
-                  onChange={(value) => setCond(i, { value })}
-                />
-              )}
-              <IconButton
-                aria-label={rt.removeCondition(i + 1)}
-                icon={<IconClose size="sm" />}
-                isDisabled={d.conditions.length === 1}
-                onPress={() => patch({ conditions: d.conditions.filter((_, j) => j !== i) })}
-              />
-            </div>
-          ))}
-          <div>
-            <TextButton
-              isDisabled={d.conditions.length >= 20}
-              onPress={() =>
+              onChange={(accountId) =>
                 patch({
-                  conditions: [
-                    ...d.conditions,
-                    { field: 'from', operator: 'contains', value: '', headerName: '' },
-                  ],
+                  accountId,
+                  actions: accountId ? d.actions : d.actions.filter((a) => a.type !== 'move'),
                 })
               }
-            >
-              {rt.addCondition}
-            </TextButton>
+            />
           </div>
-        </fieldset>
 
-        <fieldset className={s.plain}>
-          <legend className={s.sub}>{rt.actions}</legend>
-          {d.actions.map((a, i) => {
-            const types = typesFor(d.actions, i, d.accountId === '');
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: actions have no id; rows are only added or removed
+          <fieldset className={s.plain}>
+            <legend className={s.sub}>{rt.conditions}</legend>
+            <div className={s.line}>
+              <Select
+                aria-label={rt.logic}
+                value={d.logic}
+                options={[
+                  { value: 'AND', label: rt.logicAll },
+                  { value: 'OR', label: rt.logicAny },
+                ]}
+                onChange={(logic) => patch({ logic })}
+              />
+            </div>
+            {d.conditions.map((c, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: conditions have no id; rows are only added or removed
               <div key={i} className={s.line}>
                 <Select
-                  aria-label={rt.actionType(i + 1)}
-                  value={a.type}
-                  options={types.map((x) => ({ value: x, label: rt.actionTypes[x] }))}
-                  onChange={(type: ActionType) =>
-                    setAct(i, { type, value: type === 'set_category' ? 'newsletter' : '' })
+                  aria-label={rt.conditionField(i + 1)}
+                  value={c.field}
+                  options={FIELDS.map((x) => ({ value: x, label: rt.fields[x] }))}
+                  onChange={(field: CondField) =>
+                    setCond(i, {
+                      field,
+                      operator: 'contains',
+                      value: field === 'read_status' ? 'unread' : '',
+                      headerName: '',
+                    })
                   }
                 />
-                {a.type === 'move' && (
-                  <Select
-                    aria-label={rt.actionValue(i + 1)}
-                    value={a.value}
-                    options={
-                      a.value && !folderOptions.some((o) => o.value === a.value)
-                        ? [...folderOptions, { value: a.value, label: a.value }]
-                        : folderOptions
-                    }
-                    onChange={(value) => setAct(i, { value })}
-                  />
-                )}
-                {a.type === 'forward' && (
+                {c.field === 'header' && (
                   <input
                     className={`${kit.input} ${s.grow}`}
-                    type="email"
-                    aria-label={rt.actionValue(i + 1)}
-                    placeholder={rt.forwardTo}
-                    value={a.value}
-                    onChange={(e) => setAct(i, { value: e.target.value })}
+                    aria-label={rt.conditionHeader(i + 1)}
+                    placeholder={rt.headerPlaceholder}
+                    value={c.headerName}
+                    onChange={(e) => setCond(i, { headerName: e.target.value })}
                   />
                 )}
-                {a.type === 'set_category' && (
+                {c.field !== 'has_attachment' && c.field !== 'read_status' && (
+                  <>
+                    <Select
+                      aria-label={rt.conditionOperator(i + 1)}
+                      value={c.operator}
+                      options={OPERATORS.map((x) => ({ value: x, label: rt.operators[x] }))}
+                      onChange={(operator) => setCond(i, { operator })}
+                    />
+                    <input
+                      className={`${kit.input} ${s.grow}`}
+                      aria-label={rt.conditionValue(i + 1)}
+                      placeholder={rt.valuePlaceholder}
+                      value={c.value}
+                      onChange={(e) => setCond(i, { value: e.target.value })}
+                    />
+                  </>
+                )}
+                {c.field === 'read_status' && (
                   <Select
-                    aria-label={rt.actionValue(i + 1)}
-                    value={a.value || 'newsletter'}
-                    options={CATEGORIES.map((x) => ({ value: x, label: rt.categories[x] }))}
-                    onChange={(value) => setAct(i, { value })}
+                    aria-label={rt.conditionValue(i + 1)}
+                    value={c.value === 'read' ? 'read' : 'unread'}
+                    options={[
+                      { value: 'unread', label: rt.readStates.unread },
+                      { value: 'read', label: rt.readStates.read },
+                    ]}
+                    onChange={(value) => setCond(i, { value })}
                   />
                 )}
                 <IconButton
-                  aria-label={rt.removeAction(i + 1)}
+                  aria-label={rt.removeCondition(i + 1)}
                   icon={<IconClose size="sm" />}
-                  isDisabled={d.actions.length === 1}
-                  onPress={() => patch({ actions: d.actions.filter((_, j) => j !== i) })}
+                  isDisabled={d.conditions.length === 1}
+                  onPress={() => patch({ conditions: d.conditions.filter((_, j) => j !== i) })}
                 />
               </div>
-            );
-          })}
-          <div>
-            <TextButton
-              isDisabled={typesFor(d.actions, -1, d.accountId === '').length === 0}
-              onPress={() => {
-                const free = typesFor(d.actions, -1, d.accountId === '')[0];
-                if (free)
+            ))}
+            <div>
+              <TextButton
+                isDisabled={d.conditions.length >= 20}
+                onPress={() =>
                   patch({
-                    actions: [
-                      ...d.actions,
-                      { type: free, value: free === 'set_category' ? 'newsletter' : '' },
+                    conditions: [
+                      ...d.conditions,
+                      { field: 'from', operator: 'contains', value: '', headerName: '' },
                     ],
-                  });
-              }}
-            >
-              {rt.addAction}
-            </TextButton>
-          </div>
-        </fieldset>
+                  })
+                }
+              >
+                {rt.addCondition}
+              </TextButton>
+            </div>
+          </fieldset>
 
-        <Check label={rt.stopProcessing} checked={d.stop} onChange={(stop) => patch({ stop })} />
-      </div>
-    </FormDialog>
+          <fieldset className={s.plain}>
+            <legend className={s.sub}>{rt.actions}</legend>
+            {d.actions.map((a, i) => {
+              const types = typesFor(d.actions, i, d.accountId === '');
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: actions have no id; rows are only added or removed
+                <div key={i} className={s.line}>
+                  <Select
+                    aria-label={rt.actionType(i + 1)}
+                    value={a.type}
+                    options={types.map((x) => ({ value: x, label: rt.actionTypes[x] }))}
+                    onChange={(type: ActionType) =>
+                      setAct(i, { type, value: type === 'set_category' ? 'newsletter' : '' })
+                    }
+                  />
+                  {a.type === 'move' && (
+                    <Select
+                      aria-label={rt.actionValue(i + 1)}
+                      value={a.value}
+                      options={
+                        a.value && !folderOptions.some((o) => o.value === a.value)
+                          ? [...folderOptions, { value: a.value, label: a.value }]
+                          : folderOptions
+                      }
+                      onChange={(value) => setAct(i, { value })}
+                    />
+                  )}
+                  {a.type === 'forward' && (
+                    <input
+                      className={`${kit.input} ${s.grow}`}
+                      type="email"
+                      aria-label={rt.actionValue(i + 1)}
+                      placeholder={rt.forwardTo}
+                      value={a.value}
+                      onChange={(e) => setAct(i, { value: e.target.value })}
+                    />
+                  )}
+                  {a.type === 'set_category' && (
+                    <Select
+                      aria-label={rt.actionValue(i + 1)}
+                      value={a.value || 'newsletter'}
+                      options={CATEGORIES.map((x) => ({ value: x, label: rt.categories[x] }))}
+                      onChange={(value) => setAct(i, { value })}
+                    />
+                  )}
+                  <IconButton
+                    aria-label={rt.removeAction(i + 1)}
+                    icon={<IconClose size="sm" />}
+                    isDisabled={d.actions.length === 1}
+                    onPress={() => patch({ actions: d.actions.filter((_, j) => j !== i) })}
+                  />
+                </div>
+              );
+            })}
+            <div>
+              <TextButton
+                isDisabled={typesFor(d.actions, -1, d.accountId === '').length === 0}
+                onPress={() => {
+                  const free = typesFor(d.actions, -1, d.accountId === '')[0];
+                  if (free)
+                    patch({
+                      actions: [
+                        ...d.actions,
+                        { type: free, value: free === 'set_category' ? 'newsletter' : '' },
+                      ],
+                    });
+                }}
+              >
+                {rt.addAction}
+              </TextButton>
+            </div>
+          </fieldset>
+
+          <Check label={rt.stopProcessing} checked={d.stop} onChange={(stop) => patch({ stop })} />
+        </div>
+      </FormDialog>
+      {reauth && (
+        <ForwardReauthDialog
+          wrong={reauth.wrong}
+          pending={save.isPending}
+          onSubmit={(password) => save.mutate(password)}
+          onCancel={() => setReauth(null)}
+        />
+      )}
+    </>
   );
 }

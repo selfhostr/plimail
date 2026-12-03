@@ -9,6 +9,7 @@ import { useAnnounce } from '../../a11y/announce.ts';
 import { api, useAccounts } from '../../app/api.ts';
 import { ConfirmDialog, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
+import { ForwardReauthDialog, needsReauth } from './ForwardReauth.tsx';
 import { rt } from './strings.ts';
 
 export type SieveRuleT = z.infer<typeof SieveRule>;
@@ -77,7 +78,13 @@ export function sieveErrorText(err: unknown): string {
   }
 }
 
-export type Flags = { activate?: boolean; replaceActive?: boolean; overwrite?: boolean };
+export type Flags = {
+  activate?: boolean;
+  replaceActive?: boolean;
+  overwrite?: boolean;
+  /** The account password, for a new forward target. */
+  currentPassword?: string;
+};
 type Conflict = {
   code: 'other_active' | 'plimail_edited' | 'not_plimail';
   active?: string;
@@ -95,7 +102,7 @@ export function useSieveSave(
   status: SieveSupported,
   send: (flags: Flags) => Promise<{ warnings: string | null }>,
   /** False: a script edited by hand is never offered for overwriting (the full filters editor). */
-  opts: { canOverwrite?: boolean; onSaved?: () => void } = {},
+  opts: { canOverwrite?: boolean; onSaved?: () => void; onStale?: () => void } = {},
 ) {
   const qc = useQueryClient();
   const [pending, setPending] = useState(false);
@@ -104,9 +111,11 @@ export function useSieveSave(
   // Read out where the user is, not only where the text shows.
   useAnnounce(notice);
   const [confirm, setConfirm] = useState<'include' | Conflict | null>(null);
+  const [reauth, setReauth] = useState<{ flags: Flags; wrong: boolean } | null>(null);
 
   async function attempt(flags: Flags) {
     setConfirm(null);
+    setReauth(null);
     setPending(true);
     setError(null);
     setNotice(null);
@@ -117,6 +126,16 @@ export function useSieveSave(
       await qc.invalidateQueries({ queryKey: sieveKey(accountId) });
     } catch (err) {
       const body = err instanceof ApiError ? (err.body as { active?: string; name?: string } | null) : null;
+      const auth = needsReauth(err);
+      if (auth) {
+        const { currentPassword: _, ...rest } = flags;
+        setReauth({ flags: rest, wrong: auth === 'wrong_password' });
+        return;
+      }
+      if (err instanceof ApiError && err.code === 'stale') {
+        opts.onStale?.();
+        await qc.invalidateQueries({ queryKey: sieveKey(accountId) });
+      }
       if (
         err instanceof ApiError &&
         err.status === 409 &&
@@ -181,6 +200,16 @@ export function useSieveSave(
         confirmLabel={rt.editedConfirm}
         onConfirm={() => void attempt({ ...flags, overwrite: true })}
         onCancel={close}
+      />
+    );
+  }
+
+  if (reauth) {
+    dialog = (
+      <ForwardReauthDialog
+        wrong={reauth.wrong}
+        onSubmit={(currentPassword) => void attempt({ ...reauth.flags, currentPassword })}
+        onCancel={() => setReauth(null)}
       />
     );
   }

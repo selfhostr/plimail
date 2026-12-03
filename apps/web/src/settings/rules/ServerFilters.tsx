@@ -118,31 +118,48 @@ function FilterEditor({
   const own = [account?.email_address, account?.auth_user].filter((a): a is string => !!a);
   const [list, setList] = useState<SieveFilterT[]>(stored);
   const [dialog, setDialog] = useState<Dialog>(null);
-  // the server list the editor started from, and whether the next one is the answer to our own save
+  // the server list the editor started from and its revision (what a save says it edited), and whether the
+  // next list is the answer to our own save or to a stale one
   const base = useRef(stored);
-  const saved = useRef(false);
+  const baseRevision = useRef(status.plimail.revision);
+  const take = useRef(false);
+  const revisionNow = status.plimail.revision;
+  const [reload, setReload] = useState(0);
   useEffect(() => {
-    if (same(stored, base.current)) return;
-    // a new list from the server: taken after our own save, or when nothing was changed here
-    if (saved.current || same(list, base.current)) setList(stored);
-    saved.current = false;
-    base.current = stored;
-  }, [stored, list]);
+    void reload;
+    const changed = !same(stored, base.current) || revisionNow !== baseRevision.current;
+    if (!take.current && !changed) return;
+    // a new list from the server: taken after our own save or a stale one, or when nothing was changed here
+    if (take.current || same(list, base.current)) {
+      setList(stored);
+      base.current = stored;
+      baseRevision.current = revisionNow;
+    }
+    take.current = false;
+  }, [stored, list, revisionNow, reload]);
   const writable = status.writable !== false;
-  const dirty = !same(list, stored);
-  const revision = status.plimail.revision;
+  const dirty = !same(list, base.current);
   const saver = useSieveSave(
     accountId,
     status,
     (flags) =>
       api.call(route('sieve.saveFilters'), {
         params: { accountId },
-        body: { filters: list, ...(revision ? { revision } : {}), ...flags },
+        body: {
+          filters: list,
+          ...(baseRevision.current ? { revision: baseRevision.current } : {}),
+          ...flags,
+        },
       }),
     {
       canOverwrite: false,
       onSaved: () => {
-        saved.current = true;
+        take.current = true;
+      },
+      // the filters changed elsewhere: the server's list replaces this one, and the error says so
+      onStale: () => {
+        take.current = true;
+        setReload((n) => n + 1);
       },
     },
   );
@@ -228,7 +245,7 @@ function FilterEditor({
       {writable && (
         <div className={s.actions}>
           <TextButton onPress={() => setDialog({ kind: 'new' })}>{rt.newFilter}</TextButton>
-          {dirty && <TextButton onPress={() => setList(stored)}>{rt.sf.discardChanges}</TextButton>}
+          {dirty && <TextButton onPress={() => setList(base.current)}>{rt.sf.discardChanges}</TextButton>}
           <PrimaryButton onPress={saver.start} isDisabled={!dirty || saver.pending}>
             {saver.pending ? k.pending : rt.saveFilters}
           </PrimaryButton>

@@ -225,6 +225,7 @@ export const ad = {
     events: {
       login: 'Connexion',
       login_failed: 'Connexion refusée',
+      mail_forward_added: 'Transfert de courrier vers une nouvelle adresse',
       logout: 'Déconnexion',
       register: 'Inscription',
       password_change: 'Mot de passe changé',

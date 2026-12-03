@@ -252,6 +252,15 @@ export const rt = {
   otherActiveInfo: (name: string) =>
     `Le script « ${name} » est actif sur ce serveur. À l'enregistrement, Plimail y ajoutera une ligne « include » pour lancer ses filtres. Le reste du script ne change pas.`,
 
+  // Transfert vers une nouvelle adresse
+  reauth: {
+    title: 'Confirme avec ton mot de passe',
+    body: 'Ce filtre ou cette règle envoie ton courrier vers une nouvelle adresse. Pour ta sécurité, entre le mot de passe de ton compte Plimail.',
+    password: 'Mot de passe',
+    confirm: 'Confirmer',
+    wrong: 'Mot de passe incorrect.',
+  },
+
   // Conflits
   includeTitle: 'Ajouter Plimail à ton script actif ?',
   includeBody: (name: string) =>

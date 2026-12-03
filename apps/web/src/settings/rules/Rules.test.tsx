@@ -6,6 +6,7 @@ import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import {
   blockedState,
+  MOCK_PASSWORD,
   resetRulesMocks,
   rulesHandlers,
   rulesState,
@@ -194,6 +195,29 @@ describe('Règles de Plimail', () => {
     await user.type(within(dialog).getByRole('textbox', { name: "Valeur de l'action 1" }), 'pas une adresse');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     expect((await within(dialog).findByRole('alert')).textContent).toContain("L'adresse de transfert");
+  });
+
+  it('asks for the password before forwarding to a new address', async () => {
+    const { user, rules } = await open();
+    await user.click(within(rules).getByRole('button', { name: 'Nouvelle règle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvelle règle' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Valeur de la condition 1' }), 'x');
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: "Type de l'action 1" }),
+      'Transférer à',
+    );
+    await user.type(
+      within(dialog).getByRole('textbox', { name: "Valeur de l'action 1" }),
+      'moi@ailleurs.test',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
+    const reauth = await screen.findByRole('dialog', { name: 'Confirme avec ton mot de passe' });
+    expect(rulesState()).toHaveLength(3);
+    await user.type(within(reauth).getByLabelText('Mot de passe'), MOCK_PASSWORD);
+    await user.click(within(reauth).getByRole('button', { name: 'Confirmer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(rulesState()).toHaveLength(4);
+    expect(rulesState()[3]?.actions).toEqual([{ type: 'forward', value: 'moi@ailleurs.test' }]);
   });
 
   it('edits a rule', async () => {
@@ -494,10 +518,22 @@ describe('Filtres du serveur (Sieve)', () => {
     expect(sieveSaves).toHaveLength(0);
 
     await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    // a new forward target: the password first, a wrong one is said so
+    let reauth = await screen.findByRole('dialog', { name: 'Confirme avec ton mot de passe' });
+    await user.type(within(reauth).getByLabelText('Mot de passe'), 'faux');
+    await user.click(within(reauth).getByRole('button', { name: 'Confirmer' }));
+    reauth = await screen.findByRole('dialog', { name: 'Confirme avec ton mot de passe' });
+    expect(await within(reauth).findByText('Mot de passe incorrect.')).toBeTruthy();
+    await user.type(within(reauth).getByLabelText('Mot de passe'), MOCK_PASSWORD);
+    await user.click(within(reauth).getByRole('button', { name: 'Confirmer' }));
     expect(await within(group).findByText('Enregistré')).toBeTruthy();
-    expect(sieveSaves).toHaveLength(1);
-    expect(sieveSaves[0]).toMatchObject({ route: 'saveFilters', body: { revision: 'r1' } });
-    expect(((sieveSaves[0]?.body.filters ?? []) as unknown[])[2]).toEqual({
+    expect(sieveSaves).toHaveLength(3);
+    expect(sieveSaves[0]?.body.currentPassword).toBeUndefined();
+    expect(sieveSaves[2]).toMatchObject({
+      route: 'saveFilters',
+      body: { revision: 'r1', currentPassword: MOCK_PASSWORD },
+    });
+    expect(((sieveSaves[2]?.body.filters ?? []) as unknown[])[2]).toEqual({
       name: 'Listes',
       logic: 'all',
       conditions: [
@@ -591,9 +627,16 @@ describe('Filtres du serveur (Sieve)', () => {
     const a = sieveState()[fx.id(101)];
     if (a?.kind === 'ok') a.revision = 7;
     await user.click(within(list).getByRole('button', { name: 'Monter le filtre Gros fichiers' }));
+    expect(names(list)).toEqual(['Gros fichiers', 'Promos']);
     await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
     expect((await within(group).findByRole('alert')).textContent).toContain('modifiés ailleurs');
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    // the server's list replaces the one edited here, and the next save carries its revision
+    await waitFor(() => expect(names(list)).toEqual(['Promos', 'Gros fichiers']));
+    await user.click(within(list).getByRole('button', { name: 'Monter le filtre Gros fichiers' }));
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer les filtres' }));
+    expect(await within(group).findByText('Enregistré')).toBeTruthy();
+    expect(sieveSaves.at(-1)?.body.revision).toBe('r7');
   });
 
   it('shows the filters read only while the server has script writes off', async () => {

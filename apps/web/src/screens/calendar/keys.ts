@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { shortcutsEnabled } from '../../shortcuts/enabled.ts';
 import type { View } from './week.ts';
 
 export type AgendaKeys = {
@@ -18,14 +19,15 @@ function ignored(e: KeyboardEvent): boolean {
   return !!el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 }
 
-/** t today, j next, k previous, d day, w week, m month, l list. Off while `enabled` is false (a form is open). */
+/** t today, j next, k previous, d day, w week, m month, l list (declared in shortcuts/registry.ts). Off while `enabled` is false (a form is open). */
 export function useAgendaKeys(keys: AgendaKeys, enabled: boolean) {
   const ref = useRef(keys);
   ref.current = keys;
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (ignored(e)) return;
+      // "Raccourcis clavier" in Réglages turns these off like the mail list's.
+      if (!shortcutsEnabled() || ignored(e)) return;
       const k = ref.current;
       switch (e.key) {
         case 't':

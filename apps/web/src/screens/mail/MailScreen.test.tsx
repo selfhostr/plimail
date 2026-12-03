@@ -369,7 +369,9 @@ describe('actions', () => {
   });
 
   it('opens the next message after archiving when the setting says so', async () => {
-    server.use(http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, afterRemove: 'next' })));
+    server.use(
+      http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, afterRemove: 'next' })),
+    );
     const { router } = await renderApp(`/mail?m=${bank}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
     await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());

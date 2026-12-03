@@ -25,6 +25,7 @@ import { endDrag, setRowDragImage, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
+import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
@@ -44,6 +45,7 @@ import {
   usePreferences,
 } from './queries.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
+import { SortMenu } from './SortMenu.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
 
@@ -410,6 +412,7 @@ export function MailScreen({
               ) : (
                 <div className={s.searchRow}>
                   <SearchBox q={q} acc={acc} cat={cat} onCategory={filterCategory} onSearch={search} />
+                  {sortable(scope, searching) && <SortMenu scope={scope} />}
                   <SyncButton kind="mail" />
                 </div>
               )}

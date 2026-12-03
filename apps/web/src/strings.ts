@@ -914,6 +914,22 @@ export const t = {
     saveError: "Impossible d'enregistrer ce réglage.",
     prefsError: 'Impossible de charger les réglages.',
   },
+  /** The list's sort menu. */
+  sort: {
+    button: 'Trier la liste',
+    active: (label: string) => `Tri : ${label}`,
+    by: 'Trier par',
+    date: 'Date',
+    from: 'Expéditeur',
+    subject: 'Objet',
+    order: 'Ordre',
+    newest: "Plus récents d'abord",
+    oldest: "Plus anciens d'abord",
+    aToZ: 'A à Z',
+    zToA: 'Z à A',
+    starredFirst: 'Suivis en premier',
+    reset: 'Ordre par défaut',
+  },
   sections: {
     general: 'Général',
     accounts: 'Comptes et identités',

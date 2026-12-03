@@ -5,7 +5,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
 import { type Database, decrypt, isBlockedAddress, type Logger } from '@plimail/core';
-import { sanitizeSignature } from '@plimail/mime';
+import { sanitizeComposeBody } from '@plimail/mime';
 import {
   accountTransportOptions,
   type BuildOptions,
@@ -42,8 +42,9 @@ import {
 } from '@plimail/smtp';
 import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
+import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
-import { htmlTools } from './html.ts';
+import { htmlTools, remoteOnly } from './html.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
 
 export const MAILER = 'Plimail';
@@ -92,14 +93,25 @@ export const freeLock = (svc: SendServices, key: string) => svc.locks.delete(key
 type WarnLog = { warn(obj: object, msg: string): void };
 
 const SIGNATURE_IMAGE_RE =
-  /\/api\/signature-images\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+  /^\s*\/api\/signature-images\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=[?#]|\s*$)/i;
+// Sanitizer output only (see html.ts): attributes are double-quoted, `>` inside them is an entity.
 const IMG_TAG_RE = /<img\b[^>]*>/gi;
-const SRC_RE = /(\ssrc\s*=\s*)(["'])([^"']*)\2/i;
+const SRC_RE = /(\ssrc=)"([^"]*)"/i;
+
+/** As the upload quota: no message names more distinct signature images than a user may keep. */
+export const MAX_INLINED_IMAGES = 50;
+/**
+ * The `data:` text one piece of HTML (signature, body or quote) may grow by. Every occurrence counts,
+ * so a body repeating one image a thousand times cannot blow up memory; buildMessage then sends each
+ * distinct image once, whatever the number of references.
+ */
+export const MAX_INLINED_CHARS = 8 * 1024 * 1024;
 
 /**
- * Each `<img>` showing one of the user's uploaded signature images gets the bytes as a `data:` URI
- * (buildMessage turns it into a cid: part): recipients never load anything from this server. An
- * image the user no longer has is dropped, with a warning.
+ * On sanitized HTML: each `<img>` showing one of the user's uploaded signature images gets the bytes as
+ * a `data:` URI (buildMessage turns it into a cid: part): recipients never load anything from this
+ * server. An image the user no longer has, past the 50 distinct images, or past the size budget is
+ * dropped, with a warning.
  */
 export async function inlineSignatureImages(
   store: SendStore,
@@ -107,9 +119,13 @@ export async function inlineSignatureImages(
   html: string | null,
   log?: WarnLog,
 ): Promise<string | null> {
-  if (!html || !SIGNATURE_IMAGE_RE.test(html)) return html;
-  const idOf = (tag: string) => SRC_RE.exec(tag)?.[3]?.match(SIGNATURE_IMAGE_RE)?.[1]?.toLowerCase();
-  const ids = new Set((html.match(IMG_TAG_RE) ?? []).map(idOf).filter((id): id is string => !!id));
+  if (!html || !html.includes('/api/signature-images/')) return html;
+  const idOf = (tag: string) => SIGNATURE_IMAGE_RE.exec(SRC_RE.exec(tag)?.[2] ?? '')?.[1]?.toLowerCase();
+  const ids = new Set<string>();
+  for (const tag of html.match(IMG_TAG_RE) ?? []) {
+    const id = idOf(tag);
+    if (id && ids.size < MAX_INLINED_IMAGES) ids.add(id);
+  }
   if (!ids.size) return html;
   const found = new Map(
     (await store.signatureImages(userId, [...ids])).map((r) => [
@@ -117,7 +133,9 @@ export async function inlineSignatureImages(
       `data:${r.contentType};base64,${r.data.toString('base64')}`,
     ]),
   );
-  return html.replace(IMG_TAG_RE, (tag) => {
+  let budget = MAX_INLINED_CHARS;
+  let overBudget = 0;
+  const out = html.replace(IMG_TAG_RE, (tag) => {
     const id = idOf(tag);
     if (!id) return tag;
     const uri = found.get(id);
@@ -125,27 +143,29 @@ export async function inlineSignatureImages(
       log?.warn({ imageId: id }, 'signature image missing; left out of the message');
       return '';
     }
+    if (uri.length > budget) {
+      overBudget++;
+      return '';
+    }
+    budget -= uri.length;
     return tag.replace(SRC_RE, `$1"${uri}"`);
   });
+  if (overBudget) log?.warn({ dropped: overBudget }, 'signature images over the size budget; left out');
+  return out;
 }
 
-// An `<img>` whose src is a path of this server (`/x`, not `//host`): nothing a recipient could load.
-const LOCAL_SRC_RE = /\ssrc\s*=\s*(["'])\s*\/(?![/\\])[^"']*\1/i;
-
 /**
- * The composer's HTML (body and quote) as it may leave the server: an uploaded signature image it
- * carries (a signature pasted or kept in the text, as a draft reopened from IMAP has it) gets its bytes
- * as for the signature, and any other image pointing at this server is dropped. Recipients and the
- * Drafts folder never get a Plimail URL.
+ * The composer's HTML (body and quote) as it may leave the server: sanitized, an uploaded signature
+ * image it carries (a signature pasted or kept in the text, as a draft reopened from IMAP has it) inlined
+ * as for the signature, then `remoteOnly`: recipients and the Drafts folder never get a Plimail URL.
+ * buildMessage sanitizes it again (a no-op on this output) and turns the data: images into cid: parts.
  */
 export async function inlineComposeImages<
   T extends { body: string; bodyIsHtml: boolean; quotedBodyHtml: string | undefined },
 >(store: SendStore, userId: string, input: T, log?: WarnLog): Promise<T> {
-  const fix = async (html: string) => {
-    const inlined = (await inlineSignatureImages(store, userId, html, log)) ?? html;
-    return inlined.replace(IMG_TAG_RE, (tag) => (LOCAL_SRC_RE.test(tag) ? '' : tag));
-  };
-  const body = input.bodyIsHtml ? await fix(input.body) : input.body;
+  const fix = async (html: string) =>
+    remoteOnly((await inlineSignatureImages(store, userId, sanitizeComposeBody(html), log)) ?? '');
+  const body = input.bodyIsHtml && input.body ? await fix(input.body) : input.body;
   const quotedBodyHtml = input.quotedBodyHtml ? await fix(input.quotedBodyHtml) : input.quotedBodyHtml;
   if (body === input.body && quotedBodyHtml === input.quotedBodyHtml) return input;
   return { ...input, body, quotedBodyHtml };
@@ -186,16 +206,16 @@ export async function resolveIdentity(
       throw new SendError(404, 'Alias not found');
     }
   }
-  const inline = (html: string | null) =>
-    opts.inlineImages === false ? html : inlineSignatureImages(svc.store, userId, html, opts.log);
-  // A signature edited in the composer is the client's HTML: its uploaded images are inlined first
-  // (the sanitizer keeps data: images, not this server's paths), then it is sanitized.
-  const signature =
-    input.editedSignature === undefined
-      ? await inline(stored)
-      : input.editedSignature
-        ? sanitizeSignature((await inline(input.editedSignature)) ?? '')
-        : null;
+  // Stored or edited, the signature is sanitized (only https, data: and uploaded images stay), its
+  // uploaded images are inlined within the budget, and nothing local is left (remoteOnly).
+  const prepare = async (html: string | null) => {
+    if (!html) return null;
+    const clean = sanitizeSignatureHtml(html);
+    const inlined =
+      opts.inlineImages === false ? clean : await inlineSignatureImages(svc.store, userId, clean, opts.log);
+    return remoteOnly(inlined ?? '') || null;
+  };
+  const signature = await prepare(input.editedSignature === undefined ? stored : input.editedSignature);
   return {
     account,
     aliasId,

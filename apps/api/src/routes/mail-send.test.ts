@@ -359,7 +359,7 @@ describe('drafts', () => {
     expect(uids).not.toContain(first.uid);
   });
 
-  it('saves a draft with its signature images as inline parts, never as Plimail URLs', async () => {
+  it('saves a draft with its signature image as one inline part, never as a Plimail URL', async () => {
     const { url } = await json(
       app.request('/api/signature-images', {
         method: 'POST',
@@ -379,7 +379,8 @@ describe('drafts', () => {
     const m = deps.engine.messages(accountId, 'Drafts').find((x) => x.uid === saved.uid);
     const raw = Buffer.from(m?.raw ?? []).toString('latin1');
     expect(raw).toMatch(/Content-Type: multipart\/related/i);
-    expect(raw.match(/^Content-ID: </gim)).toHaveLength(2);
+    // One image named in the body and in the signature: one part, referenced twice.
+    expect(raw.match(/^Content-ID: </gim)).toHaveLength(1);
     // The HTML part is quoted-printable: soft line breaks joined, `=3D` is `=`.
     const html = raw.replace(/=\r?\n/g, '').replaceAll('=3D', '=');
     expect(html.match(/<img src="cid:/g)).toHaveLength(2);

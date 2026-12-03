@@ -10,6 +10,7 @@ import {
   cleanup,
   definitionHash,
   IndexBuildStopped,
+  SEARCH_INDEXES,
   searchSetupGaps,
 } from './migrations.ts';
 
@@ -578,7 +579,9 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     const { rows } = await pool.query(
       `SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS s`,
     );
-    await pool.query(`COMMENT ON INDEX idx_messages_plain IS '${rows[0].s}'`);
+    await pool.query(
+      `COMMENT ON INDEX idx_messages_plain IS '${rows[0].s}, def ${definitionHash(ix[0] as ConcurrentIndex)}'`,
+    );
     const stats = async () =>
       (await pool.query(`SELECT count(*)::int AS n FROM pg_stats WHERE tablename = 'idx_messages_plain'`))
         .rows[0].n as number;
@@ -601,7 +604,9 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     const { rows } = await pool.query(
       `SELECT 'plimail: PostgreSQL ' || current_setting('server_version_num')::int / 10000 AS s`,
     );
-    await pool.query(`COMMENT ON INDEX idx_messages_slow IS '${rows[0].s}'`);
+    await pool.query(
+      `COMMENT ON INDEX idx_messages_slow IS '${rows[0].s}, def ${definitionHash(ix[0] as ConcurrentIndex)}'`,
+    );
     // Another table, analyzed by another connection: not ours, the stop must leave it alone.
     await pool.query(
       'CREATE TABLE other_mail WITH (autovacuum_enabled = false) AS SELECT subject FROM messages',
@@ -744,10 +749,52 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(found.map((r) => r.name)).toEqual(['idx_messages_plain']);
     expect(found[0]?.def).toContain('lower(subject)');
 
-    // The index itself stamped by an older release (no hash) is still current: an upgrade does not rebuild
-    // every search index at once.
+    // An index outside the search list stamped without the hash: nothing vouches for its definition.
     await pool.query(`COMMENT ON INDEX idx_messages_plain IS '${legacy}'`);
-    expect(await buildConcurrentIndexes(db, [after])).toEqual([]);
+    expect(await buildConcurrentIndexes(db, [after])).toEqual(['idx_messages_plain']);
+  });
+
+  it('keeps a search index stamped before the hash and stamps it anew, unless its definition changed', async () => {
+    const { db, pool } = await database('legacy');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await buildConcurrentIndexes(db);
+    const defsOf = async () =>
+      (await indexesLike(pool, 'idx_messages_search_')).map((r) => `${r.name} ${r.def}`).join('\n');
+    const stamps = async () =>
+      (
+        await pool.query(`SELECT c.relname AS name, obj_description(c.oid, 'pg_class') AS stamp
+          FROM pg_class c WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`)
+      ).rows as { name: string; stamp: string }[];
+    const wants = new Map<string, string>();
+    // What #358 to #407 left on every install: the same definitions, stamped without the hash.
+    for (const ix of SEARCH_INDEXES) {
+      const { legacy, want } = await stampOf(pool, ix);
+      wants.set(ix.name, want);
+      await pool.query(`COMMENT ON INDEX ${ix.name} IS '${legacy}'`);
+    }
+    const before = await pool.query(`SELECT string_agg(oid::text, ',' ORDER BY relname) AS o FROM pg_class
+      WHERE relname LIKE 'idx_messages_search_%'`);
+    const defs = await defsOf();
+    // Kept (no rebuild), and stamped with the hash.
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    const after = await pool.query(`SELECT string_agg(oid::text, ',' ORDER BY relname) AS o FROM pg_class
+      WHERE relname LIKE 'idx_messages_search_%'`);
+    expect(after.rows[0].o).toBe(before.rows[0].o);
+    expect(await defsOf()).toBe(defs);
+    for (const { name, stamp } of await stamps()) expect(stamp).toBe(wants.get(name));
+
+    // A later release changes a definition: an index still stamped without the hash is rebuilt too.
+    const order = SEARCH_INDEXES.find((ix) => ix.name === 'idx_messages_search_order') as ConcurrentIndex;
+    await pool.query(
+      `COMMENT ON INDEX idx_messages_search_order IS '${(await stampOf(pool, order)).legacy}'`,
+    );
+    const changed = SEARCH_INDEXES.map((ix) =>
+      ix === order ? { ...ix, definition: '(date DESC NULLS LAST, id)' } : ix,
+    );
+    expect(await buildConcurrentIndexes(db, changed)).toEqual(['idx_messages_search_order']);
+    const rebuilt = (await indexesLike(pool, 'idx_messages_search_order'))[0];
+    expect(rebuilt?.def).not.toContain('WHERE');
   });
 
   it('a stop during the lookup drops no leftover `_new`: no DROP waits for another transaction', async () => {

@@ -270,6 +270,18 @@ export function definitionHash(ix: ConcurrentIndex): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 8);
 }
 
+/**
+ * The definition hash of each search index when releases stamped without it (#358 to #407; the list has
+ * not changed since). A stamp without the hash is trusted only while the definition still hashes to this:
+ * it is then rewritten with the hash, without a rebuild. Frozen: never update these values.
+ */
+const LEGACY_DEFINITIONS: Readonly<Record<string, string>> = {
+  idx_messages_search_trgm: '0c3050ff',
+  idx_messages_search_order: '5000c102',
+  idx_messages_search_subject: '4c5796be',
+  idx_messages_search_from: 'ae3ea71a',
+};
+
 /** Runs each statement even when one before failed; returns the first error, or undefined. */
 export async function cleanup(conn: Database, steps: RawBuilder<unknown>[]): Promise<unknown> {
   let first: unknown;
@@ -301,8 +313,9 @@ export class IndexBuildStopped extends Error {
  * a `folded` index built before unaccent was installed. Such a valid index is rebuilt under a temporary
  * name and then renamed, so search is never left without it. Each index carries what it was built on as its
  * comment, its definition's hash included (`definitionHash`): a release that changes the definition rebuilds
- * it. A stamp from before the hash (`plimail: PostgreSQL 16`) still counts for the index itself, so an
- * upgrade does not rebuild every index at once, but never for a `_new`, which is dropped and built again.
+ * it. A stamp from before the hash (`plimail: PostgreSQL 16`) counts for a search index whose definition is
+ * still the one those releases built (`LEGACY_DEFINITIONS`), so an upgrade does not rebuild every index at
+ * once: it is rewritten with the hash. It never counts for a `_new`, which is dropped and built again.
  * An index of the list found on another table than its own is stale too. An index whose extension is
  * missing, or on a table the role does not own, is skipped
  * (`searchSetupGaps` says what to run). Then `ANALYZE` of each table that got an index: without it the
@@ -390,9 +403,12 @@ export async function buildConcurrentIndexes(
         signal?.throwIfAborted();
         if (ix.extension && !extensions.has(ix.extension)) continue;
         if (notOwned.includes(ix.table)) continue;
-        // Without the hash: what releases before it stamped, still current for the index itself.
+        // Without the hash: what releases before it stamped, current for the index itself while its
+        // definition is still the one they built.
         const legacy = ix.folded && !state[0]?.unaccent ? `${stamp}, no unaccent` : stamp;
-        const want = `${legacy}, def ${definitionHash(ix)}`;
+        const hash = definitionHash(ix);
+        const want = `${legacy}, def ${hash}`;
+        const legacyOk = LEGACY_DEFINITIONS[ix.name] === hash;
         // A rebuild is built beside the old index, under this name, then takes its name: search keeps an
         // index all along.
         const temp = `${ix.name}_new`;
@@ -410,8 +426,8 @@ export async function buildConcurrentIndexes(
           WHERE c.relname IN (${ix.name}, ${temp}) AND c.relnamespace = 'public'::regnamespace`.execute(conn);
         const found = indexRows.filter((r) => r.name === ix.name);
         const fresh = indexRows.find((r) => r.name === temp);
-        const current =
-          found[0]?.valid && found[0].onTable && (found[0].stamp === want || found[0].stamp === legacy);
+        const restamp = legacyOk && found[0]?.stamp === legacy;
+        const current = found[0]?.valid && found[0].onTable && (found[0].stamp === want || restamp);
         if (!current && fresh?.valid && fresh.onTable && fresh.stamp === want) {
           // A rebuild stopped during its swap: `_new` is built and stamped, only the swap is left.
           signal?.throwIfAborted();
@@ -424,7 +440,12 @@ export async function buildConcurrentIndexes(
         // SELECT above found nothing to cancel: it stops the build here, before a DROP that can wait.
         signal?.throwIfAborted();
         if (fresh) await sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${temp}`).execute(conn);
-        if (current) continue;
+        if (current) {
+          // Once: from then on the hash guards it like an index this release built.
+          if (restamp)
+            await sql`COMMENT ON INDEX ${sql.id('public', ix.name)} IS ${sql.lit(want)}`.execute(conn);
+          continue;
+        }
         // Checked before each long statement: an abort that came while a short one ran (no cancel is sent
         // then) stops the build here, not after the next CREATE INDEX.
         signal?.throwIfAborted();
@@ -484,6 +505,8 @@ export async function buildConcurrentIndexes(
       // reset_val: the value the session started with, the pool's statement_timeout included.
       sql`SELECT set_config(name, reset_val, false) FROM pg_settings
         WHERE name = ANY(${[...LIFTED_TIMEOUTS, 'client_connection_check_interval']}::text[])`,
+      // Last safety: no advisory lock of this session goes back to the pool, even if the unlock above failed.
+      sql`SELECT pg_advisory_unlock_all()`,
     ]);
     if (failure) {
       if (cleanupError && failure.error instanceof Error) {

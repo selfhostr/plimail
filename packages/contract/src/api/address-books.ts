@@ -2,7 +2,7 @@
 // @plimail/carddav: accounts on a CardDAV server, their address books synced into Postgres, cards read
 // and written back under an etag precondition, and recipient suggestions over the synced cards.
 import { z } from 'zod';
-import { ErrorBody, lineText, OkBody } from '../common.ts';
+import { BinaryBody, ErrorBody, lineText, multilineText, OkBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/address-books.md';
@@ -67,8 +67,48 @@ export const RemoteContact = z.object({
   hasPhoto: z.boolean(),
 });
 
-/** The detail adds the photo as a `data:` URI (inline images of a safe type only, never a remote link). */
-export const RemoteContactDetail = RemoteContact.extend({ photo: z.string().nullable() });
+/** A postal address of a card (`ADR`); `types` lowercased (`home`, `work`, ...). */
+export const RemoteAddress = z.object({
+  street: z.string(),
+  city: z.string(),
+  region: z.string(),
+  postalCode: z.string(),
+  country: z.string(),
+  types: z.array(z.string()),
+});
+
+/** `YYYY-MM-DD`, or `--MM-DD` when the year is not known. */
+export const BIRTHDAY_RE = /^(?:\d{4}-|--)(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/**
+ * The detail adds the photo as a `data:` URI (inline images of a safe type only, never a remote link), the
+ * postal addresses, the birthday and the note.
+ */
+export const RemoteContactDetail = RemoteContact.extend({
+  photo: z.string().nullable(),
+  addresses: z.array(RemoteAddress),
+  birthday: z.string().nullable(),
+  note: z.string().nullable(),
+});
+
+const TypesInput = z
+  .array(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9-]{1,30}$/),
+  )
+  .max(5);
+
+const AddressInput = z.object({
+  street: multilineText(500).optional(),
+  city: lineText(200).optional(),
+  region: lineText(200).optional(),
+  postalCode: lineText(50).optional(),
+  country: lineText(200).optional(),
+  types: TypesInput.optional(),
+});
 
 const ValueInput = z.object({
   value: lineText(320).pipe(z.string().min(1)),
@@ -111,6 +151,20 @@ export const RemoteContactInput = z.object({
     .array(lineText(100).pipe(z.string().min(1)))
     .max(50)
     .optional(),
+  /** Replaces every postal address of the card. */
+  addresses: z.array(AddressInput).max(20).optional(),
+  /** `YYYY-MM-DD` or `--MM-DD`; null or empty clears it. */
+  birthday: z
+    .union([z.literal(''), z.string().regex(BIRTHDAY_RE, 'must be YYYY-MM-DD or --MM-DD')])
+    .nullable()
+    .optional(),
+  /** Null or empty clears it. */
+  note: multilineText(10_000).nullable().optional(),
+  /**
+   * A `data:` URI of a PNG, JPEG, GIF or WebP image, at most PHOTO_MAX_BASE64 characters of base64
+   * (checked by the route, with the image's first bytes); null removes the photo.
+   */
+  photo: z.string().max(600_000).nullable().optional(),
 });
 
 export const RecipientSuggestion = z.object({
@@ -224,7 +278,7 @@ export const addressBooksRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     body: RemoteContactInput,
-    responses: { 201: RemoteContact, ...writeErrors },
+    responses: { 201: RemoteContactDetail, ...writeErrors },
     spec: anchor('addressBooks.createContact'),
   },
   {
@@ -234,7 +288,7 @@ export const addressBooksRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     body: RemoteContactInput.extend({ etag: z.string().nullable() }),
-    responses: { 200: RemoteContact, ...writeErrors },
+    responses: { 200: RemoteContactDetail, ...writeErrors },
     spec: anchor('addressBooks.updateContact'),
   },
   {
@@ -246,6 +300,40 @@ export const addressBooksRoutes = defineRoutes([
     query: z.object({ etag: z.string() }),
     responses: { 200: OkBody, ...writeErrors },
     spec: anchor('addressBooks.deleteContact'),
+  },
+  {
+    id: 'addressBooks.exportContacts',
+    method: 'GET',
+    path: '/api/address-books/:id/export',
+    auth: 'session',
+    params: IdParams,
+    /** The cards of the book as one `text/vcard` document (vCard 3.0), served as an attachment: raw bytes. */
+    responses: { 200: BinaryBody, 401: ErrorBody, 404: NotFound },
+    spec: anchor('addressBooks.exportContacts'),
+  },
+  {
+    id: 'addressBooks.importContacts',
+    method: 'POST',
+    path: '/api/address-books/:id/import',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({
+      vcf: z
+        .string()
+        .min(1)
+        .max(5 * 1024 * 1024),
+    }),
+    responses: {
+      200: z.object({ imported: z.number().int(), skipped: z.number().int(), failed: z.number().int() }),
+      400: AddressBookError,
+      401: ErrorBody,
+      404: NotFound,
+      409: ErrorBody,
+      429: ErrorBody,
+      502: ErrorBody,
+      503: CarddavReadOnlyBody,
+    },
+    spec: anchor('addressBooks.importContacts'),
   },
   {
     id: 'addressBooks.suggest',

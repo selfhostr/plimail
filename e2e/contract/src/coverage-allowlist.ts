@@ -162,6 +162,11 @@ const justified: readonly Exemption[] = [
     want: 'success',
     reason: 'needs a contact with a photo, which the contract has no way to upload',
   },
+  {
+    route: 'addressBooks.importContacts',
+    want: 409,
+    reason: 'a second import of the same user while one runs: a race the sequential run cannot hold open',
+  },
   { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
   {
     route: 'mailSend.getScheduledAttachment',

@@ -130,6 +130,53 @@ const newPushRoutes = ['push.config*', 'push.listDevices*', 'push.registerDevice
 const newPushRoutesReason =
   'new routes (native app push, specs/api/push.md): the old backend has none and answers its HTML 404 page; the cases are legacySkip, so they do not run there (status 0)';
 
+/** New routes the contract run reaches on both backends since G2 run 14: the old one answers its 404. */
+const newRoutesRun14 = [
+  'calendar.recurrenceSupport*',
+  'calendar.getEventRecurrence*',
+  'calendar.setEventRecurrence*',
+  'mail.getAttachmentThumbnail*',
+  'admin.createUser*',
+  'admin.revokeUserSessions*',
+];
+const newRoutesRun14Reason =
+  'new routes (#412 series recurrence rule and recurrence support, specs/api/calendar.md#calendarrecurrencesupport to #calendarseteventrecurrence; #427 image thumbnails, specs/api/mail-read.md#mailgetattachmentthumbnail; #413 admin user creation and session revocation, specs/api/admin.md#admincreateuser, #adminrevokeusersessions): the old backend has none and answers its HTML 404 page; a case that needs an id the old side never made does not run there (status 0)';
+
+/**
+ * The old frontend asks for the reply draft hints of the INBOX rows again whenever its list refreshes
+ * (a WebSocket count or sync event), with the same ids. When the refresh lands before the first ask,
+ * the two asks fall into one: one call fewer, and as calls pair by order, the next ones meet a call
+ * of the step before (a list one row longer or shorter). In run 14 the id lists of both sides are the
+ * same sequence once the repeated ask is set aside, and every hint is `{ exists: false }`.
+ */
+const replyDraftRefreshReason =
+  'the old frontend asks for the reply draft hints again, with the same ids, on each list refresh pushed over the WebSocket; on the new side the refresh landed before the first ask and the two asks fell into one. One call fewer shifts the pairing of the next ones: a list one row longer or shorter, and the hint of that row (`{ exists: false }`) on one side only. A hint that says a draft exists, a list off by more than one row or a second missing call is still reported (G2 run 14)';
+const replyDraftRefresh: Rule[] = [
+  {
+    route: 'POST /api/mail/reply-drafts/indicators',
+    source: 'har',
+    kind: 'missing-call',
+    times: 1,
+    reason: replyDraftRefreshReason,
+  },
+  {
+    route: 'POST /api/mail/reply-drafts/indicators',
+    source: 'har',
+    path: 'request.ids',
+    kind: 'length',
+    pair: (l, n) => typeof l === 'number' && typeof n === 'number' && Math.abs(l - n) === 1,
+    reason: replyDraftRefreshReason,
+  },
+  {
+    route: 'POST /api/mail/reply-drafts/indicators',
+    source: 'har',
+    path: 'response.indicators.*',
+    kind: ['missing-key', 'extra-key'],
+    pair: (l, n) => JSON.stringify(l ?? n) === '{"exists":false}',
+    reason: replyDraftRefreshReason,
+  },
+];
+
 /** The minute budgets of #380 and #381, reached by a contract case after exactly the budget's calls. */
 const overBudget = [
   'mail.unsubscribe [over the minute budget]',
@@ -950,6 +997,51 @@ export const explained: readonly Rule[] = [
     new: 404,
     reason:
       'specs/api/calendar.md#calendarpublicfeed (#409): the public feed needs no session and answers 404 for a token it does not know; the old backend has no such route and, without a session, its auth middleware answers 401 before any 404',
+  },
+  // ---- G2 run 14 ------------------------------------------------------------------------------
+  ...replyDraftRefresh,
+  {
+    route: newRoutesRun14,
+    source: 'contract',
+    kind: 'status',
+    legacy: (v) => v === 404 || v === 0,
+    reason: newRoutesRun14Reason,
+  },
+  {
+    route: newRoutesRun14,
+    source: 'contract',
+    path: ['content-type', 'response'],
+    kind: ['content-type', 'type'],
+    legacy: oldHtml404,
+    reason: `${newRoutesRun14Reason}. The new one answers \`{ error }\``,
+  },
+  {
+    route: 'mail.getAttachment [range]',
+    source: 'contract',
+    kind: 'status',
+    legacy: 200,
+    new: 206,
+    reason:
+      'specs/api/mail-read.md#mailgetattachment (#427): the new backend honours a `Range` header with a 206 and the asked bytes (video and audio seeking, resumed downloads); the old one ignored it and sent the whole file with a 200',
+  },
+  {
+    route: 'mail.getAttachment [range past the end]',
+    source: 'contract',
+    kind: 'status',
+    legacy: 200,
+    new: 416,
+    reason:
+      'specs/api/mail-read.md#mailgetattachment (#427): a range that starts past the end is a 416 with `Content-Range: bytes */<size>` (RFC 9110); the old backend ignored the header and sent the whole file with a 200',
+  },
+  {
+    route: 'rules.reorder [empty body]',
+    source: 'contract',
+    path: 'response.error',
+    kind: 'value',
+    legacy: 'ids must be an array',
+    new: 'ids must be an array of at most 1000 rule ids',
+    reason:
+      'specs/api/rules.md#rulesreorder (#422): the 400 names the new bound on the list (at most 1000 ids, a bound the old backend lacked); same status',
   },
 ];
 

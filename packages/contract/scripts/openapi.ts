@@ -71,7 +71,8 @@ function operation(route: RouteContract): ZodOpenApiOperationObject {
 export function buildDocument() {
   const paths: ZodOpenApiPathsObject = {};
   const routes = Object.entries(contract)
-    .filter(([name, value]) => name.endsWith('Routes') && isRouteList(value))
+    // `davRoutes` is CardDAV for DAV clients (PROPFIND, REPORT...), which OpenAPI 3.1 cannot describe.
+    .filter(([name, value]) => name.endsWith('Routes') && name !== 'davRoutes' && isRouteList(value))
     .sort(([a], [b]) => a.localeCompare(b))
     .flatMap(([, value]) => value as unknown as readonly RouteContract[]);
   for (const route of routes) {

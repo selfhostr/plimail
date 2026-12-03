@@ -131,6 +131,12 @@ export const a = {
     registerClosed: 'Les inscriptions se font sur invitation.',
     email: "Cette adresse n'est pas valable.",
     resetLink: 'Ce lien a expiré ou a déjà servi.',
+    pinWait: (wait: number) =>
+      wait > 0
+        ? `Trop d'essais. Attends ${wait} s avant de réessayer.`
+        : "Trop d'essais. Attends un peu avant de réessayer.",
+    codeNotSent:
+      "Le code de connexion n'a pas pu être envoyé par mail. Réessaie plus tard, ou contacte ton administrateur.",
     passkeyCancelled: "Connexion par clé d'accès annulée.",
     passkeyRefused: "Cette clé d'accès ne permet pas de vous connecter.",
     passkeyExpired: 'La demande a expiré. Réessayez.',

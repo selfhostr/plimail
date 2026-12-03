@@ -391,7 +391,10 @@ export async function writeLegacy(
     lastCode: undefined as string | undefined,
   };
   totp.lastCode = await freshTotpCode(totp.secret);
-  expectOk('totp enable', await http.post('/api/totp/enable', { code: totp.lastCode }));
+  expectOk(
+    'totp enable',
+    await http.post('/api/totp/enable', { code: totp.lastCode, password: admin.password }),
+  );
   const device = new HttpClient(baseUrl);
   const login = expectOk('login', await device.post('/api/auth/login', admin));
   if (!(login.body as { requiresTOTP?: boolean }).requiresTOTP) throw new Error('login did not ask for TOTP');

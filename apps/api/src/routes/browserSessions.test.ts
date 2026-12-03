@@ -400,17 +400,14 @@ describe('security review fixes', () => {
       await hashPassword('1234', 4),
     ]);
     await b.post('/api/auth/lock');
-    let last: { status: number; body: { signedOut?: boolean; attemptsLeft?: number } } = {
-      status: 0,
-      body: {},
-    };
-    const left: (number | undefined)[] = [];
+    // Each attempt after the wait the previous failure called for (auth/lockPin.ts).
+    let clock = Date.now();
+    deps.auth.now = () => clock;
+    let last: { status: number; body: { signedOut?: boolean } } = { status: 0, body: {} };
     for (let i = 0; i < 5; i++) {
+      clock += 60 * 1000;
       last = await b.post('/api/auth/unlock', { pin: '0000' });
-      left.push(last.body.attemptsLeft);
     }
-    // Each wrong PIN says how many tries remain; the fifth closes the sessions instead.
-    expect(left).toEqual([4, 3, 2, 1, undefined]);
     expect(last.body.signedOut).toBe(true);
     expect(await stored(publicSid)).toBe(false);
     expect(await stored(privateSid)).toBe(false);

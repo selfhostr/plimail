@@ -157,6 +157,7 @@ describe('security: two-factor', () => {
     expect(img.getAttribute('src')?.startsWith('data:image/png')).toBe(true);
     expect(within(d).getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
     await user.type(within(d).getByLabelText('Code à 6 chiffres'), '000000');
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
     await user.click(within(d).getByRole('button', { name: 'Activer' }));
     expect((await within(d).findByRole('alert')).textContent).toContain("Ce code n'est pas bon");
     expect(security.totpEnabled).toBe(false);
@@ -221,7 +222,7 @@ describe('security: two-factor', () => {
     await user.clear(codeField);
     await user.type(codeField, '000000');
     await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
-    expect((await within(d2).findByRole('alert')).textContent).toBe("Ce code n'est pas bon.");
+    expect((await within(d2).findByRole('alert')).textContent).toContain("Ce code n'est pas bon");
     expect(security.totpEnabled).toBe(true);
 
     await user.clear(codeField);
@@ -244,6 +245,7 @@ describe('security: recovery codes', () => {
     await user.click(await screen.findByRole('button', { name: 'Régénérer' }));
     const d = await dialog('Régénérer les codes de secours');
     await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.type(within(d).getByLabelText("Code de l'application ou code de secours"), TOTP_CODE);
     await user.click(within(d).getByRole('button', { name: 'Régénérer' }));
     const shown = await dialog('Vos codes de secours');
     const codes = within(within(shown).getByRole('list', { name: 'Codes de secours' }))
@@ -268,6 +270,7 @@ describe('security: recovery codes', () => {
     await user.click(await screen.findByRole('button', { name: 'Régénérer' }));
     const d = await dialog('Régénérer les codes de secours');
     await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.type(within(d).getByLabelText("Code de l'application ou code de secours"), TOTP_CODE);
     await user.click(within(d).getByRole('button', { name: 'Régénérer' }));
     expect((await within(d).findByRole('alert')).textContent).toBe('Pas encore disponible sur ce serveur.');
   });

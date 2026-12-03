@@ -485,6 +485,7 @@ describe('applying to a database in each state', () => {
       'sync_changes',
       'totp_recovery_codes',
       'user_ai_settings',
+      'user_lock_pin_attempts',
       'user_notifications',
       'user_session_epochs',
       'user_totp_steps',

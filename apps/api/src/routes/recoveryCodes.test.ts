@@ -60,6 +60,8 @@ type App = ReturnType<typeof build>;
 
 class Browser {
   readonly cookies = new Map<string, string>();
+  /** The TOTP secret of the user signed in here, once `setup` turned TOTP on. */
+  secret = '';
   readonly app: App;
   constructor(app: App) {
     this.app = app;
@@ -104,11 +106,23 @@ async function setup(app: App, username = 'alice', passwordHash: string | null =
     })
     .where('id', '=', id)
     .execute();
+  b.secret = secret;
   return { id, b, secret };
 }
 
+/** A code of the next 30 s step: each TOTP code is taken once. */
+async function freshCode(secret: string): Promise<string> {
+  clock += 30 * 1000;
+  return generate({ secret, epoch: Math.floor(clock / 1000) });
+}
+
+/** The re-authentication of a second-factor change: the password and a current TOTP code. */
+async function confirm(b: Browser) {
+  return { password: PASSWORD, currentCode: await freshCode(b.secret) };
+}
+
 async function generateCodes(b: Browser): Promise<string[]> {
-  const r = await b.post('/api/totp/recovery-codes', { password: PASSWORD });
+  const r = await b.post('/api/totp/recovery-codes', await confirm(b));
   expect(r.status).toBe(200);
   return r.body.codes;
 }
@@ -168,28 +182,67 @@ describe('generating recovery codes', () => {
     });
   });
 
-  it('needs the password, or a sign-in of the last 10 minutes', async () => {
+  it('needs the password every time, even right after the sign-in', async () => {
     const app = build();
     const { b } = await setup(app);
-    // Right after the sign-in, no password is needed.
-    expect((await b.post('/api/totp/recovery-codes', {})).status).toBe(200);
-    clock += 10 * 60 * 1000 + 1;
-    expect(await b.post('/api/totp/recovery-codes', {})).toEqual({
+    const currentCode = await freshCode(b.secret);
+    expect(await b.post('/api/totp/recovery-codes', { currentCode })).toEqual({
       status: 403,
       body: { error: 'Enter your current password to generate recovery codes.', code: 'reauth_required' },
     });
-    expect(await b.post('/api/totp/recovery-codes', { password: 'wrong-password' })).toEqual({
+    expect(await b.post('/api/totp/recovery-codes', { password: 'wrong-password', currentCode })).toEqual({
       status: 403,
       body: { error: 'The current password is wrong', code: 'wrong_password' },
     });
-    expect((await b.post('/api/totp/recovery-codes', { password: PASSWORD })).status).toBe(200);
+    expect((await b.post('/api/totp/recovery-codes', { password: PASSWORD, currentCode })).status).toBe(200);
+  });
+
+  it('needs a current TOTP code or a recovery code besides the password', async () => {
+    const app = build();
+    const { id, b } = await setup(app);
+    expect(await b.post('/api/totp/recovery-codes', { password: PASSWORD })).toEqual({
+      status: 403,
+      body: {
+        error: 'Enter a code from your authenticator app, or a recovery code, to generate recovery codes.',
+        code: 'code_required',
+      },
+    });
+    expect(await b.post('/api/totp/recovery-codes', { password: PASSWORD, currentCode: '000000' })).toEqual({
+      status: 403,
+      body: { error: 'Invalid code', code: 'wrong_code' },
+    });
+    const [first] = await generateCodes(b);
+    // A recovery code stands in for the authenticator, once.
+    const r = await b.post('/api/totp/recovery-codes', { password: PASSWORD, currentCode: first });
+    expect(r.status).toBe(200);
+    const rows = await sql<{
+      n: string;
+    }>`SELECT count(*) AS n FROM totp_recovery_codes WHERE user_id = ${id}`.execute(db);
+    expect(rows.rows[0]?.n).toBe('10');
+    await backgroundIdle();
+    expect(await events('recovery_code_used')).toBe('1');
+    expect(await events('totp_fail')).toBe('1');
+  });
+
+  it('never takes the same TOTP code twice', async () => {
+    const app = build();
+    const { b } = await setup(app);
+    const body = await confirm(b);
+    expect((await b.post('/api/totp/recovery-codes', body)).status).toBe(200);
+    expect(await b.post('/api/totp/recovery-codes', body)).toEqual({
+      status: 403,
+      body: { error: 'Invalid code', code: 'wrong_code' },
+    });
   });
 
   it('asks an account without password to sign in again once the sign-in is old', async () => {
     const app = build();
     const { b } = await setup(app, 'alice', null);
+    // Within 10 minutes of the sign-in, the current code completes it.
+    const soon = await b.post('/api/totp/recovery-codes', { currentCode: await freshCode(b.secret) });
+    expect(soon.status).toBe(200);
     clock += 10 * 60 * 1000 + 1;
-    expect(await b.post('/api/totp/recovery-codes', {})).toEqual({
+    expect(await b.post('/api/totp/recovery-codes', { currentCode: await freshCode(b.secret) })).toEqual({
       status: 403,
       body: {
         error: 'Sign out and sign in again, then generate recovery codes within 10 minutes.',
@@ -201,8 +254,10 @@ describe('generating recovery codes', () => {
   it('allows five generations per 15 minutes', async () => {
     const app = build();
     const { b } = await setup(app);
-    for (let i = 0; i < 5; i++) expect((await b.post('/api/totp/recovery-codes', {})).status).toBe(200);
-    const r = await b.post('/api/totp/recovery-codes', { password: PASSWORD });
+    for (let i = 0; i < 5; i++) {
+      expect((await b.post('/api/totp/recovery-codes', await confirm(b))).status).toBe(200);
+    }
+    const r = await b.post('/api/totp/recovery-codes', await confirm(b));
     expect(r).toEqual({ status: 429, body: { error: 'Too many attempts. Try again later.' } });
   });
 });
@@ -294,7 +349,8 @@ describe('signing in with a recovery code', () => {
     const { b: owner, secret } = await setup(app);
     await generateCodes(owner);
     const b = await pendingSignIn(app);
-    const code = await generate({ secret, epoch: Math.floor(clock / 1000) });
+    // The next step: the current one went to generating the codes, and a TOTP code is taken once.
+    const code = await freshCode(secret);
     const r = await b.post('/api/auth/2fa/challenge', { code });
     expect(r.status).toBe(200);
     expect(r.body.recoveryCodesRemaining).toBeUndefined();
@@ -308,7 +364,7 @@ describe('turning TOTP on and off in Settings', () => {
     await db.updateTable('users').set({ totp_enabled: false, totp_secret: null }).execute();
     const pending = await b.get('/api/totp/setup');
     const code = await generate({ secret: pending.body.secret, epoch: Math.floor(clock / 1000) });
-    const r = await b.post('/api/totp/enable', { code });
+    const r = await b.post('/api/totp/enable', { code, password: PASSWORD });
     expect(r.status).toBe(200);
     expect(r.body.recoveryCodes).toHaveLength(10);
     for (const c of r.body.recoveryCodes) expect(c).toMatch(CODE_RE);
@@ -320,26 +376,25 @@ describe('turning TOTP on and off in Settings', () => {
 
   it('needs the authenticator or a recovery code besides the password to turn it off', async () => {
     const app = build();
-    const { b, secret } = await setup(app);
+    const { b } = await setup(app);
     const codes = await generateCodes(b);
     const none = await b.post('/api/totp/disable', { password: PASSWORD });
-    expect([none.status, none.body]).toEqual([400, { error: 'Code required' }]);
+    expect([none.status, none.body.code]).toEqual([403, 'code_required']);
+    // The Settings dialog sends the current code as `code`.
     const wrong = await b.post('/api/totp/disable', { password: PASSWORD, code: '000000' });
-    expect([wrong.status, wrong.body]).toEqual([403, { error: 'Invalid code' }]);
+    expect([wrong.status, wrong.body]).toEqual([403, { error: 'Invalid code', code: 'wrong_code' }]);
     expect((await b.get('/api/totp/recovery-codes')).body.remaining).toBe(10);
     const used = await b.post('/api/totp/disable', { password: PASSWORD, code: codes[0] });
     expect(used.status).toBe(200);
-    expect(secret).toBeTruthy();
   });
 });
 
 describe('recovery codes and the TOTP secret', () => {
   it('are deleted when TOTP is turned off', async () => {
     const app = build();
-    const { id, b, secret } = await setup(app);
+    const { id, b } = await setup(app);
     await generateCodes(b);
-    const code = await generate({ secret, epoch: Math.floor(clock / 1000) });
-    expect((await b.post('/api/totp/disable', { password: PASSWORD, code })).status).toBe(200);
+    expect((await b.post('/api/totp/disable', await confirm(b))).status).toBe(200);
     const n = await sql<{
       n: string;
     }>`SELECT count(*) AS n FROM totp_recovery_codes WHERE user_id = ${id}`.execute(db);
@@ -423,7 +478,17 @@ describe('recovery codes and a key rotation', () => {
     const app = build();
     const { b: alice } = await setup(app, 'alice');
     const { b: bob } = await setup(app, 'bob');
-    await Promise.all([generateCodes(alice), generateCodes(bob)]);
+    // Two requests together, each with a code of the same clock step.
+    const aliceBody = await confirm(alice);
+    const bobBody = {
+      password: PASSWORD,
+      currentCode: await generate({ secret: bob.secret, epoch: Math.floor(clock / 1000) }),
+    };
+    const [a, b] = [
+      alice.post('/api/totp/recovery-codes', aliceBody),
+      bob.post('/api/totp/recovery-codes', bobBody),
+    ];
+    expect((await Promise.all([a, b])).map((r) => r.status)).toEqual([200, 200]);
     await generateCodes(alice);
     const n = await sql<{ n: string }>`SELECT count(*) AS n FROM instance_keys`.execute(db);
     expect(n.rows[0]?.n).toBe('1');
@@ -438,7 +503,7 @@ describe('recovery codes and a key rotation', () => {
     await sql`UPDATE instance_keys SET value = ${encrypt('a'.repeat(64), KEY_B)}`.execute(db);
     const b = await pendingSignIn(app);
     expect((await b.post('/api/auth/2fa/challenge', { code: codes[0] })).status).toBe(500);
-    expect((await owner.post('/api/totp/recovery-codes', {})).status).toBe(500);
+    expect((await owner.post('/api/totp/recovery-codes', await confirm(owner))).status).toBe(500);
     const after = await sql<{ value: string }>`SELECT value FROM instance_keys`.execute(db);
     expect(decrypt(after.rows[0]?.value, KEY_B, silent)).toBe('a'.repeat(64));
   });
@@ -458,7 +523,7 @@ describe('recovery codes and a key rotation', () => {
     const b = await pendingSignIn(app);
     expect((await b.post('/api/auth/2fa/challenge', { code: codes[0] })).status).toBe(500);
     expect((await owner.get('/api/totp/recovery-codes')).status).toBe(500);
-    expect((await owner.post('/api/totp/recovery-codes', {})).status).toBe(500);
+    expect((await owner.post('/api/totp/recovery-codes', await confirm(owner))).status).toBe(500);
     const logged: string[] = [];
     const spy = { error: (_obj: object, msg: string) => void logged.push(msg) };
     await expect(recoveryKey(db, TEST_ENCRYPTION_KEY, spy, { create: true })).rejects.toBeInstanceOf(

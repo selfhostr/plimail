@@ -241,7 +241,7 @@ const examples: Record<string, [number, unknown]> = {
   'totp.setup': [200, QR],
   'totp.enable': [200, { ok: true, recoveryCodes: ['abcde-fghjk'] }],
   'totp.cancel': [200, OK],
-  'totp.disable': [403, { error: 'Incorrect password' }],
+  'totp.disable': [403, { error: 'Invalid code', code: 'wrong_code' }],
   'totp.recoveryCodesStatus': [200, { remaining: 8, used: 2, generatedAt: '2026-12-02T09:15:00.000Z' }],
   'totp.recoveryCodes': [
     200,

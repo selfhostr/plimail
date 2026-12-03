@@ -164,7 +164,10 @@ export async function writeNew(
       const setup = expectOk('totp setup', await u2.get('/api/totp/setup'));
       user2Totp.secret = (setup.body as { secret: string }).secret;
       user2Totp.lastCode = await freshTotpCode(user2Totp.secret);
-      expectOk('totp enable', await u2.post('/api/totp/enable', { code: user2Totp.lastCode }));
+      expectOk(
+        'totp enable',
+        await u2.post('/api/totp/enable', { code: user2Totp.lastCode, password: user2Password }),
+      );
       const device = new HttpClient(baseUrl);
       const result = await signIn(device, world.user2.username, user2Password, user2Totp, true);
       expectOk('2fa', result.second ?? result.response);

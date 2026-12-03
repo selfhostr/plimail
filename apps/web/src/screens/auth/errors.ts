@@ -26,6 +26,8 @@ export function loginError(err: unknown): FormError {
       return { message: a.errors.credentials };
     case 403:
       return { message: a.login.passwordOff };
+    case 503:
+      return { message: a.errors.codeNotSent };
     default:
       return { message: common(err) };
   }

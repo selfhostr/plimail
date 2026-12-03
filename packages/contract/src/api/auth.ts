@@ -200,6 +200,11 @@ export const ReauthErrorBody = ErrorBody.extend({ reauth: z.string() });
 
 const PasskeyUnavailable = CodedErrorBody.extend({ reason: z.string() });
 const PasswordConfirm = z.object({ password: z.string() });
+/**
+ * What a change to the second factor carries (specs/api/auth.md#second-factor-changes): the current password
+ * and, while TOTP is on, a code of the current authenticator or a recovery code.
+ */
+const FactorChangeConfirm = z.object({ password: z.string().optional(), currentCode: z.string().optional() });
 /** A WebAuthn JSON object from `@simplewebauthn/browser`; checked by the WebAuthn library, not here. */
 /**
  * Loose objects: a client that parses with these schemas must keep every key (`rawId`, `response`, `rp`,
@@ -368,10 +373,9 @@ export const authRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       403: ErrorBody,
-      429: ErrorBody,
+      429: z.union([CodedErrorBody, ErrorBody]),
       500: ErrorBody,
-      /** 2FA is required and the code to the recovery email could not be sent. */
-      503: ErrorBody,
+      503: CodedErrorBody,
     },
     spec: `${SPEC}#authlogin`,
   },
@@ -619,9 +623,10 @@ export const authRoutes = defineRoutes([
       400: ErrorBody,
       401: z.union([
         ErrorBody.extend({ signedOut: z.literal(true) }),
-        // Wrong PIN: the tries left before the session is closed.
-        ErrorBody.extend({ attemptsLeft: z.number().int().min(0).optional() }),
+        ErrorBody.extend({ attemptsLeft: z.number().int(), retryAfter: z.number().int() }),
+        ErrorBody,
       ]),
+      429: ErrorBody.extend({ retryAfter: z.number().int() }),
     },
     spec: `${SPEC}#authunlock`,
   },
@@ -843,8 +848,15 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/totp/enable',
     auth: 'session',
-    body: z.object({ code: z.string() }),
-    responses: { 200: TotpEnabledBody, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody },
+    body: FactorChangeConfirm.extend({ code: z.string() }),
+    responses: {
+      200: TotpEnabledBody,
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      403: CodedErrorBody,
+      409: CodedErrorBody,
+      429: z.union([CodedErrorBody, ErrorBody]),
+    },
     spec: `${SPEC}#totpenable`,
   },
   {
@@ -860,8 +872,16 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/totp/disable',
     auth: 'session',
-    body: PasswordConfirm.extend({ code: z.string() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
+    // `code` is taken as `currentCode` (the Settings dialog sends it under that name).
+    body: FactorChangeConfirm.extend({ code: z.string().optional() }),
+    responses: {
+      200: OkBody,
+      400: z.union([CodedErrorBody, ErrorBody]),
+      401: ErrorBody,
+      403: CodedErrorBody,
+      409: CodedErrorBody,
+      429: z.union([CodedErrorBody, ErrorBody]),
+    },
     spec: `${SPEC}#totpdisable`,
   },
   {
@@ -877,12 +897,13 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/totp/recovery-codes',
     auth: 'session',
-    body: z.object({ password: z.string().optional() }),
+    body: FactorChangeConfirm,
     responses: {
       200: RecoveryCodesBody,
       400: z.union([CodedErrorBody, ErrorBody]),
       401: ErrorBody,
       403: CodedErrorBody,
+      409: CodedErrorBody,
       429: z.union([CodedErrorBody, ErrorBody]),
     },
     spec: `${SPEC}#totprecoverycodes`,

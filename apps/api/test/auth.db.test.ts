@@ -344,7 +344,7 @@ describe('second factor', () => {
     const { b } = await register(app, 'alice');
     const setup = await b.get('/api/totp/setup');
     const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
-    const enabled = await b.post('/api/totp/enable', { code });
+    const enabled = await b.post('/api/totp/enable', { code, password: 'password-123' });
     expect(enabled.body.ok).toBe(true);
     // The codes of the new authenticator come with the answer, once.
     expect(enabled.body.recoveryCodes).toHaveLength(10);
@@ -364,15 +364,14 @@ describe('second factor', () => {
     // A pending sign-in is not signed in.
     expect((await c.get('/api/auth/me')).status).toBe(401);
     expect((await c.post('/api/totp/disable', { password: 'wrong-password' })).status).toBe(401);
-    expect((await b.post('/api/totp/disable', { password: 'wrong-password' })).body).toEqual({
-      error: 'Incorrect password',
+    expect((await b.post('/api/totp/disable', { password: 'wrong-password', code: '000000' })).body).toEqual({
+      error: 'The current password is wrong',
+      code: 'wrong_password',
     });
     // The password alone does not turn it off: the authenticator (or a recovery code) must agree.
-    expect((await b.post('/api/totp/disable', { password: 'password-123' })).body).toEqual({
-      error: 'Code required',
-    });
+    expect((await b.post('/api/totp/disable', { password: 'password-123' })).body.code).toBe('code_required');
     const wrong = await b.post('/api/totp/disable', { password: 'password-123', code: '000000' });
-    expect([wrong.status, wrong.body]).toEqual([403, { error: 'Invalid code' }]);
+    expect([wrong.status, wrong.body]).toEqual([403, { error: 'Invalid code', code: 'wrong_code' }]);
     expect((await b.get('/api/auth/me')).body.user.totpEnabled).toBe(true);
     // A recovery code works once, like the authenticator.
     const [spare] = enabled.body.recoveryCodes;
@@ -780,8 +779,12 @@ describe('profile, lock and preferences', () => {
     expect((await b.get('/api/auth/preferences')).status).toBe(423);
     expect((await b.post('/api/auth/unlock', { pin: '4815' })).body).toEqual({ ok: true });
     await b.post('/api/auth/lock');
-    for (let i = 0; i < 4; i++)
+    // Each attempt after the wait the previous failure called for (15 s, 30 s, 60 s).
+    for (let i = 0; i < 4; i++) {
+      now += 60 * 1000;
       expect((await b.post('/api/auth/unlock', { pin: '0000' })).body.error).toBe('Incorrect PIN');
+    }
+    now += 60 * 1000;
     expect((await b.post('/api/auth/unlock', { pin: '0000' })).body).toEqual({
       error: 'Too many attempts',
       signedOut: true,

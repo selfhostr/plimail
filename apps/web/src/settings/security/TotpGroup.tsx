@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { ConfirmDialog, Field, FormDialog, Group, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
-import { isMissing, statusOf } from './errors.ts';
+import { codeOf, isMissing, statusOf } from './errors.ts';
 import { InfoDialog } from './InfoDialog.tsx';
 import { CopyButton, RecoveryCodesView } from './RecoveryCodes.tsx';
 import s from './Security.module.css';
@@ -13,8 +13,33 @@ import { sec } from './strings.ts';
 const t = sec.totp;
 const r = sec.recovery;
 
-function enableError(err: unknown): string {
+/**
+ * The re-authentication every second-factor change asks for (specs/api/auth.md#second-factor-changes): the
+ * password, and while TOTP is on, a current code or a recovery code. Null when the error is something else.
+ */
+function confirmError(err: unknown, hasPassword: boolean): string | null {
   if (statusOf(err) === 429) return t.tooMany;
+  switch (codeOf(err)) {
+    case 'reauth_required':
+      return hasPassword ? t.passwordRequired : t.reauthSso;
+    case 'wrong_password':
+      return t.wrongPassword;
+    case 'code_required':
+      return t.codeRequired;
+    case 'wrong_code':
+      return t.wrongCurrentCode;
+    case 'no_password':
+      return t.noPassword;
+    case 'totp_unreadable':
+      return t.unreadable;
+    default:
+      return null;
+  }
+}
+
+function enableError(err: unknown, hasPassword: boolean): string {
+  const confirm = confirmError(err, hasPassword);
+  if (confirm) return confirm;
   if (statusOf(err) === 400 && err instanceof Error && /expired|No pending/i.test(err.message)) {
     return t.expired;
   }
@@ -22,8 +47,17 @@ function enableError(err: unknown): string {
   return t.enableError;
 }
 
-function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes: string[]) => void }) {
+function SetupDialog({
+  hasPassword,
+  onClose,
+  onDone,
+}: {
+  hasPassword: boolean;
+  onClose: () => void;
+  onDone: (codes: string[]) => void;
+}) {
   const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
   const finished = useRef(false);
   // The secret is shown once and must not come back from a cache or a refetch.
   const setup = useQuery({
@@ -35,7 +69,10 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes:
     refetchOnReconnect: false,
   });
   const enable = useMutation({
-    mutationFn: () => api.call(route('totp.enable'), { body: { code: code.trim() } }),
+    mutationFn: () =>
+      api.call(route('totp.enable'), {
+        body: { code: code.trim(), ...(hasPassword ? { password } : {}) },
+      }),
     onSuccess: (data) => {
       finished.current = true;
       onDone(data.recoveryCodes);
@@ -53,8 +90,8 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes:
       intro={t.setupIntro}
       submitLabel={t.setupSubmit}
       pending={enable.isPending}
-      canSubmit={!!setup.data && code.trim() !== ''}
-      error={setup.isError ? t.setupError : enable.isError ? enableError(enable.error) : null}
+      canSubmit={!!setup.data && code.trim() !== '' && (!hasPassword || password !== '')}
+      error={setup.isError ? t.setupError : enable.isError ? enableError(enable.error, hasPassword) : null}
       onSubmit={() => enable.mutate()}
       onClose={close}
     >
@@ -76,6 +113,15 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes:
             autoComplete="one-time-code"
             autoFocus
           />
+          {hasPassword && (
+            <Field
+              label={t.passwordLabel}
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={setPassword}
+            />
+          )}
         </>
       )}
     </FormDialog>
@@ -89,8 +135,6 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
     mutationFn: () => api.call(route('totp.disable'), { body: { password, code: code.trim() } }),
     onSuccess: onDone,
   });
-  const status = statusOf(disable.error);
-  const wrongCode = status === 403 && disable.error instanceof Error && /code/i.test(disable.error.message);
   return (
     <ConfirmDialog
       open
@@ -99,19 +143,7 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       confirmLabel={t.disableConfirm}
       pending={disable.isPending}
       canConfirm={password !== '' && code.trim() !== ''}
-      error={
-        !disable.isError
-          ? null
-          : wrongCode
-            ? t.wrongDisableCode
-            : status === 403
-              ? t.wrongPassword
-              : status === 429
-                ? t.tooMany
-                : status === 400 && /password/i.test(String((disable.error as Error).message))
-                  ? t.noPassword
-                  : t.disableError
-      }
+      error={!disable.isError ? null : (confirmError(disable.error, true) ?? t.disableError)}
       onConfirm={() => disable.mutate()}
       onCancel={onClose}
     >
@@ -137,13 +169,24 @@ function CodesDialog({ codes, onDone }: { codes: readonly string[]; onDone: () =
   );
 }
 
-function RecoveryDialog({ onClose, onCodes }: { onClose: () => void; onCodes: (codes: string[]) => void }) {
+function RecoveryDialog({
+  hasPassword,
+  onClose,
+  onCodes,
+}: {
+  hasPassword: boolean;
+  onClose: () => void;
+  onCodes: (codes: string[]) => void;
+}) {
   const [password, setPassword] = useState('');
+  const [currentCode, setCurrentCode] = useState('');
   const generate = useMutation({
-    mutationFn: () => api.call(route('totp.recoveryCodes'), { body: { password } }),
+    mutationFn: () =>
+      api.call(route('totp.recoveryCodes'), {
+        body: { ...(hasPassword ? { password } : {}), currentCode: currentCode.trim() },
+      }),
     onSuccess: (data) => onCodes(data.codes),
   });
-  const status = statusOf(generate.error);
   return (
     <FormDialog
       open
@@ -151,34 +194,38 @@ function RecoveryDialog({ onClose, onCodes }: { onClose: () => void; onCodes: (c
       intro={r.intro}
       submitLabel={r.submit}
       pending={generate.isPending}
-      canSubmit={password !== ''}
+      canSubmit={(!hasPassword || password !== '') && currentCode.trim() !== ''}
       error={
         !generate.isError
           ? null
           : isMissing(generate.error)
             ? k.unavailable
-            : status === 403
-              ? t.wrongPassword
-              : status === 429
-                ? t.tooMany
-                : r.error
+            : (confirmError(generate.error, hasPassword) ?? r.error)
       }
       onSubmit={() => generate.mutate()}
       onClose={onClose}
     >
+      {hasPassword && (
+        <Field
+          label={t.passwordLabel}
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+          autoFocus
+        />
+      )}
       <Field
-        label={t.passwordLabel}
-        type="password"
-        autoComplete="current-password"
-        value={password}
-        onChange={setPassword}
-        autoFocus
+        label={t.disableCodeLabel}
+        value={currentCode}
+        onChange={setCurrentCode}
+        autoComplete="one-time-code"
       />
     </FormDialog>
   );
 }
 
-export function TotpGroup({ enabled }: { enabled: boolean }) {
+export function TotpGroup({ enabled, hasPassword }: { enabled: boolean; hasPassword: boolean }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<'setup' | 'disable' | 'recovery' | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -219,7 +266,7 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
           <TextButton onPress={() => setDialog('recovery')}>{r.generate}</TextButton>
         </Row>
       )}
-      {dialog === 'setup' && <SetupDialog onClose={close} onDone={shown} />}
+      {dialog === 'setup' && <SetupDialog hasPassword={hasPassword} onClose={close} onDone={shown} />}
       {dialog === 'disable' && (
         <DisableDialog
           onClose={close}
@@ -229,7 +276,7 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
           }}
         />
       )}
-      {dialog === 'recovery' && <RecoveryDialog onClose={close} onCodes={shown} />}
+      {dialog === 'recovery' && <RecoveryDialog hasPassword={hasPassword} onClose={close} onCodes={shown} />}
       {codes && <CodesDialog codes={codes} onDone={() => setCodes(null)} />}
     </Group>
   );

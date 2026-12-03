@@ -29,6 +29,12 @@ import {
   RECOVERY_EMAIL_LINK_LIMIT,
   SECOND_FACTOR_LIMIT,
 } from '../auth/limits.ts';
+import {
+  claimUnlockAttempt,
+  clearUnlockFailures,
+  UNLOCK_MAX_FAILURES,
+  unlockDelayMs,
+} from '../auth/lockPin.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import {
   equalizeTiming,
@@ -88,8 +94,6 @@ export const SECOND_FACTOR_MS = 5 * 60 * 1000;
 export const EMAIL_CODE_MS = 10 * 60 * 1000;
 const SETUP_MS = 10 * 60 * 1000;
 const RESET_LINK_MS = 60 * 60 * 1000;
-const UNLOCK_FAILS = 5;
-const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
 const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
@@ -452,23 +456,51 @@ export function registerAuthRoutes(api: Api): void {
         session.data.pendingUserId = user.id;
         session.data.pendingTOTPExpiry = now + EMAIL_CODE_MS;
         if (user.recovery_email) {
+          // An account with a recovery address signs in with the code mailed to it, or not at all: when the
+          // code cannot go out (mail off, too many sends, a failing relay), the answer says so and never
+          // falls back to enrolling an authenticator on the password alone.
+          const refuse = (res: Response) => {
+            const d = session.data;
+            delete d.pendingUserId;
+            delete d.pendingTOTPExpiry;
+            delete d.pendingSessionEpoch;
+            return res;
+          };
+          const unavailable = () =>
+            refuse(
+              c.json(
+                {
+                  error: 'The sign-in code could not be sent. Try again later or contact an administrator.',
+                  code: 'email_code_unavailable',
+                },
+                503,
+              ),
+            );
+          if (smtpDisabled()) return unavailable();
+          const { max, windowMs } = EMAIL_CODE_SEND_LIMIT;
+          const sends = deps.auth.limiter.consume(`otp-send:${user.id}`, max, windowMs);
+          if (sends.limited) {
+            return refuse(
+              tooMany(c, sends.resetMs, {
+                error: 'Too many code requests. Please wait before requesting another.',
+                code: 'email_code_rate_limited',
+              }),
+            );
+          }
           try {
             await sendEmailCode(c, user.id, user.recovery_email);
-            session.data.pendingMethod = 'email';
-            return c.json({
-              requiresEmailOTP: true as const,
-              emailHint: maskEmail(user.recovery_email),
-              deviceTrustAvailable,
-            });
           } catch (err) {
-            // Enrollment here would let a password alone register its own authenticator on the account.
             deps.log.warn({ err }, 'sign-in code not sent, sign-in refused');
-            delete session.data.pendingUserId;
-            delete session.data.pendingTOTPExpiry;
-            delete session.data.pendingSessionEpoch;
-            return c.json({ error: 'The sign-in code could not be sent, try again in a few minutes' }, 503);
+            return unavailable();
           }
+          session.data.pendingMethod = 'email';
+          return c.json({
+            requiresEmailOTP: true as const,
+            emailHint: maskEmail(user.recovery_email),
+            deviceTrustAvailable,
+          });
         }
+        // Only an account with neither a second factor nor a recovery address enrolls at sign-in.
         session.data.pendingMFAEnrollment = true;
         return c.json({ requiresMFAEnrollment: true as const });
       }
@@ -612,6 +644,15 @@ export function registerAuthRoutes(api: Api): void {
     }
     const limited = secondFactorHit(c, pending.userId);
     if (limited) return limited;
+    // The account may have gained a second factor or a recovery address since the password step: the
+    // enrollment is for accounts with neither, and never replaces an authenticator.
+    const current = await selectUser(c, pending.userId);
+    if (!current || current.totp_enabled || current.recovery_email) {
+      delete d.pendingMFAEnrollment;
+      delete d.pendingUserId;
+      delete d.pendingTOTPSecret;
+      return c.json({ error: 'No pending enrollment' }, 400);
+    }
     const step = await totpStep(secret, normalizeCode(body.code), deps.auth.now());
     if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
@@ -724,20 +765,34 @@ export function registerAuthRoutes(api: Api): void {
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!row?.lock_pin_hash) return c.json({ error: 'No lock PIN set for this account' }, 400);
-    const failKey = `unlock:${userId}`;
-    if (!(await verifyPassword(pin, row.lock_pin_hash))) {
-      // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
-      const fail = deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS);
-      if (fail.limited) {
-        deps.auth.limiter.reset(failKey);
-        // Everyone signed in on this browser goes, or a switch would step around the lock.
+    // Every attempt is counted in the database before the PIN is checked (auth/lockPin.ts): waiting between
+    // attempts, another session of the user or a restart never resets the count, only a right PIN does.
+    const claim = await claimUnlockAttempt(deps.db, userId, deps.auth.now());
+    if (!claim.ok) {
+      return tooMany(c, claim.retryMs, {
+        error: 'Too many attempts. Wait before trying again.',
+        retryAfter: Math.ceil(claim.retryMs / 1000),
+      });
+    }
+    if (claim.attempt > UNLOCK_MAX_FAILURES || !(await verifyPassword(pin, row.lock_pin_hash))) {
+      if (claim.attempt >= UNLOCK_MAX_FAILURES) {
+        // The cap: everyone signed in on this browser goes, or a switch would step around the lock. The
+        // count starts over, since a new sign-in takes the password again.
+        await clearUnlockFailures(deps.db, userId);
         await endBundle(c);
         c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }
-      return c.json({ error: 'Incorrect PIN', attemptsLeft: Math.max(0, UNLOCK_FAILS - fail.count) }, 401);
+      return c.json(
+        {
+          error: 'Incorrect PIN',
+          attemptsLeft: UNLOCK_MAX_FAILURES - claim.attempt,
+          retryAfter: Math.ceil(unlockDelayMs(claim.attempt) / 1000),
+        },
+        401,
+      );
     }
-    deps.auth.limiter.reset(failKey);
+    await clearUnlockFailures(deps.db, userId);
     // The dedicated path: a plain `locked = false` is not saved over a stored lock.
     c.get('session').unlock();
     return c.json({ ok: true as const });
@@ -777,6 +832,7 @@ export function registerAuthRoutes(api: Api): void {
     if (refused) return refused;
     const hash = await hashPassword(pin, PIN_COST);
     await deps.db.updateTable('users').set({ lock_pin_hash: hash }).where('id', '=', userId).execute();
+    await clearUnlockFailures(deps.db, userId);
     return c.json({ ok: true as const });
   });
 
@@ -786,6 +842,7 @@ export function registerAuthRoutes(api: Api): void {
     if (refused === null) return c.json({ ok: true as const });
     if (refused) return refused;
     await deps.db.updateTable('users').set({ lock_pin_hash: null }).where('id', '=', userId).execute();
+    await clearUnlockFailures(deps.db, userId);
     return c.json({ ok: true as const });
   });
 

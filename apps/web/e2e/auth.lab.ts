@@ -54,7 +54,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   const request = await playwright.request.newContext({ baseURL });
   await call(request, 'POST', '/api/auth/register', { username, password });
   ({ secret } = await call(request, 'GET', '/api/totp/setup'));
-  await call(request, 'POST', '/api/totp/enable', { code: await freshCode(secret, used) });
+  await call(request, 'POST', '/api/totp/enable', { code: await freshCode(secret, used), password });
   await call(request, 'POST', '/api/auth/logout', {});
   await request.dispose();
 });

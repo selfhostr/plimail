@@ -79,7 +79,7 @@ export function LockScreen({ user }: { user: Me | undefined }) {
       setPin('');
       const body =
         err instanceof ApiError
-          ? (err.body as { signedOut?: unknown; attemptsLeft?: unknown } | undefined)
+          ? (err.body as { signedOut?: unknown; attemptsLeft?: unknown; retryAfter?: unknown } | undefined)
           : undefined;
       // The fifth wrong PIN ends the session; a 401 that is not about the PIN means it was already gone.
       if (err instanceof SessionExpiredError && (body?.signedOut === true || !/pin/i.test(err.message))) {
@@ -99,6 +99,11 @@ export function LockScreen({ user }: { user: Me | undefined }) {
         return;
       }
       setWrong(null);
+      if (err instanceof ApiError && err.status === 429) {
+        const wait = typeof body?.retryAfter === 'number' && body.retryAfter > 0 ? body.retryAfter : 0;
+        setFailure(a.errors.pinWait(wait));
+        return;
+      }
       setFailure(err instanceof ApiError && err.status === 400 ? a.errors.required : a.errors.server);
     },
   });

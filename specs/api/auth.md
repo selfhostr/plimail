@@ -521,13 +521,18 @@ Order:
 7. Trusted device cookie valid (see [Trusted devices](#trusted-devices-migration-0020)): full sign-in.
 8. `totp_enabled`: store `pendingUserId`, `pendingMethod = 'totp'`, expiry 5 min, answer
    `200 { "requiresTOTP": true, "deviceTrustAvailable": boolean }`.
-9. `mfa_enforcement = 'required'` (user has no TOTP): store `pendingUserId`, expiry 10 min. If the
-   user has a `recovery_email` and sending a code to it works, set `pendingMethod = 'email'` and answer
-   `200 { "requiresEmailOTP": true, "emailHint": string, "deviceTrustAvailable": boolean }`. If the user
-   has a `recovery_email` and sending fails, clear the pending sign-in and answer
-   `503 "The sign-in code could not be sent, try again in a few minutes"`: offering enrollment then would let
-   the password alone register its own authenticator. A user with no `recovery_email`: set
-   `pendingMFAEnrollment` and answer `200 { "requiresMFAEnrollment": true }`.
+9. `mfa_enforcement = 'required'` (user has no TOTP): store `pendingUserId`, expiry 10 min.
+   - The user has a `recovery_email`: the sign-in goes through the code mailed to it, or does not happen.
+     Sending switched off (`SMTP_DISABLED`), or the send failing for any reason:
+     `503 { "error": "The sign-in code could not be sent. Try again later or contact an administrator.",
+     "code": "email_code_unavailable" }`. More than 3 sends in 5 minutes for the user (the budget of
+     [auth.sendEmailOtp](#authsendemailotp), shared): `429 { "error": "Too many code requests. Please wait
+     before requesting another.", "code": "email_code_rate_limited" }` with `Retry-After`. Either way the
+     pending sign-in is dropped. Sent: `pendingMethod = 'email'`, answer
+     `200 { "requiresEmailOTP": true, "emailHint": string, "deviceTrustAvailable": boolean }`.
+   - No `recovery_email`: set `pendingMFAEnrollment`, answer `200 { "requiresMFAEnrollment": true }`.
+     Changed from the old backend, which fell back to the enrollment when the code could not be sent: an
+     account with a recovery address always signs in with the mailed code.
 10. Otherwise: full sign-in.
 
 A full sign-in stores `userId`, `username`, `isAdmin`, starts the user's mail connections, logs
@@ -651,6 +656,9 @@ Body: `{ code: string }`.
 - `400 "Code required"`, `400 "No pending enrollment"`, `400 "Session expired. Please log in again."`.
 - No setup secret or setup over: `400 "Setup session expired. Start over."`.
 - `429 "Too many attempts. Please log in again."`.
+- New: the user is read again before the code is checked. An account that turned TOTP on or got a
+  recovery address since the password step is no longer one the enrollment is for: the pending sign-in is
+  dropped, `400 "No pending enrollment"`. The enrollment never replaces an authenticator.
 - Wrong code: `400 "Invalid code, check your device clock and try again."` (the old message separated
   the two parts with a long dash; the frontend only displays it, so the wording may follow our style).
 
@@ -1071,13 +1079,25 @@ Body: `{ pin: string }`.
 
 - Empty PIN: `400 "PIN required"`.
 - User has no PIN: `400 "No lock PIN set for this account"`.
-- Wrong PIN: `401 "Incorrect PIN"`. The 5th failure within 15 minutes destroys the session and answers
-  `401 { "error": "Too many attempts", "signedOut": true }`; the frontend reads `signedOut` and goes
-  to the login page.
-- Right PIN: clear the failure counter, `locked = false`, `200 { "ok": true }`. This is the only
+- Attempts are counted per user in Postgres (`user_lock_pin_attempts`, migration
+  `0051_user_lock_pin_attempts`), across every session of the user and across restarts. Each attempt is
+  counted, in one statement, before the PIN is checked; only a right PIN, a new or removed PIN
+  ([auth.setLockPin](#authsetlockpin), [auth.removeLockPin](#authremovelockpin)) or the sign-out below
+  clears the count. Waiting between attempts never does.
+- After `n` failures the next attempt waits `0` (n = 1), then 15 s, 30 s, 60 s (15 s x 2^(n-2), at most
+  15 min). An attempt inside the wait is not counted and answers
+  `429 { "error": "Too many attempts. Wait before trying again.", "retryAfter": seconds }` with
+  `Retry-After`, even with the right PIN.
+- Wrong PIN: `401 { "error": "Incorrect PIN", "attemptsLeft": number, "retryAfter": seconds }`.
+- The 5th failure (in total, whatever the time between them): every session of the browser bundle ends
+  (see [multi-session](#authbrowsersessions)), this one too, the count is cleared, and the answer is
+  `401 { "error": "Too many attempts", "signedOut": true }`; the frontend reads `signedOut` and goes to
+  the login page.
+- Right PIN: clear the count, `locked = false`, `200 { "ok": true }`. This is the only
   write that may clear a stored lock (see [Storage in Postgres](#storage-in-postgres)).
 
-Only failures are counted, so a right PIN is never throttled.
+Changed from the old backend, whose count lived in memory for 15 minutes: spacing the attempts out kept
+it from ever reaching the cap.
 
 Source: `backend/src/routes/auth.js:662-689`, `frontend/src/utils/api.js:302-322`
 
@@ -1556,6 +1576,32 @@ Body: `{ endpoint: string }` (`400 "endpoint required."`). Deletes that subscrip
 
 Source: `backend/src/routes/auth.js:1384-1401`
 
+## second-factor-changes
+
+Every change to the second factor of a signed-in user takes a re-authentication, never the session alone:
+[totp.enable](#totpenable) (turning TOTP on, or replacing the authenticator while it is on),
+[totp.disable](#totpdisable) and [totp.recoveryCodes](#totprecoverycodes). The TOTP settings budget is
+counted first. Body fields `password` and `currentCode`, checked in this order:
+
+1. `password`: the current password, every time (a recent sign-in is not enough). Missing on an account
+   that has one: `403 { "error": "Enter your current password to <what>.", "code": "reauth_required" }`.
+   Then the checks of [auth.updateRecoveryEmail](#authupdaterecoveryemail): login per account limit
+   `429 { code: "rate_limited" }`, wrong `403 { "error": "The current password is wrong", "code":
+   "wrong_password" }`. An account without a password needs a sign-in of the last 10 minutes instead
+   (`403 { code: "reauth_required" }` otherwise); [totp.disable](#totpdisable) refuses it as before.
+2. While TOTP is on, `currentCode`: a code of the current authenticator (6 digits, taken once: the
+   replay guard is the sign-in's, so a code that just signed in is spent) or an unused recovery code
+   (spent, event `recovery_code_used`). Missing: `403 { "error": "Enter a code from your authenticator
+   app, or a recovery code, to <what>.", "code": "code_required" }`. Wrong or spent: event `totp_fail`,
+   `403 { "error": "Invalid code", "code": "wrong_code" }`. A secret that cannot be decrypted:
+   `409 { "error": "The current two-factor settings cannot be read. Contact an administrator.",
+   "code": "totp_unreadable" }`.
+
+`<what>` is `turn on two-factor authentication`, `replace your authenticator`, `turn off two-factor
+authentication` or `generate recovery codes`.
+
+Source: new.
+
 ## totp.setup
 
 `GET /api/totp/setup`. Auth: session (`requireAuth`).
@@ -1572,11 +1618,13 @@ Source: `backend/src/routes/totp.js:38-52`
 
 `POST /api/totp/enable`. Auth: session. Rate limit: TOTP settings (`429 "Too many attempts. Try again later."`).
 
-Body: `{ code: string }`.
+Body: `{ code: string, password?: string, currentCode?: string }`.
 
 - `400 "Code required"`; no pending secret: `400 "No pending setup found. Start over."`;
   expired: `400 "Setup session expired. Start over."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."`.
+- User gone: `401 "User not found"`. Then the [re-authentication](#second-factor-changes) (with
+  `currentCode` of the authenticator being replaced when TOTP is already on).
 
 Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. New: replaces the user's
 [recovery codes](#totprecoverycodes) in the same transaction (an earlier set belongs to an earlier secret
@@ -1595,14 +1643,16 @@ Source: `backend/src/routes/totp.js:82-87`
 
 `POST /api/totp/disable`. Auth: session. Rate limit: TOTP settings.
 
-Body: `{ password: string, code: string }`. New: `code` is a current authenticator code or an unused
-recovery code (used up by this call).
+Body: `{ password: string, currentCode: string }`; `code` is taken in place of `currentCode` (the
+Settings dialog sends that name). It is a current authenticator code or an unused recovery code (used up
+by this call).
 
-- `400 "Password required"`; user gone: `401 "User not found"`.
-- No password on the account:
-  `400 "Your account uses SSO login and has no password. Contact an administrator to disable 2FA."`.
-- Wrong password: `403 "Incorrect password"`.
-- TOTP on and no code: `400 "Code required"`; wrong code: `403 "Invalid code"`.
+- User gone: `401 "User not found"`.
+- No password on the account: `400 { "error": "Your account uses SSO login and has no password. Contact
+  an administrator to disable 2FA.", "code": "no_password" }`.
+- `password` missing or empty: `400 "Password required"` (as the old backend).
+- Then the [re-authentication](#second-factor-changes): password and a current code or recovery code
+  (the old backend asked only the password).
 
 Clears the secret, `totp_enabled = false`, and deletes the user's API tokens confirmed with TOTP
 (V1.1 table, harmless when empty) and, new, all the user's [recovery codes](#totprecoverycodes), in one
@@ -1626,18 +1676,13 @@ Source: new.
 `POST /api/totp/recovery-codes`. Auth: session. New (the old backend has no recovery codes). Opt-in: a
 user with TOTP on generates a set when they want one; nothing generates codes on its own.
 
-Body: `{ password?: string }`. Rate limit: TOTP settings (5 per 15 min per user, counted first):
-`429 "Too many attempts. Try again later."` with `Retry-After`.
+Body: `{ password?: string, currentCode?: string }`. Rate limit: TOTP settings (5 per 15 min per user,
+counted first): `429 "Too many attempts. Try again later."` with `Retry-After`.
 
 1. User gone: `401 "User not found"`.
-2. Re-authentication, the rule of [auth.updateRecoveryEmail](#authupdaterecoveryemail) with the field
-   `password`: without it (absent, null or empty), a sign-in or a checked password of the last 10
-   minutes in this session passes, else `403 { "error": "Enter your current password to generate
-   recovery codes.", "code": "reauth_required" }` (account without password: `"Sign out and sign in
-   again, then generate recovery codes within 10 minutes."`). With it: not a string or over 1024
-   characters `400 "password is required"`, account without password `400 { error, code: "no_password" }`,
-   login per account limit `429 { error, code: "rate_limited" }`, wrong `403 { "error": "The current
-   password is wrong", "code": "wrong_password" }`. A right one counts as a fresh re-authentication.
+2. The [re-authentication](#second-factor-changes): the password (a recent sign-in alone no longer
+   passes, except on an account without password: `"Sign out and sign in again, then generate recovery
+   codes within 10 minutes."`) and a current code or one of the recovery codes (which is spent).
 3. In one transaction, the user row locked (two requests at once leave one set): TOTP off or its secret
    unreadable: `400 { "error": "Turn on two-factor authentication first.", "code": "totp_disabled" }`.
    Else **every** code of the user is deleted (used or not: a new set voids the old one) and 10 new ones

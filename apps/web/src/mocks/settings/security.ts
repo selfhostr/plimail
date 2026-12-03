@@ -139,6 +139,20 @@ function initial() {
 /** The state of the mock server; tests change it before rendering. */
 export const security = initial();
 
+/** The re-authentication of a second-factor change: password, then a current code while TOTP is on. */
+function factorRefusal(given: { password?: string; currentCode?: string }) {
+  if (!given.password) return fail(403, 'Enter your current password.', { code: 'reauth_required' });
+  if (given.password !== PASSWORD) {
+    return fail(403, 'The current password is wrong', { code: 'wrong_password' });
+  }
+  if (!security.totpEnabled) return null;
+  if (!given.currentCode) return fail(403, 'Enter a code.', { code: 'code_required' });
+  if (given.currentCode !== TOTP_CODE && !RECOVERY_CODES.includes(given.currentCode)) {
+    return fail(403, 'Invalid code', { code: 'wrong_code' });
+  }
+  return null;
+}
+
 export const securityHandlers: RequestHandler[] = [
   mockRoute(route('auth.me'), () => ({
     user: { ...me, hasPassword: security.hasPassword, totpEnabled: security.totpEnabled },
@@ -159,8 +173,10 @@ export const securityHandlers: RequestHandler[] = [
     return { secret: SECRET, qrCode: security.qrCode };
   }),
   mockRoute(route('totp.enable'), async ({ request }) => {
-    const { code } = await body<{ code: string }>(request);
-    if (code !== TOTP_CODE) return fail(400, 'Invalid code, check your device clock and try again.');
+    const given = await body<{ code: string; password?: string; currentCode?: string }>(request);
+    if (given.code !== TOTP_CODE) return fail(400, 'Invalid code, check your device clock and try again.');
+    const refused = factorRefusal(given);
+    if (refused) return refused;
     security.totpEnabled = true;
     security.totpTouched = true;
     security.totpPending = false;
@@ -174,9 +190,8 @@ export const securityHandlers: RequestHandler[] = [
   }),
   mockRoute(route('totp.disable'), async ({ request }) => {
     const { password, code } = await body<{ password: string; code?: string }>(request);
-    if (password !== PASSWORD) return fail(403, 'Incorrect password');
-    if (!code) return fail(400, 'Code required');
-    if (code !== TOTP_CODE && !RECOVERY_CODES.includes(code)) return fail(403, 'Invalid code');
+    const refused = factorRefusal({ password, currentCode: code });
+    if (refused) return refused;
     security.totpEnabled = false;
     security.totpTouched = true;
     return { ok: true };
@@ -188,8 +203,8 @@ export const securityHandlers: RequestHandler[] = [
   })),
   mockRoute(route('totp.recoveryCodes'), async ({ request }) => {
     if (!security.recoveryRoute) return fail(404, 'Not found');
-    const { password } = await body<{ password: string }>(request);
-    if (password !== PASSWORD) return fail(403, 'Incorrect password');
+    const refused = factorRefusal(await body<{ password?: string; currentCode?: string }>(request));
+    if (refused) return refused;
     security.recoveryRemaining = RECOVERY_CODES.length;
     return { codes: RECOVERY_CODES };
   }),

@@ -61,6 +61,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(setup.getByRole('img', { name: /Code QR/ })).toBeVisible();
     await shot('3-activer');
     await setup.getByLabel('Code à 6 chiffres').fill('123456');
+    await setup.getByLabel('Mot de passe').fill('motdepasse');
     await setup.getByRole('button', { name: 'Activer', exact: true }).click();
     const codes = page.getByRole('dialog', { name: 'Vos codes de secours' });
     await expect(codes.getByRole('listitem')).toHaveCount(10);
@@ -73,6 +74,7 @@ for (const theme of ['light', 'dark'] as const) {
     await group.getByRole('button', { name: 'Régénérer' }).click();
     const regen = page.getByRole('dialog', { name: 'Régénérer les codes de secours' });
     await regen.getByLabel('Mot de passe').fill('motdepasse');
+    await regen.getByLabel("Code de l'application ou code de secours").fill('123456');
     await shot('6-regenerer');
     await regen.getByRole('button', { name: 'Régénérer' }).click();
     await expect(page.getByRole('dialog', { name: 'Vos codes de secours' })).toBeVisible();

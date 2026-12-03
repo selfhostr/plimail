@@ -21,7 +21,7 @@ export function SecuritySection() {
   return (
     <Grid>
       <PasswordGroup hasPassword={hasPassword} />
-      <TotpGroup enabled={totpEnabled} />
+      <TotpGroup enabled={totpEnabled} hasPassword={hasPassword} />
       <PasskeysGroup hasPassword={hasPassword} />
       <LockGroup hasPin={hasLockPin} />
       <TokensGroup />

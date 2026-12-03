@@ -541,6 +541,20 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/auth.md#authunlock: wrong lock-screen PINs per user, kept across sessions and restarts, so
+    // spacing the attempts out never resets the count. Only a right PIN, a new PIN or the sign-out at the cap
+    // clears the row. A table beside `users` (no row = no failure): the old backend ignores it after a rollback.
+    name: '0051_user_lock_pin_attempts',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_lock_pin_attempts (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        failures    INTEGER NOT NULL DEFAULT 0,
+        retry_at    TIMESTAMPTZ,
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // specs/api/auth.md#device-tokens: the long-lived bearer tokens of the native apps, one row per device,
     // only the SHA-256 of the token stored. A new table; the old backend ignores it after a rollback.
     name: '0053_device_tokens',

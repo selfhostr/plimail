@@ -54,6 +54,12 @@ export const sec = {
     noPassword:
       "Votre compte n'a pas de mot de passe : demandez à un administrateur de désactiver la double authentification.",
     disableError: 'Impossible de désactiver. Réessayez dans un instant.',
+    passwordRequired: 'Saisissez votre mot de passe actuel.',
+    reauthSso: 'Déconnectez-vous puis reconnectez-vous, et recommencez dans les 10 minutes.',
+    codeRequired: "Saisissez un code de votre application d'authentification, ou un code de secours.",
+    wrongCurrentCode:
+      "Ce code n'est pas bon, ou il a déjà servi. Attendez le code suivant de votre application, ou utilisez un code de secours.",
+    unreadable: 'La double authentification de votre compte est illisible : demandez à un administrateur.',
   },
   recovery: {
     label: 'Codes de secours',

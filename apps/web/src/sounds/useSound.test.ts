@@ -13,21 +13,21 @@ describe('soundForEvent', () => {
     return q;
   };
 
-  it('plays the chosen sound at the chosen volume when mail to alert about arrives', () => {
+  it('plays the chosen sound at the chosen volume when mail to alert about arrives', async () => {
     const play = vi.spyOn(sounds, 'playSound').mockImplementation(() => {});
     soundForEvent(client({ notificationSound: 'marimba', notificationVolume: '40' }), {
       type: 'new_messages',
       alertCount: 2,
     });
-    expect(play).toHaveBeenCalledWith('marimba', 40);
+    await vi.waitFor(() => expect(play).toHaveBeenCalledWith('marimba', 40));
   });
 
-  it('stays silent when nothing is worth an alert, for other events and when the sound is off', () => {
+  it('stays silent when nothing is worth an alert, for other events and when the sound is off', async () => {
     const play = vi.spyOn(sounds, 'playSound').mockImplementation(() => {});
     soundForEvent(client({}), { type: 'new_messages', alertCount: 0 });
     soundForEvent(client({}), { type: 'sync_complete' });
     expect(play).not.toHaveBeenCalled();
     soundForEvent(client({ notificationSound: 'none' }), { type: 'new_messages', alertCount: 1 });
-    expect(play).toHaveBeenCalledWith('none', 70);
+    await vi.waitFor(() => expect(play).toHaveBeenCalledWith('none', 70));
   });
 });

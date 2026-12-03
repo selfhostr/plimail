@@ -31089,7 +31089,11 @@
                 "description": "Always `false`."
               },
               "personalVia": {
-                "type": "null"
+                "description": "Always `null`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "workAccounts": {
                 "type": "boolean",

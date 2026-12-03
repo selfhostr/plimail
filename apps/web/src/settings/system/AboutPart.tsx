@@ -8,9 +8,15 @@ import s from '../advanced/Advanced.module.css';
 import { Grid, Group, kit, Row } from '../kit/Kit.tsx';
 import { thirdParty, y } from './strings.ts';
 
-function External({ href, children }: { href: string; children: string }) {
+function External({ href, name, children }: { href: string; name: string; children: string }) {
   return (
-    <Link href={href} target="_blank" rel="noreferrer noopener" className={kit.textBtn}>
+    <Link
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      className={kit.textBtn}
+      aria-label={`${children} : ${name}`}
+    >
       {children}
     </Link>
   );
@@ -45,13 +51,13 @@ export function AboutPart() {
       </Group>
       <Group title={y.links}>
         <Row label={y.source}>
-          <External href={SOURCE_URL}>{y.open}</External>
+          <External href={SOURCE_URL} name={y.source}>{y.open}</External>
         </Row>
         <Row label={y.docs}>
-          <External href={DOCS_URL}>{y.open}</External>
+          <External href={DOCS_URL} name={y.docs}>{y.open}</External>
         </Row>
         <Row label={y.issues}>
-          <External href={`${SOURCE_URL}/issues`}>{y.open}</External>
+          <External href={`${SOURCE_URL}/issues`} name={y.issues}>{y.open}</External>
         </Row>
       </Group>
       <Group title={y.licenses} hint={y.credits} wide>
@@ -61,7 +67,7 @@ export function AboutPart() {
         {thirdParty.map((d) => (
           <Row key={d.name} label={d.name}>
             <span className={s.mono}>{d.license}</span>
-            <External href={d.url}>{y.open}</External>
+            <External href={d.url} name={d.name}>{y.open}</External>
           </Row>
         ))}
       </Group>

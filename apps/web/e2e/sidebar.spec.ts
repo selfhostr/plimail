@@ -67,7 +67,8 @@ test('the fold button toggles with Ctrl B and with the keyboard', async ({ page 
 test('a chip goes to its mailbox inbox', async ({ page }) => {
   await open(page, 'dark', true);
   const chip = page.locator('[data-chip]').nth(1);
-  const name = await chip.getAttribute('aria-label');
+  // The name is a hidden text (an aria-label would hide the visible letters from it).
+  const name = (await chip.textContent())?.trim();
   await chip.click();
   await expect(page).toHaveURL(/\/mail\/[^/]+\/INBOX/i);
   expect(name).toBeTruthy();

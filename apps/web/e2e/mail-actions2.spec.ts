@@ -59,7 +59,8 @@ test('context menu, category submenu, pin mark and filter', async ({ page }) => 
   await page.getByRole('menuitem', { name: /Épingler en haut/ }).click();
   await expect(list(page).getByRole('link', { name: /^La Poste,/ })).toHaveAccessibleName(/Épinglé/);
   await expect(list(page).getByRole('img', { name: 'Épinglé' })).toBeVisible();
-  await list(page).getByRole('button', { name: 'Filtrer par catégorie' }).click();
+  // The category filter sits inside the search field (retour 11).
+  await page.getByRole('button', { name: 'Catégorie', exact: true }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Promotions' })).toBeVisible();
   await axe(page);
   await shot(page, 'category-filter');
@@ -103,13 +104,17 @@ test('attachments view with its type filter', async ({ page }) => {
   await shot(page, 'attachments-pdf');
 });
 
-test('print sheet carries the headers and hides the interface', async ({ page }) => {
+// Imprimer builds a document of its own (the headers, then the sanitized body, on A4) and prints it through a
+// hidden frame (retour 25), so the page of the app is never what the browser prints.
+test('print sheet carries the headers and not the interface', async ({ page }) => {
   await open(page, '/mail');
   await page.addInitScript(() => {
-    (window as unknown as { __printed: number }).__printed = 0;
-    window.print = () => {
-      (window as unknown as { __printed: number }).__printed++;
-    };
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes)
+          if (n instanceof HTMLIFrameElement && n.srcdoc)
+            (window as unknown as { __printDoc: string }).__printDoc = n.srcdoc;
+    }).observe(document, { childList: true, subtree: true });
   });
   await page.reload();
   await list(page)
@@ -118,10 +123,12 @@ test('print sheet carries the headers and hides the interface', async ({ page })
   await page.getByRole('button', { name: "Plus d'actions" }).click();
   await page.getByRole('menuitem', { name: /Imprimer/ }).click();
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __printed: number }).__printed))
-    .toBe(1);
-  await page.emulateMedia({ media: 'print' });
-  await expect(page.getByRole('region', { name: 'Liste des mails' })).toBeHidden();
-  await expect(page.locator('[data-print-root]').getByText("Calendrier de l'Avent")).toBeVisible();
-  await page.pdf({ path: join(outDir, 'print.pdf'), format: 'A4' });
+    .poll(() => page.evaluate(() => (window as unknown as { __printDoc?: string }).__printDoc ?? ''))
+    .toContain("Calendrier de l'Avent");
+  const doc = await page.evaluate(() => (window as unknown as { __printDoc: string }).__printDoc);
+  expect(doc).toContain('@page { size: A4; margin: 0 }');
+  expect(doc).not.toContain('Liste des mails');
+  const sheet = await page.context().newPage();
+  await sheet.setContent(doc);
+  await sheet.pdf({ path: join(outDir, 'print.pdf'), format: 'A4' });
 });

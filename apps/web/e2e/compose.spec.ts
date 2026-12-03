@@ -1,26 +1,17 @@
-// Compose against docs/design/Ecrire.dc.html at 1440×900, axe with compose open in both themes, the journey
+// Compose (the message of docs/design/Ecrire.dc.html) at 1440×900, axe with compose open in both themes, the journey
 // write → attach → send → undo → send again, and captures of the complete composer (suggestions, invalid
 // address, signature, file progress, drop zone, pasted picture, checks before sending, reopened draft,
 // folded quote, forward), on the MSW fixtures (`pnpm build:mock`).
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import pixelmatch from 'pixelmatch';
-import { PNG } from 'pngjs';
-import { renderMockup } from './dc-render.ts';
 
 const require = createRequire(import.meta.url);
-const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
-const mockup = renderMockup(
-  readFileSync(new URL('../../../docs/design/Ecrire.dc.html', import.meta.url), 'utf8'),
-);
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual-compose');
 const shotsDir = join(import.meta.dirname, '..', 'test-results', 'compose-complete');
 const SELFHOSTR = '00000000-0000-4000-8000-000000000102';
 
-/** Largest share of differing pixels accepted between the app's compose pane and the mockup's. */
-const MAX_DIFF_RATIO = Number(process.env.COMPOSE_MAX_DIFF_RATIO ?? 0.01);
 const NOW = new Date('2026-11-30T10:58:00+01:00');
 const PDF = { name: 'checklist-G3.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(96 * 1024, 0x25) };
 const BODY = [
@@ -28,38 +19,6 @@ const BODY = [
   "C'est validé de mon côté : je lance le shadow run ce soir sur la VM de build, en lecture seule. Je poste les mesures sur #49 dès qu'il a tourné une heure.",
   'Noé',
 ];
-
-/** Serves the mockup with Inter from the same files as the app, instead of Google Fonts. */
-async function openMockup(page: Page) {
-  const css = readFileSync(join(fontDir, 'wght.css'), 'utf8')
-    .replaceAll("'Inter Variable'", "'Inter'")
-    .replaceAll('url(./files/', 'url(http://mockup.local/fonts/');
-  await page.route('https://fonts.googleapis.com/**', (r) =>
-    r.fulfill({ contentType: 'text/css', body: css }),
-  );
-  await page.route('http://mockup.local/fonts/*', (r) =>
-    r.fulfill({
-      contentType: 'font/woff2',
-      body: readFileSync(join(fontDir, 'files', new URL(r.request().url()).pathname.split('/').at(-1) ?? '')),
-    }),
-  );
-  await page.route('http://mockup.local/', (r) => r.fulfill({ contentType: 'text/html', body: mockup }));
-  await page.goto('http://mockup.local/');
-  await page.evaluate(() => document.fonts.ready);
-}
-
-function sideBySide(images: PNG[], gap = 24): PNG {
-  const height = Math.max(...images.map((i) => i.height));
-  const width = images.reduce((w, i) => w + i.width, 0) + gap * (images.length - 1);
-  const out = new PNG({ width, height });
-  out.data.fill(255);
-  let x = 0;
-  for (const img of images) {
-    PNG.bitblt(img, out, 0, 0, img.width, img.height, x, 0);
-    x += img.width + gap;
-  }
-  return out;
-}
 
 /**
  * axe on the page. `popover`: a suggestion list is open. React Aria then hides the rest of the page from
@@ -120,35 +79,20 @@ test.describe('compose', () => {
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
   });
 
-  test('matches the Ecrire mockup', async ({ page }) => {
+  // The mockup draws Écrire as a pane over the whole right side (778×900); it is now a floating window at the
+  // bottom right (retour 2), so its pixels no longer line up and are not compared. What the mockup shows of the
+  // message is checked instead, and the window is captured for the PR.
+  test('shows the Ecrire mockup message in its floating window', async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    await openMockup(page);
-    const expected = PNG.sync.read(await page.locator('main[aria-label="Nouveau message"]').screenshot());
-    await page.screenshot({ path: join(outDir, 'mockup-full.png') });
-
     const pane = await writeMockupMessage(page);
     await expect(pane.getByText('Brouillon enregistré à 10:58')).toBeVisible({ timeout: 10_000 });
-    // No caret, focus ring or hover in the capture.
+    await expect(pane.getByRole('textbox', { name: 'Objet' })).toHaveValue(
+      'Shadow run G3 : lancement ce soir',
+    );
+    await expect(pane.getByRole('button', { name: /Retirer Mathieu/ })).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(0, 899);
-    const actual = PNG.sync.read(await pane.screenshot());
-    await page.screenshot({ path: join(outDir, 'app-full.png') });
-
-    expect([actual.width, actual.height]).toEqual([expected.width, expected.height]);
-    const { width, height } = expected;
-    const diff = new PNG({ width, height });
-    const differing = pixelmatch(expected.data, actual.data, diff.data, width, height, { threshold: 0.1 });
-    const ratio = differing / (width * height);
-    writeFileSync(join(outDir, 'mockup.png'), PNG.sync.write(expected));
-    writeFileSync(join(outDir, 'app.png'), PNG.sync.write(actual));
-    writeFileSync(join(outDir, 'diff.png'), PNG.sync.write(diff));
-    writeFileSync(join(outDir, 'side-by-side.png'), PNG.sync.write(sideBySide([actual, expected, diff])));
-    writeFileSync(
-      join(outDir, 'result.json'),
-      `${JSON.stringify({ width, height, differing, ratio }, null, 2)}\n`,
-    );
-    console.log(`compose: ${differing} of ${width * height} pixels differ (${(ratio * 100).toFixed(3)} %)`);
-    expect(ratio).toBeLessThanOrEqual(MAX_DIFF_RATIO);
+    await pane.screenshot({ path: join(outDir, 'app.png') });
   });
 
   test('axe finds no violation with compose open', async ({ page }) => {
@@ -221,7 +165,6 @@ test.describe('compose', () => {
     await shot(page, 'suggestions');
     expect(await violations(page, { popover: true })).toEqual([]);
     await page.getByRole('combobox', { name: 'À' }).fill('mathieu@selfhostr');
-    await page.keyboard.press('Escape');
     await pane.getByRole('textbox', { name: 'Objet' }).click();
     await expect(pane.getByText('Adresse non valide')).toBeVisible();
     await shot(page, 'invalid-address');
@@ -337,8 +280,8 @@ test.describe('compose', () => {
       .getByRole('link', { name: /shadow run G3/ })
       .first()
       .click();
-    await page.getByRole('button', { name: 'Répondre, répondre à tous ou transférer' }).click();
-    await page.getByRole('menuitem', { name: 'Répondre', exact: true }).click();
+    // The actions sit in the mail's own header (retour 7), no longer behind one menu.
+    await page.getByRole('button', { name: 'Répondre', exact: true }).first().click();
     const reply = page.getByRole('region', { name: 'Réponse' });
     await expect(reply.getByRole('button', { name: 'Retirer Mathieu' })).toBeVisible();
     await reply.getByRole('button', { name: "Afficher le message d'origine" }).click();
@@ -348,8 +291,7 @@ test.describe('compose', () => {
     expect(await violations(page)).toEqual([]);
 
     await reply.getByRole('button', { name: 'Fermer, le brouillon est gardé' }).click();
-    await page.getByRole('button', { name: 'Répondre, répondre à tous ou transférer' }).click();
-    await page.getByRole('menuitem', { name: 'Transférer' }).click();
+    await page.getByRole('button', { name: 'Transférer', exact: true }).first().click();
     const forward = page.getByRole('region', { name: 'Transfert' });
     await expect(forward.getByRole('list', { name: 'Pièces jointes' })).toContainText(
       'rapport-shadow-run.pdf',

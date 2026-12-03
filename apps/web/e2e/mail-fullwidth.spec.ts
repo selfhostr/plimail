@@ -59,11 +59,11 @@ for (const width of [1280, 2560]) {
 
     // Remembered by this browser.
     await page.reload();
-    await expect(page.getByRole('separator')).toHaveAttribute('aria-valuenow', '536');
+    await expect(handle).toHaveAttribute('aria-valuenow', '536');
     // And never past the bounds.
-    await page.getByRole('separator').focus();
+    await handle.focus();
     await page.keyboard.press('End');
-    await expect(page.getByRole('separator')).toHaveAttribute('aria-valuenow', '720');
+    await expect(handle).toHaveAttribute('aria-valuenow', '720');
     expect(await axe(page)).toEqual([]);
   });
 }

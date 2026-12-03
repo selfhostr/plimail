@@ -111,7 +111,15 @@ try {
     const a = await pool.query(
       `INSERT INTO email_accounts (user_id, name, email_address, imap_host, imap_port, imap_tls, auth_user, auth_pass, created_at)
        VALUES ($1, $2, $3, $4, $5, false, $2, $6, now() - make_interval(days => $7)) RETURNING id`,
-      [users.get(owner), b.user, `${b.user}@lab.test`, b.host, lab.imap.port, encrypt(lab.password, KEY), 100 - i],
+      [
+        users.get(owner),
+        b.user,
+        `${b.user}@lab.test`,
+        b.host,
+        lab.imap.port,
+        encrypt(lab.password, KEY),
+        100 - i,
+      ],
     );
     ids.push(a.rows[0].id);
   }

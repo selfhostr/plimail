@@ -289,5 +289,52 @@ describe('no rule hangs (fuzz)', () => {
     expect(accepted).toBeGreaterThan(20);
     expect(total).toBeLessThan(400 * 2 * RULE_TIME_MS);
     expect(worst).toBeLessThan(250);
+  }, 30_000);
+});
+
+describe('UNTIL against the start or due date (RFC 5545 3.3.10)', () => {
+  const date = { value: '2026-12-01', dateOnly: true };
+  const dateTime = { value: '2026-12-01T08:00:00Z', dateOnly: false };
+
+  it('accepts an UNTIL of the anchor kind', () => {
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231', date)).toBeNull();
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z', dateTime)).toBeNull();
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231', ICAL.Time.fromDateString('2026-12-01'))).toBeNull();
+  });
+
+  it('refuses a DATE-TIME UNTIL on a date and a DATE UNTIL on a date-time', () => {
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z', date)).toMatch(/UNTIL must be a date/);
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231', dateTime)).toMatch(/UNTIL must be a date and time/);
+    expect(
+      rruleProblem('FREQ=DAILY;UNTIL=20261231', ICAL.Time.fromDateTimeString('2026-12-01T08:00:00')),
+    ).not.toBeNull();
+  });
+
+  it('takes an UNTIL in UTC for a start in UTC or with a time zone, a floating one for a floating start', () => {
+    // Zurich in winter (UTC+1) and in summer (UTC+2): a floating UNTIL would be compared without conversion
+    for (const value of ['2026-12-04T09:00:00', '2026-07-04T09:00:00']) {
+      const zurich = { value, dateOnly: false, tzid: 'Europe/Zurich' };
+      expect(rruleProblem('FREQ=DAILY;UNTIL=20271231T080000Z', zurich)).toBeNull();
+      expect(rruleProblem('FREQ=DAILY;UNTIL=20271231T090000', zurich)).toMatch(/UNTIL must be in UTC/);
+      const floating = { value, dateOnly: false, tzid: null };
+      expect(rruleProblem('FREQ=DAILY;UNTIL=20271231T090000', floating)).toBeNull();
+      expect(rruleProblem('FREQ=DAILY;UNTIL=20271231T080000Z', floating)).toMatch(/UNTIL must be a floating/);
+    }
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T090000', dateTime)).toMatch(/UNTIL must be in UTC/);
+    // the same from the ICAL.Time a stored VTODO gives (setRrule)
+    const stored = ICAL.Component.fromString(
+      'BEGIN:VTODO\r\nDTSTART;TZID=Europe/Zurich:20261204T090000\r\nDUE:20261204T090000\r\nEND:VTODO',
+    );
+    const zoned = stored.getFirstPropertyValue('dtstart') as InstanceType<typeof ICAL.Time>;
+    const floatingTime = stored.getFirstPropertyValue('due') as InstanceType<typeof ICAL.Time>;
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T090000', zoned)).toMatch(/UNTIL must be in UTC/);
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z', zoned)).toBeNull();
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z', floatingTime)).toMatch(
+      /UNTIL must be a floating/,
+    );
+  });
+
+  it('does not check without an anchor', () => {
+    expect(rruleProblem('FREQ=DAILY;UNTIL=20261231T080000Z')).toBeNull();
   });
 });

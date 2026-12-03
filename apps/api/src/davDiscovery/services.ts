@@ -1,8 +1,10 @@
 // The DAV discovery of one app: the probe (real network in production, a double in tests) and the memory of
 // what it found for a mail account. The calendar and address book routes send a mail account's stored
 // password to a DAV server only when it is the account's own IMAP or SMTP host, the CalDAV URL its address
-// publishes, or an origin this discovery confirmed for that same user and account a short while ago: the
-// URL a client sends back is never trusted by itself.
+// publishes, or an origin this discovery found for that same user and account a short while ago (a confirmed
+// server, or an SRV target outside the domain that the web shows by its host): the URL a client sends back is
+// never trusted by itself. In memory, per API process: on another process creation falls back to the other
+// rules (fails closed).
 import type { AppDeps } from '../env.ts';
 import { systemOutbound } from '../mail/outbound.ts';
 import { type DavDiscovery, type DavDiscoveryInput, discoverDav } from './discover.ts';
@@ -31,6 +33,8 @@ export class FoundOrigins {
       if (!found) continue;
       for (const url of [found.serverUrl, found.homeUrl]) origins.add(new URL(url).origin);
     }
+    // An SRV target outside the domain: the web shows its host and creates it only when the user ticks it.
+    for (const s of result.suggestions) origins.add(new URL(s.serverUrl).origin);
     const key = `${userId}:${mailAccountId}`;
     this.#entries.delete(key);
     if (!origins.size) return;

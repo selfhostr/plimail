@@ -37,12 +37,18 @@ describe('dav-discovery contract', () => {
         provider: null,
       },
       carddav: { serverUrl: 'https://dav.mailbox.org/', source: 'provider', provider: 'mailbox.org' },
+      suggestions: [],
       authFailed: false,
     };
     expect(route.responses[200].safeParse(answer).success).toBe(true);
-    expect(route.responses[200].safeParse({ caldav: null, carddav: null, authFailed: true }).success).toBe(
-      true,
-    );
+    expect(
+      route.responses[200].safeParse({
+        caldav: null,
+        carddav: null,
+        suggestions: [{ kind: 'caldav', serverUrl: 'https://dav.hoster.net/dav/', host: 'dav.hoster.net' }],
+        authFailed: true,
+      }).success,
+    ).toBe(true);
     expect(
       route.responses[200].safeParse({ ...answer, caldav: { serverUrl: 'x', source: 'dns' } }).success,
     ).toBe(false);
@@ -51,6 +57,6 @@ describe('dav-discovery contract', () => {
     );
     expect(
       DavDiscoverBody.safeParse({ email: 'ann@example.org', username: 'ann', password: 'pw' }).success,
-    ).toBe(true);
+    ).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 // The DAV discovery against the lab's Radicale (`pnpm lab:up`; runs with `pnpm --filter @plimail/api test:db`).
-// Radicale answers RFC 6764 well-known URLs (a redirect to `/`), current-user-principal and both home sets.
+// Radicale answers RFC 6764 well-known URLs (a redirect to `/`), challenges with Basic, then answers
+// current-user-principal and both home sets.
 // The lab has no TLS, so the transport below stands in for HTTPS: the discovery builds and checks
 // https://lab.example/... (guardedFetch refuses anything else), the transport carries the request to
 // Radicale over plain HTTP on the loopback. The name resolves to a public address so the
@@ -50,6 +51,8 @@ describe('dav discovery against Radicale', () => {
     expect(r.carddav?.homeUrl).toBe('https://lab.example/u1/');
     expect(r.authFailed).toBe(false);
     expect(seen[0]?.url.href).toBe('https://lab.example/.well-known/caldav');
+    // Radicale challenges (Basic): the first request to each URL carries no credentials.
+    expect(seen[0]?.headers.Authorization).toBeUndefined();
     expect(seen.every((q) => q.url.protocol === 'https:')).toBe(true);
   });
 
@@ -58,6 +61,6 @@ describe('dav discovery against Radicale', () => {
       { email: 'u1@lab.example', imapHost: null, username: 'u1', password: 'wrong' },
       { outbound: labOutbound([]), dns: noSrv },
     );
-    expect(r).toEqual({ caldav: null, carddav: null, authFailed: true });
+    expect(r).toEqual({ caldav: null, carddav: null, suggestions: [], authFailed: true });
   });
 });

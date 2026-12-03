@@ -5,28 +5,31 @@
 // 1. RFC 6764 well-known URLs on the address's domain;
 // 2. RFC 6764 DNS records of that domain (`_caldavs._tcp`, `_carddavs._tcp`, with the TXT `path=`);
 // 3. the known providers (providers.ts) the domain or the IMAP host belongs to;
-// 4. the well-known URLs on the registrable domain of the address, the IMAP host and its registrable domain;
+// 4. the well-known URLs on the IMAP host;
 // 5. the paths self-hosted suites use (Nextcloud, SOGo, Zimbra) on the IMAP host and the address's domain.
 // A candidate is confirmed only by the DAV answers themselves: PROPFIND current-user-principal, then
 // calendar-home-set / addressbook-home-set on the principal (RFC 4791, RFC 6352).
 //
-// The password is the mail account's, so where it may go is narrow (`mayCarryPassword`):
-// - HTTPS only, on every request and every redirect (guardedFetch refuses anything else);
-// - only to a host of the address's domain, of its registrable domain, or of the IMAP host's registrable domain (the host itself or
-//   below it), to an SRV target the address's domain publishes, or to a known provider's host matched
-//   above. A redirect, principal or home elsewhere is not followed: the candidate is dropped;
+// The password is the mail account's, so where it may go is narrow:
+// - never sent first: every request goes out without credentials, and they are added only to answer a
+//   401 that carries a challenge (Digest preferred, Basic only when offered), from a trusted host;
+// - trusted hosts (`Trust`, exact names only): the address's domain, the IMAP and SMTP hosts, an SRV target
+//   that is one of those or a name below the address's domain, and the hosts of a known provider matched
+//   above. No registrable-domain or sibling trust. An SRV target elsewhere is never contacted: it is
+//   returned as a suggestion, which the user confirms by seeing its host;
+// - HTTPS on port 443 or 8443 only, on every request, redirect, principal and home (`allowedUrl`);
 // - every connection goes through guardedFetch (mail/outbound.ts): host literal checks, every resolved
 //   address public, the socket pinned to the checked address (no DNS rebinding), byte cap, deadlines.
 //   Private hosts are never probed, whatever the instance allows for mail servers: such a server is
 //   added by hand in Réglages;
-// - redirects are never followed by the transport: each hop is checked here before the password is sent.
+// - redirects are never followed by the transport: each hop is checked here, and one leaving the trusted
+//   hosts drops the candidate.
 // Bounded: every request has its own deadlines, all of them share one budget (8 s by default), and at
 // most CONCURRENCY run at once. Nothing is logged here; the route logs counts only.
 import { isIP } from 'node:net';
-import { parseHref } from '@plimail/calendar';
+import { digestHeader, parseHref } from '@plimail/calendar';
 import { normalizeDomain, splitAddress } from '../accounts/autodiscover.ts';
 import { type GuardedResponse, guardedFetch, type Outbound } from '../mail/outbound.ts';
-import { registrableDomain } from '../mail/senderFavicon.ts';
 import { DAV_PATHS, providersFor } from './providers.ts';
 
 export const DISCOVERY_BUDGET_MS = 8000;
@@ -37,8 +40,8 @@ export const SRV_TIMEOUT_MS = 2500;
 export const PROBE_MAX_BYTES = 256 * 1024;
 const MAX_HOPS = 3;
 const CONCURRENCY = 6;
-/** The ports an SRV record may send a probe to. */
-const SRV_PORTS = new Set([443, 8443]);
+/** The only ports a probe, a redirect, a principal or a home may use. */
+const PORTS = new Set([443, 8443]);
 
 export type DavKind = 'caldav' | 'carddav';
 export type DavSource = 'well-known' | 'srv' | 'provider' | 'path';
@@ -49,16 +52,21 @@ export type DavFound = {
   source: DavSource;
   provider: string | null;
 };
+/** An SRV target outside the trusted hosts: never contacted, shown to the user with its host. */
+export type DavSuggestion = { kind: DavKind; serverUrl: string; host: string };
 export type DavDiscovery = {
   caldav: DavFound | null;
   carddav: DavFound | null;
-  /** A trusted server answered 401 to these credentials. */
+  /** For a kind not found: the SRV target the domain names elsewhere, to confirm by hand. */
+  suggestions: DavSuggestion[];
+  /** A trusted server answered 401 to these credentials (after a challenge it offered). */
   authFailed: boolean;
 };
 
 export type DavDiscoveryInput = {
   email: string;
   imapHost: string | null;
+  smtpHost?: string | null;
   username: string;
   password: string;
 };
@@ -79,8 +87,8 @@ export type DavDiscoveryDeps = {
   signal?: AbortSignal;
 };
 
-/** Where the password may be sent: exact hosts, and zones (the host itself or any name below it). */
-export type Trust = { hosts: ReadonlySet<string>; zones: readonly string[] };
+/** The exact host names the password may go to. */
+export type Trust = { hosts: ReadonlySet<string> };
 
 type Candidate = { url: string; source: DavSource; provider: string | null };
 type Outcome = { kind: 'found'; serverUrl: string; homes: Partial<Record<DavKind, string>> } | 'auth' | null;
@@ -91,35 +99,30 @@ const hostOf = (url: URL) =>
     .toLowerCase()
     .replace(/\.+$/, '');
 
-/** True when the password may go to this URL: HTTPS, no userinfo, a trusted host. */
-export function mayCarryPassword(url: URL, trust: Trust): boolean {
+const portOf = (url: URL) => (url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80);
+
+/** True for a URL a probe may reach at all: HTTPS, no userinfo, port 443 or 8443, a trusted host. */
+export function allowedUrl(url: URL, trust: Trust): boolean {
   if (url.protocol !== 'https:' || url.username || url.password) return false;
+  if (!PORTS.has(portOf(url))) return false;
   const host = hostOf(url);
-  if (!host) return false;
-  if (trust.hosts.has(host)) return true;
-  if (isIP(host)) return false;
-  return trust.zones.some((zone) => host === zone || host.endsWith(`.${zone}`));
+  return host !== '' && trust.hosts.has(host);
 }
 
-/** The zones and hosts trusted for an address and an IMAP host, before the SRV targets are known. */
+const below = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+/** The trusted hosts of an account, SRV targets aside. */
 export function baseTrust(
   mailDomain: string,
   imapHost: string | null,
-  extraHosts: Iterable<string> = [],
+  smtpHost: string | null = null,
 ): Trust {
-  const zones = new Set<string>([mailDomain]);
-  const mailReg = registrableDomain(mailDomain);
-  if (mailReg) zones.add(mailReg);
-  const hosts = new Set<string>(extraHosts);
-  if (imapHost) {
-    hosts.add(imapHost);
-    const reg = isIP(imapHost) ? null : registrableDomain(imapHost);
-    if (reg) zones.add(reg);
-  }
+  const hosts = new Set<string>([mailDomain]);
+  for (const h of [imapHost, smtpHost]) if (h) hosts.add(h);
   for (const p of providersFor(mailDomain, imapHost)) {
     for (const u of [p.caldav, p.carddav]) if (u) hosts.add(hostOf(new URL(u)));
   }
-  return { hosts, zones: [...zones] };
+  return { hosts };
 }
 
 const PRINCIPAL_BODY =
@@ -128,6 +131,7 @@ const HOMES_BODY =
   '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="urn:ietf:params:xml:ns:carddav"><d:prop><c:calendar-home-set/><a:addressbook-home-set/></d:prop></d:propfind>';
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const BASIC_RE = /(^|[\s,])basic(\s|,|$)/i;
 
 /** The SRV target of `_<kind>s._tcp.<domain>` as a URL (RFC 6764 section 3 and 4), or null. */
 export async function srvCandidate(domain: string, kind: DavKind, dns: SrvDns): Promise<URL | null> {
@@ -137,7 +141,7 @@ export async function srvCandidate(domain: string, kind: DavKind, dns: SrvDns): 
   if (!best) return null;
   const target = normalizeDomain(best.name);
   // "." means the service is not offered; a port outside the usual HTTPS ones is not probed.
-  if (!target || !SRV_PORTS.has(best.port)) return null;
+  if (!target || !PORTS.has(best.port)) return null;
   const txt = await dns.resolveTxt(name).catch(() => [] as string[][]);
   const path = txt.map((chunks) => chunks.join('')).find((t) => t.startsWith('path='));
   let pathPart = path ? path.slice(5).trim() : `/.well-known/${kind}`;
@@ -160,7 +164,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
-/** The candidates in the order of preference, deduplicated. */
+/** The candidates in the order of preference, deduplicated. `srv` holds the trusted SRV targets only. */
 export function candidatesFor(
   mailDomain: string,
   imapHost: string | null,
@@ -187,11 +191,9 @@ export function candidatesFor(
     if (p.caldav) add(p.caldav, 'provider', p.name);
     if (p.carddav) add(p.carddav, 'provider', p.name);
   }
-  const hosts = [registrableDomain(mailDomain)];
-  if (imapHost && !isIP(imapHost)) hosts.push(imapHost, registrableDomain(imapHost));
-  for (const host of hosts) if (host) wellKnown(host);
-  const pathHosts = [imapHost && !isIP(imapHost) ? imapHost : null, mailDomain];
-  for (const host of pathHosts) {
+  const imap = imapHost && !isIP(imapHost) ? imapHost : null;
+  if (imap) wellKnown(imap);
+  for (const host of [imap, mailDomain]) {
     if (host) for (const path of DAV_PATHS) add(`https://${host}${path}`, 'path');
   }
   return out;
@@ -201,11 +203,12 @@ const decoder = new TextDecoder();
 
 /** Looks for the CalDAV and CardDAV servers of an account. Never throws. */
 export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDeps): Promise<DavDiscovery> {
-  const none: DavDiscovery = { caldav: null, carddav: null, authFailed: false };
+  const none: DavDiscovery = { caldav: null, carddav: null, suggestions: [], authFailed: false };
   const who = splitAddress(input.email);
   if (!who || !input.password) return none;
   const mailDomain = who.domain;
   const imapHost = input.imapHost ? normalizeDomain(input.imapHost) : null;
+  const smtpHost = input.smtpHost ? normalizeDomain(input.smtpHost) : null;
   const budget = deps.budgetMs ?? DISCOVERY_BUDGET_MS;
   const started = Date.now();
   const stop = new AbortController();
@@ -213,29 +216,38 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
   if (deps.signal) signals.push(deps.signal);
   const signal = AbortSignal.any(signals);
 
+  const base = baseTrust(mailDomain, imapHost, smtpHost);
   const srvTimeout = Math.min(deps.srvTimeoutMs ?? SRV_TIMEOUT_MS, budget);
-  const [calSrv, cardSrv] = await Promise.all(
+  const srvFound = await Promise.all(
     (['caldav', 'carddav'] as const).map((kind) =>
       withTimeout(srvCandidate(mailDomain, kind, deps.dns), srvTimeout, null),
     ),
   );
+  const hosts = new Set(base.hosts);
   const srv: Partial<Record<DavKind, URL>> = {};
-  if (calSrv) srv.caldav = calSrv;
-  if (cardSrv) srv.carddav = cardSrv;
-  const trust = baseTrust(
-    mailDomain,
-    imapHost,
-    Object.values(srv).map((u) => hostOf(u)),
-  );
+  const offDomain: DavSuggestion[] = [];
+  (['caldav', 'carddav'] as const).forEach((kind, i) => {
+    const url = srvFound[i];
+    if (!url) return;
+    const target = hostOf(url);
+    // RFC 6764 section 8: without DNSSEC, a target outside the domain is confirmed by the user.
+    if (base.hosts.has(target) || below(target, mailDomain)) {
+      hosts.add(target);
+      srv[kind] = url;
+    } else {
+      offDomain.push({ kind, serverUrl: url.href, host: url.host });
+    }
+  });
+  const trust: Trust = { hosts };
   const candidates = candidatesFor(mailDomain, imapHost, srv);
 
-  const authorization = `Basic ${Buffer.from(`${input.username}:${input.password}`, 'utf8').toString('base64')}`;
-  const request = (url: URL, body: string): Promise<GuardedResponse> => {
+  const basic = `Basic ${Buffer.from(`${input.username}:${input.password}`, 'utf8').toString('base64')}`;
+  const send = (url: URL, body: string, authorization: string | null): Promise<GuardedResponse> => {
     const left = budget - (Date.now() - started);
     return guardedFetch(deps.outbound, url.href, {
       method: 'PROPFIND',
       headers: {
-        Authorization: authorization,
+        ...(authorization ? { Authorization: authorization } : {}),
         Depth: '0',
         'Content-Type': 'application/xml; charset=utf-8',
         'User-Agent': 'plimail-dav-discovery',
@@ -247,6 +259,26 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
       signal,
     });
   };
+  /**
+   * One PROPFIND: first without credentials; a 401 with a challenge is answered once (Digest when offered,
+   * else Basic when offered). `refused`: the credentials were sent and refused.
+   */
+  const request = async (url: URL, body: string): Promise<{ res: GuardedResponse; refused: boolean }> => {
+    const first = await send(url, body, null);
+    if (first.status !== 401) return { res: first, refused: false };
+    const challenge = first.headers.get('www-authenticate') ?? '';
+    const digest = digestHeader(challenge, {
+      username: input.username,
+      password: input.password,
+      method: 'PROPFIND',
+      url: url.href,
+    });
+    const authorization = digest ?? (BASIC_RE.test(challenge) ? basic : null);
+    if (!authorization) return { res: first, refused: false };
+    first.cancel();
+    const res = await send(url, body, authorization);
+    return { res, refused: res.status === 401 };
+  };
   const multistatus = async (res: GuardedResponse): Promise<string | null> => {
     if (res.status !== 207) {
       res.cancel();
@@ -257,31 +289,31 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
 
   async function probe(candidate: Candidate): Promise<Outcome> {
     let url = new URL(candidate.url);
-    let res: GuardedResponse;
+    let answer: { res: GuardedResponse; refused: boolean };
     for (let hop = 0; ; hop++) {
-      if (!mayCarryPassword(url, trust)) return null;
-      res = await request(url, PRINCIPAL_BODY);
-      const location = res.headers.get('location');
-      if (!REDIRECTS.has(res.status) || !location) break;
-      res.cancel();
+      if (!allowedUrl(url, trust)) return null;
+      answer = await request(url, PRINCIPAL_BODY);
+      const location = answer.res.headers.get('location');
+      if (!REDIRECTS.has(answer.res.status) || !location) break;
+      answer.res.cancel();
       if (hop >= MAX_HOPS) return null;
       url = new URL(location, url);
     }
-    if (res.status === 401) {
-      res.cancel();
+    if (answer.refused) {
+      answer.res.cancel();
       return 'auth';
     }
-    const text = await multistatus(res);
+    const text = await multistatus(answer.res);
     const principalHref = text && parseHref(text, 'current-user-principal', url.href);
     if (!principalHref) return null;
     const principal = new URL(principalHref);
-    if (!mayCarryPassword(principal, trust)) return null;
-    const homesRes = await request(principal, HOMES_BODY);
-    if (homesRes.status === 401) {
-      homesRes.cancel();
+    if (!allowedUrl(principal, trust)) return null;
+    const homesAnswer = await request(principal, HOMES_BODY);
+    if (homesAnswer.refused) {
+      homesAnswer.res.cancel();
       return 'auth';
     }
-    const homesText = await multistatus(homesRes);
+    const homesText = await multistatus(homesAnswer.res);
     if (!homesText) return null;
     const homes: Partial<Record<DavKind, string>> = {};
     for (const [kind, key] of [
@@ -289,7 +321,7 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
       ['carddav', 'addressbook-home-set'],
     ] as const) {
       const href = parseHref(homesText, key, principal.href);
-      if (href && mayCarryPassword(new URL(href), trust)) homes[kind] = href;
+      if (href && allowedUrl(new URL(href), trust)) homes[kind] = href;
     }
     return homes.caldav || homes.carddav ? { kind: 'found', serverUrl: url.href, homes } : null;
   }
@@ -315,7 +347,12 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, candidates.length) }, worker));
 
-  const result: DavDiscovery = { caldav: null, carddav: null, authFailed: outcomes.includes('auth') };
+  const result: DavDiscovery = {
+    caldav: null,
+    carddav: null,
+    suggestions: [],
+    authFailed: outcomes.includes('auth'),
+  };
   for (const kind of ['caldav', 'carddav'] as const) {
     // Past the budget, the best of what answered.
     const i = outcomes.findIndex((o) => o && o !== 'auth' && o.homes[kind]);
@@ -329,5 +366,6 @@ export async function discoverDav(input: DavDiscoveryInput, deps: DavDiscoveryDe
       provider: candidate.provider,
     };
   }
+  result.suggestions = offDomain.filter((s) => result[s.kind] === null);
   return result;
 }

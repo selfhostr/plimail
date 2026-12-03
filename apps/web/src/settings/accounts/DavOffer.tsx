@@ -20,6 +20,16 @@ const hostOf = (url: string) => {
   }
 };
 
+export type DavTarget = { serverUrl: string; host: string; suggested: boolean };
+
+/** What a kind offers: a server confirmed with the password, or an SRV target the user must recognise. */
+export function targetOf(found: DavDiscovery | undefined, kind: 'caldav' | 'carddav'): DavTarget | null {
+  const sure = found?.[kind];
+  if (sure) return { serverUrl: sure.serverUrl, host: hostOf(sure.serverUrl), suggested: false };
+  const hint = found?.suggestions.find((x) => x.kind === kind);
+  return hint ? { serverUrl: hint.serverUrl, host: hint.host, suggested: true } : null;
+}
+
 export function useDavOffer(accountId: string) {
   const qc = useQueryClient();
   const discovery = useQuery({
@@ -33,23 +43,25 @@ export function useDavOffer(accountId: string) {
   const [contacts, setContacts] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const found = discovery.data;
-  const wantCalendar = calendar && !!found?.caldav;
-  const wantContacts = contacts && !!found?.carddav;
+  const calTarget = targetOf(found, 'caldav');
+  const cardTarget = targetOf(found, 'carddav');
+  const wantCalendar = calendar && !!calTarget;
+  const wantContacts = contacts && !!cardTarget;
 
   const enable = useMutation({
     mutationFn: async () => {
       const failed: string[] = [];
-      if (wantCalendar && found?.caldav) {
+      if (wantCalendar && calTarget) {
         await api
           .call(route('calendar.addAccountFromMail'), {
-            body: { accountId, serverUrl: found.caldav.serverUrl },
+            body: { accountId, serverUrl: calTarget.serverUrl },
           })
           .catch(() => failed.push(a.davOffer.calendarError));
       }
-      if (wantContacts && found?.carddav) {
+      if (wantContacts && cardTarget) {
         await api
           .call(route('addressBooks.addAccount'), {
-            body: { serverUrl: found.carddav.serverUrl, mailAccountId: accountId },
+            body: { serverUrl: cardTarget.serverUrl, mailAccountId: accountId },
           })
           .catch(() => failed.push(a.davOffer.contactsError));
       }
@@ -63,10 +75,12 @@ export function useDavOffer(accountId: string) {
   });
 
   /** Nothing to offer: the lookup failed, or found neither server. */
-  const nothing = discovery.isError || (found !== undefined && !found.caldav && !found.carddav);
+  const nothing = discovery.isError || (found !== undefined && !calTarget && !cardTarget);
   return {
     discovery,
     found,
+    calTarget,
+    cardTarget,
     nothing,
     calendar,
     setCalendar,
@@ -98,16 +112,18 @@ export function DavOfferFields({ offer }: { offer: DavOfferState }) {
   return (
     <div className={s.fieldGroup}>
       <p className={s.hintBox}>{a.davOffer.intro}</p>
-      {found.caldav && (
-        <Check
-          label={`${a.davOffer.calendar} (${a.davOffer.on(hostOf(found.caldav.serverUrl))})`}
+      {offer.calTarget && (
+        <TargetCheck
+          label={a.davOffer.calendar}
+          target={offer.calTarget}
           checked={offer.calendar}
           onChange={offer.setCalendar}
         />
       )}
-      {found.carddav && (
-        <Check
-          label={`${a.davOffer.contacts} (${a.davOffer.on(hostOf(found.carddav.serverUrl))})`}
+      {offer.cardTarget && (
+        <TargetCheck
+          label={a.davOffer.contacts}
+          target={offer.cardTarget}
           checked={offer.contacts}
           onChange={offer.setContacts}
         />
@@ -123,5 +139,25 @@ export function DavOfferFields({ offer }: { offer: DavOfferState }) {
         </p>
       ))}
     </div>
+  );
+}
+
+/** One box. A suggested server was never contacted: its host is spelled out so the user can recognise it. */
+function TargetCheck({
+  label,
+  target,
+  checked,
+  onChange,
+}: {
+  label: string;
+  target: DavTarget;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <>
+      <Check label={`${label} (${a.davOffer.on(target.host)})`} checked={checked} onChange={onChange} />
+      {target.suggested && <p className={s.hintBox}>{a.davOffer.suggested(target.host)}</p>}
+    </>
   );
 }

@@ -13,22 +13,27 @@ export const DavFound = z.object({
   provider: z.string().nullable(),
 });
 
+/**
+ * An SRV target the address's domain names outside its own hosts: never contacted with the password. The web
+ * shows `host` and creates it only when the user ticks it (RFC 6764 section 8).
+ */
+export const DavSuggestion = z.object({
+  kind: z.enum(['caldav', 'carddav']),
+  serverUrl: z.string(),
+  host: z.string(),
+});
+
 export const DavDiscoveryResult = z.object({
   caldav: DavFound.nullable(),
   carddav: DavFound.nullable(),
+  /** Only for a kind not found. */
+  suggestions: z.array(DavSuggestion),
   /** A server of the account answered that these credentials are refused. */
   authFailed: z.boolean(),
 });
 
-/** Either a saved mail account (its stored password is used), or an address with typed credentials. */
-export const DavDiscoverBody = z.object({
-  accountId: z.string().max(100).optional(),
-  email: z.string().max(254).optional(),
-  /** The IMAP host, a hint for the provider table and the well-known lookups. */
-  host: z.string().max(253).optional(),
-  username: z.string().max(500).optional(),
-  password: z.string().max(1000).optional(),
-});
+/** A saved mail account of the user: its stored password is used, and never leaves the server otherwise. */
+export const DavDiscoverBody = z.object({ accountId: z.string().max(100) });
 
 export const davDiscoveryRoutes = defineRoutes([
   {

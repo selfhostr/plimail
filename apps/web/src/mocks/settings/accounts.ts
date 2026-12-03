@@ -223,7 +223,8 @@ export const accountsHandlers: RequestHandler[] = [
     };
   }),
   // CalDAV/CardDAV discovery after Add account: `cloud.test` has both, `agenda.test` only a calendar,
-  // `refuse.test` refuses the password, anything else has none.
+  // `refuse.test` refuses the password, `srv.test` names a calendar host outside the domain (a suggestion),
+  // anything else has none.
   mockRoute(route('dav.discover'), async ({ request }) => {
     const b = await body<{ accountId?: string }>(request);
     accountCalls.push({ route: 'dav.discover', body: b });
@@ -235,13 +236,24 @@ export const accountsHandlers: RequestHandler[] = [
       return {
         caldav: found('https://cloud.test/remote.php/dav/'),
         carddav: found('https://cloud.test/remote.php/dav/'),
+        suggestions: [],
         authFailed: false,
       };
     }
     if (domain === 'agenda.test') {
-      return { caldav: found('https://agenda.test/dav/'), carddav: null, authFailed: false };
+      return { caldav: found('https://agenda.test/dav/'), carddav: null, suggestions: [], authFailed: false };
     }
-    return { caldav: null, carddav: null, authFailed: domain === 'refuse.test' };
+    if (domain === 'srv.test') {
+      return {
+        caldav: null,
+        carddav: null,
+        suggestions: [
+          { kind: 'caldav' as const, serverUrl: 'https://dav.hoster.test/dav/', host: 'dav.hoster.test' },
+        ],
+        authFailed: false,
+      };
+    }
+    return { caldav: null, carddav: null, suggestions: [], authFailed: domain === 'refuse.test' };
   }),
   mockRoute(
     route('accounts.listAliases'),

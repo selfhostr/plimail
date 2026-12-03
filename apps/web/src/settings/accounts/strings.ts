@@ -145,6 +145,8 @@ export const a = {
     calendar: "Activer l'agenda",
     contacts: 'Activer les contacts',
     on: (host: string) => `sur ${host}`,
+    suggested: (host: string) =>
+      `Le DNS de ton domaine indique ce serveur, hors de ton domaine : ${host}. Plimail ne l'a pas contacté. Coche seulement si c'est bien ton fournisseur, ton mot de passe mail lui sera envoyé.`,
     none: 'Aucun agenda ni carnet de contacts trouvé pour ce compte.',
     refused:
       "Le serveur de l'agenda ou des contacts a refusé le mot de passe du compte mail. Tu peux les ajouter à la main dans Réglages > Comptes.",

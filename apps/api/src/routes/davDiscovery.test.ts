@@ -33,6 +33,7 @@ const FOUND: DavDiscovery = {
     source: 'well-known',
     provider: null,
   },
+  suggestions: [],
   authFailed: false,
 };
 
@@ -79,14 +80,21 @@ describe('dav.discover', () => {
     expect(await json(res)).toEqual({
       caldav: { serverUrl: 'https://dav.example.org/dav/', source: 'well-known', provider: null },
       carddav: { serverUrl: 'https://dav.example.org/dav/', source: 'well-known', provider: null },
+      suggestions: [],
       authFailed: false,
     });
     expect(inputs).toEqual([
-      { email: 'ann@example.org', imapHost: 'imap.mailhost.net', username: 'ann', password: 'mailpw' },
+      {
+        email: 'ann@example.org',
+        imapHost: 'imap.mailhost.net',
+        smtpHost: 'smtp.mailhost.net',
+        username: 'ann',
+        password: 'mailpw',
+      },
     ]);
   });
 
-  it('takes typed credentials', async () => {
+  it('does not take typed credentials', async () => {
     const { inputs } = await setup();
     const res = await kit.call('POST', '/api/dav-discovery', {
       email: 'bob@example.net',
@@ -94,13 +102,8 @@ describe('dav.discover', () => {
       password: 'pw',
       host: 'imap.example.net',
     });
-    expect(res.status).toBe(200);
-    expect(inputs[0]).toEqual({
-      email: 'bob@example.net',
-      imapHost: 'imap.example.net',
-      username: 'bob',
-      password: 'pw',
-    });
+    expect(res.status).toBe(400);
+    expect(inputs).toEqual([]);
   });
 
   it('refuses incomplete bodies, foreign or malformed ids and accounts without a password', async () => {
@@ -119,7 +122,7 @@ describe('dav.discover', () => {
       [{ accountId: 'nope' }, 404],
       [{ accountId: bobs }, 404],
       [{ accountId: oauth }, 400],
-      [{ accountId: bobs, password: 'x' }, 400],
+      [{ accountId: bobs, password: 'x' }, 404],
     ];
     for (const [body, status] of cases) {
       expect((await kit.call('POST', '/api/dav-discovery', body)).status, JSON.stringify(body)).toBe(status);
@@ -136,6 +139,32 @@ describe('dav.discover', () => {
     const res = await kit.call('POST', '/api/dav-discovery', { accountId: id });
     expect(res.status).toBe(429);
     expect(res.headers.get('retry-after')).toBeTruthy();
+  });
+
+  it('counts the limit before reading the account', async () => {
+    const { inputs, mail } = await setup();
+    const id = await mail();
+    const nobody = '5b0b8f0e-1111-4222-8333-444455556666';
+    for (let i = 0; i < DISCOVERIES_PER_MINUTE; i++) {
+      expect((await kit.call('POST', '/api/dav-discovery', { accountId: nobody })).status).toBe(404);
+    }
+    expect((await kit.call('POST', '/api/dav-discovery', { accountId: id })).status).toBe(429);
+    expect(inputs).toEqual([]);
+  });
+
+  it('remembers a suggested SRV target so the user can create it', async () => {
+    const { mail } = await setup({
+      caldav: null,
+      carddav: null,
+      suggestions: [{ kind: 'caldav', serverUrl: 'https://dav.hoster.net/dav/', host: 'dav.hoster.net' }],
+      authFailed: false,
+    });
+    const id = await mail();
+    const res = await kit.call('POST', '/api/dav-discovery', { accountId: id });
+    expect((await json(res)).suggestions).toEqual([
+      { kind: 'caldav', serverUrl: 'https://dav.hoster.net/dav/', host: 'dav.hoster.net' },
+    ]);
+    expect(kit.deps.davDiscovery?.found.confirmed(kit.userId, id, 'https://dav.hoster.net/dav/')).toBe(true);
   });
 });
 
@@ -232,7 +261,7 @@ describe('FoundOrigins', () => {
   it('forgets an account whose new discovery found nothing', () => {
     const f = new FoundOrigins();
     f.remember('u', 'a', FOUND);
-    f.remember('u', 'a', { caldav: null, carddav: null, authFailed: true });
+    f.remember('u', 'a', { caldav: null, carddav: null, suggestions: [], authFailed: true });
     expect(f.confirmed('u', 'a', 'https://dav.example.org/dav/')).toBe(false);
   });
 });

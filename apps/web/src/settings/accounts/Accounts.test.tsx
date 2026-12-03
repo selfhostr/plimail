@@ -190,6 +190,27 @@ describe('add an account', () => {
     expect(calls('addressBooks.addAccount')).toHaveLength(0);
   });
 
+  it('shows the host of a server the DNS suggests outside the domain, unticked', async () => {
+    const { user } = await open();
+    const dialog = await fillAndDetect(user, 'iris@srv.test');
+    await within(dialog).findByText(/Réglages de srv\.test trouvés/);
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const offer = await screen.findByRole('dialog', { name: 'Agenda et contacts' });
+    const cal = await within(offer).findByRole('checkbox', {
+      name: /Activer l'agenda \(sur dav\.hoster\.test\)/,
+    });
+    expect(cal).toHaveProperty('checked', false);
+    expect(within(offer).getByText(/Plimail ne l'a pas contacté/)).toBeTruthy();
+    expect(within(offer).queryByRole('checkbox', { name: /Activer les contacts/ })).toBeNull();
+    await user.click(cal);
+    await user.click(within(offer).getByRole('button', { name: 'Activer et terminer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls('calendar.addAccountFromMail')[0]?.body).toMatchObject({
+      serverUrl: 'https://dav.hoster.test/dav/',
+    });
+  });
+
   it('says when the DAV server refused the mail password', async () => {
     const { user } = await open();
     const dialog = await fillAndDetect(user, 'iris@refuse.test');

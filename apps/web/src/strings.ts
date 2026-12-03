@@ -162,6 +162,12 @@ export const t = {
     titleForward: 'Transfert',
     ai: "Rédiger avec l'IA",
     attach: 'Joindre un fichier',
+    underline: 'Souligné',
+    orderedList: 'Liste numérotée',
+    color: 'Couleur du texte',
+    colorDefault: 'Couleur par défaut',
+    emoji: 'Emoji',
+    emojiFailed: 'Impossible de charger les emoji.',
     popOut: 'Ouvrir dans une nouvelle fenêtre',
     windowLabel: "Fenêtre d'écriture",
     moreOptions: 'Plus d’options',
@@ -235,6 +241,10 @@ export const t = {
   contactsPage: {
     all: 'Tous les contacts',
     groups: 'Groupes',
+    books: 'Carnets',
+    localBook: 'Contacts',
+    autoBook: 'Collectés automatiquement',
+    localAccount: 'Plimail',
     newGroup: 'Nouveau groupe',
     newGroupName: 'Nom du nouveau groupe',
     enter: 'Entrée',
@@ -782,6 +792,7 @@ export const t = {
     },
   },
   help: {
+    page: 'Aide',
     title: 'Raccourcis clavier',
     close: 'Fermer',
     groups: {

@@ -1,4 +1,4 @@
-import { Button, cx, IconButton, IconChevronLeft, IconChevronRight, IconPlus } from '@plimail/ui';
+import { Button, cx, IconButton, IconChevronLeft, IconChevronRight, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, Suspense, useEffect } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
@@ -71,6 +71,17 @@ export function Shell() {
       >
         <div className={s.top}>
           {mailNav && <MailNav />}
+          {pathname.split('/')[1] === 'help' && (
+            // Same back button as the settings: the help is a full page with no navigation of its own.
+            <NavItem
+              href="/mail"
+              icon={<IconChevronLeft />}
+              className={s.back}
+              aria-label={`${t.back} : ${t.help.page}`}
+            >
+              {t.help.page}
+            </NavItem>
+          )}
           {app === 'tasks' && (
             <Suspense fallback={null}>
               <TasksNav />

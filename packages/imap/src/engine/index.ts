@@ -71,17 +71,24 @@ export type CreateMailEngineOptions = {
   tokens?: TokenProvider;
 };
 
-/** Fail-closed: a value set by mistake ("yes", "on", a typo) keeps the engine read-only. */
-const readOnlyFlag = (v: string | undefined) => {
-  const s = (v ?? '').trim().toLowerCase();
-  return s !== '' && s !== '0' && s !== 'false';
-};
+/** Logged at boot when IMAP_READ_ONLY is on; deploy/shadow/start.sh refuses to run without it. */
+export const IMAP_READ_ONLY_BOOT_LINE = 'IMAP_READ_ONLY: the mail engine will not change any mailbox';
+
+/**
+ * Whether IMAP_READ_ONLY is on. Fails closed, like SMTP_DISABLED and CALDAV_READ_ONLY: any value but
+ * empty, `0` or `false` (any case, surrounding spaces ignored) keeps every mailbox untouched, so a typo
+ * such as `yes` or `TRUE` cannot let a shadow run write to real accounts.
+ */
+export function imapReadOnly(env: Record<string, string | undefined>): boolean {
+  const v = env.IMAP_READ_ONLY?.trim().toLowerCase();
+  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+}
 
 /** The production engine: Postgres for accounts and cache, imapflow for the servers. */
 export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
   const env = opts.env ?? process.env;
-  const readOnly = readOnlyFlag(env.IMAP_READ_ONLY);
-  if (readOnly) opts.log.warn('IMAP_READ_ONLY: the mail engine will not change any mailbox');
+  const readOnly = imapReadOnly(env);
+  if (readOnly) opts.log.warn(IMAP_READ_ONLY_BOOT_LINE);
   return new ImapMailEngine({
     db: opts.db,
     log: opts.log,

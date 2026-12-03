@@ -168,6 +168,8 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
           counts_stale: true,
           server_counts_at: null,
           status_attempt_revision: null,
+          // the new backend: left out of the sync by the user
+          synced: false,
         },
       ],
     },

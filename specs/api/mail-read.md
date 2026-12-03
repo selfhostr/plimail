@@ -107,6 +107,9 @@ mail reading.
   - `server_counts_at` (ISO or null), `status_attempt_revision` (decimal string or null).
     The other columns (`uid_validity`, `server_*`, `status_*`, `updated_at`, `highest_modseq`) are also
     present; the frontend does not read them and the new backend may omit them.
+  - `synced` (boolean, new backend only): false when the user left the folder out of the sync
+    (`specs/api/accounts.md#accountssetsyncedfolders`), true otherwise and always for INBOX. The old backend
+    synced every folder and has no such field.
 - **404.** `{ "error": "Account not found" }` when the account is not the user's.
 - **Side effects.** None.
 

@@ -6,6 +6,7 @@ export { createLogger, type Logger } from './logger.ts';
 export {
   applyCoreMigrations,
   CORE_MIGRATIONS,
+  type FolderSyncExclusionsTable,
   type Migration,
   type PendingFlagPushesTable,
 } from './migrations.ts';

@@ -26,6 +26,19 @@ export type PendingFlagPushesTable = {
   created_at: ColumnType<Date, Date | undefined, Date>;
 };
 
+/**
+ * `folder_sync_exclusions`: the folders of an account the user chose not to sync
+ * (`PUT /api/accounts/:id/synced-folders`). No row means the folder is synced, so a folder that appears later
+ * is synced, INBOX is never listed, and the old backend, which ignores the table, syncs everything after a
+ * rollback. Keyed by path, not by folder row, so the choice outlives a folder row the sync drops and makes
+ * again. Read it through `db.withTables<{ folder_sync_exclusions: FolderSyncExclusionsTable }>()`.
+ */
+export type FolderSyncExclusionsTable = {
+  account_id: string;
+  path: string;
+  created_at: ColumnType<Date, Date | undefined, Date>;
+};
+
 export const CORE_MIGRATIONS: Migration[] = [
   {
     // 0003 and 0004 are taken by apps/api (#110), 0005 too (#153).
@@ -46,6 +59,18 @@ export const CORE_MIGRATIONS: Migration[] = [
         CONSTRAINT pending_flag_pushes_one_target CHECK ((uid IS NULL) <> (uid_ceiling IS NULL))
       )`,
       'CREATE INDEX IF NOT EXISTS pending_flag_pushes_account_idx ON pending_flag_pushes (account_id)',
+    ],
+  },
+  {
+    // 0007 and 0008 are taken (#187 search functions, #196 address books).
+    name: '0009_folder_sync_exclusions',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS folder_sync_exclusions (
+        account_id  UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        path        VARCHAR(500) NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (account_id, path)
+      )`,
     ],
   },
 ];

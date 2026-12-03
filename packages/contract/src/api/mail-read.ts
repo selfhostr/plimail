@@ -146,6 +146,11 @@ export const MailFolder = z.object({
   counts_stale: z.boolean(),
   server_counts_at: IsoDateTime.nullable().optional(),
   status_attempt_revision: BigintString.nullable().optional(),
+  /**
+   * False when the user left the folder out of the sync (`accounts.setSyncedFolders`): its rows stay but are
+   * no longer refreshed. Always true for INBOX. The new backend always sends it; the old one never did.
+   */
+  synced: z.boolean().optional(),
 });
 
 export const InboxCountSnapshot = z.object({

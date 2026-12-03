@@ -169,8 +169,9 @@ export function registerAuthDeviceRoutes(api: Api): void {
       return c.json({ error }, 401);
     };
     const done = async (extra: { recoveryCodesRemaining?: number } = {}) => {
-      // Single use: the challenge goes before the token exists, so a replay finds nothing.
-      await deps.sessions.destroy(key);
+      // Single use, claimed atomically before the token exists: of two requests with valid codes in parallel
+      // (two recovery codes, say), only the one whose DELETE removed the row signs a device in.
+      if (!(await deps.sessions.destroy(key))) return c.json({ error: 'No pending authentication' }, 400);
       budget.release();
       deps.auth.limiter.reset(`totp:${pending.userId}`);
       return signInDevice(c, user, pending, extra);

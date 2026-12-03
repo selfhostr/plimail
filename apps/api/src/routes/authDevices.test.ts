@@ -8,7 +8,10 @@ import { sql } from 'kysely';
 import { generate } from 'otplib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
+import { pruneDeviceTokens } from '../auth/deviceTokens.ts';
+import { MemoryOnceGuard } from '../auth/limits.ts';
 import { hashPassword } from '../auth/password.ts';
+import { recoveryKey, replaceRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import { encryptTotpSecret, newTotpSecret } from '../auth/totp.ts';
 import { backgroundIdle } from '../background.ts';
@@ -43,7 +46,9 @@ afterEach(async () => {
   await backgroundIdle();
 });
 beforeEach(async () => {
-  await sql`TRUNCATE users, system_settings, auth_events, sessions, device_tokens CASCADE`.execute(t.db);
+  await sql`TRUNCATE users, system_settings, auth_events, sessions, device_tokens, instance_keys CASCADE`.execute(
+    t.db,
+  );
   deps = createTestDeps({}, t.db);
   (deps as { sessions: unknown }).sessions = new PgSessionStore(t.db);
   (deps as { users: unknown }).users = new PgUserDirectory(t.db, createLogger({ logLevel: 'silent' }));
@@ -187,6 +192,98 @@ describe('auth.deviceLogin with a second factor', () => {
     expect((await t.pool.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n).toBe(0);
     await backgroundIdle();
     expect(await events()).toEqual(['totp_fail:false', 'device_login:true']);
+  });
+
+  async function totpUser(name = 'ann') {
+    const secret = newTotpSecret();
+    const id = await user(name, {
+      totp_enabled: true,
+      totp_secret: encryptTotpSecret(secret, TEST_ENCRYPTION_KEY),
+    });
+    return { id, secret, code: () => generate({ secret, epoch: Math.floor(Date.now() / 1000) }) };
+  }
+
+  async function recoveryCodes(id: string, secret: string): Promise<string[]> {
+    const key = (await recoveryKey(t.db, TEST_ENCRYPTION_KEY, deps.log, { create: true })) as Buffer;
+    return replaceRecoveryCodes(t.db, key, id, secret);
+  }
+
+  it('a recovery code stands in for the authenticator, once, and says how many are left', async () => {
+    const { id, secret } = await totpUser();
+    const [good] = await recoveryCodes(id, secret);
+    const first = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body.challenge;
+    const r = await deviceLogin({ challenge: first, code: good });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ recoveryCodesRemaining: 9 });
+    const again = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body.challenge;
+    expect(await deviceLogin({ challenge: again, code: good })).toMatchObject({
+      status: 401,
+      body: { error: 'Invalid code' },
+    });
+    await backgroundIdle();
+    expect(await events()).toEqual([
+      'recovery_code_used:true',
+      'device_login:true',
+      'recovery_code_fail:false',
+    ]);
+  });
+
+  it('two valid recovery codes sent at once on one challenge sign in one device only', async () => {
+    const { id, secret } = await totpUser();
+    const [a, b] = await recoveryCodes(id, secret);
+    const { challenge } = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body;
+    const answers = await Promise.all([
+      deviceLogin({ challenge, code: a }),
+      deviceLogin({ challenge, code: b }),
+    ]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM device_tokens')).rows[0].n).toBe(1);
+  });
+
+  it('a TOTP code used by the web sign-in is refused to a device, and the other way round', async () => {
+    const { code } = await totpUser();
+    const totp = await code();
+    // Device first, then the web with the same code.
+    const { challenge } = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body;
+    expect((await deviceLogin({ challenge, code: totp })).status).toBe(200);
+    const web = await call('POST', '/api/auth/login', {
+      body: { username: 'ann', password: PASSWORD },
+      headers: XRW,
+    });
+    const cookie = (web.res.headers.getSetCookie()[0] ?? '').split(';')[0] as string;
+    const step = await call('POST', '/api/auth/2fa/challenge', {
+      cookie,
+      body: { code: totp },
+      headers: XRW,
+    });
+    expect(step).toMatchObject({ status: 401, body: { error: 'Invalid code' } });
+    // Web first, then a device: the same code on a fresh guard (as if the first use above never happened).
+    deps.auth.once = new MemoryOnceGuard();
+    const web2 = await call('POST', '/api/auth/login', {
+      body: { username: 'ann', password: PASSWORD },
+      headers: XRW,
+    });
+    const cookie2 = (web2.res.headers.getSetCookie()[0] ?? '').split(';')[0] as string;
+    expect(
+      (await call('POST', '/api/auth/2fa/challenge', { cookie: cookie2, body: { code: totp }, headers: XRW }))
+        .status,
+    ).toBe(200);
+    const next = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body.challenge;
+    expect(await deviceLogin({ challenge: next, code: totp })).toMatchObject({
+      status: 401,
+      body: { error: 'Invalid code' },
+    });
+  });
+
+  it('shares the per-user second factor budget: the sixth try is 429, even with the right code', async () => {
+    const { code } = await totpUser();
+    const { challenge } = (await deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE })).body;
+    for (let i = 0; i < 5; i++) expect((await deviceLogin({ challenge, code: '000000' })).status).toBe(401);
+    expect(await deviceLogin({ challenge, code: await code() })).toMatchObject({
+      status: 429,
+      body: { error: 'Too many attempts. Please log in again.' },
+    });
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM device_tokens')).rows[0].n).toBe(0);
   });
 
   it('an unknown or malformed challenge answers 400', async () => {
@@ -395,6 +492,28 @@ describe('auth.listDevices and auth.revokeDevice', () => {
     expect(r.body).toEqual({ ok: true, revoked: 1 });
     expect((await call('GET', '/api/auth/me', { token: mine })).status).toBe(200);
     expect((await call('GET', '/api/auth/me', { token: other })).status).toBe(401);
+  });
+});
+
+describe('pruneDeviceTokens', () => {
+  it('deletes the rows revoked or idle for more than 90 days, keeps the rest', async () => {
+    await user('ann');
+    for (let i = 0; i < 4; i++) await signIn();
+    const ids = (await t.pool.query('SELECT id FROM device_tokens ORDER BY created_at, id')).rows.map(
+      (r) => r.id,
+    );
+    await t.pool.query("UPDATE device_tokens SET revoked_at = NOW() - interval '91 days' WHERE id = $1", [
+      ids[0],
+    ]);
+    await t.pool.query("UPDATE device_tokens SET revoked_at = NOW() - interval '1 day' WHERE id = $1", [
+      ids[1],
+    ]);
+    await t.pool.query("UPDATE device_tokens SET last_used_at = NOW() - interval '91 days' WHERE id = $1", [
+      ids[2],
+    ]);
+    expect(await pruneDeviceTokens(t.db)).toBe(2);
+    const left = (await t.pool.query('SELECT id FROM device_tokens')).rows.map((r) => r.id).sort();
+    expect(left).toEqual([ids[1], ids[3]].sort());
   });
 });
 

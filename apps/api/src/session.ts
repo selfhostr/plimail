@@ -45,7 +45,8 @@ export interface SessionStore {
   update(id: string, data: SessionData, expiresAt: Date, opts?: UpdateOptions): Promise<boolean>;
   /** Moves the expiry of an unchanged session (rolling cookie). */
   touch(id: string, expiresAt: Date): Promise<void>;
-  destroy(id: string): Promise<void>;
+  /** True when it removed a row: of two requests ending the same id, only one gets true. */
+  destroy(id: string): Promise<boolean>;
   /** Ends every session of a user except `exceptId`; returns the ids it removed, to close their sockets. */
   destroyUser(userId: string, exceptId?: string): Promise<string[]>;
   /** The unexpired sessions whose `data.userId` is this user. */
@@ -110,8 +111,8 @@ export class MemorySessionStore implements SessionStore {
     if (s) s.expiresAt = expiresAt;
   }
 
-  async destroy(id: string): Promise<void> {
-    this.sessions.delete(id);
+  async destroy(id: string): Promise<boolean> {
+    return this.sessions.delete(id);
   }
 
   async destroyUser(userId: string, exceptId?: string): Promise<string[]> {

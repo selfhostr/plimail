@@ -49,17 +49,27 @@ export interface RulesRunner {
   /**
    * The rules on these INBOX rows of the account, as for new mail (`ImapMailEngine.applyInboxRules`, #141).
    * The block list runs first unless `skipBlockList`: "run now" skips it, as the old backend did; new
-   * mail always gets it. Never throws for one message. `remaining`: rows still in INBOX afterwards.
+   * mail always gets it. Never throws for one message, but throws `RulesNotRunError` when the rules did not
+   * act at all (so a failure never reads as "nothing matched"). `remaining`: rows still in INBOX afterwards.
+   * `skipped`: rows another run was handling, neither matched nor unmatched by this one.
    */
   applyToInbox(
     accountId: string,
     rowIds: readonly string[],
     options?: RunnerApplyOptions,
-  ): Promise<{ remaining: readonly string[] }>;
+  ): Promise<{ remaining: readonly string[]; skipped: readonly string[] }>;
   /** Pure evaluation (`planMessage`). */
   plan(message: RunnerMessage, rules: readonly RunnerRule[], blocked: ReadonlySet<string>): RunnerPlan;
   /** True for a regex the engine would refuse to run (`isUnsafePattern`). */
   isUnsafePattern(pattern: string): boolean;
+}
+
+/** The engine did not run the rules on the rows (error before acting, read-only mode, account gone). */
+export class RulesNotRunError extends Error {
+  override name = 'RulesNotRunError';
+  constructor(accountId: string) {
+    super(`the inbox rules did not run for account ${accountId}`);
+  }
 }
 
 /**
@@ -73,7 +83,8 @@ export function createEngineRulesRunner(engine: Pick<MailEngine, 'applyInboxRule
       const outcome = await engine.applyInboxRules(accountId, [...rowIds], {
         ...(options.skipBlockList === undefined ? {} : { skipBlockList: options.skipBlockList }),
       });
-      return { remaining: outcome.remaining };
+      if (outcome.status === 'not_run') throw new RulesNotRunError(accountId);
+      return { remaining: outcome.remaining, skipped: outcome.skipped };
     },
     plan: (message, rules, blocked) => planMessage(message, rules, blocked),
     isUnsafePattern: (pattern) => isUnsafePattern(pattern),

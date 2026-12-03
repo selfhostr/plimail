@@ -132,6 +132,17 @@ export type MarkAllReadResult = {
 export type InboxRulesOptions = { skipBlockList?: boolean };
 
 export type InboxRulesOutcome = {
+  /**
+   * `not_run`: the rules did not act at all on these rows (an error before any message was handled, the
+   * account gone, read-only mode with mail the rules would have moved): not the same as "nothing matched".
+   * `ran` otherwise, including a run where no rule matched.
+   */
+  status: 'ran' | 'not_run';
+  /**
+   * Rows another run was handling at the time (the sync's screening, a second "run now"): left alone by this
+   * call, so neither matched nor unmatched. They may or may not be in `remaining`.
+   */
+  skipped: string[];
   /** Rows still in the folder after the rules ran. */
   remaining: string[];
   /** Part of `remaining` a mark_read rule silenced: no sound, toast or push. */

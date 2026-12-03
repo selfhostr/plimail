@@ -436,7 +436,7 @@ export class FakeMailEngine implements MailEngine {
     options: InboxRulesOptions = {},
   ): Promise<InboxRulesOutcome> {
     this.record('applyInboxRules', [accountId, rowIds, options]);
-    return { remaining: [...rowIds], muted: [], notify: [] };
+    return { status: 'ran', skipped: [], remaining: [...rowIds], muted: [], notify: [] };
   }
 
   on<T extends EngineEventType>(type: T, fn: (event: EngineEventOf<T>) => void): () => void {

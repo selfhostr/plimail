@@ -182,9 +182,14 @@ Runs the rules now on mail already in INBOX ("Run rules now").
   enabled rule for it; otherwise its INBOX rows (not deleted) in batches of 500, by id, go through the
   engine's rules as new mail does, **without the block list**, as the old "run now"
   (`RulesRunner.applyToInbox` with `skipBlockList: true`, the engine's `applyInboxRules` of #141). One
-  account failing is logged and the others go on.
+  account failing is logged and the others go on. An account fails when the engine throws or says the
+  rules did not run at all (`status: 'not_run'`: an error before any message was handled, such as a
+  database timeout reading the rules, read-only mode with mail the rules would have moved, the account
+  gone): a failure never reads as "nothing matched". Rows the engine reports as `skipped` (another run, the
+  sync's screening or a second "run now", was handling them) count neither as looked at nor as matched.
 - At the end, to the user's sockets: `rules_run_complete` with `ok: true, processed, matched` (`processed`
-  = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself failed.
+  = rows looked at, `matched` = rows that left INBOX), or `ok: false` if the run itself or any account
+  failed.
 
 Differences with the old backend, on purpose:
 

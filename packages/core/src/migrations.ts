@@ -71,9 +71,9 @@ export const CORE_MIGRATIONS: Migration[] = [
         created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (account_id, path)
       )`,
-      ],
-    },
-    {
+    ],
+  },
+  {
     // Mail search (packages/imap/src/search). Functions only: the indexes on them are SEARCH_INDEXES,
     // built CONCURRENTLY outside any transaction. The functions are IMMUTABLE so an index can use them;
     // changing what one returns makes every index built on it wrong until it is rebuilt (REINDEX).

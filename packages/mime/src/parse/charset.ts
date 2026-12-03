@@ -41,6 +41,53 @@ export function decodeUndeclared(bytes: Uint8Array): string {
   }
 }
 
+/**
+ * Whether a charset label means windows-1252 to a browser. WHATWG reads iso-8859-1, latin1 and us-ascii
+ * (and their aliases) as windows-1252, as mail clients do: Outlook labels windows-1252 text iso-8859-1, so
+ * a 0x92 byte is a right single quote, not the C1 control U+0092.
+ */
+export function isWindows1252Label(label: string | null | undefined): boolean {
+  if (!label) return false;
+  try {
+    return new TextDecoder(label.trim()).encoding === 'windows-1252';
+  } catch {
+    return false;
+  }
+}
+
+// The windows-1252 character of each byte 0x80-0x9F; the five bytes it leaves undefined stay C1 controls.
+const C1_AS_WINDOWS_1252 = new Map<string, string>();
+for (let b = 0x80; b <= 0x9f; b++) {
+  C1_AS_WINDOWS_1252.set(String.fromCharCode(b), win1252.decode(Uint8Array.of(b)));
+}
+const C1 = /[\u0080-\u009f]/g;
+
+/**
+ * Text decoded as true ISO-8859-1 (bytes 0x80-0x9F became C1 controls), read again as windows-1252, as
+ * WHATWG decodes it: what a decoder like iconv-lite gives for an `iso-8859-1` part, fixed after the fact.
+ */
+export function c1ToWindows1252(text: string): string {
+  return text.replace(C1, (c) => C1_AS_WINDOWS_1252.get(c) ?? c);
+}
+
+/**
+ * UTF-8 bytes without an incomplete character at the very end, as left by a download cut at a size limit,
+ * so decoding them never ends in U+FFFD. Only a truncated tail is removed: an invalid sequence elsewhere,
+ * or a complete one at the end, is kept.
+ */
+export function trimPartialUtf8(bytes: Uint8Array): Uint8Array {
+  const n = bytes.length;
+  // a character is at most 4 bytes: look back at most 3 continuation bytes for its lead byte
+  for (let i = n - 1; i >= 0 && i >= n - 4; i--) {
+    const b = bytes[i] ?? 0;
+    if ((b & 0xc0) === 0x80) continue; // continuation byte
+    const need = b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 1;
+    if (need === 1 || n - i >= need) return bytes;
+    return bytes.subarray(0, i);
+  }
+  return bytes;
+}
+
 function hexValue(c: number | undefined): number {
   if (c === undefined) return -1;
   if (c >= 0x30 && c <= 0x39) return c - 0x30;

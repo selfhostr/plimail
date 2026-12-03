@@ -11,7 +11,9 @@ export class FakeImap extends EventEmitter {
   readonly options: ImapFlowOptions;
   usable = false;
   idling = false;
-  mailbox: false | { path: string; exists?: number } = false;
+  mailbox: false | { path: string; exists?: number; readOnly?: true } = false;
+  /** Every mailboxOpen, in order: EXAMINE when `readOnly`. */
+  opens: Array<{ path: string; readOnly: boolean }> = [];
   statusCalls = 0;
   capabilities = new Map<string, boolean | number>([['IDLE', true]]);
   closed = false;
@@ -48,8 +50,10 @@ export class FakeImap extends EventEmitter {
     return Promise.resolve();
   }
 
-  async mailboxOpen(path: string): Promise<{ path: string }> {
-    this.mailbox = { path };
+  async mailboxOpen(path: string, options?: { readOnly?: boolean }): Promise<{ path: string }> {
+    const readOnly = options?.readOnly === true;
+    this.opens.push({ path, readOnly });
+    this.mailbox = readOnly ? { path, readOnly } : { path };
     // auto-IDLE arms once the connection is quiet; the fake arms it at once
     if (this.options.disableAutoIdle === false) this.idling = true;
     return this.mailbox;

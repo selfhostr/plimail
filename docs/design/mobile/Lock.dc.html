@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Verrouillage</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; padding: 112px 40px 48px">
+  <div style="width: 56px; height: 56px; border-radius: 28px; background: #23272e; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 600" aria-hidden="true">N</div>
+  <h1 style="margin: 16px 0 6px; font-size: 20px; font-weight: 600">Plimail est verrouillé</h1>
+  <p style="margin: 0; font-size: 14px; color: #8a919c">Saisissez votre code PIN</p>
+
+  <div style="display: flex; gap: 18px; margin: 36px 0 44px" aria-label="2 chiffres sur 4 saisis" role="img">
+    <span style="width: 14px; height: 14px; border-radius: 7px; background: #eceef1"></span>
+    <span style="width: 14px; height: 14px; border-radius: 7px; background: #eceef1"></span>
+    <span style="width: 14px; height: 14px; border-radius: 7px; border: 2px solid #4b5563; box-sizing: border-box"></span>
+    <span style="width: 14px; height: 14px; border-radius: 7px; border: 2px solid #4b5563; box-sizing: border-box"></span>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 28px; width: 100%">
+    <sc-for list="{{keys}}" as="k" hint-placeholder-count="9">
+      <button style="height: 72px; border: 0; border-radius: 36px; background: #111419; color: #eceef1; font: 500 26px Inter, sans-serif">{{k}}</button>
+    </sc-for>
+    <button aria-label="Face ID / empreinte" style="height: 72px; border: 0; border-radius: 36px; background: transparent; color: #8a919c; display: flex; align-items: center; justify-content: center">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9v1M15 9v1M12 9v4h-1M9 16c1.5 1 4.5 1 6 0"></path></svg>
+    </button>
+    <button style="height: 72px; border: 0; border-radius: 36px; background: #111419; color: #eceef1; font: 500 26px Inter, sans-serif">0</button>
+    <button aria-label="Effacer" style="height: 72px; border: 0; border-radius: 36px; background: transparent; color: #8a919c; display: flex; align-items: center; justify-content: center">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11v14H9l-6-7zM12 9l5 6M17 9l-5 6"></path></svg>
+    </button>
+  </div>
+
+  <div style="flex: 1"></div>
+  <a href="#" style="font-size: 14px; color: #8a919c; text-decoration: none">Se déconnecter</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return { keys: ['1','2','3','4','5','6','7','8','9'] }; }
+}
+</script>
+</body>
+</html>

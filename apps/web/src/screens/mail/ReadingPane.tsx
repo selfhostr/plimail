@@ -13,7 +13,16 @@ import {
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type MouseEvent, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
-import { Menu, MenuItem, MenuTrigger, Popover, Separator } from 'react-aria-components';
+import {
+  Focusable,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Popover,
+  Separator,
+  Tooltip,
+  TooltipTrigger,
+} from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
 import { IcsAttachmentButton, InvitationCard, load, PgpHost, ReadAssistantHost } from '../../app/lazy.ts';
@@ -22,28 +31,28 @@ import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
+import { usePatchPreferences } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
 import { isIcsAttachment } from '../calendar/isIcs.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
-import { type Attachment, AttachmentPreview, attachmentUrl, previewKind } from './AttachmentPreview.tsx';
-import { type ExtraKey, extraItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
+import {
+  type Attachment,
+  AttachmentPreview,
+  attachmentUrl,
+  inlineUrl,
+  previewKind,
+} from './AttachmentPreview.tsx';
+import { AttachmentTile } from './AttachmentTile.tsx';
+import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
+import { MenuIcon } from './actions/MenuIcon.tsx';
 import { targetOf } from './actions/target.ts';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { FindBar } from './FindBar.tsx';
-import {
-  extLabel,
-  fileSize,
-  fullDate,
-  initial,
-  readingDate,
-  recipients,
-  senderLabel,
-  threadTime,
-} from './format.ts';
+import { fileSize, fullDate, initial, readingDate, recipients, senderLabel, threadTime } from './format.ts';
 import { IconContrast, IconForward, IconImage, IconMore, IconReply, IconReplyAll } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
@@ -63,6 +72,7 @@ import {
 } from './queries.ts';
 import s from './ReadingPane.module.css';
 import { ReadReceipt } from './Receipt.tsx';
+import { readReadingTheme, saveReadingTheme } from './readingTheme.ts';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
 import { IconAlert } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
@@ -316,26 +326,33 @@ function Toolbar({
               }}
             >
               <MenuItem id="toggleRead" className={p.item}>
+                <MenuIcon name={detail.is_read ? 'unread' : 'read'} />
                 {detail.is_read ? m.markUnread : m.markRead}
               </MenuItem>
               {isSnoozed ? (
                 <MenuItem id="unsnooze" className={p.item}>
+                  <MenuIcon name="snooze" />
                   {t.snooze.wake}
                 </MenuItem>
               ) : (
                 <MenuItem id="snooze" className={p.item}>
+                  <MenuIcon name="snooze" />
                   {t.snooze.action}
                 </MenuItem>
               )}
               <MenuItem id="move" className={p.item}>
+                <MenuIcon name="move" />
                 {t.move.action}
               </MenuItem>
+              {printItems(target)}
               <Separator className={p.separator} />
               <MenuItem id="original" className={p.item}>
+                <MenuIcon name="original" />
                 {t.original.action}
               </MenuItem>
               {detail.list_unsubscribe ? (
                 <MenuItem id="unsubscribe" className={p.item} isDisabled={!!detail.unsubscribed_at}>
+                  <MenuIcon name="unsubscribe" />
                   {detail.unsubscribed_at ? t.unsubscribe.done : t.unsubscribe.action}
                 </MenuItem>
               ) : null}
@@ -343,6 +360,7 @@ function Toolbar({
               {notifyMenu.items.length > 0 ? <Separator className={p.separator} /> : null}
               {notifyMenu.items.map((item) => (
                 <MenuItem key={item.id} id={item.id} className={p.item}>
+                  <MenuIcon name={item.id === 'notifyVip' ? 'vip' : 'bell'} />
                   {item.text}
                 </MenuItem>
               ))}
@@ -525,9 +543,12 @@ function MessageContent({
   const [askLink, setAskLink] = useState<LinkInfo | null>(null);
   const [askDownload, setAskDownload] = useState<DownloadAsk | null>(null);
   const loaded = body.data ?? null;
-  const theme: BodyTheme = chosenTheme ?? (loaded?.lightOnly ? 'light' : 'dark');
+  const patchPrefs = usePatchPreferences();
+  // The server keeps the choice for every device; this browser's copy only fills in until the preferences load.
+  const kept = prefs.data?.readingTheme ?? readReadingTheme();
+  const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : 'dark');
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
-  const to = recipients([m.to_addresses, m.cc_addresses]);
+  const to = recipients([m.to_addresses, m.cc_addresses], ownAddresses);
   const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']
     .filter(Boolean)
     .join(', ');
@@ -609,6 +630,48 @@ function MessageContent({
     return address && address.toLowerCase() !== (m.from_email ?? '').toLowerCase() ? address : null;
   })();
 
+  const address = m.from_email && from !== m.from_email ? m.from_email : null;
+  // The display name alone; its address is one hover (or focus) away. Inside the fold button it is a title,
+  // since a focusable child of a button would nest two controls.
+  const nameLabel = !address ? (
+    from
+  ) : onFold ? (
+    <span title={address}>{from}</span>
+  ) : (
+    <TooltipTrigger delay={300} closeDelay={0}>
+      <Focusable>
+        <span className={s.nameTip} data-sender-name>
+          {from}
+        </span>
+      </Focusable>
+      <Tooltip
+        placement="bottom start"
+        offset={6}
+        className={s.tooltip}
+        UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
+      >
+        <span data-sender-address>{address}</span>
+      </Tooltip>
+    </TooltipTrigger>
+  );
+  const tools = (
+    <>
+      <IconButton
+        aria-label={t.messages.theme}
+        aria-pressed={theme === 'light'}
+        isDisabled={!loaded}
+        icon={<IconContrast />}
+        onPress={() => {
+          const next = theme === 'light' ? 'dark' : 'light';
+          saveReadingTheme(next);
+          patchPrefs.mutate({ readingTheme: next });
+          setTheme(next);
+        }}
+      />
+      <ReactionPicker send={reactions.send} />
+    </>
+  );
+
   const senderRow = (
     <>
       <div aria-hidden="true" className={s.avatar}>
@@ -616,13 +679,7 @@ function MessageContent({
       </div>
       <div className={s.who}>
         <span className={s.name}>
-          {from}
-          {m.from_email && from !== m.from_email ? (
-            <span className={s.address} data-sender-address>
-              {' '}
-              &lt;{m.from_email}&gt;
-            </span>
-          ) : null}
+          {nameLabel}
           {replyTo ? (
             <span className={s.address} data-reply-to>
               {' '}
@@ -631,18 +688,15 @@ function MessageContent({
           ) : null}
           {onFold ? null : <SenderSigns signs={signs} authentication={safe.authentication} />}
         </span>
-        {mark ? (
-          <span className={s.metaLine}>
-            {meta ? <span className={s.meta}>{meta}</span> : null}
-            <AccountTag account={mark} />
-          </span>
-        ) : meta ? (
-          <span className={s.meta}>{meta}</span>
-        ) : null}
+        <span className={s.metaLine}>
+          {meta ? <span className={s.meta}>{meta}</span> : null}
+          {mark ? <AccountTag account={mark} /> : null}
+          <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
+            {readingDate(m.date, now)}
+          </time>
+          {onFold ? null : <span className={s.tools}>{tools}</span>}
+        </span>
       </div>
-      <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
-        {readingDate(m.date, now)}
-      </time>
     </>
   );
 
@@ -659,15 +713,7 @@ function MessageContent({
         ) : (
           senderRow
         )}
-        <IconButton
-          className={s.small}
-          aria-label={t.messages.theme}
-          aria-pressed={theme === 'light'}
-          isDisabled={!loaded}
-          icon={<IconContrast />}
-          onPress={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-        />
-        <ReactionPicker send={reactions.send} />
+        {onFold ? tools : null}
         {toolbar ? <div className={s.actions}>{toolbar}</div> : null}
       </div>
       <SenderNotice notice={safe.notice} />
@@ -710,11 +756,11 @@ function MessageContent({
                     aria-haspopup="dialog"
                     onClick={() => setAskDownload({ kind: 'file', filename: a.filename, name, risk, href })}
                   >
-                    <span aria-hidden="true" className={s.ext} data-ext>
-                      {extLabel(name, a.type)}
+                    <AttachmentTile filename={name} type={a.type} />
+                    <span className={s.chipText}>
+                      <span className={s.chipName}>{name}</span>
+                      {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                     </span>
-                    {name}
-                    {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                     <IconAlert />
                     <span className={safety.srOnly}>{t.safety.risky}</span>
                   </button>
@@ -736,11 +782,15 @@ function MessageContent({
                     setPreview(a);
                   }}
                 >
-                  <span aria-hidden="true" className={s.ext}>
-                    {extLabel(a.filename, a.type)}
+                  <AttachmentTile
+                    filename={a.filename}
+                    type={a.type}
+                    thumb={kind === 'image' ? inlineUrl(m.id, a.part) : null}
+                  />
+                  <span className={s.chipText}>
+                    <span className={s.chipName}>{a.filename}</span>
+                    {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                   </span>
-                  {a.filename}
-                  {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                 </a>
                 {isIcsAttachment(a) && (
                   <Suspense fallback={null}>

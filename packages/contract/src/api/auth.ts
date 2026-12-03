@@ -93,6 +93,8 @@ export const Preferences = z.object({
   readReceiptReply: z.enum(['ask', 'always', 'never']).optional(),
   /** New key, default `true`: the "Annuler" bar after a move, an archive or a delete. `false`: the action is applied at once. */
   undoNotices: z.boolean().optional(),
+  /** New key, absent until chosen: the theme (`light` or `dark`) the reader last gave a message, kept for the next ones on every device. */
+  readingTheme: z.enum(['light', 'dark']).optional(),
   imageWhitelist: z
     .object({ addresses: z.array(z.string()).optional(), domains: z.array(z.string()).optional() })
     .optional(),

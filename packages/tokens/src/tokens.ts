@@ -73,6 +73,14 @@ export const colorLight: Record<keyof typeof color, string> = {
   info: '#1f5fc4',
 };
 
+/** Ink on paper, the same in every theme: a printed sheet and the white behind a QR code (a scanner needs dark on light). */
+export const paper = {
+  sheet: '#ffffff',
+  ink: '#000000',
+  ink2: '#555555',
+  rule: '#999999',
+} as const;
+
 export const font = {
   // `Inter Variable` is the self-hosted face (@fontsource-variable/inter), `Inter` an installed one.
   ui: '"Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif',
@@ -166,6 +174,7 @@ export const motion = {
 
 export const tokens = {
   color,
+  paper,
   font,
   fontSize,
   fontWeight,
@@ -182,6 +191,7 @@ export type ColorToken = keyof typeof color;
 /** CSS variable prefix of each group. */
 const prefix: Record<keyof Tokens, string> = {
   color: 'c',
+  paper: 'paper',
   font: 'font',
   fontSize: 'fs',
   fontWeight: 'fw',

@@ -5,7 +5,7 @@
   overflow: hidden;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-block);
-  background: #fff;
+  background: var(--paper-sheet);
 }
 
 .qr svg {

@@ -371,8 +371,6 @@ export const t = {
   },
   sidebar: {
     resize: 'Largeur de la colonne de gauche',
-    collapse: 'Replier la colonne de gauche',
-    expand: 'Déplier la colonne de gauche',
   },
   messages: {
     list: 'Liste des mails',
@@ -389,6 +387,8 @@ export const t = {
     starredSuffix: 'suivi',
     showThread: 'Afficher les mails du fil',
     star: 'Suivre ce mail',
+    favorite: 'Ajouter aux favoris',
+    unfavorite: 'Retirer des favoris',
     empty: 'Aucun mail',
     emptyHint: 'Ce dossier est vide.',
     listError: 'Impossible de charger les mails.',
@@ -546,6 +546,11 @@ export const t = {
     newFolder: 'Nouveau dossier…',
     newFolderTitle: (account: string) => `Nouveau dossier dans ${account}`,
     newSubfolder: 'Nouveau sous-dossier…',
+    favorite: 'Ajouter aux favoris',
+    unfavorite: 'Retirer des favoris',
+    favorites: 'Favoris',
+    moveUp: 'Monter',
+    moveDown: 'Descendre',
     hide: 'Masquer',
     unhide: 'Réafficher',
     hiddenFolders: (n: number) => `Dossiers masqués (${n})`,
@@ -691,6 +696,11 @@ export const t = {
   preview: {
     open: 'Aperçu',
     download: 'Télécharger',
+    zoomIn: 'Agrandir',
+    zoomOut: 'Réduire',
+    zoomReset: 'Taille réelle de la fenêtre',
+    zoomLevel: (percent: number) => `Zoom ${percent} %`,
+    zoomControls: "Zoom de l'image",
   },
   original: {
     action: "Afficher l'original",

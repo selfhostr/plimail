@@ -7,6 +7,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { t } from '../../strings.ts';
 import { fileSize } from './format.ts';
 import s from './Preview.module.css';
+import { ZoomImage } from './ZoomImage.tsx';
 
 export type Attachment = { part: string; filename: string; type: string; size: number };
 
@@ -75,11 +76,7 @@ export function AttachmentPreview({
               </header>
               <div className={s.stage}>
                 {kind === 'image' ? (
-                  <img
-                    className={s.image}
-                    src={attachmentUrl(messageId, attachment.part)}
-                    alt={attachment.filename}
-                  />
+                  <ZoomImage src={attachmentUrl(messageId, attachment.part)} alt={attachment.filename} />
                 ) : kind === 'pdf' ? (
                   // No `sandbox` attribute: Chromium shows an error instead of a PDF in a frame that has
                   // one, whatever its value. The PDF is drawn by the browser's own viewer, which keeps the

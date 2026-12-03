@@ -476,7 +476,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   return (
     <ActionsContext.Provider value={actions}>
       <div className={s.page}>
-        <header className={s.header}>
+        <header className={s.header} data-print-header>
           <h1 className={s.title}>{periodTitle(view, anchor, first)}</h1>
           <AriaButton className={s.icon} aria-label={LABELS[view].previous} onPress={() => step(-1)}>
             <Prev />

@@ -354,6 +354,9 @@ const binary = { 200: BinaryBody };
 /** `inline=1`: shown in the reading pane, for a PDF or a raster image only (spec: mail.getAttachment). */
 export const AttachmentQuery = z.object({ inline: z.literal('1').optional() });
 
+/** Longest side of a thumbnail, in pixels (default 256). */
+export const ThumbnailQuery = z.object({ size: z.enum(['128', '256', '512']).optional() });
+
 export const mailReadRoutes = defineRoutes([
   {
     id: 'mail.listFolders',
@@ -518,14 +521,40 @@ export const mailReadRoutes = defineRoutes([
     query: AttachmentQuery,
     responses: {
       ...binary,
+      /** A `Range` request (one `bytes=` range). */
+      206: BinaryBody,
+      /** `If-None-Match` names the ETag. */
+      304: NoBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      413: ErrorBody,
+      415: ErrorBody,
+      416: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#mailgetattachment`,
+  },
+  {
+    id: 'mail.getAttachmentThumbnail',
+    method: 'GET',
+    path: '/api/mail/messages/:id/attachments/:part/thumbnail',
+    auth: 'session',
+    params: z.object({ id: LooseId, part: z.string().min(1) }),
+    query: ThumbnailQuery,
+    responses: {
+      /** `image/jpeg`. */
+      ...binary,
+      304: NoBody,
       400: ErrorBody,
       401: ErrorBody,
       404: ErrorBody,
       413: ErrorBody,
       415: ErrorBody,
       500: ErrorBody,
+      503: ErrorBody,
     },
-    spec: `${SPEC}#mailgetattachment`,
+    spec: `${SPEC}#mailgetattachmentthumbnail`,
   },
   {
     id: 'mail.getAttachmentsZip',

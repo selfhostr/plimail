@@ -7,6 +7,10 @@
 -- sequence, and the free-standing sequences listed below (keep in step with FREE_SEQUENCES in
 -- apps/api/src/sequences.ts). A sequence is only ever moved forward. Idempotent. One transaction:
 --   docker compose exec -T <db service> psql -U <user> -d <database> -v ON_ERROR_STOP=1 -1 < apps/api/scripts/resync-sequences.sql
+-- With `plimail.dry_run` set to `on` in the session (SET LOCAL plimail.dry_run = 'on', as
+-- deploy/cutover/migrate-data.sh --dry-run does) it only says which sequences it would move: setval is not
+-- undone by a ROLLBACK, so a dry run must not call it. Also run by deploy/cutover/migrate-data.sh, which reads
+-- the temporary table plimail_seq_uses afterwards in the same transaction.
 
 DO $$
 DECLARE
@@ -16,6 +20,7 @@ DECLARE
   top numeric;
   nxt numeric;
   moved integer := 0;
+  dry boolean := coalesce(current_setting('plimail.dry_run', true), '') = 'on';
 BEGIN
   IF to_regclass('pg_temp.plimail_seq_uses') IS NOT NULL THEN DROP TABLE pg_temp.plimail_seq_uses; END IF;
   CREATE TEMP TABLE plimail_seq_uses (seq text, tbl text, col text) ON COMMIT DROP;
@@ -66,11 +71,19 @@ BEGIN
     EXECUTE format('SELECT CASE WHEN is_called THEN last_value + %s ELSE last_value END FROM public.%I',
                    sq.seqincrement, sq.seq) INTO nxt;
     IF top IS NOT NULL AND top >= nxt THEN
-      -- is_called = true: the next nextval returns top + increment.
-      PERFORM setval(format('public.%I', sq.seq)::regclass, top::bigint, true);
       moved := moved + 1;
-      RAISE NOTICE 'resync-sequences: % was at next %, set past %', sq.seq, nxt, top;
+      IF dry THEN
+        RAISE NOTICE 'resync-sequences: % is at next %, would be set past % (dry run)', sq.seq, nxt, top;
+      ELSE
+        -- is_called = true: the next nextval returns top + increment.
+        PERFORM setval(format('public.%I', sq.seq)::regclass, top::bigint, true);
+        RAISE NOTICE 'resync-sequences: % was at next %, set past %', sq.seq, nxt, top;
+      END IF;
     END IF;
   END LOOP;
-  RAISE NOTICE 'resync-sequences: done, % sequence(s) moved', moved;
+  IF dry THEN
+    RAISE NOTICE 'resync-sequences: dry run, % sequence(s) would be moved', moved;
+  ELSE
+    RAISE NOTICE 'resync-sequences: done, % sequence(s) moved', moved;
+  END IF;
 END $$;

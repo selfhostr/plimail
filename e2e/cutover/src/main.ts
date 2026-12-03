@@ -4,13 +4,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadCutoverConfig } from './config.ts';
-import { columnChanges, diffList, snapshot } from './db.ts';
+import { columnChanges, diffList, snapshot, withDb } from './db.ts';
 import { readAll } from './read.ts';
 import { Checks, renderReport } from './report.ts';
 import { readReverse, writeNew } from './reverse.ts';
 import { rollForward } from './rollforward.ts';
 import {
   checkNewConfig,
+  dataStep,
   ensureLegacyEnv,
   judgeConfigCheck,
   legacyUrl,
@@ -109,6 +110,46 @@ try {
 
   log('step 2: stop the old backend, start the new one on the same database');
   stopLegacy(cfg);
+
+  // The G4 data step of deploy/cutover, between the stop of the old backend and the start of the new one:
+  // a dry run that writes nothing, the run, then a second run that finds nothing left to convert.
+  // `autoLockMinutes` as a number: how an older MailFlow kept it (the old backend's PATCH now stores text).
+  log('step 2a: the data step (deploy/cutover/migrate-data.sh)');
+  const prefsNow = () =>
+    withDb(cfg, async (c) =>
+      JSON.stringify((await c.query('SELECT id, preferences FROM users ORDER BY id')).rows),
+    );
+  await withDb(cfg, (c) =>
+    c.query(`UPDATE users SET preferences = preferences || '{"autoLockMinutes": 5}' WHERE id = $1`, [
+      world.admin.id,
+    ]),
+  );
+  world.convertedPreferences.autoLockMinutes = '5';
+  const untouched = await prefsNow();
+  const dry = dataStep(cfg, ['--dry-run', '--report', path.join(outDir, 'migrate-data-dry-run.tsv')]);
+  checks.add(
+    'data',
+    'data step --dry-run: reports the conversion, writes nothing',
+    dry.ok && /preferences converted: [1-9]/.test(dry.output) && (await prefsNow()) === untouched
+      ? 'pass'
+      : 'fail',
+    dry.output.trim().split('\n').slice(-6).join(' | '),
+  );
+  const apply = dataStep(cfg, ['--report', path.join(outDir, 'migrate-data.tsv')]);
+  checks.add(
+    'data',
+    'data step: preferences converted, sequences resynced, volumes equal before and after',
+    apply.ok && /volumes checked: .*no difference/.test(apply.output) ? 'pass' : 'fail',
+    apply.output.trim().split('\n').slice(-6).join(' | '),
+  );
+  const again = dataStep(cfg, ['--report', path.join(outDir, 'migrate-data-rerun.tsv')]);
+  checks.add(
+    'data',
+    'data step again: nothing left to convert (idempotent)',
+    again.ok && /preferences converted: 0 user\(s\), 0 value\(s\)/.test(again.output) ? 'pass' : 'fail',
+    again.output.trim().split('\n').slice(-6).join(' | '),
+  );
+
   const before = await snapshot(cfg);
   const startedAt = Date.now();
   backend = await startNew(cfg, newLog);

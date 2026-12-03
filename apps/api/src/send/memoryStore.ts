@@ -213,6 +213,12 @@ export class MemorySendStore implements SendTables {
       .filter((i): i is SignatureImageRow & { userId: string } => i?.userId === userId);
   }
 
+  async signatureImagesFull(userId: string) {
+    const mine = [...this.images.values()].filter((i) => i.userId === userId);
+    const bytes = mine.reduce((n, i) => n + i.data.length, 0);
+    return mine.length >= SIGNATURE_IMAGE_QUOTA.count || bytes >= SIGNATURE_IMAGE_QUOTA.bytes;
+  }
+
   async addSignatureImage(userId: string, img: Omit<SignatureImageRow, 'id'>) {
     const mine = [...this.images.values()].filter((i) => i.userId === userId);
     const bytes = mine.reduce((n, i) => n + i.data.length, 0);

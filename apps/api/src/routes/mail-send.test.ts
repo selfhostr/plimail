@@ -659,6 +659,65 @@ describe('signature images', () => {
     expect(await res.json()).toEqual({ error: 'Use a PNG, JPEG, GIF or WebP image' });
   });
 
+  /** A request body that records whether anything read it. */
+  const watchedBody = (size: number) => {
+    const seen = { pulled: 0 };
+    const body = new ReadableStream<Uint8Array>({
+      pull(ctl) {
+        if (seen.pulled >= size) return ctl.close();
+        const chunk = new Uint8Array(Math.min(64 * 1024, size - seen.pulled));
+        seen.pulled += chunk.byteLength;
+        ctl.enqueue(chunk);
+      },
+    });
+    return { body, seen };
+  };
+
+  it('answers 401 to a signed-out upload without reading its body', async () => {
+    const { body, seen } = watchedBody(4 * 1024 * 1024);
+    const res = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { ...XRW, 'content-type': 'image/png' },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+    expect(res.status).toBe(401);
+    expect(seen.pulled).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('answers the quota before reading the body', async () => {
+    for (let i = 0; i < 50; i++) {
+      await deps.sendTables.addSignatureImage(USER, {
+        contentType: 'image/png',
+        data: PNG_1x1,
+        width: 1,
+        height: 1,
+      });
+    }
+    const { body, seen } = watchedBody(4 * 1024 * 1024);
+    const res = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { cookie, ...XRW, 'content-type': 'image/png' },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'signature_image_quota' });
+    expect(seen.pulled).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('stops reading a body with no declared length past 5 MB', async () => {
+    const { body, seen } = watchedBody(50 * 1024 * 1024);
+    const res = await app.request('/api/signature-images', {
+      method: 'POST',
+      headers: { cookie, ...XRW, 'content-type': 'image/png' },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+    expect(res.status).toBe(413);
+    expect(seen.pulled).toBeLessThan(6 * 1024 * 1024);
+  });
+
   it('refuses what is not a PNG, JPEG, GIF or WebP', async () => {
     const res = await app.request('/api/signature-images', {
       method: 'POST',

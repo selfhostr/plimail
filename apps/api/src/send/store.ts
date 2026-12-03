@@ -122,6 +122,8 @@ export interface SendTables extends Omit<DraftBookkeeping, 'changed' | 'ownsAcco
   /** For each Inbox id of the user: the reply draft found in the cache. Ids that are not Inbox rows are left out. */
   replyDrafts(q: ReplyDraftQuery): Promise<Map<string, ReplyDraftMatch>>;
   signatureImages(userId: string, ids: string[]): Promise<SignatureImageRow[]>;
+  /** True when the user already holds 50 images or 20 MB: an upload is refused before its body is read. */
+  signatureImagesFull(userId: string): Promise<boolean>;
   /** Stores an image, or answers `quota` when the user is over 50 images or 20 MB. */
   addSignatureImage(userId: string, img: Omit<SignatureImageRow, 'id'>): Promise<{ id: string } | 'quota'>;
 }

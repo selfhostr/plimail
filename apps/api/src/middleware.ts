@@ -84,17 +84,15 @@ export const ICS_IMPORT_BYTES = 12 * MB;
 const UNREAD_UPLOAD = /^\/api\/(?:mail-transfer\/import|secure-messages|s\/[^/]+\/reply)\/?$/;
 
 /**
- * 1 MB everywhere, 35 MB on send, draft and scheduled, 6 MB on a .vcf import, 12 MB on a .ics import. Those answer 401 to a signed-out
+ * 1 MB everywhere, 35 MB on send, draft and scheduled, 25 MB on an attachment, 5 MB on a signature image, 6 MB on a .vcf
+ * import, 12 MB on a .ics import. Those answer 401 to a signed-out
  * request before reading its body, so nobody can make the server buffer 35 MB without signing in.
  */
 export function bodyLimits(): MiddlewareHandler<AppEnv> {
   const onError = (c: Context) => c.json({ error: TOO_LARGE }, 413);
   const small = bodyLimit({ maxSize: DEFAULT_BODY_BYTES, onError });
   const large = bodyLimit({ maxSize: LARGE_BODY_BYTES, onError });
-  const image = bodyLimit({
-    maxSize: IMAGE_UPLOAD_BYTES,
-    onError: (c) => c.json({ error: 'The image may be at most 5 MB' }, 413),
-  });
+  const imageTooLarge = (c: Context) => c.json({ error: 'The image may be at most 5 MB' }, 413);
   const attachment = bodyLimit({
     maxSize: ATTACHMENT_UPLOAD_BYTES,
     onError: (c) => c.json({ error: 'Attachment too large', maxBytes: ATTACHMENT_UPLOAD_BYTES }, 413),
@@ -125,7 +123,14 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return attachment(c, next);
     }
-    if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
+    if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      // A declared length is refused here; otherwise the route reads the body itself, after its quota
+      // check and with a hard cap (bodyLimit would buffer an undeclared body before the route runs).
+      const declared = Number(c.req.header('content-length'));
+      if (Number.isFinite(declared) && declared > IMAGE_UPLOAD_BYTES) return imageTooLarge(c);
+      return next();
+    }
     if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();
     return small(c, next);
   };

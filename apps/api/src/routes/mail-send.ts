@@ -21,6 +21,7 @@ import {
   validateDraftInput,
 } from '@plimail/smtp';
 import type { Context } from 'hono';
+import { BodyTooLargeError, readBounded } from '../boundedBody.ts';
 import type { AppEnv } from '../env.ts';
 import { attachmentSafetyHeaders, servedAttachmentType } from '../mail/body.ts';
 import type { Api } from '../route.ts';
@@ -755,6 +756,10 @@ export function registerMailSendRoutes(api: Api): void {
 
   const uploads = new Map<string, number[]>();
   const UPLOADS_PER_MINUTE = 30;
+  const SIGNATURE_QUOTA_ERROR = {
+    error: 'You can keep at most 50 signature images (20 MB). Remove some from your signatures first.',
+    code: 'signature_image_quota',
+  };
 
   api.route(
     byId['mailSend.uploadSignatureImage'],
@@ -772,10 +777,22 @@ export function registerMailSendRoutes(api: Api): void {
       }
       recent.push(now);
       uploads.set(userId, recent);
-      const bytes = Buffer.from(await c.req.arrayBuffer());
+      // The quota and a declared length are checked before the body is read; the body is then read
+      // with a hard cap, whatever the request declares.
+      if (await svc.store.signatureImagesFull(userId)) {
+        await c.req.raw.body?.cancel().catch(() => {});
+        return answer(c, 409, SIGNATURE_QUOTA_ERROR);
+      }
+      let bytes: Buffer;
+      try {
+        bytes = await readBounded(c.req.raw, MAX_UPLOAD_BYTES);
+      } catch (err) {
+        if (err instanceof BodyTooLargeError)
+          return answer(c, 413, { error: 'The image may be at most 5 MB' });
+        throw err;
+      }
       // An empty body is no image: the old raw parser left no buffer, and the answer was the 415.
       if (!bytes.length) return answer(c, 415, { error: 'Use a PNG, JPEG, GIF or WebP image' });
-      if (bytes.length > MAX_UPLOAD_BYTES) return answer(c, 413, { error: 'The image may be at most 5 MB' });
       const type = sniffImage(bytes);
       if (!type) return answer(c, 415, { error: 'Use a PNG, JPEG, GIF or WebP image' });
       const size = imageSize(bytes, type);
@@ -785,12 +802,7 @@ export function registerMailSendRoutes(api: Api): void {
         return answer(c, 413, { error: 'The image is still over 1 MB once scaled down; use a smaller one' });
       }
       const stored = await svc.store.addSignatureImage(userId, { contentType: type, data, ...size });
-      if (stored === 'quota') {
-        return answer(c, 409, {
-          error: 'You can keep at most 50 signature images (20 MB). Remove some from your signatures first.',
-          code: 'signature_image_quota',
-        });
-      }
+      if (stored === 'quota') return answer(c, 409, SIGNATURE_QUOTA_ERROR);
       return answer(c, 201, { id: stored.id, url: `/api/signature-images/${stored.id}`, ...size });
     },
     RAW,

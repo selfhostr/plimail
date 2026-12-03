@@ -363,6 +363,15 @@ export class PgSendStore implements SendTables {
     }));
   }
 
+  async signatureImagesFull(userId: string): Promise<boolean> {
+    const u = await this.db
+      .selectFrom('signature_images')
+      .select([sql<string>`count(*)`.as('n'), sql<string>`coalesce(sum(length(data)), 0)`.as('bytes')])
+      .where('user_id', '=', userId)
+      .executeTakeFirstOrThrow();
+    return Number(u.n) >= SIGNATURE_IMAGE_QUOTA.count || Number(u.bytes) >= SIGNATURE_IMAGE_QUOTA.bytes;
+  }
+
   async addSignatureImage(
     userId: string,
     img: { contentType: string; data: Buffer; width: number; height: number },

@@ -1,4 +1,4 @@
-// A remote answer read with a ceiling: refused on a declared length, and cut off as the bytes arrive
+// A remote answer (or a request body) read with a ceiling: refused on a declared length, and cut off as the bytes arrive
 // rather than once they are all held in memory.
 export class BodyTooLargeError extends Error {
   readonly limit: number;
@@ -9,7 +9,10 @@ export class BodyTooLargeError extends Error {
   }
 }
 
-export async function readBounded(res: Response, maxBytes: number): Promise<Buffer> {
+export async function readBounded(
+  res: Pick<Response, 'headers' | 'body'>,
+  maxBytes: number,
+): Promise<Buffer> {
   const declared = Number(res.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
     await res.body?.cancel().catch(() => {});

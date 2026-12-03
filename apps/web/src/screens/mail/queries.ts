@@ -3,6 +3,7 @@
 import { ApiError, NetworkError, route } from '@plimail/client';
 import { type QueryClient, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
+import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
 import { ot } from '../../offline/strings.ts';
 import { t } from '../../strings.ts';
@@ -10,6 +11,7 @@ import { getMessageRoute, getThreadRoute, listMessagesRoute } from './actions/ex
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
 import type { Entry } from './items.ts';
 import { notify } from './Notices.tsx';
+import { noteOwnFlags } from './ownFlags.ts';
 import { getBodyRoute } from './safety/routes.ts';
 import { holdAction, offerUndo } from './undo.ts';
 
@@ -58,6 +60,7 @@ export function useMessageList(scope: Scope, enabled = true) {
         { signal },
       ),
     initialPageParam: 0,
+    staleTime: pushedStale,
     enabled: enabled && !prefs.isPending,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + p.messages.length, 0);
@@ -71,6 +74,7 @@ export function threadQuery(threadId: string, unified: boolean) {
   return {
     queryKey: [...keys.threads, query],
     queryFn: ({ signal }: { signal: AbortSignal }) => api.call(getThreadRoute, { query }, { signal }),
+    staleTime: pushedStale,
   };
 }
 
@@ -83,6 +87,9 @@ export function messageQuery(id: string) {
     queryKey: keys.message(id),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       api.call(getMessageRoute, { params: { id } }, { signal }),
+    staleTime: pushedStale,
+    // A message read again soon (back to it, the list's next row) comes from the cache.
+    gcTime: 15 * 60_000,
     retry: retryUnlessGone,
   };
 }
@@ -94,6 +101,7 @@ export function bodyQuery(id: string) {
       // The contract's route with the safety fields asked on #49 (`safety/routes.ts`), which zod would drop.
       api.call(getBodyRoute, { params: { id } }, { signal }),
     staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 15 * 60_000,
     retry: retryUnlessGone,
   };
 }
@@ -145,6 +153,7 @@ export function foldersQuery(accountId: string) {
     queryKey: ['mail.listFolders', { id: accountId }],
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       api.call(route('mail.listFolders'), { params: { id: accountId } }, { signal }),
+    staleTime: pushedStale,
   };
 }
 
@@ -196,24 +205,44 @@ export function actionError(kind: ActionKind, err: unknown, count = 1): string {
 
 let inFlight = 0;
 
-/** Refetches what actions changed, once none is still in flight. Resolves when the lists are fresh. */
-async function track<T>(qc: QueryClient, ids: string[], work: Promise<T>): Promise<T> {
+/**
+ * Refetches what actions changed, once none is still in flight. Resolves when the lists are fresh.
+ * `accounts`: the folder trees to read again, those of the messages acted on (all when absent).
+ * `pushed`: the server answers the action with an event the page applies (`message_flags`), so with the
+ * push up the cache is left to it: the optimistic write already shows the change, and the event reads the
+ * counts. Without the push nothing would say when to read again, so the refetch stays.
+ */
+async function track<T>(
+  qc: QueryClient,
+  ids: string[],
+  work: Promise<T>,
+  opts: { accounts?: string[]; pushed?: boolean } = {},
+): Promise<T> {
   inFlight++;
+  let failed = true;
   try {
-    return await work;
+    const result = await work;
+    failed = false;
+    return result;
   } finally {
     inFlight--;
-    if (inFlight === 0) {
+    // A failed write reads the server's state again whatever the push says.
+    if (inFlight === 0 && (failed || !(opts.pushed && isPushUp()))) {
+      const trees = opts.accounts ? [...new Set(opts.accounts)] : undefined;
       await Promise.all([
         qc.invalidateQueries({ queryKey: keys.lists }),
         qc.invalidateQueries({ queryKey: keys.threads }),
         ...ids.map((id) => qc.invalidateQueries({ queryKey: keys.message(id) })),
         qc.invalidateQueries({ queryKey: ['mail.unreadCounts'] }),
-        qc.invalidateQueries({ queryKey: ['mail.listFolders'] }),
+        ...(trees
+          ? trees.map((id) => qc.invalidateQueries({ queryKey: ['mail.listFolders', { id }] }))
+          : [qc.invalidateQueries({ queryKey: ['mail.listFolders'] })]),
       ]).catch(() => {});
     }
   }
 }
+
+const accountsOf = (targets: Entry[]) => targets.map((e) => e.accountId);
 
 async function cancelFor(qc: QueryClient, ids: string[]) {
   await Promise.all([
@@ -340,8 +369,9 @@ export function useMailActions() {
         queueFlags(ids, flags);
         return;
       }
+      noteOwnFlags(ids, flags);
       const write = afterFlagWrites(ids, () => sendFlags(ids, flags));
-      await track(qc, ids, write).catch((err) => {
+      await track(qc, ids, write, { accounts: accountsOf(targets), pushed: true }).catch((err) => {
         // The network went away under the request: the change waits instead of being lost.
         if (err instanceof NetworkError) {
           queueFlags(ids, flags);
@@ -384,7 +414,7 @@ export function useMailActions() {
       },
       revert: () => putBack(ids),
       commit: () =>
-        track(qc, ids, sendRemoval(ids, removal)).catch((err) => {
+        track(qc, ids, sendRemoval(ids, removal), { accounts: accountsOf(targets) }).catch((err) => {
           putBack(err instanceof PartialError ? err.failed : ids);
           notify(actionError(removal.kind, err, ids.length));
         }),
@@ -397,10 +427,12 @@ export function useMailActions() {
     if (!requireNetwork()) return;
     const ids = targets.map((e) => e.id);
     const undos = new Map(ids.map((id) => [id, removeMessage(qc, id)]));
-    void track(qc, ids, sendRemoval(ids, { kind: 'delete' })).catch((err) => {
-      for (const id of err instanceof PartialError ? err.failed : ids) undos.get(id)?.();
-      notify(actionError('delete', err, ids.length));
-    });
+    void track(qc, ids, sendRemoval(ids, { kind: 'delete' }), { accounts: accountsOf(targets) }).catch(
+      (err) => {
+        for (const id of err instanceof PartialError ? err.failed : ids) undos.get(id)?.();
+        notify(actionError('delete', err, ids.length));
+      },
+    );
   };
 
   /** Sets a message aside until `until`; it leaves the list now and comes back then. */

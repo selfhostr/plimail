@@ -283,6 +283,18 @@ describe('applyEvent', () => {
     ]);
   });
 
+  it('the echo of the own flag change leaves the threaded lists alone, the counts are read again', async () => {
+    const { qc, invalidated } = seeded();
+    const event = { type: 'message_flags', accountId: A, changes: [{ id: 'm1', is_read: true }] } as const;
+    await applyEvent(qc, event, { own: true });
+    expect(invalidated()).toEqual(expect.arrayContaining(['counts', 'foldersA']));
+    expect(invalidated()).not.toContain('threadedA');
+    // Another client's change is not an echo: the threaded rows' unread counts are the server's to recompute.
+    const other = seeded();
+    await applyEvent(other.qc, event);
+    expect(other.invalidated()).toContain('threadedA');
+  });
+
   it('keeps the time of a later sync already known', async () => {
     const { qc } = seeded();
     const later = '2026-12-02T11:00:00.000Z';

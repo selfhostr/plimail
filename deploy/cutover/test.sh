@@ -9,7 +9,7 @@ PORT=${CUTOVER_TEST_PORT:-18097}
 # Tags of this run only, so two runs do not share or delete each other's images.
 F=cutover-fake-$$
 export PLIMAIL_DIR=$W/prod HEALTH_URL=http://127.0.0.1:$PORT/api/health HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-8}
-trap 'docker compose -f "$PLIMAIL_DIR/docker-compose.yml" down -v >/dev/null 2>&1 || true; docker rmi -f $F:good $F:good2 $F:bad $F:badenv $F:guards >/dev/null 2>&1 || true; rm -rf "$W"' EXIT
+trap 'docker compose -f "$PLIMAIL_DIR/docker-compose.yml" down -v >/dev/null 2>&1 || true; docker rmi -f $F:good $F:good2 $F:bad $F:badenv $F:guards $F:oldschema >/dev/null 2>&1 || true; rm -rf "$W"' EXIT
 trap 'exit 130' INT TERM
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
@@ -17,7 +17,8 @@ ok() { echo "ok: $*"; }
 # The fakes follow the real image's --check-config contract (docs/CONFIG.md): `config ok` as the last line
 # with exit 0, or the problems with exit 1, and an unknown mode refused. badenv refuses its configuration,
 # as on a bad .env. guards has a shadow guard left on: plain --check-config only warns, the cutover mode
-# refuses it, so a preflight that forgot `=cutover` lets it through.
+# refuses it, so a preflight that forgot `=cutover` lets it through. The schema mode needs postgres on the
+# network and a read-only session (PGOPTIONS), and oldschema refuses its database as a too old schema.
 mkdir -p "$W/fake"
 cat > "$W/fake/entry.sh" <<'E'
 #!/bin/sh
@@ -26,6 +27,7 @@ for a in "$@"; do
   case $a in
     --check-config) mode=start ;;
     --check-config=cutover) mode=cutover ;;
+    --check-config=schema) mode=schema ;;
     --check-config=*) echo 'Unknown --check-config mode: use --check-config, --check-config=cutover, --check-config=shadow or --check-config=schema' >&2; exit 1 ;;
   esac
 done
@@ -38,11 +40,18 @@ if [ -n "$mode" ]; then
     [ $mode = cutover ] && { printf 'Not ready for the cutover:\n  - %s\n' "$guard" >&2; exit 1; }
     echo "warning: $guard" >&2
   fi
-  echo 'config ok'; exit 0
+  echo 'config ok'
+  [ $mode = schema ] || exit 0
+  case "$PGOPTIONS" in *default_transaction_read_only=on*) ;; *) echo 'schema check without a read-only session' >&2; exit 1 ;; esac
+  nc -z -w 2 postgres 5432 || { echo 'the database could not be read: postgres unreachable' >&2; exit 1; }
+  if [ "$FAKE" = oldschema ]; then
+    echo 'the database of the old backend is older than this backend: 1 migration(s) missing (0106_calendar_invitations).' >&2; exit 1
+  fi
+  echo 'schema ok'; exit 0
 fi
 exec nginx -g 'daemon off;'
 E
-for v in good bad badenv guards; do
+for v in good bad badenv guards oldschema; do
   code=200; [ $v = bad ] && code=500
   cat > "$W/fake/Dockerfile" <<D
 FROM nginx:alpine
@@ -72,6 +81,7 @@ pin() { awk '/image:/{print $2}' docker-compose.override.yml; }
 # dry run changes nothing
 out=$("$here/cutover.sh" --dry-run $F:good2 2>&1)
 echo "$out" | grep -q 'pg_dump' || fail "dry-run did not print pg_dump"
+echo "$out" | grep -q -- '--check-config=schema' || fail "dry-run did not print the schema check"
 [ "$(pin)" = $F:good ] && [ ! -d backups ] || fail "dry-run touched state"
 ok dry-run prints and changes nothing
 
@@ -90,6 +100,14 @@ grep -q 'Not ready for the cutover' "$W/out" && grep -q SMTP_DISABLED "$W/out" \
 [ "$(pin)" = $F:good ] && [ ! -d backups ] && [ "$(docker compose ps -q plimail)" = "$app" ] \
   || fail "preflight refusal touched state"
 ok preflight runs --check-config=cutover: a shadow guard left on stops it, nothing touched
+
+# a database the new image refuses (old backend schema too old) stops the cutover before the dump and the switch
+if "$here/cutover.sh" $F:oldschema >"$W/out" 2>&1; then fail "oldschema cutover returned 0"; fi
+grep -q 'refuses this database' "$W/out" && grep -q 0106_calendar_invitations "$W/out" \
+  || fail "schema check did not stop the cutover: $(cat "$W/out")"
+[ "$(pin)" = $F:good ] && [ ! -d backups ] && [ "$(docker compose ps -q plimail)" = "$app" ] \
+  || fail "schema check refusal touched state"
+ok schema check runs --check-config=schema on the network, read only: a refused database stops it, nothing touched
 
 # the compose directory inside a larger repository (prod is a git-excluded folder of a checkout):
 # only changes in the compose directory block, not the rest of the checkout

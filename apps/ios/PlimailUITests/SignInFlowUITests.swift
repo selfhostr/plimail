@@ -1,0 +1,141 @@
+import XCTest
+
+/// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen to the mail
+/// list, and keeps a screenshot of each screen in the test results.
+final class SignInFlowUITests: XCTestCase {
+    private var mockURL: String {
+        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
+    }
+
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+        app.launch()
+
+        let server = app.textFields["serverField"]
+        XCTAssertTrue(server.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["scanQRButton"].isEnabled, "pairing waits for the device-token routes")
+        server.tap()
+        server.typeText(mockURL)
+        if let shot {
+            app.staticTexts["Plimail"].tap()  // closes the keyboard, as in the mockup
+            screenshot(shot)
+        }
+        app.buttons["credentialsButton"].tap()
+        XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 15))
+        return app
+    }
+
+    @MainActor
+    func testServerSignInTOTPAndMail() throws {
+        let app = launchAtCredentials("1-serveur")
+
+        let username = app.textFields["usernameField"]
+        username.tap()
+        username.typeText("alex")
+        let password = app.secureTextFields["passwordField"]
+        password.tap()
+        password.typeText("demo-password")
+        screenshot("2-identifiant")
+        app.buttons["signInButton"].tap()
+
+        let code = app.textFields["totpField"]
+        XCTAssertTrue(code.waitForExistence(timeout: 15))
+        code.tap()
+        code.typeText("123456")
+        screenshot("3-double-authentification")
+        app.buttons["verifyButton"].tap()
+
+        // Every account's inbox, newest first, split into today and older.
+        XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
+        XCTAssertTrue(app.staticTexts["Aujourd'hui"].exists)
+        XCTAssertTrue(app.staticTexts["Plus anciens"].exists)
+        XCTAssertTrue(app.buttons["chip-AL"].exists)
+        XCTAssertTrue(app.buttons["chip-CO"].exists)
+        screenshot("4-courrier")
+
+        // One account through its chip.
+        app.buttons["chip-CO"].tap()
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Travail"))
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
+
+        // The mailboxes, then one of them.
+        app.buttons["mailboxesButton"].tap()
+        let inbox = app.buttons["mailbox-Personnel-INBOX"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["mailbox-Travail-INBOX"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["accountError-CO"].exists, "the account whose sync failed")
+        screenshot("5-boites")
+        inbox.tap()
+        XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception"))
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
+        screenshot("6-boite-de-reception")
+    }
+
+    @MainActor
+    func testWrongPasswordShowsAnError() throws {
+        let app = launchAtCredentials()
+        let username = app.textFields["usernameField"]
+        username.tap()
+        username.typeText("alex")
+        let password = app.secureTextFields["passwordField"]
+        password.tap()
+        password.typeText("wrong")
+        app.buttons["signInButton"].tap()
+
+        let error = app.staticTexts["errorMessage"]
+        XCTAssertTrue(error.waitForExistence(timeout: 15))
+        XCTAssertEqual(error.label, "Identifiant ou mot de passe incorrect.")
+        screenshot("7-erreur-connexion")
+    }
+
+    /// Waits for `element` while closing the offer to save the password that iOS may show after a sign-in,
+    /// at any moment: the element must be there with no offer on screen for three checks in a row.
+    @MainActor
+    private func waitPastSavePasswordPrompt(_ app: XCUIApplication, until element: XCUIElement) -> Bool {
+        let offers = ["Not Now", "Plus tard", "Pas maintenant"].map { app.buttons[$0] }
+        var calm = 0
+        for _ in 0..<40 {
+            if let offer = offers.first(where: \.exists) {
+                offer.tap()
+                calm = 0
+            } else if element.exists {
+                calm += 1
+                if calm == 3 { return true }
+            }
+            sleep(1)
+        }
+        screenshot("echec-attente")
+        return false
+    }
+
+    @MainActor
+    private func screenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
+extension XCUIElement {
+    func waitForDisappearance(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "exists == false")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+
+    func waitForLabel(_ label: String, timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "label == %@", label)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+}

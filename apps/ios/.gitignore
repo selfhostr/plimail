@@ -1,0 +1,4 @@
+Plimail.xcodeproj/
+build/
+PlimailKit/.build/
+PlimailKit/.swiftpm/

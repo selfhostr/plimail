@@ -1,0 +1,48 @@
+# XcodeGen spec: `xcodegen generate` writes Plimail.xcodeproj, which is not committed.
+name: Plimail
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: fr
+  createIntermediateGroups: true
+packages:
+  PlimailKit:
+    path: PlimailKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Plimail:
+    type: application
+    platform: iOS
+    sources: [Plimail]
+    dependencies:
+      - package: PlimailKit
+        product: PlimailKit
+    settings:
+      base:
+        # A placeholder until the app is signed for TestFlight.
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.plimail
+        INFOPLIST_FILE: Plimail/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  PlimailUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PlimailUITests]
+    dependencies:
+      - target: Plimail
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.plimail.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Plimail:
+    build:
+      targets:
+        Plimail: all
+        PlimailUITests: [test]
+    test:
+      targets: [PlimailUITests]

@@ -18,7 +18,7 @@ export type UserNotificationsTable = {
 };
 type NotifDb = { user_notifications: UserNotificationsTable };
 
-export type NotificationKind = 'rule_failed' | 'ai_quota';
+export type NotificationKind = 'rule_failed' | 'ai_quota' | 'new_sign_in';
 export type NewNotification = {
   kind: NotificationKind;
   title: string;

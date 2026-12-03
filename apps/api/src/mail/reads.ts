@@ -118,14 +118,23 @@ export async function unreadCounts(db: Database, userId: string, now = Date.now(
   return { total, byAccount, snapshots, complete, snoozed, scheduled };
 }
 
+/** Most messages a thread answers: the newest ones, so a mailing-list subject cannot return every row. */
+export const MAX_THREAD_MESSAGES = 500;
+
 /**
  * Every message of a thread from every folder, oldest first. Copies of one email in one account
- * collapse to one (INBOX first, else the oldest); copies in two accounts both stay.
+ * collapse to one (INBOX first, else the oldest); copies in two accounts both stay. Past
+ * `MAX_THREAD_MESSAGES`, only the newest ones, and `truncated`.
  */
-export async function getThread(db: Database, userId: string, threadId: string, unified: boolean) {
+export async function getThread(
+  db: Database,
+  userId: string,
+  threadId: string,
+  unified: boolean,
+): Promise<{ messages: Record<string, unknown>[]; truncated: boolean }> {
   const accounts = await enabledAccounts(db, userId);
   const ids = unified ? unifiedIds(accounts) : accounts.map((a) => a.id);
-  if (ids.length === 0) return [];
+  if (ids.length === 0) return { messages: [], truncated: false };
   const { rows } = await sql<Record<string, unknown>>`
     WITH deduped AS (
       SELECT DISTINCT ON (m.account_id, coalesce(m.message_id, m.id::text))
@@ -135,8 +144,13 @@ export async function getThread(db: Database, userId: string, threadId: string, 
       WHERE m.is_deleted = false AND m.account_id = ANY(${ids}::uuid[]) AND m.thread_key = ${threadId}
       ORDER BY m.account_id, coalesce(m.message_id, m.id::text), (m.folder <> 'INBOX'), m.date ASC
     )
-    SELECT * FROM deduped ORDER BY date ASC NULLS LAST, account_id, id`.execute(db);
-  return rows;
+    SELECT * FROM (
+      SELECT * FROM deduped ORDER BY date DESC NULLS FIRST, account_id DESC, id DESC
+      LIMIT ${MAX_THREAD_MESSAGES + 1}
+    ) newest ORDER BY date ASC NULLS LAST, account_id, id`.execute(db);
+  // One row more than the cap tells a cut thread; that row is the oldest one, dropped.
+  const truncated = rows.length > MAX_THREAD_MESSAGES;
+  return { messages: truncated ? rows.slice(1) : rows, truncated };
 }
 
 const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, m.unsubscribed_at`;

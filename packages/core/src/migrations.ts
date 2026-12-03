@@ -26,6 +26,19 @@ export type PendingFlagPushesTable = {
   created_at: ColumnType<Date, Date | undefined, Date>;
 };
 
+/**
+ * `folder_sync_exclusions`: the folders of an account the user chose not to sync
+ * (`PUT /api/accounts/:id/synced-folders`). No row means the folder is synced, so a folder that appears later
+ * is synced, INBOX is never listed, and the old backend, which ignores the table, syncs everything after a
+ * rollback. Keyed by path, not by folder row, so the choice outlives a folder row the sync drops and makes
+ * again. Read it through `db.withTables<{ folder_sync_exclusions: FolderSyncExclusionsTable }>()`.
+ */
+export type FolderSyncExclusionsTable = {
+  account_id: string;
+  path: string;
+  created_at: ColumnType<Date, Date | undefined, Date>;
+};
+
 export const CORE_MIGRATIONS: Migration[] = [
   {
     // 0003 and 0004 are taken by apps/api (#110), 0005 too (#153).
@@ -49,6 +62,18 @@ export const CORE_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // 0008 is taken (#196 address books); 0007 was held for the search functions, now 0015.
+    name: '0009_folder_sync_exclusions',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS folder_sync_exclusions (
+        account_id  UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        path        VARCHAR(500) NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (account_id, path)
+      )`,
+      ],
+    },
+    {
     // Mail search (packages/imap/src/search). Functions only: the indexes on them are SEARCH_INDEXES,
     // built CONCURRENTLY outside any transaction. The functions are IMMUTABLE so an index can use them;
     // changing what one returns makes every index built on it wrong until it is rebuilt (REINDEX).
@@ -61,7 +86,7 @@ export const CORE_MIGRATIONS: Migration[] = [
       // that may not create an extension (not the owner of the database, or no CREATE on public in
       // PostgreSQL 15+) or a server that does not ship it must not stop the start. Search then works
       // without it (accents not ignored without unaccent, no index without pg_trgm), and the start logs the
-      // statements an administrator runs (`missingSearchExtensions`). An extension already installed in
+      // statements an administrator runs (`searchSetupGaps`). An extension already installed in
       // another schema (`extensions` on some managed Postgres) stays there: IF NOT EXISTS leaves it.
       `DO $do$
       BEGIN

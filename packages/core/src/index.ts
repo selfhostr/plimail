@@ -8,6 +8,7 @@ export {
   buildConcurrentIndexes,
   CORE_MIGRATIONS,
   type ConcurrentIndex,
+  type FolderSyncExclusionsTable,
   type Migration,
   type PendingFlagPushesTable,
   SEARCH_EXTENSIONS,

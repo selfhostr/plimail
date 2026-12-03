@@ -65,6 +65,19 @@ function recipients(list: unknown, name: string): string[] {
   });
 }
 
+/** Most addresses one message may carry, To, Cc and Bcc together: one SMTP transaction, one spam report. */
+export const MAX_RECIPIENTS = 100;
+export const TOO_MANY_RECIPIENTS = `Too many recipients (max ${MAX_RECIPIENTS})`;
+
+/** The three lists, each checked, then the total capped (after every syntax check, as the spec orders). */
+function recipientLists(b: Record<string, unknown>): { to: string[]; cc: string[]; bcc: string[] } {
+  const lists = { to: recipients(b.to, 'to'), cc: recipients(b.cc, 'cc'), bcc: recipients(b.bcc, 'bcc') };
+  if (lists.to.length + lists.cc.length + lists.bcc.length > MAX_RECIPIENTS) {
+    throw new SendError(400, TOO_MANY_RECIPIENTS);
+  }
+  return lists;
+}
+
 const FONT_ERROR = 'composeFont must be { family, size } with a CSS font stack and a size such as "11px"';
 // The family lands in a style attribute: names, commas, spaces, hyphens and quotes only, and double
 // quotes become single ones so the attribute cannot be closed early. Sizes are whole px from 8 to 72.
@@ -174,9 +187,7 @@ export function validateSendInput(raw: unknown): SendInput {
   return {
     accountId: String(b.accountId),
     aliasId: typeof b.aliasId === 'string' && b.aliasId ? b.aliasId : undefined,
-    to: recipients(b.to, 'to'),
-    cc: recipients(b.cc, 'cc'),
-    bcc: recipients(b.bcc, 'bcc'),
+    ...recipientLists(b),
     subject: headerSafe(b.subject),
     body: typeof b.body === 'string' ? b.body : '',
     bodyIsHtml: b.bodyIsHtml === true,

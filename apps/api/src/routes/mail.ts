@@ -34,6 +34,7 @@ import {
   headerText,
   imagePrefs,
   MAX_ATTACHMENT_BYTES,
+  MAX_RAW_BYTES,
   MAX_ZIP_BYTES,
   MAX_ZIP_FILES,
   messageIdFromHeaders,
@@ -269,9 +270,13 @@ export function mailRoutes(runtime = new MailRuntime(), outbound: Outbound = sys
   };
 }
 
+const RAW_TOO_LARGE = 'Message source exceeds the 150 MB download limit.';
+
 function registerReads(api: Api, ctx: MailContext) {
   /** Users with a ZIP being built (in memory, per process). */
   const zipsInProgress = new Set<string>();
+  /** Users with a message source being fetched: it is buffered whole, so one at a time per user. */
+  const rawsInProgress = new Set<string>();
   const { db } = ctx;
 
   api.route(readRoute('mail.listFolders'), async (c, { params }) => {
@@ -703,11 +708,20 @@ function registerReads(api: Api, ctx: MailContext) {
   api.route(
     readRoute('mail.getRawMessage'),
     async (c, { params }) => {
-      const row = await bodyRow(db, c.get('userId'), params.id);
+      const userId = c.get('userId');
+      const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
+      // The decoded attachment sizes are a floor of the source size: over the cap, no fetch at all.
+      if (attachmentsOf(row.attachments).reduce((n, a) => n + a.size, 0) > MAX_RAW_BYTES) {
+        return fail(c, 413, RAW_TOO_LARGE);
+      }
+      if (rawsInProgress.has(userId))
+        return fail(c, 429, 'A message source is already being downloaded, try again shortly');
+      rawsInProgress.add(userId);
       try {
         const raw = await withTimeout(ctx.ops.fetchRaw(refOf(row)), BODY_FETCH_TIMEOUT_MS);
         if (raw.byteLength === 0) return fail(c, 404, 'Could not fetch message source');
+        if (raw.byteLength > MAX_RAW_BYTES) return fail(c, 413, RAW_TOO_LARGE);
         const base = truncateName(row.subject ?? '', 80).trim() || 'message';
         return download(raw, 'message/rfc822', `${base}.eml`);
       } catch (err) {
@@ -715,6 +729,8 @@ function registerReads(api: Api, ctx: MailContext) {
           return fail(c, 404, 'Could not fetch message source');
         ctx.log.warn({ err }, 'raw fetch failed');
         return fail(c, 500, 'Failed to fetch message source');
+      } finally {
+        rawsInProgress.delete(userId);
       }
     },
     { onInvalid: fixed('Invalid message id') },

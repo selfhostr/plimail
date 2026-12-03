@@ -29,6 +29,20 @@ describe('validateSendInput', () => {
     expect(fails({ ...base, to: ['x@'] })).toEqual([400, 'to[0] is not a valid email address']);
   });
 
+  it('caps To, Cc and Bcc together at 100 addresses', () => {
+    const many = (n: number, d: string) => Array.from({ length: n }, (_, i) => `r${i}@${d}.test`);
+    expect(fails({ ...base, to: many(40, 't'), cc: many(30, 'c'), bcc: many(30, 'b') })).toBeNull();
+    expect(fails({ ...base, to: many(40, 't'), cc: many(30, 'c'), bcc: many(31, 'b') })).toEqual([
+      400,
+      'Too many recipients (max 100)',
+    ]);
+    // A syntax error still names its entry first.
+    expect(fails({ ...base, to: [...many(200, 't'), '@x'] })).toEqual([
+      400,
+      'to[200] is not a valid email address',
+    ]);
+  });
+
   it('refuses a PGP field instead of sending an empty body', () => {
     expect(fails({ ...base, pgp: { encrypted: '-----BEGIN PGP MESSAGE-----' } })).toEqual([
       400,

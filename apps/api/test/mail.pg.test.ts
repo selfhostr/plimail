@@ -1058,6 +1058,50 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((await get(`/api/mail/messages/${small.id}/attachments.zip`)).status).toBe(200);
     });
 
+    it('caps the message source download at 150 MiB and serves one per user at a time', async () => {
+      const tooBig = { error: 'Message source exceeds the 150 MB download limit.' };
+      const declared = await msg('INBOX', {
+        attachments: [
+          { part: '2', filename: 'a', type: 'x/y', size: 100 * 1024 * 1024 },
+          { part: '3', filename: 'b', type: 'x/y', size: 60 * 1024 * 1024 },
+        ],
+      });
+      const fetchRaw = vi.spyOn(deps.engine, 'fetchRaw');
+      const refused = await get(`/api/mail/messages/${declared.id}/raw.eml`);
+      expect([refused.status, refused.data]).toEqual([413, tooBig]);
+      expect(fetchRaw).not.toHaveBeenCalled();
+      fetchRaw.mockRestore();
+
+      // Declared small, the source is not: refused once read.
+      const lying = await msg('INBOX');
+      fakeAt('INBOX', lying.uid, acc).raw = new Uint8Array(150 * 1024 * 1024 + 1);
+      const read = await get(`/api/mail/messages/${lying.id}/raw.eml`);
+      expect([read.status, read.data]).toEqual([413, tooBig]);
+
+      const small = await msg('INBOX');
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const real = deps.engine.fetchRaw.bind(deps.engine);
+      const spy = vi.spyOn(deps.engine, 'fetchRaw').mockImplementation(async (ref) => {
+        await gate;
+        return real(ref);
+      });
+      const first = get(`/api/mail/messages/${small.id}/raw.eml`);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      const busy = await get(`/api/mail/messages/${small.id}/raw.eml`);
+      expect([busy.status, busy.data]).toEqual([
+        429,
+        { error: 'A message source is already being downloaded, try again shortly' },
+      ]);
+      release();
+      expect((await first).status).toBe(200);
+      spy.mockRestore();
+      // The slot is given back, also after a refusal.
+      expect((await get(`/api/mail/messages/${small.id}/raw.eml`)).status).toBe(200);
+    });
+
     it('lists the reactions to a message', async () => {
       const target = await msg('INBOX', { message_id: 'target@x' });
       await msg('INBOX', { in_reply_to: 'target@x', reaction_parts: '{}', reaction_emoji: '👍' });

@@ -145,6 +145,37 @@ describe('mailSend.send', () => {
     expect(deps.smtp.sent).toHaveLength(0);
   });
 
+  it('refuses more than 100 recipients in to, cc and bcc together, before any SMTP', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `r${i}@example.org`);
+    const res = await call('POST', '/api/mail/send', { accountId, to: many(60), bcc: many(41) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Too many recipients (max 100)' });
+    expect(deps.smtp.sent).toHaveLength(0);
+  });
+
+  it('limits a user to 30 sends a minute, with Retry-After, and not the others', async () => {
+    const send = () => call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] });
+    for (let i = 0; i < 30; i++) expect((await send()).status).toBe(200);
+    // A body without account or recipient still answers its 400 and is not counted.
+    expect((await call('POST', '/api/mail/send', { to: ['a@b.c'] })).status).toBe(400);
+    const over = await send();
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(await over.json()).toEqual({
+      error: 'Too many messages sent in a short time. Try again in a minute.',
+      code: 'rate_limited',
+    });
+    expect(deps.smtp.sent).toHaveLength(30);
+    deps.users.add('user-2');
+    const other = await loginCookie(deps, { userId: 'user-2' });
+    const res = await app.request('/api/mail/send', {
+      method: 'POST',
+      headers: { cookie: other, ...XRW, 'content-type': 'application/json' },
+      body: JSON.stringify({ accountId, to: ['a@b.c'] }),
+    });
+    expect(res.status).toBe(404); // counted apart: user-2 reaches the account lookup
+  });
+
   it('answers 404 for an account that is not the user’s, even a non-UUID one', async () => {
     const other = (await addAccount(deps, 'someone-else')).id;
     for (const id of [other, 'not-a-uuid']) {

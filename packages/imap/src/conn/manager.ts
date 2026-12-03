@@ -385,12 +385,14 @@ export class ConnectionManager {
   /**
    * Triggers a tick now (manual sync). A poll-only account logs in for each poll, so a press within
    * `manualPollMinGapMs` of its last poll joins that poll instead of opening one more connection: the button
-   * can be pressed as often as anyone likes, the server sees at most one login per gap.
+   * can be pressed as often as anyone likes, the server sees at most one login per gap. `joinRecentPoll: false`
+   * is for a shared mailbox's joiner (conn/shared.ts), whose first tick a recent poll did not include.
    */
-  async syncNow(accountId: string): Promise<void> {
+  async syncNow(accountId: string, opts: { joinRecentPoll?: boolean } = {}): Promise<void> {
     const a = this.account(accountId);
     if (a.mode === 'poll-only') {
-      if (a.lastPollAt !== null && Date.now() - a.lastPollAt < this.t.manualPollMinGapMs) return;
+      const recent = a.lastPollAt !== null && Date.now() - a.lastPollAt < this.t.manualPollMinGapMs;
+      if (recent && opts.joinRecentPoll !== false) return;
       await this.pollTick(a);
     } else if (!a.client && !a.connecting) await this.connectPersistent(a);
     else await this.runTick(a, 'manual');

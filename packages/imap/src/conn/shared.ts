@@ -629,7 +629,7 @@ export class SharedConnections {
         return false;
       }
       const before = m.tried;
-      await this.inner.syncNow(g.id);
+      await this.inner.syncNow(g.id, { joinRecentPoll: false });
       // taken (it may have failed: the next tick runs its first tick again)
       if (m.tried !== before) break;
       // the mailbox's tick was ending without it: once it has, try again

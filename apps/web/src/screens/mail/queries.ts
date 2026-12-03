@@ -16,6 +16,7 @@ import { t } from '../../strings.ts';
 import { getMessageRoute, getThreadRoute, listMessagesRoute } from './actions/extended.ts';
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
 import type { Entry } from './items.ts';
+import { defaultOrder, type ListOrder, orderOf, orderQuery } from './listSort.ts';
 import { notify } from './Notices.tsx';
 import { noteOwnFlags } from './ownFlags.ts';
 import { getBodyRoute } from './safety/routes.ts';
@@ -44,9 +45,10 @@ export type Scope = { accountId?: string; folder: string; snoozed?: boolean; cat
 export const SNOOZED = 'Snoozed';
 
 /** The list's query: one row per thread when `threaded` (« Regrouper en fils de discussion »), else per message. */
-export function listQuery(scope: Scope, threaded = true) {
+export function listQuery(scope: Scope, threaded = true, order: ListOrder = defaultOrder) {
   if (scope.snoozed) return { folder: SNOOZED };
   return {
+    ...orderQuery(order),
     ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
     ...(scope.category ? { category: scope.category } : {}),
     ...(threaded ? { threaded: 'true' } : {}),
@@ -56,7 +58,7 @@ export function listQuery(scope: Scope, threaded = true) {
 export function useMessageList(scope: Scope, enabled = true) {
   // The list waits for the preferences, so that it is not asked threaded and then again flat.
   const prefs = usePreferences();
-  const query = listQuery(scope, prefs.data?.threadedView ?? true);
+  const query = listQuery(scope, prefs.data?.threadedView ?? true, orderOf(prefs.data?.listSort, scope));
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>

@@ -25,6 +25,7 @@ import { endDrag, setRowDragImage, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
+import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
@@ -41,8 +42,10 @@ import {
   useMailActions,
   useMessage,
   useMessageList,
+  usePreferences,
 } from './queries.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
+import { SortMenu } from './SortMenu.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
 
@@ -99,6 +102,7 @@ export function MailScreen({
   useUndoKeys();
   usePendingOverlay();
 
+  const afterRemove = usePreferences().data?.afterRemove ?? 'list';
   const accounts = useAccounts();
   const ownAddresses = new Set(
     (accounts.data ?? []).flatMap((a) => [a.email_address, ...a.aliases.map((al) => al.email)].map(lower)),
@@ -224,7 +228,12 @@ export function MailScreen({
       .reverse()
       .find((e) => !ids.has(e.id));
     const neighbour = first < 0 ? undefined : (after ?? before);
-    if (openId && ids.has(openId)) closeMessage();
+    if (openId && ids.has(openId)) {
+      // « Après suppression ou archivage »: the next message, the previous one, or the list.
+      const successor = afterRemove === 'next' ? after : afterRemove === 'previous' ? before : undefined;
+      if (successor) openMessage(successor.id);
+      else closeMessage();
+    }
     if ((cursorId && ids.has(cursorId)) || (openId && ids.has(openId))) moveCursor(neighbour);
     setSelection(emptySelection);
   };
@@ -403,6 +412,7 @@ export function MailScreen({
               ) : (
                 <div className={s.searchRow}>
                   <SearchBox q={q} acc={acc} cat={cat} onCategory={filterCategory} onSearch={search} />
+                  {sortable(scope, searching) && <SortMenu scope={scope} />}
                   <SyncButton kind="mail" />
                 </div>
               )}

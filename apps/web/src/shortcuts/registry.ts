@@ -7,6 +7,7 @@
 // (`shortcuts/enabled.ts`), except the palette key which is not a single-key shortcut.
 import { m as acct } from '../accounts/strings.ts';
 import { t } from '../strings.ts';
+import { keysFor } from './custom.ts';
 import { tasksEnabled } from './enabled.ts';
 
 export type Scope = 'global' | 'mail' | 'calendar' | 'contacts' | 'tasks';
@@ -73,7 +74,8 @@ export const defs: readonly Def[] = [
 
 /** The shortcuts in force: the ones of the Tâches screen go while it is off. */
 function active(): readonly Def[] {
-  return tasksEnabled() ? defs : defs.filter((d) => d.scope !== 'tasks' && d.id !== 'go.tasks');
+  const on = tasksEnabled() ? defs : defs.filter((d) => d.scope !== 'tasks' && d.id !== 'go.tasks');
+  return on.map((d) => (d.scope === 'mail' ? { ...d, keys: keysFor(d.id, d.keys) } : d));
 }
 
 export function scopeOf(pathname: string): Scope {

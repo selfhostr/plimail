@@ -170,7 +170,9 @@ struct InboxView: View {
                 for (account, path) in sources {
                     group.addTask { try await client.messages(accountId: account, mailboxPath: path) }
                 }
-                return try await group.reduce(into: []) { $0 += $1 }
+                var all: [MessageSummary] = []
+                for try await list in group { all += list }
+                return all
             }
             messages = lists.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
             failed = false

@@ -95,6 +95,7 @@ type Owned = {
   scheduledId: string;
   signatureId: string;
   signatureImageId: string;
+  categorySourceId: string;
   /** Public handle of the user's session (auth.sessions). */
   sessionHandle: string;
 };
@@ -172,6 +173,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     smtp_port: 465,
     auth_user: email,
     auth_pass: encrypt('pw', TEST_ENCRYPTION_KEY),
+    // so the owner's own recategorize is accepted (the control)
+    categorization_enabled: true,
   });
   for (const [path, specialUse] of [
     ['INBOX', null],
@@ -282,7 +285,11 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     width: 1,
     height: 1,
   } as never);
-  const ids = { alias, contact, rule, blocked, scheduled, signature, image };
+  const source = await json(
+    await as('POST', '/api/categories/sources', { sourceType: 'manual', value: `${tag}.example.org` }),
+  );
+  const categorySource = (source as Row)?.source;
+  const ids = { alias, contact, rule, blocked, scheduled, signature, image, categorySource };
   for (const [k, v] of Object.entries(ids)) {
     if (!pick(v, 'id') && !pick((v as Row)?.signature, 'id'))
       throw new Error(`fixture ${k} for ${name}: ${JSON.stringify(v)}`);
@@ -308,6 +315,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     scheduledId: pick(scheduled, 'id'),
     signatureId: pick(signature, 'id') || pick((signature as Row).signature, 'id'),
     signatureImageId: pick(image, 'id'),
+    categorySourceId: pick(categorySource, 'id'),
     sessionHandle: sessionHandle(sessionId),
   } satisfies Owned;
 }
@@ -429,8 +437,9 @@ const CASES: Record<string, Case> = {
   // Mail reads
   'mail.categoryCounts': {
     status: 200,
-    check: (b) => expect(b).toEqual({ counts: {}, totals: {} }),
-    noControl: 'categories are V1.1: always empty for now (counted per account once #166 lands)',
+    // a foreign accountId falls back to the user's unified scope: the user's own INBOX message only
+    check: (b) => expect(b).toEqual({ counts: { primary: 1 }, totals: { primary: 1 } }),
+    noControl: 'the owner gets the same counts of the same one INBOX message, for their own account',
     req: (v) => get(`/api/mail/category-counts?accountId=${v.accountId}`),
   },
   'mail.listMessages': {
@@ -824,6 +833,24 @@ const CASES: Record<string, Case> = {
     req: (v) => put(`/api/signatures/${v.signatureId}`, { name: 's2', content: '<p>t</p>' }),
   },
   'signatures.delete': { error: 'Signature not found', req: (v) => del(`/api/signatures/${v.signatureId}`) },
+
+  // Categories
+  'categories.toggleSource': {
+    error: 'Source not found',
+    req: (v) => patch(`/api/categories/sources/${v.categorySourceId}`, { enabled: false }),
+  },
+  'categories.deleteSource': {
+    error: 'Source not found',
+    req: (v) => del(`/api/categories/sources/${v.categorySourceId}`),
+  },
+  'categories.refreshSource': {
+    error: 'Source not found',
+    req: (v) => post(`/api/categories/sources/${v.categorySourceId}/refresh`),
+  },
+  'categories.recategorize': {
+    error: 'Account not found or categorization not enabled',
+    req: (v) => post(`/api/categories/recategorize/${v.accountId}`),
+  },
 
   // AI assistant: the text of the message and its thread is read only through the user's accounts
   'ai.run': {

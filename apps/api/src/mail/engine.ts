@@ -15,6 +15,7 @@ import type {
   MailEngine,
   MarkAllReadOptions,
   MarkAllReadResult,
+  MessageCategory,
   MessageRef,
   MoveGuard,
 } from '@plimail/contract';
@@ -72,6 +73,11 @@ export class MailOps {
 
   start(accountId: string): Promise<void> {
     return this.engine.start(accountId);
+  }
+
+  /** Database only (no IMAP keyword): the row ids changed, none for another user's message. */
+  setCategory(userId: string, ids: string[], category: MessageCategory): Promise<string[]> {
+    return this.engine.setCategory(userId, ids, category);
   }
 
   syncFolder(accountId: string, folder: string): Promise<void> {

@@ -25,10 +25,7 @@ import type { CapturedFrame } from './ws.ts';
  */
 export const LEGACY_OUTBOUND: ReadonlySet<string> = new Set([
   'pgp.lookup',
-  'categories.addSource',
-  'categories.refreshSource',
   'categories.aiClassify',
-  'categories.recategorize',
   'integrations.save',
   'oauth.microsoftCallback',
   'oauth.googleCallback',

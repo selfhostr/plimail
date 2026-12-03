@@ -397,3 +397,23 @@ describe('SMTP_DISABLED', () => {
     expect(deps.auth.mailer.sent).toEqual([]);
   });
 });
+
+describe('preferences and the categories', () => {
+  it('tells the engine to read the switch again when categorizationEnabled changes', async () => {
+    const deps = createTestDeps();
+    deps.users.add(USER);
+    const { app } = createTestApp(deps);
+    const cookie = await loginCookie(deps, { userId: USER });
+    const patch = (body: unknown) =>
+      app.request('/api/auth/preferences', {
+        method: 'PATCH',
+        headers: { ...XRW, cookie },
+        body: JSON.stringify(body),
+      });
+    const invalidated = () => deps.engine.calls.filter((c) => c.method === 'invalidateCategories');
+    expect((await patch({ undoSend: true })).status).toBe(200);
+    expect(invalidated()).toEqual([]);
+    expect((await patch({ categorizationEnabled: true })).status).toBe(200);
+    expect(invalidated()).toEqual([{ method: 'invalidateCategories', args: [USER] }]);
+  });
+});

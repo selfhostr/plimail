@@ -21,6 +21,25 @@
   width: 100%;
 }
 
+/* A mail that just left: its row folds to nothing (the grid row shrinks from 1fr to 0fr) and fades. */
+.folding {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: fold var(--motion-fast) var(--motion-standard) forwards;
+}
+
+.folding > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
 .day {
   margin: 0;
   padding: var(--space-5) var(--space-7) var(--space-2);

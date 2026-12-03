@@ -1,8 +1,16 @@
 import { Button, cx, IconChevronLeft, IconChevronRight, IconPlus, NavItem } from '@plimail/ui';
 import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, Suspense, useEffect } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  Suspense,
+  useEffect,
+  useState,
+} from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
 import { AdminNav, CalendarNav, ContactsNav, ReminderToasts, SettingsNav, TasksNav } from '../app/lazy.ts';
+import { SLOW_MS } from '../motion/reduced.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
@@ -45,6 +53,18 @@ const primaryAction: Partial<Record<AppId, string>> = {
 export function Shell() {
   usePwa();
   const sidebar = useSidebar();
+  // The column's width glides when it folds or unfolds, and only then: dragging its edge must follow the pointer.
+  const [wasCompact, setWasCompact] = useState(sidebar.compact);
+  const [gliding, setGliding] = useState(false);
+  if (wasCompact !== sidebar.compact) {
+    setWasCompact(sidebar.compact);
+    setGliding(true);
+  }
+  useEffect(() => {
+    if (!gliding) return;
+    const timer = setTimeout(() => setGliding(false), SLOW_MS + 40);
+    return () => clearTimeout(timer);
+  }, [gliding]);
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
@@ -67,6 +87,7 @@ export function Shell() {
       <aside
         className={s.sidebar}
         data-compact={sidebar.compact ? '' : undefined}
+        data-gliding={gliding ? '' : undefined}
         style={{ width: sidebar.compact ? SIDEBAR_COMPACT : sidebar.width } as CSSProperties}
       >
         <div className={s.top}>

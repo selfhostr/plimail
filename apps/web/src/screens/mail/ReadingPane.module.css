@@ -344,3 +344,15 @@
   outline: 2px solid var(--c-ink);
   outline-offset: 1px;
 }
+
+/* Another message in the pane: it comes in with a short fade (never from fully transparent, which would
+   flash the pane's ground between two mails). */
+.swapIn {
+  animation: swap-in var(--motion-fast) var(--motion-standard);
+}
+
+@keyframes swap-in {
+  from {
+    opacity: 0.25;
+  }
+}

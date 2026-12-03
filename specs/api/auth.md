@@ -858,6 +858,11 @@ Source: `backend/src/routes/auth.js:762-771`
 not wrapped. It may hold `calendarReminderDefaults`, written only by `calendar.setReminderDefaults`
 (`calendar.md#calendarsetreminderdefaults`); `PATCH` cannot set it.
 
+Each key the contract's `Preferences` names is answered in the contract's shape. `hiddenFolders` as
+MailFlow stored it, `{ "<accountId>": ["<path>", …] }`, is answered as the `"<accountId>:<path>"` list; any
+other value of the wrong shape is left out of the answer (the frontend uses its default) and stays stored
+as it is. Keys the contract does not name are returned as stored.
+
 Sharp edge: several values are stored as **strings** although the client sends numbers:
 `pageSize`, `syncInterval`, `fontSize`, `sidebarWidth`, `markReadDelay`, `autoLockMinutes`,
 `folderSyncInterval`. Return them as stored; the frontend parses them.

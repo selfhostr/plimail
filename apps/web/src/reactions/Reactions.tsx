@@ -1,15 +1,14 @@
 // Emoji reactions in the reading pane: the button of the mockup's sender row opens the emoji picker (the same
 // as the composer's, loaded on first use); the reactions received show under the mail as chips.
 import { IconButton } from '@plimail/ui';
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { useAnnounce } from '../a11y/announce.ts';
+import { EmojiPicker } from '../emoji/lazy.tsx';
 import { IconReact } from '../screens/mail/icons.tsx';
 import { t } from '../strings.ts';
 import { groupReactions, type useReactions } from './queries.ts';
 import s from './Reactions.module.css';
-
-const EmojiPicker = lazy(() => import('../emoji/EmojiPicker.tsx'));
 
 type State = ReturnType<typeof useReactions>;
 

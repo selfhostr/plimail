@@ -47,3 +47,19 @@ describe('snippetFromBody', () => {
     expect(snippetFromBody(null, null)).toBe('');
   });
 });
+
+describe('snippetFromBody characters', () => {
+  it('reads &#128; to &#159; as windows-1252 in a text part, as the HTML side does', () => {
+    expect(snippetFromBody('J&#146;ai &#x93;ok&#x94;', null)).toBe('J’ai “ok”');
+    expect(snippetFromBody(null, '<p>J&#146;ai</p>')).toBe('J’ai');
+  });
+
+  it('strips C0 and C1 controls and keeps whitespace collapsed', () => {
+    expect(snippetFromBody('a\u0000b\u0008c\u001bd\u0085e\u009ff\tg\r\nh', null)).toBe('abcdef g h');
+  });
+
+  it('never ends on half a surrogate pair', () => {
+    const s = snippetFromBody(`${'a'.repeat(199)}\u{1f600}tail`, null);
+    expect(s).toBe('a'.repeat(199));
+  });
+});

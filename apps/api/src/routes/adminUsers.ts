@@ -268,6 +268,89 @@ export function registerAdminUserRoutes(api: Api): void {
     ADMIN,
   );
 
+  // The admin sees what listUsers lists, for the account just made.
+  api.route(
+    R['admin.createUser'],
+    async (c, { body }) => {
+      const { username, password, isAdmin } = body;
+      if (typeof username !== 'string' || !username || typeof password !== 'string' || !password) {
+        return c.json({ error: 'Username and password required' }, 400);
+      }
+      if (isAdmin !== undefined && typeof isAdmin !== 'boolean') {
+        return c.json({ error: 'isAdmin must be true or false' }, 400);
+      }
+      const problem = passwordProblem(password);
+      if (problem) return c.json({ error: problem }, 400);
+      const normalized = normalizeUsername(username);
+      if ('error' in normalized) return c.json({ error: normalized.error }, 400);
+      const hash = await hashPassword(password);
+      try {
+        const created = await deps.db
+          .insertInto('users')
+          .values({
+            username: normalized.username,
+            password_hash: hash,
+            is_admin: isAdmin === true,
+            ai_enabled: true,
+          })
+          .returning([
+            'id',
+            'username',
+            'created_at',
+            'avatar',
+            'is_admin',
+            'totp_enabled',
+            'last_seen_at',
+            'recovery_email',
+            'ai_enabled',
+          ])
+          .executeTakeFirstOrThrow();
+        await logAdminChange(c, 'admin_user_create', { id: created.id, username: created.username });
+        return c.json({
+          ok: true as const,
+          user: {
+            id: created.id,
+            username: created.username,
+            created_at: created.created_at ? created.created_at.toISOString() : '',
+            avatar: null,
+            isAdmin: created.is_admin,
+            totpEnabled: created.totp_enabled,
+            lastSeenAt: null,
+            recoveryEmail: created.recovery_email,
+            hasPassword: true,
+            aiEnabled: created.ai_enabled,
+          },
+        });
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505')
+          return c.json({ error: 'Username already taken' }, 409);
+        throw err;
+      }
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.revokeUserSessions'],
+    async (c, { params }) => {
+      const invalid = badId(c, params);
+      if (invalid) return invalid;
+      const { id } = params;
+      if (id === c.get('userId')) {
+        return c.json({ error: 'Use your account settings to end your own sessions.' }, 400);
+      }
+      const before = await target(id);
+      if (!before) return c.json({ error: 'User not found' }, 404);
+      // The epoch makes a session that is loading right now fail its next check; destroyUser removes the rows.
+      await bumpSessionEpoch(deps.db, id);
+      const gone = await deps.sessions.destroyUser(id);
+      deps.hub.closeUser(id);
+      await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });
+      return c.json({ ok: true as const, revoked: gone.length });
+    },
+    ADMIN,
+  );
+
   api.route(
     R['admin.listUserIdentities'],
     async (c, { params }) => {

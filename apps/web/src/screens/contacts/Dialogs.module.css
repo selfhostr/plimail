@@ -1,0 +1,249 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--shadow-scrim);
+}
+
+.modal {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  scrollbar-width: none;
+}
+
+.wide {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-10);
+  outline: none;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.text {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.error {
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}
+
+.toasts {
+  position: fixed;
+  right: var(--space-8);
+  bottom: var(--space-8);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 420px;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-7);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  line-height: 1.4;
+}
+
+.toastText {
+  flex: 1;
+}
+
+.toastAction {
+  height: 28px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: var(--c-line);
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.toastAction:hover {
+  background: var(--c-line-strong);
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.row {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend,
+.label {
+  padding: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.input {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: var(--fs-base) var(--font-ui);
+  box-sizing: border-box;
+}
+
+textarea.input {
+  padding: var(--space-4) var(--space-5);
+  resize: vertical;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 34px;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.add {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.add:hover {
+  color: var(--c-ink);
+}
+
+.photoRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.preview {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
+  object-fit: cover;
+}
+
+.set {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+}
+
+.setHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--fs-md);
+  color: var(--c-ink-2);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-item);
+  background: var(--c-line);
+  font-size: var(--fs-sm);
+  color: var(--c-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.card strong {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.tag {
+  color: var(--c-ink-2);
+}

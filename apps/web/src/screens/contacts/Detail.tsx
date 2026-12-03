@@ -1,8 +1,8 @@
-import { IconCalendar, IconContacts, IconMail } from '@plimail/ui';
+import { Button, IconCalendar, IconContacts, IconMail, IconSearch, IconStar } from '@plimail/ui';
 import { useState } from 'react';
 import { t } from '../../strings.ts';
 import s from './Detail.module.css';
-import { displayName, initials } from './model.ts';
+import { displayName, FAVORITES, initials, isFavorite } from './model.ts';
 import { saveErrorOf, useContactDetail, useLocalGroups, useSetGroups } from './queries.ts';
 import type { Contact } from './routes.ts';
 
@@ -25,17 +25,38 @@ const phoneIcon = (
   </svg>
 );
 
-/** The card of the selected contact. Groups are the one thing it edits, under the card's etag. */
+/** `--MM-DD` (no year) or `YYYY-MM-DD`, as a French date. */
+export function birthdayText(v: string): string {
+  const m = /^(?:(\d{4})|-)-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return v;
+  const date = new Date(Date.UTC(m[1] ? Number(m[1]) : 2000, Number(m[2]) - 1, Number(m[3])));
+  return new Intl.DateTimeFormat('fr', {
+    day: 'numeric',
+    month: 'long',
+    ...(m[1] ? { year: 'numeric' } : {}),
+    timeZone: 'UTC',
+  }).format(date);
+}
+
+/** The card of the selected contact: its fields, its groups (edited under the card's etag) and what to do with it. */
 export function Detail({
   contact,
   readOnly,
   allGroups,
+  onEdit,
+  onDelete,
+  onWrite,
+  onViewMails,
 }: {
   contact: Contact | undefined;
   readOnly: boolean;
   allGroups: string[];
+  onEdit: () => void;
+  onDelete: () => void;
+  onWrite: (email: string) => void;
+  onViewMails: (email: string) => void;
 }) {
-  const detail = useContactDetail(contact?.id, contact?.hasPhoto ?? false);
+  const detail = useContactDetail(contact?.id, true);
   const save = useSetGroups();
   const local = useLocalGroups();
   const [adding, setAdding] = useState(false);
@@ -53,7 +74,8 @@ export function Detail({
   const name = displayName(contact) || c.unnamed;
   const email = contact.emails[0]?.value;
   const phone = contact.phones[0]?.value;
-  const photo = detail.data?.photo ?? null;
+  const extra = detail.data;
+  const photo = extra?.photo ?? null;
   const set = (categories: string[]) => save.mutate({ contact, categories });
   const options = [...new Set([...allGroups, ...local.groups])].filter(
     (g) => !contact.categories.includes(g),
@@ -80,9 +102,37 @@ export function Detail({
         {contact.organization && <span className={s.org}>{contact.organization}</span>}
         <div className={s.actions}>
           {email && (
-            <a className={s.action} href={`mailto:${email}`} aria-label={c.write}>
+            <button type="button" className={s.action} aria-label={c.writeTo} onClick={() => onWrite(email)}>
               <IconMail />
-            </a>
+            </button>
+          )}
+          {email && (
+            <button
+              type="button"
+              className={s.action}
+              aria-label={c.viewMails}
+              onClick={() => onViewMails(email)}
+            >
+              <IconSearch />
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              className={s.action}
+              aria-label={isFavorite(contact) ? c.unfavorite : c.favorite}
+              aria-pressed={isFavorite(contact)}
+              disabled={save.isPending}
+              onClick={() =>
+                set(
+                  isFavorite(contact)
+                    ? contact.categories.filter((g) => g !== FAVORITES)
+                    : [...contact.categories, FAVORITES],
+                )
+              }
+            >
+              <IconStar />
+            </button>
           )}
           {phone && (
             <a className={s.action} href={`tel:${phone.replace(/\s/g, '')}`} aria-label={c.call}>
@@ -93,6 +143,12 @@ export function Detail({
             <IconCalendar />
           </a>
         </div>
+        {!readOnly && (
+          <div className={s.actions}>
+            <Button onPress={onEdit}>{c.edit}</Button>
+            <Button onPress={onDelete}>{c.delete}</Button>
+          </div>
+        )}
       </div>
       <div className={s.fields}>
         {contact.emails.length > 0 && (
@@ -111,25 +167,47 @@ export function Detail({
             ))}
           </div>
         )}
+        {extra?.addresses.map((a) => (
+          <div key={`${a.street}${a.city}`} className={s.field}>
+            <span className={s.label}>{c.address}</span>
+            {a.street && <span>{a.street}</span>}
+            <span>{[a.postalCode, a.city].filter(Boolean).join(' ')}</span>
+            {a.country && <span>{a.country}</span>}
+          </div>
+        ))}
+        {extra?.birthday && (
+          <div className={s.field}>
+            <span className={s.label}>{c.birthday}</span>
+            <span>{birthdayText(extra.birthday)}</span>
+          </div>
+        )}
+        {extra?.note && (
+          <div className={s.field}>
+            <span className={s.label}>{c.notes}</span>
+            <span className={s.note}>{extra.note}</span>
+          </div>
+        )}
         <div className={s.field}>
           <span className={s.label}>{c.groupsCol}</span>
           <span className={s.chips}>
-            {contact.categories.map((g) => (
-              <span key={g} className={s.chip}>
-                {g}
-                {!readOnly && (
-                  <button
-                    type="button"
-                    className={s.x}
-                    aria-label={c.removeFromGroup(g)}
-                    disabled={save.isPending}
-                    onClick={() => set(contact.categories.filter((x) => x !== g))}
-                  >
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
+            {contact.categories
+              .filter((g) => g !== FAVORITES)
+              .map((g) => (
+                <span key={g} className={s.chip}>
+                  {g}
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      className={s.x}
+                      aria-label={c.removeFromGroup(g)}
+                      disabled={save.isPending}
+                      onClick={() => set(contact.categories.filter((x) => x !== g))}
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              ))}
             {!readOnly &&
               (adding ? (
                 <span className={s.chip}>

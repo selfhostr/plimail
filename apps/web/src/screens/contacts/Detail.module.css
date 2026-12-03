@@ -145,3 +145,13 @@
   color: var(--c-warning-ink);
   font-size: var(--fs-sm);
 }
+
+.actions {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

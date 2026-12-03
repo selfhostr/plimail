@@ -32,6 +32,8 @@ export const tc = {
   confirmMissingAttachment: 'Le texte parle d’une pièce jointe, mais aucun fichier n’est joint.',
   sendAnyway: 'Envoyer',
   scheduleAnyway: 'Programmer',
+  templates: 'Modèles',
+  noTemplates: 'Aucun modèle. Créez-en dans Réglages, Signatures.',
   options: 'Options du message',
   optionsTitle: 'Options',
   priorityTitle: 'Priorité',

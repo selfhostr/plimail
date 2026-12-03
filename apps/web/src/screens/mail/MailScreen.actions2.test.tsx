@@ -281,6 +281,20 @@ describe('context menu', () => {
   });
 });
 
+describe('copy actions', () => {
+  it('copies the sender address and the subject from the right click menu', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: /Copier l.objet/ }));
+    expect(await navigator.clipboard.readText()).toMatch(/\S/);
+    expect(await screen.findByText('Objet copié.')).toBeTruthy();
+    const again = await contextMenuOn(bankRow);
+    await user.click(within(again).getByRole('menuitem', { name: /Copier l.adresse/ }));
+    expect(await navigator.clipboard.readText()).toMatch(/@/);
+  });
+});
+
 describe('reading pane menu', () => {
   it('has the same actions in the "…" menu', async () => {
     await renderApp('/mail');

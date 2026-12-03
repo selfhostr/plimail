@@ -582,6 +582,17 @@ export const t = {
   thread: {
     others: 'Autres messages du fil',
   },
+  receipt: {
+    asked: 'Accusé de lecture demandé',
+    text: (address: string, doubtful: boolean) =>
+      doubtful
+        ? `L’expéditeur demande un accusé de lecture envoyé à ${address}, une adresse qui ne correspond pas à l’expéditeur réel.`
+        : `L’expéditeur demande un accusé de lecture, envoyé à ${address}.`,
+    send: 'Envoyer',
+    ignore: 'Ne pas envoyer',
+    sent: 'Accusé de lecture envoyé.',
+    error: 'L’accusé de lecture n’a pas pu être envoyé.',
+  },
   images: {
     blocked: 'Images masquées pour protéger votre vie privée',
     show: 'Afficher les images',
@@ -924,6 +935,10 @@ export const t = {
     imagesAsk: 'Demander',
     imagesAlways: 'Toujours afficher',
     imagesNever: 'Ne jamais afficher',
+    receipt: 'Accusés de lecture reçus',
+    receiptAsk: 'Demander',
+    receiptAlways: 'Toujours envoyer',
+    receiptNever: 'Ne jamais envoyer',
     undo: "Annuler l'envoi",
     undoDelays: { 10: '10 secondes', 5: '5 secondes', 30: '30 secondes', 0: 'Désactivé' },
     reply: 'Répondre par défaut',

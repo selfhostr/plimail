@@ -3,7 +3,10 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { useAccounts, useFolders } from '../../app/api.ts';
+import { accountMarks } from '../../accounts/AccountDot.tsx';
+import { AccountFilter } from '../../accounts/AccountFilter.tsx';
+import { sortAccounts } from '../../accounts/order.ts';
+import { useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
 import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
 import { highlightTerms } from '../../search/query.ts';
@@ -73,7 +76,15 @@ export function MailScreen({
     : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const searching = q.length > 0;
-  const folderList = useMessageList(scope, !searching);
+  // The quick filter of the unified inbox is that account's own INBOX list; threads and marks stay unified.
+  const [accountFilter, setAccountFilter] = useState<string | undefined>();
+  const unreadCounts = useUnreadCounts();
+  const sortedAccounts = sortAccounts(accounts.data ?? []);
+  const filtered = unified ? sortedAccounts.find((a) => a.id === accountFilter) : undefined;
+  const folderList = useMessageList(
+    filtered ? { accountId: filtered.id, folder: 'INBOX' } : scope,
+    !searching,
+  );
   const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
   const pages: ListPage[] = list.data?.pages ?? [];
@@ -204,6 +215,14 @@ export function MailScreen({
           <div className={s.searchWrap}>
             <SearchBox q={q} acc={acc} onSearch={search} />
           </div>
+          {unified && !searching && sortedAccounts.length > 1 ? (
+            <AccountFilter
+              accounts={sortedAccounts}
+              counts={unreadCounts.data}
+              value={filtered?.id}
+              onChange={setAccountFilter}
+            />
+          ) : null}
           <MessageList
             items={items}
             status={list.status}
@@ -230,6 +249,7 @@ export function MailScreen({
             onCursor={setCursorId}
             onStar={(entry) => actions.setStar(entry.id, !entry.isStarred)}
             ownAddresses={ownAddresses}
+            accountMarks={unified ? accountMarks(accounts.data) : undefined}
             now={now}
           />
         </section>

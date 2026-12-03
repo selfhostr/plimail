@@ -3,6 +3,7 @@ process.env.TZ = 'Europe/Zurich';
 
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
+import { resetAccountOpen } from '../accounts/collapsed.ts';
 import { resetMailMock } from '../mocks/mailFixtures.ts';
 import { resetOnboardingMock } from '../mocks/onboardingMock.ts';
 import { resetReactionsMock } from '../mocks/reactions.ts';
@@ -30,6 +31,7 @@ afterEach(() => {
   resetReactionsMock();
   // An open composer replaces the reading pane: it must not outlive its test.
   useCompose.setState({ session: null, toast: null });
+  resetAccountOpen();
 });
 afterAll(() => {
   server.close();

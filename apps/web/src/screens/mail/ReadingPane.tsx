@@ -11,6 +11,8 @@ import {
 } from '@plimail/ui';
 import { type ReactNode, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
+import { useAccounts } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
@@ -151,6 +153,7 @@ function attachmentUrl(id: string, part: string): string {
 
 function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detail: Detail; ai: ReactNode }) {
   const body = useBody(detail.id);
+  const mark = accountMarks(useAccounts().data)?.get(detail.account_id);
   const reactions = useReactions(detail.id);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const loaded = body.data ?? null;
@@ -195,7 +198,14 @@ function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detai
         </div>
         <div className={s.who}>
           <span className={s.name}>{from}</span>
-          {meta ? <span className={s.meta}>{meta}</span> : null}
+          {mark ? (
+            <span className={s.metaLine}>
+              {meta ? <span className={s.meta}>{meta}</span> : null}
+              <AccountTag account={mark} />
+            </span>
+          ) : meta ? (
+            <span className={s.meta}>{meta}</span>
+          ) : null}
         </div>
         <time className={s.date} dateTime={detail.date ?? undefined} title={fullDate(detail.date)}>
           {readingDate(detail.date, now)}

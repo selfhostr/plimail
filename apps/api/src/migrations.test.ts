@@ -366,6 +366,8 @@ describe('applying to a database in each state', () => {
       'folder_sync_exclusions',
       'instance_keys',
       'mail_attachment_uploads',
+      'mail_autoreply_log',
+      'mail_autoreply_settings',
       'pending_flag_pushes',
       'recovery_email_changes',
       'sessions',

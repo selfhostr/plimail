@@ -9,6 +9,7 @@ import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAiRoutes } from './ai.ts';
 import { registerAuthRoutes } from './auth.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
+import { registerAutoreplyRoutes } from './autoreply.ts';
 import { registerBrowserSessionRoutes } from './browserSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
 import { registerCalendarIcsRoutes } from './calendarIcs.ts';
@@ -56,6 +57,7 @@ export const routeModules: RouteModule[] = [
   registerAiRoutes,
   registerAuthRoutes,
   registerAuthSessionRoutes,
+  registerAutoreplyRoutes,
   registerBrowserSessionRoutes,
   registerNotificationRoutes,
   registerOidcRoutes,

@@ -875,6 +875,7 @@ export const t = {
     data: 'Données et confidentialité',
     signatures: 'Signatures',
     rules: 'Règles et filtres',
+    autoreply: 'Répondeur',
     notifications: 'Notifications',
     calendar: 'Agenda',
     contacts: 'Contacts',

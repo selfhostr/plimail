@@ -26,6 +26,7 @@ export type PartId =
   | 'data'
   | 'signatures'
   | 'rules'
+  | 'autoreply'
   | 'notifications'
   | 'calendar'
   | 'contacts'
@@ -42,6 +43,7 @@ export type PartId =
 export const legacySections: Record<string, { tab: SectionId; part: PartId; redirect: boolean }> = {
   signatures: { tab: 'mail', part: 'signatures', redirect: true },
   rules: { tab: 'mail', part: 'rules', redirect: true },
+  autoreply: { tab: 'mail', part: 'autoreply', redirect: true },
   notifications: { tab: 'mail', part: 'notifications', redirect: true },
   contacts: { tab: 'calendar', part: 'contacts', redirect: true },
   data: { tab: 'accounts', part: 'data', redirect: true },

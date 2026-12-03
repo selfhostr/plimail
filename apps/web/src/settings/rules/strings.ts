@@ -227,25 +227,8 @@ export const rt = {
 
   // Réponse d'absence
   vacation: "Réponse d'absence",
-  vacationHint: 'Une réponse automatique envoyée par le serveur pendant que tu es absent.',
-  vacationOn: "Réponse d'absence activée",
-  vacationOnHint: 'Désactivée, la réponse garde son texte pour la prochaine fois.',
-  vacationSubject: 'Objet',
-  vacationBody: 'Message',
-  vacationStart: 'Du',
-  vacationEnd: 'Au',
-  vacationDays: 'Jours entre deux réponses au même expéditeur',
-  vacationAddresses: 'Adresses qui reçoivent la réponse',
-  vacationAddressesHint: 'Tes adresses, séparées par des espaces ou des virgules. Vide : celle du compte.',
-  vacationSave: 'Enregistrer',
-  vacationRunning: 'Active sur le serveur',
-  vacationNotRunning: "Enregistrée, mais le script actif du serveur n'est pas celui de Plimail",
-  vacationOff: 'Désactivée',
-  vacationNoExt: "Ce serveur ne gère pas les réponses d'absence.",
-  vacationNoDates: 'Ce serveur ne gère pas les dates : la réponse sera active en continu.',
-  vacationNeedBody: 'Écris le message de la réponse.',
-  vacationBadDates: 'La date de fin est avant la date de début.',
-  vacationBadDays: 'Entre un nombre de jours de 1 à 30.',
+  vacationMoved: "La réponse d'absence se règle maintenant dans sa propre section, compte par compte.",
+  vacationMovedLink: 'Ouvrir le répondeur',
   noVacationNeeded: 'Choisis un compte compatible plus haut.',
 };
 

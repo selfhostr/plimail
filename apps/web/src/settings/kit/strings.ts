@@ -19,7 +19,7 @@ export const k = {
   hints: {
     general: "S'applique à tous tes comptes, sur cet appareil et les autres.",
     accounts: 'Tes boîtes mail, agendas et carnets, leur état de synchronisation, et tes données.',
-    mail: "Règles et filtres, signatures, réponse d'absence et notifications.",
+    mail: 'Règles et filtres, répondeur, signatures et notifications.',
     calendar: "Les agendas affichés, le fuseau horaire, et les carnets d'adresses synchronisés.",
     security: "Mot de passe, double authentification, clés d'accès, jetons et sessions.",
     ai: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
@@ -30,7 +30,8 @@ export const k = {
     accounts: 'Tes boîtes mail, agendas CalDAV et carnets CardDAV, et leur état de synchronisation.',
     data: 'Exporter, importer, retirer un compte ou supprimer ton compte Plimail.',
     signatures: 'Une bibliothèque de signatures, puis laquelle va avec chaque compte et chaque identité.',
-    rules: "Ce qui arrive au courrier entrant : règles de Plimail, filtres du serveur et réponse d'absence.",
+    rules: 'Ce qui arrive au courrier entrant : règles de Plimail et filtres du serveur.',
+    autoreply: 'Une réponse automatique pendant ton absence, compte par compte, une fois par expéditeur.',
     notifications: 'Les notifications de ce navigateur, et les comptes qui en envoient.',
     calendar: 'Les agendas affichés, le fuseau horaire et le premier jour de la semaine.',
     contacts: "Les carnets d'adresses synchronisés et ce qu'ils contiennent.",

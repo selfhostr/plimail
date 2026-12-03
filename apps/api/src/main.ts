@@ -13,6 +13,8 @@ import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
+import { SIEVE_RETRY_MS, startAutoreplyResponder } from './autoreply/responder.ts';
+import { maintainSieve } from './autoreply/service.ts';
 import { ensureBaseSchema, openSchemaCheckDb, runSchemaCheck, SchemaRefusedError } from './baseline.ts';
 import {
   type BootConfig,
@@ -32,6 +34,7 @@ import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
+import { mappingsOf, roleFolder } from './mail/store.ts';
 import { applyMigrations, logDisplacedRecoveryEmails, startIndexBuild } from './migrations.ts';
 import { ruleProblemNotifier } from './notifications/store.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
@@ -50,6 +53,7 @@ import { createSendServices, smtpConnector } from './send/sending.ts';
 import { startSignatureImageCleanup } from './send/signatureImageCleanup.ts';
 import { accountsOf, sendStore as composeSendStore } from './send/store.ts';
 import { createShutdown } from './shutdown.ts';
+import { appSieve } from './sieve/accountSieve.ts';
 import { sanitizeSignatureHtml } from './signatureHtml.ts';
 import { PgSignatureStore } from './signatureStore.ts';
 import { PgUserDirectory } from './users.ts';
@@ -248,6 +252,30 @@ bindHooks({
   onRuleProblem: ruleProblemNotifier(db, notificationsOf(deps), log),
 });
 calendar.sync.start();
+// Plimail's own out-of-office replies, for accounts whose server cannot run the Sieve one (autoreply/responder.ts).
+/** How long the shutdown waits for a reply in flight (within closeEngine's budget). */
+const AUTOREPLY_STOP_MS = 2_000;
+const autoreplySieve = appSieve(deps);
+const autoreply = startAutoreplyResponder({
+  db,
+  mailbox: engineMailbox(engine),
+  // the Sieve side: pending turn-offs written again, auto mode tries Sieve again after a failure
+  sieveMaintenance: () =>
+    maintainSieve(
+      {
+        db,
+        sieve: autoreplySieve,
+        log,
+        trashFolder: (a) => roleFolder(db, a.id, mappingsOf(a.folder_mappings), 'trash'),
+        account: (userId, accountId) => mailAccounts.store.find(userId, accountId),
+      },
+      SIEVE_RETRY_MS,
+    ),
+  store: sendStore,
+  smtp,
+  log,
+  bus,
+});
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 
@@ -285,6 +313,8 @@ let cancelInviteCatchUp: (() => void) | undefined;
 shutdown = createShutdown({
   forceExitMs: FORCE_EXIT_MS,
   stopTimers: () => {
+    // first: no new autoreply look starts while the sends flush and the server closes
+    autoreply.halt();
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
     calendar.sync.stop();
@@ -307,6 +337,9 @@ shutdown = createShutdown({
   },
   closeEngine: async () => {
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
+    // bounded: a reply stuck in an SMTP retry must not eat the engine's shutdown budget
+    if (!(await autoreply.stop(AUTOREPLY_STOP_MS).catch(() => false)))
+      log.warn('autoreply responder still sending at shutdown, left behind');
     await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
     // the engine is down: what still runs fails now, and must settle before the pool closes under it
     if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))

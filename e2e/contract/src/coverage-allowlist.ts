@@ -12,6 +12,12 @@ import { baseline } from './coverage-baseline.ts';
  * 401 is not listed per route: the unauthenticated probe of the run covers it for every session route.
  */
 const justified: readonly Exemption[] = [
+  {
+    route: 'autoreply.update',
+    want: 409,
+    reason:
+      "mode sieve with another active script that cannot include Plimail's: the lab's Dovecot has include, and the run must not take over the lab user's active script (apps/api unit tests cover it)",
+  },
   // Statuses no healthy lab backend answers on demand.
   {
     route: '*',

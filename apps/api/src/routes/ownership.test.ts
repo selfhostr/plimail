@@ -956,6 +956,24 @@ const CASES: Record<string, Case> = {
     req: (v) => post('/api/ai/run', { action: 'summarize', messageId: v.messageId }),
   },
 
+  // Out-of-office reply: reading and saving a reply that is off never connect to the mail server
+  // (specs/api/autoreply.md).
+  'autoreply.get': { error: 'Not found', req: (v) => get(`/api/autoreply/${v.accountId}`) },
+  'autoreply.update': {
+    error: 'Not found',
+    req: (v) =>
+      put(`/api/autoreply/${v.accountId}`, {
+        enabled: false,
+        startDate: null,
+        endDate: null,
+        timeZone: 'UTC',
+        subjectMode: 'custom',
+        subject: '',
+        bodyText: '',
+        intervalDays: 7,
+      }),
+  },
+
   // Server filters (Sieve): the owner's own request would open a ManageSieve connection to the fixture's
   // host, so there is no control; the bodies are valid, so the 404 is the account check (specs/api/sieve.md).
   ...sieveCases({

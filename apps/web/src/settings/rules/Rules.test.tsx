@@ -583,118 +583,12 @@ describe('Filtres du serveur (Sieve)', () => {
 });
 
 describe("Réponse d'absence", () => {
-  async function openVacation(account?: string) {
-    const user = userEvent.setup();
+  it('points to the Répondeur section, which now edits it', async () => {
     await renderApp('/settings/rules');
     const group = await screen.findByRole('region', { name: "Réponse d'absence" });
-    if (account) {
-      const pick = await screen.findByRole('combobox', { name: 'Compte des filtres du serveur' });
-      await user.selectOptions(pick, account);
-    }
-    await within(group).findByRole('textbox', { name: 'Objet' });
-    return { user, group };
-  }
-
-  it('shows the stored reply, off, with its text', async () => {
-    const { group } = await openVacation();
-    expect(within(group).getByRole('switch', { name: "Réponse d'absence activée" })).toHaveProperty(
-      'checked',
-      false,
+    expect(within(group).queryByRole('switch')).toBeNull();
+    expect(within(group).getByRole('link', { name: 'Ouvrir le répondeur' }).getAttribute('href')).toBe(
+      '/settings/mail#autoreply',
     );
-    expect(within(group).getByRole('textbox', { name: 'Objet' })).toHaveProperty('value', 'Absent');
-    expect(within(group).getByRole('textbox', { name: 'Message' })).toHaveProperty(
-      'value',
-      'Je reviens vite.',
-    );
-    expect(within(group).getByText('Désactivée')).toBeTruthy();
-  });
-
-  it('turns the reply on and saves its dates, days and addresses', async () => {
-    const { user, group } = await openVacation();
-    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
-    const message = within(group).getByRole('textbox', { name: 'Message' });
-    await user.clear(message);
-    await user.type(message, 'En vacances.');
-    await user.type(within(group).getByLabelText('Du'), '2026-12-20');
-    await user.type(within(group).getByLabelText('Au'), '2027-01-05');
-    const days = within(group).getByRole('spinbutton', { name: /Jours entre/ });
-    await user.clear(days);
-    await user.type(days, '3');
-    await user.type(
-      within(group).getByRole('textbox', { name: /Adresses qui reçoivent/ }),
-      'noe@perso.test; moi@perso.test',
-    );
-    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
-    expect(await within(group).findByText('Enregistré')).toBeTruthy();
-    expect(sieveSaves[0]).toMatchObject({
-      route: 'saveVacation',
-      body: {
-        vacation: {
-          enabled: true,
-          subject: 'Absent',
-          body: 'En vacances.',
-          start: '2026-12-20',
-          end: '2027-01-05',
-          days: 3,
-          addresses: ['noe@perso.test', 'moi@perso.test'],
-        },
-      },
-    });
-    expect(await within(group).findByText('Active sur le serveur')).toBeTruthy();
-  });
-
-  it('keeps the text when it is turned off', async () => {
-    const { user, group } = await openVacation();
-    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
-    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
-    await within(group).findByText('Enregistré');
-    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
-    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(sieveSaves).toHaveLength(2));
-    expect(sieveSaves[1]?.body.vacation).toMatchObject({
-      enabled: false,
-      subject: 'Absent',
-      body: 'Je reviens vite.',
-    });
-    expect(sieveState()[fx.id(101)]).toMatchObject({
-      vacation: { enabled: false, body: 'Je reviens vite.' },
-    });
-  });
-
-  it('refuses an active reply without a message, and dates in the wrong order', async () => {
-    const { user, group } = await openVacation();
-    await user.click(within(group).getByRole('switch', { name: "Réponse d'absence activée" }));
-    await user.clear(within(group).getByRole('textbox', { name: 'Message' }));
-    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
-    expect((await within(group).findByRole('alert')).textContent).toContain('Écris le message');
-    await user.type(within(group).getByRole('textbox', { name: 'Message' }), 'Absent.');
-    await user.type(within(group).getByLabelText('Du'), '2026-12-20');
-    await user.type(within(group).getByLabelText('Au'), '2026-12-10');
-    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
-    expect((await within(group).findByRole('alert')).textContent).toContain('avant la date de début');
-    expect(sieveSaves).toHaveLength(0);
-  });
-
-  it('says when the server cannot send replies', async () => {
-    const user = userEvent.setup();
-    await renderApp('/settings/rules');
-    const group = await screen.findByRole('region', { name: "Réponse d'absence" });
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Compte des filtres du serveur' }),
-      'Factures',
-    );
-    expect(await within(group).findByText(/ne gère pas les réponses d'absence/)).toBeTruthy();
-  });
-
-  it('is not shown for an account the server cannot filter', async () => {
-    const user = userEvent.setup();
-    await renderApp('/settings/rules');
-    const group = await screen.findByRole('region', { name: "Réponse d'absence" });
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Compte des filtres du serveur' }),
-      'selfhostr',
-    );
-    expect(await within(group).findByText('Non pris en charge')).toBeTruthy();
-    expect(within(group).queryByRole('button', { name: 'Enregistrer' })).toBeNull();
   });
 });

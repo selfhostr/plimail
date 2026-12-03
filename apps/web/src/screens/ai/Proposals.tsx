@@ -1,6 +1,7 @@
 // What "Extraire les tâches" and "Ajouter à l'agenda" propose. Nothing is written until the user confirms,
 // and what is written goes through the Tasks and Agenda routes, as if typed there.
 import { route } from '@plimail/client';
+import type { ProposedEvent, ProposedTask } from '@plimail/contract';
 import { Button } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -8,7 +9,6 @@ import { api, useCalendars } from '../../app/api.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
 import s from './Ai.module.css';
-import type { ProposedEvent, ProposedTask } from './contract.ts';
 import { ta } from './strings.ts';
 
 function dueLabel(due: ProposedTask['due']): string | null {

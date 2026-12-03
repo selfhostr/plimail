@@ -1,25 +1,55 @@
-// The assistant routes of `screens/ai/contract.ts` (requested on #49), mocked: settings kept in memory,
-// answers streamed word by word as the server would. Two questions stand in for the provider's failures:
-// "quota" answers 429 `ai_quota`, "panne" 502 `ai_unreachable`.
+// The assistant routes of `@plimail/contract` (specs/api/ai.md), mocked: settings kept in memory, answers
+// streamed word by word as the server would. Questions stand in for failures: "quota" answers 429
+// `ai_quota` (retryAfter 90), "panne" 502 `ai_unreachable`, "refus" 502 `ai_provider_error`.
 import { route } from '@plimail/client';
+import { type AiResult, type AiSettingsData, ai } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
-import { type AiResult, type AiSettingsData, ai } from '../screens/ai/contract.ts';
 
 const providers: AiSettingsData['providers'] = [
-  { id: 'ollama', label: 'Ollama', local: true, needsKey: false, needsBaseUrl: true },
-  { id: 'mistral', label: 'Mistral AI', local: false, needsKey: true, needsBaseUrl: false },
-  { id: 'openai', label: 'OpenAI', local: false, needsKey: true, needsBaseUrl: false },
-  { id: 'anthropic', label: 'Anthropic', local: false, needsKey: true, needsBaseUrl: false },
+  { id: 'ollama', label: 'Ollama', local: true, needsKey: false, needsBaseUrl: true, defaultModel: null },
+  {
+    id: 'openai-compatible',
+    label: 'Compatible OpenAI',
+    local: false,
+    needsKey: true,
+    needsBaseUrl: true,
+    defaultModel: null,
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral AI',
+    local: false,
+    needsKey: true,
+    needsBaseUrl: false,
+    defaultModel: 'mistral-small-latest',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic',
+    local: false,
+    needsKey: true,
+    needsBaseUrl: false,
+    defaultModel: 'claude-opus-5-5',
+  },
 ];
 
+/** The browser mock reads this once, so a capture can show the administrator's switch (users.ai_enabled). */
+const adminOff = (() => {
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.aiAdminOff') === '1';
+  } catch {
+    return false;
+  }
+})();
+
 const initial: AiSettingsData = {
-  enabled: true,
+  enabled: !adminOff,
   provider: 'mistral',
   model: null,
   baseUrl: null,
   hasKey: true,
   translateTo: 'en',
-  providers,
+  providers: adminOff ? [] : providers,
 };
 
 let settings: AiSettingsData = { ...initial };
@@ -130,6 +160,25 @@ function resultOf(b: Body): AiResult {
   return { action, text: (texts[action] ?? (() => ''))(b) };
 }
 
+/** https, a host that is not a local or private literal. */
+function isPublicHttps(value: string): boolean {
+  try {
+    const u = new URL(value);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname;
+    return !(
+      h === 'localhost' ||
+      !h.includes('.') ||
+      h.endsWith('.local') ||
+      /^(10|127)\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    );
+  } catch {
+    return false;
+  }
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function stream(result: AiResult): Response {
@@ -157,31 +206,56 @@ export const aiHandlers = [
   http.put(`*${ai.updateSettings.path}`, async ({ request }) => {
     const patch = (await request.json()) as Partial<AiSettingsData> & { apiKey?: string | null };
     const { apiKey, ...rest } = patch;
-    if (rest.provider && !providers.some((p) => p.id === rest.provider)) {
+    if (rest.provider && !settings.providers.some((p) => p.id === rest.provider)) {
       return HttpResponse.json({ error: 'Unknown provider', code: 'invalid_provider' }, { status: 400 });
     }
-    settings = { ...settings, ...rest, providers };
+    if (rest.enabled && settings.providers.length === 0) {
+      return HttpResponse.json(
+        { error: 'The assistant is not offered on this instance', code: 'ai_unavailable' },
+        { status: 400 },
+      );
+    }
+    if (typeof rest.baseUrl === 'string' && rest.baseUrl !== '' && !isPublicHttps(rest.baseUrl)) {
+      return HttpResponse.json(
+        { error: 'The address must be https and on a public host', code: 'invalid_base_url' },
+        { status: 400 },
+      );
+    }
+    // A key belongs to one provider at one address, as the server does.
+    const moved =
+      (rest.provider !== undefined && rest.provider !== settings.provider) ||
+      (rest.baseUrl !== undefined && (rest.baseUrl || null) !== settings.baseUrl);
+    settings = { ...settings, ...rest, providers: settings.providers };
+    if (moved) settings.hasKey = false;
     if (apiKey !== undefined) settings.hasKey = apiKey !== null && apiKey !== '';
     return HttpResponse.json(settings);
   }),
   http.post(`*${ai.run.path}`, async ({ request }) => {
     const b = (await request.json()) as Body;
-    if (!settings.enabled) {
+    if (!settings.enabled || settings.providers.length === 0) {
       return HttpResponse.json({ error: 'The assistant is off', code: 'ai_disabled' }, { status: 403 });
     }
-    const provider = providers.find((p) => p.id === settings.provider);
-    if (!provider || (provider.needsKey && !settings.hasKey)) {
+    const provider = settings.providers.find((p) => p.id === settings.provider);
+    if (
+      !provider ||
+      (provider.needsKey && !settings.hasKey) ||
+      (provider.needsBaseUrl && !settings.baseUrl) ||
+      (!settings.model && !provider.defaultModel)
+    ) {
       return HttpResponse.json({ error: 'No provider', code: 'ai_not_configured' }, { status: 409 });
     }
     const prompt = b.options?.prompt?.trim().toLowerCase();
     if (prompt === 'quota') {
       return HttpResponse.json(
-        { error: 'Quota exceeded', code: 'ai_quota', retryAfter: 600 },
+        { error: 'Quota exceeded', code: 'ai_quota', retryAfter: 90 },
         { status: 429 },
       );
     }
     if (prompt === 'panne') {
       return HttpResponse.json({ error: 'Provider unreachable', code: 'ai_unreachable' }, { status: 502 });
+    }
+    if (prompt === 'refus') {
+      return HttpResponse.json({ error: 'Provider refused', code: 'ai_provider_error' }, { status: 502 });
     }
     const result = resultOf(b);
     const wantsStream = (request.headers.get('accept') ?? '').includes('text/event-stream');

@@ -1,10 +1,11 @@
 // The quiet box an answer of the assistant shows in, under the header of the mail or of Écrire. The text
 // is rendered as React text: whatever the model writes, markup included, reaches the page as characters.
 import { Button, IconButton, IconClose } from '@plimail/ui';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import s from './Ai.module.css';
 import { IconSparkle } from './icons.tsx';
-import { errorMessage, type RunState } from './queries.ts';
+import { countdown, errorMessage, type RunState } from './queries.ts';
+import { AiRunError } from './run.ts';
 import { ta } from './strings.ts';
 
 type Props = {
@@ -55,10 +56,7 @@ export function ResultPanel({
         ) : null}
         {state.status === 'error' ? (
           <div className={s.panelFoot}>
-            <p role="alert" className={`${s.error} ${s.disclaimer}`}>
-              {errorMessage(state.error)}
-            </p>
-            <Button onPress={onRetry}>{ta.panel.retry}</Button>
+            <RunFailure error={state.error} onRetry={onRetry} />
           </div>
         ) : running ? (
           <div className={s.panelFoot}>
@@ -80,5 +78,41 @@ export function ResultPanel({
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * A failed run. A quota (429) counts down to `retryAfter`: the sentence announced is the first one, the
+ * ticking time is only drawn, and Réessayer waits for the end. Any other code is said once, as it is.
+ */
+function RunFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const wait = error instanceof AiRunError && error.code === 'ai_quota' ? error.retryAfter : null;
+  const [left, setLeft] = useState(wait ?? 0);
+  useEffect(() => {
+    if (!wait) return;
+    const end = Date.now() + wait * 1000;
+    setLeft(wait);
+    const t = setInterval(() => {
+      const rest = Math.ceil((end - Date.now()) / 1000);
+      setLeft(Math.max(0, rest));
+      if (rest <= 0) clearInterval(t);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [wait]);
+  const counting = wait !== null && wait > 0 && left > 0;
+  return (
+    <>
+      <p role="alert" className={`${s.error} ${s.disclaimer}`}>
+        {wait ? `${ta.errors.ai_quota} ` : errorMessage(error)}
+        {wait ? (
+          <span role="timer" className={s.countdown}>
+            {counting ? ta.errors.ai_quota_in(countdown(left)) : ta.errors.ai_quota_ready}
+          </span>
+        ) : null}
+      </p>
+      <Button onPress={onRetry} isDisabled={counting}>
+        {ta.panel.retry}
+      </Button>
+    </>
   );
 }

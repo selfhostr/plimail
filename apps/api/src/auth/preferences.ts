@@ -4,6 +4,7 @@
 
 import { Preferences } from '@plimail/contract';
 import type { z } from 'zod';
+import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
 type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
 
@@ -25,6 +26,7 @@ const TEXT_KEYS = [
   'font',
   'layout',
   'notificationSound',
+  'notificationVolume',
   'pageSize',
   'scrollMode',
   'syncInterval',
@@ -171,6 +173,32 @@ export function sanitizeSavedSearches(value: unknown): Json[] | undefined {
   return clean;
 }
 
+export const REPLY_TEMPLATES_MAX = 50;
+const REPLY_TEMPLATE_HTML_MAX = 20_000;
+
+/**
+ * `[{ id, name, html }]`: the reusable texts of the composer. The html goes through the signature sanitizer
+ * (the same markup the composer inserts); undefined when any entry is malformed.
+ */
+export function sanitizeReplyTemplates(value: unknown): Json[] | undefined {
+  if (!Array.isArray(value) || value.length > REPLY_TEMPLATES_MAX) return undefined;
+  const clean: Json[] = [];
+  const ids = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined;
+    const { id, name, html } = entry as Record<string, unknown>;
+    if (typeof id !== 'string' || !SAVED_SEARCH_ID.test(id) || ids.has(id.toLowerCase())) return undefined;
+    if (typeof name !== 'string' || typeof html !== 'string') return undefined;
+    const n = name.trim();
+    if (n.length < 1 || n.length > 80 || html.length > REPLY_TEMPLATE_HTML_MAX) return undefined;
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+    if (/[\u0000-\u001f\u007f]/.test(n)) return undefined;
+    ids.add(id.toLowerCase());
+    clean.push({ id: id.toLowerCase(), name: n, html: sanitizeSignatureHtml(html) });
+  }
+  return clean;
+}
+
 export function normalizePreferencesPatch(body: Record<string, unknown>): PreferencesPatchResult {
   const has = (k: string) => body[k] !== undefined;
   // The first refusal wins, in the order of the old backend, so a body with several bad keys gets the
@@ -232,6 +260,12 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
     if (!clean) return { error: 'savedSearches must be an array of { id, name, q }' };
     savedSearches = clean;
   }
+  let replyTemplates: Json[] | null = null;
+  if (body.replyTemplates != null) {
+    const clean = sanitizeReplyTemplates(body.replyTemplates);
+    if (!clean) return { error: 'replyTemplates must be an array of { id, name, html }' };
+    replyTemplates = clean;
+  }
 
   const set: Record<string, Json> = {};
   const put = (k: string, v: Json | undefined | null) => {
@@ -245,6 +279,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
   put('savedSearches', savedSearches);
+  put('replyTemplates', replyTemplates);
   if (body.theme != null) put('theme', oneOf(body.theme, THEMES) ?? 'system');
   if (body.fontSize != null) put('fontSize', asText(body.fontSize));
   put('replyDefault', oneOf(body.replyDefault, ['reply', 'replyAll']));

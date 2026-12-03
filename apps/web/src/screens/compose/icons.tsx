@@ -129,3 +129,20 @@ export const IconEmoji = () => (
     <path d="M8.5 14a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01" />
   </Svg>
 );
+
+/** The options of a message (priority, read receipt): a flag on a pole. */
+export const IconFlag = () => (
+  <Svg size="sm">
+    <path d="M6 21V4" />
+    <path d="M6 5h11l-2 4 2 4H6" />
+  </Svg>
+);
+
+/** The reply templates: a page with lines. */
+export const IconTemplate = () => (
+  <Svg size="sm">
+    <path d="M7 3h7l4 4v14H7z" />
+    <path d="M14 3v4h4" />
+    <path d="M10 12h5M10 16h5" />
+  </Svg>
+);

@@ -165,6 +165,17 @@ describe('TokenProvider', () => {
     expect(new Date(r.oauth_token_expiry).getTime()).toBe(clock + 3_599_000);
   });
 
+  it('refuses a token answer over 64 KB, declared or streamed', async () => {
+    const id = await account({ oauth_token_expiry: new Date(clock + 60_000) });
+    const big = { access_token: 'new-token', expires_in: 3600, pad: 'x'.repeat(70 * 1024) };
+    const e = endpoint([{ body: big }]);
+    const err = await provider(e.fetch)
+      .getAccessToken(id, { forceRefresh: true })
+      .catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(TokenRefreshError);
+    expect(decrypt((await row(id)).oauth_access_token, KEY)).toBe('stored-token');
+  });
+
   it('refreshes when forced even if the token looks valid', async () => {
     const id = await account({});
     const e = endpoint([{ body: { access_token: 'forced', expires_in: 3600 } }]);

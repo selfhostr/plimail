@@ -336,3 +336,67 @@
 .row[draggable="true"] {
   -webkit-user-drag: element;
 }
+
+/* Archive, delete and read state, over the right end of a hovered row: nothing on the others. */
+.hoverActions {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-5);
+  z-index: 3;
+  display: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-raised);
+  box-shadow: 0 0 0 1px var(--c-line);
+}
+
+.row:hover .hoverActions,
+.row:focus-within .hoverActions {
+  display: flex;
+}
+
+.hoverBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.hoverBtn:hover {
+  background: var(--c-line);
+  color: var(--c-ink);
+}
+
+.hoverBtn:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 0;
+}
+
+.readDot {
+  width: 9px;
+  height: 9px;
+  border: 1.6px solid currentColor;
+  border-radius: 50%;
+}
+
+.readDot[data-unread] {
+  background: currentColor;
+}
+
+/* Réglages > Général > Densité de la liste. */
+:global(html[data-density="compact"]) .row {
+  padding-block: var(--space-3);
+}
+
+:global(html[data-density="airy"]) .row {
+  padding-block: var(--space-8);
+}

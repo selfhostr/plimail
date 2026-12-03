@@ -31,8 +31,19 @@ export const ForwardedAttachment = z.object({ messageId: uuid, part: z.string() 
 
 export const ComposeFont = z.object({ family: z.string().optional(), size: z.string().optional() });
 
-/** V1.1: the backend refuses a non-null value with 400. */
-export const PgpField = z.object({ encrypted: z.string() }).nullable().optional();
+/**
+ * An OpenPGP message the browser made (RFC 3156), on an immediate send only (a scheduled message and a draft still
+ * answer 400, since their content would be stored). `encrypted`: the armored ciphertext of the whole MIME entity.
+ * `signed`: the MIME entity (base64, exactly the bytes that were signed) and its armored detached signature, sent
+ * as multipart/signed. Body, quote, signature and files are inside it: none goes in the clear next to it.
+ */
+export const PgpField = z
+  .union([
+    z.object({ encrypted: z.string() }),
+    z.object({ signed: z.object({ content: z.string(), signature: z.string() }) }),
+  ])
+  .nullable()
+  .optional();
 
 export const DraftPointer = z.object({
   uid: z.union([z.number(), z.string()]).nullable().optional(),

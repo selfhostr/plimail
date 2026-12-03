@@ -478,15 +478,31 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       An unreachable database fails after 10 s. Its `warning:` lines (unknown extra migrations) are printed and
       do not stop it. `cutover-check` runs the same check against the old backend's database before the switch.
       At start, a refusal is logged as `database schema refused: ...` (not `base schema not applied`).
+- [ ] **Sequences after any data copy.** The switch itself copies no data, but every database that was loaded
+      from another one (a restored copy, a rehearsal, a staging instance such as maildev, a `pg_restore
+      --data-only`, `COPY` or `INSERT ... SELECT`) must have its sequences moved past the rows they number
+      right after the load, before the backend starts on it. Otherwise inserts on owned ids collide, and
+      `folder_status_revision` stays below `folders.server_count_revision`: new STATUS samples are then dropped
+      and folder counts freeze (seen on maildev, #49). The step, generic over every sequence of `public` (owned,
+      `nextval` defaults, and the free-standing `folder_status_revision`), only ever moves a sequence forward and
+      is idempotent:
+      `docker compose exec -T postgres psql -U mailflow -d mailflow -v ON_ERROR_STOP=1 -1 < apps/api/scripts/resync-sequences.sql`.
+      Automatic check: `--check-config=schema` (run by `cutover.sh` and `cutover-check`) refuses a database with
+      a sequence behind its column, naming it and the column, so the switch stops before the dump with nothing
+      changed; run the script, then `cutover.sh` again. A full `pg_dump`/`pg_restore` (as `deploy/shadow`
+      does) carries the sequence values and passes as is.
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
-- [ ] **Migrations.** On `main` (2026-12-02, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),
+- [ ] **Migrations.** On `main` (2026-12-03, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),
       run in name order: `0001_sessions` (#64), `0002_default_system_settings` (#96, inserts missing defaults),
       `0003_messages_is_deleted_not_null` and `0004_users_recovery_email_unique` (#208, the only two that change
       data, see below), `0005_recovery_email_changes` (#153), `0005_user_session_epochs` (#227),
       `0006_pending_flag_pushes` (#173, core), `0008_carddav_address_books` (#196),
-      `0009_folder_sync_exclusions` (#260, core), `0012_messages_read_indexes` (#289) and `0015_search_functions`
-      (#358, core). There is no 0007, 0010, 0011, 0013 or 0014 on `main`. All are idempotent
+      `0009_folder_sync_exclusions` (#260, core), `0010_account_notification_folders` (#275),
+      `0011_totp_recovery_codes` (#283), `0012_messages_read_indexes` (#289), `0013_user_notifications` (#310),
+      `0014_user_ai_settings` (#244), `0015_search_functions` (#358, core), `0016_calendar_shares` (#409) and
+      `0017_mail_attachment_uploads` (#410). There is no 0007 on `main` (the number was held for the search
+      functions, which landed as 0015). The old backend ignores the new tables after a rollback. All are idempotent
       (no migrations table) and run in one transaction at start, before the server listens, so their time
       counts against `HEALTH_TIMEOUT`.
       `0015_search_functions` (the search takeover #358: laupernoe's search batch from #204 with the API part

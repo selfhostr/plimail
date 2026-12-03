@@ -59,6 +59,10 @@ export const Preferences = z.object({
   theme: z.string().optional(),
   font: z.string().optional(),
   layout: z.string().optional(),
+  /** Old key (the sound of a new message: `tritone`, `marimba`, … or `none`). */
+  notificationSound: z.string().optional(),
+  /** New key: the volume of that sound, 0 to 100 (stored as text). Absent: 70. */
+  notificationVolume: z.union([z.string(), z.number()]).optional(),
   language: z.string().optional(),
   pageSize: z.union([z.string(), z.number()]).optional(),
   syncInterval: z.union([z.string(), z.number()]).optional(),
@@ -85,6 +89,8 @@ export const Preferences = z.object({
   undoSendDelay: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30)]).optional(),
   /** New key, default `true`. The old key `shortcuts` (the user's key overrides) is left as it is. */
   shortcutsEnabled: z.boolean().optional(),
+  /** New key, default `ask`: what to do with a read receipt a message asks for. `always` answers by itself when nothing is doubtful. */
+  readReceiptReply: z.enum(['ask', 'always', 'never']).optional(),
   /** New key, default `true`: the "Annuler" bar after a move, an archive or a delete. `false`: the action is applied at once. */
   undoNotices: z.boolean().optional(),
   imageWhitelist: z
@@ -106,6 +112,8 @@ export const Preferences = z.object({
   tasksEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
+  /** New key: the user's reply templates, replaced as a whole (at most 50, html as the signatures). Absent: none. */
+  replyTemplates: z.array(z.object({ id: z.string(), name: z.string(), html: z.string() })).optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */

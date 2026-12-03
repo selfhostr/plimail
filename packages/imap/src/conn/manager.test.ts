@@ -411,6 +411,36 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('a manual sync of a poll-only account joins its last poll for a minute: no login per press', async () => {
+    const { m, created } = setup({
+      maxPersistentPerHost: 1,
+      syncIntervalFloorMs: 300_000,
+      accounts: {
+        idle: creds({ createdAt: '2020-01-01' }),
+        poll: creds({ createdAt: '2024-01-01' }),
+      },
+    });
+    await m.start('idle');
+    await m.start('poll');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.health('poll').mode).toBe('poll-only');
+    // past the first scheduled poll (jitter 15 s); the next one is 300 s later
+    await vi.advanceTimersByTimeAsync(20_000);
+    const logins = () => created.filter((c) => c.options.disableAutoIdle === true).length;
+    const before = logins();
+    for (let i = 0; i < 6; i++) {
+      await m.syncNow('poll');
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+    expect(logins()).toBe(before);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await m.syncNow('poll');
+    expect(logins()).toBe(before + 1);
+    await m.syncNow('poll');
+    expect(logins()).toBe(before + 1);
+    await m.shutdown();
+  });
+
   it('IMAP_SYNC_INTERVAL_FLOOR_SECONDS spaces the ticks past the 120 s ceiling, and the stale warning with them', async () => {
     const { m, ticks } = setup({
       maxPersistentPerHost: 1,

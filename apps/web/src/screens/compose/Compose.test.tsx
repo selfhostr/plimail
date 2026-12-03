@@ -482,7 +482,7 @@ describe('Écrire in a window of its own', () => {
   it('the chevron of Écrire offers it, and opens an empty message there', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
     await renderApp('/mail');
-    await userEvent.click(screen.getByRole('button', { name: 'Autres façons d’écrire' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Options du nouveau message' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Écrire dans une nouvelle fenêtre' }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(String(open.mock.calls[0]?.[0])).toBe('/compose?new=1');

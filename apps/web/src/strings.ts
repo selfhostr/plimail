@@ -172,7 +172,7 @@ export const t = {
     emojiFailed: 'Impossible de charger les emoji.',
     popOut: 'Ouvrir dans une nouvelle fenêtre',
     newInWindow: 'Écrire dans une nouvelle fenêtre',
-    composeMenu: 'Autres façons d’écrire',
+    composeMenu: 'Options du nouveau message',
     windowLabel: "Fenêtre d'écriture",
     moreOptions: 'Plus d’options',
     minimize: 'Réduire',

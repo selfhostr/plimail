@@ -11,6 +11,15 @@ import { IconHelp, IconLogout } from './icons.tsx';
 import s2 from './ProfileMenu.module.css';
 import { p } from './strings.ts';
 
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
 export function ProfileMenu({
   name,
   label,
@@ -31,7 +40,10 @@ export function ProfileMenu({
     <MenuTrigger>
       {/* The initial and the name; the column's stylesheet cuts the name with … when it is narrow, and hides it
           when it is very narrow. The accessible name always has it. */}
-      <Button className={className} aria-label={name ? `${name} ${label}` : label}>
+      <Button className={className}>
+        {/* The name comes from this text, not from an aria-label: the label would have to contain the visible
+            initial and name (axe label-content-name-mismatch). */}
+        <span style={VISUALLY_HIDDEN}>{name ? `${name} ${label}` : label}</span>
         <span aria-hidden="true" className={avatarClass} title={name}>
           {name.charAt(0).toUpperCase()}
         </span>

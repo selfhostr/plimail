@@ -486,6 +486,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
 
       const updated = await store.update(userId, params.id, patch as AccountPatch);
       if (!updated) return notFound(c);
+      // The engine caches the categorization switch per account: the next sync must see the new one.
+      if ('categorization_enabled' in patch) engine.invalidateCategories(userId);
 
       // After the answer is built, fire and forget, one chain at a time per account so a quick double
       // toggle cannot run two overlapping disconnect then connect chains.

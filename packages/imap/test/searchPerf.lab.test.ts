@@ -88,12 +88,17 @@ describe('search on 100 000 messages', () => {
   // Rare words go through the trigram index, common ones read the newest rows in order and stop at the
   // page. In between (a word in 1 % of the mail), the planner may take either: both are fast.
   const EITHER = ['idx_messages_search_trgm', 'idx_messages_search_order'];
+  // from: and subject: match a tenth of a percent of the mail, but LIKE '%...%' is estimated from the
+  // histogram of the index expression: when ANALYZE happens to put a matching value on one of its 100 bounds,
+  // the estimate is 1 % and the planner walks the newest rows instead (about 1 run in 8 for the sender). Both
+  // plans are fast; the time bound below is what holds them to it.
+  const OWN_OR_ORDER = (own: string) => [own, 'idx_messages_search_order'];
   it.each([
     ['a rare word', 'zebracorn', ['idx_messages_search_trgm']],
     ['a word in nearly every message', 'budget', ['idx_messages_search_order']],
     ['an address', 'sender77@d27.example.com', ['idx_messages_search_trgm']],
-    ['a sender', 'from:sender421@', ['idx_messages_search_from']],
-    ['a subject', 'subject:#4242', ['idx_messages_search_subject']],
+    ['a sender', 'from:sender421@', OWN_OR_ORDER('idx_messages_search_from')],
+    ['a subject', 'subject:#4242', OWN_OR_ORDER('idx_messages_search_subject')],
     ['Japanese in 1 % of the mail', '東京都', EITHER],
     ['two words', 'zebracorn sender', ['idx_messages_search_trgm']],
     ['a word and an operator', 'zebracorn is:read -has:attachment', ['idx_messages_search_trgm']],
@@ -103,9 +108,18 @@ describe('search on 100 000 messages', () => {
     const { rows } = await sql<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>`
       EXPLAIN (FORMAT JSON) SELECT m.id FROM messages m WHERE ${plan.where}
       ORDER BY ${SEARCH_ORDER} LIMIT 50`.execute(db);
-    const all = nodes((rows[0] as { 'QUERY PLAN': [{ Plan: PlanNode }] })['QUERY PLAN'][0].Plan);
-    expect(all.filter((n) => n['Node Type'] === 'Seq Scan' && n['Relation Name'] === 'messages')).toEqual([]);
-    expect(all.some((n) => indexes.includes(n['Index Name'] ?? ''))).toBe(true);
+    const root = (rows[0] as { 'QUERY PLAN': [{ Plan: PlanNode }] })['QUERY PLAN'][0].Plan;
+    const all = nodes(root);
+    // the whole plan in the message, so a red run says which way the planner went and on what estimate
+    const shown = JSON.stringify(root, null, 1);
+    expect(
+      all.filter((n) => n['Node Type'] === 'Seq Scan' && n['Relation Name'] === 'messages'),
+      shown,
+    ).toEqual([]);
+    expect(
+      all.some((n) => indexes.includes(n['Index Name'] ?? '')),
+      shown,
+    ).toBe(true);
 
     const started = performance.now();
     const ids = await searchMessageIds(db, { userId, q, limit: 50, offset: 0 });

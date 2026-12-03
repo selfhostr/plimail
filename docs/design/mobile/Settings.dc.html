@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Réglages</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+  <div style="flex: 1; overflow: hidden; padding: 56px 16px 16px; display: flex; flex-direction: column; gap: 22px">
+    <h1 style="margin: 0; font-size: 30px; font-weight: 600">Réglages</h1>
+
+    <div style="display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 16px; background: #0d0f12; border: 1px solid #16191e">
+      <div style="width: 48px; height: 48px; border-radius: 24px; background: #23272e; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 600" aria-hidden="true">N</div>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+        <span style="font-size: 16px; font-weight: 600">noe</span>
+        <span style="font-size: 13px; color: #8a919c">mail.exemple.ch · 4 comptes</span>
+      </div>
+      <span style="font-size: 14px; color: #7da9ff">Changer</span>
+    </div>
+
+    <sc-for list="{{sections}}" as="s" hint-placeholder-count="2">
+      <div style="display: flex; flex-direction: column; border-radius: 16px; background: #0d0f12; border: 1px solid #16191e">
+        <sc-for list="{{s.rows}}" as="r" hint-placeholder-count="3">
+          <div style="display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; border-bottom: 1px solid #16191e">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c9cdd3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.icon}}"></path></svg>
+            <span style="flex: 1; font-size: 16px">{{r.label}}</span>
+            <span style="font-size: 14px; color: #8a919c">{{r.value}}</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7a818c" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+
+    <button style="height: 50px; border: 0; border-radius: 16px; background: #0d0f12; color: #ff8a8a; font: 500 16px Inter, sans-serif">Se déconnecter</button>
+  </div>
+
+  <nav aria-label="Navigation" style="height: 84px; box-sizing: border-box; padding: 8px 8px 28px; border-top: 1px solid #16191e; background: #0b0d10; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))">
+    <a href="Inbox.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3z"></path><path d="m3 7 9 6 9-6"></path></svg>Courrier</a>
+    <a href="Agenda.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v16H3zM3 10h18M8 3v4M16 3v4"></path></svg>Agenda</a>
+    <a href="Contacts.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="9" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>Contacts</a>
+    <a href="#" aria-current="page" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #eceef1; text-decoration: none; font-size: 11px; font-weight: 500">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg>Réglages</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+  return {
+    sections: [
+      { rows: [
+        { label: 'Comptes mail', value: '4', icon: 'M3 5h18v14H3zM3 7l9 6 9-6' },
+        { label: 'Signatures', value: '', icon: 'M4 20c4-1 6-9 9-9 2 0 1 4 3 4s3-2 4-3M4 20h16' },
+        { label: 'Notifications', value: 'Activées', icon: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0' },
+        { label: 'Apparence', value: 'Sombre', icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' }
+      ] },
+      { rows: [
+        { label: 'Verrouillage', value: '30 min', icon: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4' },
+        { label: 'Appareils connectés', value: '3', icon: 'M7 3h10v18H7zM11 18h2' },
+        { label: 'Clés PGP', value: '', icon: 'M15 7a4 4 0 1 1-3.5 6L5 19v-3h3v-3h3l1.5-1.5A4 4 0 0 1 15 7z' }
+      ] }
+    ]
+  };
+}
+}
+</script>
+</body>
+</html>

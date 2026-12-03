@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Scanner un QR code</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #050607; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; padding: 56px 16px 40px">
+  <div style="display: flex; align-items: center; justify-content: space-between">
+    <button aria-label="Fermer" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #111419; color: #eceef1; display: flex; align-items: center; justify-content: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+    </button>
+    <span style="font-size: 17px; font-weight: 600">Scanner</span>
+    <button aria-label="Lampe" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #111419; color: #eceef1; display: flex; align-items: center; justify-content: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 6H9zM9 9h6v12H9zM12 13v3"></path></svg>
+    </button>
+  </div>
+
+  <div style="flex: 1; display: flex; align-items: center; justify-content: center">
+    <div style="position: relative; width: 264px; height: 264px; border-radius: 28px; background: #0d0f12">
+      <div style="position: absolute; left: 0; top: 0; width: 48px; height: 48px; border-left: 4px solid #eceef1; border-top: 4px solid #eceef1; border-top-left-radius: 28px"></div>
+      <div style="position: absolute; right: 0; top: 0; width: 48px; height: 48px; border-right: 4px solid #eceef1; border-top: 4px solid #eceef1; border-top-right-radius: 28px"></div>
+      <div style="position: absolute; left: 0; bottom: 0; width: 48px; height: 48px; border-left: 4px solid #eceef1; border-bottom: 4px solid #eceef1; border-bottom-left-radius: 28px"></div>
+      <div style="position: absolute; right: 0; bottom: 0; width: 48px; height: 48px; border-right: 4px solid #eceef1; border-bottom: 4px solid #eceef1; border-bottom-right-radius: 28px"></div>
+      <div style="position: absolute; left: 24px; right: 24px; top: 130px; height: 2px; background: #7da9ff; border-radius: 1px"></div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; padding: 0 16px">
+    <p style="margin: 0; font-size: 17px; font-weight: 600">Visez le QR code affiché par Plimail</p>
+    <p style="margin: 0; font-size: 14px; line-height: 1.45; color: #8a919c">Sur ordinateur : Réglages › Sécurité › Appareils › Connecter un téléphone, ou « Se connecter avec le téléphone » sur la page de connexion.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

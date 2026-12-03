@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Contacts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+  <div style="padding: 56px 16px 8px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <h1 style="margin: 0; font-size: 30px; font-weight: 600">Contacts</h1>
+      <button aria-label="Nouveau contact" style="width: 44px; height: 44px; margin-right: -10px; border: 0; background: transparent; color: #eceef1; display: flex; align-items: center; justify-content: center">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+      </button>
+    </div>
+    <label style="height: 40px; padding: 0 12px; border-radius: 12px; background: #111419; color: #8a919c; display: flex; align-items: center; gap: 8px">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input placeholder="Rechercher 236 contacts" aria-label="Rechercher" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #eceef1; font: 15px Inter, sans-serif; outline: none">
+    </label>
+    <div style="display: flex; gap: 8px">
+      <span style="height: 30px; padding: 0 12px; border-radius: 15px; background: #eceef1; color: #07080a; font-size: 13px; font-weight: 600; display: flex; align-items: center">Tous</span>
+      <span style="height: 30px; padding: 0 12px; border-radius: 15px; background: #111419; font-size: 13px; display: flex; align-items: center">Contacts</span>
+      <span style="height: 30px; padding: 0 12px; border-radius: 15px; background: #111419; font-size: 13px; display: flex; align-items: center">Collectés</span>
+    </div>
+  </div>
+
+  <div style="flex: 1; overflow: hidden; display: flex; flex-direction: column">
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+      <div style="padding: 10px 16px 4px; font-size: 13px; font-weight: 600; color: #8a919c">{{g.letter}}</div>
+      <sc-for list="{{g.people}}" as="p" hint-placeholder-count="3">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px">
+          <div style="width: 40px; height: 40px; border-radius: 20px; background: #1d2128; display: flex; align-items: center; justify-content: center; font-weight: 600" aria-hidden="true">{{p.ini}}</div>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid #16191e; padding-bottom: 10px">
+            <span style="font-size: 15px">{{p.name}}</span>
+            <span style="font-size: 13px; color: #8a919c">{{p.email}}</span>
+          </div>
+        </div>
+      </sc-for>
+    </sc-for>
+  </div>
+
+  <nav aria-label="Navigation" style="height: 84px; box-sizing: border-box; padding: 8px 8px 28px; border-top: 1px solid #16191e; background: #0b0d10; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))">
+    <a href="Inbox.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3z"></path><path d="m3 7 9 6 9-6"></path></svg>Courrier</a>
+    <a href="Agenda.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v16H3zM3 10h18M8 3v4M16 3v4"></path></svg>Agenda</a>
+    <a href="#" aria-current="page" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #eceef1; text-decoration: none; font-size: 11px; font-weight: 500">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="9" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>Contacts</a>
+    <a href="Settings.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg>Réglages</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+  return {
+    groups: [
+      { letter: 'C', people: [ { ini: 'C', name: 'Camille Rochat', email: 'camille.rochat@exemple.ch' }, { ini: 'C', name: 'Claire Dubois', email: 'claire@exemple.ch' } ] },
+      { letter: 'L', people: [ { ini: 'L', name: 'Léa Martin', email: 'lea.martin@exemple.ch' }, { ini: 'L', name: 'Louis Favre', email: 'louis@exemple.ch' } ] },
+      { letter: 'M', people: [ { ini: 'M', name: 'Mathieu', email: 'mathieu@exemple.ch' } ] }
+    ]
+  };
+}
+}
+</script>
+</body>
+</html>

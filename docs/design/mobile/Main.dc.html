@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Connexion</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#7da9ff}a:hover{color:#a9c5ff}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; padding: 96px 24px 40px">
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 16px">
+    <svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#eceef1" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M10 18h44v28H10z"></path><path d="m10 18 22 16 22-16"></path><path d="M42 46l12-12v12z" fill="#eceef1"></path></svg>
+    <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em">Plimail</h1>
+    <p style="margin: 0; font-size: 15px; color: #8a919c; text-align: center">Connectez-vous à votre serveur Plimail.</p>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 48px">
+    <label for="srv" style="font-size: 13px; color: #8a919c">Serveur</label>
+    <input id="srv" type="url" value="mail.exemple.ch" style="height: 50px; box-sizing: border-box; padding: 0 14px; border: 1px solid #23272e; border-radius: 12px; background: #111419; color: #eceef1; font: 16px Inter, sans-serif">
+  </div>
+
+  <div style="flex: 1"></div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <button style="height: 52px; border: 0; border-radius: 14px; background: #eceef1; color: #07080a; font: 600 16px Inter, sans-serif; display: flex; align-items: center; justify-content: center; gap: 10px">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"></path></svg>
+      Scanner un QR code
+    </button>
+    <button style="height: 52px; border: 1px solid #23272e; border-radius: 14px; background: transparent; color: #eceef1; font: 500 16px Inter, sans-serif">Identifiant et mot de passe</button>
+    <p style="margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: #8a919c; text-align: center">Le QR code s'affiche dans Plimail sur ordinateur :<br>Réglages › Sécurité › Appareils.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

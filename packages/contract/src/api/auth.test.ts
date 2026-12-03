@@ -48,7 +48,7 @@ const examples: Record<string, [number, unknown]> = {
   'auth.sendEmailOtp': [200, { ok: true, emailHint: 'j**e@example.com' }],
   'auth.verifyEmailOtp': [401, { error: 'Invalid or expired code' }],
   'auth.enrollmentSetup': [200, QR],
-  'auth.enrollmentEnable': [200, { user: { ...USER, totpEnabled: true } }],
+  'auth.enrollmentEnable': [200, { user: { ...USER, totpEnabled: true }, recoveryCodes: ['abcde-fghjk'] }],
   'auth.logout': [200, { ok: true, endSessionUrl: null }],
   'auth.me': [200, { user: { ...USER, hasPassword: true, hasLockPin: false, locked: false } }],
   'auth.sessions': [
@@ -158,7 +158,7 @@ const examples: Record<string, [number, unknown]> = {
   'auth.pushSubscribe': [400, { error: 'Push endpoint must use HTTPS.' }],
   'auth.pushUnsubscribe': [200, OK],
   'totp.setup': [200, QR],
-  'totp.enable': [200, OK],
+  'totp.enable': [200, { ok: true, recoveryCodes: ['abcde-fghjk'] }],
   'totp.cancel': [200, OK],
   'totp.disable': [403, { error: 'Incorrect password' }],
   'totp.recoveryCodesStatus': [200, { remaining: 8, used: 2, generatedAt: '2026-12-02T09:15:00.000Z' }],

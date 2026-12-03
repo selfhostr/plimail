@@ -112,9 +112,9 @@
 .panel {
   position: absolute;
   top: calc(100% + var(--space-2));
-  right: 0;
   left: 0;
   z-index: 25;
+  width: max(100%, 440px);
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -211,15 +211,15 @@
   min-width: 0;
   height: 30px;
   padding: 0 var(--space-5);
-  border: 1px solid transparent;
+  border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   color: var(--c-ink);
   font: var(--fs-md) var(--font-ui);
 }
 
 .input:focus-visible {
-  border-color: var(--c-line-strong);
+  border-color: var(--c-ink-2);
   outline: none;
 }
 

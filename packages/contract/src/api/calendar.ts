@@ -108,8 +108,10 @@ export const DueReminder = z.object({
  * (a VALARM `TRIGGER:-PT<n>M`), or a UTC instant (`TRIGGER;VALUE=DATE-TIME`).
  */
 export const Reminder = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('relative'), minutes: z.number().int().min(0).max(100000) }),
-  z.object({ kind: z.literal('absolute'), at: IsoInstant }),
+  z
+    .object({ kind: z.literal('relative'), minutes: z.number().int().min(0).max(100000) })
+    .meta({ id: 'ReminderRelative' }),
+  z.object({ kind: z.literal('absolute'), at: IsoInstant }).meta({ id: 'ReminderAbsolute' }),
 ]);
 
 /** The default reminders of one calendar (`calendar.listReminderDefaults`), relative ones only. */

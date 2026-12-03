@@ -973,3 +973,44 @@ describe('shipped allowlist, G2 run 12: AI, notifications, notification folders,
     expect(unexplained([contract(over, 'status', 'status', 200, 429)])).toBe(1);
   });
 });
+
+describe('shipped allowlist, G2 run 13: calendar sharing, uploaded attachments', () => {
+  const contract = (
+    c: string,
+    path: string,
+    kind: Difference['kind'],
+    legacy: Json | undefined,
+    neu: Json | undefined,
+  ): Difference => ({
+    source: 'contract',
+    key: '(contract)',
+    routeId: c.replace(/ \[.*$/, ''),
+    case: c,
+    path,
+    kind,
+    legacy,
+    new: neu,
+  });
+  const unexplained = (d: Difference[]) => explain(d, explained).unexplained;
+
+  it('new routes: the old 404 page, or a case that could not run there', () => {
+    expect(unexplained([contract('calendar.addShare [ok]', 'status', 'status', 404, 200)])).toBe(0);
+    expect(unexplained([contract('calendar.updateShare [ok]', 'status', 'status', 0, 200)])).toBe(0);
+    expect(unexplained([contract('mailSend.uploadAttachment [ok]', 'status', 'status', 404, 201)])).toBe(0);
+    expect(
+      unexplained([
+        contract('mailSend.deleteAttachment [unknown]', 'response', 'type', '<!DOCTYPE html>\n<html>', {
+          error: 'Attachment not found',
+        }),
+      ]),
+    ).toBe(0);
+    expect(unexplained([contract('calendar.addShare [ok]', 'status', 'status', 200, 500)])).toBe(1);
+    expect(unexplained([contract('calendar.listCalendars', 'status', 'status', 404, 200)])).toBe(1);
+  });
+
+  it('the public feed: 404 for an unknown token where the old auth middleware said 401', () => {
+    const c = 'calendar.publicFeed [unknown token]';
+    expect(unexplained([contract(c, 'status', 'status', 401, 404)])).toBe(0);
+    expect(unexplained([contract(c, 'status', 'status', 401, 200)])).toBe(1);
+  });
+});

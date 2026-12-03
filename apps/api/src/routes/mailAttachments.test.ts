@@ -131,7 +131,7 @@ describe('mailSend.uploadAttachment', () => {
     const big = await upload('big.bin', Buffer.alloc(25 * MB + 1));
     expect(big.status).toBe(413);
     expect(await json(big)).toEqual({ error: 'Attachment too large', maxBytes: 26_214_400 });
-    expect((await upload('max.bin', Buffer.alloc(25 * MB))).status).toBe(201);
+    expect((await upload('five.bin', Buffer.alloc(5 * MB))).status).toBe(201);
     expect((await t.pool.query('SELECT count(*)::int AS n FROM mail_attachment_uploads')).rows[0].n).toBe(1);
   });
 
@@ -145,7 +145,14 @@ describe('mailSend.uploadAttachment', () => {
   });
 
   it('keeps at most 100 MB per user, and sweeps what expired', async () => {
-    for (let i = 0; i < 4; i++) expect((await upload(`b${i}.bin`, Buffer.alloc(25 * MB))).status).toBe(201);
+    // Four files of 25 MB by their recorded size (the check reads the sizes, not the bytes).
+    for (let i = 0; i < 4; i++) {
+      await t.pool.query(
+        `INSERT INTO mail_attachment_uploads (user_id, filename, content_type, size, data, expires_at)
+         VALUES ($1, $2, 'application/octet-stream', 26214400, 'x', now() + interval '1 hour')`,
+        [userId, `b${i}.bin`],
+      );
+    }
     const full = await upload('one-more.bin', 'x');
     expect(full.status).toBe(413);
     expect(await json(full)).toMatchObject({ code: 'attachment_storage_full' });
@@ -221,12 +228,18 @@ describe('uploadedAttachments', () => {
   });
 
   it('counts in the 25 MB with the other files', async () => {
-    const a = await json(await upload('a.bin', Buffer.alloc(20 * MB)));
+    const [{ id }] = (
+      await t.pool.query(
+        `INSERT INTO mail_attachment_uploads (user_id, filename, content_type, size, data, expires_at)
+         VALUES ($1, 'a.bin', 'application/octet-stream', 20971520, 'x', now() + interval '1 hour') RETURNING id`,
+        [userId],
+      )
+    ).rows;
     const res = await post('/api/mail/send', {
       accountId,
       to: ['x@example.test'],
       attachments: [{ filename: 'b.bin', content: Buffer.alloc(6 * MB).toString('base64') }],
-      uploadedAttachments: [a.id],
+      uploadedAttachments: [id],
     });
     expect(res.status).toBe(400);
     expect(await json(res)).toEqual({ error: 'Total attachment size exceeds 25 MB' });

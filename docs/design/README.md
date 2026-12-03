@@ -48,6 +48,12 @@ The agenda: `captures/calendar-mockup-app-diff.png` (mockup, app, pixel diff; 0.
 thread, the mockup and their pixel diff, at 1440 × 900. The test regenerates it in
 `apps/web/test-results/visual-mail/`.
 
+`captures/mail-extras/` shows the mail screen's additions, which have no mockup of their own and reuse the
+Main mockup's surfaces, menus and rows: the selection bar, the undo bar, the move menu, a folder's menu,
+the whole thread under the open message, the remote images bar, a PDF preview, the original headers, the
+snooze menu and the snoozed view, and the scheduled sends. `apps/web/e2e/mail-extras.spec.ts` and
+`mail-pdf.spec.ts` regenerate them in `apps/web/test-results/mail-extras/`, with axe on each state.
+
 The AI assistant (`apps/web/e2e/ai.spec.ts`): `captures/ai-menu-mockup-app-diff.png` is its menu against
 `aiOpen` of `Main.dc.html` (mockup, app, pixel diff; 2.58 % of the menu's pixels differ, all in the
 antialiasing of its text). `ai-summary.png`, `ai-tasks.png` and `ai-event.png` show the answer panel under the

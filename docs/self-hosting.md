@@ -56,6 +56,7 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
+    shm_size: 256mb
     environment:
       POSTGRES_USER: mailflow
       POSTGRES_PASSWORD: ${DB_PASSWORD:?}
@@ -82,6 +83,13 @@ DB_PASSWORD=<a password>
 Check the values first with `docker compose run --rm --no-deps -T plimail node dist/server.mjs --check-config`
 (prints `config ok`, needs no database). Then run `docker compose up -d`. Migrations are applied at every start; an empty database gets the base schema.
 The image's health check is `GET /api/health` on port 3000.
+
+`shm_size: 256mb` raises the container's `/dev/shm` from Docker's 64 MB. PostgreSQL puts the shared memory of
+parallel queries and parallel `VACUUM` there; with 64 MB a parallel hash join or the vacuum of a big `messages`
+table fails with `could not resize shared memory segment ... No space left on device` (seen on the lab with
+250 000 messages). Keep it at least 256 MB; with a raised `work_mem` or `max_parallel_workers_per_gather`, give
+it more. An existing deployment only needs the line added and the `postgres` service recreated
+(`docker compose up -d postgres`).
 
 Keep `ENCRYPTION_KEY` safe and never change it: it encrypts the stored mail passwords and tokens. Lose it
 and every account has to be signed in again (see [`security.md`](security.md)).
@@ -191,6 +199,9 @@ Take a dump first (migrations run at start and are not reversible in practice). 
 again; do not `pg_restore` over data newer than the dump.
 
 Coming from the old plimail/MailFlow backend: see [`migrating.md`](migrating.md).
+On such a database the start checks the old backend's `schema_migrations` first and refuses a database older than
+the one it was built against, naming the missing migrations: upgrade the old backend and start it once, then
+switch. `--check-config=schema` runs that check alone (read only).
 
 ## `stop_grace_period`
 

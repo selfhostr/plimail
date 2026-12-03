@@ -52,8 +52,8 @@ import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { FindBar } from './FindBar.tsx';
-import { fileSize, fullDate, initial, readingDate, recipients, senderLabel, threadTime } from './format.ts';
-import { IconContrast, IconForward, IconImage, IconMore, IconReply, IconReplyAll } from './icons.tsx';
+import { fileSize, fullDate, initial, readingDate, recipientList, senderLabel, threadTime } from './format.ts';
+import { IconAt, IconContrast, IconForward, IconGlobe, IconImage, IconMore, IconReply, IconReplyAll } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { MovePopover } from './MoveMenu.tsx';
@@ -487,6 +487,36 @@ function FoldedMessage(props: Props & { m: ThreadMsg }) {
 
 const NO_PGP: PgpPart = { signs: [], body: null };
 
+/** "à Alice +2": the first recipient, the rest counted; everyone shows on hover, on focus and on click. */
+export function Recipients({ to, count }: { to: string[]; count: number }) {
+  const [open, setOpen] = useState(false);
+  const [first, ...rest] = to;
+  return (
+    <>
+      {first ? (
+        <TooltipTrigger delay={300} closeDelay={0} isOpen={open} onOpenChange={setOpen}>
+          <Focusable>
+            <button type="button" className={s.recipients} data-recipients onClick={() => setOpen((v) => !v)}>
+              <span className={s.recipientsTo}>{t.messages.to}</span>
+              <span className={s.recipientsFirst}>{first}</span>
+              {rest.length > 0 ? <span className={s.recipientsMore}>+{rest.length}</span> : null}
+            </button>
+          </Focusable>
+          <Tooltip
+            placement="bottom start"
+            offset={6}
+            className={s.tooltip}
+            UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
+          >
+            {to.join(', ')}
+          </Tooltip>
+        </TooltipTrigger>
+      ) : null}
+      {count > 1 ? <span className={s.recipientsCount}>{t.messages.count(count)}</span> : null}
+    </>
+  );
+}
+
 function BodySkeleton() {
   return (
     <div role="status" aria-label={t.loading} className={s.bodyState}>
@@ -548,10 +578,8 @@ function MessageContent({
   const kept = prefs.data?.readingTheme ?? readReadingTheme();
   const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : appBodyTheme());
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
-  const to = recipients([m.to_addresses, m.cc_addresses], ownAddresses);
-  const meta = [to ? `${t.messages.to} ${to}` : '', count > 1 ? t.messages.count(count) : '']
-    .filter(Boolean)
-    .join(', ');
+  const to = recipientList([m.to_addresses, m.cc_addresses], ownAddresses);
+  const meta = to.length > 0 || count > 1 ? <Recipients to={to} count={count} /> : null;
   // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.
   const attachments = (loaded?.attachments ?? []).filter(
     (a) =>
@@ -720,21 +748,31 @@ function MessageContent({
       <ReadReceipt messageId={m.id} />
       {askImages ? (
         <section className={s.images} aria-label={t.images.blocked}>
-          <IconImage size="sm" />
-          <span className={s.imagesText}>{t.images.blocked}</span>
+          <span className={s.imagesText}>
+            <IconImage size="sm" />
+            {t.images.blocked}
+          </span>
           <span className={s.imagesActions}>
-            <button type="button" className={s.imagesAction} onClick={() => setImages(true)}>
+            <Button className={s.imagesAction} icon={<IconImage size="sm" />} onPress={() => setImages(true)}>
               {t.images.show}
-            </button>
+            </Button>
             {sender ? (
-              <button type="button" className={s.imagesAction} onClick={() => void always('address', sender)}>
+              <Button
+                className={s.imagesAction}
+                icon={<IconAt size="sm" />}
+                onPress={() => void always('address', sender)}
+              >
                 {t.images.always(sender)}
-              </button>
+              </Button>
             ) : null}
             {domain.includes('.') ? (
-              <button type="button" className={s.imagesAction} onClick={() => void always('domain', domain)}>
+              <Button
+                className={s.imagesAction}
+                icon={<IconGlobe size="sm" />}
+                onPress={() => void always('domain', domain)}
+              >
                 {t.images.alwaysDomain(domain)}
-              </button>
+              </Button>
             ) : null}
           </span>
         </section>

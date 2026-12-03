@@ -180,7 +180,8 @@ describe('reading', () => {
     expect(await within(pane).findByRole('heading', { level: 2, name: 'Re: shadow run G3' })).toBeTruthy();
     // The open message's sender; the thread's other message from Mathieu may be folded under it too.
     expect(within(pane).getAllByText('Mathieu')[0]).toBeTruthy();
-    expect(within(pane).getByText('à noe@selfhostr.ch, 3 messages')).toBeTruthy();
+    expect(within(pane).getByText('noe@selfhostr.ch')).toBeTruthy();
+    expect(within(pane).getByText('3 messages')).toBeTruthy();
     expect(within(pane).getByText('09:52')).toBeTruthy();
 
     const files = await within(pane).findByRole('list', { name: 'Pièces jointes' });

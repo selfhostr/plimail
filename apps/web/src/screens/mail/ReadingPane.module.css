@@ -80,14 +80,62 @@
   font-size: var(--fs-md);
 }
 
+/* The recipients keep room for one address and "+N": the line wraps under them before it squeezes them. */
 .meta {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: min(8rem, 100%);
   overflow: hidden;
   white-space: nowrap;
+}
+
+.recipients {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+  outline: none;
+}
+
+.recipients[data-hovered] .recipientsFirst {
+  text-decoration: underline dotted var(--c-ink-3);
+  text-underline-offset: 3px;
+}
+
+.recipients[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.recipientsTo,
+.recipientsMore,
+.recipientsCount {
+  flex-shrink: 0;
+}
+
+.recipientsFirst {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.recipientsMore {
+  color: var(--c-ink);
+  font-weight: var(--fw-medium);
 }
 
 .metaLine {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
@@ -404,9 +452,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  min-height: 38px;
-  padding: var(--space-2) var(--space-6);
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-5);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
   color: var(--c-ink-2);
@@ -414,6 +461,10 @@
 }
 
 .imagesText {
+  display: inline-flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: var(--space-3);
   color: var(--c-ink);
 }
 
@@ -421,31 +472,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  margin-left: calc(var(--space-2) * -1);
+  gap: var(--space-3);
 }
 
+/* The app's secondary button, one step smaller so the three choices share a line. */
 .imagesAction {
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-md) var(--font-ui);
-  text-decoration: underline;
-  text-decoration-color: var(--c-line-strong);
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.imagesAction:hover {
-  color: var(--c-ink-bright);
-  text-decoration-color: currentColor;
-}
-
-.imagesAction:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
+  height: 28px;
+  padding: 0 var(--space-5);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 
 /* Another message in the pane: it comes in with a short fade (never from fully transparent, which would

@@ -1,0 +1,252 @@
+// Calendar sharing (specs/api/calendar.md#sharing): shares by address, the public ICS link, and the calendars
+// shared with the user. Ann owns the calendar, Bob is an account of the instance, Carol is only an address.
+import { encrypt } from '@plimail/core';
+import { afterEach, describe, expect, it } from 'vitest';
+import { addUser } from '../calendar/testDb.ts';
+import { createKit, ics, type Kit, XRW } from '../calendar/testKit.ts';
+import { loginCookie, TEST_ENCRYPTION_KEY } from '../testing.ts';
+
+let kit: Kit;
+afterEach(async () => {
+  await kit?.runtime().idle();
+  await kit?.close();
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: test helper reading loosely
+const json = (res: Response): Promise<any> => res.json();
+
+async function mailAccount(userId: string, email: string) {
+  await kit.pg.db
+    .insertInto('email_accounts')
+    .values({
+      user_id: userId,
+      name: email,
+      email_address: email,
+      imap_host: 'imap.example.org',
+      imap_port: 993,
+      smtp_host: 'smtp.example.org',
+      smtp_port: 465,
+      auth_user: email,
+      auth_pass: encrypt('pw', TEST_ENCRYPTION_KEY) as string,
+    })
+    .execute();
+}
+
+/** Ann with a calendar holding a public and a private event, and Bob with a mail account. */
+async function setup() {
+  kit = await createKit();
+  await mailAccount(kit.userId, 'ann@example.org');
+  const cal = await kit.seedCalendar({ name: 'Family' });
+  await kit.seedEvent(cal, 'a.ics', ics({ uid: 'pub-1', summary: 'Dinner' }));
+  await kit.seedEvent(cal, 'b.ics', ics({ uid: 'priv-1', summary: 'Doctor', extra: ['CLASS:PRIVATE'] }));
+  const bobId = await addUser(kit.pg.db, 'bob');
+  kit.deps.users.add(bobId);
+  await mailAccount(bobId, 'Bob@Example.org');
+  await kit.pg.db.updateTable('users').set({ display_name: 'Bob B.' }).where('id', '=', bobId).execute();
+  const bobCookie = await loginCookie(kit.deps, { userId: bobId });
+  const asBob = (method: string, path: string, body?: unknown) =>
+    kit.app.request(path, {
+      method,
+      headers: {
+        cookie: bobCookie,
+        ...(method === 'GET' ? {} : XRW),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const share = async (email: string, permission = 'read') =>
+    kit.call('POST', `/api/calendar/calendars/${cal.calendarId}/shares`, { email, permission });
+  const window = '/api/calendar/events?from=2099-03-01T00:00:00Z&to=2099-03-02T00:00:00Z';
+  return { cal, asBob, share, window };
+}
+
+describe('calendar shares (owner side)', () => {
+  it('adds a share by address, telling an account of the instance from a plain address', async () => {
+    const { cal, share } = await setup();
+    const bob = await share('  BOB@example.org ');
+    expect(bob.status).toBe(200);
+    expect(await json(bob)).toMatchObject({
+      kind: 'user',
+      email: 'bob@example.org',
+      name: 'Bob B.',
+      permission: 'read',
+      status: 'pending',
+    });
+    const carol = await json(await share('carol@elsewhere.net'));
+    expect(carol).toMatchObject({ kind: 'email', name: null, status: 'pending' });
+
+    const list = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(list.shares.map((s: { email: string }) => s.email)).toEqual([
+      'bob@example.org',
+      'carol@elsewhere.net',
+    ]);
+    expect(list.publicLink).toBeNull();
+  });
+
+  it('refuses a bad address, your own, a duplicate, and write access it cannot honor', async () => {
+    const { cal, share } = await setup();
+    expect((await share('not-an-address')).status).toBe(400);
+    expect(await json(await share('ANN@example.org'))).toMatchObject({ code: 'own_address' });
+    expect((await share('bob@example.org')).status).toBe(200);
+    const dup = await share('Bob@example.org');
+    expect(dup.status).toBe(409);
+    expect((await json(dup)).code).toBe('already_shared');
+    // A shared calendar is read-only here: saying so beats a "write" that quietly reads.
+    const write = await share('carol@elsewhere.net', 'write');
+    expect(write.status).toBe(400);
+    expect((await json(write)).code).toBe('write_unavailable');
+    const id = (await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`)))
+      .shares[0].id;
+    const patched = await kit.call('PATCH', `/api/calendar/calendars/${cal.calendarId}/shares/${id}`, {
+      permission: 'write',
+    });
+    expect(patched.status).toBe(400);
+    const same = await kit.call('PATCH', `/api/calendar/calendars/${cal.calendarId}/shares/${id}`, {
+      permission: 'read',
+    });
+    expect(same.status).toBe(200);
+  });
+
+  it('removes a share and answers 404 for what is not the owner’s', async () => {
+    const { cal, share, asBob } = await setup();
+    const { id } = await json(await share('bob@example.org'));
+    // Bob is the recipient, not the owner: the owner's routes do not know the calendar for him.
+    expect((await asBob('GET', `/api/calendar/calendars/${cal.calendarId}/shares`)).status).toBe(404);
+    expect((await asBob('DELETE', `/api/calendar/calendars/${cal.calendarId}/shares/${id}`)).status).toBe(
+      404,
+    );
+    expect((await asBob('PUT', `/api/calendar/calendars/${cal.calendarId}/public-link`)).status).toBe(404);
+    const gone = await kit.call('DELETE', `/api/calendar/calendars/${cal.calendarId}/shares/${id}`);
+    expect(gone.status).toBe(200);
+    expect((await kit.call('DELETE', `/api/calendar/calendars/${cal.calendarId}/shares/${id}`)).status).toBe(
+      404,
+    );
+  });
+});
+
+describe('calendars shared with me', () => {
+  it('shows an invitation, adds the calendar read-only once accepted, hides private events', async () => {
+    const { cal, share, asBob, window } = await setup();
+    const { id } = await json(await share('bob@example.org'));
+    const pending = await json(await asBob('GET', '/api/calendar/shared-with-me'));
+    expect(pending.calendars).toEqual([
+      {
+        id,
+        calendarId: cal.calendarId,
+        name: 'Family',
+        color: expect.any(String),
+        ownerName: null,
+        ownerEmail: 'ann@example.org',
+        permission: 'read',
+        status: 'pending',
+      },
+    ]);
+    // Not accepted yet: nothing of Ann's calendar is visible to Bob.
+    expect(await json(await asBob('GET', '/api/calendar/calendars'))).toEqual([]);
+    expect((await json(await asBob('GET', window))).events).toEqual([]);
+
+    expect((await asBob('POST', `/api/calendar/shared-with-me/${id}`, { accept: true })).status).toBe(200);
+    const calendars = await json(await asBob('GET', '/api/calendar/calendars'));
+    expect(calendars).toHaveLength(1);
+    expect(calendars[0]).toMatchObject({ id: cal.calendarId, name: 'Family', readOnly: true, visible: true });
+    const events = (await json(await asBob('GET', window))).events;
+    expect(events.map((e: { summary: string }) => e.summary)).toEqual(['Dinner']);
+    expect(events[0].readOnly).toBe(true);
+    // Writes stay the owner's: Bob cannot edit, move or delete an event of the shared calendar.
+    const id0 = events[0].eventId;
+    expect((await asBob('PATCH', `/api/calendar/events/${id0}`, { title: 'x' })).status).toBe(404);
+    expect((await asBob('DELETE', `/api/calendar/events/${id0}`)).status).toBe(404);
+    expect((await kit.call('DELETE', `/api/calendar/calendars/${cal.calendarId}/shares/${id}`)).status).toBe(
+      200,
+    );
+    expect(await json(await asBob('GET', '/api/calendar/calendars'))).toEqual([]);
+    expect((await json(await asBob('GET', window))).events).toEqual([]);
+  });
+
+  it('declining or leaving deletes the invitation; another user’s share id is 404', async () => {
+    const { share, asBob, window } = await setup();
+    const a = await json(await share('bob@example.org'));
+    expect((await asBob('POST', `/api/calendar/shared-with-me/${a.id}`, { accept: false })).status).toBe(200);
+    expect((await json(await asBob('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+    expect((await asBob('DELETE', `/api/calendar/shared-with-me/${a.id}`)).status).toBe(404);
+
+    const b = await json(await share('bob@example.org'));
+    // Ann owns the calendar, the share is not addressed to her.
+    expect((await kit.call('POST', `/api/calendar/shared-with-me/${b.id}`, { accept: true })).status).toBe(
+      404,
+    );
+    expect((await kit.call('DELETE', `/api/calendar/shared-with-me/${b.id}`)).status).toBe(404);
+    await asBob('POST', `/api/calendar/shared-with-me/${b.id}`, { accept: true });
+    expect((await json(await asBob('GET', window))).events).toHaveLength(1);
+    expect((await asBob('DELETE', `/api/calendar/shared-with-me/${b.id}`)).status).toBe(200);
+    expect((await json(await asBob('GET', window))).events).toEqual([]);
+  });
+
+  it('an address only a CalDAV server lists does not receive the share', async () => {
+    const { share, asBob } = await setup();
+    await share('eve@example.org');
+    await kit.pg.db
+      .insertInto('caldav_accounts')
+      .values({
+        user_id: (
+          await kit.pg.db
+            .selectFrom('users')
+            .select('id')
+            .where('username', '=', 'bob')
+            .executeTakeFirstOrThrow()
+        ).id,
+        name: 'x',
+        server_url: 'https://dav.example.org/',
+        username: 'eve@example.org',
+        password: 'x',
+      })
+      .execute();
+    expect((await json(await asBob('GET', '/api/calendar/shared-with-me'))).calendars).toEqual([]);
+  });
+});
+
+describe('public link', () => {
+  it('serves a read-only ICS feed without a session, until it is revoked', async () => {
+    const { cal } = await setup();
+    const path = `/api/calendar/calendars/${cal.calendarId}/public-link`;
+    const made = await json(await kit.call('PUT', path));
+    expect(made.url).toMatch(/\/api\/calendar\/public\/[A-Za-z0-9_-]{43}\.ics$/);
+    expect(await json(await kit.call('PUT', path))).toEqual(made);
+    expect(
+      (await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`))).publicLink,
+    ).toEqual(made);
+
+    const feedPath = new URL(made.url).pathname;
+    const feed = await kit.app.request(feedPath);
+    expect(feed.status).toBe(200);
+    expect(feed.headers.get('content-type')).toContain('text/calendar');
+    expect(feed.headers.get('cache-control')).toBe('no-store');
+    const text = await feed.text();
+    expect(text).toContain('BEGIN:VCALENDAR');
+    expect(text).toContain('SUMMARY:Dinner');
+    expect(text).not.toContain('Doctor');
+    expect(text).not.toContain('METHOD:REQUEST');
+
+    expect((await kit.app.request('/api/calendar/public/short.ics')).status).toBe(404);
+    expect((await kit.app.request(`/api/calendar/public/${'A'.repeat(43)}.ics`)).status).toBe(404);
+
+    expect((await kit.call('DELETE', path)).status).toBe(200);
+    expect((await kit.app.request(feedPath)).status).toBe(404);
+    const again = await json(await kit.call('PUT', path));
+    expect(again.url).not.toBe(made.url);
+  });
+});
+
+describe('share targets', () => {
+  it('suggests accounts of the instance by address or name, not the asker', async () => {
+    const { asBob } = await setup();
+    const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=bob'));
+    expect(hit).toEqual({ users: [{ name: 'Bob B.', email: 'bob@example.org' }] });
+    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=B.'))).users).toHaveLength(1);
+    expect((await kit.call('GET', '/api/calendar/share-targets?q=b')).status).toBe(400);
+    expect((await json(await kit.call('GET', '/api/calendar/share-targets?q=ann'))).users).toEqual([]);
+    expect((await json(await asBob('GET', '/api/calendar/share-targets?q=ann'))).users).toEqual([
+      { name: null, email: 'ann@example.org' },
+    ]);
+  });
+});

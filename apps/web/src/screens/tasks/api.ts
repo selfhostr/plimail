@@ -117,7 +117,10 @@ function findTask(qc: QueryClient, id: string): Task | undefined {
 
 /** What the screen says when a write is refused, from the server's reason. */
 function writeError(err: unknown, fallback: string): string {
-  return err instanceof ApiError && err.code === 'conflict' ? t.tasksScreen.conflictError : fallback;
+  if (!(err instanceof ApiError)) return fallback;
+  if (err.code === 'conflict') return t.tasksScreen.conflictError;
+  const known = t.tasksScreen.ruleErrors.find(([pattern]) => err.message.startsWith(pattern));
+  return known ? known[1] : fallback;
 }
 
 /** The delay before a deleted task is really deleted, which is how long « Annuler » works. */

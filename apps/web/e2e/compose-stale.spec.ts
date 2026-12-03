@@ -15,9 +15,7 @@ async function deploy(context: BrowserContext): Promise<() => Promise<void>> {
 }
 
 async function expectComposeOpen(page: Page) {
-  await expect(
-    fromPicker(page.getByRole('region', { name: 'Nouveau message' })),
-  ).toBeVisible();
+  await expect(fromPicker(page.getByRole('region', { name: 'Nouveau message' }))).toBeVisible();
   await expect(page.getByText("Quelque chose s'est mal passé")).toHaveCount(0);
 }
 

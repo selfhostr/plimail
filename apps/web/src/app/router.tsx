@@ -283,7 +283,7 @@ function TasksGate({ children }: { children: ReactNode }) {
   const prefs = usePreferencesQuery();
   // The screen stays mounted while the preferences load (they are nearly always cached already): its own
   // keys must be bound before the app's, as they were.
-  return prefs.data && prefs.data.tasksEnabled !== true ? <Navigate to="/mail" replace /> : <>{children}</>;
+  return prefs.data && prefs.data.tasksEnabled !== true ? <Navigate to="/mail" replace /> : children;
 }
 
 const tasks = createRoute({

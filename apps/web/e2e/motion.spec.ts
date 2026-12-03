@@ -10,7 +10,8 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'motion');
 mkdirSync(outDir, { recursive: true });
 
 /** The names of every CSS animation that started in the page (a listener from the first script on). */
-const started = (page: Page) => page.evaluate(() => (window as unknown as { __anims: string[] }).__anims.join());
+const started = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __anims: string[] }).__anims.join());
 const shot = (page: Page, name: string) => page.screenshot({ path: join(outDir, `${name}.png`) });
 
 async function ready(page: Page) {
@@ -103,7 +104,9 @@ test.describe('motion on', () => {
       () =>
         new Promise<number[]>((resolve) => {
           const aside = document.querySelector('aside') as HTMLElement;
-          const button = document.querySelector<HTMLElement>('button[aria-expanded="true"][aria-label^="Replier"]');
+          const button = document.querySelector<HTMLElement>(
+            'button[aria-expanded="true"][aria-label^="Replier"]',
+          );
           const out: number[] = [];
           const start = performance.now();
           button?.click();

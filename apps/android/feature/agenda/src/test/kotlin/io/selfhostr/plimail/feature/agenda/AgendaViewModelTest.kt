@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.agenda
 
 import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.Dispatchers
@@ -117,10 +118,13 @@ class AgendaViewModelTest {
     @Test
     fun `hiding a calendar patches it and reloads the events`() = runTest {
         loaded()
+        routes["PATCH /api/calendar/calendars/c-home"] = 200 to
+            Fixtures.calendars.let { PlimailHttp.json.encodeToString(it.last().copy(visible = false)) }
         val before = requests.size
         vm.toggleCalendar("c-home")
         assertFalse(vm.state.value.calendar("c-home")!!.visible)
         awaitRequests(before + 2)
+        assertNull(vm.state.value.error)
         val (_, body) = sent("PATCH", "/api/calendar/calendars/c-home")
         assertEquals("false", json(body)["visible"]!!.jsonPrimitive.content)
     }

@@ -46,6 +46,9 @@ export function findRoute(method: string, pathname: string): Route | undefined {
  */
 const AHEAD: { method: string; pattern: RegExp; id: string; until: string }[] = [
   { method: 'GET', pattern: /^\/api\/ai\/settings$/, id: 'ai.getSettings', until: '#244' },
+  { method: 'GET', pattern: /^\/api\/notifications$/, id: 'notifications.list', until: '#310' },
+  // Asked on #49 ([noe] DEMANDE, event reminders, 2026-12-03): no backend PR yet.
+  { method: 'GET', pattern: /^\/api\/calendar\/reminders\/due$/, id: 'calendar.dueReminders', until: '#49' },
 ];
 
 const contractIds = new Set(compiled.map((c) => c.route.id));

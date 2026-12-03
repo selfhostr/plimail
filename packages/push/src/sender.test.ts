@@ -32,6 +32,7 @@ beforeAll(async () => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
+      if (req.url?.endsWith('/stall')) return; // a push service that never answers
       received.push({ headers: req.headers, body: Buffer.concat(chunks) });
       res.writeHead(status).end();
     });
@@ -90,6 +91,13 @@ describe('webPushSender', () => {
     await expect(webPushSender(vapid, null, local)({ ...target, endpoint }, '{}')).rejects.toMatchObject({
       statusCode: 410,
     });
+  });
+
+  it('gives up on a push service that never answers instead of waiting forever', async () => {
+    const stall = endpoint.replace(/\/abc$/, '/stall');
+    await expect(
+      webPushSender(vapid, null, { ...local, timeoutMs: 200 })({ ...target, endpoint: stall }, '{}'),
+    ).rejects.toThrow();
   });
 });
 

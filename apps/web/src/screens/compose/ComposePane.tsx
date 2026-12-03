@@ -90,6 +90,7 @@ function usePreferences() {
   return useQuery({
     queryKey: ['auth.getPreferences'],
     queryFn: ({ signal }) => api.call(route('auth.getPreferences'), {}, { signal }),
+    staleTime: 5 * 60_000,
   });
 }
 

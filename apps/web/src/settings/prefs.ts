@@ -29,6 +29,8 @@ export function usePreferencesQuery() {
   const query = useQuery({
     queryKey: PREFS_KEY,
     queryFn: ({ signal }) => api.call(route('auth.getPreferences'), {}, { signal }),
+    // Every write of a preference refetches it: the same key is read from three places, with one stale time.
+    staleTime: 5 * 60_000,
   });
   // Key presses read the setting synchronously (shortcuts/enabled.ts), so the query feeds it.
   const shortcuts = query.data?.shortcutsEnabled;

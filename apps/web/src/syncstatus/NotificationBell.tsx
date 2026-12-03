@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Button as AriaButton, Dialog, DialogTrigger, Heading, Link, Popover } from 'react-aria-components';
 import { api, useAccounts, useMe, useUnreadCounts } from '../app/api.ts';
+import { pushedStale, usePushUp } from '../app/push.ts';
 import { agoLabel } from './health.ts';
 import { useLocalNotices } from './noticeState.ts';
 import { buildNotices, type Notice, unreadCount } from './notices.ts';
@@ -42,6 +43,7 @@ export function useNotices() {
   const me = useMe().data?.user;
   const accounts = useAccounts().data ?? [];
   const attention = useUnreadCounts().data?.scheduled.attention ?? 0;
+  const pushUp = usePushUp();
   const scheduled = useQuery({
     queryKey: ['mailSend.listScheduled'],
     queryFn: ({ signal }) => api.call(route('mailSend.listScheduled'), {}, { signal }),
@@ -55,7 +57,9 @@ export function useNotices() {
   const server = useQuery({
     queryKey: [noticesRoute.id],
     queryFn: ({ signal }) => api.call(noticesRoute, { query: { limit: '50' } }, { signal }),
-    refetchInterval: (q) => (isMissing(q.state.error) ? false : 300_000),
+    // `notification` events refetch it; without the push it is read every 5 minutes.
+    staleTime: pushedStale,
+    refetchInterval: (q) => (isMissing(q.state.error) || pushUp ? false : 300_000),
     retry: (count, err) => !isMissing(err) && count < 2,
   });
   const [local, setLocal] = useLocalNotices(me?.id);

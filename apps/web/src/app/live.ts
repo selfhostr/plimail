@@ -5,7 +5,9 @@ import { createWsManager, type WsManager } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { closeForEvent } from '../pwa/closeRead.ts';
+import { isOwnFlagEcho } from '../screens/mail/ownFlags.ts';
 import { createEventBatcher } from './eventBatch.ts';
+import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
 
 /** `uid`: the user the page shows; the server refuses the socket of another user's session. */
@@ -20,7 +22,12 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
   useEffect(() => {
     if (!enabled) return;
     const sync = syncStoreFor(queryClient);
-    const batcher = createEventBatcher(queryClient, (event) => sync.dispatch(event));
+    const batcher = createEventBatcher(
+      queryClient,
+      (event) => sync.dispatch(event),
+      undefined,
+      isOwnFlagEcho,
+    );
     const manager: WsManager = createWsManager({
       url: wsUrl(window.location, userId),
       onEvent: (event) => {
@@ -31,7 +38,10 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
         batcher.flush();
         void queryClient.invalidateQueries();
       },
-      onStatus: (status) => sync.setStatus(status),
+      onStatus: (status) => {
+        sync.setStatus(status);
+        setPushUp(status === 'open');
+      },
       onInvalidFrame: (raw, reason) => console.warn(`ws: ignored frame (${reason})`, raw),
     });
     const revive = () => {
@@ -45,6 +55,7 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       window.removeEventListener('online', revive);
       manager.stop();
       batcher.stop();
+      setPushUp(false);
     };
   }, [enabled, userId, queryClient]);
 }

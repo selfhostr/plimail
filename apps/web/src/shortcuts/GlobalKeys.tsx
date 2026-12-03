@@ -97,8 +97,8 @@ export function GlobalKeys() {
       return;
     }
     if (found.prefix) {
+      // Not prevented: `g` has no default action, and AccountJump (g then 1…9) reads the same press.
       typed.current = seq;
-      e.preventDefault();
       timer.current = setTimeout(() => {
         typed.current = [];
       }, SEQUENCE_MS);

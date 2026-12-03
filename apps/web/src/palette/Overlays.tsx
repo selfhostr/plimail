@@ -1,5 +1,6 @@
 // The two windows that open from anywhere: the command palette (⌘K or Ctrl+K) and the shortcuts help (?, run by GlobalKeys).
 import { useEffect } from 'react';
+import { AccountJump } from '../accounts/AccountJump.tsx';
 import { ShortcutsHelp } from '../help/ShortcutsHelp.tsx';
 import { WhatsNew } from '../pages/WhatsNew.tsx';
 import { GlobalKeys } from '../shortcuts/GlobalKeys.tsx';
@@ -25,6 +26,7 @@ export function Overlays() {
       <GlobalKeys />
       <CommandPalette />
       <ShortcutsHelp />
+      <AccountJump />
       <WhatsNew />
     </>
   );

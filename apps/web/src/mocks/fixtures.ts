@@ -11,6 +11,7 @@ import type {
   UnreadCounts,
 } from '@plimail/contract';
 import type { z } from 'zod';
+import { ACCOUNT_COLORS } from '../accounts/palette.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -34,7 +35,7 @@ function account(n: number, name: string, email: string): In<typeof AccountWithA
     name,
     sender_name: 'Noé',
     email_address: email,
-    color: '#8a919c',
+    color: ACCOUNT_COLORS[(n - 1) % ACCOUNT_COLORS.length] ?? '#8a919c',
     icon: null,
     protocol: 'imap',
     imap_host: 'imap.example.test',

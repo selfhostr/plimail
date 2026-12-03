@@ -5,6 +5,7 @@
 // Single keys and `g` then a letter, as in the old app and in most webmails. None of them fire while the
 // user types in a field, in a menu or in a dialog, nor when "Raccourcis clavier" is off in Réglages
 // (`shortcuts/enabled.ts`), except the palette key which is not a single-key shortcut.
+import { m as acct } from '../accounts/strings.ts';
 import { t } from '../strings.ts';
 
 export type Scope = 'global' | 'mail' | 'calendar' | 'contacts' | 'tasks';
@@ -33,6 +34,8 @@ export const defs: readonly Def[] = [
   { id: 'go.contacts', scope: 'global', keys: [['g', 'c']], label: k.goContacts, by: 'app' },
   { id: 'go.tasks', scope: 'global', keys: [['g', 't']], label: k.goTasks, by: 'app' },
   { id: 'go.settings', scope: 'global', keys: [['g', 's']], label: k.goSettings, by: 'app' },
+  // accounts/AccountJump.tsx: the same g, then a digit
+  { id: 'go.account', scope: 'global', keys: [[...acct.help.keys]], label: acct.help.goTo, by: 'screen' },
   // Mail (screens/mail/keyboard.ts)
   { id: 'mail.next', scope: 'mail', keys: [['j']], label: k.next, by: 'screen' },
   { id: 'mail.previous', scope: 'mail', keys: [['k']], label: k.previous, by: 'screen' },

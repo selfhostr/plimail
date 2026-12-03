@@ -11,9 +11,12 @@ import {
 } from '@plimail/ui';
 import { type ReactNode, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
+import { useAccounts } from '../../app/api.ts';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
+import { SoonTag } from '../../soon/Soon.tsx';
 import { t } from '../../strings.ts';
 import { useReadAssistant } from '../ai/ReadAssistant.tsx';
 import { InvitationCard } from '../calendar/InvitationCard.tsx';
@@ -97,16 +100,19 @@ function Toolbar({ detail, ai, actions, onArchive, onDelete }: Props & { detail:
       <MenuTrigger>
         <IconButton aria-label={t.messages.replyMenu} icon={<IconReply />} />
         <Popover placement="bottom end" className={s.popover}>
-          {/* Compose is its own screen, not there yet: the choices are shown, not offered. */}
+          {/* Compose is its own screen, not there yet (#224): the choices are shown as coming, not offered. */}
           <Menu className={s.menu} disabledKeys={['reply', 'replyAll', 'forward']}>
-            <MenuItem id="reply" className={s.menuItem}>
+            <MenuItem id="reply" className={s.menuItem} textValue={t.messages.reply}>
               {t.messages.reply}
+              <SoonTag />
             </MenuItem>
-            <MenuItem id="replyAll" className={s.menuItem}>
+            <MenuItem id="replyAll" className={s.menuItem} textValue={t.messages.replyAll}>
               {t.messages.replyAll}
+              <SoonTag />
             </MenuItem>
-            <MenuItem id="forward" className={s.menuItem}>
+            <MenuItem id="forward" className={s.menuItem} textValue={t.messages.forward}>
               {t.messages.forward}
+              <SoonTag />
             </MenuItem>
           </Menu>
         </Popover>
@@ -139,6 +145,7 @@ function attachmentUrl(id: string, part: string): string {
 
 function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detail: Detail; ai: ReactNode }) {
   const body = useBody(detail.id);
+  const mark = accountMarks(useAccounts().data)?.get(detail.account_id);
   const reactions = useReactions(detail.id);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const loaded = body.data ?? null;
@@ -183,7 +190,14 @@ function Message({ detail, ai, threadCount, ownAddresses, now }: Props & { detai
         </div>
         <div className={s.who}>
           <span className={s.name}>{from}</span>
-          {meta ? <span className={s.meta}>{meta}</span> : null}
+          {mark ? (
+            <span className={s.metaLine}>
+              {meta ? <span className={s.meta}>{meta}</span> : null}
+              <AccountTag account={mark} />
+            </span>
+          ) : meta ? (
+            <span className={s.meta}>{meta}</span>
+          ) : null}
         </div>
         <time className={s.date} dateTime={detail.date ?? undefined} title={fullDate(detail.date)}>
           {readingDate(detail.date, now)}

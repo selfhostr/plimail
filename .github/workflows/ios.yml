@@ -86,7 +86,10 @@ jobs:
       - name: UI tests
         run: |
           xcodebuild test-without-building -project Plimail.xcodeproj -scheme Plimail -destination "$SIMULATOR" \
-            -derivedDataPath build/dd -resultBundlePath build/ui.xcresult -quiet
+            -derivedDataPath build/dd -resultBundlePath build/ui.xcresult -quiet || {
+            xcrun xcresulttool get test-results tests --path build/ui.xcresult --compact | head -c 20000
+            exit 1
+          }
       - name: Export the screenshots
         if: always()
         run: |
@@ -97,7 +100,10 @@ jobs:
           import json, re, shutil
           for test in json.load(open("build/attachments/manifest.json")):
               for a in test["attachments"]:
+                  if not a["exportedFileName"].endswith(".png"):
+                      continue
                   name = re.sub(r"_\d+_[0-9A-F-]{36}", "", a["suggestedHumanReadableName"])
+                  name = re.sub(r"[^\w.-]", "_", name)
                   shutil.copy(f"build/attachments/{a['exportedFileName']}", f"build/screenshots/{name}")
           EOF
           ls build/screenshots

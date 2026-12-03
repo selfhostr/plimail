@@ -60,8 +60,8 @@ final class SignInFlowUITests: XCTestCase {
         // One account through its chip.
         app.buttons["chip-CO"].tap()
         XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Travail"))
-        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["Dîner samedi ?"].exists)
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].waitForDisappearance())
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
 
         // The mailboxes, then one of them.
         app.buttons["mailboxesButton"].tap()
@@ -72,8 +72,8 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("5-boites")
         inbox.tap()
         XCTAssertTrue(app.staticTexts["listTitle"].waitForLabel("Boîte de réception"))
+        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Photos de la randonnée"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["Ordre du jour de jeudi"].exists)
         screenshot("6-boite-de-reception")
     }
 
@@ -104,6 +104,12 @@ final class SignInFlowUITests: XCTestCase {
 }
 
 extension XCUIElement {
+    func waitForDisappearance(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "exists == false")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
+    }
+
     func waitForLabel(_ label: String, timeout: TimeInterval = 15) -> Bool {
         let predicate = NSPredicate(format: "label == %@", label)
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)

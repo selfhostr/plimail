@@ -26,6 +26,7 @@ const TEXT_KEYS = [
   'font',
   'layout',
   'notificationSound',
+  'notificationVolume',
   'pageSize',
   'scrollMode',
   'syncInterval',

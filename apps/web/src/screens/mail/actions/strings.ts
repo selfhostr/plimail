@@ -13,6 +13,7 @@ export const xt = {
   junk: 'Signaler comme indésirable',
   notJunk: 'Pas indésirable',
   print: 'Imprimer',
+  printThread: 'Imprimer toute la conversation',
   download: 'Télécharger (.eml)',
   copyAddress: 'Copier l’adresse de l’expéditeur',
   copySubject: 'Copier l’objet',

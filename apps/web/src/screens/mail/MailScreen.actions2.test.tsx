@@ -71,7 +71,8 @@ describe('context menu', () => {
       /Catégorie/,
       /Bloquer l'expéditeur/,
       /Signaler comme indésirable/,
-      /Imprimer/,
+      /Imprimer$/,
+      /Imprimer toute la conversation/,
     ]) {
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     }

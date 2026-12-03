@@ -343,6 +343,18 @@ describe('saved searches', () => {
   });
 });
 
+describe('notification sound', () => {
+  it('stores the sound and the volume as text, and the contract knows both', () => {
+    expect(normalizePreferencesPatch({ notificationSound: 'marimba', notificationVolume: 40 })).toEqual({
+      set: { notificationSound: 'marimba', notificationVolume: '40' },
+    });
+    expect(
+      Preferences.safeParse(effectivePreferences({ notificationSound: 'marimba', notificationVolume: '40' }))
+        .data,
+    ).toMatchObject({ notificationSound: 'marimba', notificationVolume: '40' });
+  });
+});
+
 describe('reply templates', () => {
   const id = '5B0D3C3E-2F43-4F6B-9A8E-0C1D2E3F4A5B';
   const ERROR = { error: 'replyTemplates must be an array of { id, name, html }' };

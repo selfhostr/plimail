@@ -8,6 +8,7 @@ import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
 import type { DavDiscoveryServices } from './davDiscovery/services.ts';
+import type { OAuthSignIn } from './oauth/service.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
@@ -83,6 +84,11 @@ export type AppDeps = {
    * dry run then answer 503 `rules_unavailable`; the lists work without it.
    */
   rules?: RulesRunner;
+  /**
+   * Linking Google and Microsoft accounts with OAuth (routes/oauth.ts). Absent, or a provider missing from its
+   * `config`: that sign-in is not offered (`integrations.status` says so, the start routes refuse).
+   */
+  oauth?: OAuthSignIn;
   /** The AI assistant (routes/ai.ts). Absent: off, as with an empty `AI_PROVIDERS`. */
   ai?: AiServices;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */

@@ -26,8 +26,8 @@ import s from '../MailScreen.module.css';
 import { notify } from '../Notices.tsx';
 import p from '../Popover.module.css';
 import pv from '../Preview.module.css';
-import { printMail } from '../print/printMail.ts';
-import { useBody, useMailActions, useMessage } from '../queries.ts';
+import { printConversation, printMail } from '../print/printMail.ts';
+import { useBody, useMailActions, useMessage, useThread } from '../queries.ts';
 import { CATEGORY_IDS, categoryColor, categoryOf } from './categories.ts';
 import x from './Extra.module.css';
 import { bareSubject, listHost, type RuleSeedCondition, setRuleSeed } from './ruleSeed.ts';
@@ -42,6 +42,7 @@ export type ExtraKey =
   | 'block'
   | 'junk'
   | 'print'
+  | 'printThread'
   | 'download'
   | 'source'
   | 'copyAddress'
@@ -121,6 +122,13 @@ export function extraItems(
     <MenuItem key="print" id="print" className={p.item}>
       {xt.print}
     </MenuItem>,
+    ...(target.threadId
+      ? [
+          <MenuItem key="printThread" id="printThread" className={p.item}>
+            {xt.printThread}
+          </MenuItem>,
+        ]
+      : []),
     <MenuItem key="copyAddress" id="copyAddress" className={p.item} isDisabled={!target.fromEmail}>
       {xt.copyAddress}
     </MenuItem>,
@@ -184,6 +192,7 @@ export function ExtraProvider({
   const [menu, setMenu] = useState<{ target: Target; x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [printing, setPrinting] = useState<{ id: string; n: number } | null>(null);
+  const [printingThread, setPrintingThread] = useState<{ threadId: string; n: number } | null>(null);
   const printCount = useRef(0);
 
   const ctx = useMemo<Ctx>(
@@ -205,6 +214,10 @@ export function ExtraProvider({
             return actions.junk(target, !isJunk);
           case 'print':
             return setPrinting({ id: target.entry.id, n: ++printCount.current });
+          case 'printThread':
+            return target.threadId
+              ? setPrintingThread({ threadId: target.threadId, n: ++printCount.current })
+              : undefined;
           case 'download':
             return download(target.entry.id);
           case 'reply':
@@ -257,6 +270,13 @@ export function ExtraProvider({
         />
       ) : null}
       {dialog?.kind === 'source' ? <SourceDialog id={dialog.id} onClose={() => setDialog(null)} /> : null}
+      {printingThread ? (
+        <ThreadPrintSheet
+          key={printingThread.n}
+          threadId={printingThread.threadId}
+          onDone={() => setPrintingThread(null)}
+        />
+      ) : null}
       {printing ? <PrintSheet key={printing.n} id={printing.id} onDone={() => setPrinting(null)} /> : null}
     </Context.Provider>
   );
@@ -495,6 +515,51 @@ function SourceDialog({ id, onClose }: { id: string; onClose: () => void }) {
  * Print: the message alone (its headers, then its sanitized body) on A4, through a hidden frame built in
  * print/printMail.ts. The interface is not printed.
  */
+const nameList = (a: { name: string; email: string }[] | null) =>
+  (a ?? []).map((r) => (r.name ? `${r.name} <${r.email}>` : r.email)).join(', ');
+
+/** Prints every message of a conversation, oldest first, on the A4 sheet of a single message. */
+function ThreadPrintSheet({ threadId, onDone }: { threadId: string; onDone: () => void }) {
+  const thread = useThread(threadId, false);
+  const started = useRef(false);
+  useEffect(() => {
+    if (thread.isError) {
+      notify(xt.errors.print);
+      onDone();
+    }
+  }, [thread.isError, onDone]);
+  useEffect(() => {
+    const list = thread.data?.messages;
+    if (!list || list.length === 0 || started.current) return;
+    started.current = true;
+    const ordered = [...list].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    printConversation(
+      ordered[0]?.subject?.trim() || t.messages.noSubject,
+      {
+        from: xt.printFrom,
+        to: xt.printTo,
+        cc: xt.printCc,
+        date: xt.printDate,
+        attachments: xt.printAttachments,
+      },
+      ordered.map((m) => ({
+        id: m.id,
+        header: {
+          subject: m.subject?.trim() || t.messages.noSubject,
+          from: m.from_name ? `${m.from_name} <${m.from_email}>` : (m.from_email ?? ''),
+          to: nameList(m.to_addresses),
+          cc: nameList(m.cc_addresses),
+          date: fullDate(m.date) ?? '',
+          attachments: [],
+        },
+      })),
+    )
+      .catch(() => notify(xt.errors.print))
+      .finally(onDone);
+  }, [thread.data, onDone]);
+  return null;
+}
+
 function PrintSheet({ id, onDone }: { id: string; onDone: () => void }) {
   const message = useMessage(id);
   const body = useBody(id);

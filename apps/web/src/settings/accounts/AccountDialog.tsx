@@ -1,6 +1,7 @@
 // Add and edit a mail account in Réglages. The logic is `useAccountForm`, shared with the first-run page.
 import { route } from '@plimail/client';
 import { ColorPicker } from '../../accounts/ColorPicker.tsx';
+import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
 import { Select } from '../Controls.tsx';
 import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
@@ -79,6 +80,7 @@ export function AccountDialog({ account, onClose }: { account: Account | null; o
               {a.form.detected(a.form.sources[discovered.source] ?? discovered.source, discovered.domain)}
             </p>
           )}
+          {adding && <ProviderHelp email={draft.email} />}
           {oauthKind && (
             <OauthChoice
               kind={oauthKind}

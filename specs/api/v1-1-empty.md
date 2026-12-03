@@ -69,11 +69,6 @@ Front: Only offered when the AI status is enabled (`MessagePane.jsx` l. 1918), w
 
 Source: `backend/src/routes/categories.js` l. 235.
 
-
-
-
-
-
 ## pgp.kdf
 
 `GET /api/pgp/kdf`. Session.
@@ -93,11 +88,6 @@ Source: `backend/src/routes/pgp.js` l. 55-63.
 Front: **Not empty, V1 must implement it.** Body `{ password: string }` (1 to 1024 chars, else `400 password is required`; the contract lists `400` and `429`). Answers `{ ok, hasPassword }`: `ok` is whether the password is the signed-in user's account password; `hasPassword` is false (and `ok` false) for an SSO-only user with no local password. A wrong password counts as a failed sign-in against the login limiter, same budget as the login form (keyed by lowercase username and IP), `429 { error, code: "rate_limited" }` with `Retry-After` when exhausted; a right one resets it. The password change screen (`PasswordChangeSection.jsx` l. 94) calls it first and aborts with "wrong password" if `ok` is false: a 404 here would make changing the password impossible.
 
 Source: `backend/src/routes/pgp.js` l. 71-86.
-
-
-
-
-
 
 ## contactGroups.list
 
@@ -443,16 +433,6 @@ Source: `backend/src/routes/ai.js` l. 157.
 Front: Never reached.
 
 Source: `backend/src/routes/ai.js` l. 175.
-
-## ai.chat
-
-`POST /api/ai/chat`. Session.
-
-**Removed.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Streaming (server-sent events) in the old backend; read by `streamAiSse` (`utils/api.js` l. 108). On a non-OK answer it throws `Error(error.error)` with `status`, `code`, `feature`. Never reached because `ai.status` says disabled.
-
-Source: `backend/src/routes/ai.js` l. 273.
 
 ## ai.translateMessage
 

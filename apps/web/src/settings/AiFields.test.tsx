@@ -1,9 +1,9 @@
+import { ai } from '@plimail/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { aiSettings, resetAiMock } from '../mocks/aiFixtures.ts';
 import { server } from '../mocks/server.ts';
-import { ai } from '../screens/ai/contract.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 /** Bodies of every settings update. */
@@ -40,9 +40,9 @@ describe('Réglages › Assistant IA', () => {
 
   it('says where the text goes for the chosen provider', async () => {
     const { main, user } = await open();
-    expect(within(main).getByText('Le texte part chez Mistral AI.')).toBeTruthy();
+    expect(within(main).getByText(/Le texte part chez Mistral AI\./)).toBeTruthy();
     await user.selectOptions(within(main).getByRole('combobox', { name: 'Fournisseur' }), 'ollama');
-    expect(await within(main).findByText('Le texte reste sur ce serveur (Ollama).')).toBeTruthy();
+    expect(await within(main).findByText(/Le texte reste sur ce serveur \(Ollama\)\./)).toBeTruthy();
     expect(within(main).getByRole('textbox', { name: 'Adresse du serveur' })).toBeTruthy();
     expect(within(main).queryByLabelText('Clé API')).toBeNull();
   });
@@ -67,5 +67,62 @@ describe('Réglages › Assistant IA', () => {
     const { main, user } = await open();
     await user.selectOptions(within(main).getByRole('combobox', { name: 'Traduire vers' }), 'de');
     await waitFor(() => expect(aiSettings().translateTo).toBe('de'));
+  });
+
+  it('prefills the default model and does not save it unless it is changed', async () => {
+    const { main, user } = await open();
+    const model = within(main).getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement;
+    expect(model.value).toBe('mistral-small-latest');
+    expect(within(main).getByText(/Modèle par défaut : mistral-small-latest/)).toBeTruthy();
+    await user.click(model);
+    await user.tab();
+    expect(puts).toEqual([]);
+    await user.clear(model);
+    await user.type(model, 'mistral-large-latest');
+    await user.tab();
+    await waitFor(() => expect(aiSettings().model).toBe('mistral-large-latest'));
+  });
+
+  it('asks for a model where the provider has no default', async () => {
+    resetAiMock({ provider: 'ollama', baseUrl: 'https://ollama.example.com', hasKey: false }, 0);
+    const { main } = await open();
+    const model = within(main).getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement;
+    expect(model.value).toBe('');
+    expect(model.getAttribute('placeholder')).toBe('Nom du modèle');
+    expect(within(main).getByText(/Obligatoire/)).toBeTruthy();
+  });
+
+  it('warns that changing provider or address erases the key, then says it did', async () => {
+    const { main, user } = await open();
+    expect(
+      within(main).getByText(/Changer de fournisseur ou d'adresse efface la clé enregistrée/),
+    ).toBeTruthy();
+    await user.selectOptions(within(main).getByRole('combobox', { name: 'Fournisseur' }), 'anthropic');
+    await waitFor(() => expect(aiSettings().hasKey).toBe(false));
+    expect(await within(main).findByText(/La clé enregistrée a été effacée/)).toBeTruthy();
+  });
+
+  it('shows the server’s refusal of a private or non-https address', async () => {
+    resetAiMock({ provider: 'ollama', hasKey: false }, 0);
+    const { main, user } = await open();
+    const url = within(main).getByRole('textbox', { name: 'Adresse du serveur' });
+    await user.type(url, 'http://192.168.1.10:11434');
+    await user.tab();
+    expect((await within(main).findByRole('alert')).textContent).toBe(
+      'The address must be https and on a public host',
+    );
+    expect(aiSettings().baseUrl).toBeNull();
+    await user.clear(url);
+    await user.type(url, 'https://ollama.example.com');
+    await user.tab();
+    await waitFor(() => expect(aiSettings().baseUrl).toBe('https://ollama.example.com'));
+  });
+
+  it('says the administrator turned the assistant off when no provider is offered', async () => {
+    resetAiMock({ enabled: false, providers: [] }, 0);
+    await renderApp('/settings/ai');
+    const main = screen.getByRole('main');
+    expect(await within(main).findByText("Désactivé par l'administrateur")).toBeTruthy();
+    expect(within(main).queryByRole('switch')).toBeNull();
   });
 });

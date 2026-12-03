@@ -1,8 +1,9 @@
-// Mail: the message list of a folder (or of every inbox) and the reading pane, from docs/design/Main.dc.html.
-// The open message is `?m=<id>` in the URL; the keyboard cursor is local.
+// Mail: the message list of a folder (or of every inbox, or of the snoozed mail) and the reading pane, from
+// docs/design/Main.dc.html. The open message is `?m=<id>` in the URL; the keyboard cursor and the
+// selection are local.
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { type DragEvent, useEffect, useMemo, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { AccountFilter } from '../../accounts/AccountFilter.tsx';
 import { sortAccounts } from '../../accounts/order.ts';
@@ -13,15 +14,19 @@ import { highlightTerms } from '../../search/query.ts';
 import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
-import { ConfirmDelete } from './ConfirmDelete.tsx';
-import type { ListPage, Row } from './cache.ts';
+import { BulkBar } from './BulkBar.tsx';
+import type { ListPage, Row, ThreadResult } from './cache.ts';
+import { ConfirmDialog } from './Dialogs.tsx';
+import { endDrag, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
-import { Notices, useNotices } from './Notices.tsx';
+import { Notices } from './Notices.tsx';
 import {
   foldersQuery,
+  PREFETCH_DELAY_MS,
+  prefetchMessage,
   type Scope,
   threadQuery,
   useMailActions,
@@ -29,6 +34,8 @@ import {
   useMessageList,
 } from './queries.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
+import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
+import { useHiddenIds, useUndoKeys } from './undo.ts';
 
 /** The current time, moved on every minute so that "Aujourd'hui" and "Hier" stay right. */
 function useNow(): Date {
@@ -58,8 +65,9 @@ export function MailScreen({
   const qc = useQueryClient();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
-  const { notices, notify, dismiss } = useNotices();
-  const actions = useMailActions(notify);
+  const actions = useMailActions();
+  const hidden = useHiddenIds();
+  useUndoKeys();
 
   const accounts = useAccounts();
   const ownAddresses = new Set(
@@ -69,9 +77,11 @@ export function MailScreen({
   const folders = useFolders(scope.accountId ?? '', !unified);
   const account = accounts.data?.find((a) => a.id === scope.accountId);
   const folder = folders.data?.find((f) => f.path === scope.folder);
-  const title = unified
-    ? t.allInboxes
-    : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
+  const title = scope.snoozed
+    ? t.snooze.view
+    : unified
+      ? t.allInboxes
+      : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const searching = q.length > 0;
   // The quick filter of the unified inbox is that account's own INBOX list; threads and marks stay unified.
@@ -85,33 +95,68 @@ export function MailScreen({
   );
   const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
-  const pages: ListPage[] = list.data?.pages ?? [];
-  const rows: Row[] = pages.flatMap((p) => p.messages as Row[]);
+  const pages: ListPage[] | undefined = list.data?.pages;
+  // A message whose archive, move or delete is held for the undo bar stays out, whatever a refetch says.
+  const rows = useMemo(
+    () => (pages ?? []).flatMap((p) => p.messages as Row[]).filter((r) => !hidden.has(r.id)),
+    [pages, hidden],
+  );
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const expandedIds = [...expanded];
-  const threadResults = useQueries({ queries: expandedIds.map((id) => threadQuery(id, unified)) });
-  const threads = new Map<string, ThreadState>();
-  expandedIds.forEach((id, i) => {
-    const r = threadResults[i];
-    threads.set(
-      id,
-      r?.data
-        ? { status: 'success', messages: r.data.messages }
-        : { status: r?.isError ? 'error' : 'pending' },
-    );
+  const expandedIds = useMemo(() => [...expanded], [expanded]);
+  const threadStates = useQueries({
+    queries: expandedIds.map((id) => threadQuery(id, unified)),
+    combine: threadStatesOf,
   });
-
-  const items = buildItems(rows, { now, expanded, threads, unified });
-  const order = entries(items);
+  const items = useMemo(() => {
+    const threads = new Map<string, ThreadState>();
+    expandedIds.forEach((id, i) => {
+      const state = threadStates[i] ?? { status: 'pending' };
+      threads.set(
+        id,
+        state.status === 'success'
+          ? { status: 'success', messages: state.messages.filter((m) => !hidden.has(m.id)) }
+          : state,
+      );
+    });
+    return buildItems(rows, { now, expanded, threads, unified });
+  }, [rows, now, expanded, threadStates, unified, expandedIds, hidden]);
+  const order = useMemo(() => entries(items), [items]);
+  const orderIds = useMemo(() => order.map((e) => e.id), [order]);
 
   const [cursorId, setCursorId] = useState<string | undefined>(openId);
   const [focusRequest, setFocusRequest] = useState(0);
-  const [pendingDelete, setPendingDelete] = useState<Entry | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
+  const [rawSelection, setSelection] = useState<Selection>(emptySelection);
+  const [dragging, setDragging] = useState<Entry[] | null>(null);
+  const selection = prune(rawSelection, orderIds);
+  const selected = order.filter((e) => selection.ids.has(e.id));
 
   const open = useMessage(openId);
   const openEntry = open.data && open.data.id === openId ? entryOfDetail(open.data) : undefined;
+
+  // Once a message is open, the one after it in the list is fetched: it is the likeliest to be opened next.
+  const openIndex = openId ? order.findIndex((e) => e.id === openId) : -1;
+  const nextId = openIndex < 0 ? undefined : order[openIndex + 1]?.id;
+  const openLoaded = openEntry !== undefined;
+  useEffect(() => {
+    if (!openLoaded || !nextId) return;
+    const timer = setTimeout(() => prefetchMessage(qc, nextId), PREFETCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [qc, openLoaded, nextId]);
   const byId = (id: string | undefined) => (id ? order.find((e) => e.id === id) : undefined);
+
+  // The thread of the open message, from its list row: the reading pane shows the whole conversation.
+  const openThreadId = (() => {
+    for (const it of items) {
+      if (it.kind === 'row' && it.entry.id === openId) return it.threadId;
+      if (it.kind === 'child' && it.entry.id === openId) {
+        const parent = items.find((p) => p.kind === 'row' && p.entry.id === it.parentId);
+        return parent?.kind === 'row' ? parent.threadId : null;
+      }
+    }
+    return null;
+  })();
 
   // The open message and the search both live in the URL: opening or closing one keeps the other.
   const withQ = q ? { q, ...(acc ? { acc } : {}) } : {};
@@ -131,34 +176,76 @@ export function MailScreen({
     setFocusRequest((n) => n + 1);
   };
 
-  /** Before a message leaves the list: the cursor goes to its neighbour, the pane closes if it was open. */
-  const leave = (entry: Entry) => {
-    const index = order.findIndex((e) => e.id === entry.id);
-    const neighbour = index < 0 ? undefined : (order[index + 1] ?? order[index - 1]);
-    if (openId === entry.id) closeMessage();
-    if (cursorId === entry.id || openId === entry.id) moveCursor(neighbour);
+  /** Before messages leave the list: the cursor goes to the next one left, the pane closes if it was open. */
+  const leave = (gone: Entry[]) => {
+    const ids = new Set(gone.map((e) => e.id));
+    const first = order.findIndex((e) => ids.has(e.id));
+    const after = order.slice(first + 1).find((e) => !ids.has(e.id));
+    const before = order
+      .slice(0, Math.max(first, 0))
+      .reverse()
+      .find((e) => !ids.has(e.id));
+    const neighbour = first < 0 ? undefined : (after ?? before);
+    if (openId && ids.has(openId)) closeMessage();
+    if ((cursorId && ids.has(cursorId)) || (openId && ids.has(openId))) moveCursor(neighbour);
+    setSelection(emptySelection);
   };
 
-  const archive = (entry: Entry) => {
-    leave(entry);
-    actions.archive(entry.id);
+  const archive = (targets: Entry[]) => {
+    leave(targets);
+    actions.archive(targets);
   };
 
-  const remove = (entry: Entry) => {
-    leave(entry);
-    actions.remove(entry.id);
+  const move = (targets: Entry[], path: string, label: string) => {
+    leave(targets);
+    actions.move(targets, path, label);
   };
 
-  /** In Trash and Drafts the server deletes for good: ask first. Also ask when the folder is not known. */
-  const requestDelete = async (entry: Entry) => {
-    const folders = await qc.fetchQuery(foldersQuery(entry.accountId)).catch(() => null);
-    const folder = folders?.find((f) => f.path === entry.folder);
-    const role = folder ? folderRole(folder) : null;
-    if (role === null || role === 'trash' || role === 'drafts') setPendingDelete(entry);
-    else remove(entry);
+  /**
+   * In Trash and Drafts the server deletes for good: ask first, and send at once (nothing to undo). Also ask
+   * when the folder is not known. Elsewhere the messages go to the trash, held for the undo bar.
+   */
+  const requestDelete = async (targets: Entry[]) => {
+    if (targets.length === 0) return;
+    const accountIds = [...new Set(targets.map((e) => e.accountId))];
+    const lists = await Promise.all(
+      accountIds.map((id) => qc.fetchQuery(foldersQuery(id)).catch(() => null)),
+    );
+    const known = new Map(accountIds.map((id, i) => [id, lists[i]]));
+    const forGood = targets.some((e) => {
+      const f = known.get(e.accountId)?.find((x) => x.path === e.folder);
+      const role = f ? folderRole(f) : null;
+      return role === null || role === 'trash' || role === 'drafts';
+    });
+    if (forGood) setPendingDelete(targets);
+    else {
+      leave(targets);
+      actions.trash(targets);
+    }
   };
 
-  const target = () => byId(cursorId) ?? byId(openId) ?? openEntry;
+  // The selection when there is one, else the cursor's message, else the open one.
+  const targets = (): Entry[] => {
+    if (selected.length > 0) return selected;
+    const one = byId(cursorId) ?? byId(openId) ?? openEntry;
+    return one ? [one] : [];
+  };
+
+  const pick = (entry: Entry, mode: 'toggle' | 'range') =>
+    setSelection((sel) => (mode === 'range' ? extend(sel, orderIds, entry.id) : toggle(sel, entry.id)));
+
+  useDropHandler(({ path, label }) => {
+    if (dragging) move(dragging, path, label);
+  });
+  const onDragStart = (e: DragEvent, entry: Entry) => {
+    const group = selection.ids.has(entry.id) ? selected : [entry];
+    setDragging(group);
+    startDrag(
+      e,
+      { ids: group.map((g) => g.id), accountIds: group.map((g) => g.accountId) },
+      t.bulk.count(group.length),
+    );
+  };
 
   useShortcuts((shortcut) => {
     if (pendingDelete) return;
@@ -175,21 +262,32 @@ export function MailScreen({
         if (entry) openMessage(entry.id);
         return;
       }
+      case 'select': {
+        const entry = byId(cursorId) ?? byId(openId);
+        if (entry) pick(entry, 'toggle');
+        return;
+      }
+      case 'clear':
+        // Escape with nothing selected is left to whoever else listens.
+        if (selected.length === 0) return false;
+        setSelection(emptySelection);
+        return;
       case 'archive': {
-        const entry = target();
-        if (entry) archive(entry);
+        const list = targets();
+        if (list.length > 0) archive(list);
         return;
       }
-      case 'delete': {
-        const entry = target();
-        if (entry) void requestDelete(entry);
+      case 'delete':
+        void requestDelete(targets());
         return;
-      }
       case 'star': {
-        const entry = target();
-        if (entry) actions.setStar(entry.id, !entry.isStarred);
+        const list = targets();
+        actions.setStar(list, !list.every((e) => e.isStarred), { undo: list.length > 1 });
         return;
       }
+      case 'images':
+        // The reading pane shows the open message's images.
+        return false;
     }
   });
 
@@ -198,13 +296,27 @@ export function MailScreen({
     return 1;
   })();
 
+  const permanent = pendingDelete ?? [];
+
   return (
     <HighlightTerms terms={searching ? highlightTerms(q) : []}>
       <div className={s.screen}>
         <h1 className="sr-only">{title}</h1>
         <section aria-label={t.messages.list} className={s.listPane}>
           <div className={s.searchWrap}>
-            <SearchBox q={q} acc={acc} onSearch={search} />
+            {selected.length > 0 ? (
+              <BulkBar
+                selected={selected}
+                onClear={() => setSelection(emptySelection)}
+                onRead={(read) => actions.setRead(selected, read, { undo: true })}
+                onStar={(starred) => actions.setStar(selected, starred, { undo: true })}
+                onArchive={() => archive(selected)}
+                onDelete={() => void requestDelete(selected)}
+                onMove={(target) => move(selected, target.path, target.label)}
+              />
+            ) : (
+              <SearchBox q={q} acc={acc} onSearch={search} />
+            )}
           </div>
           {unified && !searching && sortedAccounts.length > 1 ? (
             <AccountFilter
@@ -238,7 +350,14 @@ export function MailScreen({
             onOpen={openMessage}
             hrefFor={hrefFor}
             onCursor={setCursorId}
-            onStar={(entry) => actions.setStar(entry.id, !entry.isStarred)}
+            onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
+            checked={selection.ids}
+            onPick={pick}
+            onDragStart={onDragStart}
+            onDragEnd={() => {
+              setDragging(null);
+              endDrag();
+            }}
             ownAddresses={ownAddresses}
             accountMarks={unified ? accountMarks(accounts.data) : undefined}
             now={now}
@@ -246,25 +365,40 @@ export function MailScreen({
         </section>
         <ReadingPane
           id={openId}
+          threadId={openThreadId}
+          unified={unified}
+          snoozed={!!scope.snoozed}
           threadCount={threadCount}
           ownAddresses={ownAddresses}
           now={now}
           actions={actions}
-          onArchive={archive}
-          onDelete={(entry) => void requestDelete(entry)}
+          onArchive={(entry) => archive([entry])}
+          onDelete={(entry) => void requestDelete([entry])}
+          onMove={(entry, path, label) => move([entry], path, label)}
+          onLeave={(entry) => leave([entry])}
         />
-        <Notices notices={notices} dismiss={dismiss} />
-        <ConfirmDelete
+        <Notices />
+        <ConfirmDialog
           open={pendingDelete !== null}
+          title={t.messages.confirmDeleteTitle(permanent.length)}
+          body={t.messages.confirmDeleteBody}
+          confirm={t.messages.confirmDelete}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
-            const entry = pendingDelete;
             setPendingDelete(null);
-            if (entry) remove(entry);
+            leave(permanent);
+            actions.removeForGood(permanent);
           }}
         />
       </div>
     </HighlightTerms>
+  );
+}
+
+/** A module-level `combine` keeps the same states while no thread query changes, and so the same items. */
+function threadStatesOf(results: { data?: ThreadResult; isError: boolean }[]): ThreadState[] {
+  return results.map((r) =>
+    r.data ? { status: 'success', messages: r.data.messages } : { status: r.isError ? 'error' : 'pending' },
   );
 }
 

@@ -70,6 +70,8 @@ export const Account = z.object({
   enabled: z.boolean().nullable(),
   include_in_unified_inbox: z.boolean(),
   notifications_muted: z.boolean(),
+  /** IMAP paths whose new mail sends a Web Push; `["INBOX"]` unless set. camelCase on purpose: the web reads this name. */
+  notificationFolders: z.array(z.string()).default(['INBOX']),
   last_sync: z.string().nullable(),
   sync_error: z.string().nullable(),
   /** Null when there is no error. An unknown code reads as `connection` in the front. */
@@ -83,6 +85,10 @@ export const Account = z.object({
   categorization_enabled: z.boolean(),
   auto_cc_addresses: z.array(z.string()),
   auto_bcc_addresses: z.array(z.string()),
+});
+
+export const NotificationFoldersBody = z.object({
+  folders: z.array(z.string().min(1).max(512)).max(500),
 });
 
 export const AccountWithAliases = Account.extend({ aliases: z.array(AccountAlias) });
@@ -223,6 +229,17 @@ export const TestAccountResult = z.object({
   smtp: ConnectionProbe.nullable(),
 });
 
+/** Most folders one `accounts.setSyncedFolders` takes. */
+export const SYNCED_FOLDERS_MAX = 2000;
+
+/**
+ * The folders of the account to sync, by IMAP path (`MailFolder.path`). Each must be a folder of the
+ * account; INBOX is synced whether it is listed or not. A list the route refuses answers 400.
+ */
+export const SyncedFoldersBody = z.object({
+  paths: z.array(z.string().min(1).max(500)).min(1).max(SYNCED_FOLDERS_MAX),
+});
+
 export const accountsRoutes = defineRoutes([
   {
     id: 'accounts.list',
@@ -238,7 +255,7 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts',
     auth: 'session',
     body: CreateAccountBody,
-    responses: { 200: Account, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    responses: { 200: Account, 400: ErrorBody, 401: ErrorBody, 429: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountscreate`,
   },
   {
@@ -296,6 +313,7 @@ export const accountsRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       404: ErrorBody,
+      429: ErrorBody,
     },
     spec: `${SPEC}#accountsreconnect`,
   },
@@ -353,6 +371,16 @@ export const accountsRoutes = defineRoutes([
     spec: `${SPEC}#accountsreindex`,
   },
   {
+    id: 'accounts.updateNotificationFolders',
+    method: 'PUT',
+    path: '/api/accounts/:id/notification-folders',
+    auth: 'session',
+    params: AccountIdParams,
+    body: NotificationFoldersBody,
+    responses: { 200: Account, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountsupdatenotificationfolders`,
+  },
+  {
     id: 'accounts.test',
     method: 'POST',
     path: '/api/accounts/test',
@@ -366,5 +394,15 @@ export const accountsRoutes = defineRoutes([
       429: ErrorBody,
     },
     spec: `${SPEC}#accountstest`,
+  },
+  {
+    id: 'accounts.setSyncedFolders',
+    method: 'PUT',
+    path: '/api/accounts/:id/synced-folders',
+    auth: 'session',
+    params: AccountIdParams,
+    body: SyncedFoldersBody,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
+    spec: `${SPEC}#accountssetsyncedfolders`,
   },
 ]);

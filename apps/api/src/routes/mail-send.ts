@@ -73,6 +73,9 @@ const sendError = (c: C, err: unknown) => {
   return answer(c, err.status, { error: err.message, ...(err.code ? { code: err.code } : {}) });
 };
 
+/** Immediate and held sends a user may start in a minute (scheduled sends have their own 30, in Postgres). */
+export const SENDS_PER_MINUTE = 30;
+
 /** The JSON body as express.json() read it: `{}` for anything that is not JSON. Null: malformed. */
 async function readJson(c: C): Promise<Record<string, unknown> | null> {
   if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(c.req.header('content-type') ?? '')) return {};
@@ -113,6 +116,17 @@ export function registerMailSendRoutes(api: Api): void {
       const userId = c.get('userId');
       const body = await readJson(c);
       if (body === null) return answer(c, 400, { error: 'Invalid JSON body' });
+      // `accountId and to required` stays the first answer: only a send that has both is counted.
+      const rate = missingSendFields(body)
+        ? null
+        : c.get('deps').mailAccounts.rateLimiter.consume(`send:${userId}`, SENDS_PER_MINUTE, 60_000);
+      if (rate?.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return answer(c, 429, {
+          error: 'Too many messages sent in a short time. Try again in a minute.',
+          code: 'rate_limited',
+        });
+      }
       const result = await svc.outbox.send(userId, body, c.req.header('x-idempotency-key'), async (input) => {
         const resolved = await resolveIdentity(svc, userId, input, { log });
         const forwarded = await resolveForwarded(svc, userId, input);
@@ -276,9 +290,12 @@ export function registerMailSendRoutes(api: Api): void {
     const row = await svc.store.message(userId, id);
     if (!row) return { error: [404, 'Message not found'] };
     if (!(await svc.store.account(userId, row.account_id))) return { error: [404, 'Account not found'] };
+    // Headers and flags as the server has them now: a receipt answered here or in another client since the
+    // last sync must not go out twice.
     let raw: Uint8Array;
+    let flags: string[];
     try {
-      raw = await svc.mailbox.fetchHeaderBlock(refOf(row));
+      ({ block: raw, flags } = await svc.mailbox.fetchHeadersAndFlags(refOf(row)));
     } catch (err) {
       log.warn({ err }, 'read receipt: message not read');
       return { error: [502, 'Could not read this message from the mail server.'] };
@@ -293,7 +310,7 @@ export function registerMailSendRoutes(api: Api): void {
       row,
       mode: mode === 'never' ? 'ask' : mode,
       h,
-      assessment: assessReceipt(h, row.flags, role, row.is_bulk),
+      assessment: assessReceipt(h, flags, role, row.is_bulk),
     };
   }
 

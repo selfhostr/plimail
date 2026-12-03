@@ -1,10 +1,18 @@
-// Two-factor settings of a signed-in user (specs/api/auth.md#totpsetup to #totpdisable).
+// Two-factor settings of a signed-in user (specs/api/auth.md#totpsetup to #totprecoverycodes).
 import { authRoutes } from '@plimail/contract';
-import { tooMany } from '../auth/http.ts';
+import { logAuthEvent } from '../auth/events.ts';
+import { clientIp, tooMany } from '../auth/http.ts';
 import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { verifyPassword } from '../auth/password.ts';
-import { encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
+import {
+  deleteRecoveryCodes,
+  recoveryCodesStatus,
+  recoveryKey,
+  replaceRecoveryCodes,
+} from '../auth/recoveryCodes.ts';
+import { decryptTotpSecret, encryptTotpSecret, normalizeCode, totpSetup, verifyTotp } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
+import { requireReauth } from './auth.ts';
 import { byId, type Ctx, loose } from './helpers.ts';
 
 const SETUP_MS = 10 * 60 * 1000;
@@ -56,11 +64,15 @@ export function registerTotpRoutes(api: Api): void {
     if (!(await verifyTotp(secret, normalizeCode(body.code), deps.auth.now()))) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
-    await deps.db
-      .updateTable('users')
-      .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
-      .where('id', '=', c.get('userId'))
-      .execute();
+    await deps.db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('users')
+        .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
+        .where('id', '=', c.get('userId'))
+        .execute();
+      // Codes of an earlier secret would no longer match anyway; they go.
+      await deleteRecoveryCodes(trx, c.get('userId'));
+    });
     clearPending(c);
     return c.json({ ok: true as const });
   });
@@ -106,7 +118,71 @@ export function registerTotpRoutes(api: Api): void {
         .where('user_id', '=', userId)
         .where('confirmed_with', '=', 'totp')
         .execute();
+      await deleteRecoveryCodes(trx, userId);
     });
     return c.json({ ok: true as const });
+  });
+
+  api.route(R['totp.recoveryCodesStatus'], async (c) => {
+    const user = await deps.db
+      .selectFrom('users')
+      .select(['totp_enabled', 'totp_secret'])
+      .where('id', '=', c.get('userId'))
+      .executeTakeFirst();
+    const secret = user?.totp_enabled
+      ? decryptTotpSecret(user.totp_secret, deps.config.encryptionKey, deps.log)
+      : null;
+    const status = await recoveryCodesStatus(
+      deps.db,
+      deps.config.encryptionKey,
+      deps.log,
+      c.get('userId'),
+      secret,
+    );
+    return c.json({ ...status, generatedAt: status.generatedAt?.toISOString() ?? null });
+  });
+
+  api.route(loose(R['totp.recoveryCodes']), async (c, { body }) => {
+    const limited = settingsHit(c);
+    if (limited) return limited;
+    const userId = c.get('userId');
+    const user = await deps.db
+      .selectFrom('users')
+      .select(['username', 'password_hash', 'totp_enabled', 'totp_secret'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!user) return c.json({ error: 'User not found' }, 401);
+    const refused = await requireReauth(
+      c,
+      { username: user.username, hash: user.password_hash },
+      body.password,
+      { field: 'password', what: 'generate recovery codes' },
+    );
+    if (refused) return refused;
+    const key = deps.config.encryptionKey;
+    // Made on the first generation of the instance, outside the user's transaction.
+    const hmacKey = await recoveryKey(deps.db, key, deps.log, { create: true });
+    if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
+    const codes = await deps.db.transaction().execute(async (trx) => {
+      // Locks the user row: two requests at once leave one set, not a mix of both.
+      const row = await trx
+        .selectFrom('users')
+        .select(['totp_enabled', 'totp_secret'])
+        .where('id', '=', userId)
+        .forUpdate()
+        .executeTakeFirst();
+      const secret = row?.totp_enabled ? decryptTotpSecret(row.totp_secret, key, deps.log) : null;
+      return secret ? replaceRecoveryCodes(trx, hmacKey, userId, secret) : null;
+    });
+    if (!codes) {
+      return c.json({ error: 'Turn on two-factor authentication first.', code: 'totp_disabled' }, 400);
+    }
+    void logAuthEvent(deps.db, deps.log, 'recovery_codes_generated', {
+      username: user.username,
+      userId,
+      ip: clientIp(c),
+      success: true,
+    });
+    return c.json({ codes });
   });
 }

@@ -5,7 +5,10 @@ import { Announcer } from '../a11y/Announcer.tsx';
 import { AdminNav } from '../admin/AdminNav.tsx';
 import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
+import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
+import { usePwa } from '../pwa/usePwa.ts';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
+import { ReminderToasts } from '../screens/calendar/ReminderToasts.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
@@ -14,6 +17,7 @@ import { SettingsNav } from '../settings/SettingsNav.tsx';
 import { AccountIssues } from '../status/AccountIssues.tsx';
 import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
+import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
@@ -23,6 +27,8 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
+  // État de la synchronisation sits with the settings: the left column lists their sections.
+  if (first === 'status') return 'settings';
   return first === 'calendar' ||
     first === 'contacts' ||
     first === 'tasks' ||
@@ -39,6 +45,7 @@ const primaryAction: Partial<Record<AppId, string>> = {
 
 /** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
 export function Shell() {
+  usePwa();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
@@ -66,6 +73,7 @@ export function Shell() {
               variant="primary"
               icon={<IconPlus />}
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
+              data-create
               onPress={() => {
                 // The agenda opens its form when it sees `new` in its search.
                 if (app === 'calendar')
@@ -81,9 +89,11 @@ export function Shell() {
           {app === 'admin' && <AdminNav />}
         </div>
         {mailNav && <Upcoming />}
+        <NotificationBell />
         <BottomBar app={app} />
       </aside>
       <main id="main" className={s.main} tabIndex={-1}>
+        <UpdateBanner />
         <OfflineBanner />
         <ConnectionBanner />
         <AccountIssues />
@@ -91,6 +101,7 @@ export function Shell() {
       </main>
       <Overlays />
       <TitleSync />
+      <ReminderToasts />
       <Announcer />
     </div>
   );

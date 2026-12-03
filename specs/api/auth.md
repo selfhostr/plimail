@@ -406,7 +406,10 @@ Body: `{ username: string, password: string }`. Either missing or not a string:
 Order:
 
 1. `internal_auth_disabled = 'true'`: `403 "Password login is disabled. Please sign in with your SSO provider."`.
-2. Login per account limit (counted for any username, existing or not): `429`.
+2. Login per account limit (counted for any username, existing or not): `429`. When only the account-wide
+   limit (30 per hour) is reached, a sign-in from a browser the account trusts (`mf_td`) or from an address with a
+   completed sign-in of that account in the last 30 days goes on (new backend): someone who knows only the
+   username cannot lock the owner out. The 10 per 15 min of that address still apply.
 3. Look up `username` lower-cased and trimmed. Unknown user: compare against a dummy bcrypt hash to
    equalize timing, log `login_fail`, `401 "Invalid credentials"`.
 4. User without password: dummy compare, `login_fail`, `401 "Invalid credentials"`. The old backend

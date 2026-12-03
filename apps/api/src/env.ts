@@ -29,6 +29,8 @@ export type ApiConfig = {
   trustProxy: boolean;
   /** `TRUST_PROXY_HOPS`: how many `X-Forwarded-For` entries, from the right, are proxies we run. */
   trustProxyHops: number;
+  /** `TRUST_PROXY_FROM`: `X-Forwarded-For` is read only from a socket in these addresses or ranges (all if empty). */
+  trustProxyFrom?: readonly string[];
   production: boolean;
   /** `FRONTEND_URL` as given (the Vite dev server); passkeys also accept its origin on the same host. */
   frontendUrl: string | null;

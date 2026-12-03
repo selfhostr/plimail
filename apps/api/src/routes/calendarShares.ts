@@ -32,6 +32,7 @@ const WRITE_UNAVAILABLE = {
 } as const;
 const MIN_TARGET_QUERY = 2;
 const MAX_TARGETS = 8;
+const FULL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   const { deps } = api;
@@ -192,19 +193,15 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     async (c, { query }) => {
       const q = query.q.trim().toLowerCase();
       if (q.length < MIN_TARGET_QUERY) return c.json({ error: 'Type at least 2 characters' }, 400);
-      // Accounts of this instance, by mail address or name: the person sharing picks from these.
-      const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+      // An account of this instance, by its whole mail address only: a fragment or a name would list the
+      // instance's people to anyone signed in.
+      if (!FULL_ADDRESS.test(q)) return c.json({ users: [] }, 200);
       const rows = await db
         .selectFrom('email_accounts as e')
         .innerJoin('users as u', 'u.id', 'e.user_id')
         .select([sql<string>`lower(e.email_address)`.as('email'), 'u.display_name as name'])
         .where('e.user_id', '<>', c.get('userId'))
-        .where((eb) =>
-          eb.or([
-            sql<boolean>`lower(e.email_address) LIKE ${like}`,
-            sql<boolean>`lower(COALESCE(u.display_name, '')) LIKE ${like}`,
-          ]),
-        )
+        .where(sql<boolean>`lower(e.email_address) = ${q}`)
         .orderBy('email')
         .limit(MAX_TARGETS * 3)
         .execute();

@@ -149,11 +149,13 @@ process at start with a message on stderr; values are never printed.
 | `APP_URL`                                                                                 | Public URL, no trailing slash. The WebSocket only accepts browsers from this origin.                                                                            | required in production                                              |
 | `PORT`                                                                                    | HTTP listen port.                                                                                                                                               | `3000`                                                              |
 | `TRUST_PROXY_HOPS`                                                                        | Number of reverse proxies in front of the API. See below.                                                                                                       | `1`                                                                 |
+| `TRUST_PROXY_FROM`                                                                        | Addresses the proxies connect from. See below.                                                                                                                    | any                                                                 |
 | `FRONTEND_URL`                                                                            | CORS origin when the frontend is served elsewhere (development).                                                                                                | `APP_URL`, else `http://localhost:5173`                             |
 | `NODE_ENV`                                                                                | Only `production` matters: it makes `APP_URL` mandatory. The image sets it.                                                                                     | `production` in the image                                           |
 | `PLIMAIL_STATIC_DIR`                                                                      | Directory with the built frontend; empty means the default.                                                                                                     | `public`                                                            |
 | `LOG_LEVEL`                                                                               | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start.                                                       | `info`                                                              |
-| `ALLOW_PRIVATE_IMAP_HOSTS`                                                                | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                                                                       | off                                                                 |
+| `ALLOW_PRIVATE_IMAP_HOSTS`                                                                | `1` or `true` lets accounts use mail servers on private addresses, on the standard ports.                                                                       | off                                                                 |
+| `ALLOW_NONSTANDARD_PORTS`                                                                 | `1` or `true` lets accounts use any port (mail, and DAV on a private address).                                                                       | off                                                                 |
 | `IMAP_MAX_PERSISTENT_PER_HOST`                                                            | Accounts per server that keep a permanent (IDLE) connection; the others poll.                                                                                   | unlimited                                                           |
 | `IMAP_SYNC_INTERVAL_FLOOR_SECONDS`                                                        | Shortest time between two syncs of an account, in seconds, even past the 120 s of the user setting (the shadow run uses 300).                                   | none                                                                |
 | `IMAP_IDLE_PROBE_SECONDS`                                                                 | How often an idling account checks that IDLE really reports new mail (see Troubleshooting). `0` = off.                                                          | `30`                                                                |
@@ -211,6 +213,11 @@ which is only sent when the proxy says HTTPS).
 - `0`: browsers connect to the backend directly (plain HTTP, LAN only).
 
 Only a whole number is accepted (`true`, `-1`, `1.5`, `loopback` stop the process). Unset or empty means `1`.
+
+When the port has to stay open to other machines (the proxy runs on another host of the LAN), set
+`TRUST_PROXY_FROM` to the proxy's address or range (`192.168.1.10`, `10.0.0.0/8`, comma separated): the
+backend then reads `X-Forwarded-For` only on connections from there, and counts anyone else by their own
+address.
 
 Example, Caddy:
 

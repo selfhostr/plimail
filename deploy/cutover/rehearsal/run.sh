@@ -95,6 +95,7 @@ HTTP_PORT=127.0.0.1:$REHEARSAL_HTTP_PORT
 HTTPS_PORT=127.0.0.1:$REHEARSAL_HTTPS_PORT
 # Lab only: the lab's mail servers are on private addresses and ports.
 ALLOW_PRIVATE_IMAP_HOSTS=true
+ALLOW_NONSTANDARD_PORTS=true
 E
 umask 022
 

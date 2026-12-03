@@ -10,7 +10,8 @@
       "!docs/design",
       "!apps/web/mock-public",
       "!packages/contract/openapi.json",
-      "!packages/contract/ws.schema.json"
+      "!packages/contract/ws.schema.json",
+      "!apps/android"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },

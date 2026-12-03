@@ -8,6 +8,12 @@ export type ShutdownParts = {
   /** Drops what boot still has to do; called synchronously. Reads state that may be set after install. */
   cancelBoot(): void;
   closeSockets(): void;
+  /**
+   * Cancels the background search index build (a CREATE INDEX CONCURRENTLY can last minutes, and the pool
+   * cannot end while it holds its client). Called at once with the synchronous steps; the promise, which
+   * settles once the build let go of its connection, is awaited with the background drain.
+   */
+  stopIndexBuild(): Promise<void>;
   /** Held and scheduled sends go out. */
   flushSends(): Promise<void>;
   closeServer(): Promise<void>;
@@ -112,9 +118,16 @@ export function createShutdown(parts: ShutdownParts): (code?: number) => void {
     };
     // The forced exit means a step hung: never a clean exit.
     setTimeout(() => parts.exit(1), parts.forceExitMs).unref();
+    let indexBuild: Promise<void> = Promise.resolve();
     for (const [name, sync] of [
       ['stopTimers', parts.stopTimers],
       ['cancelBoot', parts.cancelBoot],
+      [
+        'stopIndexBuild',
+        () => {
+          indexBuild = parts.stopIndexBuild().catch((err) => parts.stepFailed('stopIndexBuild', err));
+        },
+      ],
       ['closeSockets', parts.closeSockets],
     ] as const) {
       try {
@@ -131,7 +144,12 @@ export function createShutdown(parts: ShutdownParts): (code?: number) => void {
       const mail = Math.max(0, Math.min(STEP_BUDGET_MS.drainMail, left() - RESERVED_MS));
       await step('drainMail', () => parts.drainMail(mail), mail + GRACE_MS);
       await step('closeEngine', () => parts.closeEngine(), STEP_BUDGET_MS.closeEngine);
-      await step('drainBackground', () => parts.drainBackground(), STEP_BUDGET_MS.drainBackground);
+      // The index build was cancelled at the start of the stop: it has long let go of its connection.
+      await step(
+        'drainBackground',
+        async () => void (await Promise.all([parts.drainBackground(), indexBuild])),
+        STEP_BUDGET_MS.drainBackground,
+      );
       await step('closePool', () => parts.closePool(), STEP_BUDGET_MS.closePool);
       parts.exit(exitCode);
     })();

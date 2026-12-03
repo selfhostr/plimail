@@ -11,6 +11,7 @@ function parts() {
       forceExitMs: 28_000,
       stopTimers: () => void calls.push('timers'),
       cancelBoot: () => void calls.push('cancelBoot'),
+      stopIndexBuild: async () => void calls.push('stopIndexBuild'),
       closeSockets: () => void calls.push('sockets'),
       flushSends: step('flushSends'),
       closeServer: step('server'),
@@ -34,6 +35,7 @@ describe('createShutdown', () => {
     expect(calls).toEqual([
       'timers',
       'cancelBoot',
+      'stopIndexBuild',
       'sockets',
       'flushSends',
       'server',
@@ -89,6 +91,7 @@ describe('createShutdown', () => {
     expect(calls).toEqual([
       'failed:stopTimers:Error',
       'cancelBoot',
+      'stopIndexBuild',
       'sockets',
       'flushSends',
       'failed:closeServer:Error',
@@ -133,6 +136,42 @@ describe('createShutdown', () => {
     expect(calls).not.toContain('pool');
     finish();
     await vi.waitFor(() => expect(calls.slice(-3)).toEqual(['background', 'pool', 'exit:0']));
+  });
+
+  it('cancels the index build at once and closes the pool only once it let go of its connection', async () => {
+    const { calls, parts: p } = parts();
+    let release = () => {};
+    createShutdown({
+      ...p,
+      stopIndexBuild: () => {
+        calls.push('stopIndexBuild');
+        return new Promise<void>((resolve) => {
+          release = () => {
+            calls.push('indexBuildStopped');
+            resolve();
+          };
+        });
+      },
+    })();
+    // Asked before anything is awaited: the cancel runs while sends flush and the server closes.
+    expect(calls.slice(0, 3)).toEqual(['timers', 'cancelBoot', 'stopIndexBuild']);
+    await vi.waitFor(() => expect(calls.at(-1)).toBe('background'));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(calls).not.toContain('pool');
+    release();
+    await vi.waitFor(() => expect(calls.slice(-3)).toEqual(['indexBuildStopped', 'pool', 'exit:0']));
+  });
+
+  it('a stuck index build costs the background budget, never the forced exit', async () => {
+    vi.useFakeTimers();
+    try {
+      const { calls, parts: p } = parts();
+      createShutdown({ ...p, stopIndexBuild: () => new Promise<void>(() => {}) })();
+      await vi.advanceTimersByTimeAsync(STEP_BUDGET_MS.drainBackground);
+      expect(calls.slice(-3)).toEqual(['failed:drainBackground:StepTimeout', 'pool', 'exit:1']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('exits 1 when the forced exit fires', async () => {

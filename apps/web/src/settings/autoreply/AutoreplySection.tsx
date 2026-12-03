@@ -6,6 +6,7 @@ import { announce } from '../../a11y/announce.ts';
 import { api, useAccounts } from '../../app/api.ts';
 import { Segmented, Select, Toggle } from '../Controls.tsx';
 import f from '../Fields.module.css';
+import { InfoLabel } from '../kit/InfoTip.tsx';
 import {
   AreaField,
   Empty,
@@ -20,7 +21,6 @@ import {
   Row,
   Status,
 } from '../kit/Kit.tsx';
-import { InfoLabel } from '../kit/InfoTip.tsx';
 import { k } from '../kit/strings.ts';
 import s from './Autoreply.module.css';
 import { at } from './strings.ts';

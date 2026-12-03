@@ -50,7 +50,8 @@ function operation(route: RouteContract): ZodOpenApiOperationObject {
     operationId: route.id.replace(/\./g, '_'),
     tags: [route.id.split('.')[0] ?? 'api'],
     description: route.spec,
-    security: route.auth === 'session' ? [{ session: [] }] : [],
+    // Either one: the browser's cookie, or a native app's device token (specs/api/auth.md#device-tokens).
+    security: route.auth === 'session' ? [{ session: [] }, { deviceToken: [] }] : [],
     responses,
   };
   const requestParams: NonNullable<ZodOpenApiOperationObject['requestParams']> = {};
@@ -117,12 +118,16 @@ export function buildDocument() {
         version: '1',
         description:
           'Generated from @plimail/contract (packages/contract/scripts/openapi.ts); do not edit by hand. ' +
-          'A mutating request authenticated by the session cookie must send `X-Requested-With`.',
+          'A mutating request authenticated by the session cookie must send `X-Requested-With`. ' +
+          'Native apps send `Authorization: Bearer plmd_...` (auth.deviceLogin) instead, never with the cookie.',
       },
       paths,
       components: {
         schemas: namedSchemas(),
-        securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: 'connect.sid' } },
+        securitySchemes: {
+          session: { type: 'apiKey', in: 'cookie', name: 'connect.sid' },
+          deviceToken: { type: 'http', scheme: 'bearer' },
+        },
       },
     },
     // A value read through `.transform()` has no JSON Schema of its own on the response side: it renders as

@@ -3,7 +3,7 @@
   "info": {
     "title": "Plimail API",
     "version": "1",
-    "description": "Generated from @plimail/contract (packages/contract/scripts/openapi.ts); do not edit by hand. A mutating request authenticated by the session cookie must send `X-Requested-With`."
+    "description": "Generated from @plimail/contract (packages/contract/scripts/openapi.ts); do not edit by hand. A mutating request authenticated by the session cookie must send `X-Requested-With`. Native apps send `Authorization: Bearer plmd_...` (auth.deviceLogin) instead, never with the cookie."
   },
   "paths": {
     "/api/accounts": {
@@ -16,6 +16,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -53,6 +56,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -129,6 +135,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -205,6 +214,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -281,6 +293,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -373,6 +388,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -450,6 +468,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -541,6 +562,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -609,6 +633,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -686,6 +713,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -780,6 +810,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -856,6 +889,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -933,6 +969,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1010,6 +1049,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -1086,6 +1128,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1163,6 +1208,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -1200,6 +1248,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -1287,6 +1338,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1372,6 +1426,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1428,6 +1485,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1519,6 +1579,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -1558,6 +1621,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1634,6 +1700,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1740,6 +1809,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -1794,6 +1866,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2094,6 +2169,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2198,6 +2276,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2255,6 +2336,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2403,6 +2487,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2483,6 +2570,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2578,6 +2668,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -2682,6 +2775,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2793,6 +2889,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2869,6 +2968,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -2945,6 +3047,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -3043,6 +3148,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -3134,6 +3242,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -3231,6 +3342,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -3315,6 +3429,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -3367,6 +3484,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -3433,6 +3553,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -3530,6 +3653,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -3625,6 +3751,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -3733,6 +3862,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -3799,6 +3931,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -3886,6 +4021,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -3980,6 +4118,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4026,6 +4167,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4102,6 +4246,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4167,6 +4314,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4213,6 +4363,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -4277,6 +4430,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -4343,6 +4499,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4389,6 +4548,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4435,6 +4597,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -4490,6 +4655,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4536,6 +4704,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -4570,6 +4741,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -4626,6 +4800,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -5319,6 +5496,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -5363,6 +5543,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -5410,6 +5593,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -5459,6 +5645,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -5525,6 +5714,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -5723,6 +5915,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -5770,6 +5965,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -5826,6 +6024,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -5872,6 +6073,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -5956,6 +6160,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -6031,6 +6238,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -6092,6 +6302,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -6175,6 +6388,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -6238,6 +6454,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -6363,6 +6582,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -6397,6 +6619,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -6453,6 +6678,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -6526,6 +6754,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -6577,6 +6808,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -6787,6 +7021,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -7052,6 +7289,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -7106,6 +7346,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -7196,6 +7439,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -7270,6 +7516,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -7316,6 +7565,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -7390,6 +7642,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -7426,6 +7681,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -7510,6 +7768,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -7544,6 +7805,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -7868,6 +8132,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -7915,6 +8182,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -8036,6 +8306,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -8129,6 +8402,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -8219,6 +8495,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -8356,6 +8635,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -8416,6 +8698,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -8493,6 +8778,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -8559,6 +8847,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -8606,6 +8897,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -8672,6 +8966,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -8738,6 +9035,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -8775,6 +9075,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -8861,6 +9164,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -8900,6 +9206,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -8977,6 +9286,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9052,6 +9364,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9117,6 +9432,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9198,6 +9516,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9244,6 +9565,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -9355,6 +9679,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9447,6 +9774,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9542,6 +9872,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9622,6 +9955,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -9752,6 +10088,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9840,6 +10179,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9922,6 +10264,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -9994,6 +10339,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -10140,6 +10488,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -10187,6 +10538,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -10284,6 +10638,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -10418,6 +10775,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -10585,6 +10945,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -10621,6 +10984,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -10766,6 +11132,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -10984,6 +11353,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -11148,6 +11520,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -11212,6 +11587,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -11498,6 +11876,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -11641,6 +12022,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -11835,6 +12219,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -11919,6 +12306,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12017,6 +12407,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12107,6 +12500,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12190,6 +12586,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12244,6 +12643,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12359,6 +12761,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -12406,6 +12811,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12487,6 +12895,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12552,6 +12963,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12619,6 +13033,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -12653,6 +13070,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -12737,6 +13157,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12819,6 +13242,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12875,6 +13301,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -12951,6 +13380,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13007,6 +13439,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13118,6 +13553,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -13184,6 +13622,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13240,6 +13681,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13287,6 +13731,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13341,6 +13788,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13425,6 +13875,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13490,6 +13943,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13588,6 +14044,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -13686,6 +14145,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -13770,6 +14232,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -13854,6 +14319,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -13941,6 +14409,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14045,6 +14516,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14122,6 +14596,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -14202,6 +14679,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -14286,6 +14766,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -14366,6 +14849,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14479,6 +14965,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14566,6 +15055,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14643,6 +15135,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14745,6 +15240,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14843,6 +15341,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -14935,6 +15436,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -15045,6 +15549,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -15143,6 +15650,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -15249,6 +15759,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -15352,6 +15865,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -15450,6 +15966,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -15527,6 +16046,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -15618,6 +16140,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -15709,6 +16234,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -15807,6 +16335,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -15866,6 +16397,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -15902,6 +16436,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -15958,6 +16495,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16096,6 +16636,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16177,6 +16720,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16241,6 +16787,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16319,6 +16868,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16404,6 +16956,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16528,6 +17083,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16644,6 +17202,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16721,6 +17282,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16808,6 +17372,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -16885,6 +17452,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17024,6 +17594,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17156,6 +17729,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17254,6 +17830,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17337,6 +17916,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17435,6 +18017,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17548,6 +18133,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17623,6 +18211,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -17756,6 +18347,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -17901,6 +18495,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -17947,6 +18544,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -18031,6 +18631,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -18108,6 +18711,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -18192,6 +18798,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -18321,6 +18930,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -18419,6 +19031,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -18609,6 +19224,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -18685,6 +19303,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -18786,6 +19407,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -18900,6 +19524,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -18941,6 +19568,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -18995,6 +19625,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19049,6 +19682,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19221,6 +19857,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19325,6 +19964,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19374,6 +20016,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19439,6 +20084,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19527,6 +20175,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19623,6 +20274,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19721,6 +20375,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19795,6 +20452,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19889,6 +20549,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -19983,6 +20646,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20048,6 +20714,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20117,6 +20786,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20183,6 +20855,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -20277,6 +20952,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20332,6 +21010,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -20419,6 +21100,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20459,6 +21143,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20529,6 +21216,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -20565,6 +21255,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -20650,6 +21343,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -20697,6 +21393,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -20773,6 +21472,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20867,6 +21569,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -20933,6 +21638,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -21009,6 +21717,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -21095,6 +21806,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -21181,6 +21895,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -21267,6 +21984,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -21323,6 +22043,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -21419,6 +22142,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -21521,6 +22247,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -21655,6 +22384,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -21761,6 +22493,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -21887,6 +22622,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -22013,6 +22751,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -22139,6 +22880,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -22186,6 +22930,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -22262,6 +23009,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -22328,6 +23078,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -22412,6 +23165,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -22478,6 +23234,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -22620,6 +23379,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -22698,6 +23460,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -22784,6 +23549,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -22888,6 +23656,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -22974,6 +23745,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -23065,6 +23839,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -23171,6 +23948,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -23411,6 +24191,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -23515,6 +24298,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "parameters": [
@@ -23785,6 +24571,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -23821,6 +24610,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -23855,6 +24647,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -23891,6 +24686,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -23927,6 +24725,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -23961,6 +24762,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -23997,6 +24801,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24033,6 +24840,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -24099,6 +24909,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24133,6 +24946,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24169,6 +24985,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24203,6 +25022,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24239,6 +25061,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "requestBody": {
@@ -24285,6 +25110,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24319,6 +25147,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24355,6 +25186,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24391,6 +25225,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24425,6 +25262,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24459,6 +25299,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24495,6 +25338,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24531,6 +25377,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24589,6 +25438,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24623,6 +25475,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24659,6 +25514,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24695,6 +25553,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24731,6 +25592,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24767,6 +25631,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24801,6 +25668,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24837,6 +25707,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24873,6 +25746,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24909,6 +25785,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24938,6 +25817,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24967,6 +25849,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -24996,6 +25881,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25055,6 +25943,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25091,6 +25982,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25127,6 +26021,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25163,6 +26060,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25199,6 +26099,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25235,6 +26138,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25271,6 +26177,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25305,6 +26214,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25339,6 +26251,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25375,6 +26290,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25411,6 +26329,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25447,6 +26368,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25481,6 +26405,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25517,6 +26444,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25553,6 +26483,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25589,6 +26522,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25625,6 +26561,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25661,6 +26600,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25697,6 +26639,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25733,6 +26678,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25767,6 +26715,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25803,6 +26754,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25839,6 +26793,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25873,6 +26830,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25909,6 +26869,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25943,6 +26906,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -25979,6 +26945,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -26015,6 +26984,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -26117,6 +27089,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -26153,6 +27128,9 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "deviceToken": []
           }
         ],
         "responses": {
@@ -39484,6 +40462,10 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "connect.sid"
+      },
+      "deviceToken": {
+        "type": "http",
+        "scheme": "bearer"
       }
     }
   }

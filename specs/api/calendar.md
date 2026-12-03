@@ -490,6 +490,56 @@ generated VTIMEZONE block. Sharp edge: with no `timezone`, a timed event is writ
 
 Source: `routes/calendar.js` 389-458 (validation), 621-647; `services/icalEvents.js` 749-772.
 
+## calendar.dueReminders
+
+`GET /api/calendar/reminders/due?from=<ISO>&to=<ISO>&tz=<IANA>`. Auth: session. New in V1 (no old route): asked
+by the web on #49 ([noe] DEMANDE, event reminders, 2026-12-03). The web polls it every minute with the window
+[now - 2 h, now + 3 days] and keeps "dismiss" and "snooze" on the device (localStorage), so the server has no
+state of its own here and writes nothing.
+
+Query: `from`, `to` (anything `Date.parse` accepts, required, `to > from`, at most 31 days apart), `tz`
+(optional, max 100 chars, the viewer's IANA zone: floating times are read in it and an all-day event starts at
+its midnight; without it, or for a zone Intl does not know, UTC midnight). Only the session user's events
+(`calendar_events.user_id`) in visible, non-ignored calendars are read, as in `calendar.listEvents`; no id is
+taken from the request (INV-24).
+
+Response 200 `{ "reminders": [DueReminder] }`: every reminder whose instant `at` is in `[from, to)`, sorted by
+`at`.
+
+```json
+{
+  "key": "9f...|2026-03-04T09:00:00|29546165",
+  "eventId": "9f...",
+  "calendarId": "uuid",
+  "recurrenceId": "2026-03-04T09:00:00",
+  "summary": "Standup",
+  "location": null,
+  "allDay": false,
+  "start": "2026-03-04T08:00:00.000Z",
+  "end": "2026-03-04T08:30:00.000Z",
+  "at": "2026-03-04T07:45:00.000Z"
+}
+```
+
+- What counts: the VALARMs of the event with `ACTION` `DISPLAY`, `AUDIO` or none (`EMAIL` and `PROCEDURE`
+  are left out). A relative `TRIGGER` (duration, `RELATED=START` by default or `RELATED=END`) is due at the
+  occurrence's start (or end) plus the duration, for every occurrence of a series; an override (RECURRENCE-ID)
+  uses its own VALARMs, a cancelled or excluded occurrence has none. An absolute `TRIGGER;VALUE=DATE-TIME` is
+  due once, on the occurrence of the VEVENT that holds it: the event, the override, or a series' first
+  occurrence (DTSTART).
+- A relative trigger more than 100000 minutes (about 69 days) from its occurrence is ignored, so the rows read
+  are those within that reach of the window. An alarm whose `ACKNOWLEDGED` (RFC 9074, set by another client
+  when it was dismissed there) is at or after its instant is left out.
+- `key` is `<eventId>|<recurrenceId or empty>|<floor(at / 60000)>`, the key the web dismisses and snoozes on;
+  two alarms of one occurrence due in the same minute give one entry.
+- `recurrenceId`, `summary`, `location`, `allDay`, `start`, `end`: as in `calendar.listEvents` (an all-day
+  event has plain dates, end exclusive).
+- A resource that cannot be parsed or exceeds its budget is skipped (logged), never a 500. Read only: no write
+  to the database or the CalDAV server, no WS event.
+
+Errors: 400 `Invalid date range`, `Date range too large`. Source: none in the old backend (new route); the
+expansion is the one of `calendar.listEvents` (`services/icalEvents.js` 334-441).
+
 ## calendar.updateEvent
 
 `PATCH /api/calendar/events/:eventId`. Auth: session. Partial update: only sent fields change.

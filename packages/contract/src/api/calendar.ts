@@ -86,6 +86,23 @@ export const Occurrence = z.object({
 
 export const SearchOccurrence = Occurrence.extend({ upcoming: z.boolean() });
 
+/** One reminder of one occurrence (`calendar.dueReminders`). */
+export const DueReminder = z.object({
+  /** `<eventId>|<recurrenceId or empty>|<minute of at since the epoch>`: what dismissing and snoozing are keyed on. */
+  key: z.string(),
+  eventId: Uuid,
+  calendarId: Uuid,
+  recurrenceId: z.string().nullable(),
+  summary: z.string(),
+  location: z.string().nullable(),
+  allDay: z.boolean(),
+  /** As in Occurrence: a UTC instant, or a plain date for an all-day event (end exclusive). */
+  start: z.string(),
+  end: z.string(),
+  /** The UTC instant the reminder is due. */
+  at: IsoInstant,
+});
+
 export const InvitationConflict = z.object({ summary: z.string(), start: z.string(), end: z.string() });
 
 export const Invitation = z.object({
@@ -361,6 +378,15 @@ export const calendarRoutes = defineRoutes([
       503: CaldavReadOnlyBody,
     },
     spec: `${SPEC}#calendarcreateevent`,
+  },
+  {
+    id: 'calendar.dueReminders',
+    method: 'GET',
+    path: '/api/calendar/reminders/due',
+    auth: 'session',
+    query: z.object({ from: z.string(), to: z.string(), tz: z.string().optional() }),
+    responses: { 200: z.object({ reminders: z.array(DueReminder) }), 400: ErrorBody, 401: ErrorBody },
+    spec: `${SPEC}#calendarduereminders`,
   },
   {
     id: 'calendar.updateEvent',

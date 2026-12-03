@@ -11,6 +11,8 @@ import {
   inviteInfo,
   kyselySyncStore,
   occurrenceOnly,
+  REMINDER_REACH_MS,
+  remindersBetween,
   removeOccurrence,
   roleOf,
   searchEvents,
@@ -54,6 +56,9 @@ import type { AppEnv } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
 import { calendarWritesOff, sendingOff } from './helpers.ts';
+
+/** The widest window of `calendar.dueReminders` (the web asks for about three days). */
+const MAX_REMINDER_WINDOW_MS = 31 * 86_400_000;
 
 const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
   [K in (typeof calendarRoutes)[number] as K['id']]: K;
@@ -541,6 +546,56 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         }
       }
       return c.json({ events }, 200);
+    },
+    { onInvalid: messages({}, 'Invalid date range') },
+  );
+
+  // A reminder is due before (or after) its occurrence: the rows read reach that far around the window.
+  api.route(
+    R['calendar.dueReminders'],
+    async (c, { query }) => {
+      const userId = c.get('userId');
+      const fromMs = Date.parse(query.from);
+      const toMs = Date.parse(query.to);
+      if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs)
+        return bad(c, 'Invalid date range');
+      if (toMs - fromMs > MAX_REMINDER_WINDOW_MS) return bad(c, 'Date range too large');
+      const floatingTz = typeof query.tz === 'string' && query.tz.length < 100 ? query.tz : null;
+      const rows = await db
+        .selectFrom('calendar_events as e')
+        .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
+        .select(['e.id', 'e.calendar_id', 'e.ical'])
+        .where('e.user_id', '=', userId)
+        .where('c.visible', '=', true)
+        .where('c.ignored', '=', false)
+        .where('e.ical', 'ilike', '%BEGIN:VALARM%')
+        .where('e.range_start', '<', new Date(toMs + REMINDER_REACH_MS))
+        .where((eb) =>
+          eb.or([
+            eb('e.range_end', 'is', null),
+            eb('e.range_end', '>', new Date(fromMs - REMINDER_REACH_MS)),
+          ]),
+        )
+        .execute();
+      const reminders = [];
+      const pause = eventLoopYielder();
+      for (const row of rows) {
+        await pause();
+        try {
+          for (const due of await remindersBetween(row.ical, fromMs, toMs, { floatingTz }, pause)) {
+            reminders.push({
+              key: `${row.id}|${due.recurrenceId ?? ''}|${Math.floor(Date.parse(due.at) / 60_000)}`,
+              eventId: row.id,
+              calendarId: row.calendar_id,
+              ...due,
+            });
+          }
+        } catch (err) {
+          deps.log.warn({ err, eventId: row.id }, 'calendar: could not read the reminders of an event');
+        }
+      }
+      reminders.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      return c.json({ reminders }, 200);
     },
     { onInvalid: messages({}, 'Invalid date range') },
   );

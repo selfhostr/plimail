@@ -1,0 +1,324 @@
+import { spawn } from 'node:child_process';
+import pg from 'pg';
+import { afterAll, describe, expect, it } from 'vitest';
+import { createDb } from './db.ts';
+import { buildConcurrentIndexes, CORE_MIGRATIONS, searchSetupGaps } from './migrations.ts';
+
+// Each case gets a database of its own: what it checks (where extensions live, who owns the database)
+// is set per database, and the shared test database already has pg_trgm in public.
+const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const silent = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+  fatal() {},
+  trace() {},
+  child: () => silent,
+} as never;
+
+const search = CORE_MIGRATIONS.find((m) => m.name.endsWith('_search_functions'));
+// Only what the search indexes read: the full schema dump is not needed to build them.
+const MESSAGES = `CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), subject text, from_name text,
+  from_email text, snippet text, body_text text, date timestamptz, is_deleted boolean NOT NULL DEFAULT false)`;
+
+describe.skipIf(!url)('search migration (postgres)', () => {
+  const admin = new pg.Pool({ connectionString: url, max: 1 });
+  const suffix = `${process.pid}_${Date.now()}`;
+  const databases: string[] = [];
+  const roles: string[] = [];
+  const opened: { destroy(): Promise<void> }[] = [];
+
+  /** A new database and a connection to it, as `user` if given, with `search_path` if given. */
+  async function database(
+    tag: string,
+    o: { user?: { name: string; password: string }; searchPath?: string } = {},
+  ) {
+    const name = `plimail_mig_${tag}_${suffix}`;
+    if (!databases.includes(name)) {
+      await admin.query(`CREATE DATABASE ${name}${o.user ? ` OWNER ${o.user.name}` : ''}`);
+      databases.push(name);
+    }
+    const u = new URL(url as string);
+    u.pathname = `/${name}`;
+    if (o.user) {
+      u.username = o.user.name;
+      u.password = o.user.password;
+    }
+    if (o.searchPath) u.searchParams.set('options', `-c search_path=${o.searchPath}`);
+    const conn = createDb({ databaseUrl: u.toString() }, silent);
+    opened.push(conn.db);
+    return conn;
+  }
+
+  async function migrate(pool: pg.Pool) {
+    for (const statement of search?.statements ?? []) await pool.query(statement);
+  }
+
+  afterAll(async () => {
+    for (const db of opened) await db.destroy();
+    for (const name of databases) await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    for (const name of roles) await admin.query(`DROP ROLE IF EXISTS ${name}`);
+    await admin.end();
+  });
+
+  it('creates the extensions in public when another schema comes first in the search_path', async () => {
+    await (await database('path')).pool.query('CREATE SCHEMA first');
+    const { pool } = await database('path', { searchPath: 'first,public' });
+    expect((await pool.query('SELECT current_schema() AS s')).rows[0].s).toBe('first');
+    await migrate(pool);
+    const { rows } = await pool.query(`SELECT e.extname, n.nspname FROM pg_extension e
+      JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname IN ('unaccent', 'pg_trgm') ORDER BY 1`);
+    expect(rows).toEqual([
+      { extname: 'pg_trgm', nspname: 'public' },
+      { extname: 'unaccent', nspname: 'public' },
+    ]);
+  });
+
+  it('works with unaccent and pg_trgm already installed in another schema', async () => {
+    const { db, pool } = await database('ext');
+    await pool.query('CREATE SCHEMA extensions');
+    await pool.query('CREATE EXTENSION unaccent WITH SCHEMA extensions');
+    await pool.query('CREATE EXTENSION pg_trgm WITH SCHEMA extensions');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    expect((await pool.query(`SELECT public.plimail_fold('Élève Œuvre') AS f`)).rows[0].f).toBe(
+      'eleve oeuvre',
+    );
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
+    ]);
+    const { rows } = await pool.query(`SELECT c.relname, i.indisvalid FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`);
+    expect(rows).toEqual([
+      { relname: 'idx_messages_search_from', indisvalid: true },
+      { relname: 'idx_messages_search_order', indisvalid: true },
+      { relname: 'idx_messages_search_subject', indisvalid: true },
+      { relname: 'idx_messages_search_trgm', indisvalid: true },
+    ]);
+  });
+
+  it('rebuilds a search index built under another major version of PostgreSQL', async () => {
+    const { db, pool } = await database('major');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await pool.query(`INSERT INTO messages (subject, date) VALUES ('Élève', now())`);
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
+    ]);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    // what a pg_upgrade from 15 leaves: the index as it was built there
+    await pool.query(`COMMENT ON INDEX idx_messages_search_trgm IS 'plimail: PostgreSQL 15'`);
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_trgm']);
+    const { rows } =
+      await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c,
+      current_setting('server_version_num')::int / 10000 AS major`);
+    expect(rows[0].c).toBe(`plimail: PostgreSQL ${rows[0].major}`);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+  });
+
+  it('runs as the owner of the database, without superuser rights', async () => {
+    // unaccent and pg_trgm are trusted extensions: owning the database is enough (docs/self-hosting.md)
+    const user = { name: `plimail_owner_${suffix}`, password: 'owner' };
+    await admin.query(
+      `CREATE ROLE ${user.name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${user.password}'`,
+    );
+    roles.push(user.name);
+    const { db, pool } = await database('owner', { user });
+    expect(
+      (await pool.query('SELECT rolsuper FROM pg_roles WHERE rolname = current_user')).rows[0].rolsuper,
+    ).toBe(false);
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
+    ]);
+  });
+
+  /** A login role with no right beyond what each test grants. */
+  async function role(tag: string) {
+    const user = { name: `plimail_${tag}_${suffix}`, password: tag };
+    await admin.query(
+      `CREATE ROLE ${user.name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${user.password}'`,
+    );
+    roles.push(user.name);
+    return user;
+  }
+
+  it('starts when the role may not create the extensions, and catches up once an admin did', async () => {
+    // Not the owner of the database: CREATE on public (its tables) but not CREATE on the database, which a
+    // trusted extension needs. pg_trgm is there already (the old backend's schema has it), unaccent is not.
+    const user = await role('noext');
+    const { pool: adminPool } = await database('noext');
+    await adminPool.query(`GRANT CREATE ON SCHEMA public TO ${user.name}`);
+    await adminPool.query('CREATE EXTENSION pg_trgm WITH SCHEMA public');
+    const { db, pool } = await database('noext', { user });
+    await pool.query(MESSAGES);
+    await pool.query(`INSERT INTO messages (subject, date) VALUES ('Élève', now())`);
+    await pool.query('BEGIN');
+    await migrate(pool); // inside a transaction, as apps/api runs it: a caught error must not abort it
+    await pool.query('COMMIT');
+    expect((await pool.query(`SELECT public.plimail_fold('Élève') AS f`)).rows[0].f).toBe('élève');
+    expect(await searchSetupGaps(db)).toEqual({
+      extensions: ['unaccent'],
+      notOwned: [],
+      statements: ['CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;'],
+    });
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_order',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
+    ]);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    const stamp = async () =>
+      (await pool.query(`SELECT obj_description('idx_messages_search_trgm'::regclass, 'pg_class') AS c`))
+        .rows[0].c as string;
+    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+, no unaccent$/);
+
+    // The administrator runs the statement, Plimail restarts: the fold ignores accents, the indexes built on
+    // the old fold are rebuilt (and only those).
+    await adminPool.query('CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public');
+    await migrate(pool);
+    expect((await pool.query(`SELECT public.plimail_fold('Élève') AS f`)).rows[0].f).toBe('eleve');
+    expect((await searchSetupGaps(db)).statements).toEqual([]);
+    expect(await buildConcurrentIndexes(db)).toEqual([
+      'idx_messages_search_trgm',
+      'idx_messages_search_subject',
+      'idx_messages_search_from',
+    ]);
+    expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+$/);
+  });
+
+  it('skips the trigram index without pg_trgm, and every index on a table the role does not own', async () => {
+    const user = await role('noown');
+    const { pool: adminPool } = await database('noown');
+    await adminPool.query(`GRANT CREATE ON SCHEMA public TO ${user.name}`);
+    await adminPool.query(MESSAGES);
+    await adminPool.query(`GRANT SELECT ON messages TO ${user.name}`);
+    const { db, pool } = await database('noown', { user });
+    await migrate(pool);
+    const gaps = await searchSetupGaps(db);
+    expect(gaps.extensions).toEqual(['unaccent', 'pg_trgm']);
+    expect(gaps.notOwned).toEqual(['messages']);
+    // pg_trgm missing: only the order index is offered to the owner
+    expect(gaps.statements).toEqual([
+      'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
+      'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;',
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_messages_search_order ON public.messages (date DESC NULLS LAST, id) WHERE is_deleted = false;',
+      'ANALYZE public.messages;',
+    ]);
+    expect(await buildConcurrentIndexes(db)).toEqual([]);
+    // Once the owner built it, it is not asked for again: only the extensions are left.
+    await adminPool.query(
+      'CREATE INDEX idx_messages_search_order ON public.messages (date DESC NULLS LAST, id) WHERE is_deleted = false',
+    );
+    expect(await searchSetupGaps(db)).toEqual({
+      extensions: ['unaccent', 'pg_trgm'],
+      notOwned: [],
+      statements: [
+        'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;',
+        'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;',
+      ],
+    });
+  });
+
+  it('analyzes the table after building, so the planner has statistics on the new expression', async () => {
+    const { db, pool } = await database('analyze');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 200) n`,
+    );
+    const analyzed = async () =>
+      (await pool.query(`SELECT last_analyze FROM pg_stat_user_tables WHERE relname = 'messages'`)).rows[0]
+        .last_analyze as Date | null;
+    expect(await analyzed()).toBeNull();
+    await buildConcurrentIndexes(db);
+    expect(await analyzed()).toBeInstanceOf(Date);
+  });
+
+  it('lets the next start through when the app dies in the middle of a build', async () => {
+    const { pool } = await database('orphan');
+    await pool.query(MESSAGES);
+    await pool.query(
+      `INSERT INTO messages (subject, date) SELECT 'm' || n, now() FROM generate_series(1, 3000) n`,
+    );
+    // 10 ms a row: a build of 30 s at least
+    await pool.query(`CREATE FUNCTION public.slow_fold(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE
+      AS $$ BEGIN PERFORM pg_sleep(0.01); RETURN t; END $$`);
+    const u = new URL(url as string);
+    u.pathname = `/plimail_mig_orphan_${suffix}`;
+    const child = spawn(
+      process.execPath,
+      [
+        new URL('./migrations.pg.child.ts', import.meta.url).pathname,
+        u.toString(),
+        '(public.slow_fold(subject))',
+      ],
+      { stdio: 'ignore' },
+    );
+    const building = async () =>
+      (
+        await admin.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND query LIKE 'CREATE INDEX CONCURRENTLY%'`,
+          [u.pathname.slice(1)],
+        )
+      ).rows[0].n as number;
+    for (let i = 0; i < 100 && (await building()) === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await building()).toBe(1);
+    child.kill('SIGKILL');
+    // What the next start runs first: a transaction with a CREATE INDEX IF NOT EXISTS on messages (0012).
+    // Without the connection check it waits for the whole orphan build (30 s here, minutes in production).
+    const started = Date.now();
+    await pool.query('BEGIN');
+    await pool.query(`SET LOCAL lock_timeout = '15s'`);
+    await pool.query('CREATE INDEX IF NOT EXISTS idx_messages_probe ON messages (date)');
+    await pool.query('COMMIT');
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(await building()).toBe(0);
+  }, 60_000);
+
+  it('rebuilds a stale index beside the old one, and drops one left by a stopped rebuild', async () => {
+    const { db, pool } = await database('temp');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await buildConcurrentIndexes(db);
+    const oid = async () =>
+      (await pool.query(`SELECT to_regclass('public.idx_messages_search_order')::oid AS o`)).rows[0].o;
+    const before = await oid();
+    await pool.query(`COMMENT ON INDEX idx_messages_search_order IS 'plimail: PostgreSQL 15'`);
+    await pool.query('CREATE INDEX idx_messages_search_trgm_new ON messages (subject)');
+    expect(await buildConcurrentIndexes(db)).toEqual(['idx_messages_search_order']);
+    expect(await oid()).not.toBe(before);
+    const { rows } = await pool.query(`SELECT c.relname, i.indisvalid FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`);
+    expect(rows.map((r) => `${r.relname} ${r.indisvalid}`)).toEqual([
+      'idx_messages_search_from true',
+      'idx_messages_search_order true',
+      'idx_messages_search_subject true',
+      'idx_messages_search_trgm true',
+    ]);
+  });
+
+  it('keeps the COST of the search text, so the planner knows a row is expensive to check', async () => {
+    const { pool } = await database('cost');
+    await pool.query(MESSAGES);
+    await migrate(pool);
+    await pool.query(`INSERT INTO messages (subject) SELECT 'm' || n FROM generate_series(1, 1000) n`);
+    await pool.query('ANALYZE messages');
+    const { rows } = await pool.query(`EXPLAIN (FORMAT JSON) SELECT id FROM messages
+      WHERE public.plimail_search_text(subject, from_name, from_email, snippet, body_text) LIKE '%x%'`);
+    // COST 5000 times cpu_operator_cost (0.0025) per row; an inlined function would cost about 0.01
+    expect(rows[0]['QUERY PLAN'][0].Plan['Total Cost']).toBeGreaterThan(1000 * 12);
+  });
+});

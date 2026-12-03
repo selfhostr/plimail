@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { unaccent } from '@electric-sql/pglite/contrib/unaccent';
 import type { Database, DB } from '@plimail/core';
 import { Kysely, PostgresDialect } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
@@ -28,6 +29,9 @@ export type TestDbOptions = {
   backend?: 'pglite' | 'postgres';
 };
 
+/** The Postgres extensions the schema and the migrations use (pg_trgm; unaccent for the search functions). */
+export const PGLITE_EXTENSIONS = { pg_trgm, unaccent };
+
 /** The server to create throwaway databases on, when one is configured. */
 export const testDatabaseUrl = (): string | undefined => process.env.PLIMAIL_TEST_DATABASE_URL || undefined;
 
@@ -41,7 +45,7 @@ export async function createTestDb(options: TestDbOptions = {}): Promise<TestDb>
 
 async function createPglite(): Promise<TestDb> {
   // BIGINT as a string, as node-postgres reads it in production (PGlite's default is a number).
-  const client = new PGlite({ extensions: { pg_trgm }, parsers: { 20: (v: string) => v } });
+  const client = new PGlite({ extensions: PGLITE_EXTENSIONS, parsers: { 20: (v: string) => v } });
   const db = new Kysely<DB>({ dialect: new PGliteDialect(client) });
   await ensureBaseSchema(db);
   await applyMigrations(db);

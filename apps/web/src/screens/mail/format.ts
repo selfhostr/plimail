@@ -117,7 +117,7 @@ export function faviconDomain(email: string | null): string | null {
 }
 
 /** Mail providers whose favicon says nothing about the sender. */
-const personalProviders = new Set([
+export const personalProviders = new Set([
   'gmail.com',
   'googlemail.com',
   'outlook.com',

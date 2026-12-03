@@ -23,7 +23,7 @@ function element(html: string, selector: string): Element {
 
 describe('shortcutOf', () => {
   it('maps the old app’s keys', () => {
-    expect(['j', 'k', 'o', 'Enter', 'e', '#', 's'].map((k) => key(k))).toEqual([
+    expect(['j', 'k', 'o', 'Enter', 'e', '#', 's', 'x', 'Escape', 'i'].map((k) => key(k))).toEqual([
       'next',
       'previous',
       'open',
@@ -31,8 +31,11 @@ describe('shortcutOf', () => {
       'archive',
       'delete',
       'star',
+      'select',
+      'clear',
+      'images',
     ]);
-    expect(key('x')).toBeNull();
+    expect(key('q')).toBeNull();
   });
 
   it('leaves keys with a modifier to the browser', () => {

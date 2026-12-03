@@ -193,36 +193,151 @@
   font-size: var(--fs-md);
 }
 
-.popover {
-  min-width: 220px;
-  padding: var(--space-3);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-card);
-  background: var(--c-surface-2);
-  box-shadow: var(--shadow-float);
+.anchor {
+  display: inline-flex;
 }
 
-.menu {
+/* The rest of the thread, under the open message: one line each until opened. */
+.others {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  outline: none;
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--c-line);
 }
 
-.menuItem {
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-control);
-  color: var(--c-ink);
-  font-size: var(--fs-base);
+.folded {
+  display: grid;
+  grid-template-columns: 28px minmax(0, max-content) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-6);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-block);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-base) var(--font-ui);
+  text-align: left;
   cursor: pointer;
-  outline: none;
 }
 
-.menuItem[data-focused] {
-  background: var(--c-line);
+.folded:hover {
+  background: var(--c-surface);
 }
 
-.menuItem[data-disabled] {
+.folded:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.foldedAvatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.foldedFrom {
+  overflow: hidden;
+  color: var(--c-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.folded[data-unread] .foldedFrom {
+  font-weight: var(--fw-semibold);
+}
+
+.foldedSnippet {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.foldedDate {
+  font-size: var(--fs-md);
+  white-space: nowrap;
+}
+
+.unfolded {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: var(--space-6) 0;
+}
+
+/* An opened message of the thread folds back from its sender line. */
+.foldButton {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.foldButton:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* Remote images blocked: a quiet line above the body, with its two choices. */
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 34px;
+  margin-top: -8px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.imagesText {
+  color: var(--c-ink);
+}
+
+.imagesDot {
   color: var(--c-ink-3);
-  cursor: default;
+}
+
+.imagesAction {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  text-decoration: underline;
+  text-decoration-color: var(--c-line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.imagesAction:hover {
+  color: var(--c-ink-bright);
+  text-decoration-color: currentColor;
+}
+
+.imagesAction:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
 }

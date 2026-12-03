@@ -25,6 +25,7 @@ export function InfoTip({ children, label = k.info }: { children: ReactNode; lab
         ref={ref}
         className={s.btn}
         aria-label={label}
+        data-infotip=""
         aria-expanded={open}
         aria-describedby={open ? id : undefined}
         onPress={() => setPinned((p) => !p)}

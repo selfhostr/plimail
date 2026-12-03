@@ -29,9 +29,17 @@ async function start(page: Page, theme: 'dark' | 'light') {
 }
 
 /** Through the profile menu, as a user does: the mock server keeps the saved theme only while the page lives. */
-async function viaMenu(page: Page, item: 'Aide' | 'À propos') {
+async function viaMenu(page: Page, item: 'Aide') {
   await page.getByRole('button', { name: 'Noé Profil et réglages' }).click();
   await page.getByRole('menuitem', { name: item }).click();
+}
+
+/** À propos and Quoi de neuf live in Réglages > Système, no longer in the profile menu. */
+async function viaSystem(page: Page) {
+  await page
+    .getByRole('navigation', { name: 'Sections des réglages' })
+    .getByRole('link', { name: 'Système' })
+    .click();
 }
 
 for (const theme of ['dark', 'light'] as const) {
@@ -68,10 +76,14 @@ for (const theme of ['dark', 'light'] as const) {
     mkdirSync(outDir, { recursive: true });
     await start(page, theme);
     await page.getByRole('button', { name: 'Noé Profil et réglages' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Quoi de neuf' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Se déconnecter' })).toBeVisible();
+    // Moved into Réglages > Système (retour 14).
+    for (const gone of ['Quoi de neuf', 'À propos', 'Administration'])
+      await expect(page.getByRole('menuitem', { name: gone })).toHaveCount(0);
     await page.screenshot({ path: join(outDir, `${theme}-profile-menu.png`) });
-    await page.getByRole('menuitem', { name: 'Quoi de neuf' }).click();
-    await expect(page.getByRole('dialog', { name: 'Quoi de neuf' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await viaSystem(page);
+    await expect(page.getByText(/^Version .* de l'application web\.$/)).toBeVisible();
     await page.screenshot({ path: join(outDir, `${theme}-whatsnew.png`) });
     expect(await violations(page)).toEqual([]);
   });
@@ -93,7 +105,7 @@ for (const theme of ['dark', 'light'] as const) {
       if (req.method() !== 'GET') posts.push(req.url());
     });
     await start(page, theme);
-    await viaMenu(page, 'À propos');
+    await viaSystem(page);
     await expect(
       page.getByRole('heading', { level: 1, name: "Quelque chose s'est mal passé" }),
     ).toBeVisible();

@@ -116,6 +116,7 @@ describe.skipIf(!url)('STATUS cadence of a poll-only account with 24 folders, th
         4 * TICK_S * 1000,
         'every folder observed and a measured cadence',
       );
+      if (!cadence) throw new Error('no measured cadence');
       expect(cadence.cycleMs).toBeGreaterThan((TICK_S - 15) * 1000);
 
       // Two more cycles: checked every 5 s, nothing may look stale.

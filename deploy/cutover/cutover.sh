@@ -63,6 +63,27 @@ else
 $out"
 fi
 
+# Then the database: --check-config=schema reads the production database (read only, applies nothing) and
+# refuses what the start would refuse, such as an old backend schema missing migrations. Only now, after the
+# preflight above proved the image has the check modes (an image without them would start instead), does it
+# run with the compose network, to reach postgres; PGOPTIONS makes every transaction of the session read only.
+# Exit 0 and `schema ok` last, or nothing is touched.
+if [ "$DRY" = 1 ]; then
+  printf '+ schema check: %s --check-config=schema against the database, read only\n' "$IMAGE"
+else
+  say "schema check: $IMAGE against the database (read only)"
+  pre=$(mktemp "$DIR/.schemacheck.XXXXXX")
+  printf 'services:\n  plimail:\n    image: %s\n    restart: "no"\n' "$IMAGE" > "$pre"
+  out=$(cd "$DIR" && timeout 120 docker compose -f docker-compose.yml -f docker-compose.override.yml -f "$pre" \
+    run --rm --no-deps -T -e 'PGOPTIONS=-c default_transaction_read_only=on' plimail \
+    node dist/server.mjs --check-config=schema 2>&1) && ok=1 || ok=0
+  rm -f "$pre"
+  [ "$ok" = 1 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = 'schema ok' ] \
+    || die "$IMAGE refuses this database (nothing changed):
+$out"
+  printf '%s\n' "$out" | grep '^warning:' || true
+fi
+
 STAMP=$(date +%Y%m%d-%H%M%S)
 BACKUPS=$DIR/backups
 DUMP=$BACKUPS/pre-cutover-$STAMP.dump

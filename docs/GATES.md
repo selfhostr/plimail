@@ -430,13 +430,20 @@ Run by both developers on the production host from `deploy/cutover` (`cutover.sh
       start-up check (secrets, database variables, `APP_URL`, `TRUST_PROXY_HOPS`, `HEALTH_TOKEN`) without opening
       the database, and in this mode also fails on a shadow guard left on or a missing `HEALTH_TOKEN`
       ([CONFIG.md](CONFIG.md#checking-a-configuration-without-starting)); exit 1 lists the problems, never the
-      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it; `cutover.sh` no
+      values. Plain `--check-config` prints those two as `warning:` lines only. `cutover.sh` and `cutover-check` call it, then the schema check below; `cutover.sh` no
       longer greps the boot log for `database migrations failed` (the base schema check fails first since #165,
       and that grep missed `HEALTH_TOKEN`).
 - [ ] **Old backend schema level.** The production database must have every migration of
       `apps/api/src/oldMigrations.ts` in `schema_migrations`: an older one is refused at start (exit 1, the
       missing migrations named; upgrade the old backend and start it once first), unknown extra ones only warn.
-      Check it before the switch with `--check-config=schema` (opens the database, reads only, prints `schema ok`).
+      Automatic: after the configuration preflight, `cutover.sh` runs
+      `docker compose run --rm --no-deps -T -e 'PGOPTIONS=-c default_transaction_read_only=on' plimail node dist/server.mjs --check-config=schema`
+      with the new image on the compose network: it opens the production database in a read-only session (a
+      write fails in Postgres), applies nothing, and must exit 0 with `schema ok` last; otherwise the script stops
+      before the dump and the switch, nothing changed, and prints the refusal (the missing migrations named).
+      An unreachable database fails after 10 s. Its `warning:` lines (unknown extra migrations) are printed and
+      do not stop it. `cutover-check` runs the same check against the old backend's database before the switch.
+      At start, a refusal is logged as `database schema refused: ...` (not `base schema not applied`).
 - [ ] **Graceful stop.** `stop_grace_period: 30s` on the `plimail` service. On SIGTERM the backend delivers held
       ("undo send") messages and forces the exit at `FORCE_EXIT_MS` (28 s, `packages/smtp/src/shutdown.ts`).
 - [ ] **Migrations.** On `main` (2026-12-02, `apps/api/src/migrations.ts` and `packages/core/src/migrations.ts`),

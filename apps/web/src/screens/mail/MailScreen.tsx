@@ -5,9 +5,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
-import { AccountFilter } from '../../accounts/AccountFilter.tsx';
-import { sortAccounts } from '../../accounts/order.ts';
-import { useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
+import { useAccounts, useFolders } from '../../app/api.ts';
 import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
 import { highlightTerms } from '../../search/query.ts';
@@ -116,12 +114,7 @@ export function MailScreen({
       : [folder ? folderLabel(folder) : scope.folder, account?.name].filter(Boolean).join(' · ');
 
   const searching = q.length > 0;
-  // The quick filter of the unified inbox is that account's own INBOX list; threads and marks stay unified.
-  const [accountFilter, setAccountFilter] = useState<string | undefined>();
-  const unreadCounts = useUnreadCounts();
-  const sortedAccounts = sortAccounts(accounts.data ?? []);
-  const filtered = unified ? sortedAccounts.find((a) => a.id === accountFilter) : undefined;
-  const listScope = filtered ? { accountId: filtered.id, folder: 'INBOX' } : scope;
+  const listScope = scope;
   const folderList = useMessageList(cat ? { ...listScope, category: cat } : listScope, !searching);
   const found = useSearchResults(q, scope, acc);
   const list = searching ? found : folderList;
@@ -414,14 +407,6 @@ export function MailScreen({
                 </div>
               )}
             </div>
-            {unified && !searching && sortedAccounts.length > 1 ? (
-              <AccountFilter
-                accounts={sortedAccounts}
-                counts={unreadCounts.data}
-                value={filtered?.id}
-                onChange={setAccountFilter}
-              />
-            ) : null}
             <MessageList
               items={items}
               status={list.status}

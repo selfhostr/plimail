@@ -32,6 +32,29 @@ a:hover {
   outline-offset: 2px;
 }
 
+/* The ring is for the keyboard: a hover (a menu moves its focus to the item under the pointer) or a click never
+   draws one (a11y/inputModality.ts). Text fields keep theirs, since a click there is also typing. */
+html[data-input="pointer"] :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
+
+/* Controls and rows are not text: a hover or a click on them selects nothing under them. The body of a mail,
+   fields and everything that says user-select on its own are left alone. */
+button,
+[role="button"],
+[role="menuitem"],
+[role="menuitemcheckbox"],
+[role="menuitemradio"],
+[role="option"],
+[role="tab"],
+[data-row],
+aside a,
+[role="separator"],
+summary,
+label {
+  user-select: none;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

@@ -292,6 +292,8 @@ describe('drag and drop', () => {
     // The image is the whole row; a message that was not selected is selected first.
     expect(images).toHaveLength(1);
     expect(images[0]?.textContent).toBe(row.textContent);
+    // At the row's size: the padding is inside the width, not added to it.
+    expect((images[0] as HTMLElement).style.boxSizing).toBe('border-box');
     await waitFor(() => expect(row.hasAttribute('data-checked')).toBe(true));
     const target = archive.parentElement as HTMLElement;
     const over = fireEvent.dragOver(target, { dataTransfer: dt });

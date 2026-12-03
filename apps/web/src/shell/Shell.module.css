@@ -46,48 +46,6 @@
   background: var(--c-line-strong);
 }
 
-/* The fold button: half out of the column, centred on its right edge, and out of the layout. */
-.edge {
-  position: absolute;
-  top: var(--space-12);
-  right: -12px;
-  z-index: 11;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-round);
-  background: var(--c-canvas);
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  opacity: 0;
-  outline: none;
-}
-
-.edge svg {
-  width: 14px;
-  height: 14px;
-}
-
-.sidebar:hover .edge,
-.edge:focus-visible {
-  opacity: 1;
-}
-
-.edge:hover {
-  background: var(--c-surface);
-  color: var(--c-ink);
-}
-
-.edge:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
-}
-
 /* Compact: the column keeps only icons. Labels, badges, the account trees and the agenda panel go; the
    links stay as icon buttons and every one still has its name for assistive technology. */
 .sidebar[data-compact] .top {
@@ -164,10 +122,10 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
   width: 100%;
   height: var(--size-account-row);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-2) 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -188,9 +146,43 @@
 }
 
 .chevron {
-  display: flex;
+  flex-shrink: 0;
   width: 14px;
+  height: 14px;
+  margin-left: calc(var(--space-2) * -1);
   color: var(--c-ink-3);
+  transition: transform var(--motion-fast, 120ms) var(--motion-standard, ease);
+}
+
+.chevronClosed {
+  transform: rotate(-90deg);
+}
+
+/* The dot shows only while the account is folded, in one column just left of the "…" (24 px at the row's edge). */
+.accountDot {
+  margin-right: 24px;
+}
+
+.favorites {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--space-4);
+}
+
+.favoritesTitle {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  color: var(--c-ink-3);
+  font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+}
+
+.favBefore {
+  box-shadow: 0 -1px 0 0 var(--c-ink);
+}
+
+.favAfter {
+  box-shadow: 0 1px 0 0 var(--c-ink);
 }
 
 .accountName {

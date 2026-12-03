@@ -69,12 +69,9 @@ describe('context menu', () => {
     for (const name of [
       /Épingler en haut/,
       /Catégorie/,
-      /Créer une règle/,
       /Bloquer l'expéditeur/,
       /Signaler comme indésirable/,
       /Imprimer/,
-      /Télécharger \(\.eml\)/,
-      /Afficher la source/,
     ]) {
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     }
@@ -223,8 +220,11 @@ describe('block and rule', () => {
   it('offers the sender, the subject and the list, and hands the choice to the rules page', async () => {
     await renderApp('/mail');
     const user = userEvent.setup();
-    const menu = await contextMenuOn(bankRow);
-    await user.click(within(menu).getByRole('menuitem', { name: /Créer une règle/ }));
+    await user.click(await link(bankRow));
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions" }));
+    await user.click(
+      within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Créer une règle/ }),
+    );
     const dialog = await screen.findByRole('dialog');
     const from = within(dialog).getByRole('checkbox', { name: /Expéditeur/ }) as HTMLInputElement;
     expect(from.checked).toBe(true);
@@ -250,6 +250,19 @@ describe('mute', () => {
   });
 });
 
+describe('context menu', () => {
+  it("starts with reply, reply all and forward, and leaves the open message's menu its own items", async () => {
+    await renderApp('/mail');
+    const menu = await contextMenuOn(bankRow);
+    const names = within(menu)
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent);
+    expect(names.slice(0, 3)).toEqual(['Répondre', 'Répondre à tous', 'Transférer']);
+    for (const gone of [/Créer une règle/, /Afficher la source/, /Télécharger/])
+      expect(within(menu).queryByRole('menuitem', { name: gone })).toBeNull();
+  });
+});
+
 describe('reading pane menu', () => {
   it('has the same actions in the "…" menu', async () => {
     await renderApp('/mail');
@@ -258,6 +271,8 @@ describe('reading pane menu', () => {
     await user.click(await screen.findByRole('button', { name: "Plus d'actions" }));
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: /Imprimer/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /Télécharger \(\.eml\)/ })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /Créer une règle/ })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: /Afficher la source/ })).toBeTruthy();
     await user.click(within(menu).getByRole('menuitem', { name: /Afficher la source/ }));
     const dialog = await screen.findByRole('dialog');

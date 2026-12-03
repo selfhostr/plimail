@@ -3,7 +3,7 @@
 // selection are local.
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, useEffect, useMemo, useState } from 'react';
+import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { AccountFilter } from '../../accounts/AccountFilter.tsx';
 import { sortAccounts } from '../../accounts/order.ts';
@@ -20,7 +20,7 @@ import { ExtraProvider } from './actions/ExtraHost.tsx';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
-import { endDrag, startDrag, useDropHandler } from './dnd.ts';
+import { endDrag, setRowDragImage, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
@@ -143,6 +143,7 @@ export function MailScreen({
   const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
   const [rawSelection, setSelection] = useState<Selection>(emptySelection);
   const [dragging, setDragging] = useState<Entry[] | null>(null);
+  const autoPicked = useRef(false);
   const selection = prune(rawSelection, orderIds);
   const selected = order.filter((e) => selection.ids.has(e.id));
 
@@ -264,7 +265,12 @@ export function MailScreen({
     if (dragging) move(dragging, path, label);
   });
   const onDragStart = (e: DragEvent, entry: Entry) => {
-    const group = selection.ids.has(entry.id) ? selected : [entry];
+    const inSelection = selection.ids.has(entry.id);
+    const group = inSelection ? selected : [entry];
+    // Pressing a message that is not selected selects it first, and that row is what moves.
+    autoPicked.current = !inSelection;
+    if (!inSelection) setSelection({ ids: new Set([entry.id]), anchor: entry.id });
+    setRowDragImage(e, group.length);
     setDragging(group);
     startDrag(
       e,
@@ -395,6 +401,8 @@ export function MailScreen({
               onPick={pick}
               onDragStart={onDragStart}
               onDragEnd={() => {
+                if (autoPicked.current) setSelection(emptySelection);
+                autoPicked.current = false;
                 setDragging(null);
                 endDrag();
               }}

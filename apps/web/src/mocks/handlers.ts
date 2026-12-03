@@ -13,10 +13,12 @@ import * as fx from './fixtures.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
 import * as mail from './mailFixtures.ts';
 import { listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
+import * as perf from './perfFixtures.ts';
 import { applyPreferencesPatch } from './preferences.ts';
 import * as reactions from './reactions.ts';
 import { searchContacts } from './safetyFixtures.ts';
 import { settingsHandlers } from './settings/index.ts';
+import { syncHandlers, syncSocket } from './syncStatusFixtures.ts';
 import * as tasksFx from './tasksFixtures.ts';
 
 type Resolver = (info: { params: Record<string, string | readonly string[] | undefined> }) => unknown;
@@ -44,7 +46,7 @@ export const mailHandlers = [
     const q = new URL(request.url).searchParams;
     if (q.get('folder') === 'Snoozed') return HttpResponse.json(mail.snoozedList(new Date()));
     return HttpResponse.json(
-      mail.threadedList(new Date(), {
+      (perf.active() ? perf.threadedList : mail.threadedList)(new Date(), {
         accountId: q.get('accountId'),
         folder: q.get('folder'),
         offset: Number(q.get('offset') ?? 0),
@@ -53,21 +55,30 @@ export const mailHandlers = [
     );
   }),
   http.get(path('mail.getThread'), ({ request }) =>
-    HttpResponse.json(mail.thread(new Date(), new URL(request.url).searchParams.get('id') ?? '')),
+    HttpResponse.json(
+      (perf.active() ? perf.thread : mail.thread)(
+        new Date(),
+        new URL(request.url).searchParams.get('id') ?? '',
+      ),
+    ),
   ),
   http.get(path('mail.getMessage'), ({ params }) => {
+    if (perf.has(String(params.id))) return HttpResponse.json(perf.detail(new Date(), String(params.id)));
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.detail(new Date(), m)) : notFound();
   }),
   http.get(path('mail.getBody'), ({ params }) => {
+    if (perf.has(String(params.id))) return HttpResponse.json(perf.body(String(params.id)));
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.body(m)) : notFound();
   }),
   http.get(`*${contractRoute('mail.renderBody').path}`, ({ params, request }) => {
-    const m = mail.findMail(String(params.id));
-    if (!m) return new HttpResponse('Not found', { status: 404 });
     const q = new URL(request.url).searchParams;
     const theme = q.get('theme') === 'light' ? 'light' : 'dark';
+    const large = perf.renderDocument(String(params.id), theme);
+    if (large) return new HttpResponse(large, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    const m = mail.findMail(String(params.id));
+    if (!m) return new HttpResponse('Not found', { status: 404 });
     const images = q.get('remoteImages') === '1';
     return new HttpResponse(mail.renderDocument(m, theme, new URL(interUrl, request.url).href, images), {
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
@@ -94,7 +105,7 @@ export const mailHandlers = [
   }),
   http.get(path('mail.getReactions'), ({ params }) => {
     const messageId = String(params.id);
-    return mail.findMail(messageId)
+    return mail.findMail(messageId) || perf.has(messageId)
       ? HttpResponse.json({ reactions: reactions.reactionsOf(messageId) })
       : notFound();
   }),
@@ -106,16 +117,18 @@ export const mailHandlers = [
   }),
   http.patch(path('mail.setRead'), async ({ params, request }) => {
     const id = String(params.id);
-    if (!mail.findMail(id)) return notFound();
     const { read } = (await request.json()) as { read: boolean };
-    mail.setRead(id, read);
+    if (perf.has(id)) perf.setRead(id, read);
+    else if (mail.findMail(id)) mail.setRead(id, read);
+    else return notFound();
     return HttpResponse.json({ ok: true, is_read: read });
   }),
   http.patch(path('mail.setStar'), async ({ params, request }) => {
     const id = String(params.id);
-    if (!mail.findMail(id)) return notFound();
     const { starred } = (await request.json()) as { starred: boolean };
-    mail.setStarred(id, starred);
+    if (perf.has(id)) perf.setStarred(id, starred);
+    else if (mail.findMail(id)) mail.setStarred(id, starred);
+    else return notFound();
     return HttpResponse.json({ ok: true, is_starred: starred });
   }),
   http.post(path('mail.bulkArchive'), async ({ request }) => {
@@ -272,6 +285,7 @@ export function resetPreferences() {
 }
 
 export const handlers = [
+  ...syncHandlers,
   ...calendarWriteHandlers(),
   ...calendarMoreHandlers,
   ...tasksHandlers(),
@@ -279,6 +293,7 @@ export const handlers = [
     if ((globalThis as { __mockWsDown?: boolean }).__mockWsDown) client.close(3000, 'down');
     else client.send(JSON.stringify({ type: 'connected' }));
   }),
+  syncSocket(live),
   mock('system.version', () => ({ version: '0.1.0', sha: '9a3f1c7d2e4b5a60' })),
   mock('auth.me', () => ({ user: fx.me })),
   mock('auth.getPreferences', () => preferences),

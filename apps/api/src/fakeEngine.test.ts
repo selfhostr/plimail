@@ -165,7 +165,7 @@ describe('FakeMailEngine accounts', () => {
     const a = engine.seed('acc', 'INBOX', { messageId: '<a@x>', body: { attachments: [att] } });
     const b = engine.seed('acc', 'INBOX', { messageId: 'b@x' });
     expect((await engine.fetchBody(engine.ref('acc', 'INBOX', a))).attachments).toEqual([att]);
-    expect(engine.messages('acc', 'INBOX').map((m) => m.headers)).toEqual([
+    expect(engine.messages('acc', 'INBOX').map((m) => Buffer.from(m.headers).toString())).toEqual([
       'Message-ID: <a@x>',
       'Message-ID: <b@x>',
     ]);
@@ -334,5 +334,51 @@ describe('bridgeEngineToBus', () => {
       ['u1', { type: 'drafts_changed', accountId: 'acc' }],
     ]);
     expect(orphans).toHaveLength(1);
+  });
+});
+
+describe('markAllRead', () => {
+  it('marks up to the ceiling, inside the caller bracket, and refuses a renumbered folder', async () => {
+    const engine = new FakeMailEngine();
+    const a = engine.seed('acc', 'INBOX', { messageId: 'a@x' });
+    const late = engine.seed('acc', 'INBOX', { messageId: 'late@x' });
+    const uidValidity = engine.ref('acc', 'INBOX', a).uidValidity ?? 0;
+    const bracket: string[] = [];
+    const marker = { begin: () => bracket.push('begin'), end: () => bracket.push('end') };
+    expect(await engine.markAllRead('acc', 'INBOX', { uidCeiling: a, uidValidity, marker })).toEqual({
+      marked: 1,
+      skipped: 0,
+      uidCeiling: a,
+    });
+    expect(bracket).toEqual(['begin', 'end']);
+    const seen = (uid: number) =>
+      engine
+        .messages('acc', 'INBOX')
+        .find((m) => m.uid === uid)
+        ?.flags.has('\\Seen');
+    expect([seen(a), seen(late)]).toEqual([true, false]);
+    engine.renumber('acc', 'INBOX');
+    await expect(engine.markAllRead('acc', 'INBOX', { uidCeiling: late, uidValidity })).rejects.toMatchObject(
+      {
+        code: 'uidvalidity_changed',
+      },
+    );
+    expect(seen(late)).toBe(false);
+  });
+
+  it('rejects a ceiling without its UIDVALIDITY, or the reverse, like the real engine', async () => {
+    const engine = new FakeMailEngine();
+    const a = engine.seed('acc', 'INBOX', { messageId: 'a@x' });
+    const uidValidity = engine.ref('acc', 'INBOX', a).uidValidity ?? 0;
+    // the type forbids it already; a caller that casts or reads JSON must still be stopped at run time
+    await expect(engine.markAllRead('acc', 'INBOX', { uidCeiling: a } as never)).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    await expect(engine.markAllRead('acc', 'INBOX', { uidValidity } as never)).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    expect(engine.messages('acc', 'INBOX')[0]?.flags.has('\\Seen')).toBe(false);
+    // neither: the folder's own ceiling, as the real engine reads it from the cache
+    expect((await engine.markAllRead('acc', 'INBOX')).marked).toBe(1);
   });
 });

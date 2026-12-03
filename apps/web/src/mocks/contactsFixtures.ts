@@ -1,11 +1,7 @@
 // The contacts of `docs/design/Contacts.dc.html`, in the shape of the `addressBooks.*` routes of PR #196.
 import type { z } from 'zod';
-import type {
-  AddressBook,
-  ContactWriteT,
-  RemoteContact,
-  RemoteContactDetail,
-} from '../screens/contacts/routes.ts';
+import type { AddressBook, RemoteContact, RemoteContactDetail } from '@plimail/contract';
+import type { ContactWriteT } from '../screens/contacts/routes.ts';
 import { id } from './fixtures.ts';
 
 type In<S extends z.ZodType> = z.input<S>;

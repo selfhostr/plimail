@@ -8,7 +8,14 @@ import {
   RemoteContactDetail,
   RemoteContactInput,
 } from './address-books.ts';
-import { TaskInputBody, TaskItem, TaskListCreateBody, TaskListInfo, tasksRoutes } from './tasks.ts';
+import {
+  TaskInputBody,
+  TaskItem,
+  TaskListCreateBody,
+  TaskListInfo,
+  TaskListRenameBody,
+  tasksRoutes,
+} from './tasks.ts';
 
 const anchorsOf = (file: string) =>
   new Set(
@@ -83,9 +90,26 @@ describe('address book shapes', () => {
       }).success,
     ).toBe(true);
     expect(RemoteContact.safeParse(contact).success).toBe(true);
-    expect(RemoteContactDetail.safeParse({ ...contact, photo: 'data:image/png;base64,AAAA' }).success).toBe(
-      true,
-    );
+    expect(
+      RemoteContactDetail.safeParse({
+        ...contact,
+        photo: 'data:image/png;base64,AAAA',
+        addresses: [
+          {
+            street: 'Rue du Lac 1',
+            city: 'Lausanne',
+            region: 'VD',
+            postalCode: '1007',
+            country: 'CH',
+            types: ['home'],
+          },
+        ],
+        birthday: '--02-03',
+        note: null,
+      }).success,
+    ).toBe(true);
+    const imp = addressBooksRoutes.find((r) => r.id === 'addressBooks.importContacts');
+    expect(imp?.responses[200]?.safeParse({ imported: 12, skipped: 3, failed: 0 }).success).toBe(true);
   });
 
   it('bounds a new task list', () => {
@@ -112,6 +136,14 @@ describe('address book shapes', () => {
     ).toEqual(['work']);
     expect(RemoteContactInput.safeParse({ emails: [{ value: '' }] }).success).toBe(false);
     expect(RemoteContactInput.safeParse({ emails: Array(51).fill({ value: 'a@b.c' }) }).success).toBe(false);
+    for (const birthday of ['1980-02-03', '--02-03', '', null]) {
+      expect(RemoteContactInput.safeParse({ birthday }).success, String(birthday)).toBe(true);
+    }
+    for (const birthday of ['1980-2-3', '---02-03', '1980-13-01', '02-03']) {
+      expect(RemoteContactInput.safeParse({ birthday }).success, birthday).toBe(false);
+    }
+    expect(RemoteContactInput.safeParse({ note: 'a\r\nb' }).data?.note).toBe('a\nb');
+    expect(RemoteContactInput.safeParse({ addresses: [{ city: 'Bern\rX' }] }).success).toBe(false);
   });
 
   it('refuses control characters in what a write sets', () => {
@@ -156,10 +188,39 @@ describe('task shapes', () => {
         priority: 1,
         categories: ['car'],
         parentUid: null,
-        rrule: null,
+        rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH',
         messageId: 'abc@example.org',
+        reminderMinutes: 15,
+        sortOrder: 2048,
       }).success,
     ).toBe(true);
+  });
+
+  it('bounds the repeat, the reminder and the order a write sets', () => {
+    expect(TaskInputBody.safeParse({ rrule: 'FREQ=DAILY', reminderMinutes: 0, sortOrder: -5 }).success).toBe(
+      true,
+    );
+    expect(TaskInputBody.safeParse({ rrule: null, reminderMinutes: null, sortOrder: null }).success).toBe(
+      true,
+    );
+    for (const bad of [
+      { rrule: 'FREQ=DAILY\r\nATTACH:x' },
+      { rrule: 'x'.repeat(501) },
+      { reminderMinutes: -1 },
+      { reminderMinutes: 525_601 },
+      { reminderMinutes: 1.5 },
+      { sortOrder: 0.5 },
+    ]) {
+      expect(TaskInputBody.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('bounds a rename', () => {
+    expect(TaskListRenameBody.parse({ name: ' Home ' })).toEqual({ name: 'Home' });
+    expect(TaskListRenameBody.safeParse({ name: 'Home', color: null }).success).toBe(true);
+    for (const bad of [{}, { name: '' }, { name: 'a\u0007' }, { name: 'x', color: 'blue' }]) {
+      expect(TaskListRenameBody.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
   });
 
   it('bounds what a write sends', () => {

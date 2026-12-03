@@ -2,6 +2,7 @@
 // Skipped unless PLIMAIL_TEST_DATABASE_URL is set; the Lab workflow sets it. See test/README.md.
 import { randomUUID } from 'node:crypto';
 import { createLogger, decrypt } from '@plimail/core';
+import { PushStore } from '@plimail/push';
 import { afterAll, describe, expect, it } from 'vitest';
 import { MemoryAccountStore } from '../src/accounts/memoryStore.ts';
 import { PgAccountStore } from '../src/accounts/pgStore.ts';
@@ -47,6 +48,21 @@ const newAccount = (over: Partial<NewAccount> = {}): NewAccount => ({
 /** What every AccountStore must do, run on the Map store and on Postgres. */
 function storeSuite(name: string, make: () => Promise<{ store: AccountStore; a: string; b: string }>) {
   describe(`account store: ${name}`, () => {
+    it('keeps the notification folders: INBOX by default, set, replaced, and with other columns', async () => {
+      const { store, a, b } = await make();
+      const one = await store.insert(a, newAccount());
+      expect(one.notification_folders).toEqual(['INBOX']);
+      const set = await store.update(a, one.id, { notification_folders: ['INBOX', 'Work'] });
+      expect(set?.notification_folders).toEqual(['INBOX', 'Work']);
+      const both = await store.update(a, one.id, { notification_folders: [], name: 'Renamed' });
+      expect([both?.name, both?.notification_folders]).toEqual(['Renamed', []]);
+      const plain = await store.update(a, one.id, { name: 'Again' });
+      expect(plain?.notification_folders).toEqual([]);
+      expect((await store.find(a, one.id))?.notification_folders).toEqual([]);
+      expect(await store.update(b, one.id, { notification_folders: ['INBOX'] })).toBeNull();
+      expect((await store.find(a, one.id))?.notification_folders).toEqual([]);
+    });
+
     it('inserts at the end of the user sidebar and applies the defaults', async () => {
       const { store, a, b } = await make();
       const one = await store.insert(a, newAccount());
@@ -205,6 +221,22 @@ describe.skipIf(!url)('postgres', () => {
   storeSuite('postgres', async () => ({ store: pg, a: await makeUser(), b: await makeUser() }));
 
   describe('postgres only', () => {
+    it('gives the push store the same folders, and removes them with the account', async () => {
+      const user = await makeUser();
+      const acc = await pg.insert(user, newAccount());
+      const push = new PushStore(db);
+      expect((await push.accountState(acc.id))?.folders).toEqual(['INBOX']);
+      await pg.update(user, acc.id, { notification_folders: ['Work', 'Lists/News'] });
+      expect(await push.accountState(acc.id)).toMatchObject({
+        userId: user,
+        folders: ['Work', 'Lists/News'],
+      });
+      await pg.delete(user, acc.id);
+      expect(
+        (await pool.query('SELECT 1 FROM account_notification_folders WHERE account_id = $1', [acc.id])).rows,
+      ).toEqual([]);
+    });
+
     it('lists the selectable folders by path', async () => {
       const user = await makeUser();
       const acc = await pg.insert(user, newAccount());

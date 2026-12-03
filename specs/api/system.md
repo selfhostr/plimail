@@ -16,10 +16,12 @@ generic `500 { "error": string }`.
 Front: `BackupSettings.jsx` polls `/api/health?_=<timestamp>` after a restore and reads only `response.ok`
 (a refused connection or a non-2xx answer means "down"); the body is ignored. Any query string is ignored.
 
-Rewrite (INV-12): `status` is `"degraded"` instead of `"ok"` when any enabled account has a `problem`: it is
-not connected, it has a `lastError`, it is IDLE-capable and persistent (`mode: "idle"`) but not idling, or it
-has had no successful sync for 10 minutes (an account that never synced counts from the start of the
-process). The answer stays `200` and the route stays session-free: the restore screen and the Docker health
+Rewrite (INV-12): `status` is `"degraded"` instead of `"ok"` when any enabled account has a `problem`: the
+engine reports one (`AccountHealth.problem`: reconnects keep failing, an error, no sync for too long, or an
+IDLE-capable account found not idling on several health checks in a row), it has a `lastError`, it is not
+connected, or it has had no successful sync for 10 minutes (an account that never synced counts from the
+start of the process). The engine's text is the `problem` reported. `idling` alone is not a problem: it is
+false for a moment whenever a command runs, and a polled account (`mode: "poll"`) never idles. The answer stays `200` and the route stays session-free: the restore screen and the Docker health
 checks poll the HTTP code, and a monitor reads `status`. Every degraded answer is also logged as a warning.
 
 Without a session (or with a locked one) the body is only `{ "status": "ok" | "degraded" }`. The per-account

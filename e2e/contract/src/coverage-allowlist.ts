@@ -216,6 +216,8 @@ const justified: readonly Exemption[] = [
     want: 'success',
     reason:
       'the lab has one user, and a share is addressed to another account: left in apps/api calendarShares.test.ts',
+  },
+  {
     route: 'calendar.setRecurrence',
     want: 403,
     reason: 'needs a calendar the server marks read-only; the lab Radicale has none',

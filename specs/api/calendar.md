@@ -878,6 +878,7 @@ a share not addressed to the user.
 
 `GET /api/calendar/share-targets?q=` (2 characters or more, else 400): accounts of the instance whose mail
 address or name contains `q`, never the asker, at most 8.
+
 ## calendar.recurrenceSupport
 
 `GET /api/calendar/recurrence-support`, session required. What the server writes of the recurrence the web can

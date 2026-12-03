@@ -75,10 +75,22 @@ export function FullExport() {
               {start.isPending ? d.allStarting : d.allStart}
             </TextButton>
           )}
-          {j?.status === 'queued' && <Status tone="busy">{d.allQueued}</Status>}
+          {j?.status === 'queued' && (
+            <Status tone="busy" live>
+              {d.allQueued}
+            </Status>
+          )}
           {j?.status === 'running' && <Status tone="busy">{d.allRunning(j.progress)}</Status>}
-          {j?.status === 'ready' && <Status tone="ok">{d.allReady(size(j.size))}</Status>}
-          {j?.status === 'failed' && <Status tone="bad">{d.allFailed(j.error ?? '')}</Status>}
+          {j?.status === 'ready' && (
+            <Status tone="ok" live>
+              {d.allReady(size(j.size))}
+            </Status>
+          )}
+          {j?.status === 'failed' && (
+            <Status tone="bad" live>
+              {d.allFailed(j.error ?? '')}
+            </Status>
+          )}
           {j?.status === 'ready' && (
             <TextButton
               onPress={() => {

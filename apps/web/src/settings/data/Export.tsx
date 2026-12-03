@@ -49,7 +49,11 @@ function ExportRow({
       <Row label={label} hint={hint}>
         <Controls>
           {controls}
-          {state.kind === 'done' && <Status tone="ok">{d.downloaded}</Status>}
+          {state.kind === 'done' && (
+            <Status tone="ok" live>
+              {d.downloaded}
+            </Status>
+          )}
           <TextButton
             aria-label={`${d.download} : ${label}`}
             isDisabled={disabled || state.kind === 'busy'}

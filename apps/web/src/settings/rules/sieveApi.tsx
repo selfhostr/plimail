@@ -5,6 +5,7 @@ import type { SieveRule, SieveStatus, SieveVacation } from '@plimail/contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import type { z } from 'zod';
+import { useAnnounce } from '../../a11y/announce.ts';
 import { api, useAccounts } from '../../app/api.ts';
 import { ConfirmDialog, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
@@ -90,6 +91,8 @@ export function useSieveSave(
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Read out where the user is, not only where the text shows.
+  useAnnounce(notice);
   const [confirm, setConfirm] = useState<'include' | Conflict | null>(null);
 
   async function attempt(flags: Flags) {

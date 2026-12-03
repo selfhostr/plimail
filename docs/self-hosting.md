@@ -117,6 +117,7 @@ process at start with a message on stderr; values are never printed.
 | `LOG_LEVEL`                                                                               | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`, lowercase; anything else stops the start.                                            | `info`                                                              |
 | `ALLOW_PRIVATE_IMAP_HOSTS`                                                                | `1` or `true` lets accounts use mail servers on private addresses and non-standard ports.                                                            | off                                                                 |
 | `IMAP_MAX_PERSISTENT_PER_HOST`                                                            | Accounts per server that keep a permanent (IDLE) connection; the others poll.                                                                        | unlimited                                                           |
+| `IMAP_IDLE_PROBE_SECONDS`                                                                 | How often an idling account checks that IDLE really reports new mail (see Troubleshooting). `0` = off.                                               | `30`                                                                |
 | `SMTP_EHLO_NAME`                                                                          | Name announced in the SMTP `EHLO`.                                                                                                                   | host of `APP_URL` if it is a dotted name, else the mailer's default |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`                                                   | Web Push key pair; push is off unless both are set.                                                                                                  | none                                                                |
 | `VAPID_SUBJECT`                                                                           | Contact claim in the push token.                                                                                                                     | `APP_URL`, else `mailto:admin@mailflow.local`                       |
@@ -213,3 +214,39 @@ send that was still being held.
 
 A crash (an uncaught exception or an unhandled promise rejection) is logged at `fatal` and runs the same
 stop, then the process exits with code 1, so the restart policy brings it back.
+
+## Troubleshooting
+
+### New mail shows up late although the account is "idle"
+
+plimail keeps one IMAP IDLE connection per account, so new mail should appear within a second or two. If it
+appears only after up to 30 seconds (or at the next sync interval) while the account health still says
+`idle`, the mail server is not pushing it. plimail checks for this: every `IMAP_IDLE_PROBE_SECONDS` (30 by
+default) it compares `STATUS INBOX` on a pooled connection that is already open and idle with what IDLE
+announced. The check never opens a connection and never keeps one open by itself: when the account has no
+idle pooled connection (nothing used it for about 4 minutes), that check is skipped. A miss logs a warning
+with `"signal":"idle_deaf"` ("IDLE missed new mail"), counts in the account's engine health (`idleProbe.misses`)
+and fetches the mail at once.
+
+With Dovecot the usual cause is the inotify limit. Dovecot watches each mailbox with an inotify instance per
+IMAP process; when the user it runs as (often uid 1000, shared with every other process of that uid on the
+host, containers included) has used up `fs.inotify.max_user_instances` (128 on many distributions), it logs
+
+```
+Warning: Inotify instance limit for user 1000 (UID vmail) exceeded, disabling. Increase /proc/sys/fs/inotify/max_user_instances
+```
+
+and falls back to looking at the mailbox on its own every 30 seconds. Raise the limits on the host that runs
+Dovecot (they are per host, not per container):
+
+```bash
+sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches   # current values
+sudo sysctl -w fs.inotify.max_user_instances=1024
+sudo sysctl -w fs.inotify.max_user_watches=524288
+# keep them across reboots
+printf 'fs.inotify.max_user_instances = 1024\nfs.inotify.max_user_watches = 524288\n' | sudo tee /etc/sysctl.d/60-inotify.conf
+```
+
+Then restart Dovecot (new IMAP processes pick up an instance). Each idling IMAP session needs one instance,
+so count at least one per connected plimail account plus your other mail clients. Other servers that never
+push new mail show the same warning; plimail still gets the mail through this check and the sync interval.

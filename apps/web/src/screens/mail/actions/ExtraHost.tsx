@@ -18,6 +18,7 @@ import { Dialog, Heading, Menu, MenuItem, Popover, Separator, SubmenuTrigger } f
 import { useFolders } from '../../../app/api.ts';
 import { folderRole } from '../../../shell/folders.ts';
 import { t } from '../../../strings.ts';
+import { openCompose } from '../../compose/store.ts';
 import { ConfirmDialog, Frame } from '../Dialogs.tsx';
 import { fullDate } from '../format.ts';
 import type { Entry } from '../items.ts';
@@ -43,6 +44,9 @@ export type ExtraKey =
   | 'print'
   | 'download'
   | 'source'
+  | 'reply'
+  | 'replyAll'
+  | 'forward'
   | `category:${string}`;
 
 /** Whether the folder is the account's junk folder: "Pas indésirable" replaces "Signaler". */
@@ -57,6 +61,8 @@ export function extraItems(
   target: Target,
   isJunk: boolean,
   onAction: (key: ExtraKey) => void,
+  /** The right click leaves out what the "…" menu of the open message keeps: rule, download, source. */
+  scope: 'menu' | 'context' = 'menu',
 ): ReactElement[] {
   const current = categoryOf(target.category);
   const items: ReactElement[] = [
@@ -95,9 +101,13 @@ export function extraItems(
       </Popover>
     </SubmenuTrigger>,
     <Separator key="sep-2" className={p.separator} />,
-    <MenuItem key="rule" id="rule" className={p.item}>
-      {xt.rule}
-    </MenuItem>,
+    ...(scope === 'menu'
+      ? [
+          <MenuItem key="rule" id="rule" className={p.item}>
+            {xt.rule}
+          </MenuItem>,
+        ]
+      : []),
     <MenuItem key="block" id="block" className={p.item} isDisabled={!target.fromEmail}>
       {xt.block}
     </MenuItem>,
@@ -108,12 +118,16 @@ export function extraItems(
     <MenuItem key="print" id="print" className={p.item}>
       {xt.print}
     </MenuItem>,
-    <MenuItem key="download" id="download" className={p.item}>
-      {xt.download}
-    </MenuItem>,
-    <MenuItem key="source" id="source" className={p.item}>
-      {xt.source}
-    </MenuItem>,
+    ...(scope === 'menu'
+      ? [
+          <MenuItem key="download" id="download" className={p.item}>
+            {xt.download}
+          </MenuItem>,
+          <MenuItem key="source" id="source" className={p.item}>
+            {xt.source}
+          </MenuItem>,
+        ]
+      : []),
   );
   return items;
 }
@@ -174,6 +188,10 @@ export function ExtraProvider({
             return setPrinting({ id: target.entry.id, n: ++printCount.current });
           case 'download':
             return download(target.entry.id);
+          case 'reply':
+          case 'replyAll':
+          case 'forward':
+            return openCompose({ mode: key, messageId: target.entry.id });
           case 'source':
             return setDialog({ kind: 'source', id: target.entry.id });
         }
@@ -266,7 +284,16 @@ function ContextMenu({
             autoFocus="first"
             onAction={(k) => act(k as ExtraKey)}
           >
-            {extraItems(target, isJunk, act).slice(1)}
+            <MenuItem id="reply" className={p.item}>
+              {t.messages.reply}
+            </MenuItem>
+            <MenuItem id="replyAll" className={p.item}>
+              {t.messages.replyAll}
+            </MenuItem>
+            <MenuItem id="forward" className={p.item}>
+              {t.messages.forward}
+            </MenuItem>
+            {extraItems(target, isJunk, act, 'context')}
           </Menu>
         </Popover>
       ) : null}

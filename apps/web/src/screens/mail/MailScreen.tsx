@@ -3,7 +3,7 @@
 // selection are local.
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { AccountFilter } from '../../accounts/AccountFilter.tsx';
 import { sortAccounts } from '../../accounts/order.ts';
@@ -15,14 +15,13 @@ import { SearchBox } from '../../search/SearchBox.tsx';
 import { folderLabel, folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { SyncButton } from '../../syncbutton/SyncButton.tsx';
-import { openCompose, useCompose } from '../compose/store.ts';
-import { CategoryFilter } from './actions/CategoryFilter.tsx';
+import { openCompose } from '../compose/store.ts';
 import { categoryOf } from './actions/categories.ts';
 import { ExtraProvider } from './actions/ExtraHost.tsx';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row, ThreadResult } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
-import { endDrag, startDrag, useDropHandler } from './dnd.ts';
+import { endDrag, setRowDragImage, startDrag, useDropHandler } from './dnd.ts';
 import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
@@ -45,11 +44,6 @@ import {
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
-
-/** Écrire and its editor (Tiptap) load on first use: they are not part of the first screen's bundle. */
-const ComposePane = lazy(() =>
-  import('../compose/ComposePane.tsx').then((m) => ({ default: m.ComposePane })),
-);
 
 /** The current time, moved on every minute so that "Aujourd'hui" and "Hier" stay right. */
 function useNow(): Date {
@@ -150,6 +144,7 @@ export function MailScreen({
   const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
   const [rawSelection, setSelection] = useState<Selection>(emptySelection);
   const [dragging, setDragging] = useState<Entry[] | null>(null);
+  const autoPicked = useRef(false);
   const selection = prune(rawSelection, orderIds);
   const selected = order.filter((e) => selection.ids.has(e.id));
 
@@ -186,10 +181,8 @@ export function MailScreen({
   const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
   const openMessage = (id: string) => {
     if (inDrafts) return openCompose({ mode: 'draft', messageId: id });
-    useCompose.getState().closeCompose();
     void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
   };
-  const composing = useCompose((st) => st.session !== null);
   const closeMessage = () => void navigate({ to: pathname, search: withQ } as never);
   const search = (next: string, account: string) =>
     void navigate({
@@ -273,7 +266,12 @@ export function MailScreen({
     if (dragging) move(dragging, path, label);
   });
   const onDragStart = (e: DragEvent, entry: Entry) => {
-    const group = selection.ids.has(entry.id) ? selected : [entry];
+    const inSelection = selection.ids.has(entry.id);
+    const group = inSelection ? selected : [entry];
+    // Pressing a message that is not selected selects it first, and that row is what moves.
+    autoPicked.current = !inSelection;
+    if (!inSelection) setSelection({ ids: new Set([entry.id]), anchor: entry.id });
+    setRowDragImage(e, group.length);
     setDragging(group);
     startDrag(
       e,
@@ -361,8 +359,7 @@ export function MailScreen({
                 />
               ) : (
                 <div className={s.searchRow}>
-                  <SearchBox q={q} acc={acc} onSearch={search} />
-                  {searching ? null : <CategoryFilter value={cat} onChange={filterCategory} />}
+                  <SearchBox q={q} acc={acc} cat={cat} onCategory={filterCategory} onSearch={search} />
                   <SyncButton kind="mail" />
                 </div>
               )}
@@ -406,6 +403,8 @@ export function MailScreen({
               onPick={pick}
               onDragStart={onDragStart}
               onDragEnd={() => {
+                if (autoPicked.current) setSelection(emptySelection);
+                autoPicked.current = false;
                 setDragging(null);
                 endDrag();
               }}
@@ -415,26 +414,20 @@ export function MailScreen({
             />
           </section>
           <ListResizer width={listWidth} onChange={setListWidth} />
-          {composing ? (
-            <Suspense fallback={null}>
-              <ComposePane />
-            </Suspense>
-          ) : (
-            <ReadingPane
-              id={openId}
-              threadId={openThreadId}
-              unified={unified}
-              snoozed={!!scope.snoozed}
-              threadCount={threadCount}
-              ownAddresses={ownAddresses}
-              now={now}
-              actions={actions}
-              onArchive={(entry) => archive([entry])}
-              onDelete={(entry) => void requestDelete([entry])}
-              onMove={(entry, path, label) => move([entry], path, label)}
-              onLeave={(entry) => leave([entry])}
-            />
-          )}
+          <ReadingPane
+            id={openId}
+            threadId={openThreadId}
+            unified={unified}
+            snoozed={!!scope.snoozed}
+            threadCount={threadCount}
+            ownAddresses={ownAddresses}
+            now={now}
+            actions={actions}
+            onArchive={(entry) => archive([entry])}
+            onDelete={(entry) => void requestDelete([entry])}
+            onMove={(entry, path, label) => move([entry], path, label)}
+            onLeave={(entry) => leave([entry])}
+          />
           <Notices />
           <ConfirmDialog
             open={pendingDelete !== null}

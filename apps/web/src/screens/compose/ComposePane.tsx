@@ -4,7 +4,17 @@ import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import {
+  Button,
+  Dialog,
+  Heading,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ModalOverlay,
+  Popover,
+} from 'react-aria-components';
 import { defaultIdentity, type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
@@ -14,6 +24,7 @@ import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
 import { ConfirmSend } from './ConfirmSend.tsx';
 import { preSendWarnings, type Warning } from './checks.ts';
+import { useChrome } from './chrome.ts';
 import {
   type Attachment,
   addRecipients,
@@ -43,7 +54,17 @@ import {
   TOTAL_MAX_BYTES,
 } from './files.ts';
 import { watchHeldSend } from './held.ts';
-import { IconPaperclip, IconPopOut, IconSparkle } from './icons.tsx';
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconMaximize,
+  IconMinimize,
+  IconPaperclip,
+  IconPopOut,
+  IconRestore,
+  IconSparkle,
+} from './icons.tsx';
+import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';
 import { rememberRecipients } from './recents.ts';
@@ -200,13 +221,15 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
 
 function HeaderButtons({
   ai,
-  onAttach,
+  onPopOut,
   onClose,
 }: {
   ai?: ReactNode;
-  onAttach?: () => void;
+  /** Absent while the form loads, or in the window of its own. */
+  onPopOut?: () => void;
   onClose: () => void;
 }) {
+  const chrome = useChrome();
   return (
     <>
       {/* The assistant needs the editor: while the form loads, its button is shown inert. */}
@@ -215,13 +238,41 @@ function HeaderButtons({
           <IconSparkle />
         </button>
       )}
-      <Button className={s.iconBtn} aria-label={t.composer.attach} onPress={onAttach}>
-        <IconPaperclip />
-      </Button>
-      {/* Inert for now: compose in its own window comes with the desktop PWA. */}
-      <button type="button" className={s.iconBtn} aria-label={t.composer.popOut} aria-disabled="true">
-        <IconPopOut />
-      </button>
+      {onPopOut && chrome ? (
+        <MenuTrigger>
+          <Button className={s.iconBtn} aria-label={t.composer.moreOptions}>
+            <IconChevronDown />
+          </Button>
+          <Popover placement="bottom end" className={s.popover}>
+            <Menu className={s.menu} onAction={() => onPopOut()}>
+              <MenuItem className={`${s.menuItem} ${s.popItem}`} id="popout" textValue={t.composer.popOut}>
+                <IconPopOut />
+                {t.composer.popOut}
+              </MenuItem>
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      ) : null}
+      {chrome ? (
+        <>
+          <Button
+            className={s.iconBtn}
+            aria-label={chrome.minimized ? t.composer.restore : t.composer.minimize}
+            onPress={chrome.toggleMinimized}
+          >
+            {chrome.minimized ? <IconChevronUp /> : <IconMinimize />}
+          </Button>
+          {chrome.minimized ? null : (
+            <Button
+              className={s.iconBtn}
+              aria-label={chrome.maximized ? t.composer.unmaximize : t.composer.maximize}
+              onPress={chrome.toggleMaximized}
+            >
+              {chrome.maximized ? <IconRestore /> : <IconMaximize />}
+            </Button>
+          )}
+        </>
+      ) : null}
       <Button className={s.iconBtn} aria-label={t.composer.close} onPress={onClose}>
         <IconClose />
       </Button>
@@ -232,9 +283,10 @@ function HeaderButtons({
 /** The pane without a form yet (loading, error). */
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   const close = useCompose((st) => st.closeCompose);
+  const chrome = useChrome();
   return (
     <section aria-label={title} className={s.pane}>
-      <header className={s.header}>
+      <header className={s.header} onPointerDown={chrome?.onGripDown}>
         <h2 className={s.title}>{title}</h2>
         <HeaderButtons onClose={close} />
       </header>
@@ -270,6 +322,7 @@ export function ComposeForm(props: {
   const { title, initial, identities, accounts, notice, focusBody, undoSeconds } = props;
   const closeCompose = useCompose((st) => st.closeCompose);
   const showToast = useCompose((st) => st.showToast);
+  const chrome = useChrome();
 
   const [draft, setDraft] = useState(initial);
   const [showCc, setShowCc] = useState(initial.cc.length + initial.bcc.length > 0);
@@ -477,6 +530,19 @@ export function ComposeForm(props: {
     }
   };
 
+  /** The draft goes on in a window of its own: saved first, then given to that window, which asks for it once loaded. */
+  const popOut = () => {
+    if (readers.current.size > 0) return setError(tc.waitFiles);
+    const url = offerDraft(async () => {
+      if (!(await saveNow())) return null;
+      finished.current = true;
+      closeCompose();
+      return draftRef.current;
+    });
+    const win = window.open(url, '_blank', 'popup=yes,width=820,height=860');
+    if (!win) setError(t.composer.popOutBlocked);
+  };
+
   const askDelete = () => {
     if (isBlank(draftRef.current) && !draftRef.current.pointer && readers.current.size === 0) {
       finished.current = true;
@@ -614,6 +680,13 @@ export function ComposeForm(props: {
     <section
       aria-label={title}
       className={s.pane}
+      onKeyDown={(e) => {
+        // Échap closes the window (the draft is kept), unless it was closing a menu or the suggestions.
+        if (e.key !== 'Escape' || e.defaultPrevented || !chrome) return;
+        if ((e.target as Element).closest('[aria-expanded="true"]')) return;
+        e.preventDefault();
+        void close();
+      }}
       onDragEnter={(e) => {
         if (!hasFiles(e)) return;
         dragDepth.current += 1;
@@ -637,13 +710,9 @@ export function ComposeForm(props: {
         addFiles([...e.dataTransfer.files]);
       }}
     >
-      <header className={s.header}>
+      <header className={s.header} onPointerDown={chrome?.onGripDown}>
         <h2 className={s.title}>{title}</h2>
-        <HeaderButtons
-          ai={assistant.menu}
-          onAttach={() => fileInput.current?.click()}
-          onClose={() => void close()}
-        />
+        <HeaderButtons ai={assistant.menu} onPopOut={popOut} onClose={() => void close()} />
       </header>
       <input
         ref={fileInput}
@@ -736,7 +805,11 @@ export function ComposeForm(props: {
         </div>
 
         {assistant.panel}
-        {editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} />}
+        {editor ? (
+          <Toolbar editor={editor} onAttach={() => fileInput.current?.click()} />
+        ) : (
+          <div className={s.toolbar} />
+        )}
 
         {/* A click below the text puts the caret at its end, as in a page. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the editor inside is the keyboard target. */}

@@ -12,9 +12,77 @@
 .sidebar {
   display: flex;
   flex-direction: column;
+  position: relative;
   flex-shrink: 0;
   width: var(--size-sidebar);
   border-right: 1px solid var(--c-line);
+}
+
+.handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  z-index: 10;
+  width: 6px;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+.handle:hover,
+.handle:focus-visible,
+.handle:active {
+  background: var(--c-line-strong);
+}
+
+.fold {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: 0 var(--space-5);
+}
+
+/* Compact: the column keeps only icons. Labels, badges, the account trees and the agenda panel go; the
+   links stay as icon buttons and every one still has its name for assistive technology. */
+.sidebar[data-compact] .top {
+  align-items: center;
+  padding-inline: var(--space-3);
+}
+
+.sidebar[data-compact] .top > div,
+.sidebar[data-compact] .top nav > div,
+.sidebar[data-compact] .top nav > p,
+.sidebar[data-compact] .top nav > button {
+  display: none;
+}
+
+.sidebar[data-compact] .top a {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+.sidebar[data-compact] .top a > span,
+.sidebar[data-compact] .top a > [role="status"] {
+  display: none;
+}
+
+.sidebar[data-compact] .top > button {
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  gap: 0;
+}
+
+.sidebar[data-compact] .fold {
+  justify-content: center;
+}
+
+.sidebar[data-compact] .hideCompact {
+  display: none;
 }
 
 .top {
@@ -197,4 +265,31 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* "Dossiers masqués (n)": folded under an account's folders, to find a hidden folder again. */
+.hiddenGroup {
+  margin-top: var(--space-2);
+}
+
+.hiddenToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--size-nav-item);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.hiddenToggle[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
 }

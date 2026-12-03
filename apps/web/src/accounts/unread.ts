@@ -9,7 +9,7 @@ export type UnreadCounts = CallResult<RouteById<'mail.unreadCounts'>>;
 
 export type AccountUnread =
   | { state: 'certain'; count: number }
-  /** The last observed number, no longer fresh: shown with a tilde and said so. */
+  /** The last observed number, no longer fresh: shown like a fresh one. */
   | { state: 'stale'; count: number }
   | { state: 'unknown' };
 
@@ -30,14 +30,14 @@ export function totalUnread(counts: UnreadCounts | undefined, accountIds: readon
   return parts.every((p) => p.state === 'certain') ? counts.total : null;
 }
 
-/** What the badge says: nothing for zero or unknown, `~3` for a stale number. */
+/** What the badge says: nothing for zero or unknown, the number otherwise (never an approximation). */
 export function unreadText(u: AccountUnread): string | null {
   if (u.state === 'unknown' || u.count <= 0) return null;
-  return u.state === 'stale' ? `~${u.count}` : String(u.count);
+  return String(u.count);
 }
 
-/** What a screen reader says for the badge: the count, and that it may be out of date when it is. */
+/** What a screen reader says for the badge. */
 export function unreadSpoken(u: AccountUnread): string {
   if (u.state === 'unknown' || u.count <= 0) return '';
-  return u.state === 'stale' ? m.unreadStale(u.count) : m.unread(u.count);
+  return m.unread(u.count);
 }

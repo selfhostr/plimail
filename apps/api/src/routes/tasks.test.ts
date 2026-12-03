@@ -363,6 +363,7 @@ describe('/api/tasks', () => {
     });
     expect(Date.now() - t1).toBeLessThan(1000);
     expect(dear.status).toBe(400);
+    expect(await jsonOf(dear)).toEqual({ error: 'This repeat rule takes too long to work out' });
     // Another client wrote it: completing answers 400 at once and leaves the task as it was.
     const url = dav.addTask(listUrl, vtodo('t9', 'Foreign', `DTSTART;VALUE=DATE:20261201\r\nRRULE:${never}`));
     const before = dav.lists.get(listUrl)?.tasks.get(url)?.ical;

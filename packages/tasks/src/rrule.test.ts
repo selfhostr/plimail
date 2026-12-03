@@ -6,8 +6,10 @@ import {
   nextInstance,
   RecurrenceRuleError,
   RULE_BUDGET,
+  RULE_TIME_MS,
   rruleProblem,
   ruleBudget,
+  TOO_DEAR_TEXT,
 } from './rrule.ts';
 import { parseTask, serializeTask, type Task, TaskFormatError } from './vtodo.ts';
 
@@ -143,6 +145,11 @@ describe('no rule holds the event loop', () => {
     'FREQ=DAILY;BYMONTHDAY=31;BYMONTH=2',
   ];
 
+  it('the first one runs out of time, not of candidates, and says so', () => {
+    expect(rruleProblem(DEAR[0] as string, day('2026-01-06'))).toBe(TOO_DEAR_TEXT);
+    expect(() => completeTask(todo(DEAR[0] as string, 'DTSTART;VALUE=DATE:20260106'))).toThrow(TOO_DEAR_TEXT);
+  });
+
   it.each(DEAR)('%s is refused, checked or completed, within 250 ms', (rule) => {
     let problem: string | null = null;
     const check = timed(() => {
@@ -173,7 +180,7 @@ describe('no rule holds the event loop', () => {
     expect((err as Error).cause).toBeUndefined();
     expect(few.left).toBeLessThan(0);
     const late = { left: RULE_BUDGET, deadline: performance.now() - 1 };
-    expect(() => nextInstance(rule, start, late)).toThrow(RecurrenceRuleError);
+    expect(() => nextInstance(rule, start, late)).toThrow(TOO_DEAR_TEXT);
     expect(RULE_BUDGET - late.left).toBeLessThan(100);
   });
 
@@ -266,10 +273,13 @@ describe('no rule hangs (fuzz)', () => {
       const complete = timed(() => completeTask(todo(rule, `DTSTART;VALUE=DATE:${start}`)));
       worst = Math.max(worst, check, complete);
       total += check + complete;
-      expect(check + complete, rule).toBeLessThan(2000);
+      // The time bound of guard (RULE_TIME_MS) plus slack for a loaded CI runner: a walk that escapes
+      // guard takes seconds, not tens of milliseconds.
+      expect(check, `check ${rule}`).toBeLessThan(250);
+      expect(complete, `complete ${rule}`).toBeLessThan(250);
     }
     expect(accepted).toBeGreaterThan(20);
-    expect(total).toBeLessThan(20_000);
-    expect(worst).toBeLessThan(2000);
+    expect(total).toBeLessThan(400 * 2 * RULE_TIME_MS);
+    expect(worst).toBeLessThan(250);
   });
 });

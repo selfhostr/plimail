@@ -662,8 +662,76 @@ One attachment's bytes, as a download, or inline for the reading pane's preview.
   50 MiB (checked before any IMAP connection; size 0 means unknown and passes).
 - **415.** `{ "error": "Not previewable" }`, with `inline=1` only (see above).
 - **500.** `{ "error": "Failed to fetch attachment" }`.
+- **Streaming.** New, not in the old backend (mobile apps). The bytes are never held whole in memory: the
+  part is read from IMAP in windows of 1 MiB (`BODY.PEEK[part]<start.length>`, each window its own short
+  IMAP lease with the UID, UIDVALIDITY and Message-ID checks of a read, each under the 40 s body fetch
+  deadline), and the next window is asked only when the HTTP client has taken the previous one. A slow
+  client never holds an IMAP session. A server with BINARY (RFC 3516, part of IMAP4rev2) removes the
+  transfer encoding itself; otherwise base64 and quoted-printable are decoded here. A server that refuses
+  FETCH BINARY on the part is read without it. An error after the headers were sent cuts the connection
+  (the client sees a short body). An engine without windows (`readPartWindow`) falls back to one
+  whole-part fetch, as before.
+- **Validators.** Every 200 carries `Accept-Ranges: bytes` and a strong `ETag` (a hash of the row id, the
+  account, folder, UIDVALIDITY, UID, Message-ID and part: the bytes behind it never change).
+  `If-None-Match` naming it (a list, `W/` and `*` accepted): **304** with no body and the same headers.
+  No `Cache-Control` on the download (as before); the preview keeps `private, no-store`.
+- **Content-Length.** Sent once the decoded size is known: the BODYSTRUCTURE size counts encoded bytes
+  and is never used for it. The size is learned from the first stream that reaches the part's end and
+  kept in memory (per process, 5000 parts, oldest out). The very first download of a part is therefore
+  sent without `Content-Length` (chunked).
+- **206 (Range).** One `bytes=` range (`a-b`, `a-`, `-n`) counted in decoded bytes; a multi-range,
+  another unit or a malformed header is ignored (200 with the whole file). An `If-Range` that is not the
+  ETag also gives the whole file. When the size is not known yet, the part is read once to the end
+  without sending it to learn it (one extra IMAP transfer, then remembered). The answer:
+  `206`, `Content-Range: bytes <first>-<last>/<size>`, `Content-Length`, the same type, disposition and
+  security headers. On a BINARY server the range is read straight from its offset; without BINARY a
+  base64 or quoted-printable part is decoded from its start and the bytes before the range dropped. With
+  `inline=1`, a range starting after byte 0 checks the magic bytes with a separate read of the first window.
+- **416.** `{ "error": "Range not satisfiable" }` with `Content-Range: bytes */<size>`, for a range starting
+  at or past the end (or a suffix range of an empty part).
 
 Source: `backend/src/routes/mail.js:912-956`, `backend/src/utils/contentDisposition.js`.
+
+## mail.getAttachmentThumbnail
+
+`GET /api/mail/messages/:id/attachments/:part/thumbnail[?size=128|256|512]`
+
+New, not in the old backend (mobile apps: attachment lists and image grids). A small JPEG of an image
+attachment.
+
+- **Params.** As `mail.getAttachment`. **Query.** `size`: the longest side in pixels, one of `128`, `256`
+  (default), `512`; anything else: `400 { "error": "Invalid thumbnail size" }`.
+- **Order of checks.** Ownership first (INV-24): another user's message is `404 Message not found`.
+  Then `404 Attachment not found`. Then, from the stored list and before any IMAP read: a declared type
+  other than `image/png` or `image/jpeg` (`image/jpg`, `image/pjpeg` folded): `415 Not thumbnailable`
+  (GIF, WebP, AVIF, SVG, PDF and the rest are not made: no permissive pure JavaScript decoder or PDF
+  renderer without native code); a stored size over 20 MiB of decoded bytes (the stored size is
+  encoded, so a third more is allowed): `413 Image too large for a thumbnail`.
+- **Making it.** The part is streamed as for the download and read whole up to 20 MiB (past it: 413).
+  The magic bytes must be the declared type (else 415). The width and height are read from the PNG IHDR
+  or the JPEG frame header, before decoding: over 24 megapixels is `413` (decompression bomb), without
+  decoding anything. Decoding (jpeg-js, pngjs), box scaling and JPEG encoding (quality 80) run in a
+  worker thread, one per job, at most 2 at once, 16 waiting; the thread is killed after 10 s (`413`, too
+  costly). Transparency is laid over white. A JPEG's EXIF orientation is applied. The result fits in
+  `size` x `size`, keeps the aspect ratio and is never larger than the image.
+- **Cache.** On disk, in `<tmpdir>/plimail-thumbnails-<uid>` (created mode 0700; a directory owned by
+  someone else or a link is not used; nor a directory that cannot be created, as under a read-only root
+  file system without a writable `/tmp`: the thumbnails are then kept in memory, 32 MiB at most), files named by a hash of
+  the key, 128 MiB in all, least recently used out first, an entry older than 7 days made again. A hit
+  reads nothing from IMAP. Concurrent requests for the same thumbnail share one job.
+- **200.** The JPEG: `Content-Type: image/jpeg`, `Content-Length`, `Content-Disposition: inline`,
+  `ETag` (per attachment and size), `Cache-Control: private, max-age=604800`, and the security headers of
+  the download (`nosniff`, `sandbox` CSP, `Cross-Origin-Resource-Policy: same-origin`).
+- **304.** `If-None-Match` naming the ETag.
+- **404.** `{ "error": "Message not found" }`, `{ "error": "Attachment not found" }`,
+  `{ "error": "Could not fetch attachment" }`.
+- **413.** `{ "error": "Image too large for a thumbnail" }`.
+- **415.** `{ "error": "Not thumbnailable" }` (type, magic bytes, or an image the decoder refuses).
+- **500.** `{ "error": "Failed to make the thumbnail" }` (IMAP failure).
+- **503.** `{ "error": "Thumbnails are busy, try again shortly" }` with `Retry-After: 5`, when 16 jobs
+  already wait.
+
+Source: none (new route).
 
 ## mail.getAttachmentsZip
 

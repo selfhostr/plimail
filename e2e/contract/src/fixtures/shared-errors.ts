@@ -109,6 +109,7 @@ export const ID_ERRORS: Record<string, IdErrorSetup> = {
   'mail.getBcc': {},
   'mail.getReactions': {},
   'mail.getAttachment': {},
+  'mail.getAttachmentThumbnail': {},
   'mail.getAttachmentsZip': {},
   'mail.getImage': { only: 'malformed', query: { u: 'https://example.com/x.png' } },
   'mail.getRawMessage': {},

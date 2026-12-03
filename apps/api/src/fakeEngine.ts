@@ -286,6 +286,36 @@ export class FakeMailEngine implements MailEngine {
     });
   }
 
+  /**
+   * How `readPartWindow` serves parts, all stored base64 on the wire: `binary` as a server with BINARY
+   * (decoded windows when asked), `base64` as one without (always the encoded lines).
+   */
+  partWire: 'binary' | 'base64' = 'binary';
+
+  /** One window of a part, as packages/imap's `readPartWindow` (an extra outside MailEngine). */
+  async readPartWindow(
+    ref: MessageRef,
+    partId: string,
+    window: { start: number; length: number; binary?: boolean; meta?: boolean },
+  ): Promise<{
+    bytes: Uint8Array;
+    binary: boolean;
+    meta?: { type: string; encoding: string | null; size: number | null };
+  } | null> {
+    this.record('readPartWindow', [ref, partId, window]);
+    const part = this.readable(ref).parts.get(partId);
+    if (!part) return null;
+    const binary = window.binary === true && this.partWire === 'binary';
+    const wire = binary ? part.data : base64Lines(part.data);
+    return {
+      bytes: wire.slice(window.start, window.start + window.length),
+      binary,
+      ...(window.meta
+        ? { meta: { type: part.contentType, encoding: 'base64', size: base64Lines(part.data).byteLength } }
+        : {}),
+    };
+  }
+
   async fetchRaw(ref: MessageRef): Promise<Uint8Array> {
     this.record('fetchRaw', [ref]);
     return this.readable(ref).raw.slice();
@@ -661,4 +691,10 @@ export class FakeMailEngine implements MailEngine {
       throw new MessageMismatchError(`UID ${ref.uid} in ${ref.folder}: ${check}`, check);
     return check;
   }
+}
+
+/** Base64 in 76-character CRLF lines, as a part is sent on the wire. */
+function base64Lines(data: Uint8Array): Uint8Array {
+  const b64 = Buffer.from(data).toString('base64');
+  return new Uint8Array(Buffer.from(b64.replace(/.{76}/g, '$&\r\n'), 'latin1'));
 }

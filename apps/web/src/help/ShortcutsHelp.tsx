@@ -1,6 +1,7 @@
 // `?`: every keyboard shortcut of the app in one window. The key is off when the Raccourcis setting is.
 import { IconButton, IconClose } from '@plimail/ui';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { m as acct } from '../accounts/strings.ts';
 import { closeLayer, useLayer } from '../palette/openState.ts';
 import { t } from '../strings.ts';
 import s from './ShortcutsHelp.module.css';
@@ -28,6 +29,7 @@ export function shortcutRows(): { title: string; rows: Row[] }[] {
       title: t.help.groups.everywhere,
       rows: [
         { label: k.palette, keys: [[mac ? '⌘' : 'Ctrl', 'K']] },
+        { label: acct.help.goTo, keys: [[...acct.help.keys]] },
         { label: k.help, keys: [['?']] },
         { label: k.escape, keys: [['Échap']] },
       ],

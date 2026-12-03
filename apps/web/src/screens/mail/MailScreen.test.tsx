@@ -70,7 +70,7 @@ describe('message list', () => {
   it('lists every inbox by day, with sender, time and subject, and no snippet', async () => {
     await renderApp('/mail');
     expect((await link(threadRow)).getAttribute('aria-label')).toBe(
-      'Mathieu (3), Re: shadow run G3, 09:52, non lu',
+      'Mathieu (3), Re: shadow run G3, 09:52, non lu, selfhostr', // the unified list says the account
     );
     expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
     expect(within(list()).getByText('Hier')).toBeTruthy();
@@ -104,8 +104,8 @@ describe('message list', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const me = await link(/^Moi, Re: shadow run G3, 08:15$/);
-    const first = await link(/^Mathieu, shadow run G3, Hier$/);
+    const me = await link(/^Moi, Re: shadow run G3, 08:15, \w+$/);
+    const first = await link(/^Mathieu, shadow run G3, Hier, \w+$/);
     expect(me.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(calls).toContain('GET /api/mail/thread');
   });
@@ -157,7 +157,7 @@ describe('reading', () => {
     expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark`);
 
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
-    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52$/));
+    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52(, \w+)?$/));
     expect(row.hasAttribute('data-unread')).toBe(false);
     expect(row.hasAttribute('data-selected')).toBe(true);
     expect(within(row).getByRole('link').getAttribute('aria-current')).toBe('true');

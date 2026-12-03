@@ -1,5 +1,5 @@
 import { Button, cx, IconPlus } from '@plimail/ui';
-import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
 import { AdminNav } from '../admin/AdminNav.tsx';
@@ -9,6 +9,7 @@ import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
 import { CalendarNav } from '../screens/calendar/CalendarNav.tsx';
 import { ReminderToasts } from '../screens/calendar/ReminderToasts.tsx';
+import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { ContactsNav } from '../screens/contacts/ContactsNav.tsx';
 import { TasksNav } from '../screens/tasks/TasksNav.tsx';
 import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
@@ -49,6 +50,7 @@ export function Shell() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const app = appOf(pathname);
   const action = primaryAction[app];
+  const router = useRouter();
   // The mail column belongs to the mail screens only, not to /help, /about or a page that does not exist.
   const mailNav = app === 'mail' && ['', 'mail'].includes(pathname.split('/')[1] ?? '');
   const navigate = useNavigate();
@@ -75,9 +77,10 @@ export function Shell() {
               className={cx(s.primary, app === 'calendar' && s.primaryAgenda)}
               data-create
               onPress={() => {
-                // The agenda opens its form when it sees `new` in its search.
+                // The agenda opens its form when it sees `new` in its search, the contacts screen too.
                 if (app === 'calendar')
                   void navigate({ to: '/calendar', search: (prev) => ({ ...prev, new: '1' as const }) });
+                if (app === 'contacts') router.history.push('/contacts?new=1');
               }}
             >
               {action}
@@ -99,6 +102,7 @@ export function Shell() {
         <AccountIssues />
         <Outlet />
       </main>
+      <ComposeLayer />
       <Overlays />
       <TitleSync />
       <ReminderToasts />

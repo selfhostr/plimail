@@ -1,20 +1,71 @@
-import { EmptyState, IconSearch } from '@plimail/ui';
-import { Link } from '@tanstack/react-router';
+import { ApiError } from '@plimail/client';
+import { Button, EmptyState, IconSearch } from '@plimail/ui';
+import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
+import { ContactForm } from './ContactForm.tsx';
+import { contactsHref } from './ContactsNav.tsx';
 import s from './ContactsPage.module.css';
 import { Detail } from './Detail.tsx';
-import { displayName, initials, matches, sections } from './model.ts';
-import { useAllContacts } from './queries.ts';
+import d from './Dialogs.module.css';
+import { Confirm, Sheet } from './Dialogs.tsx';
+import { changedFields, writeFromDetail } from './form.ts';
+import { ImportDialog } from './ImportDialog.tsx';
+import { MergeDialog } from './MergeDialog.tsx';
+import { findDuplicates, type mergePlan } from './merge.ts';
+import { displayName, FAVORITES, initials, matches, sections } from './model.ts';
+import {
+  exportBook,
+  saveErrorOf,
+  useAllContacts,
+  useChangeGroup,
+  useContactDetail,
+  useCreateContact,
+  useDeleteContact,
+  useImportContacts,
+  useLocalGroups,
+  useUpdateContact,
+} from './queries.ts';
+import type { ContactDetail } from './routes.ts';
+import { Toasts, useToasts } from './Toasts.tsx';
 
 const c = t.contactsPage;
 
-export type ContactsSearch = { group?: string; c?: string };
+export type ContactsSearch = { group?: string; c?: string; new?: true; import?: true };
+
+type Dialog = 'edit' | 'delete' | 'merge' | 'renameGroup' | 'deleteGroup' | null;
+
+const saveMessage = (err: unknown) => {
+  const kind = saveErrorOf(err);
+  return kind === 'conflict' ? c.saveConflict : kind === 'readOnly' ? c.saveReadOnly : c.saveFailed;
+};
+
+function download(text: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/vcard;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function ContactsPage({ search }: { search: ContactsSearch }) {
   const { contacts, books, truncated, isPending, isError, refetch } = useAllContacts();
+  const router = useRouter();
   const [query, setQuery] = useState('');
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [groupName, setGroupName] = useState('');
+  const [importError, setImportError] = useState(0);
+  const [failed, setFailed] = useState<'form' | 'import' | 'merge' | null>(null);
+  const toasts = useToasts();
+  const create = useCreateContact();
+  const update = useUpdateContact();
+  const remove = useDeleteContact();
+  const importer = useImportContacts();
+  const changeGroup = useChangeGroup();
+  const local = useLocalGroups();
+  const go = (href: string) => router.history.push(href);
 
   const inGroup = search.group
     ? contacts.filter((x) => x.categories.includes(search.group as string))
@@ -22,6 +73,117 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
   const shown = inGroup.filter((x) => matches(x, query));
   const selected = search.c ? contacts.find((x) => x.id === search.c) : undefined;
   const book = selected ? books?.find((b) => b.id === selected.bookId) : undefined;
+  const detail = useContactDetail(selected?.id, true);
+  const writable = (books ?? []).filter((b) => !b.readOnly);
+  const duplicates = findDuplicates(contacts);
+  const creating = search.new === true;
+  const importing = search.import === true;
+  const managedGroup = search.group && search.group !== FAVORITES ? search.group : undefined;
+  const keep = { ...(search.group ? { group: search.group } : {}) };
+  const closeDialog = () => {
+    setDialog(null);
+    setFailed(null);
+  };
+
+  const submitForm = async (write: Parameters<typeof create.mutateAsync>[0]['write'], bookId: string) => {
+    setFailed(null);
+    try {
+      if (dialog === 'edit' && detail.data) {
+        await update.mutateAsync({ id: detail.data.id, etag: detail.data.etag, write });
+        toasts.push({ text: c.saved });
+        closeDialog();
+      } else {
+        const made = await create.mutateAsync({ bookId, write });
+        toasts.push({ text: c.created(displayName(made) || c.unnamed) });
+        go(contactsHref({ ...keep, c: made.id }));
+      }
+    } catch (err) {
+      setFailed('form');
+      toasts.push({ text: saveMessage(err), error: true });
+    }
+  };
+
+  const restore = async (card: ContactDetail) => {
+    try {
+      const made = await create.mutateAsync({ bookId: card.bookId, write: writeFromDetail(card) });
+      toasts.push({ text: c.restored(displayName(card) || c.unnamed) });
+      go(contactsHref({ ...keep, c: made.id }));
+    } catch {
+      toasts.push({ text: c.restoreFailed, error: true });
+    }
+  };
+
+  const confirmDelete = async () => {
+    const card = detail.data;
+    // A delete without the etag could remove a card changed elsewhere: the server refuses it, so does the screen.
+    if (!card?.etag) return;
+    try {
+      await remove.mutateAsync({ id: card.id, etag: card.etag });
+      closeDialog();
+      go(contactsHref(keep));
+      toasts.push({
+        text: c.deleted(displayName(card) || c.unnamed),
+        action: { label: c.undo, run: () => void restore(card) },
+      });
+    } catch (err) {
+      closeDialog();
+      toasts.push({ text: saveErrorOf(err) === 'conflict' ? c.saveConflict : c.deleteFailed, error: true });
+    }
+  };
+
+  const merge = async (plan: ReturnType<typeof mergePlan>) => {
+    setFailed(null);
+    try {
+      await update.mutateAsync({
+        id: plan.keep.id,
+        etag: plan.keep.etag,
+        write: changedFields(plan.keep, plan.write),
+      });
+      for (const r of plan.remove) {
+        if (!r.etag) throw new Error('no etag');
+        await remove.mutateAsync({ id: r.id, etag: r.etag });
+      }
+      toasts.push({ text: c.merged(plan.write.formattedName || c.unnamed) });
+    } catch {
+      setFailed('merge');
+    }
+  };
+
+  const runImport = async (vcf: string) => {
+    setFailed(null);
+    const target = writable.find((b) => b.id === selected?.bookId) ?? writable[0];
+    if (!target) return setFailed('import');
+    try {
+      const done = await importer.mutateAsync({ bookId: target.id, vcf });
+      toasts.push({ text: c.importDone(done.imported, done.skipped, done.failed) });
+      go(contactsHref(keep));
+    } catch (err) {
+      setImportError(err instanceof ApiError ? err.status : 0);
+      setFailed('import');
+    }
+  };
+
+  const runExport = async () => {
+    try {
+      const parts = await Promise.all((books ?? []).map((b) => exportBook(b.id)));
+      const text = parts.join('\n');
+      download(text, 'contacts.vcf');
+      toasts.push({ text: c.exportDone((text.match(/^BEGIN:VCARD/gim) ?? []).length) });
+    } catch {
+      toasts.push({ text: c.exportFailed, error: true });
+    }
+  };
+
+  const changeGroupOf = async (group: string, to: string | null) => {
+    const cards = contacts.filter((x) => x.categories.includes(group));
+    const { failed: bad } = await changeGroup.mutateAsync({ group, to, cards });
+    local.drop(group, to ?? undefined);
+    closeDialog();
+    go(contactsHref(to ? { group: to } : {}));
+    toasts.push(
+      bad ? { text: c.groupFailed, error: true } : { text: to ? c.groupRenamed(to) : c.groupDeleted(group) },
+    );
+  };
 
   return (
     <div className={s.page}>
@@ -38,6 +200,26 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
               className={s.field}
             />
           </label>
+          {duplicates.length > 0 && (
+            <Button onPress={() => setDialog('merge')}>{c.duplicates(duplicates.length)}</Button>
+          )}
+          {managedGroup && !writable.every((b) => b.readOnly) && (
+            <>
+              <Button
+                onPress={() => {
+                  setGroupName(managedGroup);
+                  setDialog('renameGroup');
+                }}
+              >
+                {c.renameGroup}
+              </Button>
+              <Button onPress={() => setDialog('deleteGroup')}>{c.deleteGroup}</Button>
+            </>
+          )}
+          <Button onPress={() => go(contactsHref({ ...keep, import: true }))}>{c.import}</Button>
+          <Button onPress={() => void runExport()} isDisabled={!books?.length}>
+            {c.export}
+          </Button>
         </div>
         <div className={`${s.row} ${s.head}`} aria-hidden="true">
           <span />
@@ -77,11 +259,13 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
                     <span className={s.cell}>{p.emails[0]?.value}</span>
                     <span>{p.phones[0]?.value}</span>
                     <span className={s.chips}>
-                      {p.categories.map((g) => (
-                        <span key={g} className={s.chip}>
-                          {g}
-                        </span>
-                      ))}
+                      {p.categories
+                        .filter((g) => g !== FAVORITES)
+                        .map((g) => (
+                          <span key={g} className={s.chip}>
+                            {g}
+                          </span>
+                        ))}
                     </span>
                   </Link>
                 ))}
@@ -94,8 +278,103 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
       <Detail
         contact={selected}
         readOnly={book?.readOnly ?? false}
-        allGroups={[...new Set(contacts.flatMap((x) => x.categories))]}
+        allGroups={[...new Set(contacts.flatMap((x) => x.categories))].filter((g) => g !== FAVORITES)}
+        onEdit={() => setDialog('edit')}
+        onDelete={() => setDialog('delete')}
+        onWrite={(email) => go(`/mail?compose=${encodeURIComponent(email)}`)}
+        onViewMails={(email) => go(`/mail?q=${encodeURIComponent(`from:${email}`)}`)}
       />
+      {creating && (
+        <ContactForm
+          books={writable}
+          busy={create.isPending}
+          error={failed === 'form' && create.isError ? saveMessage(create.error) : null}
+          onSubmit={(write, bookId) => void submitForm(write, bookId)}
+          onClose={() => go(contactsHref(keep))}
+        />
+      )}
+      {dialog === 'edit' && detail.data && (
+        <ContactForm
+          contact={detail.data}
+          books={writable}
+          busy={update.isPending}
+          error={failed === 'form' && update.isError ? saveMessage(update.error) : null}
+          onSubmit={(write, bookId) => void submitForm(write, bookId)}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'delete' && selected && (
+        <Confirm
+          title={c.deleteTitle(displayName(selected) || c.unnamed)}
+          body={c.deleteBody}
+          confirm={c.delete}
+          busy={remove.isPending || !detail.data}
+          onConfirm={() => void confirmDelete()}
+          onCancel={closeDialog}
+        />
+      )}
+      {dialog === 'deleteGroup' && managedGroup && (
+        <Confirm
+          title={c.deleteGroupTitle(managedGroup)}
+          body={c.deleteGroupBody}
+          confirm={c.deleteGroup}
+          busy={changeGroup.isPending}
+          onConfirm={() => void changeGroupOf(managedGroup, null)}
+          onCancel={closeDialog}
+        />
+      )}
+      {dialog === 'renameGroup' && managedGroup && (
+        <Sheet title={c.renameGroup} onClose={closeDialog}>
+          <form
+            className={d.fields}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = groupName.trim();
+              if (clean && clean !== managedGroup) void changeGroupOf(managedGroup, clean);
+              else closeDialog();
+            }}
+          >
+            <label className={d.label}>
+              {c.renameGroupName}
+              <input
+                className={d.input}
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                // biome-ignore lint/a11y/noAutofocus: the dialog opens on the user's press of "Renommer"
+                autoFocus
+              />
+            </label>
+            <div className={d.actions}>
+              <Button onPress={closeDialog}>{c.form.cancel}</Button>
+              <Button variant="primary" type="submit" isDisabled={changeGroup.isPending}>
+                {c.form.save}
+              </Button>
+            </div>
+          </form>
+        </Sheet>
+      )}
+      {dialog === 'merge' && (
+        <MergeDialog
+          sets={duplicates}
+          busy={update.isPending || remove.isPending}
+          readOnly={(set) => books?.find((b) => b.id === set.contacts[0]?.bookId)?.readOnly ?? true}
+          error={failed === 'merge'}
+          onMerge={(plan) => void merge(plan)}
+          onClose={closeDialog}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          busy={importer.isPending}
+          error={failed === 'import' ? importError : null}
+          onImport={(vcf) => void runImport(vcf)}
+          onClose={() => {
+            setFailed(null);
+            go(contactsHref(keep));
+          }}
+        />
+      )}
+      <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
     </div>
   );
 }

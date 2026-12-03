@@ -1,17 +1,19 @@
-import { IconButton, IconContacts, IconPlus, NavItem } from '@plimail/ui';
+import { IconButton, IconContacts, IconPlus, IconStar, NavItem } from '@plimail/ui';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { t } from '../../strings.ts';
 import s from './ContactsNav.module.css';
-import { groupsOf } from './model.ts';
+import { FAVORITES, groupsOf, userGroups } from './model.ts';
 import { useAllContacts, useLocalGroups } from './queries.ts';
 
 const c = t.contactsPage;
 
-export function contactsHref(search: { group?: string; c?: string }): string {
+export function contactsHref(search: { group?: string; c?: string; new?: true; import?: true }): string {
   const q = new URLSearchParams();
   if (search.group) q.set('group', search.group);
   if (search.c) q.set('c', search.c);
+  if (search.new) q.set('new', '1');
+  if (search.import) q.set('import', '1');
   const str = q.toString();
   return str ? `/contacts?${str}` : '/contacts';
 }
@@ -25,7 +27,9 @@ export function ContactsNav() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  const groups = groupsOf(contacts, local.groups);
+  const all = groupsOf(contacts, local.groups);
+  const groups = userGroups(all);
+  const favorites = all.find((g) => g.name === FAVORITES)?.count ?? 0;
   const total = books?.reduce((n, b) => n + b.contactCount, 0);
 
   const commit = () => {
@@ -42,6 +46,14 @@ export function ContactsNav() {
     <nav aria-label={c.groupsNav} className={s.nav}>
       <NavItem href="/contacts" icon={<IconContacts />} isActive={!search.group} count={total}>
         {c.all}
+      </NavItem>
+      <NavItem
+        href={contactsHref({ group: FAVORITES })}
+        icon={<IconStar />}
+        isActive={search.group === FAVORITES}
+        count={favorites}
+      >
+        {c.favorites}
       </NavItem>
       <div className={s.head}>
         <span className={s.title}>{c.groups}</span>

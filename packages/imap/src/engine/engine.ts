@@ -65,6 +65,7 @@ import {
 import { MovedRowCarry } from '../categories/carry.ts';
 import type { MailCategory } from '../categories/classify.ts';
 import { CategorySettingsCache, movedRowState, recategorize, setCategory } from '../categories/store.ts';
+import type { IdleProbeHealth } from '../conn/idleProbe.ts';
 import type { ConnectionManager } from '../conn/manager.ts';
 import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
 import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
@@ -105,6 +106,8 @@ import {
  */
 export type EngineHealth = AccountHealth & {
   staleness: StalenessHealth;
+  /** What the IDLE deafness probe (rule 37a) last saw: misses mean the server does not push new mail. */
+  idleProbe: IdleProbeHealth;
   state: ConnState;
   problem: string | null;
   lastSyncAgeMs: number;
@@ -511,6 +514,7 @@ export class ImapMailEngine implements MailEngine {
     const h = this.conn.health(accountId);
     return {
       staleness: this.staleness.health(accountId),
+      idleProbe: h.idleProbe,
       state: h.state,
       problem: h.problem,
       lastSyncAgeMs: h.lastSyncAgeMs,

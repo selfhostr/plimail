@@ -1,3 +1,4 @@
+import { connect } from '@plimail/lab';
 import { NO_ID, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
@@ -62,7 +63,22 @@ export default defineFixtures({
   },
   'accounts.reorder': { body: (ctx) => ({ ids: [ctx.account.id, stored<string>(ctx, 'account2')] }) },
   'accounts.autodiscover': { skip: 'looks the domain up on the internet (DNS, ISPDB)' },
-  'accounts.update': { params: account2, body: { name: 'Lab second, renamed', color: '#10b981' } },
+  'accounts.update': [
+    { name: 'rename', params: account2, body: { name: 'Lab second, renamed', color: '#10b981' } },
+    {
+      // The engine reconnects with the wrong password and reports `account_error`; the next case restores it.
+      name: 'wrong password',
+      params: account2,
+      body: { auth_pass: 'not-the-password' },
+      after: async (ctx) => {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        const restored = await ctx.http.request('PUT', `/api/accounts/${stored<string>(ctx, 'account2')}`, {
+          json: { auth_pass: ctx.env.mail.password },
+        });
+        if (restored.status !== 200) throw new Error(`restoring the password answered ${restored.status}`);
+      },
+    },
+  ],
   'accounts.reconnect': [
     { name: 'background', params: account2 },
     { name: 'wait', params: account2, query: { wait: '1' } },
@@ -80,7 +96,25 @@ export default defineFixtures({
     body: (ctx) => ({ name: 'Contract alias, renamed', email: `alias.${ctx.runId}@lab.test` }),
   },
   'accounts.deleteAlias': { params: alias },
-  'accounts.reindex': { params: account2 },
+  'accounts.reindex': {
+    params: account2,
+    // A folder the account has never synced: the walk of every folder fetches it and reports the backfill.
+    before: async (ctx) => {
+      const imap = await connect({ user: 'u4' });
+      try {
+        const path = `Contract-${ctx.runId}`;
+        await imap.mailboxCreate(path);
+        for (let n = 1; n <= 3; n++) {
+          await imap.append(
+            path,
+            `From: a@contract.plimail.test\r\nTo: u4@lab.test\r\nSubject: backfill ${n} ${ctx.runId}\r\nMessage-ID: <backfill-${n}.${ctx.runId}@contract.plimail.test>\r\nDate: Wed, 02 Dec 2026 10:00:0${n} +0000\r\n\r\nBackfill ${n}\r\n`,
+          );
+        }
+      } finally {
+        await imap.logout();
+      }
+    },
+  },
   'accounts.setSyncedFolders': [
     {
       name: 'every folder',

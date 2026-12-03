@@ -8,8 +8,33 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/**
+ * The formatters, made once: `toLocaleDateString` builds a new one on each call, which costs tens of
+ * microseconds, and the list formats several dates per row over thousands of rows.
+ */
+const formats = {
+  time: { hour: '2-digit', minute: '2-digit' },
+  weekday: { weekday: 'long' },
+  month: { month: 'long' },
+  monthYear: { month: 'long', year: 'numeric' },
+  dayMonth: { day: 'numeric', month: 'short' },
+  dayMonthYear: { day: 'numeric', month: 'short', year: 'numeric' },
+  full: { dateStyle: 'full', timeStyle: 'short' },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
+
+const made = new Map<keyof typeof formats, Intl.DateTimeFormat>();
+
+function format(date: Date, kind: keyof typeof formats): string {
+  let f = made.get(kind);
+  if (!f) {
+    f = new Intl.DateTimeFormat(LOCALE, formats[kind]);
+    made.set(kind, f);
+  }
+  return f.format(date);
+}
+
 function hhmm(date: Date): string {
-  return date.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  return format(date, 'time');
 }
 
 /** The heading of the day group a message falls in. */
@@ -19,11 +44,9 @@ export function groupLabel(iso: string | null, now: Date): string {
   const diff = dayDiff(date, now);
   if (diff >= 0) return t.today;
   if (diff === -1) return t.messages.yesterday;
-  if (diff > -7) return capitalize(date.toLocaleDateString(LOCALE, { weekday: 'long' }));
+  if (diff > -7) return capitalize(format(date, 'weekday'));
   const sameYear = date.getFullYear() === now.getFullYear();
-  return capitalize(
-    date.toLocaleDateString(LOCALE, sameYear ? { month: 'long' } : { month: 'long', year: 'numeric' }),
-  );
+  return capitalize(format(date, sameYear ? 'month' : 'monthYear'));
 }
 
 /** The time column of a row under its day heading: the hour today and yesterday, the day before that. */
@@ -32,7 +55,7 @@ export function rowTime(iso: string | null, now: Date): string {
   const date = new Date(iso);
   const diff = dayDiff(date, now);
   if (diff >= -1) return hhmm(date);
-  return date.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+  return format(date, 'dayMonth');
 }
 
 /** The time of a message of an open thread, which has no day heading of its own. */
@@ -42,7 +65,7 @@ export function threadTime(iso: string | null, now: Date): string {
   const diff = dayDiff(date, now);
   if (diff >= 0) return hhmm(date);
   if (diff === -1) return t.messages.yesterday;
-  return date.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+  return format(date, 'dayMonth');
 }
 
 /** The date beside the sender in the reading pane. */
@@ -51,17 +74,14 @@ export function readingDate(iso: string | null, now: Date): string {
   const date = new Date(iso);
   if (dayDiff(date, now) === 0) return hhmm(date);
   const sameYear = date.getFullYear() === now.getFullYear();
-  const day = date.toLocaleDateString(
-    LOCALE,
-    sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' },
-  );
+  const day = format(date, sameYear ? 'dayMonth' : 'dayMonthYear');
   return `${day}, ${hhmm(date)}`;
 }
 
 /** The full date and time, for the tooltip of a shortened one. */
 export function fullDate(iso: string | null): string | undefined {
   if (!iso) return undefined;
-  return new Date(iso).toLocaleString(LOCALE, { dateStyle: 'full', timeStyle: 'short' });
+  return format(new Date(iso), 'full');
 }
 
 export type Sender = { name: string | null; email: string | null };
@@ -117,7 +137,7 @@ export function faviconDomain(email: string | null): string | null {
 }
 
 /** Mail providers whose favicon says nothing about the sender. */
-const personalProviders = new Set([
+export const personalProviders = new Set([
   'gmail.com',
   'googlemail.com',
   'outlook.com',

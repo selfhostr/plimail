@@ -51,6 +51,8 @@ node dist/server.mjs --check-config=cutover       # stricter, before the switch 
 PLIMAIL_CHECK_CONFIG=cutover node dist/server.mjs # same
 node dist/server.mjs --check-config=shadow        # before a shadow run: every guard must be on
 PLIMAIL_CHECK_CONFIG=shadow node dist/server.mjs  # same
+node dist/server.mjs --check-config=schema        # the start checks, then the database schema level (opens the database)
+PLIMAIL_CHECK_CONFIG=schema node dist/server.mjs  # same
 ```
 
 It runs every configuration check of a normal start and stops before the database: it opens no database
@@ -76,12 +78,19 @@ on stderr, exit 1, after the `Invalid configuration:` block when there is one (o
 are on (`Not ready for a shadow run:` followed by one `  - <GUARD> is off` line each, exit 1), and does not
 warn about them. `apps/api/src/shadowCompose.test.ts` checks that `deploy/shadow/compose.yml` sets all seven.
 
+`--check-config=schema` is the only mode that opens the database (read only, it applies nothing). After the
+checks of plain `--check-config`, it checks what a start would refuse: tables without `users`, or a database of
+the old backend whose `schema_migrations` lacks one of `apps/api/src/oldMigrations.ts` (named on stderr, exit 1:
+upgrade the old backend and start it once first). Migrations it does not know are `warning:` lines. It prints
+`schema ok` as the last line on stdout and exits 0.
+
 It also prints `warning: <NAME> is not read by plimail` on stderr for an unknown `PLIMAIL_*` variable, and adds
 `, did you mean <KNOWN>?` for a name within two edits of a known variable (`SMTP_DISABELD`). Warnings never
 change the exit code or the `config ok` line. The known names are `KNOWN_ENV` in `apps/api/src/knownEnv.ts`;
 `PLIMAIL_TEST_*`, `PLIMAIL_SOAK_*`, `PLIMAIL_TAG` and `PLIMAIL_DIR` (tests and tooling) are never flagged. A test
 (`apps/api/src/envExample.test.ts`) fails when the code reads a variable that is missing from `KNOWN_ENV`, this
-file or `.env.example`.
+file, `.env.example` or [self-hosting.md](self-hosting.md#environment-variables), and when `KNOWN_ENV` or a
+server table of this file lists a variable the code no longer reads.
 
 What it checks is exactly what a start refuses, from one function (`readBootConfig`,
 `apps/api/src/bootConfig.ts`) that `main.ts` calls first: the database, secret, port and log variables
@@ -135,7 +144,7 @@ Read by `apiConfigFromEnv` (`apps/api/src/config.ts`) and `main.ts`.
 | `FRONTEND_URL`       | Origin allowed by CORS when the frontend is served elsewhere (development).                                                                                                               | `APP_URL`, else `http://localhost:5173`  | any URL; empty is treated as unset                                                                                                     | `apps/api`                                   | no        |
 | `TRUST_PROXY_HOPS`   | Number of reverse proxies in front of the API, used for the client address and to decide whether the request is HTTPS (`Secure` cookie flag, CSP).                                        | `1`                                      | whole number, `0` for none. Unset or empty means 1. Anything else (`true`, `-1`, `1.5`, `loopback`) is refused and the process exits   | `apps/api`                                   | no        |
 | `NODE_ENV`           | Only the value `production` matters: it makes `APP_URL` mandatory.                                                                                                                        | unset (set to `production` in the image) | any string; anything but `production` is development                                                                                   | `apps/api`                                   | no        |
-| `PLIMAIL_STATIC_DIR` | Directory with the built frontend, relative to the working directory. Unknown paths fall back to its `index.html`.                                                                        | `public`                                 | any path; a missing directory means the SPA routes answer 404                                                                          | `apps/api/src/static.ts`                     | no        |
+| `PLIMAIL_STATIC_DIR` | Directory with the built frontend, relative to the working directory. Unknown paths fall back to its `index.html`.                                                                        | `public`                                 | any path; empty is treated as unset; a missing directory means the SPA routes answer 404                                               | `apps/api/src/static.ts`                     | no        |
 
 Notes:
 
@@ -160,15 +169,15 @@ There is no variable for sessions beyond `SESSION_SECRET` (above), `APP_URL`, `N
 The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
 without allowing it to change anything. Each safeguard is independent; set all of them (`PUSH_DISABLED` and `SIEVE_READ_ONLY` are implied by `IMAP_READ_ONLY`, set them anyway).
 
-| Variable                 | Role                                                                                                                                                                                                                                                                                                                              | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
-| `SMTP_DISABLED`          | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                                                                                                                                                                                    | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
-| `CALDAV_READ_ONLY`       | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed.                                                                                                                                                            | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
-| `CARDDAV_READ_ONLY`      | No CardDAV write verb (PUT, DELETE, MKCOL, PROPPATCH, POST...) leaves for a remote address book server; reads and sync pass. Writes of `/api/address-books` answer 503 `carddav_read_only`, nothing written locally. Fails closed.                                                                                                | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`addressBooks/readOnly.ts`, `bootGuards.ts`)              | no        |
-| `IMAP_READ_ONLY`         | Mail engine only: refuses every IMAP command that would change a mailbox (allowlist of reads, mailboxes opened with EXAMINE), pauses the pending-write queues and only evaluates and logs rules; logs a warning at start. Does not guard SMTP, CalDAV or OAuth refresh (own switches), but also turns Web Push off. Fails closed. | off     | same rule as `SMTP_DISABLED`. Read once, when the engine is created                                                         | `packages/imap` (`createMailEngine`)                                  | no        |
-| `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed.                                                                                                                  | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
-| `PUSH_DISABLED`          | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                                                                                                                                                                                   | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
-| `SIEVE_READ_ONLY`        | No ManageSieve command that changes a server (PUTSCRIPT, SETACTIVE) is sent; reads and CHECKSCRIPT pass. Writes answer 503 `sieve_read_only`. Also on with `IMAP_READ_ONLY`. Fails closed.                                                                                                                                        | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`sieve/readOnly.ts`)                                      | no        |
+| Variable                 | Role                                                                                                                                                                                                                                                                                                                                                                          | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------- |
+| `SMTP_DISABLED`          | Refuses every send and opens no SMTP connection. Fails closed.                                                                                                                                                                                                                                                                                                                | off     | empty, `0` or `false` (any case, trimmed): off. **Any other value: on** (`1`, `true`, `yes`, `on`, `x`). Read at every call | `packages/smtp` (`smtpDisabled`), `apps/api` (`main.ts`, auth mailer) | no        |
+| `CALDAV_READ_ONLY`       | No CalDAV write verb (PUT, DELETE, MOVE, MKCALENDAR, PROPPATCH, POST...) leaves for a calendar server; reads pass. Writes answer 503 `caldav_read_only`. Fails closed.                                                                                                                                                                                                        | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `packages/calendar` (`caldavReadOnly`)                                | no        |
+| `CARDDAV_READ_ONLY`      | No CardDAV write verb (PUT, DELETE, MKCOL, PROPPATCH, POST...) leaves for a remote address book server; reads and sync pass. Writes of `/api/address-books` answer 503 `carddav_read_only`, nothing written locally. Fails closed.                                                                                                                                            | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`addressBooks/readOnly.ts`, `bootGuards.ts`)              | no        |
+| `IMAP_READ_ONLY`         | Mail engine only: refuses every IMAP command that would change a mailbox (allowlist of reads, mailboxes opened with EXAMINE), pauses the pending-write queues, leaves due snoozed messages where they are and only evaluates and logs rules; logs a warning at start. Does not guard SMTP, CalDAV or OAuth refresh (own switches), but also turns Web Push off. Fails closed. | off     | same rule as `SMTP_DISABLED`. Read once, when the engine is created                                                         | `packages/imap` (`createMailEngine`), `apps/api` (snooze waker)       | no        |
+| `OAUTH_REFRESH_DISABLED` | No OAuth token is refreshed: Google and Microsoft are never contacted. OAuth accounts use their stored access token while it is valid, then fail with a transient error (no `sync_error` written). Fails closed.                                                                                                                                                              | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`oauth/tokens.ts`, `bootGuards.ts`)                       | no        |
+| `PUSH_DISABLED`          | Sends no Web Push to any browser (a push is an external write). Also on while `IMAP_READ_ONLY` is on (same rule). Fails closed.                                                                                                                                                                                                                                               | off     | same rule as `SMTP_DISABLED`. Read at every event                                                                           | `apps/api` (`push/guard.ts`)                                          | no        |
+| `SIEVE_READ_ONLY`        | No ManageSieve command that changes a server (PUTSCRIPT, SETACTIVE) is sent; reads and CHECKSCRIPT pass. Writes answer 503 `sieve_read_only`. Also on with `IMAP_READ_ONLY`. Fails closed.                                                                                                                                                                                    | off     | same rule as `SMTP_DISABLED`. Read at every call                                                                            | `apps/api` (`sieve/readOnly.ts`)                                      | no        |
 
 Notes:
 
@@ -188,8 +197,8 @@ Notes:
 - `deploy/shadow/compose.yml` sets `IMAP_READ_ONLY=1` and `SMTP_DISABLED=1` and also clears `smtp_host` in the
   copied database. It does not set `CALDAV_READ_ONLY`; add it to the `api` service if the shadow accounts have
   calendars.
-- Wiring status: at the time of writing `main.ts` still runs the fake mail engine, so `IMAP_READ_ONLY` and
-  the two engine variables below only take effect once the real engine is wired.
+- `IMAP_READ_ONLY` also stops the snooze waker (`apps/api/src/mail/snoozeWaker.ts`): due snoozed messages stay
+  in the snooze folder and are only counted in the log.
 
 ## Outbound network
 
@@ -204,19 +213,21 @@ Notes:
   and changed by an admin, not environment variables: `allow_private_hosts`, `allow_nonstandard_ports`,
   `allow_insecure_tls` (cached 30 s). The environment switch is an extra, as in the old backend. See
   `specs/api/accounts.md`, "Ports and hosts policy".
-- The mail engine currently connects with `allowInsecureTls: true`: the account's own TLS setting decides, as
-  in the old backend. There is no environment variable for TLS verification.
+- The mail engine reads `allow_insecure_tls` and `allow_private_hosts` before every IMAP connection
+  (`engineHostPolicy`, `apps/api/src/engineWiring.ts`, through the same 30 s cache); `ALLOW_PRIVATE_IMAP_HOSTS`
+  allows private hosts whatever the setting says. There is no environment variable for TLS verification.
 - HTTP fetches the backend makes itself (autoconfig, CalDAV discovery) use a fetch that refuses private
   targets unless the instance allows them (`apps/api/src/accounts/safeFetch.ts`).
 
 ## IMAP engine
 
-| Variable                       | Role                                                                                                            | Default   | Accepted values and handling of invalid values                                                                  | Reader                                        | Sensitive |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------- |
-| `IMAP_MAX_PERSISTENT_PER_HOST` | Most accounts per server that keep a permanent (IDLE) connection; the others poll. The budget is per host name. | unlimited | positive number (fractions are rounded down). Empty, `0`, negative or non-numeric means **unlimited**, silently | `packages/imap` (`parseMaxPersistentPerHost`) | no        |
-| `INVITE_CATCHUP`               | Once, shortly after start, records the calendar invitations of recent mail the live hook never saw.             | on        | `0` or `false` (any case, trimmed) turns it off; anything else, including empty, leaves it on                   | `apps/api` (`calendar/runtime.ts`)            | no        |
-| `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                            | off       | empty, `0` or `false`: off; anything else: on                                                                   | `packages/imap`                               | no        |
-| `ALLOW_PRIVATE_IMAP_HOSTS`     | See [Outbound network](#outbound-network).                                                                      | off       | exactly `1` or `true`                                                                                           | `apps/api` (passed to `packages/imap`)        | no        |
+| Variable                       | Role                                                                                                                                                                                                                                                 | Default   | Accepted values and handling of invalid values                                                                                                                   | Reader                                        | Sensitive |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------- |
+| `IMAP_MAX_PERSISTENT_PER_HOST` | Most accounts per server that keep a permanent (IDLE) connection; the others poll. The budget is per host name.                                                                                                                                      | unlimited | positive number (fractions are rounded down). Empty, `0`, negative or non-numeric means **unlimited**, silently                                                  | `packages/imap` (`parseMaxPersistentPerHost`) | no        |
+| `IMAP_IDLE_PROBE_SECONDS`      | While an account idles, how often the engine checks (`STATUS INBOX` on an already open, idle pooled session; never a new login) that IDLE really announces new mail. A miss is logged (`idle_deaf`), shown in the engine health and fetched at once. | `30`      | seconds, at least 5 (fractions are rounded down, smaller values become 5). `0` or negative turns the check off. Empty or non-numeric keeps the default, silently | `packages/imap`                               | no        |
+| `INVITE_CATCHUP`               | Once, shortly after start, records the calendar invitations of recent mail the live hook never saw.                                                                                                                                                  | on        | `0` or `false` (any case, trimmed) turns it off; anything else, including empty, leaves it on                                                                    | `apps/api` (`calendar/runtime.ts`)            | no        |
+| `IMAP_READ_ONLY`               | See [Shadow run safeguards](#shadow-run-safeguards).                                                                                                                                                                                                 | off       | empty, `0` or `false`: off; anything else: on                                                                                                                    | `packages/imap`                               | no        |
+| `ALLOW_PRIVATE_IMAP_HOSTS`     | See [Outbound network](#outbound-network).                                                                                                                                                                                                           | off       | exactly `1` or `true`                                                                                                                                            | `apps/api` (passed to `packages/imap`)        | no        |
 
 The per-user `syncInterval` preference (15 to 120 seconds, default 60) is a user setting, not an environment
 variable. Provider profiles may add their own tighter cap; the engine uses the lower of the two.
@@ -254,8 +265,9 @@ Notes:
   shadow from contacting Google or Microsoft at all: OAuth accounts then work until their stored token
   expires (about an hour), then show a connection error. Note that the copied `integration_config` table
   can hold the clients even when the variables are empty.
-- Wiring status: `main.ts` passes the provider to the engine and the send side once the real engine is
-  wired (#80); until then the factory `createOAuthTokens` is exported but unused.
+- `main.ts` builds the token provider once at start (`createOAuthTokens`) and hands it to the mail engine and
+  the send side. A failure to load the clients is logged at `fatal`
+  (`OAuth clients not loaded`) and stops the process.
 
 ## Web Push
 
@@ -408,9 +420,10 @@ Removed:
 
 New:
 
-- `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `IMAP_READ_ONLY`, `SIEVE_READ_ONLY`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`: shadow run safeguards.
+- `SMTP_DISABLED`, `CALDAV_READ_ONLY`, `CARDDAV_READ_ONLY`, `IMAP_READ_ONLY`, `SIEVE_READ_ONLY`, `PUSH_DISABLED`,
+  `OAUTH_REFRESH_DISABLED`: shadow run safeguards.
 - `DATABASE_URL`: alternative to the `DB_*` group (used by the shadow compose file).
-- `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`, `INVITE_CATCHUP`, `PUSH_DISABLED`, `OAUTH_REFRESH_DISABLED`, `PLIMAIL_CHECK_CONFIG`,
-  `PUSH_RELAY_URL`, `PUSH_RELAY_TOKEN`, `HEALTH_TOKEN`.
+- `SMTP_EHLO_NAME`, `PLIMAIL_STATIC_DIR`, `INVITE_CATCHUP`, `PLIMAIL_CHECK_CONFIG`, `PUSH_RELAY_URL`,
+  `PUSH_RELAY_TOKEN`, `HEALTH_TOKEN`.
 - Test and tooling variables (`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_DATABASE_URL`, `CONTRACT_*`, `LAB_*`,
   `RENDER_*`, `OLD_DATABASE_URL`, `NEW_DATABASE_URL`, and the `deploy/` ones).

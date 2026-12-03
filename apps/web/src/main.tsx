@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { installInputModality } from './a11y/inputModality.ts';
 import { createQueryClient } from './app/api.ts';
 import { installPageErrors } from './app/pageErrors.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
@@ -13,6 +14,7 @@ import './styles/global.css';
 
 async function main() {
   installPageErrors();
+  installInputModality();
   listenEarlyPaletteKey();
   if (import.meta.env.MODE === 'mock') {
     const { startMockApi } = await import('./mocks/browser.ts');

@@ -175,6 +175,15 @@ export default defineFixtures({
   'mail.getRawMessage': { params: id('plain') },
   'search.messages': [
     { name: 'ok', query: (ctx) => ({ q: ctx.runId }) },
+    // The engine search (#358) parses the query itself: every case is scoped to the run's messages.
+    { name: 'two-letter word', query: (ctx) => ({ q: `${ctx.runId} re` }) },
+    { name: 'stop word', query: (ctx) => ({ q: `${ctx.runId} the` }) },
+    { name: 'negated word', query: (ctx) => ({ q: `${ctx.runId} -html` }) },
+    { name: 'subject operator', query: (ctx) => ({ q: `${ctx.runId} subject:plain` }) },
+    { name: 'negated subject', query: (ctx) => ({ q: `${ctx.runId} -subject:plain` }) },
+    { name: 'from operator', query: (ctx) => ({ q: `${ctx.runId} from:sender@contract` }) },
+    { name: 'quoted from', query: (ctx) => ({ q: `${ctx.runId} from:"contract sender"` }) },
+    { name: 'no condition', query: { q: 'in:inbox' } },
     { name: 'query too long', query: { q: 'x'.repeat(501) }, expectStatus: 400 },
   ],
   'search.contacts': [

@@ -27,20 +27,24 @@ export const IMPORT_FAILURES_IN_A_ROW = 3;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes
 const UNSAFE_NAME = /[\x00-\x1f\x7f/\\:*?"<>|]+/g;
 
-export function exportFilename(name: string): { ascii: string; utf8: string } {
+export function exportFilename(
+  name: string,
+  ext = 'vcf',
+  fallback = 'contacts',
+): { ascii: string; utf8: string } {
   const base = name
     .replace(UNSAFE_NAME, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[. ]+/, '')
     .trim()
     .slice(0, 100);
-  const utf8 = `${base || 'contacts'}.vcf`;
+  const utf8 = `${base || fallback}.${ext}`;
   const ascii =
     utf8
       .normalize('NFD')
       .replace(/\p{M}/gu, '')
       .replace(/[^A-Za-z0-9._ -]+/g, '_')
-      .replace(/^[._ ]+/, '') || 'contacts.vcf';
+      .replace(/^[._ ]+/, '') || `${fallback}.${ext}`;
   return { ascii, utf8 };
 }
 

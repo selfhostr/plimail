@@ -202,9 +202,10 @@ export const isPrivateEvent = (ical: string): boolean => PRIVATE_CLASS.test(unfo
 
 /**
  * One VCALENDAR with the events of many resources. Each VTIMEZONE appears once, and an event the owner
- * marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out: a link anyone can open must not publish it.
+ * marked `CLASS:PRIVATE` or `CONFIDENTIAL` is left out: a link anyone can open must not publish it. The owner's
+ * own export (`calendar.exportIcs`) keeps those and has no METHOD (`{ owner: true }`).
  */
-export function mergeIcs(name: string, icals: string[]): string {
+export function mergeIcs(name: string, icals: string[], opts: { owner?: boolean } = {}): string {
   const zones = new Map<string, string>();
   const events: string[] = [];
   for (const ical of icals) {
@@ -214,7 +215,7 @@ export function mergeIcs(name: string, icals: string[]): string {
         const tzid = /^TZID:(.+)$/m.exec(unfold(text))?.[1]?.trim() ?? text;
         if (!zones.has(tzid)) zones.set(tzid, text);
       } else if (block[0]?.toUpperCase() === 'BEGIN:VEVENT') {
-        if (!PRIVATE_CLASS.test(unfold(text))) events.push(text);
+        if (opts.owner || !PRIVATE_CLASS.test(unfold(text))) events.push(text);
       }
     }
   }
@@ -224,7 +225,7 @@ export function mergeIcs(name: string, icals: string[]): string {
     'VERSION:2.0',
     'PRODID:-//Plimail//Calendar//EN',
     'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
+    ...(opts.owner ? [] : ['METHOD:PUBLISH']),
     `X-WR-CALNAME:${safeName}`,
     ...zones.values(),
     ...events,

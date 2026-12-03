@@ -260,6 +260,30 @@ export const SeriesException = z.object({
   newStart: z.string().nullable(),
 });
 /** What the server accepts of the recurrence the web can edit; a 404 reads as nothing. */
+/** One event of an imported .ics file, as the import dialog lists it. */
+export const ImportItem = z.object({
+  uid: z.string(),
+  summary: z.string(),
+  /** An instant (ISO, UTC), or `YYYY-MM-DD` for an all-day event. */
+  start: z.string(),
+  allDay: z.boolean(),
+  recurring: z.boolean(),
+  /** An event with this UID is already in the calendar. */
+  duplicate: z.boolean(),
+});
+export const ImportReport = z.object({
+  /** True for the preview: nothing was written, `created` is what the import would create. */
+  dryRun: z.boolean(),
+  /** The events of the file (a series with its exceptions counts once). */
+  total: z.number().int(),
+  created: z.number().int(),
+  /** Skipped because an event with the same UID is already there. */
+  skipped: z.number().int(),
+  failed: z.array(z.object({ summary: z.string(), reason: z.string() })),
+  /** At most the first 50 readable events of the file. */
+  items: z.array(ImportItem),
+});
+
 export const RecurrenceSupport = z.object({
   rules: z.boolean(),
   following: z.boolean(),
@@ -816,5 +840,34 @@ export const calendarRoutes = defineRoutes([
     query: z.object({ q: z.string() }),
     responses: { 200: z.object({ users: z.array(ShareTarget) }), 400: ErrorBody, 401: ErrorBody },
     spec: `${SPEC}#calendarsharetargets`,
+  },
+  {
+    id: 'calendar.importIcs',
+    method: 'POST',
+    path: '/api/calendar/calendars/:id/import',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ ics: z.string().max(5_000_000), dryRun: z.boolean() }),
+    responses: {
+      200: ImportReport,
+      400: CodedError,
+      401: ErrorBody,
+      403: CodedError,
+      404: NotFound,
+      413: ErrorBody,
+      502: ErrorBody,
+      503: CaldavReadOnlyBody,
+    },
+    spec: `${SPEC}#calendarimportics`,
+  },
+  {
+    /** The calendar as one `text/calendar` document, served as an attachment: raw bytes. */
+    id: 'calendar.exportIcs',
+    method: 'GET',
+    path: '/api/calendar/calendars/:id/export',
+    auth: 'session',
+    params: IdParams,
+    responses: { 200: z.union([z.string(), BinaryBody]), 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#calendarexportics`,
   },
 ]);

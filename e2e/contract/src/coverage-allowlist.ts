@@ -278,6 +278,12 @@ const justified: readonly Exemption[] = [
     reason:
       'needs the event changed on the server between sync and write (apps/api calendarReminders.test.ts covers it)',
   },
+  {
+    route: 'calendar.importIcs',
+    want: 403,
+    reason:
+      'needs a calendar the server marks read-only or a server that refuses the writes; the lab Radicale gives write rights (apps/api calendarIcs.test.ts covers it)',
+  },
   { route: 'rules.test', want: 'success', reason: 'V1.1: the rules engine is not wired (answers empty)' },
   {
     route: 'sieve.saveScript',

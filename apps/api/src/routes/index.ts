@@ -11,6 +11,7 @@ import { registerAuthRoutes } from './auth.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerBrowserSessionRoutes } from './browserSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
+import { registerCalendarIcsRoutes } from './calendarIcs.ts';
 import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
 import { registerCalendarShareRoutes } from './calendarShares.ts';
 import { categoryRoutes } from './categories.ts';
@@ -41,6 +42,7 @@ export const routeModules: RouteModule[] = [
   registerAccountRoutes,
   registerAddressBookRoutes,
   registerCalendarRoutes,
+  registerCalendarIcsRoutes,
   registerCalendarShareRoutes,
   registerCalendarRecurrenceRoutes,
   categoryRoutes(),

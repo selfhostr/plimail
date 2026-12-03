@@ -56,11 +56,11 @@ for (const theme of themes) {
     expect(await violations(page)).toEqual([]);
   });
 
-  test(`${theme} rules: the out-of-office reply`, async ({ page }) => {
+  test(`${theme} autoreply: the out-of-office reply`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    await open(page, 'rules', 'Règles et filtres', theme);
-    await page.getByRole('heading', { name: "Réponse d'absence" }).first().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(outDir, `rules-vacation-${theme}.png`) });
+    await open(page, 'autoreply', 'Répondeur', theme);
+    await page.getByRole('heading', { name: 'Réponse automatique' }).first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(outDir, `autoreply-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });
 

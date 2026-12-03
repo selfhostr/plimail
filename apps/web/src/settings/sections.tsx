@@ -8,6 +8,7 @@ export type SectionId =
   | 'accounts'
   | 'signatures'
   | 'rules'
+  | 'autoreply'
   | 'notifications'
   | 'calendar'
   | 'contacts'
@@ -21,6 +22,7 @@ export const sectionIds: readonly SectionId[] = [
   'accounts',
   'signatures',
   'rules',
+  'autoreply',
   'notifications',
   'calendar',
   'contacts',
@@ -58,6 +60,7 @@ const paths = {
   accounts: 'M3 7h18v12H3zM3 7l9 6 9-6',
   signatures: 'M4 20c4-1 6-9 9-9 2 0 1 4 3 4s3-2 4-3M4 20h16',
   rules: 'M4 5h16l-6 8v6l-4-2v-4z',
+  autoreply: 'M3 7h11v9H3zM3 7l5.5 4L14 7M17 9a4 4 0 1 1 0 8M17 13v-2.5M17 13h2',
   notifications: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0',
   calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',
   contacts: 'M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',

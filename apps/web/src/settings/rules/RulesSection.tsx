@@ -1,16 +1,19 @@
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Select } from '../Controls.tsx';
 import f from '../Fields.module.css';
-import { Empty, ErrorText, Grid, Group, Loading, Row, Status } from '../kit/Kit.tsx';
+import { Empty, ErrorText, Grid, Group, Loading, Note, Row } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { BlockList } from './BlockList.tsx';
 import { PlimailRules } from './PlimailRules.tsx';
 import { ServerFiltersBody } from './ServerFilters.tsx';
-import { loadErrorText, useSieveAccounts, useSieveStatus } from './sieveApi.tsx';
+import { useSieveAccounts, useSieveStatus } from './sieveApi.tsx';
 import { rt } from './strings.ts';
-import { VacationForm } from './Vacation.tsx';
 
-/** Réglages > Règles et filtres: Plimail's own rules and the block list, then what the mail server runs. */
+/**
+ * Réglages > Règles et filtres: Plimail's own rules and the block list, then what the mail server runs. The
+ * out-of-office reply has its own section (Répondeur), which also writes the server's Sieve vacation.
+ */
 export function RulesSection() {
   const accounts = useSieveAccounts();
   const [picked, setPicked] = useState('');
@@ -46,20 +49,13 @@ export function RulesSection() {
             </>
           )}
         </Group>
-        <Group title={rt.vacation} hint={rt.vacationHint}>
-          {serverAccounts ??
-            (status.isPending ? (
-              <Loading />
-            ) : status.data?.supported ? (
-              <>
-                <Status tone="muted">{account?.name}</Status>
-                <VacationForm key={accountId} accountId={accountId} status={status.data} />
-              </>
-            ) : status.isError ? (
-              <ErrorText>{loadErrorText(status.error)}</ErrorText>
-            ) : (
-              <Status tone="warn">{rt.notSupported}</Status>
-            ))}
+        <Group title={rt.vacation}>
+          <Note>
+            {rt.vacationMoved}{' '}
+            <Link to="/settings/$section" params={{ section: 'autoreply' }}>
+              {rt.vacationMovedLink}
+            </Link>
+          </Note>
         </Group>
       </Grid>
     </div>

@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import { AiFields } from './AiFields.tsx';
 import { AccountsSection } from './accounts/AccountsSection.tsx';
 import { AdvancedSection } from './advanced/AdvancedSection.tsx';
+import { AutoreplySection } from './autoreply/AutoreplySection.tsx';
 import { CalendarSection } from './calendar/CalendarSection.tsx';
 import { ContactsSection } from './contacts/ContactsSection.tsx';
 import { DataSection } from './data/DataSection.tsx';
@@ -18,6 +19,7 @@ export const sectionContent: Record<SectionId, ComponentType | null> = {
   accounts: AccountsSection,
   signatures: SignaturesSection,
   rules: RulesSection,
+  autoreply: AutoreplySection,
   notifications: NotificationsSection,
   calendar: CalendarSection,
   contacts: ContactsSection,

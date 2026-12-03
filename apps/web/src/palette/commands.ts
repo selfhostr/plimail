@@ -40,6 +40,7 @@ export const settingSections = [
   'accounts',
   'signatures',
   'rules',
+  'autoreply',
   'notifications',
   'calendar',
   'contacts',

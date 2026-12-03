@@ -97,6 +97,7 @@ describe('settings page', () => {
       'Comptes',
       'Signatures',
       'Règles et filtres',
+      'Répondeur',
       'Notifications',
       'Agenda',
       'Contacts',
